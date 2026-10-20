@@ -55,6 +55,8 @@ export default function ChatApp() {
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set())
   const [loadingConvos, setLoadingConvos] = useState(true)
   const [loadingMsgs, setLoadingMsgs] = useState(false)
+  const [convosError, setConvosError] = useState(false)
+  const [msgsError, setMsgsError] = useState(false)
   const [newChatOpen, setNewChatOpen] = useState(false)
   const [forwardingMsg, setForwardingMsg] = useState<ChatMessageDTO | null>(null)
   const [starredOpen, setStarredOpen] = useState(false)
@@ -68,8 +70,10 @@ export default function ChatApp() {
     try {
       const data = await api<{ conversations: ConversationSummary[] }>('/api/chat/conversations')
       setConversations(data.conversations)
+      setConvosError(false)
     } catch (err) {
       console.error('[chat] load conversations', err)
+      setConvosError(true)
     } finally {
       setLoadingConvos(false)
     }
@@ -123,9 +127,10 @@ export default function ChatApp() {
     if (!activeId) { setMessages([]); return }
     let cancelled = false
     setLoadingMsgs(true)
+    setMsgsError(false)
     void api<{ messages: ChatMessageDTO[] }>(`/api/chat/conversations/${activeId}/messages`)
       .then((d) => { if (!cancelled) setMessages(d.messages) })
-      .catch((err) => console.error('[chat] load messages', err))
+      .catch((err) => { console.error('[chat] load messages', err); if (!cancelled) setMsgsError(true) })
       .finally(() => { if (!cancelled) setLoadingMsgs(false) })
 
     void api(`/api/chat/conversations/${activeId}/read`, { method: 'POST' }).catch(() => {})
@@ -237,6 +242,18 @@ export default function ChatApp() {
   const handleSend = useCallback(
     async (text: string, replyToId?: string | null) => {
       if (!activeId) return
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const optimistic = {
+        id: tempId,
+        conversationId: activeId,
+        senderId: meIdRef.current,
+        kind: 'USER',
+        type: 'TEXT',
+        content: text,
+        replyToId: replyToId ?? null,
+        createdAt: new Date().toISOString(),
+      } as ChatMessageDTO
+      setMessages((prev) => [...prev, optimistic])
       try {
         const data = await api<{ message: ChatMessageDTO }>(
           `/api/chat/conversations/${activeId}/messages`,
@@ -247,10 +264,15 @@ export default function ChatApp() {
           },
         )
         const msg = data.message
-        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]))
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.id !== tempId)
+          return withoutTemp.some((m) => m.id === msg.id) ? withoutTemp : [...withoutTemp, msg]
+        })
         void refreshConversations()
       } catch (err) {
         console.error('[chat] send', err)
+        setMessages((prev) => prev.filter((m) => m.id !== tempId))
+        alert(err instanceof Error ? `Message not sent: ${err.message}` : 'Message not sent')
       }
     },
     [activeId, refreshConversations],
@@ -495,11 +517,13 @@ export default function ChatApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question, options, multi }),
       })
+      void reloadActiveMessages()
+      void refreshConversations()
     } catch (err) {
       console.error('[chat] poll', err)
       alert(err instanceof Error ? err.message : 'Failed to create poll')
     }
-  }, [])
+  }, [reloadActiveMessages, refreshConversations])
 
   const handleVote = useCallback(async (messageId: string, optionId: string) => {
     try {
@@ -511,7 +535,8 @@ export default function ChatApp() {
     } catch (err) {
       console.error('[chat] vote', err)
     }
-  }, [])
+    void reloadActiveMessages()
+  }, [reloadActiveMessages])
 
   const openConversation = useCallback(
     async (payload: object) => {
@@ -551,6 +576,7 @@ export default function ChatApp() {
         conversations={conversations}
         activeId={activeId}
         loading={loadingConvos}
+        error={convosError}
         onSelect={setActiveId}
         onNewChat={() => setNewChatOpen(true)}
         onOpenStarred={() => setStarredOpen(true)}
@@ -563,6 +589,7 @@ export default function ChatApp() {
         messages={messages}
         meId={me.id}
         loading={loadingMsgs}
+        error={msgsError}
         onSend={handleSend}
         onSendImage={handleSendImage}
         onEdit={handleEdit}

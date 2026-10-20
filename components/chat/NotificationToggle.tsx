@@ -55,7 +55,7 @@ export default function NotificationToggle() {
   // Only offer the opt-in when it can actually do something (permission still askable).
   if (perm !== 'default') return null
   return (
-    <button type="button" onClick={enable} title="Enable notifications" aria-label="Enable notifications" className="text-text-secondary hover:text-text-primary">
+    <button type="button" onClick={enable} title="Enable notifications" aria-label="Enable notifications" className="text-text-secondary hover:text-text-primary max-lg:h-10 max-lg:w-10 max-lg:inline-flex max-lg:items-center max-lg:justify-center">
       <Bell className="h-4 w-4" aria-hidden="true" />
     </button>
   )

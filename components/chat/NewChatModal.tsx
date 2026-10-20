@@ -3,6 +3,7 @@
 import { useState } from 'react'
 
 import Avatar from '@/components/ui/Avatar'
+import { useDialog } from './useDialog'
 import type { ChatUserLite } from '@/lib/chat/types'
 
 export default function NewChatModal({
@@ -23,6 +24,8 @@ export default function NewChatModal({
   const toggle = (id: string) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
 
+  const panelRef = useDialog<HTMLDivElement>(onClose)
+
   function submit() {
     if (selected.length === 0) return
     if (isGroup) {
@@ -39,14 +42,19 @@ export default function NewChatModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[420px] max-h-[80vh] bg-surface-raised rounded-2xl shadow-xl flex flex-col"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-chat-title"
+        className="w-full max-w-[420px] max-h-[80vh] bg-surface-raised rounded-2xl shadow-xl flex flex-col outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-border-default flex items-center justify-between">
-          <span className="font-mono text-xs uppercase tracking-widest text-text-secondary">
+          <h2 id="new-chat-title" className="font-mono text-xs uppercase tracking-widest text-text-secondary">
             New message
-          </span>
-          <button type="button" onClick={onClose} className="text-text-muted hover:text-text-primary">
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-text-secondary hover:text-text-primary">
             ✕
           </button>
         </div>
@@ -58,13 +66,13 @@ export default function NewChatModal({
             users.map((u) => (
               <label
                 key={u.id}
-                className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-text-primary//[0.03] cursor-pointer"
+                className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-text-primary/[0.03] cursor-pointer"
               >
                 <input
                   type="checkbox"
                   checked={selected.includes(u.id)}
                   onChange={() => toggle(u.id)}
-                  className="accent-[#3F7A0A]"
+                  className="accent-accent-ink"
                 />
                 <Avatar name={u.name} avatarUrl={u.avatarUrl} size="sm" />
                 <span className="text-sm text-text-primary">{u.name}</span>
@@ -79,7 +87,8 @@ export default function NewChatModal({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="Group name…"
-              className="w-full h-10 px-3 rounded-lg border border-border-default text-sm outline-none focus:border-accent-ink"
+              aria-label="Group name"
+              className="w-full h-10 px-3 rounded-lg border border-border-default bg-surface-raised text-text-primary text-sm outline-none focus:border-accent-ink"
             />
           </div>
         )}
@@ -88,7 +97,7 @@ export default function NewChatModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-10 px-4 rounded-full border border-border-default font-mono text-xs text-text-secondary hover:bg-text-primary//[0.03]"
+            className="h-10 px-4 rounded-full border border-border-default font-mono text-xs text-text-secondary hover:bg-text-primary/[0.03]"
           >
             CANCEL
           </button>
@@ -96,7 +105,7 @@ export default function NewChatModal({
             type="button"
             onClick={submit}
             disabled={selected.length === 0 || (isGroup && !groupName.trim())}
-            className="h-10 px-5 rounded-full bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08] disabled:opacity-40 transition-colors"
+            className="h-10 px-5 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 disabled:opacity-40 transition-colors"
           >
             {isGroup ? 'CREATE GROUP' : 'START CHAT'}
           </button>

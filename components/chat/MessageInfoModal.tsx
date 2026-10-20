@@ -2,6 +2,7 @@
 
 import Avatar from '@/components/ui/Avatar'
 import type { ConversationSummary, ChatMessageDTO, ChatMember } from '@/lib/chat/types'
+import { useDialog } from './useDialog'
 
 function fmt(iso: string | null): string {
   if (!iso) return ''
@@ -46,6 +47,7 @@ export default function MessageInfoModal({
   const t = new Date(message.createdAt).getTime()
   const readBy = others.filter((u) => u.lastReadAt && new Date(u.lastReadAt).getTime() >= t)
   const pending = others.filter((u) => !(u.lastReadAt && new Date(u.lastReadAt).getTime() >= t))
+  const panelRef = useDialog<HTMLDivElement>(onClose)
 
   return (
     <div
@@ -53,14 +55,19 @@ export default function MessageInfoModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[420px] max-h-[80vh] bg-surface-raised rounded-2xl shadow-xl flex flex-col"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="message-info-title"
+        className="w-full max-w-[420px] max-h-[80vh] bg-surface-raised rounded-2xl shadow-xl flex flex-col outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-border-default flex items-center justify-between">
-          <span className="font-mono text-xs uppercase tracking-widest text-text-secondary">
+          <h2 id="message-info-title" className="font-mono text-xs uppercase tracking-widest text-text-secondary">
             Message info
-          </span>
-          <button type="button" onClick={onClose} className="text-text-secondary hover:text-text-primary">
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-text-secondary hover:text-text-primary">
             ✕
           </button>
         </div>
@@ -69,7 +76,7 @@ export default function MessageInfoModal({
         <div className="px-4 py-3 border-b border-border-default">
           <div className="inline-block max-w-full rounded-2xl rounded-br-sm bg-[#3F7A0A] text-white px-3 py-2">
             <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
-            <p className="text-[10px] text-white/70 mt-0.5 text-right">{fmt(message.createdAt)}</p>
+            <p className="text-[10px] text-white/90 mt-0.5 text-right">{fmt(message.createdAt)}</p>
           </div>
         </div>
 

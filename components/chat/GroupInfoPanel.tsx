@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 
 import Avatar from '@/components/ui/Avatar'
 import type { ConversationSummary, ChatUserLite } from '@/lib/chat/types'
+import { useDialog } from './useDialog'
 
 async function api<T = unknown>(path: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: 'include', ...opts })
@@ -44,6 +45,8 @@ export default function GroupInfoPanel({
       ? `${window.location.origin}/dashboard/messages?join=${conversation.inviteToken}`
       : null,
   )
+
+  const panelRef = useDialog<HTMLDivElement>(onClose)
 
   const memberIds = new Set(conversation.members.map((m) => m.id))
   const addable = users.filter((u) => !memberIds.has(u.id))
@@ -177,12 +180,17 @@ export default function GroupInfoPanel({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div
-        className="w-full max-w-[440px] max-h-[85vh] bg-surface-raised rounded-2xl shadow-xl flex flex-col"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="group-info-title"
+        className="w-full max-w-[440px] max-h-[85vh] bg-surface-raised rounded-2xl shadow-xl flex flex-col outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-border-default flex items-center justify-between">
-          <span className="font-mono text-xs uppercase tracking-widest text-text-secondary">Group info</span>
-          <button type="button" onClick={onClose} className="text-text-secondary hover:text-text-primary">✕</button>
+          <h2 id="group-info-title" className="font-mono text-xs uppercase tracking-widest text-text-secondary">Group info</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-text-secondary hover:text-text-primary">✕</button>
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -218,10 +226,11 @@ export default function GroupInfoPanel({
                 <input
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
+                  aria-label="Group name"
                   className="h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink"
                 />
                 <button type="button" onClick={() => void saveName()} disabled={busy} className="text-accent-ink text-sm font-mono">SAVE</button>
-                <button type="button" onClick={() => { setEditingName(false); setNameInput(conversation.title ?? '') }} className="text-text-secondary text-sm font-mono">✕</button>
+                <button type="button" onClick={() => { setEditingName(false); setNameInput(conversation.title ?? '') }} aria-label="Cancel renaming" className="text-text-secondary text-sm font-mono">✕</button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -242,6 +251,7 @@ export default function GroupInfoPanel({
                 <textarea
                   value={descInput}
                   onChange={(e) => setDescInput(e.target.value)}
+                  aria-label="Group description"
                   rows={2}
                   className="w-full rounded-lg border border-border-default bg-surface-raised text-sm p-2 outline-none focus:border-accent-ink resize-none"
                 />
@@ -267,13 +277,13 @@ export default function GroupInfoPanel({
             <div className="px-4 py-3 border-b border-border-default space-y-3">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
                 <span className="text-sm text-text-primary">Only admins can send messages</span>
-                <input type="checkbox" checked={!!conversation.onlyAdminsCanSend} onChange={toggleOnlyAdmins} disabled={busy} className="accent-[#3F7A0A]" />
+                <input type="checkbox" checked={!!conversation.onlyAdminsCanSend} onChange={toggleOnlyAdmins} disabled={busy} className="accent-accent-ink" />
               </label>
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-widest text-text-secondary mb-1">Invite link</p>
                 {inviteLink ? (
                   <div className="flex flex-col gap-1">
-                    <p className="text-[11px] text-text-secondary break-all bg-text-primary//[0.04] rounded px-2 py-1">{inviteLink}</p>
+                    <p className="text-[11px] text-text-secondary break-all bg-text-primary/[0.04] rounded px-2 py-1">{inviteLink}</p>
                     <div className="flex gap-3">
                       <button type="button" onClick={copyInviteLink} className="text-accent-ink text-xs font-mono">COPY</button>
                       <button type="button" onClick={() => void revokeInviteLink()} disabled={busy} className="text-status-danger text-xs font-mono">REVOKE</button>
@@ -288,6 +298,7 @@ export default function GroupInfoPanel({
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-widest text-text-secondary mb-1">Disappearing messages</p>
                 <select
+                  aria-label="Disappearing messages"
                   value={conversation.disappearingSeconds ?? 0}
                   onChange={(e) => void changeDisappearing(Number(e.target.value) || null)}
                   disabled={busy}
@@ -319,12 +330,12 @@ export default function GroupInfoPanel({
               <div className="mx-3 mb-2 rounded-xl border border-border-default p-2">
                 <div className="max-h-44 overflow-y-auto">
                   {addable.map((u) => (
-                    <label key={u.id} className="flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-text-primary//[0.03] cursor-pointer">
+                    <label key={u.id} className="flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-text-primary/[0.03] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={selectedAdd.includes(u.id)}
                         onChange={() => setSelectedAdd((s) => (s.includes(u.id) ? s.filter((x) => x !== u.id) : [...s, u.id]))}
-                        className="accent-[#3F7A0A]"
+                        className="accent-accent-ink"
                       />
                       <Avatar name={u.name} avatarUrl={u.avatarUrl} size="sm" />
                       <span className="text-sm text-text-primary">{u.name}</span>
@@ -335,7 +346,7 @@ export default function GroupInfoPanel({
                   type="button"
                   onClick={() => void addMembers()}
                   disabled={selectedAdd.length === 0 || busy}
-                  className="mt-2 w-full h-9 rounded-full bg-[#3F7A0A] text-white font-mono text-xs disabled:opacity-40"
+                  className="mt-2 w-full h-9 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 disabled:opacity-40"
                 >
                   Add {selectedAdd.length || ''}
                 </button>
@@ -346,13 +357,13 @@ export default function GroupInfoPanel({
               const isMe = m.id === meId
               const canManage = isAdmin && !isMe && m.role !== 'OWNER'
               return (
-                <div key={m.id} className="flex items-center gap-3 px-4 py-2 hover:bg-text-primary//[0.02]">
+                <div key={m.id} className="flex items-center gap-3 px-4 py-2 hover:bg-text-primary/[0.02]">
                   <Avatar name={m.name} avatarUrl={m.avatarUrl} size="sm" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-text-primary truncate">{m.name}{isMe ? ' (You)' : ''}</p>
                   </div>
                   {(m.role === 'OWNER' || m.role === 'ADMIN') && (
-                    <span className="font-mono text-[9px] uppercase tracking-wide text-accent-ink border border-[#3F7A0A]/40 rounded px-1.5 py-0.5">
+                    <span className="font-mono text-[9px] uppercase tracking-wide text-accent-ink border border-accent-ink/40 rounded px-1.5 py-0.5">
                       {m.role === 'OWNER' ? 'Owner' : 'Admin'}
                     </span>
                   )}

@@ -1,7 +1,7 @@
 'use client'
 
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Ban, BarChart3, Bot, CheckSquare, Copy, FileText, Forward, Image as ImageIcon, Info, Mic, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Square, Star, StarOff, Trash2 } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { Ban, BarChart3, Bot, CheckSquare, ChevronLeft, Copy, FileText, Forward, Image as ImageIcon, Info, Mic, Palette, Paperclip, Pencil, Pin, PinOff, Reply, Search, Square, Star, StarOff, Trash2 } from 'lucide-react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 
 import Avatar from '@/components/ui/Avatar'
@@ -9,6 +9,7 @@ import { getSupabaseClient } from '@/lib/supabase/client'
 import type { ConversationSummary, ChatMessageDTO, ChatUserLite } from '@/lib/chat/types'
 import MessageInfoModal from './MessageInfoModal'
 import GroupInfoPanel from './GroupInfoPanel'
+import { useDialog, useLongPress } from './useDialog'
 
 function timeLabel(iso: string): string {
   try {
@@ -118,7 +119,7 @@ const SKELETON = [
 type CtxMenu = { msg: ChatMessageDTO; x: number; y: number } | null
 
 // A poll message: question + options with live vote bars; tap an option to vote.
-function PollCard({ msg, meId, onVote }: { msg: ChatMessageDTO; meId: string; onVote: (messageId: string, optionId: string) => void }) {
+function PollCard({ msg, meId, onDark = false, onVote }: { msg: ChatMessageDTO; meId: string; onDark?: boolean; onVote: (messageId: string, optionId: string) => void }) {
   const poll = msg.poll
   if (!poll) return null
   const totals = poll.options.map((o) => poll.votes?.[o.id]?.length ?? 0)
@@ -133,18 +134,18 @@ function PollCard({ msg, meId, onVote }: { msg: ChatMessageDTO; meId: string; on
           const mine = (poll.votes?.[o.id] ?? []).includes(meId)
           return (
             <button key={o.id} type="button" onClick={() => onVote(msg.id, o.id)} className="block w-full text-left">
-              <div className="relative rounded-lg border border-border-default overflow-hidden">
-                <div className="absolute inset-y-0 left-0 bg-[#3F7A0A]/15" style={{ width: `${pct}%` }} />
+              <div className={`relative rounded-lg border overflow-hidden ${onDark ? 'border-white/30' : 'border-border-default'}`}>
+                <div className={`absolute inset-y-0 left-0 ${onDark ? 'bg-white/20' : 'bg-accent/25'}`} style={{ width: `${pct}%` }} />
                 <div className="relative flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm">
                   <span className="flex items-center gap-1.5">{mine ? <CheckSquare className="h-4 w-4 shrink-0" aria-label="Voted" /> : <Square className="h-4 w-4 shrink-0" aria-hidden="true" />}{o.text}</span>
-                  <span className="text-[11px] text-text-secondary shrink-0">{count} · {pct}%</span>
+                  <span className={`text-[11px] tabular-nums shrink-0 ${onDark ? 'text-white/90' : 'text-text-secondary'}`}>{count} · {pct}%</span>
                 </div>
               </div>
             </button>
           )
         })}
       </div>
-      <p className="text-[11px] text-text-secondary mt-1.5">
+      <p className={`text-[11px] mt-1.5 ${onDark ? 'text-white/90' : 'text-text-secondary'}`}>
         {totalVotes} vote{totalVotes === 1 ? '' : 's'}{poll.multi ? ' · multiple choice' : ''}
       </p>
     </div>
@@ -157,12 +158,13 @@ function PollComposer({ onClose, onCreate }: { onClose: () => void; onCreate: (q
   const [options, setOptions] = useState<string[]>(['', ''])
   const [multi, setMulti] = useState(false)
   const valid = question.trim() && options.filter((o) => o.trim()).length >= 2
+  const panelRef = useDialog<HTMLDivElement>(onClose)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-[400px] bg-surface-raised rounded-2xl shadow-xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="poll-composer-title" className="w-full max-w-[400px] bg-surface-raised rounded-2xl shadow-xl flex flex-col outline-none" onClick={(e) => e.stopPropagation()}>
         <div className="p-4 border-b border-border-default flex items-center justify-between">
-          <span className="font-mono text-xs uppercase tracking-widest text-text-secondary">New poll</span>
-          <button type="button" onClick={onClose} className="text-text-secondary hover:text-text-primary">✕</button>
+          <h2 id="poll-composer-title" className="font-mono text-xs uppercase tracking-widest text-text-secondary">New poll</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-text-secondary hover:text-text-primary">✕</button>
         </div>
         <div className="p-4 space-y-3">
           <input
@@ -170,6 +172,7 @@ function PollComposer({ onClose, onCreate }: { onClose: () => void; onCreate: (q
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask a question…"
+            aria-label="Poll question"
             className="w-full h-10 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink"
           />
           <div className="space-y-2">
@@ -179,10 +182,11 @@ function PollComposer({ onClose, onCreate }: { onClose: () => void; onCreate: (q
                   value={opt}
                   onChange={(e) => setOptions((os) => os.map((o, j) => (j === i ? e.target.value : o)))}
                   placeholder={`Option ${i + 1}`}
+                  aria-label={`Option ${i + 1}`}
                   className="flex-1 h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink"
                 />
                 {options.length > 2 && (
-                  <button type="button" onClick={() => setOptions((os) => os.filter((_, j) => j !== i))} className="text-text-secondary hover:text-status-danger">✕</button>
+                  <button type="button" onClick={() => setOptions((os) => os.filter((_, j) => j !== i))} aria-label={`Remove option ${i + 1}`} className="text-text-secondary hover:text-status-danger">✕</button>
                 )}
               </div>
             ))}
@@ -191,7 +195,7 @@ function PollComposer({ onClose, onCreate }: { onClose: () => void; onCreate: (q
             )}
           </div>
           <label className="flex items-center gap-2 text-sm text-text-primary cursor-pointer">
-            <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} className="accent-[#3F7A0A]" />
+            <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} className="accent-accent-ink" />
             Allow multiple answers
           </label>
         </div>
@@ -200,7 +204,7 @@ function PollComposer({ onClose, onCreate }: { onClose: () => void; onCreate: (q
             type="button"
             disabled={!valid}
             onClick={() => { onCreate(question.trim(), options.map((o) => o.trim()).filter(Boolean), multi); onClose() }}
-            className="h-9 px-4 rounded-full bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08] disabled:opacity-40"
+            className="h-9 px-4 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 disabled:opacity-40"
           >
             Create poll
           </button>
@@ -224,14 +228,20 @@ function saveDraft(id: string, text: string) {
   } catch { /* ignore */ }
 }
 
-// Per-user chat wallpaper presets (key → background colour). 'default' = no override.
-const WALLPAPERS: Record<string, string> = {
-  default: '#F4F4EE',
-  sage: '#E7EDE3',
-  sky: '#E2EBF1',
-  sand: '#F1E9DC',
-  rose: '#F3E6E8',
-  graphite: '#E6E7E9',
+// Per-user chat wallpaper presets (key → [light, dark] background). 'default' = no override.
+// Each preset has a dark-theme twin so the thread does not stay light in dark mode.
+const WALLPAPERS: Record<string, [string, string]> = {
+  default: ['rgb(var(--c-bg-primary))', 'rgb(var(--c-bg-primary))'],
+  sage: ['#E7EDE3', '#141B16'],
+  sky: ['#E2EBF1', '#121A20'],
+  sand: ['#F1E9DC', '#1D1912'],
+  rose: ['#F3E6E8', '#1F1416'],
+  graphite: ['#E6E7E9', '#18191C'],
+}
+
+function wallpaperVars(key: string | null | undefined): CSSProperties {
+  const [light, dark] = WALLPAPERS[key ?? 'default'] ?? WALLPAPERS.default
+  return { '--wp': light, '--wp-dark': dark } as CSSProperties
 }
 
 export default function MessageThread({
@@ -239,6 +249,7 @@ export default function MessageThread({
   messages,
   meId,
   loading,
+  error = false,
   onSend,
   onSendImage,
   onEdit,
@@ -260,6 +271,7 @@ export default function MessageThread({
   messages: ChatMessageDTO[]
   meId: string
   loading: boolean
+  error?: boolean
   onSend: (text: string, replyToId?: string | null) => void
   onSendImage: (file: File) => void
   onEdit: (messageId: string, text: string) => void
@@ -309,10 +321,18 @@ export default function MessageThread({
 
   const convoId = conversation?.id
 
+  const initialScrollRef = useRef(true)
   useEffect(() => {
+    initialScrollRef.current = true
     bottomRef.current?.scrollIntoView()
     setAtBottom(true)
   }, [convoId])
+  useEffect(() => {
+    if (!initialScrollRef.current || loading || messages.length === 0) return
+    initialScrollRef.current = false
+    bottomRef.current?.scrollIntoView()
+    setAtBottom(true)
+  }, [loading, messages.length])
 
   // Restore this conversation's saved draft when it opens.
   useEffect(() => {
@@ -451,10 +471,29 @@ export default function MessageThread({
     if (recTimerRef.current) clearInterval(recTimerRef.current)
   }
 
+  // Right-click, long-press (touch) and keyboard all open the same message menu,
+  // clamped so it stays inside the viewport.
+  function placeCtx(msg: ChatMessageDTO, cx: number, cy: number) {
+    const MW = 180
+    const MH = 360
+    const x = cx + MW > window.innerWidth ? Math.max(8, window.innerWidth - MW - 8) : Math.max(8, cx)
+    // Below lg the fixed bottom tab bar (3.5rem) covers the last 56px of the screen.
+    const bottom = window.innerHeight - (window.innerWidth < 1024 ? 64 : 8)
+    const y = cy + MH > bottom ? Math.max(8, bottom - MH) : cy
+    setCtxMenu({ msg, x, y })
+  }
+  const longPress = useLongPress<ChatMessageDTO>((msg, x, y) => placeCtx(msg, x, y))
+  const ctxRef = useDialog<HTMLDivElement>(() => setCtxMenu(null), !!ctxMenu)
+  const wallpaperRef = useDialog<HTMLDivElement>(() => setWallpaperOpen(false), wallpaperOpen)
+
   if (!conversation) {
     return (
-      <section className="hidden md:flex flex-1 min-w-0 items-center justify-center bg-surface-mid">
-        <p className="font-mono text-sm text-text-muted">Select a conversation to start chatting</p>
+      <section className="hidden md:flex flex-1 min-w-0 items-center justify-center bg-background-primary">
+        <div className="max-w-xs px-6 text-center">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">Team chat</p>
+          <p className="mt-1 text-[15px] font-semibold text-text-primary">No conversation open</p>
+          <p className="mt-1 text-sm text-text-secondary">Pick a chat from the list, or start one with New.</p>
+        </div>
       </section>
     )
   }
@@ -469,13 +508,14 @@ export default function MessageThread({
     const el = document.getElementById(`m-${id}`)
     if (!el) return
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    el.classList.add('ring-2', 'ring-[#3F7A0A]')
-    setTimeout(() => el.classList.remove('ring-2', 'ring-[#3F7A0A]'), 1500)
+    el.classList.add('ring-2', 'ring-accent-ink')
+    setTimeout(() => el.classList.remove('ring-2', 'ring-accent-ink'), 1500)
   }
 
   // 3-state receipt for MY messages: ✓ sent · ✓✓ grey delivered · ✓✓ blue read.
   function receiptFor(msg: ChatMessageDTO) {
     if (!conversation || msg.senderId !== meId) return null
+    if (msg.id.startsWith('temp-')) return <span title="Sending" className="text-white/90">Sending…</span>
     const others = conversation.members.filter((u) => u.id !== meId)
     if (others.length === 0) return null
     const t = new Date(msg.createdAt).getTime()
@@ -484,8 +524,8 @@ export default function MessageThread({
       const label = conversation.type === 'GROUP' ? `✓✓ ${seenBy.length}` : '✓✓'
       return <span title={`Read by ${seenBy.map((u) => u.name).join(', ')}`} className="text-sky-300">{label}</span>
     }
-    if (msg.deliveredAt) return <span title="Delivered" className="text-white/60">✓✓</span>
-    return <span title="Sent" className="text-white/50">✓</span>
+    if (msg.deliveredAt) return <span title="Delivered" className="text-white/80">✓✓</span>
+    return <span title="Sent" className="text-white/80">✓</span>
   }
 
   const others = conversation.members.filter((u) => u.id !== meId)
@@ -495,72 +535,97 @@ export default function MessageThread({
   const pinnedMessages = messages.filter((m) => m.pinnedAt && !m.deletedAt)
 
   return (
-    <section className="relative flex-1 min-w-0 flex flex-col" style={{ backgroundColor: WALLPAPERS[conversation.wallpaper ?? 'default'] ?? WALLPAPERS.default }}>
+    <section className="relative flex-1 min-w-0 flex flex-col bg-[var(--wp)] dark:bg-[var(--wp-dark)]" style={wallpaperVars(conversation.wallpaper)}>
       {/* Header */}
-      <div
-        className={`h-14 shrink-0 px-3 sm:px-4 flex items-center gap-2 sm:gap-3 border-b border-border-default bg-surface-raised/60 ${conversation.type === 'GROUP' ? 'cursor-pointer hover:bg-surface-raised' : ''}`}
-        onClick={conversation.type === 'GROUP' ? () => setGroupInfoOpen(true) : undefined}
-        title={conversation.type === 'GROUP' ? 'Group info' : undefined}
-      >
+      <div className="h-16 shrink-0 px-3 sm:px-4 flex items-center gap-2 sm:gap-3 border-b border-border-default bg-surface-raised">
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); onBack() }}
-          className="md:hidden text-text-secondary hover:text-text-primary text-lg leading-none"
+          onClick={onBack}
+          className="md:hidden -ml-2 h-10 w-10 shrink-0 inline-flex items-center justify-center text-text-secondary hover:text-text-primary"
           title="Back"
+          aria-label="Back to chats"
         >
-          ‹
+          <ChevronLeft className="h-5 w-5" aria-hidden="true" />
         </button>
-        {conversation.isForgie ? (
-          <div className="h-9 w-9 shrink-0 rounded-full bg-bubble-mine text-bubble-mine-ink flex items-center justify-center" aria-label="Forgie"><Bot className="h-5 w-5" aria-hidden="true" /></div>
-        ) : (
-          <Avatar name={conversation.title ?? '?'} avatarUrl={conversation.avatarUrl} size="sm" />
-        )}
-        <div className="min-w-0">
-          <p className="font-medium text-sm text-text-primary truncate">
-            {conversation.type === 'GROUP' ? '# ' : ''}{conversation.title}
-          </p>
-          {typingName ? (
-            <span className="text-[11px] text-accent-ink flex items-center gap-1">
-              {conversation.type === 'GROUP' ? `${typingName} is ` : ''}typing <TypingDots />
-            </span>
-          ) : conversation.type === 'GROUP' ? (
-            <p className="text-[11px] text-text-muted truncate">
-              {conversation.members.length} members{groupOnline > 0 ? ` · ${groupOnline} online` : ''}
-            </p>
-          ) : dmOnline ? (
-            <p className="text-[11px] text-accent-ink">online</p>
-          ) : null}
-        </div>
+        {(() => {
+          const identity = (
+            <>
+              {conversation.isForgie ? (
+                <div className="h-9 w-9 shrink-0 rounded-full bg-bubble-mine text-bubble-mine-ink flex items-center justify-center" aria-label="Forgie"><Bot className="h-5 w-5" aria-hidden="true" /></div>
+              ) : (
+                <Avatar name={conversation.title ?? '?'} avatarUrl={conversation.avatarUrl} size="sm" />
+              )}
+              <span className="block min-w-0">
+                {typingName ? (
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-accent-ink flex items-center gap-1">
+                    {conversation.type === 'GROUP' ? `${typingName} is ` : ''}typing <TypingDots />
+                  </span>
+                ) : (
+                  <span className="block font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted truncate">
+                    {conversation.type === 'GROUP' ? (
+                      <>Group · {conversation.members.length} members{groupOnline > 0 ? <span className="text-accent-ink"> · {groupOnline} online</span> : null}</>
+                    ) : conversation.isForgie ? (
+                      'Assistant'
+                    ) : (
+                      <>Direct message{dmOnline ? <span className="text-accent-ink"> · online</span> : null}</>
+                    )}
+                  </span>
+                )}
+                <span className="block text-[15px] font-semibold leading-tight text-text-primary truncate">
+                  {conversation.type === 'GROUP' ? '# ' : ''}{conversation.title}
+                </span>
+              </span>
+            </>
+          )
+          // Groups: the name block opens Group info (a real button, so it is keyboard reachable).
+          return conversation.type === 'GROUP' ? (
+            <button
+              type="button"
+              onClick={() => setGroupInfoOpen(true)}
+              title="Group info"
+              aria-haspopup="dialog"
+              className="flex-1 min-w-0 self-stretch flex items-center gap-2 sm:gap-3 text-left hover:bg-surface-raised/60 transition-colors"
+            >
+              {identity}
+            </button>
+          ) : (
+            <div className="flex-1 min-w-0 flex items-center gap-2 sm:gap-3">{identity}</div>
+          )
+        })()}
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); setSearchOpen((o) => !o); setSearchQuery('') }}
-          className="ml-auto text-text-secondary hover:text-text-primary"
+          onClick={() => { setSearchOpen((o) => !o); setSearchQuery('') }}
+          className="shrink-0 text-text-secondary hover:text-text-primary max-lg:h-10 max-lg:w-10 max-lg:inline-flex max-lg:items-center max-lg:justify-center"
           title="Search in chat"
           aria-label="Search in chat"
+          aria-expanded={searchOpen}
         >
           <Search className="h-4 w-4" aria-hidden="true" />
         </button>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); setWallpaperOpen((o) => !o) }}
-          className="text-text-secondary hover:text-text-primary"
+          onClick={() => setWallpaperOpen((o) => !o)}
+          className="shrink-0 text-text-secondary hover:text-text-primary max-lg:h-10 max-lg:w-10 max-lg:inline-flex max-lg:items-center max-lg:justify-center"
           title="Wallpaper"
           aria-label="Wallpaper"
+          aria-expanded={wallpaperOpen}
         >
           <Palette className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
       {wallpaperOpen && (
-        <div className="absolute right-3 top-14 z-20 bg-surface-raised border border-border-default rounded-lg shadow-lg p-2 flex gap-2">
-          {Object.entries(WALLPAPERS).map(([key, color]) => (
+        <div ref={wallpaperRef} className="absolute right-3 top-16 z-20 bg-surface-raised border border-border-default rounded-lg shadow-lg p-2 flex gap-2">
+          {Object.keys(WALLPAPERS).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => { onSetWallpaper(conversation.id, key === 'default' ? null : key); setWallpaperOpen(false) }}
-              className={`h-7 w-7 rounded-full border ${(conversation.wallpaper ?? 'default') === key ? 'border-accent-ink ring-2 ring-[#3F7A0A]/30' : 'border-border-default'}`}
-              style={{ backgroundColor: color }}
+              className={`h-7 w-7 max-lg:h-9 max-lg:w-9 rounded-full border bg-[var(--wp)] dark:bg-[var(--wp-dark)] ${(conversation.wallpaper ?? 'default') === key ? 'border-accent-ink ring-2 ring-accent-ink/30' : 'border-border-default'}`}
+              style={wallpaperVars(key)}
               title={key}
+              aria-label={`Wallpaper: ${key}`}
+              aria-pressed={(conversation.wallpaper ?? 'default') === key}
             />
           ))}
         </div>
@@ -573,6 +638,8 @@ export default function MessageThread({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search in this chat…"
+            aria-label="Search in this chat"
+            onKeyDown={(e) => { if (e.key === 'Escape') { setSearchOpen(false); setSearchQuery('') } }}
             className="w-full h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink"
           />
           {searchResults.length > 0 && (
@@ -582,7 +649,7 @@ export default function MessageThread({
                   key={r.id}
                   type="button"
                   onClick={() => { scrollToMessage(r.id); setSearchOpen(false) }}
-                  className="w-full text-left px-2 py-1.5 rounded hover:bg-text-primary//[0.04]"
+                  className="w-full text-left px-2 py-1.5 rounded hover:bg-text-primary/[0.04]"
                 >
                   <p className="text-[11px] text-text-secondary">{r.senderId === meId ? 'You' : nameFor(r.senderId)} · {timeLabel(r.createdAt)}</p>
                   <p className="text-sm text-text-primary truncate">{r.content}</p>
@@ -600,7 +667,7 @@ export default function MessageThread({
         <button
           type="button"
           onClick={() => scrollToMessage(pinnedMessages[pinnedMessages.length - 1].id)}
-          className="shrink-0 w-full text-left px-3 py-2 border-b border-border-default bg-[#3F7A0A]/5 flex items-center gap-2"
+          className="shrink-0 w-full text-left px-3 py-2 border-b border-border-default bg-accent-ink/5 flex items-center gap-2"
         >
           <Pin className="h-3.5 w-3.5 shrink-0 text-accent-ink" aria-hidden="true" />
           <span className="text-xs text-text-secondary truncate flex-1">
@@ -611,15 +678,17 @@ export default function MessageThread({
       )}
 
       {/* Messages */}
-      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 space-y-2">
+      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3">
         {loading ? (
           <div className="space-y-3 animate-pulse pt-2">
             {SKELETON.map(([side, w], i) => (
               <div key={i} className={`flex ${side}`}>
-                <div className="h-9 rounded-2xl bg-text-primary//[0.07]" style={{ width: w }} />
+                <div className="h-9 rounded-2xl bg-text-primary/[0.07]" style={{ width: w }} />
               </div>
             ))}
           </div>
+        ) : error && messages.length === 0 ? (
+          <p role="alert" className="font-mono text-xs text-text-secondary">Could not load this conversation. Check your connection and open it again.</p>
         ) : messages.length === 0 ? (
           <p className="font-mono text-xs text-text-muted">No messages yet — say hello.</p>
         ) : (
@@ -627,7 +696,7 @@ export default function MessageThread({
             const prev = messages[i - 1]
             const dateSep = !prev || !sameDay(prev.createdAt, m.createdAt) ? (
               <div className="flex justify-center my-2">
-                <span className="text-[10px] font-mono uppercase tracking-wide text-text-secondary bg-text-primary//[0.05] rounded-full px-3 py-1">
+                <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-text-secondary bg-surface-raised border border-border-default rounded-full px-3 py-1">
                   {dayLabel(m.createdAt)}
                 </span>
               </div>
@@ -638,7 +707,7 @@ export default function MessageThread({
                 <Fragment key={m.id}>
                   {dateSep}
                   <div className="flex justify-center my-1">
-                    <span className="text-[11px] text-text-secondary bg-text-primary//[0.05] rounded-full px-3 py-1 text-center">
+                    <span className="text-xs text-text-secondary bg-surface-raised border border-border-default rounded-full px-3 py-1 text-center">
                       {m.content}
                     </span>
                   </div>
@@ -650,30 +719,43 @@ export default function MessageThread({
             const isForgie = m.kind === 'FORGIE'
             const quoted = m.replyToId ? messages.find((x) => x.id === m.replyToId) : null
             const grouped = groupReactions(m.reactions ?? [], meId)
+            const pending = m.id.startsWith('temp-')
+            const interactive = !m.deletedAt && !pending
+            // Same sender as the bubble above (same day): sit close and skip the repeated name.
+            const continued = !!prev && !dateSep && prev.kind === m.kind && prev.senderId === m.senderId
             return (
               <Fragment key={m.id}>
                 {dateSep}
-                <div id={`m-${m.id}`} className={`flex flex-col rounded-lg transition-shadow ${mine ? 'items-end' : 'items-start'}`}>
+                <div id={`m-${m.id}`} className={`flex flex-col rounded-lg transition-shadow ${mine ? 'items-end' : 'items-start'} ${continued ? '!mt-1' : ''}`}>
                   <div
-                    onContextMenu={m.deletedAt ? undefined : (e) => {
+                    onContextMenu={!interactive ? undefined : (e) => {
                       e.preventDefault()
-                      const MW = 180
-                      const MH = 360
-                      const x = e.clientX + MW > window.innerWidth ? Math.max(8, window.innerWidth - MW - 8) : e.clientX
-                      const y = e.clientY + MH > window.innerHeight ? Math.max(8, window.innerHeight - MH - 8) : e.clientY
-                      setCtxMenu({ msg: m, x, y })
+                      placeCtx(m, e.clientX, e.clientY)
                     }}
-                    onDoubleClick={m.deletedAt ? undefined : () => setReplyingTo(m)}
-                    className={`max-w-[78%] sm:max-w-[70%] rounded-2xl px-3 py-2 ${m.deletedAt ? '' : 'cursor-context-menu'} ${
+                    {...(!interactive ? {} : longPress.bind(m))}
+                    tabIndex={!interactive ? undefined : 0}
+                    onKeyDown={!interactive ? undefined : (e) => {
+                      // Keyboard access to the message menu: Enter, Shift+F10 or the menu key.
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter' || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                        e.preventDefault()
+                        const r = e.currentTarget.getBoundingClientRect()
+                        placeCtx(m, mine ? r.right - 180 : r.left, r.bottom)
+                      }
+                    }}
+                    onDoubleClick={!interactive ? undefined : () => setReplyingTo(m)}
+                    // "Mine" keeps the fixed dark-lime fill on purpose: its white text and
+                    // receipts need a dark bubble in both themes (accent-ink turns bright in dark mode).
+                    className={`max-w-[78%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 ${interactive ? 'cursor-context-menu' : ''} ${pending ? 'opacity-70' : ''} ${
                       mine
                         ? 'bg-[#3F7A0A] text-white rounded-br-sm'
                         : isForgie
                           ? 'bg-bubble-mine text-bubble-mine-ink rounded-bl-sm'
-                          : 'bg-surface-raised text-text-primary rounded-bl-sm border border-border-subtle'
+                          : 'bg-surface-raised text-text-primary rounded-bl-sm border border-border-default shadow-sm'
                     }`}
                   >
-                    {!mine && (isForgie || conversation.type === 'GROUP') && (
-                      <p className="text-[10px] font-mono uppercase tracking-wide opacity-70 mb-0.5">
+                    {!mine && !continued && (isForgie || conversation.type === 'GROUP') && (
+                      <p className={`text-[11px] font-mono uppercase tracking-[0.12em] mb-1 ${isForgie ? 'opacity-80' : 'text-text-secondary'}`}>
                         {isForgie ? <span className="inline-flex items-center gap-1"><Bot className="h-3 w-3" aria-hidden="true" />Forgie</span> : nameFor(m.senderId)}
                       </p>
                     )}
@@ -682,7 +764,7 @@ export default function MessageThread({
                     ) : (
                       <>
                         {m.replyToId && (
-                          <div className={`mb-1 rounded px-2 py-1 border-l-2 text-xs ${mine ? 'border-white/60 bg-text-primary/10 text-white/80' : 'border-accent-ink bg-text-primary//[0.05] text-text-secondary'}`}>
+                          <div className={`mb-1 rounded px-2 py-1 border-l-2 text-xs ${mine ? 'border-white/60 bg-text-primary/10 text-white/80' : 'border-accent-ink bg-text-primary/[0.05] text-text-secondary'}`}>
                             <span className="block font-medium">
                               {quoted ? (quoted.senderId === meId ? 'You' : nameFor(quoted.senderId)) : 'Message'}
                             </span>
@@ -695,7 +777,7 @@ export default function MessageThread({
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={m.content} alt="" loading="lazy" decoding="async" className="rounded-lg max-w-full max-h-72 object-cover" />
                         ) : m.type === 'FILE' ? (
-                          <a href={m.content} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${mine ? 'bg-text-primary/[0.15]' : 'bg-text-primary//[0.04]'}`}>
+                          <a href={m.content} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${mine ? 'bg-text-primary/[0.15]' : 'bg-text-primary/[0.04]'}`}>
                             <FileText className="h-5 w-5 shrink-0" aria-hidden="true" />
                             <span className="min-w-0">
                               <span className="block text-sm truncate underline">{m.fileName ?? 'Download file'}</span>
@@ -705,10 +787,10 @@ export default function MessageThread({
                         ) : m.type === 'AUDIO' ? (
                           <AudioPlayer src={m.content} />
                         ) : m.type === 'POLL' ? (
-                          <PollCard msg={m} meId={meId} onVote={onVote} />
+                          <PollCard msg={m} meId={meId} onDark={mine} onVote={onVote} />
                         ) : (
                           <>
-                            <p className="text-sm whitespace-pre-wrap break-words">{formatText(m.content)}</p>
+                            <p className="text-[15px] leading-[1.45] whitespace-pre-wrap break-words">{formatText(m.content)}</p>
                             {m.linkPreview && (
                               <a
                                 href={m.linkPreview.url}
@@ -731,7 +813,7 @@ export default function MessageThread({
                         )}
                       </>
                     )}
-                    <div className={`text-[10px] mt-0.5 flex items-center justify-end gap-1 ${mine ? 'text-white/70' : 'text-text-muted'}`}>
+                    <div className={`text-[11px] tabular-nums mt-0.5 flex items-center justify-end gap-1 ${mine ? 'text-white/90' : 'text-text-muted'}`}>
                       {m.starred && <span title="Starred" aria-label="Starred"><Star className="h-3 w-3 fill-current" aria-hidden="true" /></span>}
                       {m.editedAt && !m.deletedAt && <span className="opacity-60">edited</span>}
                       <span>{timeLabel(m.createdAt)}</span>
@@ -745,7 +827,7 @@ export default function MessageThread({
                           key={g.emoji}
                           type="button"
                           onClick={() => onReact(m.id, g.emoji)}
-                          className={`text-[11px] leading-none rounded-full px-1.5 py-1 border ${g.mine ? 'bg-[#3F7A0A]/15 border-[#3F7A0A]/40' : 'bg-surface-raised border-border-default'}`}
+                          className={`text-[11px] leading-none rounded-full px-1.5 py-1 border ${g.mine ? 'bg-accent-ink/15 border-accent-ink/40' : 'bg-surface-raised border-border-default'}`}
                         >
                           {g.emoji}{g.count > 1 ? ` ${g.count}` : ''}
                         </button>
@@ -766,6 +848,7 @@ export default function MessageThread({
           type="button"
           onClick={() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); setAtBottom(true) }}
           title="Jump to latest"
+          aria-label="Jump to latest message"
           className="absolute right-4 bottom-24 z-10 h-9 w-9 rounded-full bg-surface-raised border border-border-default shadow-md flex items-center justify-center text-text-secondary hover:text-text-primary"
         >
           ↓
@@ -773,17 +856,17 @@ export default function MessageThread({
       )}
 
       {/* Composer (with reply preview) */}
-      <div className="shrink-0 border-t border-border-default bg-surface-raised/60">
+      <div className="shrink-0 border-t border-border-default bg-surface-raised">
         {editing && (
           <div className="px-3 pt-2 flex items-center gap-2">
             <span className="text-[11px] text-accent-ink font-medium shrink-0">Editing</span>
             <span className="flex-1 text-xs text-text-secondary truncate">{editing.content}</span>
-            <button type="button" onClick={() => { setEditing(null); setDraft('') }} className="text-text-secondary hover:text-text-primary">✕</button>
+            <button type="button" onClick={() => { setEditing(null); setDraft('') }} aria-label="Cancel editing" className="text-text-secondary hover:text-text-primary max-lg:h-10 max-lg:w-10 max-lg:inline-flex max-lg:items-center max-lg:justify-center">✕</button>
           </div>
         )}
         {replyingTo && (
           <div className="px-3 pt-2 flex items-start gap-2">
-            <div className="flex-1 min-w-0 border-l-2 border-accent-ink bg-text-primary//[0.04] rounded px-2 py-1">
+            <div className="flex-1 min-w-0 border-l-2 border-accent-ink bg-text-primary/[0.04] rounded px-2 py-1">
               <p className="text-[11px] text-accent-ink font-medium">
                 {replyingTo.senderId === meId ? 'You' : nameFor(replyingTo.senderId)}
               </p>
@@ -791,7 +874,7 @@ export default function MessageThread({
                 {replyingTo.type === 'IMAGE' ? 'Photo' : replyingTo.content}
               </p>
             </div>
-            <button type="button" onClick={() => setReplyingTo(null)} className="text-text-secondary hover:text-text-primary">✕</button>
+            <button type="button" onClick={() => setReplyingTo(null)} aria-label="Cancel reply" className="text-text-secondary hover:text-text-primary max-lg:h-10 max-lg:w-10 max-lg:inline-flex max-lg:items-center max-lg:justify-center">✕</button>
           </div>
         )}
         <form onSubmit={handleSubmit} className="p-3 flex flex-wrap items-end gap-2">
@@ -837,10 +920,10 @@ export default function MessageThread({
           </button>
           {recording ? (
             <>
-              <button type="button" onClick={cancelRecording} title="Cancel recording" className="h-10 w-10 shrink-0 rounded-full border border-border-default flex items-center justify-center text-text-secondary hover:text-red-500">
+              <button type="button" onClick={cancelRecording} title="Cancel recording" aria-label="Cancel recording" className="h-10 w-10 shrink-0 rounded-full border border-border-default flex items-center justify-center text-text-secondary hover:text-status-danger">
                 ✕
               </button>
-              <button type="button" onClick={stopRecording} title="Stop & send" className="h-10 px-3 shrink-0 rounded-full bg-red-500 text-white text-xs flex items-center gap-1">
+              <button type="button" onClick={stopRecording} title="Stop & send" aria-label={`Stop and send voice note, ${recordSecs} seconds`} className="h-10 px-3 shrink-0 rounded-full bg-red-600 text-white text-xs flex items-center gap-1">
                 <Square className="h-3 w-3 fill-current" aria-hidden="true" />
                 {recordSecs}s
               </button>
@@ -857,12 +940,13 @@ export default function MessageThread({
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
             rows={1}
             placeholder="Type a message…  (Shift+Enter for new line)"
-            className="order-first w-full sm:order-none sm:w-auto sm:flex-1 max-h-[120px] py-2 px-4 rounded-2xl border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink resize-none leading-5"
+            aria-label="Message"
+            className="order-first w-full sm:order-none sm:w-auto sm:flex-1 max-h-[120px] py-2 px-4 rounded-2xl border border-border-default bg-background-secondary text-text-primary text-base lg:text-[15px] outline-none focus:border-accent-ink focus:bg-surface-raised resize-none leading-6"
           />
           <button
             type="submit"
             disabled={!draft.trim()}
-            className="ml-auto sm:ml-0 h-10 px-5 rounded-full bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08] disabled:opacity-40 transition-colors"
+            className="ml-auto sm:ml-0 h-10 px-5 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 disabled:opacity-40 transition-colors"
           >
             SEND
           </button>
@@ -873,38 +957,40 @@ export default function MessageThread({
       {ctxMenu && (
         <div className="fixed inset-0 z-40" onClick={() => setCtxMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null) }}>
           <div
-            className="absolute min-w-[150px] bg-surface-raised border border-border-default rounded-lg shadow-lg py-1"
+            ref={ctxRef}
+            tabIndex={-1}
+            className="absolute min-w-[150px] bg-surface-raised border border-border-default rounded-lg shadow-lg py-1 outline-none"
             style={{ top: ctxMenu.y, left: ctxMenu.x }}
             onClick={(e) => e.stopPropagation()}
           >
             {!ctxMenu.msg.deletedAt && (
               <div className="flex gap-1 px-2 py-1.5 border-b border-border-default">
                 {REACTION_CHOICES.map((e) => (
-                  <button key={e} type="button" onClick={() => { onReact(ctxMenu.msg.id, e); setCtxMenu(null) }} className="text-lg leading-none hover:scale-125 transition-transform">{e}</button>
+                  <button key={e} type="button" aria-label={`React ${e}`} onClick={() => { onReact(ctxMenu.msg.id, e); setCtxMenu(null) }} className="text-lg leading-none hover:scale-125 transition-transform">{e}</button>
                 ))}
               </div>
             )}
-            <button type="button" onClick={() => { setReplyingTo(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2"><Reply className="h-4 w-4 shrink-0" aria-hidden="true" />Reply</button>
+            <button type="button" onClick={() => { setReplyingTo(ctxMenu.msg); setCtxMenu(null); setTimeout(() => taRef.current?.focus(), 0) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2"><Reply className="h-4 w-4 shrink-0" aria-hidden="true" />Reply</button>
             {!ctxMenu.msg.deletedAt && ctxMenu.msg.type !== 'IMAGE' && (
-              <button type="button" onClick={() => { onForward(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2"><Forward className="h-4 w-4 shrink-0" aria-hidden="true" />Forward</button>
+              <button type="button" onClick={() => { onForward(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2"><Forward className="h-4 w-4 shrink-0" aria-hidden="true" />Forward</button>
             )}
             {!ctxMenu.msg.deletedAt && (
-              <button type="button" onClick={() => { onStar(ctxMenu.msg.id); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2">{ctxMenu.msg.starred ? <><StarOff className="h-4 w-4 shrink-0" aria-hidden="true" />Unstar</> : <><Star className="h-4 w-4 shrink-0" aria-hidden="true" />Star</>}</button>
+              <button type="button" onClick={() => { onStar(ctxMenu.msg.id); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2">{ctxMenu.msg.starred ? <><StarOff className="h-4 w-4 shrink-0" aria-hidden="true" />Unstar</> : <><Star className="h-4 w-4 shrink-0" aria-hidden="true" />Star</>}</button>
             )}
             {!ctxMenu.msg.deletedAt && (
-              <button type="button" onClick={() => { onPin(ctxMenu.msg.id, !ctxMenu.msg.pinnedAt); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2">{ctxMenu.msg.pinnedAt ? <><PinOff className="h-4 w-4 shrink-0" aria-hidden="true" />Unpin</> : <><Pin className="h-4 w-4 shrink-0" aria-hidden="true" />Pin</>}</button>
+              <button type="button" onClick={() => { onPin(ctxMenu.msg.id, !ctxMenu.msg.pinnedAt); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2">{ctxMenu.msg.pinnedAt ? <><PinOff className="h-4 w-4 shrink-0" aria-hidden="true" />Unpin</> : <><Pin className="h-4 w-4 shrink-0" aria-hidden="true" />Pin</>}</button>
             )}
             {ctxMenu.msg.type !== 'IMAGE' && !ctxMenu.msg.deletedAt && (
-              <button type="button" onClick={() => { void navigator.clipboard?.writeText(ctxMenu.msg.content); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2"><Copy className="h-4 w-4 shrink-0" aria-hidden="true" />Copy</button>
+              <button type="button" onClick={() => { void navigator.clipboard?.writeText(ctxMenu.msg.content); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2"><Copy className="h-4 w-4 shrink-0" aria-hidden="true" />Copy</button>
             )}
             {ctxMenu.msg.senderId === meId && ctxMenu.msg.type !== 'IMAGE' && !ctxMenu.msg.deletedAt && (
-              <button type="button" onClick={() => { startEdit(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2"><Pencil className="h-4 w-4 shrink-0" aria-hidden="true" />Edit</button>
+              <button type="button" onClick={() => { startEdit(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2"><Pencil className="h-4 w-4 shrink-0" aria-hidden="true" />Edit</button>
             )}
             {ctxMenu.msg.senderId === meId && !ctxMenu.msg.deletedAt && (
-              <button type="button" onClick={() => { const id = ctxMenu.msg.id; setCtxMenu(null); if (confirm('Delete this message for everyone?')) onDelete(id) }} className="w-full text-left px-3 py-2 text-sm text-status-danger hover:bg-text-primary//[0.05] flex items-center gap-2"><Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />Delete</button>
+              <button type="button" onClick={() => { const id = ctxMenu.msg.id; setCtxMenu(null); if (confirm('Delete this message for everyone?')) onDelete(id) }} className="w-full text-left px-3 py-2 text-sm text-status-danger hover:bg-text-primary/[0.05] flex items-center gap-2"><Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />Delete</button>
             )}
             {ctxMenu.msg.senderId === meId && (
-              <button type="button" onClick={() => { setInfoMsg(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary//[0.05] flex items-center gap-2"><Info className="h-4 w-4 shrink-0" aria-hidden="true" />Info</button>
+              <button type="button" onClick={() => { setInfoMsg(ctxMenu.msg); setCtxMenu(null) }} className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-text-primary/[0.05] flex items-center gap-2"><Info className="h-4 w-4 shrink-0" aria-hidden="true" />Info</button>
             )}
           </div>
         </div>
