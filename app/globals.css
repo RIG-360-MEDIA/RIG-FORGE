@@ -254,7 +254,7 @@ body {
   100% { opacity: 0.4; }
 }
 .forge-shimmer { animation: shimmer 1.5s ease-in-out infinite; }
-.shimmer { @apply forge-shimmer rounded-2xl; background: rgba(0,0,0,0.06); }
+.shimmer { @apply forge-shimmer rounded-2xl; background: var(--c-hover-tint); } /* tint flips with the theme; black at 6% vanished in dark mode */
 
 @keyframes bell-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }

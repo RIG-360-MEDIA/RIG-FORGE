@@ -48,7 +48,9 @@ function ToastSingle({
 
   return (
     <div
-      className={`flex items-start gap-3 bg-background-secondary border border-border-default ${border} border-l-[3px] px-4 py-3 max-w-md shadow-lg transition-all duration-150 ease-out ${
+      // Errors interrupt (alert); successes wait their turn (status).
+      role={item.type === 'error' ? 'alert' : 'status'}
+      className={`flex items-start gap-3 bg-background-secondary border border-border-default ${border} border-l-[3px] px-4 py-3 max-w-md shadow-lg transition-[transform,opacity] duration-150 ease-out ${
         exiting
           ? 'translate-y-full opacity-0'
           : mounted
@@ -104,7 +106,7 @@ export function ToastHost({
   if (!ready || typeof document === 'undefined') return null
     
   return createPortal(
-    <div className="fixed bottom-6 right-6 z-[60] flex flex-col gap-2 items-end pointer-events-none">
+    <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 lg:right-6 left-4 lg:left-auto z-[60] flex flex-col gap-2 items-end pointer-events-none">
       {toasts.map((t) => (
         <div key={t.id} className="pointer-events-auto">
           <ToastSingle item={t} onDismiss={() => removeToast(t.id)} />
