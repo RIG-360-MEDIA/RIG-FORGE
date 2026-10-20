@@ -79,7 +79,7 @@ export default function ApproveUserModal({ userId, userName, onClose, onApproved
 
         <div className="flex gap-3">
           <button type="button" onClick={onClose} className="flex-1 h-10 bg-background-tertiary border border-border-default rounded-card font-mono text-xs text-text-secondary hover:text-text-primary transition-colors">Cancel</button>
-          <button type="button" onClick={() => void handleApprove()} disabled={loading} className="flex-1 h-10 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity">
+          <button type="button" onClick={() => void handleApprove()} disabled={loading} className="flex-1 h-10 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity">
             {loading ? 'Approving...' : 'Approve & Welcome'}
           </button>
         </div>

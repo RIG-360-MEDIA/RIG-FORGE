@@ -222,7 +222,7 @@ export default function RolesManager({ open, onClose, onRolesChanged }: RolesMan
                             on ? 'border-accent bg-accent/5' : 'border-border-default hover:border-accent/40'
                           }`}>
                           <span className={`mt-0.5 w-3.5 h-3.5 shrink-0 border flex items-center justify-center font-mono text-[9px] ${
-                            on ? 'border-accent bg-accent text-background-primary' : 'border-border-default text-transparent'
+                            on ? 'border-accent bg-accent text-accent-on' : 'border-border-default text-transparent'
                           }`}>✓</span>
                           <span className="min-w-0">
                             <span className="block font-mono text-xs text-primary">{cap.label}</span>
@@ -242,7 +242,7 @@ export default function RolesManager({ open, onClose, onRolesChanged }: RolesMan
                   className="font-mono text-xs tracking-widest px-4 py-2 border border-border-default text-secondary hover:text-primary">CANCEL</button>
               )}
               <button type="button" onClick={() => void handleSave()} disabled={saving}
-                className="flex-1 font-mono text-xs tracking-widest py-2 border border-accent text-accent-ink hover:bg-accent hover:text-background-primary transition-colors disabled:opacity-40">
+                className="flex-1 font-mono text-xs tracking-widest py-2 border border-accent text-accent-ink hover:bg-accent hover:text-accent-on transition-colors disabled:opacity-40">
                 {saving ? 'SAVING...' : editingId ? 'SAVE CHANGES' : 'CREATE ROLE'}
               </button>
             </div>

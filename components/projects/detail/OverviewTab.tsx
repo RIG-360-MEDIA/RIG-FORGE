@@ -220,7 +220,7 @@ function DescriptionSection({ projectId, description, isAdmin, canEdit, onSaved 
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-background-primary font-mono text-xs tracking-widest px-4 py-1.5 transition-colors duration-150"
+              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest px-4 py-1.5 transition-colors duration-150"
             >
               {saving ? 'SAVING...' : 'SAVE'}
             </button>
@@ -396,7 +396,7 @@ function LinksSection({ projectId, links, canEdit, onSaved }: LinksSectionProps)
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-background-primary font-mono text-xs tracking-widest px-4 py-1.5 transition-colors duration-150"
+              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest px-4 py-1.5 transition-colors duration-150"
             >
               {saving ? 'SAVING...' : 'SAVE'}
             </button>

@@ -91,7 +91,7 @@ export default function GenerateUserModal({ onClose, onGenerated, isSuperAdmin =
               )}
             </div>
             {error && <p className="font-mono text-xs text-status-danger">{error}</p>}
-            <button type="button" onClick={() => void handleGenerate()} disabled={loading} className="w-full h-10 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity disabled:opacity-50 mt-2">
+            <button type="button" onClick={() => void handleGenerate()} disabled={loading} className="w-full h-10 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity disabled:opacity-50 mt-2">
               {loading ? 'Generating...' : 'Generate Credentials'}
             </button>
           </div>
@@ -112,7 +112,7 @@ export default function GenerateUserModal({ onClose, onGenerated, isSuperAdmin =
               </button>
               <p className="flex items-center gap-1.5 font-mono text-[10px] text-status-danger mt-3"><AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />This password will NOT be shown again. Copy it now.</p>
             </div>
-            <button type="button" onClick={onClose} className="w-full h-10 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 mt-2">Done</button>
+            <button type="button" onClick={onClose} className="w-full h-10 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 mt-2">Done</button>
           </div>
         )}
       </div>

@@ -62,7 +62,7 @@ export default function PendingUserCard({ user, onAction }: PendingUserCardProps
           <div className="flex gap-2 shrink-0">
             {!confirmReject ? (
               <>
-                <button type="button" onClick={() => setShowApprove(true)} className="h-8 px-3 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity">
+                <button type="button" onClick={() => setShowApprove(true)} className="h-8 px-3 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity">
                   Accept & Assign
                 </button>
                 <button type="button" onClick={() => setConfirmReject(true)} className="h-8 px-3 bg-background-tertiary border border-border-default font-mono text-xs text-text-secondary hover:text-status-danger hover:border-status-danger rounded-card transition-colors">

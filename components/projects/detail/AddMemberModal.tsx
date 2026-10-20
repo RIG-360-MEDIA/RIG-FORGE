@@ -181,7 +181,7 @@ export default function AddMemberModal({
               type="button"
               onClick={() => void handleAdd()}
               disabled={submitting || selected.size === 0}
-              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-background-primary font-mono text-xs tracking-widest px-6 py-2 transition-colors duration-150"
+              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest px-6 py-2 transition-colors duration-150"
             >
               {submitting ? 'ADDING...' : 'ADD TO PROJECT'}
             </button>

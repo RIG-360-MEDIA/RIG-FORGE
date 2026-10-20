@@ -299,7 +299,7 @@ export default function FilesPanel() {
 
   return (
     <div className="space-y-3 relative">
-      {toast && <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded bg-accent-ink text-white text-sm shadow-lg">{toast}</div>}
+      {toast && <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded bg-accent-ink text-white dark:text-accent-on text-sm shadow-lg">{toast}</div>}
 
       {/* Server tabs */}
       <div className="flex flex-wrap items-center gap-2">
@@ -461,7 +461,7 @@ function EmailDialog({ file, onCancel, onSend }: { file: { name: string }; onCan
         <div className="flex justify-end gap-2">
           <button onClick={onCancel} className="px-3 py-1 text-sm text-text-secondary">Cancel</button>
           <button disabled={!to.trim() || sending} onClick={async () => { setSending(true); await onSend(to.trim(), msg); setSending(false) }}
-            className="px-3 py-1 text-sm rounded bg-accent-ink text-white disabled:opacity-50">{sending ? 'Sending…' : 'Send'}</button>
+            className="px-3 py-1 text-sm rounded bg-accent-ink text-white dark:text-accent-on disabled:opacity-50">{sending ? 'Sending…' : 'Send'}</button>
         </div>
       </div>
     </div>

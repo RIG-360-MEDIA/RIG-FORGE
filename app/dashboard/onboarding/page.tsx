@@ -69,7 +69,7 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={() => setShowGenerate(true)}
-            className="h-9 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
+            className="h-9 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
           >
             + Generate User
           </button>

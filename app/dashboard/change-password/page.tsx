@@ -155,7 +155,7 @@ export default function ChangePasswordPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-accent hover:bg-accent-hover disabled:opacity-60 text-background-primary font-mono text-xs tracking-widest py-3 transition-colors duration-150"
+                className="w-full bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest py-3 transition-colors duration-150"
               >
                 {loading ? 'SAVING...' : 'SET NEW PASSWORD'}
               </button>

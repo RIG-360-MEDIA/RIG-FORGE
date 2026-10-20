@@ -139,7 +139,7 @@ function NewIssue({ onCreated }: { onCreated: () => void }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="w-full h-11 bg-accent text-white font-mono text-xs tracking-widest uppercase rounded-card hover:opacity-90 transition-opacity"
+        className="w-full h-11 bg-accent text-accent-on font-mono text-xs tracking-widest uppercase rounded-card hover:opacity-90 transition-opacity"
       >
         + Raise an Issue
       </button>
@@ -181,7 +181,7 @@ function NewIssue({ onCreated }: { onCreated: () => void }) {
       {error && <p className="font-mono text-xs text-status-danger">{error}</p>}
       <div className="flex gap-2">
         <button type="button" onClick={() => { reset(); setOpen(false) }} className="flex-1 h-10 bg-background-tertiary border border-border-default rounded-card font-mono text-xs text-text-secondary hover:text-text-primary transition-colors">Cancel</button>
-        <button type="button" onClick={() => void submit()} disabled={loading} className="flex-1 h-10 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity">
+        <button type="button" onClick={() => void submit()} disabled={loading} className="flex-1 h-10 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity">
           {loading ? 'Submitting…' : 'Submit'}
         </button>
       </div>
@@ -245,7 +245,7 @@ function IssueCard({ issue, onChanged }: { issue: IssueItem; onChanged: () => vo
           {error && <p className="font-mono text-xs text-status-danger">{error}</p>}
           <div className="flex gap-2">
             <button type="button" onClick={() => { setTitle(issue.title); setDescription(issue.description); setEditing(false); setError('') }} className="flex-1 h-9 bg-background-tertiary border border-border-default rounded-card font-mono text-xs text-text-secondary hover:text-text-primary transition-colors">Cancel</button>
-            <button type="button" onClick={() => void saveEdit()} disabled={saving} className="flex-1 h-9 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity">{saving ? 'Saving…' : 'Save'}</button>
+            <button type="button" onClick={() => void saveEdit()} disabled={saving} className="flex-1 h-9 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity">{saving ? 'Saving…' : 'Save'}</button>
           </div>
         </div>
       ) : (

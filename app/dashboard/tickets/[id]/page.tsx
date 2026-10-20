@@ -264,7 +264,7 @@ export default function TicketDetailPage() {
                   Cancel
                 </button>
                 <button type="button" onClick={() => void saveEdit()} disabled={savingEdit}
-                  className="h-9 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50">
+                  className="h-9 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50">
                   {savingEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
@@ -336,7 +336,7 @@ export default function TicketDetailPage() {
                   type="button"
                   onClick={() => void doAssign()}
                   disabled={!assignTo || assigning}
-                  className="h-9 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50"
+                  className="h-9 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50"
                 >
                   {assigning ? 'Assigning…' : 'Assign'}
                 </button>
@@ -359,7 +359,7 @@ export default function TicketDetailPage() {
           <div className="border-t border-border-default pt-4">
             {/* OPEN — only admins can accept/help (not the raiser, not employees) */}
             {isOpen && !isRaiser && isAdmin && !confirmAccept && (
-              <button type="button" onClick={() => setConfirmAccept(true)} className="w-full h-10 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity">
+              <button type="button" onClick={() => setConfirmAccept(true)} className="w-full h-10 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity">
                 Yes, I Can Help
               </button>
             )}
@@ -368,7 +368,7 @@ export default function TicketDetailPage() {
                 <p className="font-mono text-xs text-text-secondary text-center">By accepting, you&apos;re committing to help with this ticket.</p>
                 <div className="flex gap-3">
                   <button type="button" onClick={() => setConfirmAccept(false)} className="flex-1 h-10 bg-background-tertiary border border-border-default rounded-card font-mono text-xs text-text-secondary">Cancel</button>
-                  <button type="button" onClick={() => void doAction('accept')} disabled={actionLoading} className="flex-1 h-10 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50">
+                  <button type="button" onClick={() => void doAction('accept')} disabled={actionLoading} className="flex-1 h-10 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50">
                     {actionLoading ? 'Accepting...' : "Yes, I'll Help"}
                   </button>
                 </div>
@@ -502,7 +502,7 @@ export default function TicketDetailPage() {
                     type="button"
                     onClick={() => void postReply()}
                     disabled={posting || reply.trim().length === 0}
-                    className="h-9 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity"
+                    className="h-9 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50 transition-opacity"
                   >
                     {posting ? 'Posting…' : 'Post Reply'}
                   </button>

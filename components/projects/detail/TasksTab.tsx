@@ -438,7 +438,7 @@ function TaskFormModal({ mode, projectId, members, task, onClose, onSaved }: Tas
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 text-sm bg-accent text-white rounded hover:bg-accent-hover disabled:opacity-50 transition-colors"
+              className="px-4 py-2 text-sm bg-accent text-accent-on rounded hover:bg-accent-hover disabled:opacity-50 transition-colors"
             >
               {submitting
                 ? (isEdit ? 'Saving…' : 'Creating…')
@@ -636,7 +636,7 @@ export default function TasksTab({ projectId, isAdmin, isLead, currentUserId, ca
                 className={[
                   'px-3 py-1.5 text-xs font-medium rounded transition-colors',
                   filter === f
-                    ? 'bg-accent text-white'
+                    ? 'bg-accent text-accent-on'
                     : 'bg-surface-raised text-secondary hover:text-primary',
                 ].join(' ')}
               >
@@ -647,7 +647,7 @@ export default function TasksTab({ projectId, isAdmin, isLead, currentUserId, ca
         )}
 
         {!canManage && (
-          <span className="px-3 py-1.5 text-xs font-medium rounded bg-accent text-white">
+          <span className="px-3 py-1.5 text-xs font-medium rounded bg-accent text-accent-on">
             My Tasks
           </span>
         )}
@@ -666,7 +666,7 @@ export default function TasksTab({ projectId, isAdmin, isLead, currentUserId, ca
           <button
             type="button"
             onClick={() => setShowModal(true)}
-            className="px-3 py-1.5 text-xs font-medium rounded bg-accent text-white hover:bg-accent/80 transition-colors"
+            className="px-3 py-1.5 text-xs font-medium rounded bg-accent text-accent-on hover:bg-accent/80 transition-colors"
           >
             + New Task
           </button>

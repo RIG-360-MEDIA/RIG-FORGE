@@ -68,7 +68,7 @@ function AdminTickets() {
           <button
             type="button"
             onClick={() => setShowRaise(true)}
-            className="h-9 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
+            className="h-9 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
           >
             + Raise Ticket
           </button>
@@ -199,7 +199,7 @@ function EmployeeTickets() {
           <button
             type="button"
             onClick={() => setShowRaise(true)}
-            className="h-9 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
+            className="h-9 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
           >
             + Raise Ticket
           </button>
@@ -252,7 +252,7 @@ function EmployeeTickets() {
               <button
                 type="button"
                 onClick={() => setShowRaise(true)}
-                className="h-8 px-4 bg-accent text-white font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
+                className="h-8 px-4 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity"
               >
                 Raise a Ticket
               </button>

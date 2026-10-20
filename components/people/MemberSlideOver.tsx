@@ -794,7 +794,7 @@ export default function MemberSlideOver({ memberId, isAdmin, isSuperAdmin = fals
                       type="button"
                       onClick={() => void handleSendNotification()}
                       disabled={sending || !notifTitle.trim() || !notifBody.trim()}
-                      className="w-full border border-accent text-accent-ink font-mono text-xs tracking-widest py-2 hover:bg-accent hover:text-background-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="w-full border border-accent text-accent-ink font-mono text-xs tracking-widest py-2 hover:bg-accent hover:text-accent-on transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {sending ? 'SENDING...' : 'SEND NOTIFICATION'}
                     </button>

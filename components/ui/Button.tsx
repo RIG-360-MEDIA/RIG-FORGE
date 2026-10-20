@@ -37,7 +37,7 @@ const variantClass: Record<ButtonVariant, string> = {
 
   // Lime with legible black text (contrast 11.97:1 vs prior 1.45:1)
   default:
-    'bg-accent text-primary border-transparent hover:bg-accent-hover',
+    'bg-accent text-accent-on border-transparent hover:bg-accent-hover',
 
   // Ghost
   subtle:

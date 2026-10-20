@@ -105,7 +105,7 @@ function AdminBroadcastPanel() {
           )}
           <button type="button" onClick={() => void send()}
             disabled={sending || !title.trim() || !body.trim() || (target === 'ONE' && !userId.trim())}
-            className="w-full border border-accent text-accent-ink font-mono text-[10px] tracking-widest py-2 hover:bg-accent hover:text-background-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+            className="w-full border border-accent text-accent-ink font-mono text-[10px] tracking-widest py-2 hover:bg-accent hover:text-accent-on transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
             {sending ? 'SENDING...' : target === 'ALL' ? 'SEND TO ALL MEMBERS' : 'SEND TO MEMBER'}
           </button>
         </div>

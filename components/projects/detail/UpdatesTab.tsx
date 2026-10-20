@@ -376,7 +376,7 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
             type="button"
             onClick={() => void handleSend()}
             disabled={sending || !draft.trim()}
-            className="px-4 py-2 text-sm font-medium bg-accent text-white rounded hover:bg-accent/80 disabled:opacity-50 transition-colors self-end"
+            className="px-4 py-2 text-sm font-medium bg-accent text-accent-on rounded hover:bg-accent/80 disabled:opacity-50 transition-colors self-end"
           >
             {sending ? 'Sending…' : 'Send'}
           </button>

@@ -27,6 +27,7 @@
   --c-accent-hover: 157 237 71;
   --c-accent-pressed: 110 191 32;
   --c-accent-ink: 63 122 10;        /* dark lime — readable on light */
+  --c-accent-on: 26 26 26;           /* text ON a lime fill: dark in both themes (~10:1) */
   --c-accent-spark: 255 107 74;
   --c-accent-spark-muted: 229 90 56;
 
@@ -68,6 +69,7 @@
   --c-accent-hover: 157 237 71;
   --c-accent-pressed: 110 191 32;
   --c-accent-ink: 157 232 79;        /* bright lime — readable on dark */
+  --c-accent-on: 26 26 26;
   --c-accent-spark: 255 122 92;
   --c-accent-spark-muted: 229 90 56;
 
@@ -104,6 +106,7 @@
 body {
   @apply bg-background-primary text-text-primary font-sans;
   min-height: 100vh;
+  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -167,9 +170,11 @@ body {
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
-.forge-card:hover {
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.07);
-  border-color: var(--c-border-strong);
+@media (hover: hover) {
+  .forge-card:hover {
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.07);
+    border-color: var(--c-border-strong);
+  }
 }
 
 /* ── Green glow (success state) ─────────────────────────────────────────── */
@@ -190,8 +195,10 @@ body {
 .forge-row {
   transition: background 0.15s ease;
 }
-.forge-row:hover {
-  background: var(--c-hover-tint);
+@media (hover: hover) {
+  .forge-row:hover {
+    background: var(--c-hover-tint);
+  }
 }
 
 /* ── Motion language ─────────────────────────────────────────────────────────
@@ -330,8 +337,10 @@ body {
   transition: background 0.15s;
 }
 
-.topbar-brand:hover {
-  background: rgb(var(--c-text-secondary));
+@media (hover: hover) {
+  .topbar-brand:hover {
+    background: rgb(var(--c-text-secondary));
+  }
 }
 
 .topbar-nav {
@@ -367,9 +376,11 @@ body {
   white-space: nowrap;
 }
 
-.topbar-link:hover {
-  color: rgb(var(--c-text-primary));
-  background: var(--c-hover-tint);
+@media (hover: hover) {
+  .topbar-link:hover {
+    color: rgb(var(--c-text-primary));
+    background: var(--c-hover-tint);
+  }
 }
 
 .topbar-link--active {
@@ -379,8 +390,10 @@ body {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
-.topbar-link--active:hover {
-  background: rgb(var(--c-surface-raised));
+@media (hover: hover) {
+  .topbar-link--active:hover {
+    background: rgb(var(--c-surface-raised));
+  }
 }
 
 .topbar-controls {
@@ -407,16 +420,18 @@ body {
   transition: background 0.15s, border-color 0.15s;
 }
 
-.topbar-status-btn:hover {
-  background: rgb(var(--c-surface-raised));
-  border-color: var(--c-border-strong);
+@media (hover: hover) {
+  .topbar-status-btn:hover {
+    background: rgb(var(--c-surface-raised));
+    border-color: var(--c-border-strong);
+  }
 }
 
 .topbar-avatar-btn {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.15rem 0.75rem 0.15rem 0.15rem;
+  padding: 0.15rem;
   border: 1px solid var(--c-border-default);
   border-radius: 999px;
   background: rgb(var(--c-surface-raised) / 0.7);
@@ -424,8 +439,15 @@ body {
   transition: background 0.15s;
 }
 
-.topbar-avatar-btn:hover {
-  background: rgb(var(--c-surface-raised));
+/* Room for the name, which only shows on very wide screens (Topbar.tsx). */
+@media (min-width: 1600px) {
+  .topbar-avatar-btn { padding-right: 0.75rem; }
+}
+
+@media (hover: hover) {
+  .topbar-avatar-btn:hover {
+    background: rgb(var(--c-surface-raised));
+  }
 }
 
 .topbar-dropdown {
@@ -456,7 +478,9 @@ body {
   transition: color 0.1s, background 0.1s;
 }
 
-.topbar-dropdown-item:hover {
-  color: rgb(var(--c-text-primary));
-  background: var(--c-hover-tint);
+@media (hover: hover) {
+  .topbar-dropdown-item:hover {
+    color: rgb(var(--c-text-primary));
+    background: var(--c-hover-tint);
+  }
 }

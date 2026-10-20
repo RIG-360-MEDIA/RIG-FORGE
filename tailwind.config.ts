@@ -8,6 +8,9 @@ const config: Config = {
     './store/**/*.ts',
   ],
   darkMode: 'class',
+  // Wrap every hover: utility in @media (hover: hover) so hover styles don't
+  // stick after a tap on phones and tablets.
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
       colors: {
@@ -42,6 +45,8 @@ const config: Config = {
           pressed: 'rgb(var(--c-accent-pressed) / <alpha-value>)',
           // Accent/success used as TEXT: dark lime on light (AA), bright on dark.
           ink: 'rgb(var(--c-accent-ink) / <alpha-value>)',
+          // Text placed ON a lime fill (buttons, badges). Stays dark in dark mode too.
+          on: 'rgb(var(--c-accent-on) / <alpha-value>)',
           spark: 'rgb(var(--c-accent-spark) / <alpha-value>)',
           'spark-muted': 'rgb(var(--c-accent-spark-muted) / <alpha-value>)',
         },
