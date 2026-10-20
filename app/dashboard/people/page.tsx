@@ -55,6 +55,8 @@ function PeoplePageInner() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   // Slide-over: driven by ?member= URL param
   // Only open if user is ADMIN or viewing own profile
@@ -114,17 +116,20 @@ function PeoplePageInner() {
       }
       setNextCursor(cursor)
       setTotal(count)
+    } else if (!cursorParam) {
+      throw new Error(json.error ?? 'Failed to load members')
     }
   }, [debouncedSearch, role, status])
 
   useEffect(() => {
     if (authLoading || !user) return
     setLoading(true)
+    setLoadError(false)
     setNextCursor(null)
     fetchMembers()
-      .catch(() => { /* keep empty state on error */ })
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false))
-  }, [fetchMembers, authLoading, user])
+  }, [fetchMembers, authLoading, user, reloadKey])
 
   const handleLoadMore = async (): Promise<void> => {
     if (!nextCursor || loadingMore) return
@@ -153,6 +158,7 @@ function PeoplePageInner() {
   if (authLoading) return null
 
   const remaining = total - members.length
+  const filtersActive = !!(debouncedSearch || role || status)
 
   // For employees: split own card from teammate cards
   const ownCard = !isAdmin ? members.find((m) => m.isOwnProfile) : null
@@ -163,8 +169,8 @@ function PeoplePageInner() {
     <div className="min-h-full">
       {/* ── Page header ──────────────────────────────────────── */}
       <div className="px-4 sm:px-6 lg:px-8 pt-8 pb-6">
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
             <p className="font-mono text-xs text-muted tracking-widest">[ 01 — PEOPLE ]</p>
             <h1 className="font-mono font-bold text-3xl text-primary tracking-tight mt-1">
               TEAM MEMBERS
@@ -184,7 +190,7 @@ function PeoplePageInner() {
               <p className="font-mono font-bold text-2xl text-accent-ink forge-text-glow leading-none">
                 {total}
               </p>
-              <p className="font-mono text-xs text-muted mt-1">ACTIVE MEMBERS</p>
+              <p className="font-mono text-xs text-muted mt-1">{filtersActive ? 'MATCHING' : 'ACTIVE MEMBERS'}</p>
             </div>
           </div>
         </div>
@@ -196,17 +202,19 @@ function PeoplePageInner() {
         <div className="px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap gap-3">
           <input
             type="text"
+            aria-label="Search members by name"
             placeholder="Search by name..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent w-56"
+            className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent w-full sm:w-56 max-lg:min-h-10"
           />
-          <select value={role} onChange={(e) => setRole(e.target.value)} className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary focus:outline-none">
+          <select aria-label="Filter by role" value={role} onChange={(e) => setRole(e.target.value)} className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary focus:outline-none max-lg:min-h-10 max-sm:flex-1">
             <option value="">All Roles</option>
             <option value="ADMIN">Admin</option>
             <option value="EMPLOYEE">Employee</option>
+            <option value="SUPER_ADMIN">Super Admin</option>
           </select>
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary focus:outline-none">
+          <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary focus:outline-none max-lg:min-h-10 max-sm:flex-1">
             <option value="">All Status</option>
             <option value="WORKING">Working</option>
             <option value="NOT_WORKING">Not Working</option>
@@ -219,10 +227,11 @@ function PeoplePageInner() {
         <div className="px-4 sm:px-6 lg:px-8 py-4">
           <input
             type="text"
+            aria-label="Search teammates by name"
             placeholder="Search teammates..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent w-56"
+            className="border border-border-default rounded px-3 py-1.5 text-sm bg-surface-raised text-text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent w-full sm:w-56 max-lg:min-h-10"
           />
         </div>
       )}
@@ -235,12 +244,35 @@ function PeoplePageInner() {
               <div key={i} className="forge-card h-48 bg-background-tertiary forge-shimmer" />
             ))}
           </div>
+        ) : loadError ? (
+          <div role="alert" className="flex flex-col items-center justify-center py-24 gap-3">
+            <p className="font-mono text-sm text-secondary tracking-widest">COULDN&apos;T LOAD MEMBERS</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="forge-card px-4 py-2 font-mono text-xs text-accent-ink tracking-widest hover:border-accent transition-colors max-lg:min-h-10"
+            >
+              RETRY
+            </button>
+          </div>
         ) : isAdmin ? (
           /* ── ADMIN view: all cards clickable ── */
           members.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 gap-3">
-              <span className="text-muted text-6xl select-none">○</span>
-              <p className="font-mono text-sm text-muted tracking-widest">NO MEMBERS FOUND</p>
+              <span className="text-muted text-6xl select-none" aria-hidden="true">○</span>
+              <p className="font-mono text-sm text-secondary tracking-widest">NO MEMBERS FOUND</p>
+              {filtersActive && (
+                <>
+                  <p className="font-sans text-sm text-text-secondary">No one matches this search or filter.</p>
+                  <button
+                    type="button"
+                    onClick={() => { setSearch(''); setRole(''); setStatus('') }}
+                    className="forge-card px-4 py-2 font-mono text-xs text-accent-ink tracking-widest hover:border-accent transition-colors max-lg:min-h-10"
+                  >
+                    CLEAR FILTERS
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -290,7 +322,7 @@ function PeoplePageInner() {
             {/* No teammates note */}
             {hasNoTeammates && (
               <div className="flex flex-col items-center justify-center py-12 gap-3">
-                <span className="text-muted text-4xl select-none">○</span>
+                <span className="text-muted text-4xl select-none" aria-hidden="true">○</span>
                 <p className="font-mono text-sm text-muted tracking-widest">NO TEAMMATES YET</p>
                 <p className="font-mono text-xs text-muted">You haven&apos;t been added to any projects yet</p>
               </div>
@@ -303,9 +335,10 @@ function PeoplePageInner() {
       {nextCursor && !loading && isAdmin && (
         <div className="px-4 sm:px-6 lg:px-8 pb-8 flex justify-center">
           <button
+            type="button"
             onClick={() => void handleLoadMore()}
             disabled={loadingMore}
-            className="forge-card px-4 sm:px-6 lg:px-8 py-3 font-mono text-xs text-secondary hover:text-accent-ink transition-all duration-150 cursor-pointer disabled:opacity-50"
+            className="forge-card px-4 sm:px-6 lg:px-8 py-3 font-mono text-xs text-secondary hover:text-accent-ink transition-colors duration-150 cursor-pointer disabled:opacity-50"
           >
             {loadingMore ? 'LOADING...' : `LOAD MORE — ${remaining}`}
           </button>

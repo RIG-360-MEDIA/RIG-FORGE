@@ -21,9 +21,9 @@ export default function ActivityStrip({ activity }: ActivityStripProps) {
   const days = activity.slice(-7)
 
   return (
-    <div className="flex items-end gap-1.5">
+    <ul className="flex items-end gap-1.5" aria-label="Activity, last 7 days">
       {days.map((day, i) => (
-        <div key={day.date ?? i} className="flex flex-col items-center gap-1">
+        <li key={day.date ?? i} className="flex flex-col items-center gap-1">
           <div
             className={`w-7 h-7 rounded-sm transition-colors ${
               day.wasActive
@@ -31,12 +31,14 @@ export default function ActivityStrip({ activity }: ActivityStripProps) {
                 : 'bg-background-tertiary border border-border-default'
             }`}
             title={`${day.date}: ${day.wasActive ? 'Active' : 'Inactive'}`}
+            aria-hidden="true"
           />
-          <span className="font-mono text-[9px] text-muted uppercase tracking-wide">
+          <span className="font-mono text-[11px] text-text-muted uppercase tracking-wide">
             {getDayLabel(day.date)}
+            <span className="sr-only">: {day.wasActive ? 'active' : 'inactive'}</span>
           </span>
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }

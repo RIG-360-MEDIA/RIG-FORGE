@@ -30,12 +30,21 @@ export default function PendingUserCard({ user, onAction }: PendingUserCardProps
   const [showApprove, setShowApprove] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [confirmReject, setConfirmReject] = useState(false)
+  const [rejectError, setRejectError] = useState('')
 
   async function handleReject() {
     setRejecting(true)
+    setRejectError('')
     try {
-      await fetch(`/api/admin/onboarding/reject/${user.id}`, { method: 'DELETE', credentials: 'include' })
+      const res = await fetch(`/api/admin/onboarding/reject/${user.id}`, { method: 'DELETE', credentials: 'include' })
+      if (!res.ok) {
+        const json = await res.json().catch(() => null) as { error?: string | null } | null
+        setRejectError(json?.error ?? 'Failed to reject user')
+        return
+      }
       onAction()
+    } catch {
+      setRejectError('Network error. Please try again.')
     } finally {
       setRejecting(false)
       setConfirmReject(false)
@@ -44,44 +53,45 @@ export default function PendingUserCard({ user, onAction }: PendingUserCardProps
 
   return (
     <>
-      <div className="bg-surface-raised border border-border-default rounded-card p-4">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="font-mono text-sm text-text-primary">{user.name}</p>
-            <p className="font-mono text-xs text-text-secondary mt-0.5">{user.email}</p>
-            <div className="flex gap-3 mt-2">
-              <span className="font-mono text-[10px] text-text-muted uppercase tracking-widest">{user.role}</span>
-              <span className="font-mono text-[10px] text-text-muted">Created: {timeAgo(user.createdAt)}</span>
+      <div className="px-4 sm:px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="font-sans text-[15px] font-semibold text-text-primary">{user.name}</p>
+            <p className="font-sans text-sm text-text-secondary mt-0.5 break-all">{user.email}</p>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2">
+              <span className="font-mono text-[11px] text-text-secondary uppercase tracking-widest">{user.role}</span>
+              <span className="font-mono text-[11px] text-text-muted">Created {timeAgo(user.createdAt)}</span>
               {user.hasLoggedIn ? (
-                <span className="font-mono text-[10px] text-green-400">● Has logged in</span>
+                <span className="font-mono text-[11px] text-accent-ink">● Has logged in</span>
               ) : (
-                <span className="font-mono text-[10px] text-text-muted">○ Not yet logged in</span>
+                <span className="font-mono text-[11px] text-text-muted">○ Not yet logged in</span>
               )}
             </div>
           </div>
-          <div className="flex gap-2 shrink-0">
+          <div className="flex flex-wrap gap-2 shrink-0">
             {!confirmReject ? (
               <>
-                <button type="button" onClick={() => setShowApprove(true)} className="h-8 px-3 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity">
+                <button type="button" onClick={() => setShowApprove(true)} className="h-8 max-lg:h-10 px-3 bg-accent text-accent-on font-mono text-xs rounded-card hover:opacity-90 transition-opacity">
                   Accept & Assign
                 </button>
-                <button type="button" onClick={() => setConfirmReject(true)} className="h-8 px-3 bg-background-tertiary border border-border-default font-mono text-xs text-text-secondary hover:text-status-danger hover:border-status-danger rounded-card transition-colors">
+                <button type="button" onClick={() => setConfirmReject(true)} className="h-8 max-lg:h-10 px-3 bg-background-tertiary border border-border-default font-mono text-xs text-text-secondary hover:text-status-danger hover:border-status-danger rounded-card transition-colors">
                   Reject
                 </button>
               </>
             ) : (
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs text-status-danger">Sure?</span>
-                <button type="button" onClick={() => void handleReject()} disabled={rejecting} className="h-8 px-3 bg-status-danger text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50">
+                <button type="button" onClick={() => void handleReject()} disabled={rejecting} className="h-8 max-lg:h-10 px-3 bg-status-danger text-white font-mono text-xs rounded-card hover:opacity-90 disabled:opacity-50">
                   {rejecting ? '...' : 'Yes, Reject'}
                 </button>
-                <button type="button" onClick={() => setConfirmReject(false)} className="h-8 px-3 bg-background-tertiary border border-border-default font-mono text-xs text-text-secondary rounded-card">
+                <button type="button" onClick={() => setConfirmReject(false)} className="h-8 max-lg:h-10 px-3 bg-background-tertiary border border-border-default font-mono text-xs text-text-secondary rounded-card">
                   Cancel
                 </button>
               </div>
             )}
           </div>
         </div>
+        {rejectError && <p role="alert" className="mt-3 font-mono text-xs text-status-danger">{rejectError}</p>}
       </div>
 
       {showApprove && (

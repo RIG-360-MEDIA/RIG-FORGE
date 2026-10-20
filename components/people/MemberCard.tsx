@@ -27,7 +27,7 @@ export default function MemberCard({ member, isSelected, onClick }: MemberCardPr
   // Inline style override is required: forge-card's border CSS has higher cascade
   // priority than Tailwind utilities, so we bypass with inline style.
   const selectedStyle: React.CSSProperties = isSelected
-    ? { borderColor: '#E8900A', borderTopColor: '#E8900A' }
+    ? { borderColor: 'rgb(var(--c-status-warning))', borderTopColor: 'rgb(var(--c-status-warning))' }
     : {}
 
   return (
@@ -37,8 +37,12 @@ export default function MemberCard({ member, isSelected, onClick }: MemberCardPr
       onClick={onClick}
       role="button"
       tabIndex={0}
+      aria-haspopup="dialog"
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') onClick()
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()  // Space would otherwise scroll the page
+          onClick()
+        }
       }}
     >
       {/* Top row: avatar + name/role */}
@@ -74,10 +78,10 @@ export default function MemberCard({ member, isSelected, onClick }: MemberCardPr
       {/* Stats row */}
       <div className="flex gap-6">
         <div>
-          <p className="font-mono text-lg font-bold text-accent-ink forge-text-glow leading-none">
+          <p className="font-mono text-lg font-bold tabular-nums text-accent-ink forge-text-glow leading-none">
             {member.projectCount}
           </p>
-          <p className="font-mono text-[10px] text-muted tracking-widest uppercase mt-0.5">
+          <p className="font-mono text-[11px] text-muted tracking-widest uppercase mt-0.5">
             Projects
           </p>
         </div>
@@ -85,7 +89,7 @@ export default function MemberCard({ member, isSelected, onClick }: MemberCardPr
           <p className="font-mono text-sm text-primary truncate leading-none">
             {member.role}
           </p>
-          <p className="font-mono text-[10px] text-muted tracking-widest uppercase mt-0.5">
+          <p className="font-mono text-[11px] text-muted tracking-widest uppercase mt-0.5">
             Role
           </p>
         </div>
@@ -93,7 +97,7 @@ export default function MemberCard({ member, isSelected, onClick }: MemberCardPr
 
       {/* Onboarding pill */}
       {member.isOnboarding && (
-        <div className="mt-3 w-full px-2 py-1 text-center font-mono text-[10px] tracking-widest text-status-warning border border-status-warning/30 bg-status-warning/10">
+        <div className="mt-3 w-full px-2 py-1 text-center font-mono text-[11px] tracking-widest text-text-primary border border-status-warning/30 bg-status-warning/10">
           ONBOARDING IN PROGRESS 
         </div>
       )}
