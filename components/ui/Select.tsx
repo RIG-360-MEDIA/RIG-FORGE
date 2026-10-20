@@ -1,4 +1,4 @@
-import type { SelectHTMLAttributes } from 'react'
+import { useId, type SelectHTMLAttributes } from 'react'
 import { cn } from '@/components/ui/cn'
 
 interface Option {
@@ -12,16 +12,18 @@ interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'chi
 }
 
 export default function Select({ className, options, label, id, ...props }: SelectProps) {
+  const autoId = useId()
+  const fieldId = id ?? autoId
   return (
     <div>
       {label && (
-        <label htmlFor={id} className="block type-meta mb-2 text-text-secondary">
+        <label htmlFor={fieldId} className="block type-meta mb-2 text-text-secondary">
           {label}
         </label>
       )}
       <div className="relative">
         <select
-          id={id}
+          id={fieldId}
           className={cn(
             'w-full appearance-none bg-surface-raised border border-border-default rounded-card',
             'px-3 py-2.5 pr-8 type-body-sm',
@@ -36,7 +38,7 @@ export default function Select({ className, options, label, id, ...props }: Sele
             </option>
           ))}
         </select>
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-muted">
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-muted" aria-hidden="true">
           ▾
         </span>
       </div>

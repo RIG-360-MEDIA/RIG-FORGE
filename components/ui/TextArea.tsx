@@ -1,4 +1,4 @@
-import type { TextareaHTMLAttributes } from 'react'
+import { useId, type TextareaHTMLAttributes } from 'react'
 import { cn } from '@/components/ui/cn'
 
 interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
@@ -13,15 +13,19 @@ export default function TextArea({
   id,
   ...props
 }: TextAreaProps) {
+  const autoId = useId()
+  const fieldId = id ?? autoId
   return (
     <div>
       {label && (
-        <label htmlFor={id} className="block type-meta mb-2 text-text-secondary">
+        <label htmlFor={fieldId} className="block type-meta mb-2 text-text-secondary">
           {label}
         </label>
       )}
       <textarea
-        id={id}
+        id={fieldId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${fieldId}-error` : undefined}
         className={cn(
           'w-full bg-surface-raised border border-border-default rounded-card',
           'px-4 py-3 type-body placeholder:text-text-muted resize-none',
@@ -31,7 +35,7 @@ export default function TextArea({
         )}
         {...props}
       />
-      {error && <p className="mt-2 text-[11px] font-mono text-status-danger">{error}</p>}
+      {error && <p id={`${fieldId}-error`} className="mt-2 text-[11px] font-mono text-status-danger">{error}</p>}
     </div>
   )
 }
