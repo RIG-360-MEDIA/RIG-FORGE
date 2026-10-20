@@ -142,7 +142,8 @@ export default function NotificationDropdown({ isOpen, onClose, bellRef, isAdmin
     // on phones the panel spans the width (left-2 right-2 in the classes).
     const rect = bellRef.current.getBoundingClientRect()
     setTopPx(Math.round(rect.bottom + 8))
-    setRightPx(Math.max(8, Math.round(window.innerWidth - rect.right)))
+    // clientWidth, not innerWidth: innerWidth includes the page scrollbar.
+    setRightPx(Math.max(8, Math.round(document.documentElement.clientWidth - rect.right)))
   }, [isOpen, bellRef])
 
   // ── Outside click ─────────────────────────────────────────────────────
