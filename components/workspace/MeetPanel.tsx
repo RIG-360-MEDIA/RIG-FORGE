@@ -68,14 +68,14 @@ export default function MeetPanel() {
   // ── Active call: runs embedded right here in RF ─────────────────────────────
   if (activeRoom) {
     return (
-      <div className="border border-border-default rounded-xl overflow-hidden flex flex-col h-[calc(100vh-9rem)]">
+      <div className="border border-border-default rounded-xl overflow-hidden flex flex-col h-[calc(100dvh-15.5rem)] lg:h-[calc(100dvh-12rem)] min-h-[420px]">
         <div className="h-12 px-4 flex items-center justify-between gap-2 border-b border-border-default shrink-0">
           <span className="flex items-center gap-1.5 min-w-0 font-mono text-xs uppercase tracking-widest text-text-secondary"><Video className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{activeRoom}</span></span>
           <div className="flex gap-2 shrink-0">
-            <button type="button" onClick={copyInvite} className="h-8 px-3 rounded-full border border-border-default text-xs font-mono text-text-primary">
+            <button type="button" onClick={copyInvite} className="h-8 max-lg:h-10 px-3 rounded-full border border-border-default text-xs font-mono text-text-primary">
               {copied ? 'Copied!' : 'Copy invite'}
             </button>
-            <button type="button" onClick={leave} className="h-8 px-3 rounded-full bg-status-danger text-white text-xs font-mono">Leave</button>
+            <button type="button" onClick={leave} className="h-8 max-lg:h-10 px-3 rounded-full bg-red-600 text-white text-xs font-mono">Leave</button>
           </div>
         </div>
         <div className="flex-1 min-h-0 bg-black">
@@ -96,9 +96,10 @@ export default function MeetPanel() {
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Topic (optional)"
+            aria-label="Call topic (optional)"
             className="h-10 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink w-56"
           />
-          <button type="button" onClick={startCall} className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08]">
+          <button type="button" onClick={startCall} className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 transition-colors">
             <Video className="h-4 w-4" aria-hidden="true" />
             Start call
           </button>
@@ -115,15 +116,16 @@ export default function MeetPanel() {
             onChange={(e) => setSched(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void scheduleMeeting() }}
             placeholder="e.g. sync with Pranav tomorrow 3pm for 30 min"
+            aria-label="Describe the meeting to schedule"
             className="flex-1 min-w-[240px] h-10 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink"
           />
           <button type="button" onClick={() => void scheduleMeeting()} disabled={scheduling || !sched.trim()} className="h-10 px-5 rounded-full border border-border-default text-text-primary font-mono text-xs disabled:opacity-40">
             {scheduling ? 'Scheduling…' : 'Schedule'}
           </button>
         </div>
-        {schedErr && <p className="text-xs text-status-danger mt-2">{schedErr}</p>}
+        {schedErr && <p role="alert" className="text-xs text-red-700 dark:text-red-400 mt-2">{schedErr}</p>}
         {scheduled && (
-          <div className="mt-3 p-3 rounded-lg bg-[#EDE7FB] text-[#2A1A4A] text-sm">
+          <div className="mt-3 p-3 rounded-lg bg-bubble-mine text-bubble-mine-ink text-sm">
             <Bot className="inline h-4 w-4 mr-1.5 -mt-0.5 align-middle" aria-hidden="true" />Scheduled <span className="font-medium">{scheduled.title}</span>
             {scheduled.start ? ` · ${new Date(scheduled.start).toLocaleString([], { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
             {scheduled.meetLink && <> · <a href={scheduled.meetLink} target="_blank" rel="noopener noreferrer" className="underline">Join call</a></>}

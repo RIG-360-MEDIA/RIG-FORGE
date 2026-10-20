@@ -89,11 +89,12 @@ export default function DrivePanel() {
   if (connected === null) return <div className="p-8 font-mono text-sm text-text-secondary">Loading…</div>
   if (!connected) {
     return (
-      <div className="p-10 text-center border border-border-default rounded-xl">
+      <div className="p-6 sm:p-10 text-center border border-border-default rounded-xl bg-surface-raised">
         <Folder className="h-7 w-7 mx-auto mb-2 text-text-secondary" aria-hidden="true" />
-        <p className="text-lg font-medium text-text-primary mb-1">Connect Google Drive</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted mb-1">Google Drive</p>
+        <p className="text-lg font-semibold text-text-primary mb-1">Connect Google Drive</p>
         <p className="text-sm text-text-secondary mb-5">Browse and search your Drive files without leaving the app.</p>
-        <a href="/api/auth/google/connect" className="inline-block h-9 leading-9 px-4 rounded-full bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08]">
+        <a href="/api/auth/google/connect" className="inline-block h-9 leading-9 max-lg:h-11 max-lg:leading-[2.75rem] px-4 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 transition-colors">
           Connect Google
         </a>
       </div>
@@ -101,13 +102,14 @@ export default function DrivePanel() {
   }
 
   return (
-    <div className="border border-border-default rounded-xl overflow-hidden flex flex-col h-[calc(100vh-9rem)]">
+    <div className="border border-border-default rounded-xl overflow-hidden flex flex-col h-[calc(100dvh-15.5rem)] lg:h-[calc(100dvh-12rem)] min-h-[420px]">
       <div className="h-12 px-3 flex items-center gap-2 border-b border-border-default shrink-0">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search Drive…"
-          className="flex-1 h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-[#3F7A0A]"
+          aria-label="Search Drive"
+          className="flex-1 h-9 max-lg:h-10 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink"
         />
         <span className="font-mono text-[10px] uppercase tracking-widest text-text-secondary shrink-0">{q.trim() ? 'Results' : 'Recent'}</span>
       </div>
@@ -120,10 +122,10 @@ export default function DrivePanel() {
           files.map((f) => (
             <a
               key={f.id}
-              href={f.url || '#'}
+              href={f.url ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-3 px-4 py-2.5 border-b border-black/[0.05] hover:bg-black/[0.03]"
+              className="flex items-center gap-3 px-4 py-2.5 border-b border-border-subtle hover:bg-text-primary/[0.03]"
             >
               {(() => { const Icon = icon(f); return <Icon className="h-5 w-5 shrink-0 text-text-secondary" aria-hidden="true" /> })()}
               <div className="min-w-0 flex-1">

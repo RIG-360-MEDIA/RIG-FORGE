@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, Mail, Sparkles } from 'lucide-react'
+import { Bot, Mail, RefreshCw, Sparkles, SquarePen, X } from 'lucide-react'
 
 import { APP_NAME_UPPER } from '@/lib/branding'
 
@@ -156,11 +156,12 @@ export default function MailPanel() {
   if (connected === null) return <div className="p-8 font-mono text-sm text-text-secondary">Loading…</div>
   if (!connected) {
     return (
-      <div className="p-10 text-center border border-border-default rounded-xl">
+      <div className="p-6 sm:p-10 text-center border border-border-default rounded-xl bg-surface-raised">
         <Mail className="h-7 w-7 mx-auto mb-2 text-text-secondary" aria-hidden="true" />
-        <p className="text-lg font-medium text-text-primary mb-1">Connect Gmail</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted mb-1">Gmail</p>
+        <p className="text-lg font-semibold text-text-primary mb-1">Connect Gmail</p>
         <p className="text-sm text-text-secondary mb-5">Read and send mail without leaving {APP_NAME_UPPER}.</p>
-        <a href="/api/auth/google/connect" className="inline-block h-9 leading-9 px-4 rounded-full bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08]">
+        <a href="/api/auth/google/connect" className="inline-block h-9 leading-9 max-lg:h-11 max-lg:leading-[2.75rem] px-4 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs hover:bg-accent-ink/90 transition-colors">
           Connect Google
         </a>
       </div>
@@ -168,17 +169,17 @@ export default function MailPanel() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-9rem)] border border-border-default rounded-xl overflow-hidden">
+    <div className="flex h-[calc(100dvh-15.5rem)] lg:h-[calc(100dvh-12rem)] min-h-[420px] border border-border-default rounded-xl overflow-hidden">
       {/* Inbox list */}
       <div className={`w-full sm:w-80 shrink-0 sm:border-r border-border-default flex-col bg-surface-raised/40 ${selected ? 'hidden sm:flex' : 'flex'}`}>
         <div className="h-12 px-3 flex items-center justify-between gap-2 border-b border-border-default">
-          <div className="flex items-center gap-0.5 bg-text-primary//[0.04] rounded-full p-0.5">
-            <button type="button" onClick={() => setScope('work')} title="Team & company mail only" className={`px-2.5 py-1 rounded-full text-[11px] font-mono ${scope === 'work' ? 'bg-[#3F7A0A] text-white' : 'text-text-secondary'}`}>Work</button>
-            <button type="button" onClick={() => setScope('all')} title="Everything in your inbox" className={`px-2.5 py-1 rounded-full text-[11px] font-mono ${scope === 'all' ? 'bg-[#3F7A0A] text-white' : 'text-text-secondary'}`}>All</button>
+          <div className="flex items-center gap-0.5 bg-text-primary/[0.04] rounded-full p-0.5">
+            <button type="button" onClick={() => setScope('work')} title="Team & company mail only" className={`px-2.5 py-1 max-lg:min-h-10 max-lg:px-3.5 rounded-full text-[11px] font-mono transition-colors ${scope === 'work' ? 'bg-accent-ink text-white dark:text-accent-on' : 'text-text-secondary'}`}>Work</button>
+            <button type="button" onClick={() => setScope('all')} title="Everything in your inbox" className={`px-2.5 py-1 max-lg:min-h-10 max-lg:px-3.5 rounded-full text-[11px] font-mono transition-colors ${scope === 'all' ? 'bg-accent-ink text-white dark:text-accent-on' : 'text-text-secondary'}`}>All</button>
           </div>
-          <div className="flex gap-3 items-center">
-            <button type="button" onClick={() => setCompose({ to: '', subject: '', body: '' })} className="text-accent-ink text-sm" title="Compose">✎</button>
-            <button type="button" onClick={() => void loadInbox()} className="text-text-secondary text-sm" title="Refresh">⟳</button>
+          <div className="flex gap-1 items-center">
+            <button type="button" onClick={() => setCompose({ to: '', subject: '', body: '' })} className="inline-flex items-center justify-center h-8 w-8 max-lg:h-10 max-lg:w-10 rounded-full text-accent-ink hover:bg-text-primary/[0.04]" title="Compose" aria-label="Compose"><SquarePen className="h-4 w-4" aria-hidden="true" /></button>
+            <button type="button" onClick={() => void loadInbox()} disabled={loading} className="inline-flex items-center justify-center h-8 w-8 max-lg:h-10 max-lg:w-10 rounded-full text-text-secondary hover:bg-text-primary/[0.04] disabled:opacity-40" title="Refresh" aria-label="Refresh inbox"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /></button>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -194,7 +195,7 @@ export default function MailPanel() {
                 key={m.id}
                 type="button"
                 onClick={() => void openMsg(m.id)}
-                className={`w-full text-left px-3 py-2.5 border-b border-border-subtle hover:bg-text-primary//[0.03] ${selected?.id === m.id ? 'bg-[#3F7A0A]/10' : ''}`}
+                className={`w-full text-left px-3 py-2.5 border-b border-border-subtle hover:bg-text-primary/[0.03] ${selected?.id === m.id ? 'bg-accent-ink/10' : ''}`}
               >
                 <div className="flex justify-between gap-2">
                   <span className={`text-sm truncate text-text-primary ${m.isUnread ? 'font-semibold' : ''}`}>{fromName(m.from)}</span>
@@ -217,13 +218,13 @@ export default function MailPanel() {
         ) : (
           <>
             <div className="px-5 py-4 border-b border-border-default">
-              <button type="button" onClick={() => setSelected(null)} className="sm:hidden text-text-secondary text-sm mb-2">‹ Inbox</button>
+              <button type="button" onClick={() => setSelected(null)} className="sm:hidden inline-flex items-center min-h-10 -mt-2 text-text-secondary text-sm">‹ Inbox</button>
               <p className="text-lg font-medium text-text-primary">{selected.subject || '(no subject)'}</p>
               <p className="text-xs text-text-secondary mt-1 break-all">{selected.from} · {shortDate(selected.date)}</p>
               <div className="flex flex-wrap gap-2 mt-3">
-                <button type="button" onClick={() => setCompose({ to: extractEmail(selected.from), subject: replySubject(selected.subject), body: '' })} className="h-8 px-3 rounded-full bg-[#3F7A0A] text-white text-xs font-mono">↩ Reply</button>
-                <button type="button" onClick={() => void runForgie('summarize')} disabled={forgieBusy} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-border-default text-xs font-mono text-text-primary disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Summarize</button>
-                <button type="button" onClick={() => void runForgie('reply')} disabled={forgieBusy} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-border-default text-xs font-mono text-text-primary disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Draft reply</button>
+                <button type="button" onClick={() => setCompose({ to: extractEmail(selected.from), subject: replySubject(selected.subject), body: '' })} className="h-8 max-lg:h-10 px-3 rounded-full bg-accent-ink text-white dark:text-accent-on text-xs font-mono">↩ Reply</button>
+                <button type="button" onClick={() => void runForgie('summarize')} disabled={forgieBusy} className="inline-flex items-center gap-1.5 h-8 max-lg:h-10 px-3 rounded-full border border-border-default text-xs font-mono text-text-primary disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Summarize</button>
+                <button type="button" onClick={() => void runForgie('reply')} disabled={forgieBusy} className="inline-flex items-center gap-1.5 h-8 max-lg:h-10 px-3 rounded-full border border-border-default text-xs font-mono text-text-primary disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Draft reply</button>
               </div>
               {forgieBusy && <p className="text-xs text-accent-ink mt-2">Forgie is thinking…</p>}
               {forgieOut && <div className="mt-2 p-2.5 rounded-lg bg-bubble-mine text-bubble-mine-ink text-sm whitespace-pre-wrap"><Bot className="inline h-4 w-4 mr-1.5 -mt-0.5 align-middle" aria-hidden="true" />{forgieOut}</div>}
@@ -243,19 +244,19 @@ export default function MailPanel() {
       {/* Compose / reply modal */}
       {compose && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setCompose(null)}>
-          <div className="w-full max-w-[560px] bg-surface-raised rounded-2xl shadow-xl flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="p-4 border-b border-border-default flex justify-between items-center">
-              <span className="font-mono text-xs uppercase tracking-widest text-text-secondary">New message</span>
-              <button type="button" onClick={() => setCompose(null)} className="text-text-secondary hover:text-text-primary">✕</button>
+          <div role="dialog" aria-modal="true" aria-labelledby="mail-compose-title" onKeyDown={(e) => { if (e.key === 'Escape') setCompose(null) }} className="w-full max-w-[560px] bg-surface-raised rounded-2xl shadow-xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="px-4 py-2 border-b border-border-default flex justify-between items-center">
+              <span id="mail-compose-title" className="font-mono text-xs uppercase tracking-widest text-text-secondary">New message</span>
+              <button type="button" onClick={() => setCompose(null)} aria-label="Close" className="inline-flex items-center justify-center h-10 w-10 -mr-2 rounded-full text-text-secondary hover:text-text-primary"><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
             <div className="p-4 space-y-2">
-              <input value={compose.to} onChange={(e) => setCompose({ ...compose, to: e.target.value })} placeholder="To" className="w-full h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink" />
-              <input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} placeholder="Subject" className="w-full h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink" />
-              <textarea value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} rows={10} placeholder="Write your message…" className="w-full p-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink resize-none" />
+              <input value={compose.to} onChange={(e) => setCompose({ ...compose, to: e.target.value })} placeholder="To" aria-label="To" type="email" autoFocus className="w-full h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink" />
+              <input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} placeholder="Subject" aria-label="Subject" className="w-full h-9 px-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink" />
+              <textarea value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} rows={10} placeholder="Write your message…" aria-label="Message" className="w-full p-3 rounded-lg border border-border-default bg-surface-raised text-sm outline-none focus:border-accent-ink resize-none" />
             </div>
             <div className="p-4 border-t border-border-default flex justify-between items-center">
               <span className="text-[11px] text-text-secondary truncate">{email ? `From ${email}` : ''}</span>
-              <button type="button" onClick={() => void send()} disabled={sending || !compose.to.trim() || !compose.body.trim()} className="h-9 px-4 rounded-full bg-[#3F7A0A] text-white font-mono text-xs disabled:opacity-40">
+              <button type="button" onClick={() => void send()} disabled={sending || !compose.to.trim() || !compose.body.trim()} className="h-9 px-4 rounded-full bg-accent-ink text-white dark:text-accent-on font-mono text-xs disabled:opacity-40">
                 {sending ? 'Sending…' : 'Send'}
               </button>
             </div>

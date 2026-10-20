@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Code2, FolderOpen, HardDrive, Mail, ScrollText, Users, Video } from 'lucide-react'
 
 import MailPanel from '@/components/workspace/MailPanel'
@@ -100,16 +100,38 @@ export default function WorkspacePage() {
     }
   }, [tab, githubEnabled, nasEnabled, githubChecked, nasChecked])
 
+  // On a phone the strip is wider than the screen: keep the open tab in view
+  // (e.g. arriving on ?tab=contacts), scrolling only the strip, not the page.
+  const stripRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = stripRef.current
+    const btn = strip?.querySelector<HTMLElement>(`[data-tab="${tab}"]`)
+    if (!strip || !btn) return
+    const left = btn.offsetLeft // strip is relative, so this is in its scroll space
+    if (left < strip.scrollLeft || left + btn.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollTo({ left: Math.max(0, left - 16) })
+    }
+  }, [tab, tabs.length])
+
   return (
     <div className="p-4 sm:p-6 max-w-[1400px] mx-auto">
       <h1 className="font-mono text-xs uppercase tracking-widest text-text-secondary mb-3">Workspace</h1>
-      <div className="flex gap-1 mb-4 border-b border-border-default">
+      {/* The strip scrolls inside itself on narrow screens so the page never
+          scrolls sideways. The divider is an inset shadow (not a border plus
+          -mb-px on the tabs) so the active underline sits on it without the
+          strip overflowing vertically. */}
+      <div
+        ref={stripRef}
+        className="relative flex gap-1 mb-4 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-[inset_0_-1px_0_var(--c-border-default)]"
+      >
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
+            data-tab={t.key}
+            aria-current={tab === t.key ? 'true' : undefined}
             onClick={() => setTab(t.key)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-mono -mb-px border-b-2 transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-2 max-lg:min-h-11 max-sm:px-3 text-sm font-mono border-b-2 transition-colors ${
               tab === t.key ? 'border-accent-ink text-text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
             }`}
           >

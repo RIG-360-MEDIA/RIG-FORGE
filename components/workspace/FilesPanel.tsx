@@ -272,46 +272,50 @@ export default function FilesPanel() {
 
   if (servers === null) return <div className="text-sm text-text-secondary p-4">Loading…</div>
   if (unreachable) return (
-    <div className="p-6 text-center">
-      <p className="text-sm font-medium text-text-primary">NAS is currently unreachable</p>
+    <div className="p-6 sm:p-10 text-center border border-border-default rounded-xl bg-surface-raised">
+      <HardDrive className="h-7 w-7 mx-auto mb-2 text-text-secondary" aria-hidden="true" />
+      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted mb-1">File server</p>
+      <p className="text-lg font-semibold text-text-primary">NAS is currently unreachable</p>
       <p className="mt-1 text-xs text-text-secondary leading-relaxed max-w-md mx-auto">
         The file server is set up for this workspace but is not responding right now — the storage box or its connection
         (Cloudflare Tunnel) appears to be offline. Files will return automatically once it is back online.
       </p>
       <button
+        type="button"
         onClick={() => { setServers(null); setUnreachable(false); setReloadKey((k) => k + 1) }}
-        className="mt-4 h-9 px-4 rounded-lg border border-border-default text-xs font-medium text-text-secondary hover:text-text-primary hover:border-accent/50 transition-colors"
+        className="mt-4 h-9 max-lg:h-10 px-4 rounded-lg border border-border-default text-xs font-medium text-text-secondary hover:text-text-primary hover:border-accent/50 transition-colors"
       >
         Retry
       </button>
     </div>
   )
-  if (servers.length === 0) return <div className="text-sm text-text-secondary p-4">NAS is not available for this workspace.</div>
+  if (servers.length === 0) return <div className="p-6 text-center text-sm text-text-secondary border border-border-default rounded-xl">NAS is not available for this workspace.</div>
 
   const FileActions = ({ p, name }: { p: string; name: string }) => (
     <span className="flex items-center gap-1 shrink-0">
-      {VIEWABLE.has(ext(name)) && <button onClick={(e) => { e.stopPropagation(); view(p) }} title="View" aria-label="View" className="px-1.5 py-0.5 text-xs rounded hover:bg-surface-raised"><Eye aria-hidden className="h-3.5 w-3.5" /></button>}
-      <button onClick={(e) => { e.stopPropagation(); download(p) }} title="Download" aria-label="Download" className="px-1.5 py-0.5 text-xs rounded hover:bg-surface-raised"><Download aria-hidden className="h-3.5 w-3.5" /></button>
-      <button onClick={(e) => { e.stopPropagation(); void shareLink(p) }} title="Copy share link" aria-label="Copy share link" className="px-1.5 py-0.5 text-xs rounded hover:bg-surface-raised"><LinkIcon aria-hidden className="h-3.5 w-3.5" /></button>
-      <button onClick={(e) => { e.stopPropagation(); setEmailFor({ path: p, name }) }} title="Email file" aria-label="Email file" className="px-1.5 py-0.5 text-xs rounded hover:bg-surface-raised"><Mail aria-hidden className="h-3.5 w-3.5" /></button>
+      {VIEWABLE.has(ext(name)) && <button onClick={(e) => { e.stopPropagation(); view(p) }} title="View" aria-label="View" className="inline-flex items-center justify-center px-1.5 py-0.5 max-lg:h-10 max-lg:w-9 max-lg:p-0 text-xs rounded text-text-secondary hover:bg-surface-raised hover:text-text-primary"><Eye aria-hidden className="h-3.5 w-3.5" /></button>}
+      <button onClick={(e) => { e.stopPropagation(); download(p) }} title="Download" aria-label="Download" className="inline-flex items-center justify-center px-1.5 py-0.5 max-lg:h-10 max-lg:w-9 max-lg:p-0 text-xs rounded text-text-secondary hover:bg-surface-raised hover:text-text-primary"><Download aria-hidden className="h-3.5 w-3.5" /></button>
+      <button onClick={(e) => { e.stopPropagation(); void shareLink(p) }} title="Copy share link" aria-label="Copy share link" className="inline-flex items-center justify-center px-1.5 py-0.5 max-lg:h-10 max-lg:w-9 max-lg:p-0 text-xs rounded text-text-secondary hover:bg-surface-raised hover:text-text-primary"><LinkIcon aria-hidden className="h-3.5 w-3.5" /></button>
+      <button onClick={(e) => { e.stopPropagation(); setEmailFor({ path: p, name }) }} title="Email file" aria-label="Email file" className="inline-flex items-center justify-center px-1.5 py-0.5 max-lg:h-10 max-lg:w-9 max-lg:p-0 text-xs rounded text-text-secondary hover:bg-surface-raised hover:text-text-primary"><Mail aria-hidden className="h-3.5 w-3.5" /></button>
     </span>
   )
 
   return (
     <div className="space-y-3 relative">
-      {toast && <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded bg-accent-ink text-white dark:text-accent-on text-sm shadow-lg">{toast}</div>}
+      {toast && <div role="status" className="fixed bottom-4 max-lg:bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded bg-accent-ink text-white dark:text-accent-on text-sm shadow-lg">{toast}</div>}
 
       {/* Server tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {servers.map((s) => (
           <button key={s} onClick={() => { setQ(''); goto('/', s) }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 text-sm font-mono rounded border ${server === s ? 'border-accent-ink text-text-primary bg-surface-raised' : 'border-border-default text-text-secondary'}`}>
+            aria-pressed={server === s}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 max-lg:min-h-10 text-sm font-mono rounded border ${server === s ? 'border-accent-ink text-text-primary bg-surface-raised' : 'border-border-default text-text-secondary'}`}>
             <HardDrive aria-hidden className="h-3.5 w-3.5" /> {s}
           </button>
         ))}
         <div className="flex-1" />
         <button onClick={() => fileInput.current?.click()} disabled={uploading || !!hits}
-          className="inline-flex items-center gap-1.5 px-3 py-1 text-sm border border-border-default rounded text-text-primary disabled:opacity-50">
+          className="inline-flex items-center gap-1.5 px-3 py-1 max-lg:min-h-10 text-sm border border-border-default rounded text-text-primary disabled:opacity-50">
           {uploading ? 'Uploading…' : <><Upload aria-hidden className="h-3.5 w-3.5" /> Upload</>}
         </button>
         <input ref={fileInput} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onUpload(f) }} />
@@ -320,15 +324,16 @@ export default function FilesPanel() {
       {/* Search row */}
       <div className="flex items-center gap-2 flex-wrap">
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void runSearch() }}
-          placeholder={inside ? 'Ask about the contents, e.g. “FAR for a 2000 sq m plot”…' : 'Search files…'} className="px-2 py-1 text-sm border border-border-default rounded bg-transparent text-text-primary flex-1 min-w-[140px]" />
-        <button onClick={() => void runSearch()} className="px-3 py-1 text-sm border border-border-default rounded text-text-secondary">Go</button>
+          placeholder={inside ? 'Ask about the contents, e.g. “FAR for a 2000 sq m plot”…' : 'Search files…'}
+          aria-label={inside ? 'Search inside files' : 'Search files'} className="px-2 py-1 max-lg:min-h-10 text-sm border border-border-default rounded bg-transparent text-text-primary flex-1 min-w-[140px]" />
+        <button type="button" onClick={() => void runSearch()} className="px-3 py-1 max-lg:min-h-10 text-sm border border-border-default rounded text-text-secondary">Go</button>
         {!inside && (
-          <label className="flex items-center gap-1 text-xs text-text-secondary select-none">
+          <label className="flex items-center gap-1 max-lg:min-h-10 text-xs text-text-secondary select-none">
             <input type="checkbox" checked={inFolder} onChange={(e) => setInFolder(e.target.checked)} />
             in this folder
           </label>
         )}
-        <label className="flex items-center gap-1 text-xs text-text-secondary select-none" title="Search the text inside PDFs, Word, Excel and text files, by meaning">
+        <label className="flex items-center gap-1 max-lg:min-h-10 text-xs text-text-secondary select-none" title="Search the text inside PDFs, Word, Excel and text files, by meaning">
           <input type="checkbox" checked={inside} onChange={(e) => { setInside(e.target.checked); setHits(null); setContent(null) }} />
           search inside files
         </label>
@@ -337,34 +342,34 @@ export default function FilesPanel() {
       {/* Nav bar */}
       {!hits && !content && (
         <div className="flex items-center gap-2 text-sm font-mono text-text-secondary">
-          <button onClick={back} disabled={histIdx === 0} className="px-2 py-0.5 rounded border border-border-default disabled:opacity-40" title="Back">◀</button>
-          <button onClick={forward} disabled={histIdx >= maxIdx} className="px-2 py-0.5 rounded border border-border-default disabled:opacity-40" title="Forward">▶</button>
-          <button onClick={up} disabled={path === '/'} className="px-2 py-0.5 rounded border border-border-default disabled:opacity-40" title="Up one folder">▲ Up</button>
-          <div className="flex items-center gap-1 flex-wrap overflow-hidden">
-            <button onClick={() => goto('/')} className="hover:text-text-primary">{server}</button>
+          <button onClick={back} disabled={histIdx === 0} aria-label="Back" className="shrink-0 px-2 py-0.5 max-lg:min-h-10 max-lg:min-w-10 rounded border border-border-default disabled:opacity-40" title="Back">◀</button>
+          <button onClick={forward} disabled={histIdx >= maxIdx} aria-label="Forward" className="shrink-0 px-2 py-0.5 max-lg:min-h-10 max-lg:min-w-10 rounded border border-border-default disabled:opacity-40" title="Forward">▶</button>
+          <button onClick={up} disabled={path === '/'} className="shrink-0 whitespace-nowrap px-2 py-0.5 max-lg:min-h-10 rounded border border-border-default disabled:opacity-40" title="Up one folder">▲ Up</button>
+          <div className="flex items-center gap-1 flex-wrap min-w-0 overflow-hidden">
+            <button onClick={() => goto('/')} className="max-lg:min-h-10 hover:text-text-primary">{server}</button>
             {crumbs.map((c, i) => (
               <span key={i} className="flex items-center gap-1">
                 <span>/</span>
-                <button onClick={() => goto('/' + crumbs.slice(0, i + 1).join('/'))} className="hover:text-text-primary">{c}</button>
+                <button onClick={() => goto('/' + crumbs.slice(0, i + 1).join('/'))} className="max-lg:min-h-10 break-all text-left hover:text-text-primary">{c}</button>
               </span>
             ))}
           </div>
         </div>
       )}
 
-      {err && <div className="text-sm text-red-500">{err}</div>}
+      {err && <div role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</div>}
       {loading && <div className="text-sm text-text-secondary">Loading…</div>}
 
       {/* Search results */}
       {hits && (
-        <div className="border border-border-default rounded divide-y divide-border-default">
-          <div className="px-3 py-2 text-xs font-mono text-text-secondary flex justify-between">
+        <div className="border border-border-default rounded-lg bg-surface-raised divide-y divide-border-default overflow-hidden">
+          <div className="px-3 py-2 gap-3 text-xs font-mono text-text-secondary flex items-center justify-between bg-background-secondary">
             <span>{hits.length} result{hits.length === 1 ? '' : 's'} for “{q}”{inFolder ? ' in this folder' : ''}</span>
-            <button onClick={() => setHits(null)} className="hover:text-text-primary">✕ clear</button>
+            <button onClick={() => setHits(null)} className="shrink-0 inline-flex items-center max-lg:min-h-10 max-lg:-my-2 hover:text-text-primary">✕ clear</button>
           </div>
           {hits.map((h) => (
-            <div key={h.path} className="px-3 py-2 text-sm flex items-center gap-2">
-              <button onClick={() => (h.isDir ? (setHits(null), goto(h.path)) : view(h.path))} className="flex items-center gap-2 flex-1 text-left min-w-0" title={h.path}>
+            <div key={h.path} className="px-3 py-2 max-lg:py-0.5 text-sm flex items-center gap-2">
+              <button onClick={() => (h.isDir ? (setHits(null), goto(h.path)) : view(h.path))} className="flex items-center gap-2 flex-1 max-lg:min-h-10 text-left min-w-0" title={h.path}>
                 <EntryIcon e={h} />
                 <span className="text-text-primary truncate">{h.name}</span>
                 <span className="text-text-secondary text-xs font-mono truncate hidden sm:inline">{h.path}</span>
@@ -378,10 +383,10 @@ export default function FilesPanel() {
 
       {/* Content search results: passages inside documents */}
       {content && (
-        <div className="border border-border-default rounded divide-y divide-border-default">
-          <div className="px-3 py-2 text-xs font-mono text-text-secondary flex justify-between">
+        <div className="border border-border-default rounded-lg bg-surface-raised divide-y divide-border-default overflow-hidden">
+          <div className="px-3 py-2 gap-3 text-xs font-mono text-text-secondary flex items-center justify-between bg-background-secondary">
             <span>{content.matches.length} passage{content.matches.length === 1 ? '' : 's'} inside files for “{q}”</span>
-            <button onClick={() => setContent(null)} className="hover:text-text-primary">✕ clear</button>
+            <button onClick={() => setContent(null)} className="shrink-0 inline-flex items-center max-lg:min-h-10 max-lg:-my-2 hover:text-text-primary">✕ clear</button>
           </div>
           {content.requirement && (
             content.allMatched ? (
@@ -389,7 +394,7 @@ export default function FilesPanel() {
                 Every result covers <span className="font-medium text-text-primary">{content.requirement}</span>.
               </div>
             ) : (
-              <div className="px-3 py-2 text-xs text-amber-700 bg-amber-50">
+              <div className="px-3 py-2 text-xs text-amber-800 bg-amber-50 dark:text-amber-300 dark:bg-amber-500/10">
                 No passage covers <span className="font-medium">{content.requirement}</span> together. Showing the closest passages instead.
               </div>
             )
@@ -403,18 +408,18 @@ export default function FilesPanel() {
                   <span className="text-text-primary truncate">{m.fileName}</span>
                 </a>
                 <button onClick={() => { setContent(null); goto(parentOf(m.path), m.server) }}
-                  className="shrink-0 text-xs text-text-secondary hover:text-text-primary" title="Open the folder this file is in">
+                  className="shrink-0 max-lg:min-h-10 text-xs text-text-secondary hover:text-text-primary" title="Open the folder this file is in">
                   Open folder
                 </button>
                 <span className="text-text-secondary text-xs font-mono shrink-0">{Math.round(m.score * 100)}%</span>
               </div>
               <div className="text-text-secondary text-xs font-mono truncate">{m.server} {m.path}</div>
               {m.matchedRow && (
-                <p className="text-xs font-mono px-2 py-1 rounded bg-surface-raised text-text-primary">
+                <p className="text-xs font-mono px-2 py-1 rounded bg-surface-raised text-text-primary break-words">
                   <span className="text-text-secondary">Matching row:</span> {m.matchedRow}
                 </p>
               )}
-              <p className="text-text-secondary text-xs leading-relaxed line-clamp-4 whitespace-pre-wrap">{m.excerpt}</p>
+              <p className="text-text-secondary text-xs leading-relaxed line-clamp-4 whitespace-pre-wrap break-words">{m.excerpt}</p>
             </div>
           ))}
           {content.matches.length === 0 && !loading && (
@@ -425,13 +430,13 @@ export default function FilesPanel() {
 
       {/* Folder listing */}
       {!hits && !content && !loading && (
-        <div className="border border-border-default rounded divide-y divide-border-default">
+        <div className="border border-border-default rounded-lg bg-surface-raised divide-y divide-border-default overflow-hidden">
           {items.map((e) => (
-            <div key={e.name} className="px-3 py-2 text-sm flex items-center gap-2">
-              <button onClick={() => (e.isDir ? goto(joinPath(path, e.name)) : view(joinPath(path, e.name)))} className="flex items-center gap-2 flex-1 text-left min-w-0">
+            <div key={e.name} className="px-3 py-2 max-lg:py-0.5 text-sm flex items-center gap-2">
+              <button onClick={() => (e.isDir ? goto(joinPath(path, e.name)) : view(joinPath(path, e.name)))} className="flex items-center gap-2 flex-1 max-lg:min-h-10 text-left min-w-0">
                 <EntryIcon e={e} />
                 <span className="text-text-primary truncate">{e.name}</span>
-                {!e.isDir && <span className="text-text-secondary text-xs">{fmtSize(e.size)}</span>}
+                {!e.isDir && <span className="text-text-secondary text-xs shrink-0">{fmtSize(e.size)}</span>}
               </button>
               {!e.isDir && <FileActions p={joinPath(path, e.name)} name={e.name} />}
             </div>
@@ -452,16 +457,17 @@ function EmailDialog({ file, onCancel, onSend }: { file: { name: string }; onCan
   const [sending, setSending] = useState(false)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onCancel}>
-      <div className="bg-surface-base border border-border-default rounded-lg p-4 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
-        <div className="text-sm font-medium text-text-primary">Email “{file.name}”</div>
-        <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recipient email"
-          className="w-full px-2 py-1.5 text-sm border border-border-default rounded bg-transparent text-text-primary" />
-        <textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Message (optional)" rows={3}
+      <div role="dialog" aria-modal="true" aria-labelledby="files-email-title" onKeyDown={(e) => { if (e.key === 'Escape') onCancel() }}
+        className="bg-surface-base border border-border-default rounded-lg p-4 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
+        <div id="files-email-title" className="text-sm font-medium text-text-primary break-words">Email “{file.name}”</div>
+        <input autoFocus type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Recipient email" aria-label="Recipient email"
+          className="w-full max-lg:min-h-10 px-2 py-1.5 text-sm border border-border-default rounded bg-transparent text-text-primary" />
+        <textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Message (optional)" aria-label="Message (optional)" rows={3}
           className="w-full px-2 py-1.5 text-sm border border-border-default rounded bg-transparent text-text-primary" />
         <div className="flex justify-end gap-2">
-          <button onClick={onCancel} className="px-3 py-1 text-sm text-text-secondary">Cancel</button>
-          <button disabled={!to.trim() || sending} onClick={async () => { setSending(true); await onSend(to.trim(), msg); setSending(false) }}
-            className="px-3 py-1 text-sm rounded bg-accent-ink text-white dark:text-accent-on disabled:opacity-50">{sending ? 'Sending…' : 'Send'}</button>
+          <button type="button" onClick={onCancel} className="px-3 py-1 max-lg:min-h-10 text-sm text-text-secondary">Cancel</button>
+          <button type="button" disabled={!to.trim() || sending} onClick={async () => { setSending(true); await onSend(to.trim(), msg); setSending(false) }}
+            className="px-3 py-1 max-lg:min-h-10 text-sm rounded bg-accent-ink text-white dark:text-accent-on disabled:opacity-50">{sending ? 'Sending…' : 'Send'}</button>
         </div>
       </div>
     </div>
