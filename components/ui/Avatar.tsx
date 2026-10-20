@@ -56,10 +56,11 @@ export default function Avatar({
   return (
     <div
       className={`${container} ${ring} rounded-full bg-background-tertiary flex items-center justify-center shrink-0`}
+      role="img"
       aria-label={name}
       title={name}
     >
-      <span className={`${text} font-mono text-text-secondary font-medium select-none`}>
+      <span aria-hidden="true" className={`${text} font-mono text-text-secondary font-medium select-none`}>
         {getInitials(name)}
       </span>
     </div>

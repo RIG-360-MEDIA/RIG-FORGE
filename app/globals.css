@@ -32,8 +32,8 @@
   --c-accent-spark-muted: 229 90 56;
 
   --c-status-success: 133 217 51;
-  --c-status-warning: 255 138 0;
-  --c-status-danger: 255 77 77;
+  --c-status-warning: 180 83 9;      /* was 255 138 0 (2.4:1 on white); 5.0:1 now */
+  --c-status-danger: 209 20 39;      /* was 255 77 77 (3.3:1 on white); 5.5:1 now, same hue */
   --c-status-offline: 154 154 154;
 
   --c-bubble-mine: 237 231 251;       /* light purple sent bubble */
