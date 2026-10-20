@@ -62,8 +62,8 @@ export default function ChangePasswordPage() {
       <div className="w-full max-w-md">
         {/* Header */}
         <div className="mb-8 text-center">
-          <p className="flex items-center justify-center gap-1.5 font-mono text-[10px] text-accent-ink tracking-widest uppercase mb-2">
-            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+          <p className="flex items-center justify-center gap-1.5 font-mono text-[11px] text-text-secondary tracking-widest uppercase mb-2">
+            <AlertTriangle className="h-3 w-3 text-accent-ink" aria-hidden="true" />
             ACTION REQUIRED
           </p>
           <h1 className="font-mono font-bold text-2xl text-primary tracking-tight">
@@ -76,7 +76,7 @@ export default function ChangePasswordPage() {
         </div>
 
         {/* Card */}
-        <div className="bg-surface-raised border border-border-default p-8">
+        <div className="bg-surface-raised border border-border-default rounded-2xl p-8">
           {success ? (
             <div className="text-center py-4">
               <p className="text-accent-ink font-mono text-sm mb-1">✓ Password changed successfully!</p>
@@ -86,22 +86,26 @@ export default function ChangePasswordPage() {
             <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-5">
               {/* Current (temp) password */}
               <div>
-                <label className="font-mono text-[10px] text-muted tracking-widest uppercase block mb-2">
+                <label htmlFor="cp-current" className="font-mono text-[11px] text-muted tracking-widest uppercase block mb-2">
                   Temporary Password
                 </label>
                 <div className="relative">
                   <input
+                    id="cp-current"
+                    autoComplete="current-password"
                     type={showCurrent ? 'text' : 'password'}
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Enter your temporary password"
                     required
-                    className="w-full bg-background-primary border border-border-default px-4 py-3 pr-16 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
+                    className="w-full bg-background-primary border border-border-default rounded-lg px-4 py-3 pr-16 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowCurrent((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[10px] text-muted hover:text-accent-ink tracking-widest transition-colors"
+                    aria-label={showCurrent ? 'Hide temporary password' : 'Show temporary password'}
+                    aria-pressed={showCurrent}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-10 px-2 font-mono text-[11px] text-muted hover:text-accent-ink tracking-widest transition-colors"
                   >
                     {showCurrent ? 'HIDE' : 'SHOW'}
                   </button>
@@ -110,23 +114,27 @@ export default function ChangePasswordPage() {
 
               {/* New password */}
               <div>
-                <label className="font-mono text-[10px] text-muted tracking-widest uppercase block mb-2">
+                <label htmlFor="cp-new" className="font-mono text-[11px] text-muted tracking-widest uppercase block mb-2">
                   New Password
                 </label>
                 <div className="relative">
                   <input
+                    id="cp-new"
+                    autoComplete="new-password"
                     type={showNew ? 'text' : 'password'}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Min. 8 characters"
                     required
                     minLength={8}
-                    className="w-full bg-background-primary border border-border-default px-4 py-3 pr-16 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
+                    className="w-full bg-background-primary border border-border-default rounded-lg px-4 py-3 pr-16 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowNew((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[10px] text-muted hover:text-accent-ink tracking-widest transition-colors"
+                    aria-label={showNew ? 'Hide new password' : 'Show new password'}
+                    aria-pressed={showNew}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-10 px-2 font-mono text-[11px] text-muted hover:text-accent-ink tracking-widest transition-colors"
                   >
                     {showNew ? 'HIDE' : 'SHOW'}
                   </button>
@@ -135,27 +143,29 @@ export default function ChangePasswordPage() {
 
               {/* Confirm password */}
               <div>
-                <label className="font-mono text-[10px] text-muted tracking-widest uppercase block mb-2">
+                <label htmlFor="cp-confirm" className="font-mono text-[11px] text-muted tracking-widest uppercase block mb-2">
                   Confirm New Password
                 </label>
                 <input
+                  id="cp-confirm"
+                  autoComplete="new-password"
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat new password"
                   required
-                  className="w-full bg-background-primary border border-border-default px-4 py-3 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
+                  className="w-full bg-background-primary border border-border-default rounded-lg px-4 py-3 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors"
                 />
               </div>
 
               {error && (
-                <p className="font-mono text-xs text-status-danger">{error}</p>
+                <p role="alert" className="font-mono text-xs text-status-danger">{error}</p>
               )}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest py-3 transition-colors duration-150"
+                className="w-full rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest py-3 transition-colors duration-150"
               >
                 {loading ? 'SAVING...' : 'SET NEW PASSWORD'}
               </button>
@@ -163,7 +173,7 @@ export default function ChangePasswordPage() {
           )}
         </div>
 
-        <p className="font-mono text-[10px] text-muted text-center mt-4 tracking-wide">
+        <p className="font-mono text-[11px] text-muted text-center mt-4 tracking-wide">
           {APP_NAME_UPPER} — INTERNAL USE ONLY
         </p>
       </div>

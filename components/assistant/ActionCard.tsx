@@ -80,7 +80,7 @@ export default function ActionCard({
     return (
       <Wrapper tone="muted">
         <Row>
-          <span className="font-mono text-[10px] tracking-widest text-text-muted">CANCELLED</span>
+          <span className="font-mono text-[11px] tracking-[0.14em] text-text-muted">CANCELLED</span>
           <span className="text-sm text-text-secondary">{action.label}</span>
         </Row>
       </Wrapper>
@@ -92,10 +92,10 @@ export default function ActionCard({
       <Wrapper tone="error">
         <div className="flex flex-col gap-1">
           <Row>
-            <span className="text-sm font-medium text-red-700">Action failed</span>
+            <span className="text-sm font-medium text-red-700 dark:text-red-300">Action failed</span>
           </Row>
           {action.errorText && (
-            <p className="text-xs text-red-600">{action.errorText}</p>
+            <p className="text-xs text-red-600 dark:text-red-400">{action.errorText}</p>
           )}
         </div>
       </Wrapper>
@@ -108,17 +108,17 @@ export default function ActionCard({
     <Wrapper tone="default">
       <div className="flex flex-col gap-2">
         <Row>
-          <span className="font-mono text-[10px] tracking-widest text-text-primary">
+          <span className="font-mono text-[11px] tracking-[0.14em] text-text-muted">
             CONFIRM ACTION
           </span>
         </Row>
-        <p className="text-sm text-text-primary leading-snug">{action.label}</p>
+        <p className="text-[15px] text-text-primary leading-snug">{action.label}</p>
         <div className="flex gap-2 pt-1">
           <button
             type="button"
             onClick={confirm}
             disabled={busy}
-            className="flex-1 h-9 px-3 bg-[#1A1A1A] text-white text-xs font-medium rounded-lg hover:bg-[#333] disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+            className="flex-1 h-9 max-xl:h-10 px-3 bg-[#1A1A1A] text-white text-xs font-medium rounded-lg hover:bg-[#333] dark:bg-[#EDEDEA] dark:text-[#1A1A1A] dark:hover:bg-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
           >
             {busy ? 'Doing it...' : 'Confirm'}
           </button>
@@ -126,7 +126,7 @@ export default function ActionCard({
             type="button"
             onClick={cancel}
             disabled={busy}
-            className="flex-1 h-9 px-3 bg-surface-raised border border-border-default text-xs text-text-secondary hover:text-text-primary rounded-lg transition-colors disabled:opacity-60"
+            className="flex-1 h-9 max-xl:h-10 px-3 bg-surface-raised border border-border-default text-xs text-text-secondary hover:text-text-primary rounded-lg transition-colors disabled:opacity-60"
           >
             Cancel
           </button>
@@ -146,13 +146,15 @@ function Wrapper({
   children: React.ReactNode
 }) {
   const toneClasses = {
-    default: 'bg-surface-highlight border border-border-default',
-    success: 'bg-emerald-50 border border-emerald-200',
-    error: 'bg-red-50 border border-red-200',
-    muted: 'bg-surface-mid border border-border-subtle',
+    default: 'bg-surface-raised border border-border-default shadow-sm',
+    // Success text used to inherit the theme's text colour, so in dark mode it
+    // was near-white on this pale green. Dark variants keep both tones readable.
+    success: 'bg-emerald-50 border border-emerald-200 text-emerald-950 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-text-primary',
+    error: 'bg-red-50 border border-red-200 dark:bg-red-500/10 dark:border-red-500/30',
+    muted: 'bg-surface-highlight border border-border-default',
   }
   return (
-    <div className={`mt-2 px-3 py-2.5 rounded-xl ${toneClasses[tone]}`}>{children}</div>
+    <div className={`px-4 py-3 rounded-xl ${toneClasses[tone]}`}>{children}</div>
   )
 }
 
@@ -207,7 +209,7 @@ function linkify(text: string): React.ReactNode[] {
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
+        className="text-emerald-700 dark:text-emerald-400 underline underline-offset-2 hover:text-emerald-800 dark:hover:text-emerald-300"
       >
         {url}
       </a>,

@@ -24,12 +24,13 @@ interface Status {
  *
  * Default export wraps the inner component in <Suspense> because
  * useSearchParams() requires a suspense boundary during prerendering
- * (Next.js 14+ App Router rule). Fallback is `null` to match the
- * existing "loading" state of the inner component.
+ * (Next.js 14+ App Router rule). The fallback is the same placeholder the
+ * inner component shows while loading, so the card does not pop in and push
+ * the rest of the page down (that shift was most of /dashboard/profile CLS).
  */
 export default function GoogleConnectCard() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<CardPlaceholder />}>
       <GoogleConnectCardInner />
     </Suspense>
   )
@@ -82,19 +83,20 @@ function GoogleConnectCardInner() {
     })()
   }, [params])
 
-  if (loading) return null
+  if (loading) return <CardPlaceholder />
   if (!status) return null
 
   // Server doesn't have Google OAuth configured — admin needs to set
   // GOOGLE_CLIENT_ID etc. in env. Show a quiet hint, not a button.
   if (!status.configured) {
     return (
-      <div className="bg-surface-raised border border-border-default rounded-2xl p-5 mb-4">
+      <div className="bg-surface-raised border border-border-default rounded-2xl p-6 mb-4">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-sm font-mono uppercase tracking-widest text-text-primary">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">Integration</p>
+            <h2 className="mt-1 text-base font-semibold text-text-primary">
               Google Calendar
-            </h3>
+            </h2>
             <p className="text-xs text-text-muted mt-1">
               Not yet enabled on this server. An admin needs to configure the
               integration before users can connect.
@@ -130,12 +132,13 @@ function GoogleConnectCardInner() {
   }
 
   return (
-    <div className="bg-surface-raised border border-border-default rounded-2xl p-5 mb-4">
-      <div className="flex items-start justify-between gap-4">
+    <div className="bg-surface-raised border border-border-default rounded-2xl p-6 mb-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex-1">
-          <h3 className="text-sm font-mono uppercase tracking-widest text-text-primary">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">Integration</p>
+          <h2 className="mt-1 text-base font-semibold text-text-primary">
             Google Workspace
-          </h3>
+          </h2>
           {status.connected ? (
             <>
               <p className="text-sm text-text-primary mt-2">
@@ -162,10 +165,10 @@ function GoogleConnectCardInner() {
             </p>
           ) : (
             <>
-              <p className="text-sm text-text-secondary mt-2">
+              <p className="text-[15px] text-text-primary mt-2">
                 Let Forgie use your Calendar, Gmail, and Drive on your behalf.
               </p>
-              <p className="text-xs text-text-muted mt-1">
+              <p className="text-[13px] text-text-secondary mt-1">
                 Forgie can schedule meetings, send emails, and create folders/docs.
                 Read access is limited to what you authorize. Disconnect any time.
               </p>
@@ -177,13 +180,13 @@ function GoogleConnectCardInner() {
             </p>
           )}
         </div>
-        <div className="shrink-0 flex flex-col gap-2">
+        <div className="shrink-0 flex flex-row sm:flex-col gap-2">
           {status.connected && !(status.features?.gmail && status.features?.drive) && (
             <button
               type="button"
               onClick={connect}
               disabled={busy}
-              className="h-9 px-4 text-sm font-medium rounded-lg bg-[#1A1A1A] text-white hover:bg-[#333] transition-colors disabled:opacity-50"
+              className="h-9 max-lg:h-10 px-4 text-sm font-medium rounded-lg bg-[#1A1A1A] text-white hover:bg-[#333] dark:bg-[#EDEDEA] dark:text-[#1A1A1A] dark:hover:bg-white transition-colors disabled:opacity-50"
             >
               Reconnect
             </button>
@@ -193,15 +196,35 @@ function GoogleConnectCardInner() {
             onClick={status.connected ? disconnect : connect}
             disabled={busy}
             className={[
-              'h-9 px-4 text-sm font-medium rounded-lg transition-colors disabled:opacity-50',
+              'h-9 max-lg:h-10 px-4 text-sm font-medium rounded-lg transition-colors disabled:opacity-50',
               status.connected
                 ? 'bg-surface-raised border border-border-default text-text-secondary hover:text-text-primary'
-                : 'bg-[#1A1A1A] text-white hover:bg-[#333]',
+                : 'bg-[#1A1A1A] text-white hover:bg-[#333] dark:bg-[#EDEDEA] dark:text-[#1A1A1A] dark:hover:bg-white',
             ].join(' ')}
           >
             {busy ? '...' : status.connected ? 'Disconnect' : status.needsReconnect ? 'Reconnect Google' : 'Connect Google'}
           </button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+// Same box, title and button footprint as the not-connected card, so swapping
+// it for the real card once /api/auth/google/status answers moves nothing.
+function CardPlaceholder() {
+  return (
+    <div className="bg-surface-raised border border-border-default rounded-2xl p-6 mb-4" aria-busy="true">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex-1 min-h-[118px] max-sm:min-h-[160px]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">Integration</p>
+          <h2 className="mt-1 text-base font-semibold text-text-primary">
+            Google Workspace
+          </h2>
+          <div className="mt-3 h-3 w-4/5 rounded bg-background-tertiary forge-shimmer" />
+          <div className="mt-3 h-3 w-3/5 rounded bg-background-tertiary forge-shimmer" />
+        </div>
+        <div className="shrink-0 h-9 max-lg:h-10 w-[132px] rounded-lg bg-background-tertiary forge-shimmer" />
       </div>
     </div>
   )

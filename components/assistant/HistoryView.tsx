@@ -35,15 +35,15 @@ export default function HistoryView() {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5">
+    <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5 bg-background-secondary">
       <div className="flex items-center justify-between px-1 pb-2">
-        <span className="font-mono text-[10px] tracking-widest text-text-muted">
+        <span className="font-mono text-[11px] tracking-[0.14em] text-text-muted">
           PAST CONVERSATIONS
         </span>
         <button
           type="button"
           onClick={handleNew}
-          className="font-mono text-[10px] tracking-widest text-text-primary hover:text-accent-ink transition-colors"
+          className="font-mono text-[11px] tracking-[0.14em] text-text-primary hover:text-accent-ink transition-colors max-xl:min-h-10 max-xl:px-2 max-xl:-mr-2"
         >
           + NEW CHAT
         </button>
@@ -61,7 +61,7 @@ export default function HistoryView() {
           <button
             type="button"
             onClick={handleNew}
-            className="font-mono text-xs tracking-widest text-text-primary underline underline-offset-2"
+            className="font-mono text-xs tracking-widest text-text-primary underline underline-offset-2 max-xl:min-h-10 max-xl:px-2"
           >
             START ONE
           </button>
@@ -75,11 +75,12 @@ export default function HistoryView() {
             key={c.id}
             type="button"
             onClick={() => void handleSelect(c.id)}
+            aria-current={isActive ? 'true' : undefined}
             className={[
-              'w-full text-left px-3 py-2.5 rounded-xl transition-colors',
+              'w-full text-left px-3 py-2.5 rounded-xl border transition-colors',
               isActive
-                ? 'bg-[#1A1A1A] text-white'
-                : 'bg-surface-highlight text-text-primary hover:bg-surface-highlight',
+                ? 'border-transparent bg-[#1A1A1A] text-white dark:bg-[#EDEDEA] dark:text-[#1A1A1A]'
+                : 'bg-surface-raised border-border-default text-text-primary hover:border-border-strong',
             ].join(' ')}
           >
             <div className="flex items-start justify-between gap-2">
@@ -87,14 +88,18 @@ export default function HistoryView() {
                 {c.title ?? 'Untitled conversation'}
               </span>
               {c.isPinned && (
-                <span className={`shrink-0 text-[10px] ${isActive ? 'text-white/70' : 'text-text-muted'}`}>
+                <span
+                  className={`shrink-0 text-[10px] ${isActive ? 'text-white/70 dark:text-[#1A1A1A]/70' : 'text-text-muted'}`}
+                  role="img"
+                  aria-label="Pinned"
+                >
                   ★
                 </span>
               )}
             </div>
             <p
-              className={`text-[10px] font-mono mt-1 tracking-wide ${
-                isActive ? 'text-white/60' : 'text-text-muted'
+              className={`text-[11px] font-mono mt-1 tracking-wide ${
+                isActive ? 'text-white/70 dark:text-[#1A1A1A]/70' : 'text-text-muted'
               }`}
             >
               {c.messageCount} message{c.messageCount === 1 ? '' : 's'} ·{' '}

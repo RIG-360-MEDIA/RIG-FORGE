@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { ChevronRight } from 'lucide-react'
 
 import { useAuth } from '@/hooks/useAuth'
 import { isAdminRole } from '@/lib/roles'
@@ -20,7 +21,8 @@ const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 function projectStatusClass(status: string): string {
   switch (status) {
     case 'ACTIVE':    return 'text-accent-ink border-status-success'
-    case 'ON_HOLD':   return 'text-status-warning border-status-warning'
+    // Orange text was 2.1:1 at 11px; the orange stays on the border.
+    case 'ON_HOLD':   return 'text-text-secondary border-status-warning'
     case 'COMPLETED': return 'text-accent-ink border-accent'
     default:          return 'text-text-muted border-border-default'
   }
@@ -58,7 +60,9 @@ function formatMemberSince(date: Date | string): string {
 
 function SkeletonCard({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="bg-background-secondary border border-border-default p-6 space-y-3">
+    <div className={CARD + ' space-y-3'} aria-busy="true">
+      <div className="h-3 w-24 bg-background-tertiary forge-shimmer rounded" />
+      <div className="h-4 w-40 bg-background-tertiary forge-shimmer rounded mb-2" />
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
@@ -218,12 +222,17 @@ export default function ProfilePage() {
 
   // ── Loading / error states ────────────────────────────────────────────
 
-  if (authLoading || profileLoading) {
+  // Skeletons only for the first load. Refetches (after saving a log or the
+  // personal email) used to swap the whole page for skeletons, which wiped the
+  // "Saved" confirmation and flashed every card.
+  if (authLoading || (profileLoading && !profileData)) {
     return (
       <div className="max-w-2xl mx-auto py-8 px-4 space-y-4">
         {/* Forgie integrations render immediately — don't make the user
             wait for the profile fetch to see the Google connect card. */}
         <GoogleConnectCard />
+        {/* After the card: as first child it took space-y margin off the card and shifted it. */}
+        <h1 className="sr-only">Profile</h1>
         <SkeletonCard rows={4} />
         <SkeletonCard rows={3} />
         <SkeletonCard rows={5} />
@@ -235,8 +244,10 @@ export default function ProfilePage() {
     return (
       <div className="max-w-2xl mx-auto py-8 px-4 space-y-4">
         <GoogleConnectCard />
-        <div className="bg-background-secondary border border-status-danger p-6 text-center">
-          <p className="font-mono text-sm text-status-danger">{profileError}</p>
+        {/* After the card: as first child it took space-y margin off the card and shifted it. */}
+        <h1 className="sr-only">Profile</h1>
+        <div role="alert" className="bg-surface-raised border border-status-danger/40 rounded-2xl p-6 text-center">
+          <p className="text-sm text-text-primary">Your profile could not be loaded: {profileError}</p>
           <button
             type="button"
             onClick={() => void fetchProfile()}
@@ -255,6 +266,8 @@ export default function ProfilePage() {
     return (
       <div className="max-w-2xl mx-auto py-8 px-4 space-y-4">
         <GoogleConnectCard />
+        {/* After the card: as first child it took space-y margin off the card and shifted it. */}
+        <h1 className="sr-only">Profile</h1>
       </div>
     )
   }
@@ -267,6 +280,8 @@ export default function ProfilePage() {
     dailyLogsThisWeek,
   } = profileData
 
+  const activeDays = activityThisWeek.filter((d) => d.wasActive).length
+
   return (
     <div className="max-w-2xl mx-auto py-8 px-4 space-y-4">
 
@@ -274,7 +289,7 @@ export default function ProfilePage() {
       <GoogleConnectCard />
 
       {/* ── Header card ──────────────────────────────────────────────── */}
-      <div className="bg-background-secondary border border-border-default p-6">
+      <section className={CARD}>
         <div className="flex items-start gap-5">
           {/* Avatar */}
           <div
@@ -288,21 +303,22 @@ export default function ProfilePage() {
 
           {/* Info */}
           <div className="flex-1 min-w-0">
-            <h1 className="font-mono text-lg font-bold text-text-primary truncate">
+            <p className={LABEL}>Profile</p>
+            <h1 className="mt-1 text-xl font-semibold text-text-primary truncate">
               {profileUser.name}
             </h1>
-            <p className="font-mono text-xs text-text-secondary mt-0.5 truncate">
+            <p className="text-sm text-text-secondary mt-0.5 truncate">
               {profileUser.email}
             </p>
 
-            <div className="flex items-center gap-3 mt-2 flex-wrap">
+            <div className="flex items-center gap-3 mt-3 flex-wrap">
               {/* Role badge */}
-              <span className="font-mono text-[10px] tracking-widest border border-border-default px-2 py-0.5 text-text-muted">
-                {profileUser.role}
+              <span className="font-mono text-[11px] tracking-[0.12em] border border-border-default rounded px-2 py-0.5 text-text-secondary">
+                {profileUser.role.replace('_', ' ')}
               </span>
 
               {/* Status */}
-              <span className="flex items-center gap-1.5 font-mono text-[10px] tracking-widest">
+              <span className="flex items-center gap-1.5 font-mono text-[11px] tracking-[0.12em]">
                 <span
                   className={[
                     'inline-block w-1.5 h-1.5 rounded-full',
@@ -310,95 +326,105 @@ export default function ProfilePage() {
                       ? 'bg-status-success'
                       : 'bg-text-muted',
                   ].join(' ')}
+                  aria-hidden="true"
                 />
                 {profileUser.currentStatus === 'WORKING' ? (
                   <span className="text-accent-ink">WORKING</span>
                 ) : (
-                  <span className="text-text-muted">NOT WORKING</span>
+                  <span className="text-text-secondary">NOT WORKING</span>
                 )}
               </span>
-            </div>
 
-            <p className="font-mono text-[10px] text-text-muted mt-2">
-              Member since {formatMemberSince(profileUser.createdAt)}
-            </p>
+              <span className="text-xs text-text-muted">
+                Member since {formatMemberSince(profileUser.createdAt)}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* ── Personal Contact ─────────────────────────────────────────── */}
-      <div className="bg-background-secondary border border-border-default p-6">
-        <h2 className="font-mono text-xs tracking-widest text-text-muted mb-4">
-          PERSONAL CONTACT
-        </h2>
+      <section className={CARD}>
+        <SectionHeader
+          label="Contact"
+          title={<label htmlFor="personal-email">Personal email</label>}
+        />
 
-        <div>
-          <label className="font-mono text-[10px] text-text-muted tracking-widest block mb-2">
-            PERSONAL EMAIL
-          </label>
+        <PersonalEmailCard initial={personalEmail} onSaved={() => void fetchProfile()} />
 
-          <PersonalEmailCard initial={personalEmail} onSaved={() => void fetchProfile()} />
-
-          <p className="font-mono text-[10px] text-text-muted mt-3">
-            If you sometimes email the team from a personal address, add it here so
-            those messages show up under Workspace → Mail “Work”. Not shown to teammates.
-          </p>
-        </div>
-      </div>
+        <p className="text-[13px] leading-relaxed text-text-secondary mt-3">
+          If you sometimes email the team from a personal address, add it here so
+          those messages show up under Workspace → Mail “Work”. Not shown to teammates.
+        </p>
+      </section>
 
       {/* ── Activity This Week ────────────────────────────────────────── */}
-      <div className="bg-background-secondary border border-border-default p-6">
-        <h2 className="font-mono text-xs tracking-widest text-text-muted mb-4">
-          ACTIVITY THIS WEEK
-        </h2>
+      <section className={CARD}>
+        <SectionHeader
+          label="This week"
+          title="Activity"
+          aside={
+            <span className="text-sm text-text-secondary">
+              <span className="font-semibold text-text-primary tabular-nums">{activeDays}</span> of{' '}
+              <span className="tabular-nums">{activityThisWeek.length}</span> days active
+            </span>
+          }
+        />
         <div className="flex items-end gap-3">
           {activityThisWeek.map((entry, i) => (
             <div key={entry.date} className="flex flex-col items-center gap-1.5">
               <span
                 className={[
-                  'w-4 h-4 rounded-full border',
+                  'w-5 h-5 rounded-full border',
                   entry.wasActive
                     ? 'bg-status-success border-status-success'
-                    : 'bg-transparent border-border-default',
+                    : 'bg-transparent border-border-strong',
                 ].join(' ')}
+                role="img"
                 aria-label={`${DAY_LABELS[i] ?? ''}: ${entry.wasActive ? 'active' : 'inactive'}`}
               />
-              <span className="font-mono text-[9px] text-text-muted">
+              <span className="font-mono text-[11px] text-text-muted" aria-hidden="true">
                 {DAY_LABELS[i] ?? ''}
               </span>
             </div>
           ))}
         </div>
-      </div>
+      </section>
 
       {/* ── My Projects ──────────────────────────────────────────────── */}
-      <div className="bg-background-secondary border border-border-default p-6">
-        <h2 className="font-mono text-xs tracking-widest text-text-muted mb-4">
-          MY PROJECTS
-        </h2>
+      <section className={CARD}>
+        <SectionHeader
+          label="Projects"
+          title="My projects"
+          aside={
+            projects.length > 0 ? (
+              <span className="text-sm font-semibold text-text-primary tabular-nums">{projects.length}</span>
+            ) : undefined
+          }
+        />
         {projects.length === 0 ? (
-          <p className="font-mono text-xs text-text-muted">
-            You haven&apos;t been assigned to any projects yet.
+          <p className="text-sm text-text-secondary">
+            You haven&apos;t been assigned to any projects yet. Projects you join will be listed here.
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border-default -my-1">
             {projects.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3">
+              <li key={p.id} className="flex items-center justify-between gap-3 py-2">
                 <Link
                   href={`/dashboard/projects/${p.id}`}
-                  className="font-mono text-xs text-text-primary hover:text-accent-ink transition-colors truncate"
+                  className="min-w-0 text-sm font-medium text-text-primary hover:text-accent-ink transition-colors truncate max-lg:py-2.5"
                 >
                   {p.name}
                 </Link>
                 <div className="flex items-center gap-2 shrink-0">
                   {p.isLead && (
-                    <span className="font-mono text-[9px] tracking-widest text-accent-ink border border-accent/40 px-1.5 py-0.5">
+                    <span className="font-mono text-[11px] tracking-[0.12em] rounded text-accent-ink bg-accent/15 px-1.5 py-0.5">
                       LEAD
                     </span>
                   )}
                   <span
                     className={[
-                      'font-mono text-[9px] tracking-widest border px-1.5 py-0.5',
+                      'font-mono text-[11px] tracking-[0.12em] rounded border px-1.5 py-0.5',
                       projectStatusClass(p.status),
                     ].join(' ')}
                   >
@@ -409,26 +435,37 @@ export default function ProfilePage() {
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
       {/* ── Daily Logs This Week ──────────────────────────────────────── */}
-      <div className="bg-background-secondary border border-border-default p-6">
-        <h2 className="font-mono text-xs tracking-widest text-text-muted mb-4">
-          DAILY LOGS THIS WEEK
-        </h2>
+      <section className={CARD}>
+        <SectionHeader
+          label="Daily log"
+          title="This week"
+          aside={
+            dailyLogsThisWeek.length > 0 ? (
+              <span className="text-sm text-text-secondary">
+                <span className="font-semibold text-text-primary tabular-nums">{dailyLogsThisWeek.length}</span>{' '}
+                {dailyLogsThisWeek.length === 1 ? 'entry' : 'entries'}
+              </span>
+            ) : undefined
+          }
+        />
 
         {dailyLogsThisWeek.length === 0 ? (
-          <p className="font-mono text-xs text-text-muted mb-6">No logs this week.</p>
+          <p className="text-sm text-text-secondary mb-5">
+            No logs this week yet. What you save below shows up here.
+          </p>
         ) : (
-          <ul className="space-y-4 mb-6">
+          <ul className="space-y-3 mb-5">
             {dailyLogsThisWeek.map((log) => (
-              <li key={log.date} className="border-l-2 border-border-default pl-3">
-                <p className="font-mono text-[10px] text-text-muted mb-1">
+              <li key={log.date} className="rounded-lg bg-surface-highlight border border-border-default px-3.5 py-2.5">
+                <p className="font-mono text-[11px] tracking-[0.12em] uppercase text-text-muted mb-1">
                   {formatDate(log.date)}
                 </p>
-                <p className="font-mono text-xs text-text-primary">{log.workSummary}</p>
+                <p className="text-sm leading-relaxed text-text-primary whitespace-pre-wrap">{log.workSummary}</p>
                 {log.notes && (
-                  <p className="font-mono text-[10px] text-text-secondary mt-1">{log.notes}</p>
+                  <p className="text-[13px] leading-relaxed text-text-secondary mt-1 whitespace-pre-wrap">{log.notes}</p>
                 )}
               </li>
             ))}
@@ -436,98 +473,112 @@ export default function ProfilePage() {
         )}
 
         {/* Write today's log */}
-        <div className="border-t border-border-default pt-4">
-          <p className="font-mono text-[10px] tracking-widest text-text-muted mb-3">
-            WRITE TODAY&apos;S LOG
-          </p>
+        <div className="border-t border-border-default pt-5">
+          <label htmlFor="today-log" className="block text-sm font-semibold text-text-primary mb-2">
+            Write today&apos;s log
+          </label>
           <textarea
+            id="today-log"
             value={todayLogText}
             onChange={(e) => setTodayLogText(e.target.value)}
             placeholder="What did you work on today?"
             rows={3}
-            className="w-full bg-background-primary border border-border-default font-mono text-xs text-text-primary placeholder:text-text-muted p-3 resize-none focus:outline-none focus:border-accent transition-colors"
+            className={FIELD + ' resize-none'}
           />
           <textarea
+            aria-label="Notes for today (optional)"
             value={todayLogNotes}
             onChange={(e) => setTodayLogNotes(e.target.value)}
             placeholder="Any notes? (optional)"
             rows={2}
-            className="w-full mt-2 bg-background-primary border border-border-default font-mono text-xs text-text-primary placeholder:text-text-muted p-3 resize-none focus:outline-none focus:border-accent transition-colors"
+            className={FIELD + ' mt-2 resize-none'}
           />
           <div className="flex items-center gap-3 mt-3">
             <button
               type="button"
               onClick={() => void handleSaveLog()}
               disabled={logSaving || !todayLogText.trim()}
-              className="font-mono text-xs border border-border-default px-4 py-2 text-text-muted tracking-widest hover:border-accent hover:text-accent-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className={PRIMARY_BTN}
             >
               {logSaving ? 'SAVING…' : 'SAVE LOG'}
             </button>
             {logSuccess && (
-              <span className="font-mono text-[10px] text-accent-ink tracking-widest">
+              <span role="status" className="font-mono text-[11px] text-accent-ink tracking-[0.12em]">
                 ✓ SAVED
               </span>
             )}
             {logError && (
-              <span className="font-mono text-[10px] text-status-danger">{logError}</span>
+              <span role="alert" className="text-xs text-status-danger">{logError}</span>
             )}
           </div>
         </div>
-      </div>
+      </section>
 
       {/* ── Change Password ───────────────────────────────────────────── */}
-      <div className="bg-background-secondary border border-border-default p-6">
-        <button
-          type="button"
-          onClick={() => {
-            setShowPasswordForm((prev) => !prev)
-            setPwError(null)
-            setPwSuccess(false)
-          }}
-          className="font-mono text-xs tracking-widest text-text-muted hover:text-accent-ink transition-colors"
-        >
-          {showPasswordForm ? '▾ CHANGE PASSWORD' : '▸ CHANGE PASSWORD'}
-        </button>
+      <section className={CARD}>
+        <p className={LABEL}>Security</p>
+        <h2 className="mt-1">
+          <button
+            type="button"
+            onClick={() => {
+              setShowPasswordForm((prev) => !prev)
+              setPwError(null)
+              setPwSuccess(false)
+            }}
+            aria-expanded={showPasswordForm}
+            aria-controls="profile-password-form"
+            className="inline-flex items-center gap-1.5 text-base font-semibold text-text-primary hover:text-accent-ink transition-colors max-lg:min-h-10"
+          >
+            <ChevronRight
+              className={['h-4 w-4 transition-transform duration-150', showPasswordForm ? 'rotate-90' : ''].join(' ')}
+              aria-hidden="true"
+            />
+            Change password
+          </button>
+        </h2>
 
         {showPasswordForm && (
-          <div className="mt-4 space-y-3">
+          <div id="profile-password-form" className="mt-4 space-y-3">
             <div>
-              <label className="font-mono text-[10px] text-text-muted tracking-widest block mb-1">
+              <label htmlFor="profile-current-password" className={FIELD_LABEL}>
                 CURRENT PASSWORD
               </label>
               <input
+                id="profile-current-password"
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 autoComplete="current-password"
-                className="w-full bg-background-primary border border-border-default font-mono text-xs text-text-primary p-3 focus:outline-none focus:border-accent transition-colors"
+                className={FIELD}
               />
             </div>
 
             <div>
-              <label className="font-mono text-[10px] text-text-muted tracking-widest block mb-1">
+              <label htmlFor="profile-new-password" className={FIELD_LABEL}>
                 NEW PASSWORD
-                <span className="text-text-muted ml-2 normal-case">(min 8 characters)</span>
+                <span className="text-text-muted ml-2 normal-case tracking-normal">(min 8 characters)</span>
               </label>
               <input
+                id="profile-new-password"
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoComplete="new-password"
-                className="w-full bg-background-primary border border-border-default font-mono text-xs text-text-primary p-3 focus:outline-none focus:border-accent transition-colors"
+                className={FIELD}
               />
             </div>
 
             <div>
-              <label className="font-mono text-[10px] text-text-muted tracking-widest block mb-1">
+              <label htmlFor="profile-confirm-password" className={FIELD_LABEL}>
                 CONFIRM NEW PASSWORD
               </label>
               <input
+                id="profile-confirm-password"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
-                className="w-full bg-background-primary border border-border-default font-mono text-xs text-text-primary p-3 focus:outline-none focus:border-accent transition-colors"
+                className={FIELD}
               />
             </div>
 
@@ -536,23 +587,55 @@ export default function ProfilePage() {
                 type="button"
                 onClick={() => void handleChangePassword()}
                 disabled={pwSaving}
-                className="font-mono text-xs border border-border-default px-4 py-2 text-text-muted tracking-widest hover:border-accent hover:text-accent-ink transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className={PRIMARY_BTN}
               >
                 {pwSaving ? 'UPDATING…' : 'UPDATE PASSWORD'}
               </button>
               {pwSuccess && (
-                <span className="font-mono text-[10px] text-accent-ink tracking-widest">
+                <span role="status" className="font-mono text-[11px] text-accent-ink tracking-[0.12em]">
                   ✓ UPDATED
                 </span>
               )}
               {pwError && (
-                <span className="font-mono text-[10px] text-status-danger">{pwError}</span>
+                <span role="alert" className="text-xs text-status-danger">{pwError}</span>
               )}
             </div>
           </div>
         )}
-      </div>
+      </section>
 
+    </div>
+  )
+}
+
+// ─── Section chrome ──────────────────────────────────────────────────────────
+// Every section is its own raised card with a small mono label above a real
+// title, so the page reads as distinct blocks instead of one grey column.
+
+const CARD = 'bg-surface-raised border border-border-default rounded-2xl p-6'
+const LABEL = 'font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted'
+const FIELD_LABEL = 'font-mono text-[11px] text-text-secondary tracking-[0.12em] block mb-1.5'
+const FIELD =
+  'w-full bg-background-primary border border-border-default rounded-lg text-sm text-text-primary placeholder:text-text-muted p-3 focus:border-accent transition-colors'
+const PRIMARY_BTN =
+  'font-mono text-xs tracking-[0.12em] rounded-lg px-4 py-2 max-lg:min-h-10 bg-accent text-accent-on hover:bg-accent-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+
+function SectionHeader({
+  label,
+  title,
+  aside,
+}: {
+  label: string
+  title: React.ReactNode
+  aside?: React.ReactNode
+}) {
+  return (
+    <div className="flex items-end justify-between gap-3 mb-4">
+      <div className="min-w-0">
+        <p className={LABEL}>{label}</p>
+        <h2 className="mt-1 text-base font-semibold text-text-primary">{title}</h2>
+      </div>
+      {aside && <div className="shrink-0">{aside}</div>}
     </div>
   )
 }

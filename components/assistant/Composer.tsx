@@ -195,13 +195,13 @@ export default function Composer({
                 onMouseEnter={() => setActive(i)}
                 className={[
                   'w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors',
-                  i === active ? 'bg-black/[0.05]' : 'hover:bg-black/[0.03]',
+                  i === active ? 'bg-text-primary/[0.06]' : 'hover:bg-text-primary/[0.04]',
                 ].join(' ')}
               >
                 <span
                   className={[
                     'shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold',
-                    opt.key === '__all__' ? 'bg-[#1A1A1A] text-white' : 'bg-black/[0.08] text-text-secondary',
+                    opt.key === '__all__' ? 'bg-[#1A1A1A] text-white dark:bg-[#EDEDEA] dark:text-[#1A1A1A]' : 'bg-text-primary/[0.08] text-text-secondary',
                   ].join(' ')}
                 >
                   {opt.key === '__all__' ? '@' : initials(opt.display)}
@@ -228,6 +228,7 @@ export default function Composer({
             }}
             disabled={disabled}
             placeholder={placeholder}
+            aria-label="Message Forgie"
             rows={1}
             maxLength={4000}
             className="flex-1 resize-none bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none leading-relaxed"
@@ -240,8 +241,8 @@ export default function Composer({
             className={[
               'shrink-0 flex items-center justify-center w-9 h-9 rounded-full transition-all duration-150',
               disabled || !value.trim()
-                ? 'bg-black/6 text-text-muted cursor-not-allowed'
-                : 'bg-[#1A1A1A] text-white hover:bg-[#2A2A2A] active:scale-95',
+                ? 'bg-text-primary/[0.06] text-text-muted cursor-not-allowed'
+                : 'bg-[#1A1A1A] text-white hover:bg-[#2A2A2A] dark:bg-[#EDEDEA] dark:text-[#1A1A1A] dark:hover:bg-white active:scale-95',
             ].join(' ')}
             aria-label="Send message"
           >
@@ -249,9 +250,17 @@ export default function Composer({
           </button>
         </div>
       </div>
-      <p className="font-mono text-[10px] text-text-muted mt-1.5 px-1 tracking-wide">
-        Enter to send · Shift+Enter for new line · Type <span className="text-text-secondary">@</span> to mention · {value.length}/4000
-      </p>
+      {/* Two fixed hint lines with the counter in its own column. As one run it
+          wrapped mid-phrase at the 380px dock and left "· 0/4000" on its own line. */}
+      <div className="flex items-start justify-between gap-3 font-mono text-[10px] text-text-muted mt-1.5 px-1 tracking-wide">
+        <p className="flex flex-col min-w-0">
+          <span>Enter to send · Shift+Enter for new line</span>
+          <span>
+            Type <span className="text-text-secondary">@</span> to mention
+          </span>
+        </p>
+        <span className="shrink-0 tabular-nums">{value.length}/4000</span>
+      </div>
     </div>
   )
 }

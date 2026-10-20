@@ -39,22 +39,23 @@ export default function PersonalEmailCard({ initial, onSaved }: { initial: strin
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
         <input
+          id="personal-email"
           type="email"
           value={value}
           onChange={(e) => { setValue(e.target.value); setMsg('') }}
           placeholder="you@personal.com"
-          className="flex-1 h-9 px-3 bg-background-primary border border-border-default font-mono text-sm outline-none focus:border-accent"
+          className="flex-1 min-w-0 h-10 px-3 bg-background-primary border border-border-default rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:border-accent transition-colors"
         />
         <button
           type="button"
           onClick={() => void save()}
           disabled={saving || !dirty}
-          className="h-9 px-4 bg-[#3F7A0A] text-white font-mono text-xs hover:bg-[#356a08] disabled:opacity-40"
+          className="h-10 px-4 rounded-lg bg-accent text-accent-on font-mono text-xs tracking-[0.12em] hover:bg-accent-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {saving ? '…' : 'Save'}
+          {saving ? 'SAVING…' : 'SAVE'}
         </button>
       </div>
-      {msg && <p className="font-mono text-[10px] text-text-muted">{msg}</p>}
+      <p role="status" className="text-xs text-text-secondary empty:hidden">{msg}</p>
     </div>
   )
 }

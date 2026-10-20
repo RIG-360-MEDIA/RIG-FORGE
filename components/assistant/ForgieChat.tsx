@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { CircleAlert } from 'lucide-react'
 
 import { useAssistantStore } from '@/store/assistantStore'
 import { useAuthStore } from '@/store/authStore'
@@ -41,6 +42,8 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
 
   const { user } = useAuthStore()
   const [input, setInput] = useState('')
+  // True when a failed send put the user's text back in the composer.
+  const [draftRestored, setDraftRestored] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll to bottom when messages change
@@ -57,6 +60,13 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
     appendUser(content)
     setSending(true)
     setError(null)
+    setDraftRestored(false)
+
+    // On failure, hand the message back so it can be sent again in one tap.
+    const restoreDraft = () => {
+      setInput((cur) => (cur.trim() ? cur : content))
+      setDraftRestored(true)
+    }
 
     // Create the assistant message up front so we can stream into it
     const assistantId = beginAssistant()
@@ -76,6 +86,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
           errBody = (await res.json()) as { error?: string }
         } catch { /* ignore */ }
         setError(errBody?.error ?? `Forgie returned HTTP ${res.status}.`)
+        restoreDraft()
         finalizeAssistant(assistantId, { content: '', fallback: true })
         return
       }
@@ -83,6 +94,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
       // NDJSON streaming path
       if (!res.body) {
         setError('No response stream received.')
+        restoreDraft()
         return
       }
 
@@ -114,6 +126,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
               finalMeta = frame
             } else if (frame.type === 'error' && typeof frame.error === 'string') {
               setError(frame.error)
+              restoreDraft()
             }
           } catch {
             // Malformed line — skip
@@ -143,6 +156,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
       }
     } catch {
       setError('Network error. Check your connection and try again.')
+      restoreDraft()
       finalizeAssistant(assistantId, { fallback: true })
     } finally {
       setSending(false)
@@ -156,12 +170,12 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border-default shrink-0">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-[#1A1A1A] text-white flex items-center justify-center text-xs font-bold">
+          <div className="w-7 h-7 rounded-full bg-[#1A1A1A] text-white dark:bg-[#EDEDEA] dark:text-[#1A1A1A] flex items-center justify-center text-xs font-bold" aria-hidden="true">
             F
           </div>
           <div className="flex flex-col">
             <span className="font-mono text-xs tracking-widest text-text-primary">FORGIE</span>
-            <span className="font-mono text-[10px] text-text-muted">
+            <span className="font-mono text-[11px] text-text-muted">
               {isSending ? 'thinking...' : 'AI assistant'}
             </span>
           </div>
@@ -172,10 +186,11 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
             onClick={() => setView(view === 'history' ? 'chat' : 'history')}
             title={view === 'history' ? 'Back to chat' : 'Conversation history'}
             className={[
-              'p-1.5 rounded-full transition-colors',
-              view === 'history' ? 'bg-black/10 text-text-primary' : 'hover:bg-text-primary/[0.06] text-text-secondary',
+              'p-1.5 max-xl:p-3 rounded-full transition-colors',
+              view === 'history' ? 'bg-text-primary/10 text-text-primary' : 'hover:bg-text-primary/[0.06] text-text-secondary',
             ].join(' ')}
             aria-label="Conversation history"
+            aria-pressed={view === 'history'}
           >
             <HistoryIcon />
           </button>
@@ -183,7 +198,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
             type="button"
             onClick={reset}
             title="New conversation"
-            className="p-1.5 rounded-full hover:bg-text-primary/[0.06] transition-colors text-text-secondary"
+            className="p-1.5 max-xl:p-3 rounded-full hover:bg-text-primary/[0.06] transition-colors text-text-secondary"
             aria-label="Start new conversation"
           >
             <NewChatIcon />
@@ -193,7 +208,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
               type="button"
               onClick={onClose}
               title="Close"
-              className="p-1.5 rounded-full hover:bg-text-primary/[0.06] transition-colors text-text-secondary"
+              className="p-1.5 max-xl:p-3 rounded-full hover:bg-text-primary/[0.06] transition-colors text-text-secondary"
               aria-label="Close Forgie"
             >
               <CloseIcon />
@@ -209,21 +224,33 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
         <>
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto px-4 py-4 space-y-3"
+            className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-background-secondary"
           >
             {messages.length === 0 ? (
-              <EmptyState firstName={firstName} />
+              <EmptyState firstName={firstName} onPick={setInput} />
             ) : (
-              messages.map((m) => (
-                <Message key={m.id} msg={m} conversationId={conversationId} />
+              messages.map((m, i) => (
+                <Message
+                  key={m.id}
+                  msg={m}
+                  conversationId={conversationId}
+                  streaming={isSending && i === messages.length - 1 && m.role === 'assistant'}
+                />
               ))
             )}
 
-            {isSending && <TypingIndicator />}
-
             {error && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg p-3">
-                {error}
+              <div role="alert" className="rounded-xl border border-status-danger/40 bg-surface-raised px-4 py-3">
+                <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-text-secondary">
+                  <CircleAlert className="h-3.5 w-3.5 text-status-danger" aria-hidden="true" />
+                  Forgie couldn&apos;t answer
+                </p>
+                <p className="mt-1.5 text-sm text-text-primary leading-relaxed">{error}</p>
+                {draftRestored && (
+                  <p className="mt-1 text-[13px] text-text-secondary">
+                    Your message is back in the box below. Send it again when ready.
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -242,7 +269,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
 
 // ─── Atoms ───────────────────────────────────────────────────────────────────
 
-function EmptyState({ firstName }: { firstName: string }) {
+function EmptyState({ firstName, onPick }: { firstName: string; onPick: (text: string) => void }) {
   const { appNameUpper } = useBranding()
   const examples = [
     "What's due this week?",
@@ -251,54 +278,43 @@ function EmptyState({ firstName }: { firstName: string }) {
   ]
 
   return (
-    <div className="flex flex-col items-start gap-4 py-2">
-      <p className="text-sm text-text-primary leading-relaxed">
+    <div className="flex flex-col items-start gap-4 py-1">
+      <p className="text-[15px] text-text-primary leading-relaxed">
         Hi {firstName}. I&apos;m Forgie — {appNameUpper}&apos;s resident know-it-all
         (in the technical sense, hopefully).
       </p>
-      <p className="text-sm text-text-primary leading-relaxed">
+      <p className="text-[15px] text-text-secondary leading-relaxed">
         I track every project, task, and ticket on the platform. I can also
         summarize status and call out the team&apos;s slow movers. Diplomatically.
       </p>
       <div className="flex flex-col gap-1.5 w-full pt-1">
-        <p className="font-mono text-[10px] text-text-muted tracking-widest">TRY:</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">Try asking</p>
         {examples.map((ex) => (
-          <ExampleChip key={ex} text={ex} />
+          <ExampleChip key={ex} text={ex} onPick={onPick} />
         ))}
       </div>
     </div>
   )
 }
 
-function ExampleChip({ text }: { text: string }) {
+// Tapping a chip puts the example in the composer (it used to dispatch a
+// 'forgie-fill' event that nothing listened for, so the chips did nothing).
+function ExampleChip({ text, onPick }: { text: string; onPick: (text: string) => void }) {
   const { isSending } = useAssistantStore()
   const handleClick = () => {
     if (isSending) return
-    const event = new CustomEvent('forgie-fill', { detail: text })
-    window.dispatchEvent(event)
+    onPick(text)
   }
 
-  // For now, just non-interactive examples to avoid wiring up event coupling.
-  // Future: tap chip to autofill the composer.
   return (
     <button
       type="button"
       onClick={handleClick}
       disabled={isSending}
-      className="text-left text-sm text-text-secondary bg-surface-highlight hover:bg-surface-highlight border border-border-subtle rounded-lg px-3 py-2 transition-colors disabled:opacity-50"
+      className="text-left text-sm text-text-primary bg-surface-raised border border-border-default hover:border-border-strong rounded-lg px-3 py-2 max-xl:min-h-10 transition-colors disabled:opacity-50"
     >
       “{text}”
     </button>
-  )
-}
-
-function TypingIndicator() {
-  return (
-    <div className="flex items-center gap-1.5 px-4 py-2">
-      <span className="w-2 h-2 rounded-full bg-[#646464] animate-bounce" style={{ animationDelay: '0ms' }} />
-      <span className="w-2 h-2 rounded-full bg-[#646464] animate-bounce" style={{ animationDelay: '150ms' }} />
-      <span className="w-2 h-2 rounded-full bg-[#646464] animate-bounce" style={{ animationDelay: '300ms' }} />
-    </div>
   )
 }
 
