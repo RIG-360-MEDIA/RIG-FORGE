@@ -89,6 +89,42 @@
   --c-hover-tint: rgba(255, 255, 255, 0.06);
 }
 
+/* Print: always the light palette, so a report printed from dark mode is not
+   light text on white paper. */
+@media print {
+  :root, .dark {
+    --c-bg-primary: 234 234 228;
+    --c-bg-secondary: 242 242 237;
+    --c-bg-tertiary: 239 239 234;
+    --c-surface-base: 234 234 228;
+    --c-surface-raised: 255 255 255;
+    --c-surface-sunken: 226 226 220;
+    --c-surface-highlight: 248 248 245;
+    --c-surface-mid: 244 244 240;
+    --c-text-primary: 26 26 26;
+    --c-text-secondary: 85 85 85;
+    --c-text-muted: 100 100 100;
+    --c-accent: 133 217 51;
+    --c-accent-hover: 157 237 71;
+    --c-accent-pressed: 110 191 32;
+    --c-accent-ink: 63 122 10;        /* dark lime — readable on light */
+    --c-accent-on: 26 26 26;           /* text ON a lime fill: dark in both themes (~10:1) */
+    --c-accent-spark: 255 107 74;
+    --c-accent-spark-muted: 229 90 56;
+    --c-status-success: 133 217 51;
+    --c-status-warning: 180 83 9;      /* was 255 138 0 (2.4:1 on white); 5.0:1 now */
+    --c-status-danger: 209 20 39;      /* was 255 77 77 (3.3:1 on white); 5.5:1 now, same hue */
+    --c-status-offline: 154 154 154;
+    --c-bubble-mine: 237 231 251;       /* light purple sent bubble */
+    --c-bubble-mine-ink: 42 26 74;
+    --c-border-default: rgba(0, 0, 0, 0.08);
+    --c-border-subtle: rgba(0, 0, 0, 0.04);
+    --c-border-strong: rgba(0, 0, 0, 0.14);
+    --c-elevation: rgba(0, 0, 0, 0.5);
+    --c-hover-tint: rgba(0, 0, 0, 0.05);
+  }
+}
+
 /* ── Focus visibility (keyboard accessibility) ──────────────────────────────
    Suppressing the browser default outline (focus:outline-none) is used
    throughout the codebase without a visible replacement. This global rule
