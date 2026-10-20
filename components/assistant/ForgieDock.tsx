@@ -14,14 +14,18 @@ import ForgieChat from './ForgieChat'
  */
 export default function ForgieDock() {
   const { user } = useAuthStore()
-  if (!user || user.mustChangePassword) return null
+  if (user?.mustChangePassword) return null
 
+  // Signed-out visitors never reach the dashboard (middleware redirects), so
+  // a null user here means "still loading". Reserve the column from the first
+  // paint so the page doesn't narrow (a layout shift) when the chat mounts.
   return (
     <aside
       aria-label="Forgie chat"
+      aria-busy={!user || undefined}
       className="hidden xl:flex w-[380px] flex-shrink-0 sticky top-0 h-screen flex-col border-l border-border-default bg-surface-raised"
     >
-      <ForgieChat />
+      {user && <ForgieChat />}
     </aside>
   )
 }

@@ -17,7 +17,11 @@ const variantClass: Record<AlertVariant, string> = {
 
 export default function Alert({ children, variant = 'info', className }: AlertProps) {
   return (
-    <div className={cn('border rounded-card px-4 py-3 font-mono text-xs', variantClass[variant], className)}>
+    // Errors interrupt screen readers; success/info are announced politely.
+    <div
+      role={variant === 'error' ? 'alert' : 'status'}
+      className={cn('border rounded-card px-4 py-3 font-mono text-xs', variantClass[variant], className)}
+    >
       {children}
     </div>
   )
