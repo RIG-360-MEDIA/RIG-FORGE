@@ -31,7 +31,7 @@ export default function ThemeToggle() {
       onClick={toggle}
       aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
       title="Toggle light / dark theme"
-      className="flex items-center justify-center h-9 w-9 rounded-full border border-border-default bg-surface-raised/70 text-text-secondary hover:text-text-primary hover:bg-surface-raised transition-colors"
+      className="flex items-center justify-center h-10 w-10 lg:h-9 lg:w-9 rounded-full border border-border-default bg-surface-raised/70 text-text-secondary hover:text-text-primary hover:bg-surface-raised transition-colors"
     >
       {/* Render a neutral icon until mounted to avoid hydration mismatch */}
       {mounted && dark ? <SunIcon /> : <MoonIcon />}

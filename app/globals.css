@@ -343,6 +343,12 @@ body {
   }
 }
 
+/* Touch layouts: 40px tap targets for the brand and account chip. */
+@media (max-width: 1023px) {
+  .topbar-brand { width: 40px; height: 40px; }
+  .topbar-avatar-btn { min-width: 40px; min-height: 40px; justify-content: center; }
+}
+
 .topbar-nav {
   display: none;
   align-items: center;

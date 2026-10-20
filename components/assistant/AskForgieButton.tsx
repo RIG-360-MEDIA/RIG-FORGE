@@ -19,7 +19,7 @@ export default function AskForgieButton() {
       aria-label={isOpen ? 'Close Forgie' : 'Ask Forgie'}
       title="Ask Forgie (AI assistant)"
       className={[
-        'xl:hidden flex items-center gap-1.5 h-9 px-3',
+        'xl:hidden flex items-center gap-1.5 h-10 lg:h-9 px-3',
         'border border-border-default rounded-full',
         'font-mono text-xs tracking-widest uppercase',
         'transition-colors duration-150',
