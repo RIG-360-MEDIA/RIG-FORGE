@@ -182,15 +182,20 @@ export default function CreateProjectModal({
         <div
           className="w-full max-w-[560px] bg-background-secondary border border-border-default flex flex-col max-h-[90vh]"
           onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-project-title"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-border-default shrink-0">
-            <span className="font-mono text-sm text-primary tracking-widest">
-              CREATE PROJECT 
-            </span>
+            <h2 id="create-project-title" className="font-mono text-sm font-normal text-primary tracking-widest">
+              CREATE PROJECT
+            </h2>
             <button
+              type="button"
               onClick={onClose}
-              className="font-mono text-muted hover:text-primary transition-colors duration-150"
+              aria-label="Close"
+              className="font-mono text-muted hover:text-primary transition-colors duration-150 inline-flex items-center justify-center h-8 w-8 max-lg:h-10 max-lg:w-10"
             >
               ✕
             </button>
@@ -200,10 +205,11 @@ export default function CreateProjectModal({
           <div className="px-6 py-6 flex flex-col gap-5 overflow-y-auto flex-1">
             {/* Project Name */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-name" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Project Name <span className="text-status-danger">*</span>
               </label>
               <input
+                id="cp-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -218,10 +224,11 @@ export default function CreateProjectModal({
 
             {/* Description */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-description" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Description
               </label>
               <textarea
+                id="cp-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={500}
@@ -237,11 +244,12 @@ export default function CreateProjectModal({
             {/* Status + Priority row */}
             <div className="flex gap-4">
               <div className="flex-1">
-                <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+                <label htmlFor="cp-status" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                   Status
                 </label>
                 <div className="relative">
                   <select
+                    id="cp-status"
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                     className="w-full appearance-none bg-background-primary border border-border-default px-4 py-3 pr-8 font-mono text-sm text-primary focus:border-accent focus:outline-none cursor-pointer"
@@ -254,11 +262,12 @@ export default function CreateProjectModal({
                 </div>
               </div>
               <div className="flex-1">
-                <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+                <label htmlFor="cp-priority" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                   Priority
                 </label>
                 <div className="relative">
                   <select
+                    id="cp-priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
                     className="w-full appearance-none bg-background-primary border border-border-default px-4 py-3 pr-8 font-mono text-sm text-primary focus:border-accent focus:outline-none cursor-pointer"
@@ -274,10 +283,11 @@ export default function CreateProjectModal({
 
             {/* Deadline */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-deadline" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Deadline
               </label>
               <input
+                id="cp-deadline"
                 type="date"
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
@@ -288,18 +298,19 @@ export default function CreateProjectModal({
 
             {/* Client */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-client" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Client
               </label>
-              <ClientPicker value={client} onChange={setClient} />
+              <ClientPicker id="cp-client" value={client} onChange={setClient} />
             </div>
 
             {/* Site Location */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-site" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Site Location
               </label>
               <input
+                id="cp-site"
                 type="text"
                 value={siteLocation}
                 onChange={(e) => setSiteLocation(e.target.value)}
@@ -311,11 +322,12 @@ export default function CreateProjectModal({
 
             {/* Project Lead */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-lead" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Project Lead <span className="text-status-danger">*</span>
               </label>
               <div className="relative">
                 <select
+                  id="cp-lead"
                   value={leadId}
                   onChange={(e) => setLeadId(e.target.value)}
                   disabled={usersLoading}
@@ -339,9 +351,9 @@ export default function CreateProjectModal({
             {/* Project Links */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="block font-mono text-xs text-secondary tracking-widest uppercase">
+                <span className="block font-mono text-xs text-secondary tracking-widest uppercase">
                   Project Links
-                </label>
+                </span>
                 {links.length < MAX_LINKS && (
                   <button
                     type="button"
@@ -363,6 +375,7 @@ export default function CreateProjectModal({
                         value={link.label}
                         onChange={(e) => updateLink(i, 'label', e.target.value)}
                         placeholder="Label"
+                        aria-label={`Link ${i + 1} label`}
                         className="w-32 shrink-0 bg-background-primary border border-border-default px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors duration-150"
                       />
                       <input
@@ -370,13 +383,14 @@ export default function CreateProjectModal({
                         value={link.url}
                         onChange={(e) => updateLink(i, 'url', e.target.value)}
                         placeholder="https://..."
+                        aria-label={`Link ${i + 1} URL`}
                         className="flex-1 min-w-0 bg-background-primary border border-border-default px-3 py-2 font-mono text-xs text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors duration-150"
                       />
                       <button
                         type="button"
                         onClick={() => removeLink(i)}
                         className="font-mono text-muted hover:text-status-danger transition-colors duration-150 shrink-0 px-1"
-                        aria-label="Remove link"
+                        aria-label={`Remove link ${i + 1}`}
                       >
                         ✕
                       </button>
@@ -388,14 +402,19 @@ export default function CreateProjectModal({
 
             {/* Add Members */}
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="cp-members" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Add Members
               </label>
 
               {/* Member search input */}
-              <div className="relative">
+              <div
+                className="relative"
+                onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setShowMemberDropdown(false) }}
+              >
                 <input
                   ref={memberSearchRef}
+                  id="cp-members"
+                  aria-expanded={showMemberDropdown}
                   type="text"
                   value={memberSearch}
                   onChange={(e) => {
@@ -405,7 +424,6 @@ export default function CreateProjectModal({
                   onFocus={() => {
                     if (memberSearch.length > 0) setShowMemberDropdown(true)
                   }}
-                  onBlur={() => setTimeout(() => setShowMemberDropdown(false), 150)}
                   placeholder={usersLoading ? 'Loading members...' : 'SEARCH MEMBERS...'}
                   disabled={usersLoading}
                   className="w-full bg-background-primary border border-border-default px-4 py-3 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors duration-150 disabled:opacity-50"
@@ -417,7 +435,9 @@ export default function CreateProjectModal({
                     {filteredUsers.slice(0, 10).map((user) => (
                       <button
                         key={user.id}
-                        onMouseDown={() => addMember(user)}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => addMember(user)}
                         className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-background-tertiary transition-colors duration-150 text-left"
                       >
                         <Avatar name={user.name} avatarUrl={user.avatarUrl} size="sm" />
@@ -450,8 +470,9 @@ export default function CreateProjectModal({
                       <Avatar name={m.name} avatarUrl={m.avatarUrl} size="sm" />
                       <span className="font-mono text-xs text-primary">{m.name}</span>
                       <button
+                        type="button"
                         onClick={() => removeMember(m.id)}
-                        className="font-mono text-[10px] text-muted hover:text-primary ml-1 leading-none"
+                        className="font-mono text-[10px] text-muted hover:text-primary ml-1 leading-none max-lg:min-h-10 max-lg:min-w-10"
                         aria-label={`Remove ${m.name}`}
                       >
                         ✕
@@ -467,17 +488,19 @@ export default function CreateProjectModal({
           <div className="flex items-center justify-between px-6 py-4 border-t border-border-default shrink-0">
             <div>
               {error && (
-                <p className="font-mono text-xs text-status-danger">{error}</p>
+                <p role="alert" className="font-mono text-xs text-status-danger">{error}</p>
               )}
             </div>
             <div className="flex items-center gap-4">
               <button
+                type="button"
                 onClick={onClose}
-                className="font-mono text-xs text-muted tracking-widest hover:text-primary transition-colors duration-150"
+                className="font-mono text-xs text-muted tracking-widest hover:text-primary transition-colors duration-150 max-lg:min-h-10 px-1"
               >
                 CANCEL
               </button>
               <button
+                type="button"
                 onClick={() => void handleSubmit()}
                 disabled={submitting}
                 className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest px-6 py-2 transition-colors duration-150"

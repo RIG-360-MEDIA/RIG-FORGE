@@ -1,132 +1,71 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { AlertTriangle } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowLeft, Pencil, UserPlus } from 'lucide-react'
 
-import ContributionBar from '@/components/ui/ContributionBar'
 import ProjectTabs from '@/components/projects/detail/ProjectTabs'
+import ProjectFacts from '@/components/projects/detail/ProjectFacts'
 import type { ProjectDetail } from '@/lib/types'
-
-function ProjectStatusBadge({ status }: { status: string }) {
-  const classes: Record<string, string> = {
-    ACTIVE: 'border-status-success text-accent-ink',
-    ON_HOLD: 'border-status-warning text-status-warning',
-    COMPLETED: 'border-border-default text-muted',
-    ARCHIVED: 'border-border-default text-muted italic',
-  }
-  const cls = classes[status] ?? 'border-border-default text-muted'
-  return (
-    <span
-      className={`inline-block border px-2 py-0.5 font-mono text-[10px] tracking-widest uppercase ${cls}`}
-    >
-      {status.replace('_', ' ')}
-    </span>
-  )
-}
-
-function PriorityBadge({ priority }: { priority: string }) {
-  const classes: Record<string, string> = {
-    CRITICAL: 'border-status-danger text-status-danger',
-    HIGH: 'border-accent text-accent-ink',
-    MEDIUM: 'border-border-default text-secondary',
-    LOW: 'border-border-default text-muted',
-  }
-  const cls = classes[priority] ?? 'border-border-default text-muted'
-  return (
-    <span
-      className={`inline-block border px-2 py-0.5 font-mono text-[10px] tracking-widest uppercase ${cls}`}
-    >
-      {priority}
-    </span>
-  )
-}
-
-function getDeadlineDisplay(deadline: Date | null): { text: string; className: string; warn?: boolean } {
-  if (!deadline) return { text: '—', className: 'text-muted' }
-  const d = new Date(deadline as unknown as string)
-  const diffDays = Math.floor((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-  const formatted = d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-  if (diffDays < 0) return { text: `✕ ${formatted}`, className: 'text-status-danger' }
-  if (diffDays <= 7) return { text: formatted, className: 'text-status-warning', warn: true }
-  return { text: formatted, className: 'text-secondary' }
-}
 
 interface ProjectHeaderProps {
   project: ProjectDetail
   isAdmin: boolean
   onEditClick: () => void
   onAddMemberClick: () => void
+  onProjectChange: (next: ProjectDetail) => void
 }
+
+const headerBtn =
+  'inline-flex items-center gap-2 rounded border border-border-default bg-surface-raised px-3.5 h-9 max-lg:h-10 font-mono text-[11px] uppercase tracking-wider text-text-primary whitespace-nowrap hover:border-border-strong transition-colors duration-150'
 
 export default function ProjectHeader({
   project,
   isAdmin,
   onEditClick,
   onAddMemberClick,
+  onProjectChange,
 }: ProjectHeaderProps) {
-  const router = useRouter()
-  const deadline = getDeadlineDisplay(project.deadline)
+  const context = [project.clientName, project.siteLocation].filter(Boolean).join(' · ')
 
   return (
-    <header className="w-full bg-background-secondary border-b border-border-default px-4 sm:px-6 lg:px-8 pt-6 pb-0">
-      {/* Row 1 */}
-      <div className="flex items-center justify-between mb-4">
-        <button
-          type="button"
-          onClick={() => router.push('/dashboard/projects')}
-          className="font-mono text-xs text-muted tracking-widest hover:text-accent-ink cursor-pointer text-left"
+    <header className="w-full bg-background-secondary border-b border-border-default px-4 sm:px-6 lg:px-8 pt-5 pb-0">
+      {/* Row 1: back + actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <Link
+          href="/dashboard/projects"
+          className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-text-secondary hover:text-text-primary transition-colors duration-150 max-lg:min-h-10"
         >
-          ← PROJECTS
-        </button>
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Projects
+        </Link>
         {isAdmin && (
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={onEditClick}
-              className="border border-border-default text-secondary font-mono text-xs tracking-widest px-4 py-2 hover:border-accent hover:text-accent-ink transition-colors duration-150"
-            >
-              ✎ EDIT PROJECT
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onEditClick} className={headerBtn}>
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit project
             </button>
-            <button
-              type="button"
-              onClick={onAddMemberClick}
-              className="border border-border-default text-secondary font-mono text-xs tracking-widest px-4 py-2 hover:border-accent hover:text-accent-ink transition-colors duration-150"
-            >
-              ⊕ ADD MEMBER
+            <button type="button" onClick={onAddMemberClick} className={headerBtn}>
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add member
             </button>
           </div>
         )}
       </div>
 
-      {/* Row 2 — stacks on mobile so the big title can't collide with the progress block */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between mb-4">
-        <div className="min-w-0 md:flex-1 md:pr-4">
-          <h1 className="font-mono font-black text-2xl sm:text-3xl text-primary tracking-tight leading-none break-words">
-            {project.name}
-          </h1>
-          <div className="mt-2 flex flex-wrap gap-2 items-center">
-            <ProjectStatusBadge status={project.status} />
-            <PriorityBadge priority={project.priority} />
-            {project.deadline && (
-              <span className={`inline-flex items-center gap-1 font-mono text-xs ${deadline.className}`}>{deadline.warn && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}{deadline.text}</span>
-            )}
-          </div>
-        </div>
-        <div className="w-full md:w-64 shrink-0">
-          <p className="font-mono text-[10px] text-muted tracking-widest mb-2">OVERALL PROGRESS</p>
-          <ContributionBar value={project.totalTasks > 0 ? Math.round((project.doneTasks / project.totalTasks) * 100) : 0} showPercentage={false} />
-          <p className="font-mono text-xs text-secondary mt-1">
-            {project.doneTasks} of {project.totalTasks} tasks complete
-          </p>
-        </div>
+      {/* Row 2: identity */}
+      <div className="mb-4 min-w-0">
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted truncate">
+          {context || 'Project'}
+        </p>
+        <h1 className="mt-1 font-sans font-semibold text-2xl sm:text-[28px] leading-tight tracking-tight text-text-primary break-words">
+          {project.name}
+        </h1>
       </div>
 
-      {/* Tabs */}
-      <ProjectTabs />
+      {/* Row 3: the facts that matter, readable at a glance and editable in place */}
+      <ProjectFacts project={project} isAdmin={isAdmin} onProjectChange={onProjectChange} />
+
+      <ProjectTabs taskCount={project.totalTasks} memberCount={project.members.length} />
     </header>
   )
 }

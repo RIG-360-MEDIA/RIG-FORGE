@@ -1,15 +1,14 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MessageSquare } from 'lucide-react'
 
-import MessageInput from '@/components/thread/MessageInput'
+import MessageInput, { type SendOpts } from '@/components/thread/MessageInput'
 import MessageRow   from '@/components/thread/MessageRow'
 import Button from '@/components/ui/Button'
-import EmptyState from '@/components/ui/EmptyState'
-import { useThread } from '@/hooks/useThread'
 import { useAuthStore } from '@/store/authStore'
 import { isAdminRole } from '@/lib/roles'
-import type { LocalMessage, ThreadType } from '@/components/thread/types'
+import type { LocalMessage, MessageResponse, ThreadType } from '@/components/thread/types'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -18,6 +17,8 @@ interface ThreadPanelProps {
   entityId:    string
   projectId:   string
   maxHeight?:  string
+  /** Heading shown above the thread. */
+  title?:      string
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -38,7 +39,7 @@ function formatDayLabel(date: Date): string {
 function ShimmerRow() {
   return (
     <div className="flex gap-3 py-2">
-      <div className="w-6 h-6 shrink-0 forge-shimmer bg-background-tertiary" />
+      <div className="w-6 h-6 shrink-0 rounded-full forge-shimmer bg-background-tertiary" />
       <div className="flex-1 space-y-2 pt-0.5">
         <div className="h-2.5 w-1/3 forge-shimmer bg-background-tertiary" />
         <div className="h-2.5 w-3/4 forge-shimmer bg-background-tertiary" />
@@ -53,28 +54,85 @@ type RowItem =
   | { kind: 'divider'; label: string; key: string }
   | { kind: 'message'; message: LocalMessage; key: string }
 
+type ThreadPage = { items?: MessageResponse[]; messages?: MessageResponse[]; nextCursor?: string | null }
+
 // ─── Component ───────────────────────────────────────────────────────────────
 
+/**
+ * A task (or project) discussion. It does its own fetching: hooks/useThread
+ * expects { threadId, messages } but /api/threads/task/[id] returns
+ * { items, nextCursor }, so the hook crashed this panel ("messages is not
+ * iterable"). Both shapes are accepted here. Edit / delete are not offered:
+ * /api/threads/messages/[id], which the hook calls for them, does not exist.
+ */
 export default function ThreadPanel({
   threadType,
   entityId,
-  projectId,
   maxHeight = '400px',
+  title = 'Discussion',
 }: ThreadPanelProps) {
   const { user } = useAuthStore()
   const isAdmin       = user?.role ? isAdminRole(user.role) : false
   const currentUserId = user?.id ?? ''
 
-  const {
-    messages,
-    loading,
-    nextCursor,
-    fetchEarlier,
-    sendMessage,
-    editMessage,
-    deleteMessage,
-    scrollRef,
-  } = useThread(threadType, entityId, projectId)
+  const [messages, setMessages]   = useState<LocalMessage[]>([])
+  const [loading, setLoading]     = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const path = `/api/threads/${threadType}/${entityId}`
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [])
+
+  const load = useCallback(async (cursor?: string) => {
+    if (!cursor) setLoading(true)
+    setLoadError(null)
+    try {
+      const qs = `limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+      const res = await fetch(`${path}?${qs}`, { credentials: 'include' })
+      const json = (await res.json()) as { data?: ThreadPage; error?: string }
+      if (!res.ok || !json.data) {
+        setLoadError(json.error ?? 'Could not load the discussion.')
+        return
+      }
+      const page = json.data.items ?? json.data.messages ?? []
+      setMessages((prev) => (cursor ? [...prev, ...page] : page))
+      setNextCursor(json.data.nextCursor ?? null)
+      setTimeout(scrollToBottom, 30)
+    } catch {
+      setLoadError('Network error loading the discussion.')
+    } finally {
+      setLoading(false)
+    }
+  }, [path, scrollToBottom])
+
+  useEffect(() => { void load() }, [load])
+
+  async function sendMessage(content: string, opts?: SendOpts) {
+    setSendError(null)
+    try {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ content, ...opts }),
+      })
+      const json = (await res.json()) as { data?: MessageResponse; error?: string }
+      if (!res.ok || !json.data) {
+        setSendError(json.error ?? 'Message not sent. Try again.')
+        return
+      }
+      const sent = json.data
+      setMessages((prev) => [...prev, sent])
+      setTimeout(scrollToBottom, 30)
+    } catch {
+      setSendError('Network error. Message not sent.')
+    }
+  }
 
   // Build flat list with date-divider rows injected
   const rows = useMemo<RowItem[]>(() => {
@@ -91,48 +149,42 @@ export default function ThreadPanel({
     return result
   }, [messages])
 
-  // Count only non-optimistic messages for the header
-  const realCount = messages.filter((m) => !m.optimistic).length
-
   return (
-    <div className="flex flex-col border-t border-border-default pt-4">
+    <div className="flex flex-col rounded border border-border-default bg-surface-raised min-w-0">
       {/* ── Header ─────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-3">
-        <span className="font-mono text-[10px] text-muted tracking-widest">
-          THREAD 
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-border-default">
+        <MessageSquare className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />
+        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-secondary">{title}</span>
+        <span className="rounded-full bg-background-secondary px-1.5 font-mono text-[11px] tabular-nums text-text-secondary">
+          {loading ? '…' : messages.length}
         </span>
-        <span className="font-mono text-[10px] text-muted">({realCount})</span>
       </div>
 
       {/* ── Messages area ──────────────────────────────────────────── */}
-      <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight }}>
-        {/* Load earlier */}
-        {nextCursor && !loading && (
-          <div className="text-center mb-3">
-            <Button onClick={() => void fetchEarlier()} variant="subtle" size="sm">
-              LOAD EARLIER
-            </Button>
-          </div>
-        )}
-
+      <div ref={scrollRef} className="overflow-y-auto px-3" style={{ maxHeight }} role="log" aria-label={title}>
         {loading ? (
-          /* Shimmer */
-          <div className="space-y-1">
-            <ShimmerRow />
+          <div className="space-y-1 py-2">
             <ShimmerRow />
             <ShimmerRow />
           </div>
+        ) : loadError ? (
+          <p role="alert" className="py-4 text-sm text-text-primary">
+            {loadError}{' '}
+            <button type="button" onClick={() => void load()} className="underline">Retry</button>
+          </p>
         ) : messages.length === 0 ? (
-          /* Empty state */
-          <EmptyState title="NO MESSAGES YET " subline="Be the first to leave a note." />
+          <p className="py-4 text-sm text-text-secondary">
+            No comments yet. Ask a question or post progress on this task below.
+          </p>
         ) : (
-          /* Message rows + date dividers */
-          <div>
+          <div className="py-1">
             {rows.map((row) => {
               if (row.kind === 'divider') {
                 return (
-                  <div key={row.key} className="font-mono text-[10px] text-muted text-center my-3">
-                    ─── {row.label} ───
+                  <div key={row.key} className="flex items-center gap-3 my-2" aria-hidden="true">
+                    <span className="h-px flex-1 bg-border-default" />
+                    <span className="font-mono text-[11px] text-text-muted">{row.label}</span>
+                    <span className="h-px flex-1 bg-border-default" />
                   </div>
                 )
               }
@@ -142,18 +194,28 @@ export default function ThreadPanel({
                   message={row.message}
                   currentUserId={currentUserId}
                   isAdmin={isAdmin}
-                  onEdit={editMessage}
-                  onDelete={deleteMessage}
                 />
               )
             })}
+            {nextCursor && (
+              <div className="text-center my-3">
+                <Button onClick={() => void load(nextCursor)} variant="subtle" size="sm">
+                  LOAD MORE
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* ── Input ──────────────────────────────────────────────────── */}
-      <div className="border-t border-border-default pt-3 mt-3">
-        <MessageInput onSend={(content, opts) => sendMessage(content, opts)} />
+      <div className="border-t border-border-default px-3 py-3">
+        {sendError && (
+          <p role="alert" className="mb-2 text-sm text-text-primary">
+            <span className="text-status-danger" aria-hidden="true">●</span> {sendError}
+          </p>
+        )}
+        <MessageInput onSend={sendMessage} />
       </div>
     </div>
   )

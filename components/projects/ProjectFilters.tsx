@@ -49,7 +49,8 @@ export default function ProjectFilters({
         {search && (
           <button
             onClick={() => onSearchChange('')}
-            className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-muted hover:text-primary text-xs leading-none"
+            type="button"
+            className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-8 w-8 max-lg:h-10 max-lg:w-10 font-mono text-muted hover:text-primary text-xs leading-none"
             aria-label="Clear search"
           >
             ✕
@@ -70,7 +71,7 @@ export default function ProjectFilters({
             { value: 'COMPLETED', label: 'COMPLETED' },
             ...(isAdmin ? [{ value: 'ARCHIVED', label: 'ARCHIVED' }] : []),
           ]}
-          className="text-xs"
+          className="text-xs max-lg:min-h-10"
         />
       </div>
 
@@ -87,7 +88,7 @@ export default function ProjectFilters({
             { value: 'HIGH', label: 'HIGH' },
             { value: 'CRITICAL', label: 'CRITICAL' },
           ]}
-          className="text-xs"
+          className="text-xs max-lg:min-h-10"
         />
       </div>
 
@@ -103,7 +104,7 @@ export default function ProjectFilters({
             { value: 'name', label: 'NAME A–Z' },
             { value: 'deadline', label: 'DEADLINE' },
           ]}
-          className="text-xs"
+          className="text-xs max-lg:min-h-10"
         />
       </div>
 
@@ -116,7 +117,7 @@ export default function ProjectFilters({
           <Button
             onClick={onCreateClick}
             size="sm"
-            className="whitespace-nowrap"
+            className="whitespace-nowrap max-lg:h-10"
           >
             + NEW PROJECT
           </Button>

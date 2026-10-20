@@ -10,6 +10,7 @@ import { useProjectTab } from '@/components/projects/detail/ProjectTabs'
 import OverviewTab from '@/components/projects/detail/OverviewTab'
 import TasksTab from '@/components/projects/detail/TasksTab'
 import UpdatesTab from '@/components/projects/detail/UpdatesTab'
+import MembersTab from '@/components/projects/detail/MembersTab'
 import EditProjectModal from '@/components/projects/detail/EditProjectModal'
 import AddMemberModal from '@/components/projects/detail/AddMemberModal'
 import Button from '@/components/ui/Button'
@@ -33,27 +34,23 @@ function mergeSummaryIntoDetail(detail: ProjectDetail, summary: ProjectSummary):
 function ProjectDetailSkeleton() {
   return (
     <div className="min-h-full">
-      <div className="bg-background-secondary border-b border-border-default px-4 sm:px-6 lg:px-8 pt-6 pb-0">
-        <div className="h-4 w-32 forge-shimmer bg-background-tertiary mb-6" />
+      <div className="bg-background-secondary border-b border-border-default px-4 sm:px-6 lg:px-8 pt-5 pb-0" aria-busy="true">
         <div className="flex justify-between mb-4">
-          <div className="h-9 w-64 max-w-[70%] forge-shimmer bg-background-tertiary" />
-          <div className="h-8 w-48 forge-shimmer bg-background-tertiary" />
+          <div className="h-10 w-24 forge-shimmer bg-background-tertiary rounded" />
+          <div className="h-9 w-56 max-w-[50%] forge-shimmer bg-background-tertiary rounded" />
         </div>
-        <div className="flex gap-2 mb-4">
-          <div className="h-5 w-16 forge-shimmer bg-background-tertiary" />
-          <div className="h-5 w-16 forge-shimmer bg-background-tertiary" />
-        </div>
-        <div className="h-2 w-full max-w-md forge-shimmer bg-background-tertiary mb-6" />
-        <div className="flex border-b border-border-default -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 overflow-x-auto">
-          <div className="h-10 w-28 forge-shimmer bg-background-tertiary mb-0 mr-4" />
-          <div className="h-10 w-28 forge-shimmer bg-background-tertiary mb-0 mr-4" />
-          <div className="h-10 w-28 forge-shimmer bg-background-tertiary mb-0" />
+        <div className="h-3 w-32 forge-shimmer bg-background-tertiary mb-2" />
+        <div className="h-8 w-80 max-w-[80%] forge-shimmer bg-background-tertiary mb-4" />
+        <div className="h-[148px] md:h-[150px] xl:h-[78px] w-full forge-shimmer bg-surface-raised border border-border-default rounded-card mb-5" />
+        <div className="flex gap-4">
+          <div className="h-11 w-24 forge-shimmer bg-background-tertiary" />
+          <div className="h-11 w-20 forge-shimmer bg-background-tertiary" />
+          <div className="h-11 w-20 forge-shimmer bg-background-tertiary" />
         </div>
       </div>
-      <div className="px-4 sm:px-6 lg:px-8 py-6 space-y-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-10 w-full forge-shimmer bg-background-secondary border border-border-default" />
-        ))}
+      <div className="px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 h-56 forge-shimmer bg-surface-raised border border-border-default rounded-card" />
+        <div className="h-56 forge-shimmer bg-surface-raised border border-border-default rounded-card" />
       </div>
     </div>
   )
@@ -176,7 +173,7 @@ export default function ProjectDetailPage() {
   return (
     <div className="min-h-full flex flex-col bg-background-primary">
       {toast && (
-        <div className="fixed top-4 right-4 z-50 border border-accent bg-background-secondary px-4 py-3 font-mono text-xs text-accent-ink tracking-widest forge-glow">
+        <div role="status" className="fixed top-4 right-4 z-50 border border-accent bg-background-secondary px-4 py-3 font-mono text-xs text-text-primary tracking-widest forge-glow">
           {toast}
         </div>
       )}
@@ -186,6 +183,7 @@ export default function ProjectDetailPage() {
         isAdmin={isAdmin}
         onEditClick={() => setEditOpen(true)}
         onAddMemberClick={() => setAddMemberOpen(true)}
+        onProjectChange={setProject}
       />
 
       <div className="flex-1">
@@ -205,6 +203,18 @@ export default function ProjectDetailPage() {
             isLead={isLead}
             currentUserId={userId ?? ''}
             canCreate={!user?.isExternal}
+            onCountsChange={(total, done) =>
+              setProject((p) => (p && (p.totalTasks !== total || p.doneTasks !== done) ? { ...p, totalTasks: total, doneTasks: done } : p))
+            }
+          />
+        )}
+        {tab === 'members' && (
+          <MembersTab
+            project={project}
+            isAdmin={isAdmin}
+            currentUserId={userId ?? undefined}
+            onProjectChange={setProject}
+            onAddMemberClick={() => setAddMemberOpen(true)}
           />
         )}
         {tab === 'updates' && (
@@ -213,6 +223,7 @@ export default function ProjectDetailPage() {
             currentUser={{ id: user?.id ?? '', name: user?.name ?? '', role: user?.role ?? '' }}
             isLead={isLead}
             isAdmin={isAdmin}
+            leadId={project.leadId}
           />
         )}
       </div>

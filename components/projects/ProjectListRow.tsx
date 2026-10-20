@@ -1,44 +1,12 @@
 'use client'
 
 import { useState, useRef } from 'react'
-import { AlertTriangle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 
 import Avatar from '@/components/ui/Avatar'
 import ContributionBar from '@/components/ui/ContributionBar'
+import { StatusPill, PriorityTag, DueDate } from '@/components/projects/ProjectBadges'
 import type { ProjectSummary } from '@/lib/types'
-
-// ─── Local badge helpers (Badge component lacks project status/priority variants) ─
-
-function ProjectStatusBadge({ status }: { status: string }) {
-  const classes: Record<string, string> = {
-    ACTIVE: 'border-status-success text-accent-ink',
-    ON_HOLD: 'border-status-warning text-status-warning',
-    COMPLETED: 'border-border-default text-muted',
-    ARCHIVED: 'border-border-default text-muted italic',
-  }
-  const cls = classes[status] ?? 'border-border-default text-muted'
-  return (
-    <span className={`inline-block border px-2 py-0.5 font-mono text-[10px] tracking-widest uppercase ${cls}`}>
-      {status.replace('_', ' ')}
-    </span>
-  )
-}
-
-function PriorityBadge({ priority }: { priority: string }) {
-  const classes: Record<string, string> = {
-    CRITICAL: 'border-status-danger text-status-danger',
-    HIGH: 'border-accent text-accent-ink',
-    MEDIUM: 'border-border-default text-secondary',
-    LOW: 'border-border-default text-muted',
-  }
-  const cls = classes[priority] ?? 'border-border-default text-muted'
-  return (
-    <span className={`inline-block border px-2 py-0.5 font-mono text-[10px] tracking-widest uppercase ${cls}`}>
-      {priority}
-    </span>
-  )
-}
 
 // ─── Status bar color ─────────────────────────────────────────────────────────
 
@@ -47,23 +15,6 @@ const STATUS_BAR_COLOR: Record<string, string> = {
   ON_HOLD: 'bg-status-warning',
   COMPLETED: 'bg-border-default',
   ARCHIVED: 'bg-border-default',
-}
-
-// ─── Deadline display ─────────────────────────────────────────────────────────
-
-function getDeadlineDisplay(deadline: Date | null): { text: string; className: string; warn?: boolean } {
-  if (!deadline) return { text: '—', className: 'text-muted' }
-  // deadline arrives as ISO string from JSON despite Date type
-  const d = new Date(deadline as unknown as string)
-  const diffDays = Math.floor((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-  const formatted = d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-  if (diffDays < 0) return { text: `✕ ${formatted}`, className: 'text-status-danger' }
-  if (diffDays <= 7) return { text: formatted, className: 'text-status-warning', warn: true }
-  return { text: formatted, className: 'text-secondary' }
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -206,7 +157,6 @@ export default function ProjectListRow({
   }
 
   // ── Derived display values ────────────────────────────────────────────────────
-  const deadline = getDeadlineDisplay(project.deadline)
   const barColor = STATUS_BAR_COLOR[project.status] ?? 'bg-border-default'
 
   return (
@@ -214,9 +164,13 @@ export default function ProjectListRow({
       role="button"
       tabIndex={0}
       aria-label={`Open project: ${project.name}`}
-      className={`relative flex flex-col gap-3 lg:flex-row lg:items-center px-4 sm:px-6 lg:gap-4 py-3 lg:py-0 lg:min-h-[64px] bg-background-secondary border-b border-border-default hover:bg-background-tertiary cursor-pointer transition-all duration-300 ${isRemoving ? 'opacity-0' : 'opacity-100'}`}
+      className={`relative flex flex-col gap-3 lg:flex-row lg:items-center px-4 sm:px-6 lg:gap-4 py-3 lg:py-0 lg:min-h-[64px] bg-background-secondary border-b border-border-default hover:bg-background-tertiary cursor-pointer transition-[background-color,opacity] duration-300 ${isRemoving ? 'opacity-0' : 'opacity-100'}`}
       onClick={handleRowClick}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/dashboard/projects/${project.id}`) } }}
+      // Only when the row itself has focus: keys bubbling up from the inline
+      // edit fields and the EDIT / DELETE buttons used to be swallowed here
+      // (a space typed in the name field navigated away; Enter on EDIT opened
+      // the project instead).
+      onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/dashboard/projects/${project.id}`) } }}
     >
       {/* Left status bar */}
       <div className={`absolute left-0 top-0 bottom-0 w-[3px] ${barColor}`} />
@@ -232,7 +186,8 @@ export default function ProjectListRow({
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
               onClick={(e) => e.stopPropagation()}
-              className="w-full bg-background-primary border border-border-default px-3 py-1.5 font-mono text-sm text-primary focus:border-accent focus:outline-none"
+              aria-label="Project name"
+              className="w-full bg-background-primary border border-border-default px-3 py-1.5 max-lg:min-h-10 font-mono text-sm text-primary focus:border-accent focus:outline-none"
               placeholder="Project name"
             />
             <div className="relative">
@@ -240,7 +195,8 @@ export default function ProjectListRow({
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value)}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full appearance-none bg-background-primary border border-border-default px-3 py-1.5 pr-7 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+                aria-label="Priority"
+                className="w-full appearance-none bg-background-primary border border-border-default px-3 py-1.5 pr-7 max-lg:min-h-10 font-mono text-xs text-primary focus:border-accent focus:outline-none"
               >
                 {EDIT_PRIORITIES.map((p) => (
                   <option key={p} value={p}>{p}</option>
@@ -282,7 +238,7 @@ export default function ProjectListRow({
             )}
             <div className="flex items-center gap-2 min-w-0 mt-1">
               <span className="shrink-0">
-                <PriorityBadge priority={project.priority} />
+                <PriorityTag priority={project.priority} />
               </span>
               {project.description ? (
                 <p className="font-mono text-xs text-muted truncate">
@@ -302,11 +258,11 @@ export default function ProjectListRow({
 
       {/* ── COLUMN 2: Progress ──────────────────────────────────────────────── */}
       <div className="w-full lg:w-32 lg:min-w-0 lg:shrink" data-no-nav>
-        <p className="font-mono text-[10px] text-muted tracking-widest uppercase mb-1">
+        <p className="font-mono text-[11px] text-muted tracking-widest uppercase mb-1">
           Progress
         </p>
         <ContributionBar value={project.totalTasks > 0 ? Math.round((project.doneTasks / project.totalTasks) * 100) : 0} showPercentage={false} />
-        <p className="font-mono text-[10px] text-muted mt-1">
+        <p className="font-mono text-[11px] text-muted mt-1">
           {project.doneTasks} / {project.totalTasks} tasks
         </p>
       </div>
@@ -332,7 +288,7 @@ export default function ProjectListRow({
       </div>
 
       {/* ── COLUMN 4: Deadline ──────────────────────────────────────────────── */}
-      <div className="lg:w-28 shrink-0">
+      <div className="lg:w-32 shrink-0">
         {editMode ? (
           <input
             data-no-nav
@@ -341,14 +297,15 @@ export default function ProjectListRow({
             onChange={(e) => setEditDeadline(e.target.value)}
             onClick={(e) => e.stopPropagation()}
             min={new Date().toISOString().split('T')[0]}
-            className="w-full bg-background-primary border border-border-default px-2 py-1.5 font-mono text-xs text-primary focus:border-accent focus:outline-none [color-scheme:light]"
+            aria-label="Deadline"
+            className="w-full bg-background-primary border border-border-default px-2 py-1.5 max-lg:min-h-10 font-mono text-xs text-primary focus:border-accent focus:outline-none [color-scheme:light]"
           />
         ) : (
           <>
-            <p className="font-mono text-[10px] text-muted tracking-widest uppercase mb-1">
+            <p className="font-mono text-[11px] text-muted tracking-widest uppercase mb-1">
               Deadline
             </p>
-            <p className={`flex items-center gap-1 font-mono text-xs ${deadline.className}`}>{deadline.warn && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}{deadline.text}</p>
+            <DueDate date={project.deadline as unknown as string | null} done={project.status === 'COMPLETED' || project.status === 'ARCHIVED'} emptyLabel="—" compact />
           </>
         )}
       </div>
@@ -361,7 +318,8 @@ export default function ProjectListRow({
               value={editStatus}
               onChange={(e) => setEditStatus(e.target.value)}
               onClick={(e) => e.stopPropagation()}
-              className="w-full appearance-none bg-background-primary border border-border-default px-2 py-1.5 pr-6 font-mono text-xs text-primary focus:border-accent focus:outline-none"
+              aria-label="Status"
+              className="w-full appearance-none bg-background-primary border border-border-default px-2 py-1.5 pr-6 max-lg:min-h-10 font-mono text-xs text-primary focus:border-accent focus:outline-none"
             >
               {EDIT_STATUSES.map((s) => (
                 <option key={s} value={s}>{s.replace('_', ' ')}</option>
@@ -370,7 +328,7 @@ export default function ProjectListRow({
             <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-muted text-xs">▾</span>
           </div>
         ) : (
-          <ProjectStatusBadge status={project.status} />
+          <StatusPill status={project.status} />
         )}
       </div>
 
@@ -388,14 +346,14 @@ export default function ProjectListRow({
               <button
                 onClick={(e) => void handleSave(e)}
                 disabled={saving}
-                className="h-7 px-2.5 border border-accent/50 rounded font-mono text-[10px] tracking-widest text-accent-ink hover:bg-accent/10 disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+                className="h-7 max-lg:h-10 px-2.5 border border-accent/50 rounded font-mono text-[10px] tracking-widest text-accent-ink hover:bg-accent/10 disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
                 title="Save changes"
               >
                 {saving ? '…' : 'SAVE'}
               </button>
               <button
                 onClick={cancelEdit}
-                className="h-7 px-2.5 border border-border-default rounded font-mono text-[10px] tracking-widest text-muted hover:text-primary transition-colors duration-150 whitespace-nowrap"
+                className="h-7 max-lg:h-10 px-2.5 border border-border-default rounded font-mono text-[10px] tracking-widest text-muted hover:text-primary transition-colors duration-150 whitespace-nowrap"
                 title="Cancel"
               >
                 CANCEL
@@ -407,20 +365,22 @@ export default function ProjectListRow({
                   that users could not find (reported by Trijya). */}
               <button
                 onClick={openEdit}
-                className="h-7 px-2.5 border border-border-default rounded font-mono text-[10px] tracking-widest text-muted hover:text-accent-ink hover:border-accent/50 transition-colors duration-150 whitespace-nowrap"
+                className="h-7 max-lg:h-10 px-2.5 border border-border-default rounded font-mono text-[10px] tracking-widest text-muted hover:text-accent-ink hover:border-accent/50 transition-colors duration-150 whitespace-nowrap"
                 title="Edit project"
+                aria-label={`Edit ${project.name}`}
               >
                 EDIT
               </button>
               <button
                 onClick={handleArchiveClick}
                 disabled={archiving}
-                className={`h-7 px-2.5 border rounded font-mono text-[10px] tracking-widest transition-colors duration-150 disabled:opacity-50 whitespace-nowrap ${
+                className={`h-7 max-lg:h-10 px-2.5 border rounded font-mono text-[10px] tracking-widest transition-colors duration-150 disabled:opacity-50 whitespace-nowrap ${
                   archiveConfirm
                     ? 'border-status-danger text-status-danger bg-status-danger/10'
                     : 'border-border-default text-muted hover:text-status-danger hover:border-status-danger/50'
                 }`}
                 title="Delete project (can be restored)"
+                aria-label={archiveConfirm ? `Confirm delete ${project.name}` : `Delete ${project.name}`}
               >
                 {archiveConfirm ? 'SURE?' : 'DELETE'}
               </button>

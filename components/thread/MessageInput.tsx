@@ -120,6 +120,7 @@ export default function MessageInput({
             <button
               type="button"
               onClick={() => setVisibility('TEAM')}
+              aria-pressed={visibility === 'TEAM'}
               className={`inline-flex items-center gap-1 font-mono text-[10px] tracking-widest px-2 py-1 border transition-colors ${
                 visibility === 'TEAM'
                   ? 'border-accent text-accent-ink bg-accent/10'
@@ -132,9 +133,10 @@ export default function MessageInput({
             <button
               type="button"
               onClick={() => setVisibility('LEAD_ADMIN')}
+              aria-pressed={visibility === 'LEAD_ADMIN'}
               className={`inline-flex items-center gap-1 font-mono text-[10px] tracking-widest px-2 py-1 border transition-colors ${
                 visibility === 'LEAD_ADMIN'
-                  ? 'border-amber-500 text-amber-400 bg-amber-500/10'
+                  ? 'border-status-warning text-primary bg-status-warning/10'
                   : 'border-border-default text-muted hover:text-secondary'
               }`}
             >
@@ -152,6 +154,7 @@ export default function MessageInput({
               value={linkLabel}
               onChange={(e) => setLinkLabel(e.target.value)}
               placeholder="Label (optional)"
+              aria-label="Link label (optional)"
               disabled={isDisabled}
               className="w-28 shrink-0 bg-background-primary border border-border-default px-2 py-1 font-mono text-[10px] text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50"
             />
@@ -160,6 +163,7 @@ export default function MessageInput({
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="https://... (optional link)"
+              aria-label="Link URL (optional)"
               disabled={isDisabled}
               className="flex-1 min-w-0 bg-background-primary border border-border-default px-2 py-1 font-mono text-[10px] text-primary placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50"
             />
@@ -173,9 +177,10 @@ export default function MessageInput({
           onKeyDown={handleKeyDown}
           disabled={isDisabled}
           placeholder="Write a message... (Enter to send, Shift+Enter for new line)"
+          aria-label="Message"
           rows={1}
-          style={{ minHeight: '36px', maxHeight: '96px' }}
-          className="bg-background-primary border border-border-default focus:border-accent focus:outline-none font-mono text-xs text-primary placeholder:text-muted placeholder:font-mono placeholder:text-[10px] p-3 w-full resize-none disabled:opacity-50"
+          style={{ minHeight: '40px', maxHeight: '96px' }}
+          className="bg-surface-raised border border-border-default rounded focus:border-accent focus:outline-none text-sm text-text-primary placeholder:text-text-muted px-3 py-2 w-full resize-none disabled:opacity-50"
         />
 
         {inputErr && (
@@ -188,16 +193,15 @@ export default function MessageInput({
               {content.length} / {MAX_CHARS}
             </span>
           )}
-          {content.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleSubmit()}
-              disabled={isDisabled}
-              className="font-mono text-[10px] text-accent-ink hover:underline disabled:opacity-50"
-            >
-              ▸ SEND
-            </button>
-          )}
+          {/* Always visible (it used to appear only after typing, as 10px lime text) */}
+          <button
+            type="button"
+            onClick={() => void handleSubmit()}
+            disabled={isDisabled || !content.trim()}
+            className="inline-flex items-center rounded bg-accent hover:bg-accent-hover text-accent-on font-mono text-[11px] uppercase tracking-wider px-3 h-8 max-lg:h-10 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Send
+          </button>
         </div>
       </div>
     </div>

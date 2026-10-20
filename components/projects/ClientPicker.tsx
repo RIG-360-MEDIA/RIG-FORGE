@@ -16,6 +16,8 @@ interface ClientPickerProps {
   onChange: (client: ClientSummary | null) => void
   /** Set false to render read-only (non-admins can see the client but not change it). */
   canEdit?: boolean
+  /** id for the search input, so a parent <label htmlFor> can name it. */
+  id?: string
 }
 
 /**
@@ -28,7 +30,7 @@ interface ClientPickerProps {
  * /list 403s for anyone who hasn't connected Google, which is most users. Manual
  * entry always works.
  */
-export default function ClientPicker({ value, onChange, canEdit = true }: ClientPickerProps) {
+export default function ClientPicker({ value, onChange, canEdit = true, id }: ClientPickerProps) {
   const [search, setSearch] = useState('')
   const [clients, setClients] = useState<ClientSummary[]>([])
   const [open, setOpen] = useState(false)
@@ -128,7 +130,7 @@ export default function ClientPicker({ value, onChange, canEdit = true }: Client
           <button
             type="button"
             onClick={() => onChange(null)}
-            className="font-mono text-[10px] text-muted hover:text-primary shrink-0"
+            className="font-mono text-[10px] text-muted hover:text-primary shrink-0 px-1 max-lg:min-h-10 max-lg:min-w-10"
             aria-label="Clear client"
           >
             ✕
@@ -144,14 +146,22 @@ export default function ClientPicker({ value, onChange, canEdit = true }: Client
 
   // ── Picker ──────────────────────────────────────────────────────────────────
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      // Close only when focus leaves the whole picker, so Tab can move from the
+      // input into the options.
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}
+    >
       <input
         ref={inputRef}
+        id={id}
         type="text"
         value={search}
         onChange={(e) => { setSearch(e.target.value); setOpen(true) }}
         onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false) } }}
+        aria-expanded={open}
+        aria-label={id ? undefined : 'Client'}
         placeholder={loading ? 'Loading clients...' : 'Search or add a client...'}
         disabled={loading}
         className="w-full bg-background-primary border border-border-default px-4 py-3 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors duration-150 disabled:opacity-50"
@@ -163,7 +173,8 @@ export default function ClientPicker({ value, onChange, canEdit = true }: Client
             <button
               key={c.id}
               type="button"
-              onMouseDown={() => select(c)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => select(c)}
               className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-background-tertiary transition-colors duration-150 text-left"
             >
               <span className="font-mono text-xs text-primary flex-1 truncate">{c.name}</span>
@@ -184,7 +195,8 @@ export default function ClientPicker({ value, onChange, canEdit = true }: Client
                 <button
                   key={c.resourceName ?? i}
                   type="button"
-                  onMouseDown={() => void createClient(c.name ?? '', c)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void createClient(c.name ?? '', c)}
                   className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-background-tertiary transition-colors duration-150 text-left"
                 >
                   <span className="font-mono text-xs text-primary flex-1 truncate">{c.name}</span>
@@ -199,7 +211,8 @@ export default function ClientPicker({ value, onChange, canEdit = true }: Client
           {term.length > 0 && !exactExists && (
             <button
               type="button"
-              onMouseDown={() => void createClient(search)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void createClient(search)}
               disabled={creating}
               className="w-full px-4 py-2.5 text-left border-t border-border-default hover:bg-background-tertiary transition-colors duration-150 disabled:opacity-50"
             >

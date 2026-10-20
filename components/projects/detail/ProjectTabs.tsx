@@ -2,15 +2,15 @@
 
 import { useEffect, useState, useCallback } from 'react'
 
-export type ProjectTabId = 'overview' | 'tasks' | 'updates'
+export type ProjectTabId = 'overview' | 'tasks' | 'members' | 'updates'
 
 function parseHash(hash: string): ProjectTabId {
   const h = hash.replace(/^#/, '').toLowerCase()
-  if (h === 'tasks' || h === 'updates') return h
+  if (h === 'tasks' || h === 'updates' || h === 'members') return h
   return 'overview'
 }
 
-export default function ProjectTabs() {
+export default function ProjectTabs({ taskCount, memberCount }: { taskCount?: number; memberCount?: number }) {
   const [active, setActive] = useState<ProjectTabId>('overview')
 
   const syncFromLocation = useCallback(() => {
@@ -29,14 +29,15 @@ export default function ProjectTabs() {
     window.location.hash = `#${tab}`
   }
 
-  const tabs: { id: ProjectTabId; label: string }[] = [
-    { id: 'overview', label: 'OVERVIEW' },
-    { id: 'tasks', label: 'TASKS' },
-    { id: 'updates', label: 'UPDATES' },
+  const tabs: { id: ProjectTabId; label: string; count?: number }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'tasks', label: 'Tasks', count: taskCount },
+    { id: 'members', label: 'Team', count: memberCount },
+    { id: 'updates', label: 'Updates' },
   ]
 
   return (
-    <div className="flex">
+    <nav aria-label="Project sections" className="-mx-4 sm:mx-0 px-4 sm:px-0 flex overflow-x-auto">
       {tabs.map((t) => {
         const isActive = active === t.id
         return (
@@ -44,17 +45,27 @@ export default function ProjectTabs() {
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`px-6 py-3 font-mono text-xs tracking-[0.2em] uppercase cursor-pointer border-b-2 transition-colors duration-150 ${
+            aria-current={isActive ? 'true' : undefined}
+            className={`inline-flex items-center gap-2 px-3 sm:px-5 py-3 min-h-11 whitespace-nowrap font-mono text-xs tracking-[0.08em] sm:tracking-[0.14em] uppercase cursor-pointer border-b-2 transition-colors duration-150 ${
               isActive
-                ? 'text-primary border-accent'
-                : 'text-muted border-transparent hover:text-secondary'
+                ? 'text-text-primary font-semibold border-accent'
+                : 'text-text-secondary border-transparent hover:text-text-primary'
             }`}
           >
             {t.label}
+            {t.count !== undefined && (
+              <span
+                className={`rounded-full px-1.5 py-px font-mono text-[11px] font-normal tabular-nums ${
+                  isActive ? 'bg-accent/20 text-text-primary' : 'bg-background-tertiary text-text-secondary'
+                }`}
+              >
+                {t.count}
+              </span>
+            )}
           </button>
         )
       })}
-    </div>
+    </nav>
   )
 }
 

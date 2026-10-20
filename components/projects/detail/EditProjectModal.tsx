@@ -127,13 +127,17 @@ export default function EditProjectModal({
         <div
           className="w-full max-w-[560px] bg-background-secondary border border-border-default"
           onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-project-title"
         >
           <div className="flex items-center justify-between px-6 py-4 border-b border-border-default">
-            <span className="font-mono text-sm text-primary tracking-widest">EDIT PROJECT </span>
+            <h2 id="edit-project-title" className="font-mono text-sm font-normal text-primary tracking-widest">EDIT PROJECT</h2>
             <button
               type="button"
               onClick={onClose}
-              className="font-mono text-muted hover:text-primary transition-colors duration-150"
+              aria-label="Close"
+              className="font-mono text-muted hover:text-primary transition-colors duration-150 inline-flex items-center justify-center h-8 w-8 max-lg:h-10 max-lg:w-10"
             >
               ✕
             </button>
@@ -141,10 +145,11 @@ export default function EditProjectModal({
 
           <div className="px-6 py-6 flex flex-col gap-5">
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="ep-name" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Project Name <span className="text-status-danger">*</span>
               </label>
               <input
+                id="ep-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -157,10 +162,11 @@ export default function EditProjectModal({
             </div>
 
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="ep-description" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Description
               </label>
               <textarea
+                id="ep-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={500}
@@ -174,11 +180,12 @@ export default function EditProjectModal({
 
             <div className="flex gap-4">
               <div className="flex-1">
-                <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+                <label htmlFor="ep-status" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                   Status
                 </label>
                 <div className="relative">
                   <select
+                    id="ep-status"
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                     className="w-full appearance-none bg-background-primary border border-border-default px-4 py-3 pr-8 font-mono text-sm text-primary focus:border-accent focus:outline-none cursor-pointer"
@@ -195,11 +202,12 @@ export default function EditProjectModal({
                 </div>
               </div>
               <div className="flex-1">
-                <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+                <label htmlFor="ep-priority" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                   Priority
                 </label>
                 <div className="relative">
                   <select
+                    id="ep-priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
                     className="w-full appearance-none bg-background-primary border border-border-default px-4 py-3 pr-8 font-mono text-sm text-primary focus:border-accent focus:outline-none cursor-pointer"
@@ -218,17 +226,18 @@ export default function EditProjectModal({
             </div>
 
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="ep-client" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Client
               </label>
-              <ClientPicker value={client} onChange={setClient} />
+              <ClientPicker id="ep-client" value={client} onChange={setClient} />
             </div>
 
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="ep-site" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Site Location
               </label>
               <input
+                id="ep-site"
                 type="text"
                 value={siteLocation}
                 onChange={(e) => setSiteLocation(e.target.value)}
@@ -239,10 +248,11 @@ export default function EditProjectModal({
             </div>
 
             <div>
-              <label className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
+              <label htmlFor="ep-deadline" className="block font-mono text-xs text-secondary tracking-widest uppercase mb-2">
                 Deadline
               </label>
               <input
+                id="ep-deadline"
                 type="date"
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
@@ -259,7 +269,7 @@ export default function EditProjectModal({
           </div>
 
           <div className="flex items-center justify-between px-6 py-4 border-t border-border-default">
-            <div>{error && <p className="font-mono text-xs text-status-danger">{error}</p>}</div>
+            <div>{error && <p role="alert" className="font-mono text-xs text-status-danger">{error}</p>}</div>
             <div className="flex items-center gap-4">
               <button
                 type="button"

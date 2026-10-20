@@ -62,33 +62,34 @@ function detailToSummary(detail: ProjectDetail): ProjectSummary {
 
 function ColumnHeaders({ isAdmin }: { isAdmin: boolean }) {
   return (
-    <div className="hidden lg:flex items-center px-6 gap-6 py-3 bg-background-primary border-b border-border-default sticky top-0 z-10">
-      <div className="flex-1 min-w-0">
-        <span className="font-mono text-[10px] text-muted tracking-widest uppercase">
+    <div className="hidden lg:flex items-center px-6 gap-4 py-3 bg-background-primary border-b border-border-default sticky top-0 z-10">
+      {/* Widths mirror ProjectListRow so each label sits over its column. */}
+      <div className="flex-1 min-w-[140px]">
+        <span className="font-mono text-[11px] text-muted tracking-widest uppercase">
           Project
         </span>
       </div>
-      <div className="w-48 shrink-0">
-        <span className="font-mono text-[10px] text-muted tracking-widest uppercase">
+      <div className="w-32 min-w-0 shrink">
+        <span className="font-mono text-[11px] text-muted tracking-widest uppercase">
           Progress
         </span>
       </div>
-      <div className="w-32 shrink-0">
-        <span className="font-mono text-[10px] text-muted tracking-widest uppercase">
+      <div className="w-24 shrink-0">
+        <span className="font-mono text-[11px] text-muted tracking-widest uppercase">
           Members
         </span>
       </div>
       <div className="w-32 shrink-0">
-        <span className="font-mono text-[10px] text-muted tracking-widest uppercase">
+        <span className="font-mono text-[11px] text-muted tracking-widest uppercase">
           Deadline
         </span>
       </div>
-      <div className="w-28 shrink-0">
-        <span className="font-mono text-[10px] text-muted tracking-widest uppercase">
+      <div className="w-24 shrink-0">
+        <span className="font-mono text-[11px] text-muted tracking-widest uppercase">
           Status
         </span>
       </div>
-      {isAdmin && <div className="w-20 shrink-0" />}
+      {isAdmin && <div className="w-[124px] shrink-0" />}
     </div>
   )
 }
@@ -223,7 +224,7 @@ export default function ProjectsPage() {
     <PageShell className="min-h-full">
       {/* ── Toast ──────────────────────────────────────────────────────────── */}
       {toast && (
-        <div className="fixed top-4 right-4 z-50 border border-accent bg-background-secondary px-4 py-3 font-mono text-xs text-accent-ink tracking-widest forge-glow transition-opacity duration-300">
+        <div role="status" className="fixed top-4 right-4 z-50 border border-accent bg-background-secondary px-4 py-3 font-mono text-xs text-accent-ink tracking-widest forge-glow transition-opacity duration-300">
           {toast}
         </div>
       )}

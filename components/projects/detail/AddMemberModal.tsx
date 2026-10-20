@@ -109,13 +109,17 @@ export default function AddMemberModal({
         <div
           className="w-full max-w-[480px] bg-background-secondary border border-border-default max-h-[90vh] flex flex-col"
           onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-members-title"
         >
           <div className="flex items-center justify-between px-6 py-4 border-b border-border-default shrink-0">
-            <span className="font-mono text-sm text-primary tracking-widest">ADD MEMBERS </span>
+            <h2 id="add-members-title" className="font-mono text-sm font-normal text-primary tracking-widest">ADD MEMBERS</h2>
             <button
               type="button"
               onClick={onClose}
-              className="font-mono text-muted hover:text-primary transition-colors duration-150"
+              aria-label="Close"
+              className="font-mono text-muted hover:text-primary transition-colors duration-150 inline-flex items-center justify-center h-8 w-8 max-lg:h-10 max-lg:w-10"
             >
               ✕
             </button>
@@ -127,6 +131,7 @@ export default function AddMemberModal({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={loading ? 'LOADING...' : 'SEARCH MEMBERS...'}
+              aria-label="Search people to add"
               disabled={loading}
               className="w-full bg-background-primary border border-border-default px-4 py-3 font-mono text-sm text-primary placeholder:text-muted focus:border-accent focus:outline-none transition-colors duration-150 mb-3 shrink-0"
             />
@@ -143,6 +148,7 @@ export default function AddMemberModal({
                       key={u.id}
                       type="button"
                       onClick={() => toggle(u.id)}
+                      aria-pressed={isSel}
                       className={`w-full flex items-center gap-3 py-3 pr-4 border-b border-border-default text-left cursor-pointer transition-colors duration-150 ${
                         isSel
                           ? 'bg-background-tertiary border-l-[3px] border-accent pl-4'
@@ -165,7 +171,7 @@ export default function AddMemberModal({
               </p>
             )}
             {error && (
-              <p className="font-mono text-xs text-status-danger mt-2 shrink-0">{error}</p>
+              <p role="alert" className="font-mono text-xs text-status-danger mt-2 shrink-0">{error}</p>
             )}
           </div>
 
@@ -173,7 +179,7 @@ export default function AddMemberModal({
             <button
               type="button"
               onClick={onClose}
-              className="font-mono text-xs text-muted tracking-widest hover:text-primary transition-colors duration-150"
+              className="font-mono text-xs text-muted tracking-widest hover:text-primary transition-colors duration-150 max-lg:min-h-10 px-1"
             >
               CANCEL
             </button>
@@ -181,7 +187,7 @@ export default function AddMemberModal({
               type="button"
               onClick={() => void handleAdd()}
               disabled={submitting || selected.size === 0}
-              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest px-6 py-2 transition-colors duration-150"
+              className="bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-on font-mono text-xs tracking-widest px-6 py-2 max-lg:min-h-10 transition-colors duration-150"
             >
               {submitting ? 'ADDING...' : 'ADD TO PROJECT'}
             </button>

@@ -29,8 +29,10 @@ interface MessageRowProps {
   message:       LocalMessage
   currentUserId: string
   isAdmin:       boolean
-  onEdit:        (id: string, content: string) => Promise<void>
-  onDelete:      (id: string) => Promise<void>
+  /** Omit to hide the edit action (e.g. when the thread has no edit endpoint). */
+  onEdit?:       (id: string, content: string) => Promise<void>
+  /** Omit to hide the delete action. */
+  onDelete?:     (id: string) => Promise<void>
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -43,8 +45,8 @@ export default function MessageRow({
   onDelete,
 }: MessageRowProps) {
   const isOwn    = message.authorId === currentUserId
-  const canEdit  = isOwn && !message.optimistic
-  const canDelete = (isOwn || isAdmin) && !message.optimistic
+  const canEdit  = !!onEdit && isOwn && !message.optimistic
+  const canDelete = !!onDelete && (isOwn || isAdmin) && !message.optimistic
   const showActions = canEdit || canDelete
 
   const [editing,       setEditing]       = useState(false)
@@ -105,7 +107,7 @@ export default function MessageRow({
       return
     }
     setEditing(false)
-    await onEdit(message.id, trimmed)
+    await onEdit?.(message.id, trimmed)
   }
 
   function handleDeleteClick() {
@@ -115,14 +117,14 @@ export default function MessageRow({
     } else {
       if (deleteTimerRef.current) clearTimeout(deleteTimerRef.current)
       setDeleteConfirm(false)
-      void onDelete(message.id)
+      void onDelete?.(message.id)
     }
   }
 
   const isPrivate = message.visibility === 'LEAD_ADMIN'
 
   return (
-    <div className={`flex gap-3 py-2 group rounded ${message.optimistic ? 'opacity-50' : ''} ${isPrivate ? 'bg-amber-950/20 border-l-2 border-amber-500/50 pl-2' : ''}`}>
+    <div className={`flex gap-3 py-2 group rounded ${message.optimistic ? 'opacity-50' : ''} ${isPrivate ? 'bg-status-warning/10 border-l-2 border-status-warning/50 pl-2' : ''}`}>
       {/* Avatar */}
       <div className="shrink-0 mt-0.5">
         {message.optimistic ? (
@@ -136,7 +138,7 @@ export default function MessageRow({
       <div className="flex-1 min-w-0">
         {/* Top row: author + timestamp + actions */}
         <div className="flex items-baseline gap-2 flex-wrap">
-          <span className="font-mono text-xs font-bold text-primary shrink-0">
+          <span className="text-sm font-semibold text-text-primary shrink-0">
             {message.authorName}
           </span>
           <span className="font-mono text-[10px] text-muted shrink-0">
@@ -148,7 +150,7 @@ export default function MessageRow({
             </span>
           )}
           {isPrivate && (
-            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-400 shrink-0" title="Visible to Lead & Admins only">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-secondary shrink-0" title="Visible to Lead & Admins only">
               <Lock className="h-3 w-3" aria-hidden="true" />
               private
             </span>
@@ -156,7 +158,7 @@ export default function MessageRow({
 
           {/* Action buttons — visible on group hover */}
           {showActions && !message.optimistic && (
-            <div className="ml-auto flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+            <div className="ml-auto flex items-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity shrink-0">
               {canEdit && (
                 <button
                   type="button"
@@ -221,7 +223,7 @@ export default function MessageRow({
           </div>
         ) : (
           <>
-            <p className="mt-0.5 font-mono text-xs text-secondary leading-relaxed whitespace-pre-wrap break-words">
+            <p className="mt-0.5 text-sm text-text-primary leading-relaxed whitespace-pre-wrap break-words">
               {message.content}
             </p>
             {message.fileUrl && (
@@ -229,7 +231,7 @@ export default function MessageRow({
                 href={message.fileUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 mt-1 font-mono text-[10px] text-accent-ink border border-accent/40 px-2 py-0.5 hover:bg-accent/10 transition-colors"
+                className="inline-flex items-center gap-1 mt-1 font-mono text-[11px] text-text-primary border border-accent/40 rounded px-2 py-0.5 hover:bg-accent/10 transition-colors"
               >
                 <Link className="h-3 w-3 shrink-0" aria-hidden="true" />
                 {message.fileName ?? message.fileUrl}

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Globe, Link, Lock } from 'lucide-react'
+import Section from '@/components/projects/detail/Section'
 import type { MessageResponse, ApiResponse } from '@/lib/types'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -15,6 +16,8 @@ export interface UpdatesTabProps {
   }
   isLead: boolean
   isAdmin?: boolean
+  /** The project's lead, so their posts carry the Lead tag for everyone. */
+  leadId?: string | null
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -53,7 +56,7 @@ function linkify(text: string): React.ReactNode[] {
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-accent-ink underline underline-offset-2 hover:text-accent-ink/80 break-all"
+        className="text-current underline underline-offset-2 hover:opacity-80 break-all"
       >
         {url}
       </a>,
@@ -90,37 +93,37 @@ function MessageBubble({ message, isOwn, isAuthorLead }: MessageBubbleProps) {
       </div>
 
       {/* Content column */}
-      <div className={`max-w-[70%] space-y-1 flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
+      <div className={`max-w-[85%] sm:max-w-[70%] min-w-0 space-y-1 flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
         {/* Author meta row */}
         <div className={`flex items-center gap-1.5 text-xs flex-wrap ${isOwn ? 'flex-row-reverse' : 'flex-row'}`}>
-          <span className="font-medium text-foreground">{message.authorName}</span>
+          <span className="text-sm font-semibold text-text-primary">{isOwn ? 'You' : message.authorName}</span>
           {(message.authorRole ?? '') === 'ADMIN' && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-900/40 text-amber-400">Admin</span>
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-status-warning/15 text-primary">Admin</span>
           )}
           {isAuthorLead && (message.authorRole ?? '') !== 'ADMIN' && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-900/40 text-blue-400">Lead</span>
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-accent/20 text-primary">Lead</span>
           )}
           {isPrivate && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-900/40 text-amber-400" title="Visible to Lead & Admins only">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-status-warning/15 text-primary" title="Visible to Lead & Admins only">
               <Lock className="h-3 w-3" aria-hidden="true" />
               private
             </span>
           )}
-          <span className="text-muted">{formatTime(message.createdAt)}</span>
+          <span className="text-text-muted tabular-nums">{formatTime(message.createdAt)}</span>
           {message.edited && <span className="text-muted italic">(edited)</span>}
         </div>
 
         {/* Text bubble */}
         <div
           className={[
-            'rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words',
+            'rounded-lg px-3.5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap break-words',
             isPrivate
               ? isOwn
-                ? 'bg-amber-950/60 text-amber-100 rounded-tr-none border border-amber-700/40'
-                : 'bg-amber-950/40 text-amber-50 rounded-tl-none border border-amber-700/40'
+                ? 'bg-status-warning/10 text-primary rounded-tr-none border border-status-warning/40'
+                : 'bg-status-warning/10 text-primary rounded-tl-none border border-status-warning/40'
               : isOwn
-                ? 'bg-blue-950 text-blue-100 rounded-tr-none'
-                : 'bg-gray-800 text-foreground rounded-tl-none',
+                ? 'bg-bubble-mine text-bubble-mine-ink rounded-tr-none'
+                : 'bg-surface-raised text-primary rounded-tl-none border border-border-default',
           ].join(' ')}
         >
           {linkify(message.content)}
@@ -132,7 +135,7 @@ function MessageBubble({ message, isOwn, isAuthorLead }: MessageBubbleProps) {
             href={message.fileUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 mt-1 font-mono text-[10px] text-accent-ink border border-accent/40 px-2 py-1 hover:bg-accent/10 transition-colors rounded"
+            className="inline-flex items-center gap-1.5 mt-1 font-mono text-[10px] text-primary border border-accent/40 px-2 py-1 hover:bg-accent/10 transition-colors rounded"
           >
             <Link className="h-3 w-3 shrink-0" aria-hidden="true" />
             {message.fileName ?? message.fileUrl}
@@ -145,7 +148,7 @@ function MessageBubble({ message, isOwn, isAuthorLead }: MessageBubbleProps) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = false }: UpdatesTabProps) {
+export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = false, leadId }: UpdatesTabProps) {
   const [messages, setMessages] = useState<MessageResponse[]>([])
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState<string | null>(null)
@@ -159,12 +162,13 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
   const [linkUrl,   setLinkUrl]   = useState('')
   const [linkLabel, setLinkLabel] = useState('')
 
-  const bottomRef   = useRef<HTMLDivElement>(null)
+  const listRef     = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const pollRef     = useRef<ReturnType<typeof setInterval> | null>(null)
 
   function scrollToBottom() {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
   }
 
   const fetchMessages = useCallback(async (silent = false) => {
@@ -244,17 +248,25 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-full min-h-[500px]">
+    <div className="px-4 sm:px-6 lg:px-8 py-6">
+    <Section
+      eyebrow="Project feed"
+      title="Updates"
+      titleId="updates-title"
+      count={loading ? undefined : messages.length}
+      bodyClassName=""
+    >
 
       {/* Error banner */}
       {error && (
-        <div className="mx-4 mt-2 text-sm text-status-danger bg-status-danger/10 border border-status-danger/30 rounded px-3 py-2 shrink-0">
-          {error}
+        <div role="alert" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-text-primary bg-status-danger/10 border border-status-danger/30 rounded px-3 py-2">
+          <span>{error}</span>
+          <button type="button" onClick={() => void fetchMessages(false)} className="font-mono text-[11px] uppercase tracking-wider underline">Retry</button>
         </div>
       )}
 
       {/* Messages area */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div ref={listRef} className="max-h-[60vh] min-h-[220px] overflow-y-auto px-4 py-4 space-y-4" role="log" aria-label="Project updates">
         {loading && (
           <div className="space-y-3">
             {[...Array(3)].map((_, i) => (
@@ -270,8 +282,11 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
         )}
 
         {!loading && messages.length === 0 && (
-          <div className="flex items-center justify-center h-32 text-sm text-muted">
-            No updates yet. Be the first to post!
+          <div className="flex flex-col items-center justify-center gap-1 py-10 text-center">
+            <p className="text-[15px] font-medium text-text-primary">No updates yet</p>
+            <p className="max-w-sm text-sm text-text-secondary">
+              Post progress, decisions or blockers here so the whole team sees them in one place.
+            </p>
           </div>
         )}
 
@@ -280,27 +295,27 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
             key={msg.id}
             message={msg}
             isOwn={msg.authorId === currentUser.id}
-            isAuthorLead={isLead && msg.authorId === currentUser.id}
+            isAuthorLead={leadId ? msg.authorId === leadId : isLead && msg.authorId === currentUser.id}
           />
         ))}
 
-        <div ref={bottomRef} />
       </div>
 
       {/* ── Compose area ───────────────────────────────────────────────── */}
-      <div className="shrink-0 border-t border-border-default px-4 py-3 space-y-2">
+      <div className="border-t border-border-default bg-background-secondary rounded-b-card px-4 py-3 space-y-2">
 
         {/* Row 1: Visibility toggle — available to ALL members */}
-        <div className="flex items-center gap-1">
-          <span className="font-mono text-[10px] text-muted tracking-widest mr-1">VISIBLE TO:</span>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="font-mono text-[11px] uppercase text-text-muted tracking-[0.14em] mr-1">Visible to</span>
           <button
             type="button"
             onClick={() => setVisibility('TEAM')}
             disabled={sending}
-            className={`inline-flex items-center gap-1 font-mono text-[10px] tracking-widest px-2 py-1 border transition-colors ${
+            aria-pressed={visibility === 'TEAM'}
+            className={`inline-flex items-center gap-1 rounded font-mono text-[11px] tracking-wider px-2 py-1 max-lg:min-h-10 border transition-colors ${
               visibility === 'TEAM'
-                ? 'border-accent text-accent-ink bg-accent/10'
-                : 'border-border-default text-muted hover:text-secondary'
+                ? 'border-accent text-primary bg-accent/10'
+                : 'border-border-default text-text-secondary hover:text-text-primary'
             }`}
           >
             <Globe className="h-3 w-3" aria-hidden="true" />
@@ -310,10 +325,11 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
             type="button"
             onClick={() => setVisibility('LEAD_ADMIN')}
             disabled={sending}
-            className={`inline-flex items-center gap-1 font-mono text-[10px] tracking-widest px-2 py-1 border transition-colors ${
+            aria-pressed={visibility === 'LEAD_ADMIN'}
+            className={`inline-flex items-center gap-1 rounded font-mono text-[11px] tracking-wider px-2 py-1 max-lg:min-h-10 border transition-colors ${
               visibility === 'LEAD_ADMIN'
-                ? 'border-amber-500 text-amber-400 bg-amber-500/10'
-                : 'border-border-default text-muted hover:text-secondary'
+                ? 'border-status-warning text-primary bg-status-warning/10'
+                : 'border-border-default text-text-secondary hover:text-text-primary'
             }`}
           >
             <Lock className="h-3 w-3" aria-hidden="true" />
@@ -323,29 +339,32 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
 
         {/* Row 2: Optional link attachment */}
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted tracking-widest shrink-0"><Link className="h-3 w-3" aria-hidden="true" />LINK:</span>
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase text-text-muted tracking-[0.14em] shrink-0"><Link className="h-3 w-3" aria-hidden="true" />Link</span>
           <input
             type="text"
             value={linkLabel}
             onChange={(e) => setLinkLabel(e.target.value)}
             placeholder="Label (optional)"
+            aria-label="Link label (optional)"
             disabled={sending}
-            className="w-28 shrink-0 bg-surface-raised border border-border-default rounded px-2 py-1 text-xs focus:outline-none focus:border-accent disabled:opacity-50"
+            className="w-28 shrink-0 bg-surface-raised border border-border-default rounded px-2 py-1 max-lg:min-h-10 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
           />
           <input
             type="url"
             value={linkUrl}
             onChange={(e) => setLinkUrl(e.target.value)}
             placeholder="https://..."
+            aria-label="Link URL (optional)"
             disabled={sending}
-            className="flex-1 min-w-0 bg-surface-raised border border-border-default rounded px-2 py-1 text-xs focus:outline-none focus:border-accent disabled:opacity-50"
+            className="flex-1 min-w-0 bg-surface-raised border border-border-default rounded px-2 py-1 max-lg:min-h-10 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-accent disabled:opacity-50"
           />
           {hasLink && (
             <button
               type="button"
               onClick={() => { setLinkUrl(''); setLinkLabel('') }}
-              className="text-muted hover:text-status-danger transition-colors shrink-0 text-xs"
+              className="text-muted hover:text-status-danger transition-colors shrink-0 text-xs px-1 max-lg:min-h-10 max-lg:min-w-10"
               title="Clear link"
+              aria-label="Clear link"
             >
               ✕
             </button>
@@ -361,6 +380,7 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={sending}
+            aria-label={visibility === 'LEAD_ADMIN' ? 'Private update to lead and admins' : 'Write an update'}
             placeholder={
               visibility === 'LEAD_ADMIN'
                 ? 'Private message to lead & admins… (Enter to send)'
@@ -368,20 +388,21 @@ export default function UpdatesTab({ projectId, currentUser, isLead, isAdmin = f
             }
             className={`flex-1 border rounded px-3 py-2 text-sm focus:outline-none resize-none disabled:opacity-50 transition-colors ${
               visibility === 'LEAD_ADMIN'
-                ? 'bg-amber-950/20 border-amber-700/50 focus:border-amber-500 text-amber-50 placeholder:text-amber-700'
-                : 'bg-surface-raised border-border-default focus:border-accent'
+                ? 'bg-status-warning/5 border-status-warning/50 focus:border-status-warning text-primary placeholder:text-muted'
+                : 'bg-surface-raised border-border-default focus:border-accent text-primary placeholder:text-muted'
             }`}
           />
           <button
             type="button"
             onClick={() => void handleSend()}
             disabled={sending || !draft.trim()}
-            className="px-4 py-2 text-sm font-medium bg-accent text-accent-on rounded hover:bg-accent/80 disabled:opacity-50 transition-colors self-end"
+            className="px-4 py-2 max-lg:min-h-10 text-sm font-medium bg-accent text-accent-on rounded hover:bg-accent/80 disabled:opacity-50 transition-colors self-end"
           >
             {sending ? 'Sending…' : 'Send'}
           </button>
         </div>
       </div>
+    </Section>
     </div>
   )
 }
