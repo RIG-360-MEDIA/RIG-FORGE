@@ -84,7 +84,7 @@ export default function PendingPage() {
         <button
           type="button"
           onClick={() => void handleLogout()}
-          className="font-mono text-xs text-text-muted hover:text-status-danger transition-colors"
+          className="font-mono text-xs text-text-muted hover:text-status-danger transition-colors max-lg:min-h-10 max-lg:px-3 max-lg:inline-flex max-lg:items-center"
         >
           Not you? Log out
         </button>

@@ -32,6 +32,17 @@ export default function LoginPage() {
   const [resetDone, setResetDone] = useState(false)
   const [resetError, setResetError] = useState<string | null>(null)
 
+  // The WebGL smoke backdrop loops forever; honour prefers-reduced-motion and
+  // show a still backdrop instead. null = not known yet (render the still one).
+  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null)
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduceMotion(mq.matches)
+    update()
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [])
+
   // Always clear any existing session when visiting login page
   // User must re-authenticate every time
   useEffect(() => {
@@ -123,9 +134,18 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center">
-      <div className="absolute inset-0 z-0">
-        <SmokeBackground smokeColor="#1a3a5c" />
+    <div className="relative min-h-screen flex items-center justify-center px-4 py-8 sm:px-6">
+      <div className="absolute inset-0 z-0 bg-black" aria-hidden="true">
+        {reduceMotion === false ? (
+          <SmokeBackground smokeColor="#1a3a5c" />
+        ) : (
+          // Still frame for reduced motion (and before the preference is known):
+          // the smoke's own colour as a soft glow on its black base.
+          <div
+            className="w-full h-full"
+            style={{ backgroundImage: 'radial-gradient(ellipse at 50% 55%, rgba(26, 58, 92, 0.55) 0%, rgba(0, 0, 0, 0) 70%)' }}
+          />
+        )}
       </div>
       <Card className="relative z-10 w-full max-w-[460px] p-8 md:p-10">
         <div className="text-center">
@@ -147,9 +167,11 @@ export default function LoginPage() {
             </div>
 
             {resetDone ? (
-              <Alert variant="success">
-                If that email belongs to an account, your company&apos;s administrators have been notified. They will reset your password and give you a temporary one.
-              </Alert>
+              <div role="status">
+                <Alert variant="success">
+                  If that email belongs to an account, your company&apos;s administrators have been notified. They will reset your password and give you a temporary one.
+                </Alert>
+              </div>
             ) : (
               <>
                 <Input
@@ -164,7 +186,7 @@ export default function LoginPage() {
                   maxLength={254}
                 />
 
-                {resetError && <Alert variant="error">ERROR  {resetError}</Alert>}
+                {resetError && <div role="alert"><Alert variant="error">ERROR  {resetError}</Alert></div>}
 
                 <Button
                   type="submit"
@@ -182,7 +204,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={backToSignIn}
-                className="font-mono text-[10px] tracking-widest uppercase text-text-muted hover:text-accent-ink"
+                className="font-mono text-[10px] tracking-widest uppercase text-text-muted hover:text-accent-ink max-lg:min-h-10 max-lg:inline-flex max-lg:items-center"
               >
                 Back to sign in
               </button>
@@ -219,8 +241,10 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              tabIndex={-1}
-              className="absolute right-3 top-[40px] font-mono text-[10px] tracking-widest text-text-muted hover:text-accent-ink"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              aria-controls="password"
+              className="absolute right-1 top-[28px] h-10 px-2 inline-flex items-center font-mono text-[10px] tracking-widest text-text-muted hover:text-accent-ink"
             >
               {showPassword ? 'HIDE' : 'SHOW'}
             </button>
@@ -229,14 +253,14 @@ export default function LoginPage() {
                 type="button"
                 onClick={openForgot}
                 disabled={isLoading}
-                className="font-mono text-[10px] tracking-widest uppercase text-text-muted hover:text-accent-ink disabled:opacity-50"
+                className="font-mono text-[10px] tracking-widest uppercase text-text-muted hover:text-accent-ink disabled:opacity-50 max-lg:min-h-10 max-lg:-my-3 max-lg:inline-flex max-lg:items-center"
               >
                 Forgot password?
               </button>
             </div>
           </div>
 
-          {error && <Alert variant="error">ERROR  {error}</Alert>}
+          {error && <div role="alert"><Alert variant="error">ERROR  {error}</Alert></div>}
 
           <Button
             type="submit"

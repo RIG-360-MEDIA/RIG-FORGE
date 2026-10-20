@@ -21,7 +21,7 @@ const FADE_DURATION = 0.5
 const FEATURES = [
   {
     label: 'Project Tracking',
-    desc: 'Find to-end visibility on every initiative.',
+    desc: 'End-to-end visibility on every initiative.',
     icon: (
       <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <rect x="4" y="3" width="20" height="22" rx="2" />
@@ -107,6 +107,16 @@ export default function LandingPage() {
     const video = videoRef.current
     if (!video) return
 
+    // Reduced motion: no looping video. Show one still frame instead.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      video.removeAttribute('autoplay')
+      video.pause()
+      const showStill = () => { video.pause(); video.style.opacity = '1' }
+      if (video.readyState >= 2) showStill()
+      else video.addEventListener('loadeddata', showStill, { once: true })
+      return () => video.removeEventListener('loadeddata', showStill)
+    }
+
     function tick() {
       if (!video) return
       const { currentTime, duration } = video
@@ -144,7 +154,7 @@ export default function LandingPage() {
   }, [])
 
   return (
-    <div className={`${instrument.variable} ${inter.variable} ${playfair.variable} relative h-screen w-full overflow-hidden bg-surface-raised flex flex-col`}>
+    <div className={`${instrument.variable} ${inter.variable} ${playfair.variable} relative min-h-dvh w-full overflow-hidden bg-white flex flex-col`}>
 
       {/* ── Video background ──────────────────────────────────────────────── */}
       <div

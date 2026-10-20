@@ -2,11 +2,19 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
+import { ArrowRight, ChevronRight } from 'lucide-react'
 import type { AdminDashboardData, AuthUser, ApiResponse } from '@/lib/types'
 import MemberSlideOver from '@/components/people/MemberSlideOver'
 import DailyLogDraftCard from '@/components/assistant/DailyLogDraftCard'
 import StandupCard from '@/components/assistant/StandupCard'
 import SetupPrompt from '@/components/dashboard/SetupPrompt'
+import DashboardSection, {
+  GroupLabel,
+  MetricTile,
+  MetricTileSkeleton,
+  SectionEmpty,
+  sectionLinkClass,
+} from '@/components/dashboard/DashboardSection'
 
 interface AdminDashboardProps {
   user: AuthUser
@@ -33,41 +41,46 @@ function getInitials(name: string): string {
     .slice(0, 2)
 }
 
-function StatCard({
-  label,
-  value,
-  accent,
-  href,
-}: {
-  label: string
-  value: number
-  accent?: 'green' | 'amber' | 'blue'
-  href?: string
-}) {
-  const accentClass =
-    accent === 'green'
-      ? 'text-emerald-600'
-      : accent === 'amber'
-        ? 'text-amber-600'
-        : accent === 'blue'
-          ? 'text-blue-600'
-          : 'text-text-primary'
-
-  const content = (
-    <div className="bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle hover:shadow-md transition-shadow">
-      <p className="text-xs font-medium text-text-muted uppercase tracking-wider mb-2">{label}</p>
-      <p className={`text-3xl font-bold ${accentClass}`}>{value}</p>
-    </div>
-  )
-
-  if (href) {
-    return <Link href={href}>{content}</Link>
-  }
-  return content
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-function SkeletonCard() {
-  return <div className="shimmer rounded-2xl h-24" />
+// Avatar with an initials fallback, so a dead image URL never shows the
+// browser's broken-image glyph plus alt text spilling out of the circle.
+function MemberAvatar({ name, avatarUrl }: { name: string; avatarUrl: string | null }) {
+  const [failed, setFailed] = useState(false)
+  if (avatarUrl && !failed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt=""
+        onError={() => setFailed(true)}
+        className="w-9 h-9 rounded-full object-cover"
+      />
+    )
+  }
+  return (
+    <div className="w-9 h-9 rounded-full bg-surface-mid flex items-center justify-center text-xs font-semibold text-text-secondary">
+      {getInitials(name)}
+    </div>
+  )
+}
+
+function DataSkeleton() {
+  return (
+    <>
+      <div>
+        <div className="shimmer h-4 w-24 rounded mb-3" />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+          {[1, 2, 3, 4].map(i => <MetricTileSkeleton key={i} />)}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+        <div className="shimmer rounded-2xl h-72 lg:col-span-3" />
+        <div className="shimmer rounded-2xl h-72 lg:col-span-2" />
+      </div>
+    </>
+  )
 }
 
 export default function AdminDashboard({ user }: AdminDashboardProps) {
@@ -102,199 +115,217 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
     }
   }, [fetchData])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background-primary p-4 sm:p-6 md:p-8">
-        <div className="max-w-7xl mx-auto space-y-6">
-          <div className="shimmer h-8 w-48 rounded" />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[1, 2, 3, 4].map(i => <SkeletonCard key={i} />)}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="shimmer rounded-2xl h-64" />
-            <div className="shimmer rounded-2xl h-64" />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="shimmer rounded-2xl h-64" />
-            <div className="shimmer rounded-2xl h-64" />
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const notLoggedIn = data?.pendingOnboarding.filter(u => !u.hasLoggedIn).length ?? 0
 
   return (
     <div className="min-h-screen bg-background-primary p-4 sm:p-6 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
 
-        <SetupPrompt />
-
-        {/* Header */}
+        {/* Page header: always first, on every screen size */}
         <div>
-          <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-text-muted mb-1">
-            Admin Overview
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted mb-1">
+            Admin overview
           </p>
           <h1 className="text-2xl font-bold text-text-primary tracking-tight">
             Dashboard
           </h1>
         </div>
 
-        {/* Forgie auto-generated cards */}
-        <StandupCard />
-        <DailyLogDraftCard />
+        <SetupPrompt />
 
-        {/* Error banner */}
+        {/* Error state: what failed and what to do */}
         {error !== null && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">
-            {error}
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 bg-surface-raised border border-border-default border-l-[3px] border-l-status-danger rounded-xl px-4 py-3"
+          >
+            <p className="text-sm text-text-primary">
+              {data ? 'Could not refresh the dashboard. Showing the last loaded numbers.' : 'Could not load the dashboard.'}
+              <span className="block text-xs text-text-secondary mt-0.5">{error}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => { void fetchData() }}
+              className="font-mono text-[11px] uppercase tracking-[0.14em] border border-border-default rounded-lg px-3 min-h-10 text-text-primary hover:border-border-strong transition-colors"
+            >
+              Retry
+            </button>
           </div>
         )}
 
+        {loading && <DataSkeleton />}
+
         {data !== null && (
-          <>
-            {/* Row 1: Stat cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <StatCard label="Total Members" value={data.memberStats.total} href="/dashboard/people" />
-              <StatCard label="Working Now" value={data.memberStats.working} accent="green" href="/dashboard/people?status=WORKING" />
-              <StatCard label="Open Tickets" value={data.openTicketsCount} accent="amber" href="/dashboard/tickets" />
-              <StatCard
-                label="Pending Onboarding"
+          <section>
+            <GroupLabel>At a glance</GroupLabel>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <MetricTile
+                label="Members"
+                value={data.memberStats.total}
+                hint={`${data.memberStats.notWorking} not working`}
+                href="/dashboard/people"
+              />
+              <MetricTile
+                label="Working now"
+                value={data.memberStats.working}
+                hint={`of ${plural(data.memberStats.total, 'member')}`}
+                href="/dashboard/people?status=WORKING"
+                live={data.memberStats.working > 0}
+              />
+              <MetricTile
+                label="Open tickets"
+                value={data.openTicketsCount}
+                hint={data.openTicketsCount === 0 ? 'All clear' : 'Not yet resolved'}
+                href="/dashboard/tickets"
+              />
+              <MetricTile
+                label="Onboarding"
                 value={data.pendingOnboarding.length}
-                accent="blue"
+                hint={
+                  data.pendingOnboarding.length === 0
+                    ? 'No one waiting'
+                    : notLoggedIn > 0
+                      ? `${notLoggedIn} not logged in yet`
+                      : 'Awaiting approval'
+                }
                 href="/dashboard/onboarding"
               />
             </div>
+          </section>
+        )}
 
-            {/* Row 2: Who's Working + Onboarding Queue */}
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-              {/* Who's Working — wider col */}
-              <div className="lg:col-span-3 bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-                <h2 className="text-sm font-semibold text-text-secondary mb-4 uppercase tracking-wider">
-                  Who&apos;s Working
-                </h2>
+        {/* Forgie auto-generated cards (render nothing until they have content) */}
+        <StandupCard />
+        <DailyLogDraftCard />
+
+        {data !== null && (
+          <>
+            {/* Row: Who's Working + Onboarding Queue */}
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
+              <DashboardSection
+                className="lg:col-span-3"
+                label="Presence"
+                title="Who's working"
+                count={data.workingMembers.length}
+                action={
+                  <Link href="/dashboard/people" className={sectionLinkClass}>
+                    People <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                }
+              >
                 {data.workingMembers.length === 0 ? (
-                  <p className="text-sm text-text-muted py-6 text-center">
-                    No one is working right now
-                  </p>
+                  <SectionEmpty>No one is working right now. Members show up here when they start their day.</SectionEmpty>
                 ) : (
-                  <ul className="space-y-1">
+                  <ul className="divide-y divide-border-subtle">
                     {data.workingMembers.map(member => (
                       <li key={member.id}>
                         <button
                           type="button"
                           onClick={() => setSelectedMemberId(member.id)}
-                          className="w-full flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-surface-highlight transition-colors text-left group"
+                          className="w-[calc(100%+1rem)] -mx-2 flex items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-surface-highlight transition-colors text-left group"
                         >
                           <div className="relative shrink-0">
-                            {member.avatarUrl ? (
-                              <img
-                                src={member.avatarUrl}
-                                alt={member.name}
-                                className="w-9 h-9 rounded-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-surface-mid flex items-center justify-center text-xs font-semibold text-text-secondary">
-                                {getInitials(member.name)}
-                              </div>
-                            )}
-                            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
+                            <MemberAvatar name={member.name} avatarUrl={member.avatarUrl} />
+                            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-accent border-2 border-surface-raised" aria-hidden="true" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-text-primary truncate group-hover:text-text-primary">{member.name}</p>
-                            <p className="text-xs text-text-muted truncate">
+                            <p className="text-sm font-medium text-text-primary truncate">{member.name}</p>
+                            <p className="text-xs text-text-secondary truncate">
                               {member.primaryProject ?? 'No project'}
                             </p>
                           </div>
-                          <span className="text-neutral-300 group-hover:text-text-muted text-xs transition-colors">›</span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-text-muted group-hover:text-text-primary transition-colors" aria-hidden="true" />
                         </button>
                       </li>
                     ))}
                   </ul>
                 )}
-              </div>
+              </DashboardSection>
 
-              {/* Onboarding Queue */}
-              <div className="lg:col-span-2 bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">
-                    Onboarding Queue
-                  </h2>
-                  <Link
-                    href="/dashboard/onboarding"
-                    className="text-xs text-blue-600 hover:text-blue-700 font-medium"
-                  >
-                    Manage
+              <DashboardSection
+                className="lg:col-span-2"
+                label="Approvals"
+                title="Onboarding queue"
+                count={data.pendingOnboarding.length}
+                action={
+                  <Link href="/dashboard/onboarding" className={sectionLinkClass}>
+                    Manage <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
-                </div>
+                }
+              >
                 {data.pendingOnboarding.length === 0 ? (
-                  <p className="text-sm text-text-muted py-6 text-center">No pending members</p>
+                  <SectionEmpty>No one is waiting for approval. New sign-ups appear here.</SectionEmpty>
                 ) : (
                   <>
-                    <ul className="space-y-3">
+                    <ul className="divide-y divide-border-subtle">
                       {data.pendingOnboarding.slice(0, 5).map(u => (
-                        <li key={u.id} className="space-y-0.5">
+                        <li key={u.id} className="py-2.5 space-y-0.5">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-medium text-text-primary truncate">{u.name}</p>
-                            <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-surface-highlight text-text-muted shrink-0">
+                            <span className="font-mono text-[11px] uppercase tracking-wide px-2 py-0.5 rounded-full border border-border-default text-text-secondary shrink-0">
                               {u.role}
                             </span>
                           </div>
-                          <p className="text-xs text-text-muted truncate">{u.email}</p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] text-text-muted">
-                              Joined {timeAgo(u.createdAt)}
-                            </span>
-                            <span
-                              className={`text-[10px] font-medium ${u.hasLoggedIn ? 'text-emerald-600' : 'text-text-muted'}`}
-                            >
-                              {u.hasLoggedIn ? '● Has logged in' : '○ Not yet'}
+                          <p className="text-xs text-text-secondary truncate">{u.email}</p>
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="text-text-muted">Joined {timeAgo(u.createdAt)}</span>
+                            <span className="inline-flex items-center gap-1.5 text-text-secondary">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${u.hasLoggedIn ? 'bg-accent' : 'bg-status-offline'}`}
+                                aria-hidden="true"
+                              />
+                              {u.hasLoggedIn ? 'Has logged in' : 'Not logged in yet'}
                             </span>
                           </div>
                         </li>
                       ))}
                     </ul>
                     {data.pendingOnboarding.length > 5 && (
-                      <Link
-                        href="/dashboard/onboarding"
-                        className="block mt-3 text-xs text-blue-600 hover:text-blue-700 font-medium"
-                      >
-                        View all ({data.pendingOnboarding.length}) →
+                      <Link href="/dashboard/onboarding" className={`${sectionLinkClass} mt-3`}>
+                        View all ({data.pendingOnboarding.length}) <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
                     )}
                   </>
                 )}
-              </div>
+              </DashboardSection>
             </div>
 
-            {/* Row 3: Active Projects + Open Tickets */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Active Projects */}
-              <div className="bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-                <h2 className="text-sm font-semibold text-text-secondary mb-4 uppercase tracking-wider">
-                  Active Projects
-                </h2>
+            {/* Row: Active Projects + Open Tickets */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              <DashboardSection
+                label="Work"
+                title="Active projects"
+                count={data.activeProjects.length}
+                action={
+                  <Link href="/dashboard/projects" className={sectionLinkClass}>
+                    All projects <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                }
+              >
                 {data.activeProjects.length === 0 ? (
-                  <p className="text-sm text-text-muted py-6 text-center">No active projects</p>
+                  <SectionEmpty>No active projects. Projects appear here once they are created and marked active.</SectionEmpty>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="divide-y divide-border-subtle">
                     {data.activeProjects.slice(0, 5).map(project => (
                       <li key={project.id}>
                         <Link
                           href={`/dashboard/projects/${project.id}`}
-                          className="flex items-center justify-between hover:bg-surface-highlight rounded-xl px-3 py-2 -mx-3 transition-colors group"
+                          className="flex items-center justify-between gap-3 hover:bg-surface-highlight rounded-xl -mx-2 px-2 py-2.5 transition-colors"
                         >
                           <div className="min-w-0">
-                            <p className="text-sm font-medium text-text-primary group-hover:text-text-primary truncate">
+                            <p className="text-sm font-medium text-text-primary truncate">
                               {project.name}
                             </p>
-                            <p className="text-xs text-text-muted">
-                              Lead: {project.leadName ?? 'Unassigned'}
+                            <p className="text-xs text-text-secondary truncate">
+                              Lead: {project.leadName ?? 'Unassigned'} · {plural(project.memberCount, 'member')}
                             </p>
                           </div>
-                          <div className="text-right shrink-0 ml-3">
-                            <p className="text-xs text-text-muted">{project.memberCount} members</p>
-                            <p className="text-xs text-amber-600 font-medium">
-                              {project.openTaskCount} open tasks
+                          <div className="text-right shrink-0">
+                            <p className={`text-lg font-semibold leading-none tabular-nums ${project.openTaskCount > 0 ? 'text-accent-ink' : 'text-text-muted'}`}>
+                              {project.openTaskCount}
+                            </p>
+                            <p className="mt-1 font-mono text-[11px] uppercase tracking-wide text-text-muted">
+                              {project.openTaskCount === 1 ? 'open task' : 'open tasks'}
                             </p>
                           </div>
                         </Link>
@@ -302,40 +333,37 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
                     ))}
                   </ul>
                 )}
-              </div>
+              </DashboardSection>
 
-              {/* Open Tickets */}
-              <div className="bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">
-                    Open Tickets
-                  </h2>
-                  <Link
-                    href="/dashboard/tickets"
-                    className="text-xs text-amber-600 hover:text-amber-700 font-medium"
-                  >
-                    View all →
+              <DashboardSection
+                label="Support"
+                title="Open tickets"
+                count={data.openTicketsCount}
+                action={
+                  <Link href="/dashboard/tickets" className={sectionLinkClass}>
+                    View all <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
-                </div>
+                }
+              >
                 {data.recentOpenTickets.length === 0 ? (
-                  <p className="text-sm text-text-muted py-6 text-center">No open tickets</p>
+                  <SectionEmpty>No open tickets. Tickets raised by the team appear here until they are resolved.</SectionEmpty>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="divide-y divide-border-subtle">
                     {data.recentOpenTickets.map(ticket => (
                       <li key={ticket.id}>
                         <Link
                           href={`/dashboard/tickets/${ticket.id}`}
-                          className="flex items-start justify-between hover:bg-surface-highlight rounded-xl px-3 py-2 -mx-3 transition-colors group"
+                          className="flex items-start justify-between gap-3 hover:bg-surface-highlight rounded-xl -mx-2 px-2 py-2.5 transition-colors"
                         >
                           <div className="min-w-0">
-                            <p className="text-sm font-medium text-text-primary group-hover:text-text-primary truncate">
+                            <p className="text-sm font-medium text-text-primary truncate">
                               {ticket.title}
                             </p>
-                            <p className="text-xs text-text-muted truncate">
+                            <p className="text-xs text-text-secondary truncate">
                               {ticket.raisedByName} · {ticket.projectName}
                             </p>
                           </div>
-                          <span className="text-[10px] text-text-muted shrink-0 ml-3 mt-0.5">
+                          <span className="text-xs text-text-muted tabular-nums shrink-0 mt-0.5">
                             {timeAgo(ticket.createdAt)}
                           </span>
                         </Link>
@@ -343,7 +371,7 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
                     ))}
                   </ul>
                 )}
-              </div>
+              </DashboardSection>
             </div>
           </>
         )}

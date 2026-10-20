@@ -98,6 +98,8 @@ export default function DevDashboardPage() {
   const [instance, setInstance] = useState<string>('rig360')
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const [latency, setLatency] = useState<Latency | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (loading || !user) return
@@ -106,6 +108,7 @@ export default function DevDashboardPage() {
     setSelected(null)
     setUnavailable(null)
     setLatency(null)
+    setLoadError(false)
     void (async () => {
       try {
         const res = await fetch(`/api/dev/forgie-usage?instance=${encodeURIComponent(instance)}`, {
@@ -131,14 +134,30 @@ export default function DevDashboardPage() {
         setRows(json.data?.users ?? [])
         setLatency(json.data?.latency ?? null)
       } catch {
-        if (!cancelled) setDenied(true)
+        // Network / parse failure: show an error with a retry instead of a
+        // blank page (previously this set `denied`, which renders nothing).
+        if (!cancelled) setLoadError(true)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [loading, user, router, instance])
+  }, [loading, user, router, instance, reloadKey])
 
+  if (loadError) {
+    return (
+      <div className="p-8 text-sm text-text-secondary">
+        Could not load developer data.{' '}
+        <button
+          type="button"
+          onClick={() => setReloadKey((k) => k + 1)}
+          className="underline text-text-primary hover:text-accent-ink"
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
   if (loading || (!rows && !denied)) {
     return <div className="p-8 text-sm text-text-muted">Loading…</div>
   }
@@ -248,6 +267,7 @@ export default function DevDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {(rows ?? []).map((r) => (
           <button
+            type="button"
             key={r.id}
             onClick={() => setSelected(r)}
             className="text-left bg-surface-raised border border-border-default rounded-lg p-4 hover:border-border-strong hover:shadow-sm transition"
@@ -300,19 +320,36 @@ function DetailPanel({
   onClose: () => void
 }) {
   const [detail, setDetail] = useState<Detail | null>(null)
+  const [detailError, setDetailError] = useState(false)
   const [tab, setTab] = useState<'WEB' | 'WHATSAPP' | 'ACTIONS'>('WEB')
   const [openConv, setOpenConv] = useState<string | null>(null)
 
   useEffect(() => {
+    let cancelled = false
+    setDetailError(false)
     void (async () => {
-      const res = await fetch(
-        `/api/dev/forgie-usage/${row.id}?instance=${encodeURIComponent(instance)}`,
-        { credentials: 'include' },
-      )
-      const json = (await res.json()) as { data?: Detail }
-      setDetail(json.data ?? null)
+      try {
+        const res = await fetch(
+          `/api/dev/forgie-usage/${row.id}?instance=${encodeURIComponent(instance)}`,
+          { credentials: 'include' },
+        )
+        const json = (await res.json()) as { data?: Detail }
+        if (cancelled) return
+        setDetail(json.data ?? null)
+        if (!res.ok || !json.data) setDetailError(true)
+      } catch {
+        if (!cancelled) setDetailError(true)
+      }
     })()
+    return () => { cancelled = true }
   }, [row.id, instance])
+
+  // Escape closes the panel (the backdrop click and the close button already do).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
 
   const convs = detail?.conversations ?? []
   const webConvs = convs.filter((c) => c.channel === 'WEB')
@@ -321,24 +358,33 @@ function DetailPanel({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="relative w-full max-w-2xl bg-surface-mid h-full overflow-y-auto shadow-xl">
-        <div className="sticky top-0 bg-surface-mid border-b border-border-default px-5 py-4 flex items-start justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-text-primary">{row.name}</h2>
-            <p className="text-xs text-text-muted">{row.email}{row.whatsappNumber ? ` · ${row.whatsappNumber}` : ''}</p>
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} aria-hidden="true" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dev-detail-title"
+        className="relative w-full max-w-2xl bg-surface-mid h-full overflow-y-auto shadow-xl"
+      >
+        <div className="sticky top-0 bg-surface-mid border-b border-border-default px-5 py-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="dev-detail-title" className="text-lg font-bold text-text-primary truncate">{row.name}</h2>
+            <p className="text-xs text-text-muted break-all">{row.email}{row.whatsappNumber ? ` · ${row.whatsappNumber}` : ''}</p>
           </div>
-          <button type="button" aria-label="Close panel" onClick={onClose} className="text-text-secondary hover:text-text-primary text-xl leading-none p-1">×</button>
+          {/* autoFocus moves focus into the dialog so keyboard users land here. */}
+          <button type="button" aria-label="Close panel" autoFocus onClick={onClose} className="shrink-0 -mr-2 -mt-1 w-10 h-10 inline-flex items-center justify-center text-text-secondary hover:text-text-primary text-xl leading-none">×</button>
         </div>
 
-        <div className="flex gap-1 px-5 pt-4">
+        <div className="flex gap-1 px-5 pt-4 overflow-x-auto">
           <Tab active={tab === 'WEB'} onClick={() => setTab('WEB')}>Web ({webConvs.length})</Tab>
           <Tab active={tab === 'WHATSAPP'} onClick={() => setTab('WHATSAPP')}>WhatsApp ({waConvs.length})</Tab>
           <Tab active={tab === 'ACTIONS'} onClick={() => setTab('ACTIONS')}>Actions ({detail?.actions.length ?? 0})</Tab>
         </div>
 
         <div className="px-5 py-4">
-          {!detail && <p className="text-sm text-text-muted">Loading…</p>}
+          {!detail && !detailError && <p className="text-sm text-text-muted">Loading…</p>}
+          {!detail && detailError && (
+            <p className="text-sm text-status-danger">Could not load this user&apos;s activity.</p>
+          )}
 
           {detail && tab !== 'ACTIONS' && shown.length === 0 && (
             <p className="text-sm text-text-muted">No {tab === 'WEB' ? 'web' : 'WhatsApp'} conversations.</p>
@@ -347,6 +393,8 @@ function DetailPanel({
           {detail && tab !== 'ACTIONS' && shown.map((c) => (
             <div key={c.id} className="mb-3 bg-surface-raised border border-border-default rounded-lg overflow-hidden">
               <button
+                type="button"
+                aria-expanded={openConv === c.id}
                 onClick={() => setOpenConv(openConv === c.id ? null : c.id)}
                 className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 hover:bg-black/[0.02]"
               >
@@ -401,7 +449,7 @@ function MessageBubble({ m }: { m: Message }) {
       <div
         className={[
           'max-w-[85%] rounded-lg px-3 py-2 text-sm',
-          isUser ? 'bg-[#1A1A1A] text-white' : 'bg-black/[0.04] text-text-primary',
+          isUser ? 'bg-text-primary text-background-primary' : 'bg-black/[0.04] text-text-primary',
         ].join(' ')}
       >
         <div className="flex items-center gap-2 mb-0.5">
@@ -448,10 +496,12 @@ function Metric({ label, value, sub }: { label: string; value: number; sub: stri
 function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={[
-        'px-3 py-1.5 text-xs font-mono uppercase tracking-wide rounded-t-md',
-        active ? 'bg-surface-raised text-text-primary border border-border-default border-b-white' : 'text-text-muted hover:text-text-secondary',
+        'shrink-0 px-3 py-1.5 max-lg:min-h-10 text-xs font-mono uppercase tracking-wide rounded-t-md',
+        active ? 'bg-surface-raised text-text-primary border border-border-default border-b-surface-raised' : 'text-text-muted hover:text-text-secondary',
       ].join(' ')}
     >
       {children}

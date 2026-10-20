@@ -2,10 +2,18 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
 import type { EmployeeDashboardData, AuthUser, ApiResponse } from '@/lib/types'
 import DailyLogDraftCard from '@/components/assistant/DailyLogDraftCard'
 import StandupCard from '@/components/assistant/StandupCard'
 import SetupPrompt from '@/components/dashboard/SetupPrompt'
+import DashboardSection, {
+  GroupLabel,
+  MetricTile,
+  MetricTileSkeleton,
+  SectionEmpty,
+  sectionLinkClass,
+} from '@/components/dashboard/DashboardSection'
 
 interface EmployeeDashboardProps {
   user: AuthUser
@@ -35,34 +43,30 @@ function formatDueDate(date: Date | null): string {
   return new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
+// Status pills: neutral by default, the accent only for "in motion" states.
+// Token-based so they hold in dark mode.
+const PILL_ACTIVE = 'bg-accent/15 text-accent-ink border-transparent'
+const PILL_NEUTRAL = 'bg-surface-highlight text-text-secondary border-border-default'
+const PILL_DONE = 'bg-transparent text-text-muted border-border-default'
 const STATUS_BADGE: Record<string, string> = {
-  OPEN: 'bg-amber-100 text-amber-700',
-  ACCEPTED: 'bg-blue-100 text-blue-700',
-  COMPLETED: 'bg-emerald-100 text-emerald-700',
-  CANCELLED: 'bg-surface-highlight text-text-muted',
-  TODO: 'bg-surface-highlight text-text-secondary',
-  IN_PROGRESS: 'bg-blue-100 text-blue-700',
-  DONE: 'bg-emerald-100 text-emerald-700',
-  ACTIVE: 'bg-emerald-100 text-emerald-700',
-  ON_HOLD: 'bg-amber-100 text-amber-700',
-  COMPLETED_STATUS: 'bg-surface-highlight text-text-muted',
+  OPEN: PILL_NEUTRAL,
+  TODO: PILL_NEUTRAL,
+  ON_HOLD: PILL_NEUTRAL,
+  ACCEPTED: PILL_ACTIVE,
+  IN_PROGRESS: PILL_ACTIVE,
+  ACTIVE: PILL_ACTIVE,
+  COMPLETED: PILL_DONE,
+  DONE: PILL_DONE,
+  CANCELLED: PILL_DONE,
+  COMPLETED_STATUS: PILL_DONE,
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const cls = STATUS_BADGE[status] ?? 'bg-surface-highlight text-text-muted'
+  const cls = STATUS_BADGE[status] ?? PILL_NEUTRAL
   return (
-    <span className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full ${cls}`}>
+    <span className={`font-mono text-[11px] uppercase tracking-wide px-2 py-0.5 rounded-full border ${cls}`}>
       {status.replace('_', ' ')}
     </span>
-  )
-}
-
-function StatCard({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="bg-surface-raised rounded-2xl p-3 sm:p-5 shadow-sm border border-border-subtle">
-      <p className="text-[10px] sm:text-xs font-medium text-text-muted uppercase tracking-wider mb-1.5 sm:mb-2">{label}</p>
-      <p className="text-2xl sm:text-3xl font-bold text-text-primary">{value}</p>
-    </div>
   )
 }
 
@@ -92,183 +96,205 @@ export default function EmployeeDashboard({ user }: EmployeeDashboardProps) {
     void fetchData()
   }, [fetchData])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background-primary p-4 sm:p-6 md:p-8">
-        <div className="max-w-5xl mx-auto space-y-6">
-          <div className="shimmer h-10 w-64 rounded" />
-          <div className="grid grid-cols-3 gap-4">
-            {[1, 2, 3].map(i => <div key={i} className="shimmer h-24 rounded-2xl" />)}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="shimmer h-56 rounded-2xl" />
-            <div className="shimmer h-56 rounded-2xl" />
-          </div>
-          <div className="shimmer h-40 rounded-2xl" />
-        </div>
-      </div>
-    )
-  }
+  const working = user.currentStatus === 'WORKING'
+  const overdueCount = data?.myUpcomingTasks.filter(t => t.isOverdue).length ?? 0
+  const leadCount = data?.myProjects.filter(p => p.isLead).length ?? 0
 
   return (
     <div className="min-h-screen bg-background-primary p-4 sm:p-6 md:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
 
-        <SetupPrompt />
-
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-text-muted mb-1">
-              My Workspace
+        {/* Page header: always first, on every screen size */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted mb-1">
+              My workspace
             </p>
             <h1 className="text-2xl font-bold text-text-primary tracking-tight">
-              {greeting()}, {user.name.split(' ')[0]}!
+              {greeting()}, {user.name.split(' ')[0]}
             </h1>
           </div>
           <span
-            className={`text-xs font-semibold px-3 py-1.5 rounded-full ${
-              user.currentStatus === 'WORKING'
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-red-100 text-red-600'
+            className={`shrink-0 inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] px-3 py-1.5 rounded-full border ${
+              working ? 'bg-accent/15 text-accent-ink border-transparent' : 'bg-surface-raised text-text-secondary border-border-default'
             }`}
           >
-            {user.currentStatus === 'WORKING' ? '● Working' : '○ Not Working'}
+            <span className={`h-2 w-2 rounded-full ${working ? 'bg-accent' : 'bg-status-offline'}`} aria-hidden="true" />
+            {working ? 'Working' : 'Not working'}
           </span>
         </div>
 
-        {/* Error banner */}
+        <SetupPrompt />
+
+        {/* Error state: what failed and what to do */}
         {error !== null && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">
-            {error}
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 bg-surface-raised border border-border-default border-l-[3px] border-l-status-danger rounded-xl px-4 py-3"
+          >
+            <p className="text-sm text-text-primary">
+              Could not load your dashboard.
+              <span className="block text-xs text-text-secondary mt-0.5">{error}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => { void fetchData() }}
+              className="font-mono text-[11px] uppercase tracking-[0.14em] border border-border-default rounded-lg px-3 min-h-10 text-text-primary hover:border-border-strong transition-colors"
+            >
+              Retry
+            </button>
           </div>
         )}
 
-        {/* Forgie auto-generated cards */}
+        {loading && (
+          <>
+            <div>
+              <div className="shimmer h-4 w-24 rounded mb-3" />
+              <div className="grid grid-cols-3 gap-3 sm:gap-4">
+                {[1, 2, 3].map(i => <MetricTileSkeleton key={i} />)}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="shimmer h-56 rounded-2xl" />
+              <div className="shimmer h-56 rounded-2xl" />
+            </div>
+          </>
+        )}
+
+        {data !== null && (
+          <section>
+            <GroupLabel>At a glance</GroupLabel>
+            <div className="grid grid-cols-3 gap-3 sm:gap-4">
+              <MetricTile
+                label="Tasks"
+                value={data.myOpenTasksCount}
+                hint={overdueCount > 0 ? `open · ${overdueCount}${overdueCount >= 5 ? '+' : ''} overdue` : 'open'}
+              />
+              <MetricTile
+                label="Projects"
+                value={data.myProjectsCount}
+                hint={leadCount > 0 ? `lead on ${leadCount}` : 'assigned'}
+                href="/dashboard/projects"
+              />
+              <MetricTile label="Tickets" value={data.myOpenTicketsCount} hint="open" href="/dashboard/tickets" />
+            </div>
+          </section>
+        )}
+
+        {/* Forgie auto-generated cards (render nothing until they have content) */}
         <StandupCard />
         <DailyLogDraftCard />
 
         {data !== null && (
           <>
-            {/* Row 1: Stat cards */}
-            <div className="grid grid-cols-3 gap-4">
-              <StatCard label="My Open Tasks" value={data.myOpenTasksCount} />
-              <StatCard label="My Projects" value={data.myProjectsCount} />
-              <StatCard label="My Open Tickets" value={data.myOpenTicketsCount} />
-            </div>
-
-            {/* Row 2: My Projects + My Upcoming Tasks */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* My Projects */}
-              <div className="bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-                <h2 className="text-sm font-semibold text-text-secondary mb-4 uppercase tracking-wider">
-                  My Projects
-                </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+              <DashboardSection label="Work" title="My projects" count={data.myProjects.length}>
                 {data.myProjects.length === 0 ? (
-                  <p className="text-sm text-text-muted py-6 text-center">
-                    You haven&apos;t been assigned to any projects yet
-                  </p>
+                  <SectionEmpty>You are not on any project yet. Projects appear here once an admin adds you.</SectionEmpty>
                 ) : (
-                  <ul className="space-y-2">
+                  <ul className="divide-y divide-border-subtle">
                     {data.myProjects.map(project => (
                       <li key={project.id}>
                         <Link
                           href={`/dashboard/projects/${project.id}`}
-                          className="flex items-center justify-between hover:bg-surface-highlight rounded-xl px-3 py-2.5 -mx-3 transition-colors group"
+                          className="flex items-center justify-between gap-3 hover:bg-surface-highlight rounded-xl -mx-2 px-2 py-2.5 transition-colors"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <p className="text-sm font-medium text-text-primary group-hover:text-text-primary truncate">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <p className="text-sm font-medium text-text-primary truncate">
                                 {project.name}
                               </p>
                               {project.isLead && (
-                                <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 shrink-0">
+                                <span className="font-mono text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-border-default text-text-secondary shrink-0">
                                   Lead
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 mt-1">
+                            <div className="mt-1">
                               <StatusBadge status={project.status} />
-                              <span className="text-xs text-text-muted">{project.myTaskCount} tasks</span>
                             </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-lg font-semibold leading-none tabular-nums text-text-primary">
+                              {project.myTaskCount}
+                            </p>
+                            <p className="mt-1 font-mono text-[11px] uppercase tracking-wide text-text-muted">
+                              {project.myTaskCount === 1 ? 'task' : 'tasks'}
+                            </p>
                           </div>
                         </Link>
                       </li>
                     ))}
                   </ul>
                 )}
-              </div>
+              </DashboardSection>
 
-              {/* My Upcoming Tasks */}
-              <div className="bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-                <h2 className="text-sm font-semibold text-text-secondary mb-4 uppercase tracking-wider">
-                  My Upcoming Tasks
-                </h2>
+              <DashboardSection label="Next up" title="My upcoming tasks" count={data.myUpcomingTasks.length}>
                 {data.myUpcomingTasks.length === 0 ? (
-                  <p className="text-sm text-text-muted py-6 text-center">No upcoming tasks</p>
+                  <SectionEmpty>No upcoming tasks. Tasks assigned to you show up here with their due dates.</SectionEmpty>
                 ) : (
-                  <ul className="space-y-2">
+                  <ul className="divide-y divide-border-subtle">
                     {data.myUpcomingTasks.map(task => (
                       <li key={task.id}>
                         <Link
                           href={`/dashboard/projects/${task.projectId}`}
-                          className="block hover:bg-surface-highlight rounded-xl px-3 py-2.5 -mx-3 transition-colors group"
+                          className="block hover:bg-surface-highlight rounded-xl -mx-2 px-2 py-2.5 transition-colors"
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm font-medium text-text-primary group-hover:text-text-primary truncate flex-1">
+                            <p className="text-sm font-medium text-text-primary truncate flex-1">
                               {task.title}
                             </p>
-                            {task.isOverdue && (
-                              <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-red-100 text-red-600 shrink-0">
-                                Overdue
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 mt-1 flex-wrap">
-                            <StatusBadge status={task.status} />
-                            <span className="text-xs text-text-muted truncate">{task.projectName}</span>
-                            <span className="text-xs text-text-muted ml-auto shrink-0">
-                              {formatDueDate(task.dueDate)}
+                            <span
+                              className={`text-xs tabular-nums shrink-0 ${task.isOverdue ? 'font-semibold text-red-700 dark:text-red-400' : 'text-text-secondary'}`}
+                            >
+                              {task.isOverdue ? `Overdue · ${formatDueDate(task.dueDate)}` : formatDueDate(task.dueDate)}
                             </span>
+                          </div>
+                          <div className="flex items-center gap-2 mt-1 min-w-0">
+                            <StatusBadge status={task.status} />
+                            <span className="text-xs text-text-secondary truncate">{task.projectName}</span>
                           </div>
                         </Link>
                       </li>
                     ))}
                   </ul>
                 )}
-              </div>
+              </DashboardSection>
             </div>
 
-            {/* Row 3: My Recent Tickets */}
-            <div className="bg-surface-raised rounded-2xl p-5 shadow-sm border border-border-subtle">
-              <h2 className="text-sm font-semibold text-text-secondary mb-4 uppercase tracking-wider">
-                My Recent Tickets
-              </h2>
+            <DashboardSection
+              label="Support"
+              title="My recent tickets"
+              count={data.myRecentTickets.length}
+              action={
+                <Link href="/dashboard/tickets" className={sectionLinkClass}>
+                  All tickets <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              }
+            >
               {data.myRecentTickets.length === 0 ? (
-                <p className="text-sm text-text-muted py-6 text-center">
-                  You haven&apos;t raised any tickets yet
-                </p>
+                <SectionEmpty>You have not raised any tickets. Raise one from Tickets when you need help.</SectionEmpty>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {data.myRecentTickets.map(ticket => (
                     <Link
                       key={ticket.id}
                       href={`/dashboard/tickets/${ticket.id}`}
-                      className="block hover:bg-surface-highlight rounded-xl border border-border-subtle px-4 py-3 transition-colors group"
+                      className="block bg-surface-highlight hover:border-border-strong rounded-xl border border-border-subtle px-4 py-3 transition-colors"
                     >
-                      <p className="text-sm font-medium text-text-primary group-hover:text-text-primary truncate mb-2">
+                      <p className="text-sm font-medium text-text-primary truncate mb-1">
                         {ticket.title}
                       </p>
-                      <p className="text-xs text-text-muted truncate mb-2">{ticket.projectName}</p>
-                      <div className="flex items-center justify-between">
+                      <p className="text-xs text-text-secondary truncate mb-2">{ticket.projectName}</p>
+                      <div className="flex items-center justify-between gap-2">
                         <StatusBadge status={ticket.status} />
-                        <span className="text-[10px] text-text-muted">{timeAgo(ticket.createdAt)}</span>
+                        <span className="text-xs text-text-muted tabular-nums">{timeAgo(ticket.createdAt)}</span>
                       </div>
                     </Link>
                   ))}
                 </div>
               )}
-            </div>
+            </DashboardSection>
           </>
         )}
       </div>
