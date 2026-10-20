@@ -131,8 +131,20 @@ export default function Topbar() {
       }
     }
 
+    // Escape closes whichever menu is open (keyboard users have no outside click).
+    function handleKey(e: KeyboardEvent): void {
+      if (e.key !== 'Escape') return
+      setStatusOpen(false)
+      setUserMenuOpen(false)
+      setMobileNavOpen(false)
+    }
+
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKey)
+    }
   }, [statusOpen, userMenuOpen, mobileNavOpen])
 
   function handleStatusSelect(status: string): void {
@@ -173,13 +185,14 @@ export default function Topbar() {
             </span>
           </nav>
         ) : (
-          <nav className="topbar-nav">
+          <nav className="topbar-nav" aria-label="Main">
             {navItems.map(({ href, label }) => {
               const active = isNavActive(href, pathname)
               return (
                 <div key={href} className="flex items-center">
                   <Link
                     href={href}
+                    aria-current={active ? 'page' : undefined}
                     className={`topbar-link${active ? ' topbar-link--active' : ''}`}
                   >
                     {label}
@@ -213,6 +226,9 @@ export default function Topbar() {
                 <button
                   type="button"
                   onClick={() => setStatusOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={statusOpen}
+                  aria-label={`Status: ${displayStatus.replace('_', ' ').toLowerCase()}`}
                   className="topbar-status-btn"
                 >
                   <StatusDot status={displayStatus} size="sm" />
@@ -240,10 +256,13 @@ export default function Topbar() {
                 <button
                   type="button"
                   onClick={() => setUserMenuOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
+                  aria-label={`Account menu for ${user.name}`}
                   className="topbar-avatar-btn"
                 >
                   <Avatar name={user.name} avatarUrl={user.avatarUrl} size="sm" />
-                  <span className="hidden md:inline font-mono text-xs text-text-secondary">
+                  <span className="hidden min-[1600px]:inline font-mono text-xs text-text-secondary">
                     {user.name}
                   </span>
                 </button>

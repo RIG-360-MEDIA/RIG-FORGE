@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import { useAuthStore } from '@/store/authStore'
 import { userCan } from '@/lib/permissions'
@@ -38,6 +38,14 @@ export default function MobileNav() {
   const pathname = usePathname()
   const { user } = useAuthStore()
   const [moreOpen, setMoreOpen] = useState(false)
+
+  // Escape closes the More sheet.
+  useEffect(() => {
+    if (!moreOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoreOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [moreOpen])
 
   // Hidden until the user is approved (mirrors the desktop nav gate).
   if (!user || user.mustChangePassword) return null
@@ -90,8 +98,9 @@ export default function MobileNav() {
     <>
       {/* ── Fixed bottom tab bar (mobile/tablet only) ─────────────────────── */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex items-stretch h-14 bg-surface-raised/95 backdrop-blur border-t border-border-default"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex items-stretch bg-surface-raised/95 backdrop-blur border-t border-border-default"
+        // Height = 56px of tabs + the home-indicator inset, so the inset never eats the tabs.
+        style={{ height: 'calc(3.5rem + env(safe-area-inset-bottom))', paddingBottom: 'env(safe-area-inset-bottom)' }}
         aria-label="Primary"
       >
         {primary.map(({ href, label, icon }) => {
@@ -100,6 +109,7 @@ export default function MobileNav() {
             <Link
               key={href}
               href={href}
+              aria-current={active ? 'page' : undefined}
               className={[
                 'flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors',
                 active ? 'text-accent-ink' : 'text-text-secondary active:text-text-primary',
@@ -117,7 +127,7 @@ export default function MobileNav() {
             'flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors',
             moreActive || moreOpen ? 'text-accent-ink' : 'text-text-secondary active:text-text-primary',
           ].join(' ')}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={moreOpen}
         >
           <IconMore />
@@ -132,6 +142,9 @@ export default function MobileNav() {
           onClick={() => setMoreOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="More pages"
             className="absolute inset-x-0 bottom-0 bg-surface-raised rounded-t-2xl border-t border-border-default p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-[slideUp_0.18s_ease-out]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -144,6 +157,7 @@ export default function MobileNav() {
                     key={href}
                     href={href}
                     onClick={() => setMoreOpen(false)}
+                    aria-current={active ? 'page' : undefined}
                     className={[
                       'flex flex-col items-center justify-center gap-1 rounded-xl py-3 transition-colors',
                       active ? 'text-accent-ink bg-accent-ink/10' : 'text-text-secondary active:bg-text-primary/5',

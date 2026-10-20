@@ -7,10 +7,10 @@ import { useAssistantStore } from '@/store/assistantStore'
 import ForgieChat from './ForgieChat'
 
 /**
- * Mobile/tablet Forgie overlay (below the `lg` 1024px breakpoint).
+ * Mobile/tablet Forgie overlay (below the `xl` 1280px breakpoint).
  *
  * On desktop, Forgie lives in the persistent ForgieDock pane, so this overlay
- * is wrapped in `lg:hidden` and never shows there. It keeps the original
+ * is wrapped in `xl:hidden` and never shows there. It keeps the original
  * slide-in drawer behaviour for narrow screens: toggled via the topbar's Ask
  * Forgie button, dismissed via the backdrop, Escape, or the header "X".
  */
@@ -33,9 +33,9 @@ export default function ChatPanel() {
   if (!isOpen || !portalReady) return null
 
   const content = (
-    // lg:hidden ensures the overlay never renders on desktop, even if `isOpen`
+    // xl:hidden ensures the overlay never renders on desktop, even if `isOpen`
     // is left true after resizing up from a narrow viewport.
-    <div className="lg:hidden">
+    <div className="xl:hidden">
       {/* Backdrop */}
       <div
         className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[2px]"

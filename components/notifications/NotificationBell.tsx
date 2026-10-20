@@ -23,13 +23,12 @@ const NotificationBell = forwardRef<HTMLDivElement, NotificationBellProps>(
         <button
           type="button"
           onClick={onClick}
+          // A round icon button in the topbar. The text label only shows on very
+          // wide screens, so the nav tabs keep their room on laptops.
           className={[
-            'flex items-center gap-2 lg:gap-3 px-2 lg:px-3 py-2 h-10 rounded-full lg:rounded-none',
-            'lg:w-full border-l-0 lg:border-l-[3px] transition-colors',
+            'flex items-center gap-2 h-10 min-w-10 justify-center px-2 min-[1600px]:px-3 rounded-full transition-colors',
             'font-mono text-xs tracking-widest uppercase',
-            isOpen
-              ? 'border-accent bg-background-tertiary'
-              : 'border-transparent hover:bg-background-tertiary',
+            isOpen ? 'bg-background-tertiary' : 'hover:bg-background-tertiary',
           ].join(' ')}
           aria-label={`Notifications${hasUnread ? ` (${unreadCount} unread)` : ''}`}
           aria-expanded={isOpen}
@@ -63,7 +62,7 @@ const NotificationBell = forwardRef<HTMLDivElement, NotificationBellProps>(
           {/* Label — desktop only */}
           <span
             className={[
-              'hidden lg:block flex-1 text-left',
+              'hidden min-[1600px]:block flex-1 text-left',
               hasUnread ? 'text-text-primary font-semibold' : 'text-text-secondary',
             ].join(' ')}
           >
@@ -73,7 +72,7 @@ const NotificationBell = forwardRef<HTMLDivElement, NotificationBellProps>(
           {/* Connection dot — desktop only so the mobile bell stays clean */}
           <span
             className={[
-              'hidden lg:block rounded-full shrink-0 w-[6px] h-[6px]',
+              'hidden min-[1600px]:block rounded-full shrink-0 w-[6px] h-[6px]',
               connected ? 'bg-status-success' : 'bg-status-offline',
             ].join(' ')}
             title={connected ? 'Live' : 'Polling'}

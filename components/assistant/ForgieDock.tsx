@@ -6,7 +6,7 @@ import ForgieChat from './ForgieChat'
 /**
  * Desktop-only persistent Forgie pane. Always docked to the right edge as a
  * fixed-width column in the dashboard's flex layout — never an overlay, never
- * closeable. Below the `lg` (1024px) breakpoint it's hidden and the mobile
+ * closeable. Below the `xl` (1280px) breakpoint it's hidden and the mobile
  * overlay (ChatPanel) takes over.
  *
  * Gated on the same condition as the topbar's Ask Forgie button so the pane
@@ -19,7 +19,7 @@ export default function ForgieDock() {
   return (
     <aside
       aria-label="Forgie chat"
-      className="hidden lg:flex w-[380px] flex-shrink-0 sticky top-0 h-screen flex-col border-l border-border-default bg-surface-raised"
+      className="hidden xl:flex w-[380px] flex-shrink-0 sticky top-0 h-screen flex-col border-l border-border-default bg-surface-raised"
     >
       <ForgieChat />
     </aside>

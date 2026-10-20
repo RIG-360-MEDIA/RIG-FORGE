@@ -25,7 +25,7 @@ export default function DashboardLayout({
       <div className="flex-1 min-w-0 flex flex-col">
         <Topbar />
         {/* Bottom padding on mobile clears the fixed bottom nav (hidden on lg+). */}
-        <main className="flex-1 min-w-0 pb-14 lg:pb-0">
+        <main className="flex-1 min-w-0 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
           {children}
         </main>
       </div>

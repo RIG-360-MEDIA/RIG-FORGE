@@ -127,6 +127,7 @@ export default function NotificationDropdown({ isOpen, onClose, bellRef, isAdmin
   const [hasMore,     setHasMore]     = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [topPx,       setTopPx]       = useState(80)
+  const [rightPx,     setRightPx]     = useState(8)
 
   // Select mode
   const [selectMode,   setSelectMode]   = useState(false)
@@ -137,10 +138,11 @@ export default function NotificationDropdown({ isOpen, onClose, bellRef, isAdmin
 
   useEffect(() => {
     if (!isOpen || !bellRef.current) return
+    // Open just below the bell in the topbar, right edges aligned (desktop);
+    // on phones the panel spans the width (left-2 right-2 in the classes).
     const rect = bellRef.current.getBoundingClientRect()
-    const panelMaxH = window.innerHeight * 0.8
-    const clampedTop = Math.min(rect.top, window.innerHeight - panelMaxH - 16)
-    setTopPx(Math.max(0, clampedTop))
+    setTopPx(Math.round(rect.bottom + 8))
+    setRightPx(Math.max(8, Math.round(window.innerWidth - rect.right)))
   }, [isOpen, bellRef])
 
   // ── Outside click ─────────────────────────────────────────────────────
@@ -276,8 +278,10 @@ export default function NotificationDropdown({ isOpen, onClose, bellRef, isAdmin
   return (
     <div
       ref={dropdownRef}
-      style={{ position: 'fixed', top: `${topPx}px`, maxHeight: '80vh', zIndex: 100, boxShadow: '0 8px 32px rgba(0,0,0,0.12)' }}
-      className="left-2 right-2 lg:left-[240px] lg:right-auto lg:w-[380px] flex flex-col bg-background-secondary border border-border-default overflow-hidden rounded-xl lg:rounded-none"
+      role="dialog"
+      aria-label="Notifications"
+      style={{ position: 'fixed', top: `${topPx}px`, maxHeight: `calc(100dvh - ${topPx + 16}px)`, zIndex: 100, boxShadow: '0 8px 32px rgba(0,0,0,0.12)', ['--notif-right' as string]: `${rightPx}px` }}
+      className="left-2 right-2 lg:left-auto lg:right-[var(--notif-right)] lg:w-[380px] flex flex-col bg-background-secondary border border-border-default overflow-hidden rounded-xl"
     >
       {/* ── Header ───────────────────────────────────────────────────── */}
       <div className="px-4 py-3 border-b border-border-default shrink-0">
