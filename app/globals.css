@@ -26,7 +26,7 @@
   --c-accent: 133 217 51;
   --c-accent-hover: 157 237 71;
   --c-accent-pressed: 110 191 32;
-  --c-accent-ink: 63 122 10;        /* dark lime — readable on light */
+  --c-accent-ink: 58 114 9;         /* dark lime; was 63 122 10 (4.35:1 on the page ground), 4.84:1 now */
   --c-accent-on: 26 26 26;           /* text ON a lime fill: dark in both themes (~10:1) */
   --c-accent-spark: 255 107 74;
   --c-accent-spark-muted: 229 90 56;
@@ -107,7 +107,7 @@
     --c-accent: 133 217 51;
     --c-accent-hover: 157 237 71;
     --c-accent-pressed: 110 191 32;
-    --c-accent-ink: 63 122 10;        /* dark lime — readable on light */
+    --c-accent-ink: 58 114 9;         /* dark lime; was 63 122 10 (4.35:1 on the page ground), 4.84:1 now */
     --c-accent-on: 26 26 26;           /* text ON a lime fill: dark in both themes (~10:1) */
     --c-accent-spark: 255 107 74;
     --c-accent-spark-muted: 229 90 56;
@@ -137,6 +137,11 @@
   outline: 2px solid rgb(var(--c-text-primary));
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* Phones: iOS zooms the page when a field under 16px gets focus. */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px; }
 }
 
 body {
