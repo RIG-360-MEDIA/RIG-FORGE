@@ -1,14 +1,17 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import type { WeeklyReportEmployeeSnapshot } from '@/lib/types'
+import { DetailHeading, DetailsToggle, Metric, Tag, formatRole, monoLabel } from '@/components/reports/ReportParts'
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 
 interface WeeklyReportEmployeeCardProps {
   employee: WeeklyReportEmployeeSnapshot
   defaultExpanded?: boolean
+  /** The report's week start (ISO). When given, the activity dots use this week. */
+  weekStart?: string
 }
 
 function formatDateLabel(isoDate: string): string {
@@ -27,11 +30,6 @@ function formatDateShort(isoDate: string | null): string {
   })
 }
 
-function getRoleBadgeClass(role: string): string {
-  if (role === 'ADMIN') return 'bg-purple-100 text-purple-700'
-  return 'bg-blue-100 text-blue-700'
-}
-
 /**
  * Returns ISO date strings for Mon–Sun of the week containing the given weekStart.
  * weekStart is expected to be an ISO date like "2025-04-07".
@@ -45,24 +43,39 @@ function getWeekDates(weekStartIso: string): string[] {
   })
 }
 
+function ActivityDot({ active, size }: { active: boolean; size: 'sm' | 'md' }) {
+  const dim = size === 'sm' ? 'w-3 h-3' : 'w-4 h-4'
+  return (
+    <span
+      className={`block ${dim} rounded-full ${
+        active ? 'bg-accent-ink' : 'bg-surface-highlight border border-border-strong'
+      }`}
+    />
+  )
+}
+
 export function WeeklyReportEmployeeCard({
   employee,
   defaultExpanded = false,
+  weekStart,
 }: WeeklyReportEmployeeCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded)
+  const detailsId = useId()
 
   const now = new Date()
   const activeSet = new Set(employee.activeDays)
 
-  // Derive the week dates from activeDays or fall back to current week
+  // Prefer the report's own week; otherwise derive it from activeDays or fall back to last week
   const weekStartGuess =
-    employee.activeDays.length > 0
-      ? employee.activeDays.reduce((a, b) => (a < b ? a : b))
-      : new Date(
-          now.getTime() - ((now.getDay() === 0 ? 6 : now.getDay() - 1) + 7) * 86400000,
-        )
-          .toISOString()
-          .split('T')[0]
+    weekStart
+      ? weekStart.split('T')[0]
+      : employee.activeDays.length > 0
+        ? employee.activeDays.reduce((a, b) => (a < b ? a : b))
+        : new Date(
+            now.getTime() - ((now.getDay() === 0 ? 6 : now.getDay() - 1) + 7) * 86400000,
+          )
+            .toISOString()
+            .split('T')[0]
 
   // Find Monday of that week
   const guessDate = new Date(weekStartGuess)
@@ -73,189 +86,155 @@ export function WeeklyReportEmployeeCard({
   const mondayIso = monday.toISOString().split('T')[0]
 
   const weekDates = getWeekDates(mondayIso)
+  const activeWeekdays = weekDates
+    .map((date, i) => (activeSet.has(date) ? WEEK_DAYS[i] : null))
+    .filter((d): d is (typeof WEEK_DAYS)[number] => d !== null)
+  const activityLabel = activeWeekdays.length > 0
+    ? `Active on ${activeWeekdays.join(', ')}`
+    : 'No active days this week'
 
   return (
-    <div className="border border-border-default rounded-lg bg-surface-raised overflow-hidden">
-      {/* ── Collapsed (always visible) ─────────────────────────────────────── */}
-      <div className="px-5 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <article className="border border-border-default rounded-xl bg-surface-raised shadow-sm overflow-hidden">
+      {/* ── Always visible ─────────────────────────────────────────────────── */}
+      <div className="px-5 py-4 print:break-inside-avoid">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           {/* Name + role */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div>
-              <p className="font-semibold text-text-primary truncate">{employee.name}</p>
-              <p className="text-xs text-text-muted truncate">{employee.email}</p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="font-semibold text-text-primary truncate" title={employee.name}>{employee.name}</h3>
+              <Tag>{formatRole(employee.role)}</Tag>
             </div>
-            <span
-              className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full ${getRoleBadgeClass(employee.role)}`}
-            >
-              {employee.role}
-            </span>
+            <p className="mt-0.5 text-sm text-text-secondary truncate">{employee.email}</p>
           </div>
 
           {/* Activity dots (Mon–Fri) */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-text-muted">
-              {employee.daysActive}/5 days
+          <div className="flex items-center gap-2.5">
+            <span className="text-sm text-text-secondary">
+              <span className="font-semibold tabular-nums text-text-primary">{employee.daysActive}/5</span> days
             </span>
-            <div className="flex gap-1">
+            <div className="flex gap-1" role="img" aria-label={activityLabel}>
               {weekDates.slice(0, 5).map((date, i) => (
-                <div
-                  key={date}
-                  title={WEEK_DAYS[i]}
-                  className={`w-3 h-3 rounded-full ${
-                    activeSet.has(date) ? 'bg-green-500' : 'bg-surface-mid'
-                  }`}
-                />
+                <span key={date} title={WEEK_DAYS[i]}>
+                  <ActivityDot active={activeSet.has(date)} size="sm" />
+                </span>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Stats row */}
-        <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-          <span className="text-text-secondary">
-            <span className="font-medium">{employee.tasksCompleted.length}</span> tasks done
-          </span>
-          <span className="text-text-secondary">
-            <span className="font-medium">{employee.tasksInProgress.length}</span> in progress
-          </span>
-          {employee.overdueTasksCount > 0 ? (
-            <span className="text-red-600 font-medium">
-              {employee.overdueTasksCount} overdue
-            </span>
-          ) : (
-            <span className="text-text-secondary">0 overdue</span>
-          )}
-          <span className="text-text-muted">|</span>
-          <span className="text-text-secondary">↑{employee.ticketsRaised} raised</span>
-          <span className="text-text-secondary">✓{employee.ticketsHelped} helped</span>
+        {/* Numbers */}
+        <div className="mt-4 grid grid-cols-3 sm:grid-cols-5 gap-x-4 gap-y-3">
+          <Metric value={employee.tasksCompleted.length} label="tasks done" />
+          <Metric value={employee.tasksInProgress.length} label="in progress" />
+          <Metric value={employee.overdueTasksCount} label="overdue" alert={employee.overdueTasksCount > 0} />
+          <Metric value={employee.ticketsRaised} label="tickets raised" />
+          <Metric value={employee.ticketsHelped} label="tickets helped" />
         </div>
-
-        {/* Toggle button */}
-        <button
-          onClick={() => setExpanded((prev) => !prev)}
-          className="mt-3 text-xs text-blue-600 hover:text-blue-800 font-medium"
-        >
-          {expanded ? '▲ Hide' : '▼ Show Details'}
-        </button>
       </div>
 
-      {/* ── Expanded ───────────────────────────────────────────────────────── */}
-      {expanded && (
-        <div className="border-t border-border-subtle px-5 py-4 space-y-6 bg-surface-highlight">
-          {/* Activity dots Mon–Sun with labels */}
-          <div>
-            <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">
-              Activity
-            </h3>
-            <div className="flex gap-4">
-              {weekDates.map((date, i) => (
-                <div key={date} className="flex flex-col items-center gap-1">
-                  <span className="text-xs text-text-muted">{WEEK_DAYS[i]}</span>
-                  <div
-                    className={`w-4 h-4 rounded-full ${
-                      activeSet.has(date) ? 'bg-green-500' : 'bg-surface-mid'
-                    }`}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
+      <DetailsToggle expanded={expanded} onToggle={() => setExpanded((prev) => !prev)} controls={detailsId} />
 
-          {/* Tasks Completed */}
-          <div className="overflow-x-auto">
-            <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">
-              Tasks Completed This Week
-            </h3>
-            {employee.tasksCompleted.length === 0 ? (
-              <p className="text-sm text-text-muted italic">No tasks completed this week</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-text-muted border-b border-border-default">
-                    <th className="pb-1 font-medium">Title</th>
-                    <th className="pb-1 font-medium">Project</th>
-                    <th className="pb-1 font-medium">Completed</th>
+      {/* ── Details: always rendered so the PDF export carries them; hidden on screen until opened ── */}
+      <div
+        id={detailsId}
+        className={`border-t border-border-default px-5 py-4 space-y-6 bg-surface-highlight ${expanded ? '' : 'hidden print:block'}`}
+      >
+        {/* Activity dots Mon–Sun with labels */}
+        <div>
+          <DetailHeading>Activity</DetailHeading>
+          <div className="flex gap-4" role="img" aria-label={activityLabel}>
+            {weekDates.map((date, i) => (
+              <div key={date} className="flex flex-col items-center gap-1">
+                <span className="text-xs text-text-secondary">{WEEK_DAYS[i]}</span>
+                <ActivityDot active={activeSet.has(date)} size="md" />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Tasks Completed */}
+        <div className="overflow-x-auto">
+          <DetailHeading>Tasks completed this week</DetailHeading>
+          {employee.tasksCompleted.length === 0 ? (
+            <p className="text-sm text-text-secondary">No tasks completed this week.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left border-b border-border-default">
+                  <th scope="col" className={`pb-1 pr-3 font-normal ${monoLabel}`}>Title</th>
+                  <th scope="col" className={`pb-1 pr-3 font-normal ${monoLabel}`}>Project</th>
+                  <th scope="col" className={`pb-1 font-normal ${monoLabel}`}>Completed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {employee.tasksCompleted.map((task) => (
+                  <tr key={task.id}>
+                    <td className="py-1.5 pr-3 text-text-primary">{task.title}</td>
+                    <td className="py-1.5 pr-3 text-text-secondary">{task.projectName}</td>
+                    <td className="py-1.5 text-text-secondary tabular-nums whitespace-nowrap">{formatDateShort(task.completedAt)}</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {employee.tasksCompleted.map((task) => (
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Tasks In Progress */}
+        <div className="overflow-x-auto">
+          <DetailHeading>Tasks in progress</DetailHeading>
+          {employee.tasksInProgress.length === 0 ? (
+            <p className="text-sm text-text-secondary">Nothing in progress.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left border-b border-border-default">
+                  <th scope="col" className={`pb-1 pr-3 font-normal ${monoLabel}`}>Title</th>
+                  <th scope="col" className={`pb-1 pr-3 font-normal ${monoLabel}`}>Project</th>
+                  <th scope="col" className={`pb-1 font-normal whitespace-nowrap ${monoLabel}`}>Due date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {employee.tasksInProgress.map((task) => {
+                  const isOverdue =
+                    task.dueDate !== null && new Date(task.dueDate) < new Date()
+                  return (
                     <tr key={task.id}>
                       <td className="py-1.5 pr-3 text-text-primary">{task.title}</td>
                       <td className="py-1.5 pr-3 text-text-secondary">{task.projectName}</td>
-                      <td className="py-1.5 text-text-secondary">{formatDateShort(task.completedAt)}</td>
+                      <td className="py-1.5 whitespace-nowrap">
+                        <span className={`tabular-nums ${isOverdue ? 'text-red-600 font-semibold' : 'text-text-secondary'}`}>
+                          {formatDateShort(task.dueDate)}
+                        </span>
+                        {isOverdue && <span className="ml-2"><Tag tone="alert">Overdue</Tag></span>}
+                      </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          {/* Tasks In Progress */}
-          <div className="overflow-x-auto">
-            <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">
-              Tasks In Progress
-            </h3>
-            {employee.tasksInProgress.length === 0 ? (
-              <p className="text-sm text-text-muted italic">All caught up!</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-text-muted border-b border-border-default">
-                    <th className="pb-1 font-medium">Title</th>
-                    <th className="pb-1 font-medium">Project</th>
-                    <th className="pb-1 font-medium">Due Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {employee.tasksInProgress.map((task) => {
-                    const isOverdue =
-                      task.dueDate !== null && new Date(task.dueDate) < new Date()
-                    return (
-                      <tr key={task.id}>
-                        <td className="py-1.5 pr-3 text-text-primary">{task.title}</td>
-                        <td className="py-1.5 pr-3 text-text-secondary">{task.projectName}</td>
-                        <td className="py-1.5 flex items-center gap-2">
-                          <span className={isOverdue ? 'text-red-600' : 'text-text-secondary'}>
-                            {formatDateShort(task.dueDate)}
-                          </span>
-                          {isOverdue && (
-                            <span className="text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-medium">
-                              OVERDUE
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          {/* Daily Logs */}
-          <div>
-            <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">
-              Daily Logs
-            </h3>
-            {employee.dailyLogs.length === 0 ? (
-              <p className="text-sm text-text-muted italic">No daily logs this week</p>
-            ) : (
-              <div className="space-y-4">
-                {employee.dailyLogs.map((log) => (
-                  <div key={log.date}>
-                    <p className="text-sm font-bold text-text-primary">{formatDateLabel(log.date)}</p>
-                    <p className="text-sm text-text-secondary mt-1">{log.workSummary}</p>
-                    {log.notes && (
-                      <p className="text-xs text-text-muted mt-0.5">{log.notes}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
-      )}
-    </div>
+
+        {/* Daily Logs */}
+        <div>
+          <DetailHeading>Daily logs</DetailHeading>
+          {employee.dailyLogs.length === 0 ? (
+            <p className="text-sm text-text-secondary">No daily logs this week.</p>
+          ) : (
+            <div className="space-y-4">
+              {employee.dailyLogs.map((log) => (
+                <div key={log.date} className="border-l-2 border-border-strong pl-3">
+                  <p className="text-sm font-semibold text-text-primary">{formatDateLabel(log.date)}</p>
+                  <p className="text-sm text-text-primary mt-1 whitespace-pre-wrap">{log.workSummary}</p>
+                  {log.notes && (
+                    <p className="text-[13px] text-text-secondary mt-0.5">{log.notes}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
   )
 }
