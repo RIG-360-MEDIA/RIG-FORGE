@@ -5,6 +5,7 @@
  */
 import * as XLSX from 'xlsx'
 import { unreadableShare, UNREADABLE_DOC_SHARE } from './readability'
+import { splitsPair } from '@/lib/rag/chunk'
 import mammoth from 'mammoth'
 
 const TEXTY = new Set(['txt', 'csv', 'md', 'log', 'json', 'xml', 'svg', 'ini', 'yaml', 'yml', 'tsv', 'rtf'])
@@ -96,7 +97,9 @@ export async function extractForIndex(name: string, buf: Buffer): Promise<IndexE
   const cap = (t: string): IndexExtraction => {
     const clean = t.replace(/\n{3,}/g, '\n\n').trim()
     if (!clean) return { ok: false, reason: 'no extractable text' }
-    return { ok: true, text: clean.slice(0, INDEX_MAX_TEXT), truncated: clean.length > INDEX_MAX_TEXT }
+    // Never keep half of a character outside the BMP at the cut.
+    const end = splitsPair(clean, INDEX_MAX_TEXT) ? INDEX_MAX_TEXT - 1 : INDEX_MAX_TEXT
+    return { ok: true, text: clean.slice(0, end), truncated: clean.length > INDEX_MAX_TEXT }
   }
 
   if (TEXTY.has(x)) return cap(buf.toString('utf8'))

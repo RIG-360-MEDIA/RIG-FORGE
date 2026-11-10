@@ -26,13 +26,23 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
 
   const paragraphs = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
   const pieces: string[] = []
+  const step = targetChars - overlapChars
   for (const p of paragraphs) {
     if (p.length <= targetChars) {
       pieces.push(p)
       continue
     }
-    for (let i = 0; i < p.length; i += targetChars - overlapChars) {
-      pieces.push(p.slice(i, i + targetChars))
+    // Lengths and indexes are UTF-16 units, so a cut can land inside a
+    // character outside the BMP (math letters such as 𝛴 𝐷 𝜋, emoji). Each cut
+    // that would split one is widened to take the whole character; every
+    // other cut is exactly where it always was.
+    for (let i = 0; i < p.length; ) {
+      let end = i + targetChars
+      if (splitsPair(p, end)) end++
+      pieces.push(p.slice(i, end))
+      let next = i + step
+      if (splitsPair(p, next)) next += next - 1 > i ? -1 : 1
+      i = next
     }
   }
 
@@ -42,7 +52,9 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
     const candidate = buf ? `${buf}\n\n${piece}` : piece
     if (candidate.length > targetChars && buf) {
       chunks.push({ index: chunks.length, text: buf })
-      const tail = buf.slice(Math.max(0, buf.length - overlapChars))
+      let from = Math.max(0, buf.length - overlapChars)
+      if (splitsPair(buf, from)) from--
+      const tail = buf.slice(from)
       buf = `${tail}\n\n${piece}`
     } else {
       buf = candidate
@@ -51,6 +63,19 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
   if (buf.trim()) chunks.push({ index: chunks.length, text: buf.trim() })
 
   return chunks
+}
+
+/**
+ * True when cutting `s` at `at` would separate a high surrogate from the low
+ * surrogate after it. A half is not valid text: the embedder's tokenizer
+ * (HF tokenizers on the NAS connector) rejects it, and that fails the whole
+ * batch, so the whole file goes unindexed.
+ */
+export function splitsPair(s: string, at: number): boolean {
+  if (at <= 0 || at >= s.length) return false
+  const hi = s.charCodeAt(at - 1)
+  const lo = s.charCodeAt(at)
+  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff
 }
 
 /**

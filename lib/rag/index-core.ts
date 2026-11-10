@@ -11,7 +11,7 @@
 import { createHash } from 'crypto'
 
 import { extractForIndex, isExtractable, INDEX_MAX_TEXT } from '@/lib/nas/extract'
-import { chunkText, substantiveChunks } from './chunk'
+import { chunkText, splitsPair, substantiveChunks } from './chunk'
 import { embedTexts } from './embeddings'
 import { pruneStaleChunks, upsertChunks } from './qdrant'
 
@@ -98,7 +98,8 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
       // Same cap as local extraction (RAG_MAX_TEXT_CHARS): text from the
       // connector must not bypass the bound on embedding time and cost.
       const over = preExtracted.text.length > INDEX_MAX_TEXT
-      extracted = { text: over ? preExtracted.text.slice(0, INDEX_MAX_TEXT) : preExtracted.text, truncated: preExtracted.truncated || over }
+      const cut = splitsPair(preExtracted.text, INDEX_MAX_TEXT) ? INDEX_MAX_TEXT - 1 : INDEX_MAX_TEXT
+      extracted = { text: over ? preExtracted.text.slice(0, cut) : preExtracted.text, truncated: preExtracted.truncated || over }
       ocrUsed = preExtracted.method === 'ocr'
     } else {
       if (!bytes) return await fail('no file bytes or pre-extracted text provided')

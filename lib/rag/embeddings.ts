@@ -350,8 +350,21 @@ async function embedViaApi(texts: string[]): Promise<number[][]> {
   return out
 }
 
+/**
+ * Replaces any lone UTF-16 surrogate with U+FFFD. chunkText no longer makes
+ * them, but any other cut of a string can; one lone surrogate makes HF
+ * tokenizers reject the whole batch ("TextEncodeInput must be ..."), so the
+ * file it came from is never indexed. Well-formed text is returned unchanged.
+ */
+export function wellFormed(s: string): string {
+  const f = (s as { toWellFormed?: () => string }).toWellFormed
+  if (typeof f === 'function') return f.call(s)
+  return s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�')
+}
+
 async function embedRaw(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return []
+  texts = texts.map(wellFormed)
   const base = connectorBase()
   if (!base) return embedViaApi(texts) // no connector: API only, as before
   const out: number[][] = []

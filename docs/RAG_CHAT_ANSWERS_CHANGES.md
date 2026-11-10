@@ -410,3 +410,19 @@ The MDDA file is inside `By_Laws` anyway (`By_Laws/MDDA UTTARAKHAND/`). What it 
 - With no connector (`TRIJYA_NAS_BASE_URL` unset or `RAG_EMBED_VIA_CONNECTOR=false`) nothing changes: every call goes to the API.
 
 **Tested:** `scripts/test-rag.ts`, 260 pass. New checks use a fake connector that times out on 64 passages but not on 32, and an API that answers 402.
+
+## 17. Chunk cuts never split a math letter or emoji in half (10 Nov)
+
+**Problem.** After section 16, the nightly `bylaws-sync` still failed 2 files, "ECSBC 2024.pdf" and "cpheeo-sw-2019-vol1-part-a-engineering-design.pdf". The connector's `/embed` answered 503 "embedding failed: TypeError: TextEncodeInput must be ...". Smaller batches could not help, because the input itself was bad.
+
+**Why.** Both PDFs use math-alphabet letters such as 𝛴 𝐷 𝑎 𝜋 (546 in ECSBC, 914 in CPHEEO). These are outside the BMP, so in JavaScript each one is two UTF-16 units (a surrogate pair). `chunkText` cut by UTF-16 index, so a cut could fall between the two halves: ECSBC chunk 41 ended "…𝛴(" plus half of 𝐷. JSON carried the half to Python, HF tokenizers' `encode_batch` rejected it, and that failed the batch at every size and so the whole file. 4 of ECSBC's 528 chunks and 1 of CPHEEO's 742 had a half character.
+
+**Changes**
+- `lib/rag/chunk.ts`: a cut that would split a pair takes the whole character instead. For the hard split of a long paragraph, the piece ends one unit later and the next piece starts one unit earlier. For the overlap tail, the tail starts one unit earlier. Every other cut is exactly where it was, so text without such characters gives the same chunks and point ids as before. On the real texts only ECSBC chunks 41, 42, 311, 312 and CPHEEO chunk 685 change. The Haryana ENS (704 math letters) and NBC texts give identical chunks.
+- `lib/nas/extract.ts`, `lib/rag/index-core.ts`: the `RAG_MAX_TEXT_CHARS` cap does not keep half a character either.
+- `lib/rag/embeddings.ts`: as a last guard, every embedder input is made well-formed (a half character becomes U+FFFD; well-formed text is unchanged).
+- The connector's Python indexer (`scripts/nas-connector/nas_indexer.py`) slices Python strings, which are indexed by code point, so it never had this bug.
+
+**After deploy** the next nightly `bylaws-sync` re-indexes the 2 files by itself.
+
+**Tested:** `scripts/test-rag.ts`, 278 pass. New checks: long paragraphs and many short paragraphs of 𝑥/𝛴/emoji at several target and overlap sizes give no half characters; ASCII and Hindi text chunks exactly as the old chunker did. 15 of the new checks fail on the old chunker.

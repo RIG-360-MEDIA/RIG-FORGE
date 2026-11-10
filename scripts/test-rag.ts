@@ -71,6 +71,66 @@ async function main() {
   const ch = chunkText(doc)
   check('default chunking unchanged (last clause still present)', ch.some((c) => c.text.includes('Clause 200.')) && ch.length > 3, `${ch.length} chunks`)
 
+  // ── Chunk cuts never split a character outside the BMP ─────────────────────
+  // Math letters (𝛴 𝐷 𝜋) and emoji are two UTF-16 units. A cut between them
+  // left half a character in a chunk; HF tokenizers on the connector rejected
+  // the whole batch ("TextEncodeInput must be ..."), so "ECSBC 2024.pdf" and the
+  // CPHEEO manual never indexed (10 Nov 2026).
+  console.log('\n## Chunk cuts never split a surrogate pair')
+  const { cleanPassage, splitsPair } = await import('../lib/rag/chunk')
+  const { wellFormed } = await import('../lib/rag/embeddings')
+  const hasLone = (s: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
+  let seed = 11
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+  const astralGlyphs = ['𝑥', '𝛴', '𝐷', '😀', 'a', '(', ' ', '=', '𝜋', '2']
+  const astralPara = Array.from({ length: 6000 }, () => astralGlyphs[rnd(astralGlyphs.length)]).join('')
+  const astralParas = Array.from({ length: 300 }, (_, i) => `${i}. ` + Array.from({ length: 20 + rnd(60) }, () => astralGlyphs[rnd(astralGlyphs.length)]).join('')).join('\n\n')
+  for (const [label, text] of [['one long paragraph of 𝑥/emoji', astralPara], ['many short 𝑥/emoji paragraphs (overlap tails)', astralParas]] as const) {
+    for (const [t, o] of [[1200, 150], [100, 30], [101, 50], [7, 3], [2, 1], [1, 0], [3, 0]]) {
+      const cs = chunkText(text, t, o)
+      const bad = cs.filter((c) => hasLone(c.text) || hasLone(cleanPassage(c.text)))
+      check(`${label}, target ${t} / overlap ${o}: no chunk holds half a character`, cs.length > 0 && bad.length === 0, `${cs.length} chunks, ${bad.length} bad`)
+    }
+  }
+  // Every character of the paragraph still lands in some chunk (a cut moved,
+  // nothing dropped): with no overlap, the chunks rebuild the paragraph in order.
+  const joinedNoOverlap = chunkText(astralPara, 101, 0).map((c) => c.text).join('')
+  const squash = (s: string) => s.replace(/\s/g, '')
+  check('hard-split chunks with no overlap still cover the whole paragraph',
+    [...squash(joinedNoOverlap)].length >= [...squash(astralPara)].length && squash(joinedNoOverlap).endsWith(squash(astralPara.trim().slice(-50))))
+
+  // Text without astral characters must chunk exactly as before (same chunk
+  // text, so the same point ids): compare with the chunker as it was.
+  const legacyChunk = (text: string, targetChars = 1200, overlapChars = 150) => {
+    const clean = text.replace(/\r\n/g, '\n').trim()
+    if (!clean) return []
+    targetChars = Math.max(1, Math.floor(targetChars))
+    overlapChars = Math.min(Math.max(0, Math.floor(overlapChars)), targetChars - 1)
+    const pieces: string[] = []
+    for (const p of clean.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean)) {
+      if (p.length <= targetChars) { pieces.push(p); continue }
+      for (let i = 0; i < p.length; i += targetChars - overlapChars) pieces.push(p.slice(i, i + targetChars))
+    }
+    const out: string[] = []
+    let buf = ''
+    for (const piece of pieces) {
+      const candidate = buf ? `${buf}\n\n${piece}` : piece
+      if (candidate.length > targetChars && buf) { out.push(buf); buf = `${buf.slice(Math.max(0, buf.length - overlapChars))}\n\n${piece}` } else buf = candidate
+    }
+    if (buf.trim()) out.push(buf.trim())
+    return out
+  }
+  const words = ['setback', 'FAR', 'ground', 'coverage', 'plot', '12.5', 'मीटर', 'भवन', 'ऊँचाई', 'height', '(Ss)']
+  const plain = Array.from({ length: 5000 }, (_, i) => words[rnd(words.length)] + (i % 97 === 0 ? '\n\n' : i % 13 === 0 ? '.\n' : ' ')).join('')
+  const plainLong = Array.from({ length: 4000 }, () => words[rnd(words.length)]).join(' ')
+  const same = ([[plain, 1200, 150], [plainLong, 1200, 150], [plain, 100, 30], [plainLong, 7, 3], [plainLong, 2, 1]] as const)
+    .every(([t, a, b]) => JSON.stringify(chunkText(t, a, b).map((c) => c.text)) === JSON.stringify(legacyChunk(t, a, b)))
+  check('ASCII and Hindi text chunk exactly as before (chunk text and count unchanged)', same)
+
+  check('splitsPair: only between a high and a low surrogate', splitsPair('a𝑥b', 2) && !splitsPair('a𝑥b', 1) && !splitsPair('a𝑥b', 3) && !splitsPair('a𝑥b', 0) && !splitsPair('a𝑥b', 4) && !splitsPair('abc', 1))
+  check('embedder input is made well-formed (half a character becomes U+FFFD; whole text untouched)',
+    wellFormed('𝛴(\uD835') === '𝛴(�' && wellFormed('\uDC37x') === '�x' && wellFormed('𝛴 𝐷 मीटर 😀') === '𝛴 𝐷 मीटर 😀')
+
   // ── FIX 2: bylaws folder detection ────────────────────────────────────────
   console.log('\n## Fix 2 — bylaws folder detection against REAL NAS paths')
   const { isBylawsPath } = await import('../lib/nas/bylaws-crawl')
