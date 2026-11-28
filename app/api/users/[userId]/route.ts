@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { authenticateActive, authenticateCapable } from '@/lib/authz'
 import { can } from '@/lib/permissions'
 import { isAdminRole } from '@/lib/roles'
-import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 
 /**
  * DELETE /api/users/[userId]
@@ -43,6 +43,7 @@ export async function PATCH(
 
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
+    if (!isJsonObject(body)) return errorResponse('Request body must be a JSON object', 400)
     const { role, customRoleId } = body as Record<string, unknown>
 
     const assigningCustomRole = 'customRoleId' in (body as object)
@@ -81,6 +82,12 @@ export async function PATCH(
 
     // ── Assign / clear a custom role ──────────────────────────────────────────
     if (assigningCustomRole) {
+      // An admin's role is a Super Admin's to change. Otherwise one admin could
+      // demote another by giving them an employee role, or clear a restricted
+      // admin role and so turn its holder into a full admin.
+      if (target.role === 'ADMIN' && payload.role !== 'SUPER_ADMIN') {
+        return errorResponse("Only super admins can change an admin's role", 403)
+      }
       if (customRoleId === null) {
         const updated = await prisma.user.update({
           where: { id: userId },

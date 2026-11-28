@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { NotificationType } from '@prisma/client'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
-import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 
 // ─── POST /api/notifications/admin-send ──────────────────────────────────────
 // Admin-only. Sends a notification to one user (targetUserId) or all users (targetUserId = "ALL").
@@ -27,6 +27,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       return errorResponse('Invalid JSON body', 400)
     }
 
+    if (!isJsonObject(body)) return errorResponse('Request body must be a JSON object', 400)
     const {
       targetUserId,
       title,
@@ -41,20 +42,30 @@ export async function POST(request: NextRequest): Promise<Response> {
       linkTo?: string | null
     }
 
-    // Validate & cast to enum — fall back to ADMIN_MESSAGE
-    const type: NotificationType =
-      typeRaw in NotificationType
-        ? (typeRaw as NotificationType)
-        : NotificationType.ADMIN_MESSAGE
+    // Only the two kinds an admin writes by hand. Any other type would let a
+    // message pose as a system one (a welcome, a ticket update).
+    if (typeRaw !== 'ADMIN_MESSAGE' && typeRaw !== 'PROJECT_ANNOUNCEMENT') {
+      return errorResponse('type must be ADMIN_MESSAGE or PROJECT_ANNOUNCEMENT', 400)
+    }
+    const type: NotificationType = typeRaw as NotificationType
 
-    if (!targetUserId) return errorResponse('targetUserId is required', 400)
-    if (!title?.trim()) return errorResponse('title is required', 400)
-    if (!notifBody?.trim()) return errorResponse('body is required', 400)
+    if (!targetUserId || typeof targetUserId !== 'string') return errorResponse('targetUserId is required', 400)
+    if (typeof title !== 'string' || !title.trim()) return errorResponse('title is required', 400)
+    if (typeof notifBody !== 'string' || !notifBody.trim()) return errorResponse('body is required', 400)
+    if (title.trim().length > 200) return errorResponse('title must be 200 characters or fewer', 400)
+    if (notifBody.trim().length > 5000) return errorResponse('body must be 5000 characters or fewer', 400)
+    // The link opens with router.push, so it must stay inside the app: a path
+    // starting with one "/" (not "//host" or a "javascript:" URL).
+    if (linkTo !== null && linkTo !== undefined && linkTo !== '') {
+      if (typeof linkTo !== 'string' || linkTo.length > 500 || !/^\/(?![/\\])[^\s\\]*$/.test(linkTo)) {
+        return errorResponse('linkTo must be a path inside the app, such as /dashboard/projects', 400)
+      }
+    }
 
     if (targetUserId === 'ALL') {
-      // Send to every non-onboarding user
+      // Send to every active, non-onboarding user
       const users = await prisma.user.findMany({
-        where: { isOnboarding: false },
+        where: { isOnboarding: false, isActive: true },
         select: { id: true },
       })
 

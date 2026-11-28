@@ -58,9 +58,12 @@ export async function POST(
     if (target.role === 'SUPER_ADMIN') {
       return errorResponse('Super Admin password cannot be reset via this route', 403)
     }
-    // ADMIN can only reset EMPLOYEE passwords
-    if (caller.role === 'ADMIN' && target.role === 'ADMIN') {
-      return errorResponse('Admins cannot reset other admin passwords', 403)
+    // Only a SUPER_ADMIN may reset an ADMIN's password. This used to check for
+    // caller.role === 'ADMIN' only, so an EMPLOYEE given the "Reset passwords"
+    // capability through a custom role could reset an admin's password, read
+    // the temporary one and sign in as that admin.
+    if (target.role === 'ADMIN' && caller.role !== 'SUPER_ADMIN') {
+      return errorResponse('Only a Super Admin can reset an admin password', 403)
     }
 
     const newTempPassword = generateSecurePassword()
