@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasList } from '@/lib/nas/client'
+import { isSafeNasPath } from '@/lib/nas/path'
 
 // GET /api/nas/list?server=WD&path=/ — browse a NAS folder (Trijya only).
 export async function GET(request: NextRequest) {
@@ -15,10 +16,12 @@ export async function GET(request: NextRequest) {
   const server = searchParams.get('server')
   const path = searchParams.get('path') || '/'
   if (!server) return errorResponse('server is required', 400)
+  if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
   try {
     const data = await nasList(server, path)
     return successResponse(data)
   } catch (e) {
-    return errorResponse(e instanceof Error ? e.message : 'NAS list failed', 502)
+    console.error('[GET /api/nas/list]', e)
+    return errorResponse('The NAS did not answer. Try again in a moment.', 502)
   }
 }

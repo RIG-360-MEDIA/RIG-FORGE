@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasSearch, type NasSort } from '@/lib/nas/client'
+import { isSafeNasPath } from '@/lib/nas/path'
 
 // GET /api/nas/search?server=WD&q=plan — filename search on a NAS (Trijya only).
 export async function GET(request: NextRequest) {
@@ -21,10 +22,13 @@ export async function GET(request: NextRequest) {
     : 'relevance'
   const since = Number(searchParams.get('since')) || undefined
   if (!server || !q) return errorResponse('server and q are required', 400)
+  if (q.length > 500) return errorResponse('Search text must be 500 characters or fewer', 400)
+  if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
   try {
     const data = await nasSearch(server, q, { path, sort, since })
     return successResponse(data)
   } catch (e) {
-    return errorResponse(e instanceof Error ? e.message : 'NAS search failed', 502)
+    console.error('[GET /api/nas/search]', e)
+    return errorResponse('The NAS did not answer. Try again in a moment.', 502)
   }
 }

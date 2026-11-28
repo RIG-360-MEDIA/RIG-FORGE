@@ -297,12 +297,21 @@ function stripHtml(html: string): string {
     .trim()
 }
 
+/**
+ * A header value on one line. A line break inside To, Cc or Subject starts a
+ * new header, so text typed by a user (an issue title, a recipient field)
+ * could add its own Bcc: and copy the mail to anyone.
+ */
+function oneLine(v: string): string {
+  return v.replace(/[\r\n]+/g, ' ').trim()
+}
+
 function buildRawMessage(args: SendArgs): string {
   const headers: string[] = []
-  headers.push(`To: ${args.to}`)
-  if (args.cc) headers.push(`Cc: ${args.cc}`)
-  if (args.bcc) headers.push(`Bcc: ${args.bcc}`)
-  headers.push(`Subject: ${encodeRFC2047(args.subject)}`)
+  headers.push(`To: ${oneLine(args.to)}`)
+  if (args.cc) headers.push(`Cc: ${oneLine(args.cc)}`)
+  if (args.bcc) headers.push(`Bcc: ${oneLine(args.bcc)}`)
+  headers.push(`Subject: ${encodeRFC2047(oneLine(args.subject))}`)
   headers.push('MIME-Version: 1.0')
 
   let message: string

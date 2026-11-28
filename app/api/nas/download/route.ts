@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasDownload } from '@/lib/nas/client'
+import { isSafeNasPath } from '@/lib/nas/path'
 
 // GET /api/nas/download?server=WD&path=/foo/bar.pdf — stream a NAS file to the
 // browser (Trijya only). Proxies the connector response without buffering.
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
   const path = searchParams.get('path')
   const inline = searchParams.get('inline') === '1'
   if (!server || !path) return errorResponse('server and path are required', 400)
+  if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
 
   try {
     const upstream = await nasDownload(server, path)
@@ -36,6 +38,7 @@ export async function GET(request: NextRequest) {
     headers.set('Cache-Control', 'private, no-store')
     return new Response(upstream.body, { status: 200, headers })
   } catch (e) {
-    return errorResponse(e instanceof Error ? e.message : 'NAS download failed', 502)
+    console.error('[GET /api/nas/download]', e)
+    return errorResponse('The NAS did not answer. Try again in a moment.', 502)
   }
 }

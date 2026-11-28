@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
+import { isSafeNasPath } from '@/lib/nas/path'
 import { signShareToken } from '@/lib/nas/share-token'
 
 // POST /api/nas/share  { server, path, ttlDays? } — mint a signed, time-limited
@@ -21,6 +22,7 @@ export async function POST(request: NextRequest) {
   }
   const { server, path } = body
   if (!server || !path) return errorResponse('server and path are required', 400)
+  if (typeof server !== 'string' || server.length > 100 || !isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
   const ttlDays = Math.min(Math.max(Number(body.ttlDays) || 7, 1), 30)
 
   try {
