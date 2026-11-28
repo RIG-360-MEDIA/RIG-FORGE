@@ -5,9 +5,13 @@ import { prisma } from '@/lib/db'
 import { verifyToken, getTokenFromCookies, signToken, COOKIE_NAME } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { getOrgBranding } from '@/lib/org-branding'
+import { resolveCapabilities } from '@/lib/permissions'
 import type { AuthUser } from '@/lib/types'
 
 const MIN_PASSWORD_LENGTH = 8
+// bcrypt only reads the first 72 bytes; refuse longer passwords rather than
+// silently ignoring the rest.
+const MAX_PASSWORD_LENGTH = 72
 const BCRYPT_ROUNDS = 12
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 
@@ -62,6 +66,10 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       )
     }
 
+    if (Buffer.byteLength(newPassword, 'utf8') > MAX_PASSWORD_LENGTH) {
+      return errorResponse(`newPassword must be at most ${MAX_PASSWORD_LENGTH} characters`, 400)
+    }
+
     if (typeof confirmPassword !== 'string' || confirmPassword !== newPassword) {
       return errorResponse('Passwords do not match', 400)
     }
@@ -71,7 +79,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       where: { id: claims.userId },
       select: { id: true, name: true, email: true, role: true, avatarUrl: true,
                 currentStatus: true, isOnboarding: true, passwordHash: true, createdAt: true,
-                organizationId: true },
+                organizationId: true, customRole: { select: { permissions: true, isExternal: true } } },
     })
 
     if (!user) return errorResponse('User not found', 404)
@@ -122,6 +130,12 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       isOnboarding: user.isOnboarding,
       mustChangePassword: false,
       organizationId: user.organizationId,
+      // Keep the custom-role claims login puts in the token. Without them an
+      // external client who changed their password was no longer held to the
+      // client portal by middleware, and a restricted admin regained every
+      // capability.
+      capabilities: user.customRole ? [...resolveCapabilities(user.role, user.customRole)] : undefined,
+      ...(user.customRole?.isExternal === true && { isExternal: true }),
     })
 
     const authUser: AuthUser = {

@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { verifyToken, getTokenFromCookies } from '@/lib/auth'
+import { verifyToken, getTokenFromCookies, COOKIE_NAME } from '@/lib/auth'
 import { resolveCapabilities } from '@/lib/permissions'
 import { getOrgBranding } from '@/lib/org-branding'
 import { featuresForOrg } from '@/lib/org-features'
@@ -20,6 +20,13 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiRespons
       include: { customRole: { select: { name: true, permissions: true, isExternal: true } } },
     })
     if (!user) return errorResponse('User not found', 404)
+    // A deactivated account loses its session at once, not when the 7-day
+    // token expires: the app calls this on every load and signs out on a 401.
+    if (!user.isActive) {
+      const res = errorResponse('Account is deactivated', 401)
+      res.cookies.set(COOKIE_NAME, '', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 0 })
+      return res
+    }
 
     const branding = await getOrgBranding(user.organizationId)
     const authUser: AuthUser = {
