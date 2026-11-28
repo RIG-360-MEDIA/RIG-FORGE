@@ -2,10 +2,19 @@ import { type NextRequest } from 'next/server'
 
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { editMessage, deleteForEveryone } from '@/lib/chat/service'
+import { editMessage, deleteForEveryone, isDbError } from '@/lib/chat/service'
 
 function statusFor(message: string): number {
-  return /your own|deleted|window|text messages/i.test(message) ? 403 : 400
+  return /your own|deleted|window|text messages|Not a member/i.test(message) ? 403 : 400
+}
+
+// Service errors are human and safe to echo; a database error is not.
+function failure(error: unknown) {
+  if (!(error instanceof Error) || isDbError(error)) {
+    console.error('[/api/chat/messages/[messageId]]', error)
+    return errorResponse('An unexpected error occurred', 500)
+  }
+  return errorResponse(error.message, statusFor(error.message))
 }
 
 // PATCH /api/chat/messages/[messageId] — edit own text message ({ content }).
@@ -23,8 +32,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { messag
     const message = await editMessage(params.messageId, payload.userId, content)
     return successResponse({ message })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
-    return errorResponse(message, statusFor(message))
+    return failure(error)
   }
 }
 
@@ -39,7 +47,6 @@ export async function DELETE(request: NextRequest, { params }: { params: { messa
     await deleteForEveryone(params.messageId, payload.userId)
     return successResponse({ ok: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
-    return errorResponse(message, statusFor(message))
+    return failure(error)
   }
 }

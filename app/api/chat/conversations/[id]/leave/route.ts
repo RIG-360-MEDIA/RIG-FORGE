@@ -15,6 +15,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     await leaveGroup(params.id, payload.userId)
     return successResponse({ ok: true })
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Only groups can be left')) return errorResponse(error.message, 400)
     console.error('[POST /api/chat/conversations/[id]/leave]', error)
     return errorResponse('An unexpected error occurred', 500)
   }

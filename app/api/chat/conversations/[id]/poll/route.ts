@@ -2,7 +2,7 @@ import { type NextRequest } from 'next/server'
 
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { createPoll } from '@/lib/chat/service'
+import { createPoll, isDbError } from '@/lib/chat/service'
 
 // POST /api/chat/conversations/[id]/poll — { question, options: string[], multi? }
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
@@ -20,7 +20,11 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     await createPoll(params.id, payload.userId, question, options, multi)
     return successResponse({ ok: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
+    if (!(error instanceof Error) || isDbError(error)) {
+      console.error('[POST /api/chat/conversations/[id]/poll]', error)
+      return errorResponse('An unexpected error occurred', 500)
+    }
+    const message = error.message
     return errorResponse(message, /Not a member|admin/i.test(message) ? 403 : 400)
   }
 }

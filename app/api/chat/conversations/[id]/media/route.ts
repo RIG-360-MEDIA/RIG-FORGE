@@ -6,6 +6,17 @@ import { sendMediaMessage } from '@/lib/chat/service'
 
 const MAX_BYTES = 100 * 1024 * 1024 // 100 MB
 
+// A prefix check alone let `messages/<id>/../<other>/x.png` through, pointing the
+// message at another thread's object. Require plain segments under this thread.
+function isValidMediaKey(key: string, conversationId: string): boolean {
+  if (key.includes('%') || key.includes('\\')) return false
+  const prefix = `messages/${conversationId}/`
+  if (!key.startsWith(prefix)) return false
+  const rest = key.slice(prefix.length)
+  if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(rest)) return false
+  return !rest.split('/').some((s) => s === '..' || s === '.')
+}
+
 // POST /api/chat/conversations/[id]/media
 // Body: { key, fileName, fileSize, contentType }
 //
@@ -29,7 +40,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const contentType = body?.contentType || 'application/octet-stream'
 
     if (!key) return errorResponse('key is required', 400)
-    if (!key.startsWith(`messages/${params.id}/`)) return errorResponse('Invalid media key', 400)
+    if (!isValidMediaKey(key, params.id)) return errorResponse('Invalid media key', 400)
     if (fileSize !== undefined && fileSize > MAX_BYTES) return errorResponse('File must be under 100MB', 400)
 
     const mediaType = contentType.startsWith('image/')
@@ -43,8 +54,10 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const message = await sendMediaMessage(params.id, payload.userId, mediaType, proxyPath, fileName, fileSize)
     return successResponse({ message })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
-    const status = /Not a member/i.test(message) ? 403 : 500
-    return errorResponse(message, status)
+    const message = error instanceof Error ? error.message : ''
+    if (/Not a member/i.test(message)) return errorResponse(message, 403)
+    // Anything else is a database or runtime error; do not echo it.
+    console.error('[POST /api/chat/conversations/[id]/media]', error)
+    return errorResponse('An unexpected error occurred', 500)
   }
 }

@@ -2,7 +2,7 @@ import { type NextRequest } from 'next/server'
 
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { listMessages, sendMessage } from '@/lib/chat/service'
+import { isDbError, listMessages, sendMessage } from '@/lib/chat/service'
 
 // GET /api/chat/conversations/[id]/messages?limit=30&before=<msgId>
 // Returns messages oldest → newest. `before` paginates to older messages.
@@ -17,8 +17,10 @@ export async function GET(
     if (!payload) return errorResponse('Invalid or expired session', 401)
 
     const { searchParams } = request.nextUrl
-    const limit = parseInt(searchParams.get('limit') ?? '30', 10)
-    const before = searchParams.get('before') ?? undefined
+    // A junk limit ("abc") parses to NaN; leave it to the service default instead.
+    const parsed = parseInt(searchParams.get('limit') ?? '', 10)
+    const limit = Number.isFinite(parsed) ? parsed : undefined
+    const before = searchParams.get('before') || undefined
 
     const messages = await listMessages(params.id, payload.userId, { limit, before })
     return successResponse({ messages })
@@ -58,6 +60,7 @@ export async function POST(
     const message = error instanceof Error ? error.message : ''
     if (message.includes('Not a member')) return errorResponse('Forbidden', 403)
     console.error('[POST /api/chat/conversations/[id]/messages]', error)
+    if (isDbError(error)) return errorResponse('An unexpected error occurred', 500)
     return errorResponse(message || 'An unexpected error occurred', 400)
   }
 }

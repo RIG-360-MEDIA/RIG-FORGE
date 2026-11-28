@@ -22,7 +22,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const payload = verifyToken(token)
     if (!payload) return errorResponse('Invalid or expired session', 401)
 
-    if (!r2Configured()) return errorResponse('Storage not configured', 500)
+    if (!r2Configured()) return errorResponse('Storage not configured', 503)
 
     const body = (await request.json().catch(() => null)) as
       | { fileName?: string; contentType?: string; size?: number }
