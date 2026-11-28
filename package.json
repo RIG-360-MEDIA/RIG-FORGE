@@ -11,7 +11,12 @@
     "render-build": "pnpm install && prisma generate && next build",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test:suite": "playwright test -c tests/suite/playwright.config.ts",
+    "test:suite:api": "playwright test -c tests/suite/playwright.config.ts --project=api",
+    "test:suite:ui": "playwright test -c tests/suite/playwright.config.ts --project=ui --project=mobile",
+    "test:suite:summary": "node tests/suite/scripts/summary.mjs",
+    "test:sandbox-server": "node tests/suite/scripts/sandbox-server.mjs"
   },
   "engines": {
     "node": ">=18.18.0"

@@ -57,3 +57,8 @@ __pycache__/
 
 # NAS connector OCR cache (on TRIJYA-3)
 scripts/nas-connector/extract-cache/
+
+# Test suite output (fixtures, reports, traces)
+tests/suite/.results/
+.next-suite/
+.next-suite-dev-*/
