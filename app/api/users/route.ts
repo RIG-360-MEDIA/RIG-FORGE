@@ -5,6 +5,7 @@ import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { excludeHiddenUsersWhere } from '@/lib/hidden-users'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { oneOf, pageSize, cursorParam } from '@/lib/query'
 import type { MemberSummary, PaginatedResponse } from '@/lib/types'
 
 // ─── GET /api/users ────────────────────────────────────────────────────────────
@@ -24,11 +25,11 @@ export async function GET(request: NextRequest) {
     if (!payload) return errorResponse('Invalid or expired token', 401)
 
     const { searchParams } = request.nextUrl
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '20', 10), 1), 100)
-    const cursor = searchParams.get('cursor') ?? undefined
+    const limit = pageSize(searchParams.get('limit'), 20, 100)
+    const cursor = cursorParam(searchParams.get('cursor'))
     const search = searchParams.get('search')?.trim() ?? ''
-    const roleFilter = searchParams.get('role') ?? ''
-    const statusFilter = searchParams.get('status') ?? ''
+    const roleFilter = oneOf(searchParams.get('role'), ['SUPER_ADMIN', 'ADMIN', 'EMPLOYEE'] as const)
+    const statusFilter = oneOf(searchParams.get('status'), ['WORKING', 'NOT_WORKING'] as const)
 
     // ── ADMIN / SUPER_ADMIN PATH ───────────────────────────────────────────────
     if (tokenCan(payload, 'members.view')) {
@@ -42,8 +43,8 @@ export async function GET(request: NextRequest) {
             { email: { contains: search, mode: 'insensitive' as const } },
           ],
         }),
-        ...(roleFilter && { role: roleFilter as never }),
-        ...(statusFilter && { currentStatus: statusFilter as never }),
+        ...(roleFilter && { role: roleFilter }),
+        ...(statusFilter && { currentStatus: statusFilter }),
       }
 
       const total = await prisma.user.count({ where })

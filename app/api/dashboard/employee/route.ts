@@ -134,7 +134,8 @@ export async function GET(request: NextRequest) {
 
     return successResponse(data)
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Internal server error'
+    // Never send the raw error (it can name tables and columns) to the browser.
+    const message = 'An unexpected error occurred'
     return errorResponse(message, 500)
   }
 }

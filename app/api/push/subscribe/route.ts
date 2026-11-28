@@ -16,6 +16,11 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as { subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } } }
     const sub = body.subscription
     if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return errorResponse('Invalid subscription', 400)
+    // A push service URL and two short keys; anything else is not a browser subscription.
+    if (typeof sub.endpoint !== 'string' || !/^https:\/\//i.test(sub.endpoint) || sub.endpoint.length > 1000 ||
+        typeof sub.keys.p256dh !== 'string' || sub.keys.p256dh.length > 200 || typeof sub.keys.auth !== 'string' || sub.keys.auth.length > 100) {
+      return errorResponse('Invalid subscription', 400)
+    }
 
     await prisma.pushSubscription.upsert({
       where: { endpoint: sub.endpoint },
@@ -24,7 +29,8 @@ export async function POST(request: NextRequest) {
     })
     return successResponse({ ok: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
+    console.error('[POST /api/push/subscribe]', error)
+    const message = 'Could not save this device for notifications'
     return errorResponse(message, 400)
   }
 }
@@ -43,7 +49,8 @@ export async function DELETE(request: NextRequest) {
     }
     return successResponse({ ok: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
+    console.error('[DELETE /api/push/subscribe]', error)
+    const message = 'Could not remove this device from notifications'
     return errorResponse(message, 400)
   }
 }

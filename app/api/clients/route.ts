@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { pageSize } from '@/lib/query'
 import type { ClientSummary } from '@/lib/types'
 
 const HTML_TAG_RE = /<[^>]+>/i
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = request.nextUrl
     const search = searchParams.get('search')?.trim() ?? ''
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '50', 10), 1), 100)
+    const limit = pageSize(searchParams.get('limit'), 50, 100)
 
     const where: Prisma.ClientWhereInput = {
       isActive: true,
