@@ -20,6 +20,11 @@ export async function GET(request: NextRequest, { params }: { params: { path: st
   if (!payload) return errorResponse('Invalid or expired session', 401)
 
   const segments = params.path || []
+  // Next decodes each segment, so `..` or an encoded slash/backslash could reach
+  // the object key and escape the conversation folder the membership check covers.
+  if (segments.some((s) => !s || s === '..' || s === '.' || s.includes('\\') || s.includes('%') || s.includes('/'))) {
+    return errorResponse('Not found', 404)
+  }
   const area = segments[0]
   const conversationId = segments[1]
   if ((area !== 'messages' && area !== 'groups') || !conversationId) {

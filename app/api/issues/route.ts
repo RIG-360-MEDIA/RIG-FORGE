@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { oneOf } from '@/lib/query'
 import { putObject, r2Configured } from '@/lib/storage/r2'
 import { notifyIssueByEmail } from '@/lib/issues/notify'
 
@@ -21,9 +22,11 @@ export async function POST(request: NextRequest) {
     const form = await request.formData().catch(() => null)
     if (!form) return errorResponse('Expected multipart form-data', 400)
 
-    const title = String(form.get('title') ?? '').trim()
+    // One line only: the title becomes the notification email's Subject, and a
+    // line break there would let a reporter add their own mail headers (Bcc:).
+    const title = String(form.get('title') ?? '').replace(/[\r\n\t]+/g, ' ').trim()
     const description = String(form.get('description') ?? '').trim()
-    const pageUrl = String(form.get('pageUrl') ?? '').trim() || null
+    const pageUrl = String(form.get('pageUrl') ?? '').trim().slice(0, 2000) || null
     const userAgent = (request.headers.get('user-agent') ?? '').slice(0, 500) || null
 
     if (!title) return errorResponse('Title is required', 400)
@@ -35,7 +38,8 @@ export async function POST(request: NextRequest) {
     let image: { filename: string; mimeType: string; content: Buffer } | null = null
     const file = form.get('image')
     if (file instanceof File && file.size > 0) {
-      if (!file.type.startsWith('image/')) return errorResponse('Attachment must be an image', 400)
+      // Raster images only: an SVG can carry script, and screenshots are never SVG.
+      if (!/^image\/(png|jpe?g|gif|webp|heic|heif|bmp)$/i.test(file.type)) return errorResponse('Attachment must be a PNG, JPEG, GIF or WebP image', 400)
       if (file.size > MAX_IMAGE_BYTES) return errorResponse('Image must be under 5MB', 400)
       const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png'
       image = {
@@ -102,10 +106,10 @@ export async function GET(request: NextRequest) {
     if (!payload) return errorResponse('Invalid or expired session', 401)
 
     const { searchParams } = request.nextUrl
-    const status = searchParams.get('status') ?? ''
+    const status = oneOf(searchParams.get('status'), ['OPEN', 'IN_REVIEW', 'RESOLVED', 'CLOSED'] as const)
 
     const issues = await prisma.issue.findMany({
-      where: { ...(status && { status: status as never }) },
+      where: { ...(status && { status }) },
       orderBy: { createdAt: 'desc' },
       take: 200,
       select: {

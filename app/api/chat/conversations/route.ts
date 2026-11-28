@@ -54,6 +54,7 @@ export async function POST(request: NextRequest) {
       if (typeof title !== 'string' || !title.trim()) {
         return errorResponse('title is required for a group', 400)
       }
+      if (title.trim().length > 100) return errorResponse('Group names must be 100 characters or fewer', 400)
       if (!Array.isArray(memberIds) || memberIds.length === 0) {
         return errorResponse('memberIds must be a non-empty array', 400)
       }
@@ -68,7 +69,9 @@ export async function POST(request: NextRequest) {
     return errorResponse('type must be "DIRECT" or "GROUP"', 400)
   } catch (error) {
     console.error('[POST /api/chat/conversations]', error)
-    const message = error instanceof Error ? error.message : 'An unexpected error occurred'
-    return errorResponse(message, 400)
+    // Our own messages ("User not found", "Cannot start a DM with yourself") are
+    // safe to show; database errors are not (they carry table and column names).
+    const own = error instanceof Error && !error.constructor.name.startsWith('Prisma')
+    return errorResponse(own ? (error as Error).message : 'Could not start that conversation', 400)
   }
 }

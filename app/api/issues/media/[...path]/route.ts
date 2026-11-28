@@ -17,9 +17,14 @@ export async function GET(request: NextRequest, { params }: { params: { path: st
   if (!payload) return errorResponse('Invalid or expired session', 401)
 
   const segments = params.path || []
-  if (segments[0] !== 'issues' || segments.length < 3) return errorResponse('Not found', 404)
+  if (segments[0] !== 'issues' || segments.length !== 3) return errorResponse('Not found', 404)
+  // issues/<company>/<file>: only the company's own screenshots. The key's
+  // company segment was not checked, so any signed-in user could open another
+  // company's issue screenshots.
+  if (segments[1] !== payload.organizationId) return errorResponse('Not found', 404)
+  if (!/^[a-z0-9]+\.[a-z0-9]+$/i.test(segments[2])) return errorResponse('Not found', 404)
 
-  if (!r2Configured()) return errorResponse('Storage not configured', 500)
+  if (!r2Configured()) return errorResponse('Storage not configured', 503)
 
   const url = signedDownloadUrl(segments.join('/'))
   if (!url) return errorResponse('Media not found', 404)
