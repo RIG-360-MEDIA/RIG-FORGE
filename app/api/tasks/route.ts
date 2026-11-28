@@ -6,7 +6,7 @@ import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isMemberOfProject, canBeAssigned } from '@/lib/projects'
-import { buildTaskSummary, parseTaskCategory, parseTaskPoints, priorityForPoints, TASK_SUMMARY_INCLUDE, VALID_TASK_POINTS } from '@/lib/tasks'
+import { buildTaskSummary, parseTaskCategory, parseTaskPoints, priorityForPoints, TASK_SUMMARY_INCLUDE, VALID_TASK_POINTS, MAX_TASK_TEXT_LENGTH } from '@/lib/tasks'
 import { notifyTasksAssigned } from '@/lib/task-notify'
 import { BUSY_MESSAGE, isBusyError } from '@/lib/task-categories'
 import type { PaginatedResponse, TaskSummary } from '@/lib/types'
@@ -39,7 +39,8 @@ export async function GET(request: NextRequest) {
     const assigneeId = searchParams.get('assigneeId') ?? undefined
     const statusParam = searchParams.get('status') ?? undefined
     const priorityParam = searchParams.get('priority') ?? undefined
-    const cursor = searchParams.get('cursor') ?? undefined
+    const rawCursor = searchParams.get('cursor')
+    const cursor = rawCursor && /^[A-Za-z0-9_-]{1,64}$/.test(rawCursor) ? rawCursor : undefined
     const limit = parseLimit(searchParams.get('limit'), projectId ? MAX_PROJECT_LIMIT : MAX_LIMIT)
 
     if (payload.role === 'EMPLOYEE' && !projectId) {
@@ -59,6 +60,8 @@ export async function GET(request: NextRequest) {
 
     const where: Prisma.TaskWhereInput = {
       isActive: true,
+      // Tasks of an archived project must not surface in any list.
+      project: { isActive: true },
       ...(projectId ? { projectId } : {}),
       ...(assigneeId ? { assigneeId } : {}),
       ...(statusParam ? { status: statusParam as TaskStatus } : {}),
@@ -102,7 +105,7 @@ export async function POST(request: NextRequest) {
       return errorResponse('Invalid JSON body', 400)
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return errorResponse('Request body must be an object', 400)
+      return errorResponse('Request body must be a JSON object', 400)
     }
 
     const data = body as Record<string, unknown>
@@ -112,6 +115,13 @@ export async function POST(request: NextRequest) {
     }
     const title = titleRaw.trim()
     if (title.length > 200) return errorResponse('title must be 200 characters or fewer', 400)
+
+    if (typeof data.description === 'string' && data.description.length > MAX_TASK_TEXT_LENGTH) {
+      return errorResponse(`description must be ${MAX_TASK_TEXT_LENGTH} characters or fewer`, 400)
+    }
+    if (typeof data.expectedOutput === 'string' && data.expectedOutput.length > MAX_TASK_TEXT_LENGTH) {
+      return errorResponse(`expectedOutput must be ${MAX_TASK_TEXT_LENGTH} characters or fewer`, 400)
+    }
 
     const projectId = typeof data.projectId === 'string' ? data.projectId : ''
     if (!projectId) return errorResponse('projectId is required', 400)

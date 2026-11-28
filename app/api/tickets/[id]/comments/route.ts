@@ -85,6 +85,10 @@ export async function POST(
 
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
+    // null / arrays / strings parse fine but crash on property access (500).
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     const raw = (body as { body?: unknown }).body
     if (typeof raw !== 'string' || raw.trim().length === 0) {
       return errorResponse('Reply text is required', 400)

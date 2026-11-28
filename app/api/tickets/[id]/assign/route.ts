@@ -25,6 +25,10 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
 
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
+    // null / arrays / strings parse fine but crash on destructuring (500).
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     const { helperId } = body as Record<string, unknown>
     if (!helperId || typeof helperId !== 'string') return errorResponse('helperId is required', 400)
 
@@ -50,10 +54,14 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return errorResponse(`This ticket is already assigned to ${assignee.name}`, 400)
     }
 
-    await prisma.ticket.update({
-      where: { id: params.id },
+    // Conditional update: the status check above is a separate read, so a
+    // cancel/complete landing in between would otherwise be overwritten and
+    // the closed ticket silently reopened as ACCEPTED.
+    const flipped = await prisma.ticket.updateMany({
+      where: { id: params.id, status: { in: ['OPEN', 'ACCEPTED'] } },
       data: { status: 'ACCEPTED', helperId, acceptedAt: new Date() },
     })
+    if (flipped.count === 0) return errorResponse('This ticket was closed in the meantime', 409)
 
     // Notify the assignee (in-app + push) and the raiser.
     await prisma.notification.createMany({

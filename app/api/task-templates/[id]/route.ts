@@ -48,6 +48,9 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     if (!existing) return errorResponse('Template not found', 404)
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : ''
     if (!name) return errorResponse('name is required', 400)
     if (name.length > MAX_TEMPLATE_NAME) return errorResponse(`name must be ${MAX_TEMPLATE_NAME} characters or fewer`, 400)
@@ -82,6 +85,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     if (payload.isExternal || !tokenCan(payload, 'tasks.manage')) return errorResponse('Only admins can archive task templates', 403)
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     if (typeof body?.isActive !== 'boolean') return errorResponse('isActive must be true or false', 400)
     const existing = await prisma.taskTemplate.findFirst({ where: { id: params.id }, select: { id: true } })
     if (!existing) return errorResponse('Template not found', 404)

@@ -61,6 +61,9 @@ export async function POST(request: NextRequest) {
     if (payload.isExternal || !tokenCan(payload, 'tasks.manage')) return errorResponse('Only admins can create task templates', 403)
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : ''
     if (!name) return errorResponse('name is required', 400)
     if (name.length > MAX_TEMPLATE_NAME) return errorResponse(`name must be ${MAX_TEMPLATE_NAME} characters or fewer`, 400)

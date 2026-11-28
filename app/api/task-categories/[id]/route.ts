@@ -27,7 +27,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     if (!category) return errorResponse('Category not found', 404)
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null
-    if (!body || typeof body !== 'object') return errorResponse('Request body must be an object', 400)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return errorResponse('Request body must be a JSON object', 400)
 
     const update: { name?: string; sortOrder?: number; isActive?: boolean } = {}
     if ('name' in body) {
@@ -43,7 +43,12 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     }
     if ('sortOrder' in body) {
       if (!Number.isInteger(body.sortOrder)) return errorResponse('sortOrder must be a whole number', 400)
-      update.sortOrder = body.sortOrder as number
+      // The column is a 32-bit int; an out-of-range value made Postgres throw (500).
+      const sortOrder = body.sortOrder as number
+      if (sortOrder < -100000 || sortOrder > 100000) {
+        return errorResponse('sortOrder must be between -100000 and 100000', 400)
+      }
+      update.sortOrder = sortOrder
     }
     if ('isActive' in body) {
       if (typeof body.isActive !== 'boolean') return errorResponse('isActive must be true or false', 400)
@@ -54,6 +59,11 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     const saved = await prisma.taskCategory.update({ where: { id: category.id }, data: update, select: CATEGORY_SELECT })
     return successResponse<TaskCategorySummary>(saved)
   } catch (error) {
+    // A concurrent rename to the same name passes the clash check above and
+    // then hits the unique index: that is a conflict, not a server error.
+    if ((error as { code?: unknown })?.code === 'P2002') {
+      return errorResponse('A category with that name already exists', 409)
+    }
     console.error('[PATCH /api/task-categories/[id]]', error)
     return errorResponse('An unexpected error occurred', 500)
   }

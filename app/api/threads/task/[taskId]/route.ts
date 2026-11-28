@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken, isAdminRole } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { ensureTaskThread, validateAttachment } from '@/lib/threads'
 import type { MessageResponse } from '@/lib/types'
 
 interface RouteContext {
@@ -26,20 +27,17 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       where: {
         id: taskId,
         isActive: true,
-        ...(!isAdminRole(payload.role) && {
-          project: { members: { some: { userId: payload.userId } } },
-        }),
+        // A task on an archived project is gone as far as the UI is concerned.
+        project: {
+          isActive: true,
+          ...(!isAdminRole(payload.role) && { members: { some: { userId: payload.userId } } }),
+        },
       },
       select: { id: true },
     })
     if (!task) return errorResponse('Task not found', 404)
 
-    const thread = await prisma.taskThread.upsert({
-      where: { taskId },
-      create: { taskId },
-      update: {},
-      select: { id: true },
-    })
+    const thread = await ensureTaskThread(taskId)
 
     const { searchParams } = request.nextUrl
     const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '50', 10), 1), 100)
@@ -110,9 +108,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       where: {
         id: taskId,
         isActive: true,
-        ...(!isAdminRole(payload.role) && {
-          project: { members: { some: { userId: payload.userId } } },
-        }),
+        // A task on an archived project is gone as far as the UI is concerned.
+        project: {
+          isActive: true,
+          ...(!isAdminRole(payload.role) && { members: { some: { userId: payload.userId } } }),
+        },
       },
       select: { id: true },
     })
@@ -125,6 +125,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       return errorResponse('Request body must be valid JSON', 400)
     }
 
+    // null / arrays / strings parse fine but crash on destructuring (500).
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
+
     const { content, fileUrl, fileName, fileType } = body as Record<string, unknown>
     if (!content || typeof content !== 'string' || content.trim().length === 0) {
       return errorResponse('content is required', 400)
@@ -133,16 +138,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       return errorResponse('content must not exceed 4000 characters', 400)
     }
 
-    const safeFileUrl = typeof fileUrl === 'string' && fileUrl.trim() ? fileUrl.trim() : null
-    const safeFileName = typeof fileName === 'string' && fileName.trim() ? fileName.trim() : null
-    const safeFileType = safeFileUrl ? (typeof fileType === 'string' ? fileType.trim() : 'link') : null
+    const attachment = validateAttachment(fileUrl, fileName, fileType)
+    if ('error' in attachment) return errorResponse(attachment.error, 400)
+    const { fileUrl: safeFileUrl, fileName: safeFileName, fileType: safeFileType } = attachment
 
-    const thread = await prisma.taskThread.upsert({
-      where: { taskId },
-      create: { taskId },
-      update: {},
-      select: { id: true },
-    })
+    const thread = await ensureTaskThread(taskId)
 
     const message = await prisma.threadMessage.create({
       data: {

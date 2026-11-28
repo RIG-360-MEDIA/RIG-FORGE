@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     if (!payload) return errorResponse('Invalid or expired token', 401)
 
     const data = await request.json().catch(() => null) as Record<string, unknown> | null
-    if (!data || typeof data !== 'object') return errorResponse('Request body must be an object', 400)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return errorResponse('Request body must be a JSON object', 400)
 
     const projectId = typeof data.projectId === 'string' ? data.projectId : ''
     const project = projectId
@@ -117,14 +117,15 @@ export async function PATCH(request: NextRequest) {
     if (!payload) return errorResponse('Invalid or expired token', 401)
 
     const data = await request.json().catch(() => null) as Record<string, unknown> | null
-    if (!data || typeof data !== 'object') return errorResponse('Request body must be an object', 400)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return errorResponse('Request body must be a JSON object', 400)
     const ids = Array.isArray(data.taskIds) ? [...new Set(data.taskIds.filter((x): x is string => typeof x === 'string'))] : []
     if (ids.length === 0) return errorResponse('taskIds is required', 400)
     if (ids.length > MAX_UPDATE) return errorResponse(`At most ${MAX_UPDATE} tasks can be changed at once`, 400)
     const set = (data.set && typeof data.set === 'object' ? data.set : {}) as Record<string, unknown>
 
     const tasks = await prisma.task.findMany({
-      where: { id: { in: ids }, isActive: true },
+      // Tasks of an archived project count as gone, as in PATCH /api/tasks/[id].
+      where: { id: { in: ids }, isActive: true, project: { isActive: true } },
       select: { id: true, projectId: true, assigneeId: true, status: true, points: true, startDate: true },
     })
     if (tasks.length !== ids.length) return errorResponse('Some of these tasks no longer exist', 404)

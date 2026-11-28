@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken, isAdminRole } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { ensureProjectThread, validateAttachment } from '@/lib/threads'
 import type { MessageResponse } from '@/lib/types'
 
 interface RouteContext {
@@ -277,22 +278,14 @@ export async function POST(
     const visibility: 'TEAM' | 'LEAD_ADMIN' =
       rawVisibility === 'LEAD_ADMIN' ? 'LEAD_ADMIN' : 'TEAM'
 
-    // Validate optional file fields
-    const safeFileUrl  = typeof fileUrl  === 'string' && fileUrl.trim()  ? fileUrl.trim()  : null
-    const safeFileName = typeof fileName === 'string' && fileName.trim() ? fileName.trim() : null
-    const safeFileType = safeFileUrl ? (typeof fileType === 'string' ? fileType.trim() : 'link') : null
+    // Validate optional file fields (http(s) or relative URLs only, length caps)
+    const attachment = validateAttachment(fileUrl, fileName, fileType)
+    if ('error' in attachment) return errorResponse(attachment.error, 400)
+    const { fileUrl: safeFileUrl, fileName: safeFileName, fileType: safeFileType } = attachment
 
-    // Create or find thread
-    let thread = await prisma.projectThread.findUnique({
-      where: { projectId },
-      select: { id: true },
-    })
-    if (!thread) {
-      thread = await prisma.projectThread.create({
-        data: { projectId },
-        select: { id: true },
-      })
-    }
+    // Create or find thread. Concurrent first posts used to race into P2002
+    // on create (500); ensureProjectThread re-reads the winner's row instead.
+    const thread = await ensureProjectThread(projectId)
 
     const message = await prisma.threadMessage.create({
       data: {

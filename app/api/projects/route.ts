@@ -7,7 +7,14 @@ import { getOrgId } from '@/lib/tenant-context'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { fetchProjectDetail, fetchProjectSummary } from '@/lib/projects'
+import { cursorParam } from '@/lib/query'
+import {
+  fetchProjectDetail,
+  fetchProjectSummary,
+  validateProjectLinks,
+  PROJECT_STATUSES,
+  PROJECT_PRIORITIES,
+} from '@/lib/projects'
 import type { ProjectSummary, PaginatedResponse, ApiResponse, ProjectDetail, ProjectLink } from '@/lib/types'
 
 // ─── GET /api/projects ────────────────────────────────────────────────────────
@@ -25,11 +32,21 @@ export async function GET(
 
     // ── 2. Query params ───────────────────────────────────────────────────────
     const { searchParams } = request.nextUrl
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '20', 10), 1), 100)
-    const cursor = searchParams.get('cursor') ?? undefined
+    // A non-numeric limit parsed to NaN and reached Prisma as `take: NaN` (500).
+    const parsedLimit = parseInt(searchParams.get('limit') ?? '20', 10)
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 20
+    const cursor = cursorParam(searchParams.get('cursor'))
     const search = searchParams.get('search')?.trim() ?? ''
     const status = searchParams.get('status') ?? ''
     const priority = searchParams.get('priority') ?? ''
+    // Unknown enum values used to be cast straight into the where clause and
+    // made Prisma throw (500). Reject them up front.
+    if (status && !(PROJECT_STATUSES as readonly string[]).includes(status)) {
+      return errorResponse('status is invalid', 400)
+    }
+    if (priority && !(PROJECT_PRIORITIES as readonly string[]).includes(priority)) {
+      return errorResponse('priority is invalid', 400)
+    }
     const clientId = searchParams.get('clientId') ?? ''
     const sort = searchParams.get('sort') ?? 'recent'
 
@@ -208,42 +225,37 @@ export async function POST(
     })
     if (!leadUser) return errorResponse('leadId must reference a valid active user', 400)
 
-    const validStatuses = ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']
-    const validPriorities = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
+    // A value that is given but not a valid enum is a client bug; silently
+    // swapping in the default hid it. Only an absent value gets the default.
+    const hasStatus = status !== undefined && status !== null && status !== ''
+    if (hasStatus && (typeof status !== 'string' || !(PROJECT_STATUSES as readonly string[]).includes(status))) {
+      return errorResponse('status is invalid', 400)
+    }
+    const resolvedStatus = hasStatus ? (status as string) : 'ACTIVE'
 
-    const resolvedStatus =
-      typeof status === 'string' && validStatuses.includes(status) ? status : 'ACTIVE'
+    const hasPriority = priority !== undefined && priority !== null && priority !== ''
+    if (hasPriority && (typeof priority !== 'string' || !(PROJECT_PRIORITIES as readonly string[]).includes(priority))) {
+      return errorResponse('priority is invalid', 400)
+    }
+    const resolvedPriority = hasPriority ? (priority as string) : 'MEDIUM'
 
-    const resolvedPriority =
-      typeof priority === 'string' && validPriorities.includes(priority) ? priority : 'MEDIUM'
-
-    const resolvedDeadline =
-      typeof deadline === 'string' && deadline.length > 0 ? new Date(deadline) : null
-
-    if (resolvedDeadline !== null && isNaN(resolvedDeadline.getTime())) {
-      return errorResponse('deadline must be a valid ISO date string', 400)
+    let resolvedDeadline: Date | null = null
+    if (deadline !== undefined && deadline !== null && deadline !== '') {
+      if (typeof deadline !== 'string') {
+        return errorResponse('deadline must be a valid ISO date string', 400)
+      }
+      resolvedDeadline = new Date(deadline)
+      if (isNaN(resolvedDeadline.getTime())) {
+        return errorResponse('deadline must be a valid ISO date string', 400)
+      }
     }
 
-    // Validate links (optional, max 5)
+    // Validate links (optional, max 5, http(s) only)
     let resolvedLinks: ProjectLink[] = []
     if (links !== undefined) {
-      if (!Array.isArray(links)) {
-        return errorResponse('links must be an array', 400)
-      }
-      if (links.length > 5) {
-        return errorResponse('links must not exceed 5 items', 400)
-      }
-      for (const link of links) {
-        if (
-          !link ||
-          typeof link !== 'object' ||
-          typeof (link as Record<string, unknown>).label !== 'string' ||
-          typeof (link as Record<string, unknown>).url !== 'string'
-        ) {
-          return errorResponse('each link must have a label and url string', 400)
-        }
-      }
-      resolvedLinks = links as ProjectLink[]
+      const checked = validateProjectLinks(links)
+      if ('error' in checked) return errorResponse(checked.error, 400)
+      resolvedLinks = checked.links
     }
 
     // ── Client (optional) ─────────────────────────────────────────────────────
