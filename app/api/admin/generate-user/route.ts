@@ -4,7 +4,7 @@ import { withoutOrgScope } from '@/lib/tenant-context'
 import { hashPassword } from '@/lib/auth'
 import { authenticateCapable } from '@/lib/authz'
 import { can } from '@/lib/permissions'
-import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 import { encryptSecret } from '@/lib/secret-box'
 import crypto from 'crypto'
 
@@ -35,11 +35,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
+    if (!isJsonObject(body)) return errorResponse('Request body must be a JSON object', 400)
     const { name, email, role } = body as Record<string, unknown>
 
     if (!name || typeof name !== 'string' || name.trim().length < 2)
       return errorResponse('Name is required (min 2 chars)', 400)
-    if (!email || typeof email !== 'string' || !email.includes('@'))
+    if (name.trim().length > 100) return errorResponse('Name must be 100 characters or fewer', 400)
+    if (!email || typeof email !== 'string' || email.trim().length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
       return errorResponse('Valid email is required', 400)
     if (!role || !['ADMIN', 'EMPLOYEE'].includes(role as string))
       return errorResponse('Role must be ADMIN or EMPLOYEE', 400)

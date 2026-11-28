@@ -228,7 +228,10 @@ export async function GET(
     }
 
     // ADMIN cannot see SUPER_ADMIN's temp password (nobody can reset superadmin)
-    const canSeeTempPassword = isAdmin && typedUserRecord.role !== 'SUPER_ADMIN' &&
+    // A temporary password is a working login: show it only to people who may
+    // reset passwords, not to everyone with "View all members".
+    const canSeeTempPassword = isAdmin && tokenCan(payload, 'members.reset_password') &&
+      typedUserRecord.role !== 'SUPER_ADMIN' &&
       (isSuperAdmin || typedUserRecord.role === 'EMPLOYEE')
 
     const detail: MemberDetail = {

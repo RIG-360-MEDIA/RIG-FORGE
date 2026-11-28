@@ -19,7 +19,12 @@ export async function POST(request: NextRequest, { params }: { params: { userId:
     let body: unknown
     try { body = await request.json() } catch { body = {} }
     const { projectIds } = (body as Record<string, unknown>)
-    const ids: string[] = Array.isArray(projectIds) ? projectIds as string[] : []
+    // Only this company's active projects. The ids came straight from the body,
+    // so any project id (another company's included) became a membership.
+    const asked = Array.isArray(projectIds) ? projectIds.filter((p): p is string => typeof p === 'string').slice(0, 200) : []
+    const ids: string[] = asked.length
+      ? (await prisma.project.findMany({ where: { id: { in: asked }, isActive: true }, select: { id: true } })).map((p) => p.id)
+      : []
 
     // Atomic flip — only the first concurrent admin succeeds.
     // updateMany with the isOnboarding predicate makes this a single
