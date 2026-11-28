@@ -3,7 +3,8 @@ import { type NotificationType } from '@prisma/client'
 
 import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken, isAdminRole } from '@/lib/auth'
-import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
+import { pageSize, cursorParam } from '@/lib/query'
 
 // Ticket notification types — employees should never see these
 const TICKET_TYPES: NotificationType[] = [
@@ -24,8 +25,8 @@ export async function GET(request: NextRequest) {
     if (!payload) return errorResponse('Invalid or expired session', 401)
 
     const { searchParams } = request.nextUrl
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '20', 10), 1), 100)
-    const cursor = searchParams.get('cursor') ?? undefined
+    const limit = pageSize(searchParams.get('limit'), 20, 100)
+    const cursor = cursorParam(searchParams.get('cursor'))
 
     // Employees must not see ticket notifications
     const typeFilter = isAdminRole(payload.role)
@@ -78,6 +79,7 @@ export async function DELETE(request: NextRequest) {
     let body: unknown
     try { body = await request.json() } catch { body = {} }
 
+    if (!isJsonObject(body)) return errorResponse('Request body must be a JSON object', 400)
     const ids = (body as Record<string, unknown>).ids
     if (!Array.isArray(ids) || ids.length === 0) {
       return errorResponse('ids must be a non-empty array', 400)

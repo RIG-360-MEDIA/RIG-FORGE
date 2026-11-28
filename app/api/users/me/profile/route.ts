@@ -66,7 +66,10 @@ export async function PATCH(request: NextRequest) {
     const claims = verifyToken(token)
     if (!claims) return errorResponse('Invalid or expired token', 401)
 
-    const body = (await request.json()) as {
+    let raw: unknown
+    try { raw = await request.json() } catch { return errorResponse('Request body must be valid JSON', 400) }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return errorResponse('Request body must be a JSON object', 400)
+    const body = raw as {
       name?: string
       avatarUrl?: string
       whatsappNumber?: string | null
@@ -86,6 +89,7 @@ export async function PATCH(request: NextRequest) {
 
     if (body.personalEmail !== undefined) {
       const pe = body.personalEmail === null ? '' : String(body.personalEmail).trim().toLowerCase()
+      if (pe.length > 254) return errorResponse('Email addresses are at most 254 characters', 400)
       if (pe && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(pe)) return errorResponse('Enter a valid email address', 400)
       updateData.personalEmail = pe || null
     }
@@ -93,10 +97,16 @@ export async function PATCH(request: NextRequest) {
     if (body.name !== undefined) {
       const name = String(body.name).trim()
       if (name.length === 0) return errorResponse('Name cannot be empty', 400)
+      if (name.length > 100) return errorResponse('Name must be 100 characters or fewer', 400)
       updateData.name = name
     }
     if (body.avatarUrl !== undefined) {
-      updateData.avatarUrl = body.avatarUrl ?? undefined
+      // Shown as an <img src>: a web address or a path in the app, nothing else.
+      const a = body.avatarUrl === null ? '' : String(body.avatarUrl).trim()
+      if (a && (a.length > 2000 || !(/^https:\/\//i.test(a) || /^\/(?![/\\])/.test(a)))) {
+        return errorResponse('avatarUrl must be an https:// address or a path in the app', 400)
+      }
+      updateData.avatarUrl = a || undefined
     }
     if (body.whatsappNumber !== undefined) {
       // Setting a number now goes through OTP verification (see

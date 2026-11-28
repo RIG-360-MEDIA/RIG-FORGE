@@ -10,6 +10,7 @@ import { type NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { pageSize } from '@/lib/query'
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     const { searchParams } = request.nextUrl
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '20', 10), 1), 100)
+    const limit = pageSize(searchParams.get('limit'), 20, 100)
     const includeArchived = searchParams.get('archived') === 'true'
     // Default is WEB only — WhatsApp conversations are kept out of the
     // sidebar unless explicitly requested. ?channel=ALL to mix; ?channel=WHATSAPP
