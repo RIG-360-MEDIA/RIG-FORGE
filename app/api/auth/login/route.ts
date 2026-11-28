@@ -5,9 +5,12 @@ import { resolveCapabilities } from '@/lib/permissions'
 import { getOrgBranding } from '@/lib/org-branding'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { istDateOnly } from '@/lib/date-ist'
+import { clearLoginFailures, loginRetryAfter, recordLoginFailure } from '@/lib/login-throttle'
 import type { AuthUser, ApiResponse } from '@/lib/types'
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7
+// bcrypt hash of a random string nobody knows (cost 12, like real hashes).
+const DUMMY_HASH = '$2a$12$KmOTaKIounA6cZl8Xq5drugrWxaAd8rKNFlhW0HqIsAKwZBPGAPeC'
 
 export async function POST(request: NextRequest): Promise<NextResponse<ApiResponse<AuthUser> | ApiResponse<never>>> {
   try {
@@ -18,14 +21,29 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiRespon
     if (!email || typeof email !== 'string' || email.trim().length === 0) return errorResponse('email is required', 400)
     if (!password || typeof password !== 'string' || password.length === 0) return errorResponse('password is required', 400)
 
+    const wait = loginRetryAfter(email)
+    if (wait > 0) {
+      const res = errorResponse('Too many failed sign-in attempts. Try again in a few minutes.', 429)
+      res.headers.set('Retry-After', String(wait))
+      return res
+    }
+
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
       include: { customRole: { select: { permissions: true, isExternal: true } } },
     })
-    if (!user) return errorResponse('Invalid email or password', 401)
+    // Compare against a dummy hash when the account does not exist, so an
+    // unknown email takes as long as a wrong password and the two cannot be
+    // told apart by timing.
+    const valid = await comparePassword(password, user?.passwordHash ?? DUMMY_HASH)
+    if (!user || !valid) {
+      recordLoginFailure(email)
+      return errorResponse('Invalid email or password', 401)
+    }
+    // Only after the password is right: otherwise anyone could learn that an
+    // email belongs to a deactivated account without knowing its password.
     if (!user.isActive) return errorResponse('Account is deactivated', 403)
-    const valid = await comparePassword(password, user.passwordHash)
-    if (!valid) return errorResponse('Invalid email or password', 401)
+    clearLoginFailures(email)
 
     // Embed capabilities in the token ONLY for users with a custom role, so
     // normal admins/employees keep their legacy (undefined) access shape.

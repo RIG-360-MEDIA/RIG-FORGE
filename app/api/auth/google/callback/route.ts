@@ -9,6 +9,8 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import jwt from 'jsonwebtoken'
 
+import { COOKIE_NAME } from '@/lib/auth'
+
 import { prisma } from '@/lib/db'
 import { exchangeCodeForTokens } from '@/lib/google/oauth'
 import { encryptSecret } from '@/lib/secret-box'
@@ -71,6 +73,23 @@ export async function GET(request: NextRequest) {
     claims = { userId: decoded.userId, purpose: 'google-oauth' }
   } catch {
     return redirectWith(profileUrl, { google: 'error', reason: 'state' })
+  }
+
+  // The browser finishing the flow must be signed in as the user who started
+  // it. Otherwise someone could start a connect, send the Google consent link
+  // to a colleague, and have the colleague's Gmail and Drive saved on their
+  // own account. (Read without verifyToken so the company context set below
+  // is not changed by this check.)
+  const session = request.cookies.get(COOKIE_NAME)?.value
+  let sessionUserId: string | null = null
+  try {
+    const s = session ? (jwt.verify(session, secret) as Record<string, unknown>) : null
+    sessionUserId = s && typeof s.userId === 'string' ? s.userId : null
+  } catch {
+    sessionUserId = null
+  }
+  if (sessionUserId !== claims.userId) {
+    return redirectWith(profileUrl, { google: 'error', reason: 'session' })
   }
 
   // Exchange the code for tokens
