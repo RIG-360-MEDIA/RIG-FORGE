@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasUpload } from '@/lib/nas/client'
+import { baseName, isSafeNasPath } from '@/lib/nas/path'
 import { isBylawsPath } from '@/lib/nas/bylaws-crawl'
 import { isExtractable } from '@/lib/nas/extract'
 import { getOrgId } from '@/lib/tenant-context'
@@ -25,6 +26,7 @@ export async function POST(request: NextRequest) {
   const server = searchParams.get('server')
   const path = searchParams.get('path') || '/'
   if (!server) return errorResponse('server is required', 400)
+  if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
 
   let form: FormData
   try {
@@ -37,7 +39,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const res = await nasUpload(server, path, file, file.name)
-    const fullPath = `${path.replace(/\/$/, '')}/${file.name}`
+    // The connector saves under the file's base name; index it under the same one.
+    const fullPath = `${path.replace(/\/$/, '')}/${baseName(file.name)}`
     const inBylawsFolder = isBylawsPath(fullPath)
 
     // Bylaws files go ONLY into the separate bylaws index, never the general

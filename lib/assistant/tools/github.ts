@@ -132,6 +132,18 @@ export async function listRepos(args: ListReposArgs = {}) {
 
 // ─── Tool: get_repo ──────────────────────────────────────────────────────────
 
+/**
+ * A repository name as one URL segment. The name came from the query string
+ * or the assistant and was put into /repos/<org>/<name>/... unchecked, so
+ * "../../other-owner/repo" reached any repository the shared token can see.
+ */
+export function repoSegment(name: unknown): string {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(name) || name === '.' || name === '..') {
+    throw new Error('Invalid repository name')
+  }
+  return name
+}
+
 export async function getRepo(repoName: string) {
   const repo = await gh<{
     name: string
@@ -148,7 +160,7 @@ export async function getRepo(repoName: string) {
     forks_count: number
     default_branch: string
     topics: string[]
-  } | null>(`/repos/${org()}/${repoName}`, { allow404: true })
+  } | null>(`/repos/${org()}/${repoSegment(repoName)}`, { allow404: true })
 
   if (!repo) return null
 
@@ -199,7 +211,7 @@ export async function listCommits(args: ListCommitsArgs) {
       author: { name: string; email: string; date: string }
     }
     author: { login: string; avatar_url: string } | null
-  }>>(`/repos/${org()}/${args.repo}/commits?${params}`, { allow404: true })
+  }>>(`/repos/${org()}/${repoSegment(args.repo)}/commits?${params}`, { allow404: true })
 
   if (!commits) return []
 
@@ -244,7 +256,7 @@ export async function listPullRequests(args: ListPullRequestsArgs) {
     draft: boolean
     requested_reviewers: Array<{ login: string }>
     labels: Array<{ name: string }>
-  }>>(`/repos/${org()}/${args.repo}/pulls?${params}`, { allow404: true })
+  }>>(`/repos/${org()}/${repoSegment(args.repo)}/pulls?${params}`, { allow404: true })
 
   if (!prs) return []
 
@@ -298,7 +310,7 @@ export async function listIssues(args: ListIssuesArgs) {
     created_at: string
     updated_at: string
     pull_request?: unknown  // PRs come back from issues endpoint too
-  }>>(`/repos/${org()}/${args.repo}/issues?${params}`, { allow404: true })
+  }>>(`/repos/${org()}/${repoSegment(args.repo)}/issues?${params}`, { allow404: true })
 
   if (!issues) return []
 
@@ -429,7 +441,7 @@ export interface SearchCodeArgs {
 
 export async function searchCode(args: SearchCodeArgs) {
   const parts: string[] = [args.query]
-  if (args.repo) parts.push(`repo:${org()}/${args.repo}`)
+  if (args.repo) parts.push(`repo:${org()}/${repoSegment(args.repo)}`)
   else parts.push(`org:${org()}`)
   if (args.language) parts.push(`language:${args.language}`)
   if (args.extension) parts.push(`extension:${args.extension}`)
@@ -481,7 +493,7 @@ export async function getFileContents(args: GetFileContentsArgs) {
     size: number
     html_url: string
   } | Array<{ name: string; type: string; path: string }>>(
-    `/repos/${org()}/${args.repo}/contents/${args.path}${qs}`,
+    `/repos/${org()}/${repoSegment(args.repo)}/contents/${args.path}${qs}`,
     { allow404: true },
   )
 
@@ -580,7 +592,7 @@ export async function createIssue(args: CreateIssueArgs) {
     title: string
     html_url: string
     state: string
-  }>(`/repos/${org()}/${args.repo}/issues`, { method: 'POST', body })
+  }>(`/repos/${org()}/${repoSegment(args.repo)}/issues`, { method: 'POST', body })
 
   return {
     number: issue.number,
