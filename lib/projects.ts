@@ -24,13 +24,17 @@ export async function isMemberOfProject(
  *
  * findFirst (not findUnique) so the org-scope extension applies and one tenant
  * cannot assign work to another tenant's super admin.
+ *
+ * External (client) users are never assignable: they can be project members so
+ * they can follow along, but internal work must not land on a client's plate.
  */
 export async function canBeAssigned(userId: string, projectId: string): Promise<boolean> {
   const user = await prisma.user.findFirst({
     where: { id: userId, isActive: true },
-    select: { role: true },
+    select: { role: true, customRole: { select: { isExternal: true } } },
   })
   if (!user) return false
+  if (user.customRole?.isExternal) return false
   if (user.role === 'SUPER_ADMIN') return true
 
   const membership = await prisma.projectMember.findUnique({
@@ -38,6 +42,39 @@ export async function canBeAssigned(userId: string, projectId: string): Promise<
     select: { id: true },
   })
   return membership !== null
+}
+
+// ─── Validation helpers ───────────────────────────────────────────────────────
+
+export const PROJECT_STATUSES = ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED'] as const
+export const PROJECT_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const
+
+/**
+ * Validates a project `links` payload. Returns an error message or the clean
+ * links. Only http(s) URLs are accepted: links are rendered as <a href>, and a
+ * lead could otherwise store a javascript: URL that runs for every viewer.
+ */
+export function validateProjectLinks(
+  links: unknown,
+): { error: string } | { links: ProjectLink[] } {
+  if (!Array.isArray(links)) return { error: 'links must be an array' }
+  if (links.length > 5) return { error: 'links must not exceed 5 items' }
+  const out: ProjectLink[] = []
+  for (const link of links) {
+    if (
+      !link ||
+      typeof link !== 'object' ||
+      typeof (link as Record<string, unknown>).label !== 'string' ||
+      typeof (link as Record<string, unknown>).url !== 'string'
+    ) {
+      return { error: 'each link must have a label and url string' }
+    }
+    const url = ((link as Record<string, unknown>).url as string).trim()
+    if (url.length > 2000) return { error: 'link url must not exceed 2000 characters' }
+    if (!/^https?:\/\//i.test(url)) return { error: 'link url must start with http:// or https://' }
+    out.push({ label: (link as ProjectLink).label, url })
+  }
+  return { links: out }
 }
 
 // ─── Query helpers ────────────────────────────────────────────────────────────

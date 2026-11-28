@@ -18,6 +18,9 @@ export const VALID_TASK_POINTS = [1, 2, 5] as const
 /** Points value that means "payment related". */
 export const PAYMENT_POINTS = 5
 
+/** Cap for description / expectedOutput: unbounded text bloated rows and lists. */
+export const MAX_TASK_TEXT_LENGTH = 20000
+
 /**
  * Parse a submitted points value. Returns `undefined` when the caller did not
  * mention points at all (leave the field alone), `null` to clear it, a valid

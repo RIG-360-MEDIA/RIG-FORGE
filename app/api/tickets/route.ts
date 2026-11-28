@@ -16,6 +16,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const projectId = searchParams.get('projectId')
     const mine = searchParams.get('mine') === '1'
 
+    // An unknown status reached Prisma as an invalid enum and threw (500).
+    const TICKET_STATUSES = ['OPEN', 'ACCEPTED', 'COMPLETED', 'CANCELLED']
+    if (status && !TICKET_STATUSES.includes(status)) return errorResponse('status is invalid', 400)
+
     const where: Record<string, unknown> = {}
     if (status) where.status = status
     if (projectId) where.projectId = projectId
@@ -76,14 +80,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
+    // null / arrays / strings parse fine but crash on destructuring (500).
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     const { title, description, projectId } = body as Record<string, unknown>
 
     if (!title || typeof title !== 'string' || title.trim().length < 5) return errorResponse('Title must be at least 5 characters', 400)
+    if (title.trim().length > 200) return errorResponse('Title must not exceed 200 characters', 400)
     if (!description || typeof description !== 'string' || description.trim().length < 20) return errorResponse('Description must be at least 20 characters', 400)
+    if (description.trim().length > 10000) return errorResponse('Description must not exceed 10000 characters', 400)
     if (!projectId || typeof projectId !== 'string') return errorResponse('Project is required', 400)
 
-    // Verify project exists
-    const project = await prisma.project.findUnique({ where: { id: projectId } })
+    // Verify project exists and is not archived. findFirst so the org-scope
+    // extension applies (no tickets on another tenant's project).
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, isActive: true },
+      select: { id: true },
+    })
     if (!project) return errorResponse('Project not found', 404)
 
     const ticket = await prisma.ticket.create({

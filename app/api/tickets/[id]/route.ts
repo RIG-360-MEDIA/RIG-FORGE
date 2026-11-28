@@ -84,15 +84,21 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
+    // null / arrays / strings parse fine but crash on destructuring (500).
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
     const { title, description } = body as Record<string, unknown>
 
     const data: { title?: string; description?: string; editedAt: Date } = { editedAt: new Date() }
     if (title !== undefined) {
       if (typeof title !== 'string' || title.trim().length < 5) return errorResponse('Title must be at least 5 characters', 400)
+      if (title.trim().length > 200) return errorResponse('Title must not exceed 200 characters', 400)
       data.title = title.trim()
     }
     if (description !== undefined) {
       if (typeof description !== 'string' || description.trim().length < 20) return errorResponse('Description must be at least 20 characters', 400)
+      if (description.trim().length > 10000) return errorResponse('Description must not exceed 10000 characters', 400)
       data.description = description.trim()
     }
     if (data.title === undefined && data.description === undefined) {

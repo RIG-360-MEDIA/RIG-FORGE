@@ -6,7 +6,7 @@ import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { canBeAssigned } from '@/lib/projects'
-import { buildTaskSummary, parseTaskCategory, parseTaskPoints, priorityForPoints, TASK_SUMMARY_INCLUDE, VALID_TASK_POINTS } from '@/lib/tasks'
+import { buildTaskSummary, parseTaskCategory, parseTaskPoints, priorityForPoints, TASK_SUMMARY_INCLUDE, VALID_TASK_POINTS, MAX_TASK_TEXT_LENGTH } from '@/lib/tasks'
 import { notifyTasksAssigned } from '@/lib/task-notify'
 
 const VALID_TASK_STATUSES: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'DONE']
@@ -33,7 +33,8 @@ type LoadedTask = {
 
 async function loadTask(id: string): Promise<LoadedTask | null> {
   return prisma.task.findFirst({
-    where: { id, isActive: true },
+    // A task on an archived project is treated as gone (404), like the project.
+    where: { id, isActive: true, project: { isActive: true } },
     select: {
       id: true,
       projectId: true,
@@ -77,7 +78,7 @@ export async function PATCH(
     let body: unknown
     try { body = await request.json() } catch { return errorResponse('Invalid JSON body', 400) }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return errorResponse('Request body must be an object', 400)
+      return errorResponse('Request body must be a JSON object', 400)
     }
     const data = body as Record<string, unknown>
 
@@ -121,12 +122,18 @@ export async function PATCH(
       if (data.description !== null && typeof data.description !== 'string') {
         return errorResponse('description must be a string or null', 400)
       }
+      if (typeof data.description === 'string' && data.description.length > MAX_TASK_TEXT_LENGTH) {
+        return errorResponse(`description must be ${MAX_TASK_TEXT_LENGTH} characters or fewer`, 400)
+      }
       update.description = typeof data.description === 'string' ? data.description.trim() : null
     }
 
     if ('expectedOutput' in data) {
       if (data.expectedOutput !== null && typeof data.expectedOutput !== 'string') {
         return errorResponse('expectedOutput must be a string or null', 400)
+      }
+      if (typeof data.expectedOutput === 'string' && data.expectedOutput.length > MAX_TASK_TEXT_LENGTH) {
+        return errorResponse(`expectedOutput must be ${MAX_TASK_TEXT_LENGTH} characters or fewer`, 400)
       }
       update.expectedOutput = typeof data.expectedOutput === 'string'
         ? data.expectedOutput.trim() || null

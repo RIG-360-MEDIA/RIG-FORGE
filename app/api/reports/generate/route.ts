@@ -45,15 +45,24 @@ export async function POST(request: NextRequest) {
   if (!currentUser) return errorResponse('Unauthorized', 401)
   if (!tokenCan(currentUser, 'reports.manage')) return errorResponse('Forbidden', 403)
 
-  let body: {
-    type?: string
-    dateFrom?: string
-    dateTo?: string
-    filterIds?: string[]
-  } = {}
-  try { body = await request.json() } catch { /* no body = WEEKLY */ }
+  // This parse sits outside any try/catch, so anything that throws below is
+  // an unhandled 500. Validate the shape fully before touching it.
+  let parsed: unknown = {}
+  try { parsed = await request.json() } catch { /* no body = WEEKLY */ }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return errorResponse('Request body must be a JSON object', 400)
+  }
+  const body = parsed as {
+    type?: unknown
+    dateFrom?: unknown
+    dateTo?: unknown
+    filterIds?: unknown
+  }
 
   const reportType = body.type ?? 'WEEKLY'
+  if (reportType !== 'WEEKLY' && reportType !== 'PROJECT' && reportType !== 'EMPLOYEE') {
+    return errorResponse('type must be WEEKLY, PROJECT or EMPLOYEE', 400)
+  }
   const now = new Date()
 
   // ── WEEKLY (legacy behaviour) ─────────────────────────────────────────────
@@ -65,23 +74,37 @@ export async function POST(request: NextRequest) {
   if (!body.dateFrom || !body.dateTo) {
     return errorResponse('dateFrom and dateTo are required', 400)
   }
-  if (!body.filterIds || body.filterIds.length === 0) {
+  if (typeof body.dateFrom !== 'string' || typeof body.dateTo !== 'string') {
+    return errorResponse('dateFrom and dateTo must be date strings', 400)
+  }
+  if (!Array.isArray(body.filterIds) || body.filterIds.length === 0) {
     return errorResponse('Select at least one item', 400)
   }
+  if (body.filterIds.some((id) => typeof id !== 'string')) {
+    return errorResponse('filterIds must be an array of strings', 400)
+  }
+  // Bounds the `in` lists and per-id work in the generators.
+  if (body.filterIds.length > 200) {
+    return errorResponse('filterIds must not exceed 200 items', 400)
+  }
+  const filterIds = body.filterIds as string[]
 
   const dateFrom = new Date(body.dateFrom)
-  dateFrom.setUTCHours(0, 0, 0, 0)
   const dateTo = new Date(body.dateTo)
+  // An Invalid Date reaches Prisma / toISOString downstream and throws (500).
+  if (isNaN(dateFrom.getTime()) || isNaN(dateTo.getTime())) {
+    return errorResponse('dateFrom and dateTo must be valid dates', 400)
+  }
+  dateFrom.setUTCHours(0, 0, 0, 0)
   dateTo.setUTCHours(23, 59, 59, 999)
+  if (dateFrom > dateTo) {
+    return errorResponse('dateFrom must not be after dateTo', 400)
+  }
 
   if (reportType === 'PROJECT') {
-    return generateProjectReport(currentUser.userId, dateFrom, dateTo, body.filterIds, now)
+    return generateProjectReport(currentUser.userId, dateFrom, dateTo, filterIds, now)
   }
-  if (reportType === 'EMPLOYEE') {
-    return generateEmployeeReport(currentUser.userId, dateFrom, dateTo, body.filterIds, now)
-  }
-
-  return errorResponse('Invalid report type', 400)
+  return generateEmployeeReport(currentUser.userId, dateFrom, dateTo, filterIds, now)
 }
 
 // ─── WEEKLY generator ─────────────────────────────────────────────────────────

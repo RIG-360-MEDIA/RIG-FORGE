@@ -7,6 +7,7 @@ import type { DailyLogEntry } from '@/lib/types'
 import { istDateOnly } from '@/lib/date-ist'
 
 const MAX_WORK_SUMMARY_LENGTH = 2000
+const MAX_NOTES_LENGTH = 20000
 
 // Key daily logs by the IST calendar day (see lib/date-ist.ts) so they line up
 // with heartbeats/activity and the crons regardless of the UTC server clock.
@@ -68,11 +69,10 @@ export async function POST(request: NextRequest) {
       return errorResponse('Invalid JSON body', 400)
     }
 
-    if (
-      typeof body !== 'object' ||
-      body === null ||
-      !('workSummary' in body)
-    ) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
+    if (!('workSummary' in body)) {
       return errorResponse('workSummary is required', 400)
     }
 
@@ -93,6 +93,9 @@ export async function POST(request: NextRequest) {
       notes !== undefined && notes !== null && typeof notes === 'string'
         ? notes
         : null
+    if (validatedNotes !== null && validatedNotes.length > MAX_NOTES_LENGTH) {
+      return errorResponse(`notes must be ${MAX_NOTES_LENGTH} characters or fewer`, 400)
+    }
 
     const today = getToday()
 
@@ -111,25 +114,27 @@ export async function POST(request: NextRequest) {
       return errorResponse('Log is locked', 403)
     }
 
-    const log = await prisma.dailyLog.upsert({
-      where: {
-        userId_date: {
+    const key = { userId_date: { userId: payload.userId, date: today } }
+    const update = { workSummary: workSummary.trim(), notes: validatedNotes }
+    let log
+    try {
+      log = await prisma.dailyLog.upsert({
+        where: key,
+        create: {
           userId: payload.userId,
           date: today,
+          ...update,
+          isLocked: false,
         },
-      },
-      create: {
-        userId: payload.userId,
-        date: today,
-        workSummary: workSummary.trim(),
-        notes: validatedNotes,
-        isLocked: false,
-      },
-      update: {
-        workSummary: workSummary.trim(),
-        notes: validatedNotes,
-      },
-    })
+        update,
+      })
+    } catch (e) {
+      // The org-scope where makes Prisma do read-then-insert, so two POSTs for
+      // the same user/day can both try the insert. The winner's row now exists,
+      // so retry once as a plain update instead of returning 500.
+      if ((e as { code?: unknown })?.code !== 'P2002') throw e
+      log = await prisma.dailyLog.update({ where: key, data: update })
+    }
 
     const result: DailyLogEntry = {
       id: log.id,

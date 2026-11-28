@@ -50,11 +50,14 @@ export async function POST(request: NextRequest) {
     if (!payload) return errorResponse('Invalid or expired token', 401)
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null
-    const name = cleanCategoryName(body?.name)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
+    const name = cleanCategoryName(body.name)
     if (!name) return errorResponse('name is required', 400)
     if (name.length > MAX_CATEGORY_NAME) return errorResponse(`name must be ${MAX_CATEGORY_NAME} characters or fewer`, 400)
 
-    if (!(await canManageProjectTasks(payload, body?.projectId))) {
+    if (!(await canManageProjectTasks(payload, body.projectId))) {
       return errorResponse('Only admins or the project lead can add categories', 403)
     }
 

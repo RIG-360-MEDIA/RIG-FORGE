@@ -1,10 +1,16 @@
 import { type NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/db'
+import { getOrgId } from '@/lib/tenant-context'
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { fetchProjectDetail, fetchProjectSummary, isMemberOfProject } from '@/lib/projects'
+import {
+  fetchProjectDetail,
+  fetchProjectSummary,
+  isMemberOfProject,
+  validateProjectLinks,
+} from '@/lib/projects'
 import type { ProjectDetail, ProjectSummary, ProjectLink } from '@/lib/types'
 
 interface RouteContext {
@@ -215,32 +221,35 @@ export async function PATCH(
     }
 
     if (links !== undefined) {
-      if (!Array.isArray(links)) {
-        return errorResponse('links must be an array', 400)
-      }
-      if (links.length > 5) {
-        return errorResponse('links must not exceed 5 items', 400)
-      }
-      for (const link of links) {
-        if (
-          !link ||
-          typeof link !== 'object' ||
-          typeof (link as Record<string, unknown>).label !== 'string' ||
-          typeof (link as Record<string, unknown>).url !== 'string'
-        ) {
-          return errorResponse('each link must have a label and url string', 400)
-        }
-      }
-      data.links = links as ProjectLink[]
+      // http(s) only — a lead can set links, and javascript: URLs were stored.
+      const checked = validateProjectLinks(links)
+      if ('error' in checked) return errorResponse(checked.error, 400)
+      data.links = checked.links
     }
 
     if (Object.keys(data).length === 0) {
       return errorResponse('No valid fields provided', 400)
     }
 
+    // A new lead must also be a ProjectMember, or member-scoped reads (project
+    // GET, task lists) answer 404 on their own project. Upsert in the same
+    // update so the lead change and membership land together. Nested writes
+    // skip the org-scope extension, so stamp organizationId explicitly.
+    const newLeadId = data.leadId
     await prisma.project.update({
       where: { id: projectId },
-      data: data as never,
+      data: {
+        ...data,
+        ...(newLeadId && {
+          members: {
+            upsert: {
+              where: { userId_projectId: { userId: newLeadId, projectId } },
+              create: { userId: newLeadId, organizationId: getOrgId() },
+              update: {},
+            },
+          },
+        }),
+      } as never,
     })
 
     const summary = await fetchProjectSummary(projectId)

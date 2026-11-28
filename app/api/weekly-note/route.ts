@@ -87,7 +87,10 @@ export async function POST(request: NextRequest): Promise<Response> {
       return errorResponse('Invalid JSON body', 400)
     }
 
-    if (typeof body !== 'object' || body === null || !('content' in body)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Request body must be a JSON object', 400)
+    }
+    if (!('content' in body)) {
       return errorResponse('content is required', 400)
     }
 
