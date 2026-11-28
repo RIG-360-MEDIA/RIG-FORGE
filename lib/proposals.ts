@@ -211,10 +211,27 @@ export function parseDraftInput(body: unknown): DraftInput | string {
   const notes = str(b.notes, 2000)
   if (notes === null) return 'Notes must be at most 2000 characters'
   if (FORBIDDEN.test(notes)) return 'Notes cannot ask for speed money or similar payments'
-  const date = typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : todayIso()
+  let date = todayIso()
+  if (b.date !== undefined && b.date !== null && b.date !== '') {
+    if (!isProposalDate(b.date)) return 'The date must be a real date (YYYY-MM-DD), at most a year from today'
+    date = b.date
+  }
   const fees = parseFees(b.fees, ds)
   if (typeof fees === 'string') return fees
   return { date, client: { salutation, name, city: city || '' }, projectType, location, disciplines: ds, notes: notes || '', fees }
+}
+
+/**
+ * A real calendar date, YYYY-MM-DD, from 2000 to a year ahead. "2026-13-45"
+ * used to pass the pattern check and was filed under a made-up financial year.
+ */
+export function isProposalDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const d = new Date(`${v}T00:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) return false
+  const latest = new Date(`${todayIso()}T00:00:00Z`)
+  latest.setUTCDate(latest.getUTCDate() + 366)
+  return v >= '2000-01-01' && d <= latest
 }
 
 /** Fee section: stages (rupees per sq ft) and the commercial terms. Defaults to Trijya's standard. */
@@ -442,8 +459,10 @@ export function createWithNextSerial(orgId: string, fn: (tx: Tx, serial: number,
     const serial = nextSerialFor(fy, settings.firm, top._max.serial)
     const refNo = buildRefNo(settings.firm.refPrefix, serial, fy)
     const id = await fn(tx, serial, refNo, fy)
-    // Only move "next number" forward for the current year (a back-dated proposal must not reset it).
-    if (row && fy >= (settings.firm.nextSerialFy ?? fy)) {
+    // Only move "next number" forward for the current year: a back-dated
+    // proposal must not reset it, and one dated in a coming year must not
+    // replace the number the admin typed for this one.
+    if (row && fy === financialYear(todayIso()) && fy >= (settings.firm.nextSerialFy ?? fy)) {
       const next = { ...settings, firm: { ...settings.firm, nextSerial: serial + 1, nextSerialFy: fy } }
       await tx.proposalSettings.update({ where: { id: row.id }, data: { data: next as unknown as Prisma.InputJsonValue } })
     }

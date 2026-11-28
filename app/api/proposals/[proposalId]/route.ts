@@ -104,7 +104,11 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     const g = await proposalsGuard(request)
     if ('response' in g) return g.response
     const done = await prisma.proposal.deleteMany({ where: { id: params.proposalId, status: 'DRAFT' } })
-    if (done.count === 0) return errorResponse('Only a draft can be deleted', 409)
+    if (done.count === 0) {
+      // Not found (or another company's) is a 404; only an existing non-draft is a conflict.
+      const exists = await prisma.proposal.findFirst({ where: { id: params.proposalId }, select: { id: true } })
+      return exists ? errorResponse('Only a draft can be deleted', 409) : errorResponse('Proposal not found', 404)
+    }
     return successResponse<{ id: string }>({ id: params.proposalId })
   } catch (error) {
     console.error('[DELETE /api/proposals/[proposalId]]', error)
