@@ -15,6 +15,15 @@ export function successResponse<T>(
 }
 
 /**
+ * True for a JSON object body ({...}). request.json() also returns null,
+ * arrays, strings and numbers, and reading a field off null throws, which
+ * turned a body of `null` into a 500.
+ */
+export function isJsonObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/**
  * Wraps an error message in the standard ApiResponse envelope.
  * All API routes must use this — never call NextResponse.json directly.
  */
