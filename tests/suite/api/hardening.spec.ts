@@ -66,7 +66,8 @@ test.describe('injection is stored as text', () => {
   test('script and SQL fragments round-trip unchanged and do not break queries', async () => {
     const s = await as('rig360', 'admin')
     const evil = `Robert'); DROP TABLE "Project";-- <script>alert(1)</script>`
-    const r = await call(s, 'POST', '/api/task-categories', { name: evil.slice(0, 60) })
+    // Categories are a Trijya tool (RIG 360 gets 403), so this one goes in as Trijya.
+    const r = await call(await as('trijya', 'admin'), 'POST', '/api/task-categories', { name: evil.slice(0, 60) })
     expect([200, 201, 400]).toContain(r.status)
     const search = await call(s, 'GET', `/api/projects?search=${encodeURIComponent(evil)}`)
     expect(search.status).toBe(200)

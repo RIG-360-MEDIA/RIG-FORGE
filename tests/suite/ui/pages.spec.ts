@@ -69,3 +69,24 @@ test('HTML in a task title and a chat message is shown as text, never run', asyn
   }
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined()
 })
+
+test('RIG 360 sees no architecture tools; Trijya sees them', async ({ browser }) => {
+  for (const [org, expectTools] of [['rig360', false], ['trijya', true]] as const) {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await signIn(context, org, 'admin')
+    await page.goto(`/dashboard/projects/${fx(org).project.id}`)
+    await settle(page)
+    for (const name of ['TASK LIST', 'PAYMENTS']) {
+      const tab = page.getByRole('button', { name: new RegExp(`^${name}$`, 'i') })
+      expect(await tab.count(), `${org}: ${name} tab`).toBe(expectTools ? 1 : 0)
+    }
+    await page.goto('/dashboard/projects')
+    await settle(page)
+    expect(await page.getByRole('button', { name: /^Task templates$/i }).count(), `${org}: Task templates button`).toBe(expectTools ? 1 : 0)
+    await page.goto('/dashboard/workspace')
+    await settle(page)
+    expect(await page.getByRole('button', { name: /^Proposals$/i }).count(), `${org}: Proposals tab`).toBe(expectTools ? 1 : 0)
+    await context.close()
+  }
+})

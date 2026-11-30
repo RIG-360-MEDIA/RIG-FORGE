@@ -11,7 +11,8 @@ import { closeDb, db } from '../support/db'
 import { fx, tag } from '../support/fixtures'
 
 test.afterAll(closeDb)
-const ORG = 'rig360' as const
+// Trijya: the Task List, categories and templates are its tools (RIG 360 does not have them).
+const ORG = 'trijya' as const
 
 async function newProject(extra: Record<string, unknown> = {}) {
   const f = fx(ORG)
