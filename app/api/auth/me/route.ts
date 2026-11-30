@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyToken, getTokenFromCookies, COOKIE_NAME } from '@/lib/auth'
 import { resolveCapabilities } from '@/lib/permissions'
 import { getOrgBranding } from '@/lib/org-branding'
+import { featuresForOrg } from '@/lib/org-features'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import type { AuthUser, ApiResponse } from '@/lib/types'
 
@@ -44,6 +45,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiRespons
       isExternal: user.customRole?.isExternal === true,
       orgName: branding.orgName,
       orgShort: branding.orgShort,
+      // Which company tools to show (payments, proposals, task planning).
+      features: featuresForOrg(user.organizationId),
     }
 
     return successResponse(authUser)

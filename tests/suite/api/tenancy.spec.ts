@@ -144,17 +144,27 @@ for (const [me, other] of PAIRS) {
     test('templates, categories, clients, issues, reports, proposals', async () => {
       const s = await as(me, 'super')
       const o = await as(other, 'super')
-      const cat = await call(o, 'POST', '/api/task-categories', { name: tag('xorg cat') })
-      expect([200, 201]).toContain(cat.status)
-      const tpl = await call(o, 'POST', '/api/task-templates', { name: tag('xorg tpl'), items: [{ title: 'one' }] })
-      expect(tpl.status).toBe(201)
-      expect(ids((await call(s, 'GET', '/api/task-categories?all=1')).data).has(cat.data.id)).toBe(false)
-      expect(ids((await call(s, 'GET', '/api/task-templates?all=1')).data).has(tpl.data.id)).toBe(false)
-      expect([403, 404]).toContain((await call(s, 'GET', `/api/task-templates/${tpl.data.id}`)).status)
-      expect([403, 404]).toContain((await call(s, 'PUT', `/api/task-templates/${tpl.data.id}`, { name: 'hijack', items: [{ title: 'x' }] })).status)
-      expect([403, 404]).toContain((await call(s, 'PATCH', `/api/task-categories/${cat.data.id}`, { name: tag('hijack') })).status)
-      const apply = await call(s, 'POST', `/api/projects/${fx(me).project.id}/apply-template`, { templateId: tpl.data.id })
-      expect([400, 404]).toContain(apply.status)
+      // Categories and templates: Trijya makes them through the API; RIG 360 does not have the
+      // feature, so its rows are written straight to the sandbox to prove scoping both ways.
+      let catId: string, tplId: string
+      if (other === 'trijya') {
+        const cat = await call(o, 'POST', '/api/task-categories', { name: tag('xorg cat') })
+        expect([200, 201]).toContain(cat.status)
+        const tpl = await call(o, 'POST', '/api/task-templates', { name: tag('xorg tpl'), items: [{ title: 'one' }] })
+        expect(tpl.status).toBe(201)
+        catId = cat.data.id; tplId = tpl.data.id
+      } else {
+        catId = (await db().taskCategory.create({ data: { organizationId: other, name: tag('xorg cat') } })).id
+        tplId = (await db().taskTemplate.create({ data: { organizationId: other, name: tag('xorg tpl'), items: { create: [{ organizationId: other, title: 'one' }] } } })).id
+      }
+      expect(ids((await call(s, 'GET', '/api/task-categories?all=1')).data).has(catId)).toBe(false)
+      const myTemplates = await call(s, 'GET', '/api/task-templates?all=1')
+      expect(myTemplates.status === 200 ? ids(myTemplates.data).has(tplId) : false).toBe(false)
+      expect([403, 404]).toContain((await call(s, 'GET', `/api/task-templates/${tplId}`)).status)
+      expect([403, 404]).toContain((await call(s, 'PUT', `/api/task-templates/${tplId}`, { name: 'hijack', items: [{ title: 'x' }] })).status)
+      expect([403, 404]).toContain((await call(s, 'PATCH', `/api/task-categories/${catId}`, { name: tag('hijack') })).status)
+      const apply = await call(s, 'POST', `/api/projects/${fx(me).project.id}/apply-template`, { templateId: tplId })
+      expect([400, 403, 404]).toContain(apply.status)
 
       const issues = await call(s, 'GET', '/api/issues')
       const issueOrgs = await db().issue.findMany({ where: { id: { in: (issues.data.items ?? []).map((i: { id: string }) => i.id) } }, select: { organizationId: true } })
@@ -172,6 +182,11 @@ for (const [me, other] of PAIRS) {
       const rOrgs = await db().weeklyReport.findMany({ where: { id: { in: (reports.data ?? []).map((r: { id: string }) => r.id) } }, select: { organizationId: true } })
       expect(rOrgs.every((r) => r.organizationId === me)).toBe(true)
 
+      // Proposals are Trijya's; RIG 360 cannot make any, so only one direction applies.
+      if (other !== 'trijya') {
+        expect((await call(o, 'GET', '/api/proposals')).status).toBe(403)
+        return
+      }
       const made = await call(o, 'POST', '/api/proposals', {
         client: { salutation: 'Sir', name: 'Tenancy Client', city: 'Delhi' }, projectType: 'Villa', location: 'Dehradun', disciplines: ['Architecture'],
       }, { timeoutMs: 420_000 })

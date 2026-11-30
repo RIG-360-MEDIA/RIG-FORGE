@@ -12,6 +12,8 @@
 
 import { type NextRequest, NextResponse } from 'next/server'
 
+import { featureForApiPath, featureForPage, orgHasFeature } from '@/lib/org-features'
+
 const COOKIE_NAME = 'forge-token'
 
 // ─── JWT Payload shape (Edge-local, no lib/types import) ─────────────────────
@@ -23,6 +25,7 @@ interface EdgeJWTClaims {
   isOnboarding: boolean
   mustChangePassword: boolean
   isExternal?: boolean
+  organizationId?: string
   iat?: number
   exp?: number
 }
@@ -200,6 +203,23 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     )
   }
 
+  // ── Company features ───────────────────────────────────────────────────────
+  // The architecture tools (payments, proposals, task templates/categories)
+  // belong to Trijya only. Hiding them in the UI was not enough: RIG 360 saw
+  // them, and their APIs answered any admin. Refuse them here for a company
+  // without the feature, whatever the route.
+  const apiFeature = isApi ? featureForApiPath(pathname, request.method) : null
+  if (apiFeature && !orgHasFeature(claims.organizationId, apiFeature)) {
+    return NextResponse.json(
+      { data: null, error: 'Not available for this company' },
+      { status: 403 },
+    )
+  }
+  const pageFeature = featureForPage(pathname)
+  if (pageFeature && !orgHasFeature(claims.organizationId, pageFeature)) {
+    return NextResponse.redirect(new URL('/dashboard/projects', request.url))
+  }
+
   return NextResponse.next()
 }
 
@@ -211,5 +231,5 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 // for cron jobs, webhooks and the login flow. Landing (/) and /login stay public.
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/pending', '/api/:path*'],
+  matcher: ['/dashboard/:path*', '/pending', '/api/:path*', '/print/:path*'],
 }

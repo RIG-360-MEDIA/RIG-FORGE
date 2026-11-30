@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/db'
 import { getTokenFromCookies, verifyToken, type TokenPayload } from '@/lib/auth'
+import { orgHasFeature } from '@/lib/org-features'
 import { errorResponse } from '@/lib/api-helpers'
 import { isAdminRole } from '@/lib/roles'
 import { TX_OPTIONS } from '@/lib/task-categories'
@@ -31,6 +32,8 @@ export async function paymentsGuard(request: NextRequest, projectId: string):
   const payload = verifyToken(token)
   if (!payload) return { response: errorResponse('Invalid or expired token', 401) }
   if (!canUsePayments(payload)) return { response: errorResponse('Payments are only for admins', 403) }
+  // Payments are an architecture-practice tool (Trijya), not part of RIG 360. Middleware refuses them too.
+  if (!orgHasFeature(payload.organizationId, 'payments')) return { response: errorResponse('Not available for this company', 403) }
   const project = await prisma.project.findFirst({ where: { id: projectId, isActive: true }, select: { id: true, name: true } })
   if (!project) return { response: errorResponse('Project not found', 404) }
   return { payload, project }

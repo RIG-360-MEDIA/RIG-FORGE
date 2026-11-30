@@ -11,14 +11,15 @@ function parseHash(hash: string): ProjectTabId {
 }
 
 /** showPayments: ADMIN / SUPER_ADMIN only (the page decides; the API checks again). Proposals live in Workspace. */
-export default function ProjectTabs({ showPayments = false }: { showPayments?: boolean }) {
+export default function ProjectTabs({ showPayments = false, showTaskList = false }: { showPayments?: boolean; showTaskList?: boolean }) {
   const [active, setActive] = useState<ProjectTabId>('overview')
 
   const syncFromLocation = useCallback(() => {
     if (typeof window === 'undefined') return
     const h = window.location.hash
-    setActive(parseHash(h || '#overview'))
-  }, [])
+    const t = parseHash(h || '#overview')
+    setActive((t === 'tasklist' && !showTaskList) || (t === 'payments' && !showPayments) ? 'overview' : t)
+  }, [showTaskList, showPayments])
 
   useEffect(() => {
     syncFromLocation()
@@ -32,7 +33,7 @@ export default function ProjectTabs({ showPayments = false }: { showPayments?: b
 
   const tabs: { id: ProjectTabId; label: string }[] = [
     { id: 'overview', label: 'OVERVIEW' },
-    { id: 'tasklist', label: 'TASK LIST' },
+    ...(showTaskList ? [{ id: 'tasklist' as const, label: 'TASK LIST' }] : []),
     { id: 'tasks', label: 'TASKS' },
     { id: 'updates', label: 'UPDATES' },
     ...(showPayments ? [{ id: 'payments' as const, label: 'PAYMENTS' }] : []),
