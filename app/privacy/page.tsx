@@ -62,7 +62,9 @@ export default function PrivacyPage() {
           </p>
           <ul className="list-disc space-y-2 pl-5">
             <li><strong className="text-text-primary">Gmail:</strong> send email that you write in the app, and read
-              message headers (sender, subject, date) to list your inbox. {APP} does not read the body of your emails.</li>
+              message headers (sender, recipients, subject, date) and the short preview line Google shows for each
+              email, to list your inbox. {APP} does not read the full body of your emails, and never sends email as you
+              unless you ask it to.</li>
             <li><strong className="text-text-primary">Google Calendar:</strong> create, change or cancel the meetings you
               schedule from the app, and check free and busy times.</li>
             <li><strong className="text-text-primary">Google Drive:</strong> list your files&apos; names and details, and

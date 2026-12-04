@@ -32,10 +32,17 @@ const GMAIL_SEND_RE = /gmail\.send|gmail\.modify|gmail\.compose|mail\.google\.co
  * the most likely to still be valid).
  */
 async function resolveSenderCandidates(): Promise<Array<{ id: string; org: string }>> {
+  // ONLY the developer's own accounts. This used to fall back to any connected
+  // Gmail, most recently used first, so issue emails went out from staff and
+  // client accounts (another company's included) without their knowledge or
+  // consent. Mail is sent as a person only when that person asks for it.
+  const allowed = (process.env.ISSUE_NOTIFY_SENDER_EMAILS || PREFERRED_SENDER_EMAIL)
+    .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
   const rows = await prisma.$queryRaw<{ id: string; org: string; scopes: string; is_pref: boolean }[]>`
     SELECT u.id, g."organizationId" AS org, g.scopes, (u.email = ${PREFERRED_SENDER_EMAIL}) AS is_pref
     FROM "User" u
     JOIN "GoogleIntegration" g ON g."userId" = u.id
+    WHERE lower(u.email) = ANY(${allowed})
     ORDER BY (u.email = ${PREFERRED_SENDER_EMAIL}) DESC, g."lastUsedAt" DESC NULLS LAST`
   return rows.filter((r) => GMAIL_SEND_RE.test(r.scopes ?? '')).map((r) => ({ id: r.id, org: r.org }))
 }

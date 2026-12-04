@@ -24,6 +24,8 @@ export interface TasksTabProps {
    * EXCEPT external client/supplier users.
    */
   canCreate: boolean
+  /** The company has the planned Task List (Trijya); otherwise no pointer to it. */
+  hasTaskList?: boolean
 }
 
 type FilterMode = 'all' | 'mine' | 'TODO' | 'IN_PROGRESS' | 'DONE'
@@ -127,7 +129,7 @@ function TaskRow({ task, currentUserId, canManage, onStatusChange, onEdit, onDel
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export default function TasksTab({ projectId, canManage, currentUserId, canCreate }: TasksTabProps) {
+export default function TasksTab({ projectId, canManage, currentUserId, canCreate, hasTaskList = false }: TasksTabProps) {
   const { tasks, setTasks, members, categories, loading, error, setError, notice, flash, patchTask, replaceTasks, deleteTask } = useProjectTasks(projectId)
 
   const [filter, setFilter]             = useState<FilterMode>(canManage ? 'all' : 'mine')
@@ -146,7 +148,9 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
     return [...m].sort((a, b) => a[1].localeCompare(b[1]))
   }, [assigned])
 
-  const filtered = assigned.filter((t) => {
+  // With a Task List (Trijya) unassigned items wait there; without one (RIG 360)
+  // this tab is the only list, so it shows every task, assigned or not.
+  const filtered = (hasTaskList ? assigned : tasks).filter((t) => {
     if (filter === 'mine' && t.assigneeId !== currentUserId) return false
     if ((filter === 'TODO' || filter === 'IN_PROGRESS' || filter === 'DONE') && t.status !== filter) return false
     if (person && t.assigneeId !== person) return false
@@ -177,7 +181,7 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
   return (
     <div className="space-y-4">
       {/* Items in the plan that nobody has been given yet. */}
-      {canManage && !loading && notAssigned > 0 && (
+      {hasTaskList && canManage && !loading && notAssigned > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm bg-surface-raised border border-border-default rounded px-4 py-2.5">
           <span className="text-primary">
             {notAssigned} {notAssigned === 1 ? 'item' : 'items'} in the task list {notAssigned === 1 ? 'is' : 'are'} not assigned yet.
@@ -278,7 +282,7 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
           onSaved={(task) => {
             setTasks((prev) => [...prev, task])
             // Nobody on it, so it is part of the plan, not this list.
-            if (!task.assigneeId) flash(`"${task.title}" was added to the Task List. Assign it there to see it here.`)
+            if (!task.assigneeId && hasTaskList) flash(`"${task.title}" was added to the Task List. Assign it there to see it here.`)
           }}
         />
       )}
@@ -293,7 +297,7 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
           onClose={() => setEditingTask(null)}
           onSaved={(task) => {
             replaceTasks([task])
-            if (!task.assigneeId) flash(`"${task.title}" is no longer assigned, so it moved back to the Task List.`)
+            if (!task.assigneeId && hasTaskList) flash(`"${task.title}" is no longer assigned, so it moved back to the Task List.`)
           }}
         />
       )}

@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { generateText } from 'ai'
 
 import { prisma } from '@/lib/db'
+import { orgHasFeature } from '@/lib/org-features'
 import { getTokenFromCookies, verifyToken, type TokenPayload } from '@/lib/auth'
 import { errorResponse } from '@/lib/api-helpers'
 import { canUsePayments } from '@/lib/payments'
@@ -25,6 +26,7 @@ export async function proposalsGuard(request: NextRequest): Promise<{ payload: T
   const payload = verifyToken(token)
   if (!payload) return { response: errorResponse('Invalid or expired token', 401) }
   if (!canUsePayments(payload)) return { response: errorResponse('Proposals are only for admins', 403) }
+  if (!orgHasFeature(payload.organizationId, 'proposals')) return { response: errorResponse('Not available for this company', 403) }
   return { payload }
 }
 

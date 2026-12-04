@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Code2, FileSignature, FolderOpen, HardDrive, Landmark, Mail, ScrollText, Users, Video } from 'lucide-react'
 
 import { useAuth } from '@/hooks/useAuth'
-import { isAdminRole } from '@/lib/roles'
+import { isAdminRole, userHasFeature } from '@/lib/roles'
 import ProposalsPanel from '@/components/workspace/ProposalsPanel'
 import MailPanel from '@/components/workspace/MailPanel'
 import CodePanel from '@/components/workspace/CodePanel'
@@ -75,10 +75,10 @@ export default function WorkspacePage() {
   }, [])
 
   // Proposals carry fees and bank details: Admin and Super Admin only (the API
-  // checks again), and only for Trijya (the company with the NAS), whose
-  // letterhead they print on.
+  // checks again), and only for a company with the proposals feature (Trijya,
+  // whose letterhead they print on; see lib/org-features.ts).
   const { user, loading: authLoading } = useAuth()
-  const canSeeProposals = !!user && isAdminRole(user.role) && !user.isExternal
+  const canSeeProposals = !!user && isAdminRole(user.role) && !user.isExternal && userHasFeature(user, 'proposals')
 
   const tabs = TABS.filter(
     (t) =>
@@ -86,7 +86,8 @@ export default function WorkspacePage() {
       (t.key !== 'files' || nasEnabled) &&
       (t.key !== 'bylaws' || nasEnabled) && // bylaws RAG is NAS-org-scoped, same gate as Files
       (t.key !== 'central' || nasEnabled) &&
-      (t.key !== 'proposals' || (nasEnabled && canSeeProposals)),
+      // Proposals follow the company feature, not the NAS: Trijya keeps them when the NAS is down.
+      (t.key !== 'proposals' || canSeeProposals),
   )
 
   // An invite link (?call=<room>) drops the user straight onto the Meet tab;
@@ -110,7 +111,7 @@ export default function WorkspacePage() {
   // once that is known) falls back to Mail instead of an empty panel.
   useEffect(() => {
     if ((tab === 'code' && githubChecked && !githubEnabled) || ((tab === 'files' || tab === 'bylaws' || tab === 'central') && nasChecked && !nasEnabled)
-      || (tab === 'proposals' && ((nasChecked && !nasEnabled) || (!authLoading && !canSeeProposals)))) {
+      || (tab === 'proposals' && !authLoading && !canSeeProposals)) {
       setTab('mail', { replace: true })
     }
   }, [tab, githubEnabled, nasEnabled, githubChecked, nasChecked, authLoading, canSeeProposals])

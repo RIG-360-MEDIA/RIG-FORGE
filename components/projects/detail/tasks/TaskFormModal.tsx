@@ -160,6 +160,8 @@ export default function TaskFormModal({ mode, projectId, members, categories, de
               </select>
             </div>
 
+            {/* A company without task categories (RIG 360) gets no empty picker. */}
+            {(categories.length > 0 || !!task?.categoryId) && (
             <div>
               <label className="text-xs text-muted uppercase tracking-wider">Category</label>
               <select
@@ -181,6 +183,7 @@ export default function TaskFormModal({ mode, projectId, members, categories, de
                 )}
               </select>
             </div>
+            )}
 
             <div>
               <label className="text-xs text-muted uppercase tracking-wider">Priority</label>

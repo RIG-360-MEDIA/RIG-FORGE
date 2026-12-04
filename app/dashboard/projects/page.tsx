@@ -13,6 +13,7 @@ import Alert from '@/components/ui/Alert'
 import Button from '@/components/ui/Button'
 import EmptyState from '@/components/ui/EmptyState'
 import PageShell from '@/components/ui/PageShell'
+import { userHasFeature } from '@/lib/roles'
 import type {
   ProjectSummary,
   ProjectDetail,
@@ -235,7 +236,7 @@ export default function ProjectsPage() {
           <h1 className="type-h1">{canViewAll ? 'Projects' : 'My Projects'}</h1>
           <p className="type-body-muted mt-1">{total} active projects</p>
         </div>
-        {userCan(user, 'tasks.manage') && (
+        {userCan(user, 'tasks.manage') && userHasFeature(user, 'taskPlanning') && (
           <button
             type="button"
             onClick={() => router.push('/dashboard/projects/templates')}

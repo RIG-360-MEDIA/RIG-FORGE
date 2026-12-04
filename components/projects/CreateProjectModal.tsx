@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 
 import { useAuth } from '@/hooks/useAuth'
 import { userCan } from '@/lib/permissions'
+import { userHasFeature } from '@/lib/roles'
 import Avatar from '@/components/ui/Avatar'
 import ClientPicker from '@/components/projects/ClientPicker'
 import type { ProjectDetail, MemberSummary, ProjectLink, ApiResponse, PaginatedResponse, ClientSummary } from '@/lib/types'
@@ -53,7 +54,8 @@ export default function CreateProjectModal({
 
   // ── Fetch task templates on open ────────────────────────────────────────────
   useEffect(() => {
-    if (!isOpen) return
+    // Task templates are part of Trijya's task planning; other companies have none.
+    if (!isOpen || !userHasFeature(user, 'taskPlanning')) return
     fetch('/api/task-templates', { credentials: 'include' })
       .then((r) => r.json())
       .then((json: ApiResponse<{ id: string; name: string; itemCount: number }[]>) => {
@@ -61,7 +63,7 @@ export default function CreateProjectModal({
         if (json.data) setTemplates(json.data.filter((t) => t.itemCount > 0))
       })
       .catch(() => { /* optional — the project can be created without one */ })
-  }, [isOpen])
+  }, [isOpen, user])
 
   // ── Fetch users on open ─────────────────────────────────────────────────────
   useEffect(() => {

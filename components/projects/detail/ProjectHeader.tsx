@@ -60,6 +60,7 @@ interface ProjectHeaderProps {
   isAdmin: boolean
   /** ADMIN / SUPER_ADMIN: show the Payments tab. */
   showPayments?: boolean
+  showTaskList?: boolean
   onEditClick: () => void
   onAddMemberClick: () => void
 }
@@ -68,6 +69,7 @@ export default function ProjectHeader({
   project,
   isAdmin,
   showPayments = false,
+  showTaskList = false,
   onEditClick,
   onAddMemberClick,
 }: ProjectHeaderProps) {
@@ -129,7 +131,7 @@ export default function ProjectHeader({
       </div>
 
       {/* Tabs */}
-      <ProjectTabs showPayments={showPayments} />
+      <ProjectTabs showPayments={showPayments} showTaskList={showTaskList} />
     </header>
   )
 }

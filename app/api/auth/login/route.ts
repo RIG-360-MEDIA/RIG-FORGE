@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { comparePassword, signToken, COOKIE_NAME } from '@/lib/auth'
 import { resolveCapabilities } from '@/lib/permissions'
 import { getOrgBranding } from '@/lib/org-branding'
+import { featuresForOrg } from '@/lib/org-features'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { istDateOnly } from '@/lib/date-ist'
 import type { AuthUser, ApiResponse } from '@/lib/types'
@@ -71,6 +72,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiRespon
       createdAt: user.createdAt,
       orgName: branding.orgName,
       orgShort: branding.orgShort,
+      // Which company tools to show (payments, proposals, task planning).
+      features: featuresForOrg(user.organizationId),
     }
 
     const response = successResponse(authUser)

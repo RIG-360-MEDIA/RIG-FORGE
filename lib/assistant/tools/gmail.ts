@@ -152,26 +152,17 @@ export async function getMessage(userId: string, args: GetMessageArgs) {
   const auth = await getAuthorizedClient(userId)
   const gmail = google.gmail({ version: 'v1', auth })
 
-  // Try 'full' (reads the body) — works for legacy connections that still hold
-  // the gmail.readonly scope. New connections use gmail.metadata, which rejects
-  // 'full'/'raw'; we fall back to 'metadata' (headers + snippet, no body).
-  let r
-  let bodyAvailable = true
-  try {
-    r = await gmail.users.messages.get({
-      userId: 'me',
-      id: args.messageId,
-      format: 'full',
-    })
-  } catch {
-    bodyAvailable = false
-    r = await gmail.users.messages.get({
-      userId: 'me',
-      id: args.messageId,
-      format: 'metadata',
-      metadataHeaders: ['From', 'To', 'Cc', 'Subject', 'Date'],
-    })
-  }
+  // Headers and Google's short preview only, never the body. This used to try
+  // format 'full' first, which reads the whole email whenever an old connection
+  // still held gmail.readonly. The app promises (privacy policy) not to read
+  // email bodies, so it no longer asks, whatever the connection allows.
+  const bodyAvailable = false
+  const r = await gmail.users.messages.get({
+    userId: 'me',
+    id: args.messageId,
+    format: 'metadata',
+    metadataHeaders: ['From', 'To', 'Cc', 'Subject', 'Date'],
+  })
 
   const headers = r.data.payload?.headers ?? []
   const get = (name: string) =>

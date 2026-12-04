@@ -37,6 +37,9 @@ export interface AuthUser {
   // Per-org (white-label) branding, resolved from the caller's Organization.
   orgName?: string
   orgShort?: string
+  // Company tools this user's company has (lib/org-features.ts). Undefined on
+  // an old cached user: treat as none.
+  features?: string[]
 }
 
 // ─── API Responses ────────────────────────────────────────────────────────────

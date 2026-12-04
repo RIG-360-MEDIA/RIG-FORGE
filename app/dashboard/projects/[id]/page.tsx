@@ -12,7 +12,7 @@ import TaskListTab from '@/components/projects/detail/TaskListTab'
 import TasksTab from '@/components/projects/detail/TasksTab'
 import UpdatesTab from '@/components/projects/detail/UpdatesTab'
 import PaymentsTab from '@/components/projects/detail/PaymentsTab'
-import { isAdminRole } from '@/lib/roles'
+import { isAdminRole, userHasFeature } from '@/lib/roles'
 import EditProjectModal from '@/components/projects/detail/EditProjectModal'
 import AddMemberModal from '@/components/projects/detail/AddMemberModal'
 import Button from '@/components/ui/Button'
@@ -68,7 +68,7 @@ export default function ProjectDetailPage() {
   const id = typeof params.id === 'string' ? params.id : ''
   const { user, loading: authLoading } = useAuth()
   const userId = user?.id ?? null
-  const tab = useProjectTab()
+  const hashTab = useProjectTab()
 
   const [project, setProject] = useState<ProjectDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -88,7 +88,12 @@ export default function ProjectDetailPage() {
   const canManageTasks = !user?.isExternal && (isLead || userCan(user, 'tasks.manage'))
   // Payments: the base role ADMIN or SUPER_ADMIN only, never an external user
   // (the same rule every payments API applies).
-  const canSeePayments = !!user && isAdminRole(user.role) && !user.isExternal
+  // Payments and the planned Task List are Trijya's architecture tools; RIG 360 does not have them.
+  const canSeePayments = !!user && isAdminRole(user.role) && !user.isExternal && userHasFeature(user, 'payments')
+  const canSeeTaskList = userHasFeature(user, 'taskPlanning')
+
+  // A tab this company does not have (an old link to #tasklist or #payments) opens Overview.
+  const tab = (hashTab === 'tasklist' && !canSeeTaskList) || (hashTab === 'payments' && !canSeePayments) ? 'overview' : hashTab
 
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
@@ -195,6 +200,7 @@ export default function ProjectDetailPage() {
         project={project}
         isAdmin={isAdmin}
         showPayments={canSeePayments}
+        showTaskList={canSeeTaskList}
         onEditClick={() => setEditOpen(true)}
         onAddMemberClick={() => setAddMemberOpen(true)}
       />
@@ -224,6 +230,7 @@ export default function ProjectDetailPage() {
             canManage={canManageTasks}
             currentUserId={userId ?? ''}
             canCreate={!user?.isExternal}
+            hasTaskList={canSeeTaskList}
           />
         )}
         {tab === 'payments' && canSeePayments && (
