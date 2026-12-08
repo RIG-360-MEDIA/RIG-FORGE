@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  buildVariants, glossaryExpansion, hybridSearch, looksRomanisedHindi, rerankQuery, rrfFuse, RagCoreUnavailableError,
+  buildVariants, glossaryExpansion, httpRagCore, hybridSearch, looksRomanisedHindi, rerankQuery, resetRagCorePause, rrfFuse, RagCoreUnavailableError,
   type Candidate, type HybridDeps, type RagCore,
 } from '../../lib/rag/hybrid'
 
@@ -132,4 +132,28 @@ test('rerank query: original plus restatements, else the first Devanagari candid
   assert.equal(rerankQuery('q', [{ kind: 'original', text: 'q' }, { kind: 'restatement', text: 'A' }, { kind: 'restatement', text: 'B' }]), 'q | A | B')
   assert.equal(rerankQuery('q', [{ kind: 'original', text: 'q' }, { kind: 'xlit', text: 'क' }]), 'q | क')
   assert.equal(rerankQuery('q', [{ kind: 'original', text: 'q' }]), 'q')
+})
+
+test('rag-core client: a missing route (404) pauses calls; a reranker failure does not', async () => {
+  const realFetch = globalThis.fetch
+  process.env.RAG_CORE_URL = 'http://rag-core.test'
+  let calls = 0
+  try {
+    resetRagCorePause()
+    globalThis.fetch = (async () => { calls++; return new Response('{"detail":"Not Found"}', { status: 404 }) }) as typeof fetch
+    await assert.rejects(() => httpRagCore.sparse(['x']), RagCoreUnavailableError)
+    await assert.rejects(() => httpRagCore.sparse(['x']), /paused/)
+    assert.equal(calls, 1)
+    resetRagCorePause()
+    calls = 0
+    globalThis.fetch = (async () => { calls++; return new Response('boom', { status: 503 }) }) as typeof fetch
+    await assert.rejects(() => httpRagCore.rerank('q', ['p']), RagCoreUnavailableError)
+    globalThis.fetch = (async () => { calls++; return new Response('{"scores":[{"score":0.5}]}', { status: 200 }) }) as typeof fetch
+    assert.deepEqual(await httpRagCore.rerank('q', ['p']), [0.5])
+    assert.equal(calls, 2)
+  } finally {
+    globalThis.fetch = realFetch
+    delete process.env.RAG_CORE_URL
+    resetRagCorePause()
+  }
 })

@@ -79,9 +79,10 @@ async function post<T>(path: string, body: unknown, timeoutMs: number, pauses = 
     throw new RagCoreUnavailableError(`${path}: ${e instanceof Error ? e.message : 'request failed'}`)
   }
   if (!res.ok) {
-    // 4xx is our request's fault (not a reason to pause); 5xx and 502 from the
-    // connector (rag-core down) pause.
-    if (pauses && res.status >= 500) pausedUntil = Date.now() + PAUSE_MS
+    // 5xx (502 = rag-core down behind the connector) and 404 (the connector
+    // has no /rag route: deployed without it) pause; other 4xx are this
+    // request's fault.
+    if (pauses && (res.status >= 500 || res.status === 404)) pausedUntil = Date.now() + PAUSE_MS
     throw new RagCoreUnavailableError(`${path}: HTTP ${res.status} ${(await res.text().catch(() => '')).slice(0, 120)}`)
   }
   return (await res.json()) as T

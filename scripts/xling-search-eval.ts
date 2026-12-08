@@ -16,7 +16,8 @@
  *
  * Read-only. Usage (from the repo root, .env.local present):
  *   npx tsx scripts/xling-search-eval.ts [outDir]
- * Env: EVAL_OLD_COLLECTION (dev_trijya_bylaws_e5), EVAL_NEW_COLLECTION
+ * Env: RAG_CORE_URL (default: the connector /rag route; an SSH forward works too),
+ * EVAL_OLD_COLLECTION (dev_trijya_bylaws_e5), EVAL_NEW_COLLECTION
  * (dev_trijya_bylaws_e5_hybrid). Refuses collection names not starting dev_.
  */
 import fs from 'node:fs'
@@ -170,6 +171,7 @@ async function main() {
     `# Cross-language search eval (C1, C2) - ${stamp}`,
     '',
     `Old path: dense e5 top-${K} on \`${OLD}\` (the audit probe). New path: lib/rag/hybrid.ts on \`${NEW}\` (variants incl. both-language restatements, dense + BM25, RRF k=60, bge-reranker-v2-m3 on the fused top 40).`,
+    `rag-core reached via ${process.env.RAG_CORE_URL ? 'RAG_CORE_URL (direct, e.g. SSH forward)' : 'the connector /rag route'}.`,
     `Retries after a fallback (tunnel or rag-core outage): ${retries}. Searches where the reranker failed and fused order was used: ${rerankFallbacks}.`,
     `${SETS.length} question sets x 4 languages. overlap@${K}: passages shared with the English question's top ${K} on the same path (audit baseline 0-2). MRR@${K}: first passage meeting every part of the question per lib/rag/query-match (automatic proxy, not the gold set).`,
     '',
