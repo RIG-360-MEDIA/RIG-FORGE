@@ -1,0 +1,128 @@
+"""Command line.
+
+  python -m forge_ingest run --manifest m.json --corpus bylaws --day 20261208 [--limit N] [--match TEXT] [--dry]
+  python -m forge_ingest summary --collection C
+  python -m forge_ingest report --collection C --out DIR [--manifest m.json]
+  python -m forge_ingest ocr-check --manifest m.json --pages 40 --out DIR
+  python -m forge_ingest gate --collection C --baseline trijya_bylaws_e5 --cases cases.json --out DIR
+  python -m forge_ingest promote --collection C --alias bylaws_live --gate DIR/gate-C.json
+  python -m forge_ingest rollback --alias bylaws_live
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+from . import PARSER_VERSION
+from . import chunk as C
+from . import pipeline, store
+from .config import Settings
+
+
+def _work(settings: Settings, collection: str) -> str:
+    d = os.path.join(settings.work_dir, collection)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def cmd_run(a, s: Settings):
+    manifest = json.load(open(a.manifest, encoding="utf-8"))
+    docs = manifest["documents"]
+    if a.match:
+        docs = [d for d in docs if a.match.lower() in d["path"].lower()]
+    if a.limit:
+        docs = docs[: a.limit]
+    collection = store.collection_name(a.corpus, C.CHUNKER_NAME, a.day)
+    work = _work(s, collection)
+    state = pipeline.State(os.path.join(work, "state.db"))
+    qd = store.Qdrant(s.qdrant_url, s.qdrant_key_file)
+    if not a.dry:
+        qd.ensure_versioned(collection, s.embed_dim)
+    emb = store.Embedder(s, pipeline.log)
+    pipeline.log(f"run {collection}: {len(docs)} documents (dry={a.dry}) parser={PARSER_VERSION}")
+    with open(os.path.join(work, "audit-dry.jsonl" if a.dry else "audit.jsonl"), "a", encoding="utf-8") as audit:
+        for k, meta in enumerate(docs, 1):
+            prev = state.get(meta["server"], meta["path"])
+            if prev and prev[1] in ("done", "skipped", "duplicate") and not a.dry and not a.redo:
+                continue
+            res = pipeline.run_file(s, meta, collection, qd, emb, state, audit, dry=a.dry)
+            pipeline.log(f"[{k}/{len(docs)}] {res['status']} {meta['path']} pages={res.get('page_count')} "
+                         f"chunks={res.get('chunks')} t={res['timings'].get('total')}s {res.get('error', '')}")
+    if not a.dry:
+        cmd_summary(argparse.Namespace(collection=collection), s)
+
+
+def cmd_summary(a, s: Settings):
+    work = _work(s, a.collection)
+    state = pipeline.State(os.path.join(work, "state.db"))
+    qd = store.Qdrant(s.qdrant_url, s.qdrant_key_file)
+    info = qd.info(a.collection)
+    version = qd.call("GET", "/").get("version")
+    summary = {
+        "collection": a.collection, "embedder": s.embed_model, "dims": s.embed_dim, "queryPrefix": "query: ",
+        "passagePrefix": s.passage_prefix, "chunker": C.CHUNKER_VERSION, "parserVersion": PARSER_VERSION,
+        "qdrantVersion": version, "points": qd.count(a.collection), "expectedPoints": state.total_chunks(),
+        "files": state.counts(), "status": info.get("status"), "builtAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    with open(os.path.join(work, "build.json"), "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=1)
+    print(json.dumps(summary))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="forge_ingest")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--manifest", required=True)
+    r.add_argument("--corpus", required=True)
+    r.add_argument("--day", required=True)
+    r.add_argument("--limit", type=int, default=0)
+    r.add_argument("--match", default="")
+    r.add_argument("--dry", action="store_true")
+    r.add_argument("--redo", action="store_true")
+    sm = sub.add_parser("summary")
+    sm.add_argument("--collection", required=True)
+    rp = sub.add_parser("report")
+    rp.add_argument("--collection", required=True)
+    rp.add_argument("--out", required=True)
+    oc = sub.add_parser("ocr-check")
+    oc.add_argument("--manifest", required=True)
+    oc.add_argument("--pages", type=int, default=40)
+    oc.add_argument("--out", required=True)
+    g = sub.add_parser("gate")
+    g.add_argument("--collection", required=True)
+    g.add_argument("--baseline", required=True)
+    g.add_argument("--cases", required=True)
+    g.add_argument("--out", required=True)
+    pr = sub.add_parser("promote")
+    pr.add_argument("--collection", required=True)
+    pr.add_argument("--alias", required=True)
+    pr.add_argument("--gate", required=True)
+    rb = sub.add_parser("rollback")
+    rb.add_argument("--alias", required=True)
+    a = p.parse_args(argv)
+    s = Settings()
+    if a.cmd == "run":
+        return cmd_run(a, s)
+    if a.cmd == "summary":
+        return cmd_summary(a, s)
+    if a.cmd == "report":
+        from . import report
+        return report.write(s, a.collection, a.out)
+    if a.cmd == "ocr-check":
+        from . import report
+        return report.ocr_check(s, a.manifest, a.pages, a.out)
+    from . import promote
+    if a.cmd == "gate":
+        return promote.gate(s, a.collection, a.baseline, a.cases, a.out)
+    if a.cmd == "promote":
+        return promote.promote(s, a.collection, a.alias, a.gate)
+    if a.cmd == "rollback":
+        return promote.rollback(s, a.alias)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

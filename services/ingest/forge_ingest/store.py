@@ -1,0 +1,182 @@
+"""Embedding (connector /embed) and the versioned Qdrant collection (gap E8).
+
+Writes go ONLY to a collection named <corpus>__e5__<chunker>__<yyyymmdd>;
+any other name is refused before a request is made, so the live collections
+(trijya_bylaws_e5, nas_documents_e5) and the dev copies can never be written
+by this service. A build never edits a sealed collection: a new build gets a
+new name (add a suffix such as 20261208b for a second build on one day).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+VERSIONED = re.compile(r"^[a-z][a-z0-9]{1,30}__e5__[a-z][a-z0-9]{1,20}__\d{8}[a-z]?$")
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+class RefusedWrite(RuntimeError):
+    pass
+
+
+def check_versioned(collection: str) -> str:
+    if not VERSIONED.match(collection or ""):
+        raise RefusedWrite(f"refusing to write to '{collection}': not a versioned collection name (<corpus>__e5__<chunker>__<yyyymmdd>)")
+    return collection
+
+
+def collection_name(corpus: str, chunker: str, day: str) -> str:
+    return check_versioned(f"{corpus}__e5__{chunker}__{day}")
+
+
+def point_id(org: str, server: str, path: str, index: int) -> str:
+    """Same id scheme as lib/rag/qdrant.ts pointId and nas_indexer.point_id."""
+    h = hashlib.sha256(f"{org}:{server}:{path}:{index}".encode()).hexdigest()
+    return f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+
+
+def _http(method: str, url: str, body=None, headers=None, timeout: int = 300):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
+class Qdrant:
+    def __init__(self, url: str, key_file: str):
+        self.url = url
+        with open(key_file) as f:
+            self._key = f.read().strip()
+
+    def call(self, method: str, path: str, body=None, timeout: int = 300):
+        return _http(method, self.url + path, body, {"api-key": self._key}, timeout)
+
+    def exists(self, collection: str) -> bool:
+        try:
+            self.call("GET", f"/collections/{collection}")
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            raise
+
+    def info(self, collection: str) -> dict:
+        return self.call("GET", f"/collections/{collection}")["result"]
+
+    def count(self, collection: str, flt=None) -> int:
+        body = {"exact": True, **({"filter": flt} if flt else {})}
+        return int(self.call("POST", f"/collections/{collection}/points/count", body)["result"]["count"])
+
+    def ensure_versioned(self, collection: str, dim: int):
+        check_versioned(collection)
+        if not self.exists(collection):
+            self.call("PUT", f"/collections/{collection}", {
+                "vectors": {"size": dim, "distance": "Cosine", "on_disk": True},
+                "on_disk_payload": True,
+            })
+        for field, schema in (("organizationId", "keyword"), ("server", "keyword"), ("path", "keyword"),
+                              ("chunkIndex", "integer"), ("docId", "keyword"), ("kind", "keyword"),
+                              ("jurisdictionState", "keyword"), ("sha256", "keyword"), ("page", "integer")):
+            self.call("PUT", f"/collections/{collection}/index?wait=true", {"field_name": field, "field_schema": schema})
+
+    def delete_doc(self, collection: str, doc_key: dict):
+        check_versioned(collection)
+        must = [{"key": k, "match": {"value": v}} for k, v in doc_key.items()]
+        self.call("POST", f"/collections/{collection}/points/delete?wait=true", {"filter": {"must": must}})
+
+    def upsert(self, collection: str, points: list):
+        check_versioned(collection)
+        for i in range(0, len(points), 128):
+            self.call("PUT", f"/collections/{collection}/points?wait=true", {"points": points[i:i + 128]}, timeout=600)
+
+    def aliases(self) -> dict:
+        res = self.call("GET", "/aliases")["result"]["aliases"]
+        return {a["alias_name"]: a["collection_name"] for a in res}
+
+    def swap_alias(self, alias: str, collection: str):
+        actions = []
+        if alias in self.aliases():
+            actions.append({"delete_alias": {"alias_name": alias}})
+        actions.append({"create_alias": {"collection_name": collection, "alias_name": alias}})
+        self.call("POST", "/collections/aliases", {"actions": actions})
+
+
+def gpu_busy_pct() -> int:
+    """GPU utilisation now (0 when nvidia-smi is missing)."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return 0
+    try:
+        out = subprocess.run([exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return max(int(x) for x in out.split() if x.strip().isdigit())
+    except Exception:
+        return 0
+
+
+def is_night(now: datetime | None = None) -> bool:
+    h = (now or datetime.now(IST)).astimezone(IST).hour
+    return h >= 22 or h < 7
+
+
+class Embedder:
+    """multilingual-e5-large through the connector, "passage: " prefix. Small
+    batches by day, larger at night; waits while the shared GPU is busy or the
+    connector is slow (a live search is in front), and backs off on errors."""
+
+    def __init__(self, settings, log=print):
+        self.s = settings
+        self.log = log
+        self.latencies: list = []
+        self.waited_s = 0.0
+
+    def _batch_size(self) -> int:
+        return self.s.embed_batch_night if is_night() else self.s.embed_batch_day
+
+    def _wait_for_room(self):
+        for _ in range(60):
+            busy = gpu_busy_pct()
+            if busy < self.s.gpu_busy_pct:
+                return
+            time.sleep(10)
+            self.waited_s += 10
+        self.log(f"GPU still busy ({busy}%) after 10 minutes; going on with small batches")
+
+    def embed(self, texts: list) -> list:
+        out = []
+        i = 0
+        while i < len(texts):
+            n = self._batch_size()
+            batch = [self.s.passage_prefix + t for t in texts[i:i + n]]
+            self._wait_for_room()
+            for attempt in range(6):
+                t0 = time.time()
+                try:
+                    r = _http("POST", self.s.connector_url + "/embed", {"model": self.s.embed_model, "texts": batch}, timeout=600)
+                    break
+                except Exception as e:
+                    if attempt == 5:
+                        raise
+                    pause = 10 * 2 ** attempt
+                    self.log(f"embed failed ({type(e).__name__}); retry in {pause}s")
+                    time.sleep(pause)
+                    self.waited_s += pause
+            took = time.time() - t0
+            vecs = r.get("vectors") or []
+            if len(vecs) != len(batch) or any(len(v) != self.s.embed_dim for v in vecs):
+                raise RuntimeError(f"embedding returned {len(vecs)} vectors, wanted {len(batch)} x {self.s.embed_dim}")
+            out.extend(vecs)
+            i += len(batch)
+            self.latencies.append(took / max(1, len(batch)))
+            med = sorted(self.latencies[-50:])[len(self.latencies[-50:]) // 2]
+            if len(self.latencies) > 10 and took / len(batch) > 3 * med:
+                time.sleep(min(30, took))  # someone else is using the model: give way
+                self.waited_s += min(30, took)
+        return out

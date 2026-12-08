@@ -1,0 +1,159 @@
+"""Per-page triage (gap E2): keep the text layer, convert a legacy font, or OCR.
+
+Signals per page (R02 2.2, R05 3.3): text layer present, script census,
+rate of Devanagari words that start with a dependent vowel sign (impossible in
+real text; 13% on the UP 2025 bylaws' broken layer), legacy font names in the
+PDF (Kruti Dev, Chanakya, DevLys, Walkman, Shree...), dictionary-hit ratio,
+image coverage, and an invisible (render mode 3) OCR layer over a scan.
+
+Decision rule (R02 2.2): clean Unicode -> KEEP; a legacy font -> CONVERT and
+re-check; broken Unicode, a foreign OCR layer or garbage -> OCR; nothing on
+the page -> EMPTY. Unknown cases go to OCR, never silently to KEEP.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import asdict, dataclass
+
+KEEP, CONVERT, OCR, EMPTY = "keep", "convert", "ocr", "empty"
+
+LEGACY_FONT = re.compile(
+    r"kruti|k0?10\b|chanakya|devlys|dev[-_ ]?lys|walkman|shree[-_ ]?(dev|lipi|guj|tam)|shreelipi|dvb[-_]?tt|dv[-_]?tt|"
+    r"aps[-_]?dv|shusha|akruti|nudi|baraha|bamini|\btam[-_]|\btab[-_]|tscii|sutonny|bijoy|inpage",
+    re.I,
+)
+
+_DEVA = re.compile(r"[ऀ-ॿ]")
+_LATIN = re.compile(r"[A-Za-z]")
+_TOKEN = re.compile(r"[A-Za-zऀ-ॿ][A-Za-zऀ-ॿ‌‍]*")
+
+MIN_TEXT_CHARS = 20
+SCAN_IMAGE_SHARE = 0.7
+LEGACY_SHARE = 0.05
+DEP_START_MAX = 0.05
+DICT_HIT_MIN = 0.15
+MIN_WORDS_FOR_DICT = 12
+
+# Fallback dictionary when wordfreq is not installed: the commonest English and
+# Hindi words plus building-bylaw vocabulary.
+_FALLBACK_WORDS = frozenset(
+    """the of and to in a is for be shall with by on as or at from that this are which an not any such its it have has
+    been may all other than per under into within where each above below building plot area road width height floor
+    setback front rear side ground coverage parking residential commercial industrial use permitted maximum minimum
+    total sqm metre meter meters metres feet authority development plan rules regulations bye laws bylaws section
+    clause table note schedule chapter government notification order dated state city municipal corporation fire
+    safety open space far ratio storey storeys basement stilt group housing institutional mixed zone zonal master
+    का के की में से है और या को हो न किया किसी होगा होंगे अथवा तथा द्वारा अनुसार पर भी एवं यह वह लिए नहीं गया
+    भवन भूखंड क्षेत्र सड़क चौड़ाई ऊंचाई ऊँचाई तल सेटबैक आवासीय व्यावसायिक अनुमन्य अधिकतम न्यूनतम मीटर वर्ग प्राधिकरण विकास नियम
+    उपविधि तालिका टिप्पणी अनुसूची अध्याय शासन अधिसूचना आदेश दिनांक""".split()
+)
+
+try:  # Proven word lists for English and Hindi (wordfreq, Apache-2.0 code).
+    from wordfreq import zipf_frequency as _zipf  # type: ignore
+
+    def _known(word: str) -> bool:
+        w = word.lower()
+        if w in _FALLBACK_WORDS:
+            return True
+        lang = "hi" if _DEVA.search(w) else "en"
+        return _zipf(w, lang) >= 1.5
+
+    DICTIONARY = "wordfreq"
+except Exception:  # pragma: no cover - exercised only without wordfreq
+
+    def _known(word: str) -> bool:
+        return word.lower() in _FALLBACK_WORDS
+
+    DICTIONARY = "builtin"
+
+
+@dataclass(frozen=True)
+class PageMetrics:
+    chars: int
+    letters: int
+    deva_share: float
+    dep_start_rate: float
+    legacy_share: float
+    kruti_share: float
+    dict_hit: float
+    words: int
+    image_coverage: float
+    invisible_share: float
+    legacy_fonts: tuple
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def _case_ok(tok: str) -> bool:
+    """Real words are lower, Title or UPPER case; Kruti Dev keystrokes are
+    often mixed ("lsV", "cSd", "vkSj")."""
+    if _DEVA.search(tok):
+        return True
+    return tok.islower() or tok.isupper() or (tok[0].isupper() and tok[1:].islower())
+
+
+def text_stats(text: str) -> dict:
+    nonsp = re.sub(r"\s", "", text or "")
+    deva = len(_DEVA.findall(text or ""))
+    latin = len(_LATIN.findall(text or ""))
+    toks = _TOKEN.findall(text or "")
+    deva_words = [t for t in toks if _DEVA.match(t)]
+    dep = sum(1 for t in deva_words if unicodedata.category(t[0])[0] == "M" or t[0] == "्")
+    dict_words = [t for t in toks if len(t) >= 2]
+    hits = sum(1 for t in dict_words if _case_ok(t) and _known(t))
+    return {
+        "chars": len(nonsp),
+        "letters": deva + latin,
+        "deva_share": deva / max(1, deva + latin),
+        "dep_start_rate": dep / max(1, len(deva_words)),
+        "dict_hit": hits / max(1, len(dict_words)),
+        "words": len(dict_words),
+    }
+
+
+def page_metrics(page, kruti_fonts: set) -> PageMetrics:
+    """Signals for one pdf.PageData."""
+    st = text_stats(page.text)
+    span_chars = sum(len(s.text.strip()) for s in page.spans) or 1
+    legacy = {s.font for s in page.spans if s.font and LEGACY_FONT.search(s.font)}
+    legacy_chars = sum(len(s.text.strip()) for s in page.spans if s.font in legacy)
+    kruti_chars = sum(len(s.text.strip()) for s in page.spans if s.font in kruti_fonts)
+    invisible = sum(len(s.text.strip()) for s in page.spans if s.invisible)
+    return PageMetrics(
+        chars=st["chars"], letters=st["letters"], deva_share=round(st["deva_share"], 4),
+        dep_start_rate=round(st["dep_start_rate"], 4), legacy_share=round(legacy_chars / span_chars, 4),
+        kruti_share=round(kruti_chars / span_chars, 4), dict_hit=round(st["dict_hit"], 4), words=st["words"],
+        image_coverage=round(page.image_coverage, 4), invisible_share=round(invisible / span_chars, 4),
+        legacy_fonts=tuple(sorted(legacy)),
+    )
+
+
+def decide(m: PageMetrics) -> tuple:
+    """(route, reason) for one page."""
+    if m.chars < MIN_TEXT_CHARS:
+        if m.image_coverage >= 0.05:
+            return OCR, "no text layer; page is an image"
+        return EMPTY, "no text and no image"
+    if m.image_coverage >= SCAN_IMAGE_SHARE and m.invisible_share >= 0.5:
+        return OCR, "scan with a foreign invisible OCR layer"
+    if m.legacy_share >= LEGACY_SHARE or m.kruti_share >= LEGACY_SHARE:
+        return CONVERT, "legacy font: " + (", ".join(m.legacy_fonts[:3]) or "Kruti Dev by its words")
+    if m.deva_share >= 0.2 and m.dep_start_rate > DEP_START_MAX:
+        return OCR, f"broken Unicode Devanagari ({m.dep_start_rate:.0%} of words start with a vowel sign)"
+    if m.words >= MIN_WORDS_FOR_DICT and m.dict_hit < DICT_HIT_MIN:
+        return OCR, f"text layer is not language ({m.dict_hit:.0%} dictionary hits)"
+    return KEEP, "clean text layer"
+
+
+def converted_ok(text: str) -> tuple:
+    """After Kruti conversion: is the text now real Hindi/English?"""
+    st = text_stats(text)
+    if st["words"] < MIN_WORDS_FOR_DICT:
+        return True, "short page; accepted"
+    if st["deva_share"] >= 0.2 and st["dep_start_rate"] > DEP_START_MAX:
+        return False, f"converted text still broken ({st['dep_start_rate']:.0%} vowel-sign starts)"
+    if st["dict_hit"] < DICT_HIT_MIN:
+        return False, f"converted text not language ({st['dict_hit']:.0%} dictionary hits)"
+    return True, "converted text checks out"
