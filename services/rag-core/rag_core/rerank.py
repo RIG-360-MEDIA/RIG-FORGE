@@ -37,7 +37,9 @@ CPU_THREADS = int(os.environ.get("RAG_RERANK_CPU_THREADS", "6"))
 CPU_MAX = int(os.environ.get("RAG_RERANK_CPU_MAX", "20"))
 MAX_LEN_GPU = 512
 MAX_LEN_CPU = 256
-BATCH = int(os.environ.get("RAG_RERANK_BATCH", "8"))
+# 4: at 8, 40 real bylaw passages (512 tokens) overflow the 1600 MiB arena;
+# at 4 they fit, 1.69 GB total with the CUDA context, 0.42 s (t3, 8 Dec).
+BATCH = int(os.environ.get("RAG_RERANK_BATCH", "4"))
 MAX_PASSAGES = 100
 
 _lock = threading.Lock()
