@@ -4,7 +4,7 @@ import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
 import { prisma } from '@/lib/db'
 import { isNasEnabled, nasOrgId, nasServers } from '@/lib/nas/client'
-import { findBylawsFolder, listFilesRecursiveWithStatus } from '@/lib/nas/bylaws-crawl'
+import { BYLAWS_MAX_FILES, findBylawsFolder, listFilesRecursiveWithStatus } from '@/lib/nas/bylaws-crawl'
 import { parseIndexFolders, INDEX_FOLDER_MAX_FILES } from '@/lib/nas/index-folders'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { pruneStaleChunks, BYLAWS_COLLECTION, COLLECTION } from '@/lib/rag/qdrant'
@@ -15,7 +15,6 @@ import { runWithOrg } from '@/lib/tenant-context'
 // a false prune — see the lastSeenAt field in prisma/schema.prisma.
 const graceHours = Number(process.env.RAG_STALE_GRACE_HOURS)
 const GRACE_MS = (Number.isFinite(graceHours) && graceHours >= 1 ? graceHours : 48) * 3_600_000
-const BYLAWS_MAX_FILES = 2000
 // Postgres caps one statement at 32,767 parameters; stay far below it.
 const IN_CHUNK = 5000
 
