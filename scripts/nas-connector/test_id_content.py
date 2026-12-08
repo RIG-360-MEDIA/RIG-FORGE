@@ -35,6 +35,8 @@ class IdContent(unittest.TestCase):
         self.assertIsNone(identity_reason("Proposal for the Regional Passport Office building, Dehradun. Republic Day parade ground."))
         self.assertIsNone(identity_reason("MDDA Building Bye-laws. Plot 150-250 sq m. FAR 1.70. Coverage 65%."))
         self.assertIsNone(identity_reason(""))
+        # Hindi "आधार" meaning "basis", next to a grouped number: not an Aadhaar.
+        self.assertIsNone(identity_reason(f"शासनादेश के आधार पर खसरा संख्या {GROUPED} पर भवन मानचित्र स्वीकृत"))
 
 
 if __name__ == "__main__":

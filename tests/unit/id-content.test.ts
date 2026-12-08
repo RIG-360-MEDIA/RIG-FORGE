@@ -25,4 +25,6 @@ test('A1: ordinary documents are not identity documents', () => {
   assert.equal(identityReason('Proposal for the Regional Passport Office building, Dehradun. Republic Day parade ground.'), null)
   assert.equal(identityReason('MDDA Building Bye-laws. Plot 150-250 sq m. FAR 1.70. Coverage 65%.'), null)
   assert.equal(identityReason(''), null)
+  // Hindi "आधार" meaning "basis", next to a grouped number: not an Aadhaar.
+  assert.equal(identityReason(`शासनादेश के आधार पर खसरा संख्या ${GROUPED} पर भवन मानचित्र स्वीकृत`), null)
 })

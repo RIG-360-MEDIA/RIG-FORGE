@@ -47,7 +47,11 @@ _AADHAAR_NUM = re.compile(r"(?<!\d)([2-9]\d{3})[ .-]?(\d{4})[ .-]?(\d{4})(?!\d)"
 _PAN_NUM = re.compile(r"\b[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z]\b")
 _PASSPORT_NUM = re.compile(r"\b[A-PR-WY][1-9]\d{6}\b")
 
-_AADHAAR_HEAD = re.compile(r"unique\s+identification\s+authority|uidai|\baadh?aa?r\b|आधार|भारत\s+सरकार|government\s+of\s+india|mera\s+aadhaar", re.I)
+# Strong: the document names Aadhaar itself. In Hindi "आधार" alone also means
+# "basis" ("के आधार पर"), so only "आधार संख्या/कार्ड/नंबर" counts as strong.
+_AADHAAR_STRONG = re.compile(r"unique\s+identification\s+authority|uidai|\baadh?aa?r\b|mera\s+aadhaar|आधार\s*(?:संख्या|कार्ड|नं|नंबर|न०)|मेरा\s+आधार", re.I)
+# Weak: a government header, or the bare Hindi word.
+_AADHAAR_WEAK = re.compile(r"आधार|भारत\s+सरकार|government\s+of\s+india", re.I)
 _AADHAAR_PERSON = re.compile(r"\b(dob|date\s+of\s+birth|year\s+of\s+birth|male|female|vid\b)|जन्म\s+तिथि|पुरुष|महिला", re.I)
 _PAN_HEAD = re.compile(r"income\s+tax\s+department|permanent\s+account\s+number|आयकर\s+विभाग|स्थायी\s+लेखा\s+संख्या", re.I)
 _PASSPORT_HEAD = re.compile(r"republic\s+of\s+india|भारत\s+गणराज्य", re.I)
@@ -67,7 +71,11 @@ def identity_reason(text: str):
     head = text[:6000].translate(_DIGITS)
     aadhaar_nums = [m for m in _AADHAAR_NUM.finditer(head) if verhoeff_valid(m.group(1) + m.group(2) + m.group(3))]
     grouped = [m for m in aadhaar_nums if len(m.group(0)) > 12]
-    if (grouped or aadhaar_nums) and _AADHAAR_HEAD.search(head) and (_AADHAAR_PERSON.search(head) or grouped):
+    person = _AADHAAR_PERSON.search(head)
+    if aadhaar_nums and _AADHAAR_STRONG.search(head) and (person or grouped):
+        return "aadhaar"
+    # A weak header needs both the card layout (4-4-4 number) and a person's details.
+    if grouped and _AADHAAR_WEAK.search(head) and person:
         return "aadhaar"
     if _PAN_NUM.search(head) and _PAN_HEAD.search(head):
         return "pan_card"

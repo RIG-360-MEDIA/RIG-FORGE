@@ -10,7 +10,9 @@ import { normaliseDigits, verhoeffValid } from './sensitive'
 const AADHAAR_NUM = /(?<!\d)([2-9]\d{3})[ .-]?(\d{4})[ .-]?(\d{4})(?!\d)/g
 const PAN_NUM = /\b[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z]\b/
 const PASSPORT_NUM = /\b[A-PR-WY][1-9]\d{6}\b/
-const AADHAAR_HEAD = /unique\s+identification\s+authority|uidai|\baadh?aa?r\b|आधार|भारत\s+सरकार|government\s+of\s+india|mera\s+aadhaar/i
+// Strong: names Aadhaar itself. Hindi "आधार" alone also means "basis".
+const AADHAAR_STRONG = /unique\s+identification\s+authority|uidai|\baadh?aa?r\b|mera\s+aadhaar|आधार\s*(?:संख्या|कार्ड|नं|नंबर|न०)|मेरा\s+आधार/i
+const AADHAAR_WEAK = /आधार|भारत\s+सरकार|government\s+of\s+india/i
 const AADHAAR_PERSON = /\b(dob|date\s+of\s+birth|year\s+of\s+birth|male|female|vid\b)|जन्म\s+तिथि|पुरुष|महिला/i
 const PAN_HEAD = /income\s+tax\s+department|permanent\s+account\s+number|आयकर\s+विभाग|स्थायी\s+लेखा\s+संख्या/i
 const PASSPORT_HEAD = /republic\s+of\s+india|भारत\s+गणराज्य/i
@@ -27,7 +29,10 @@ export function identityReason(text: string): IdentityReason | null {
   const head = normaliseDigits(text.slice(0, 6000))
   const nums = [...head.matchAll(AADHAAR_NUM)].filter((m) => verhoeffValid(m[1]! + m[2]! + m[3]!))
   const grouped = nums.some((m) => m[0].length > 12)
-  if (nums.length && AADHAAR_HEAD.test(head) && (AADHAAR_PERSON.test(head) || grouped)) return 'aadhaar'
+  const person = AADHAAR_PERSON.test(head)
+  if (nums.length && AADHAAR_STRONG.test(head) && (person || grouped)) return 'aadhaar'
+  // A weak header needs both the card layout (4-4-4 number) and a person's details.
+  if (grouped && AADHAAR_WEAK.test(head) && person) return 'aadhaar'
   if (PAN_NUM.test(head) && PAN_HEAD.test(head)) return 'pan_card'
   if (PASSPORT_HEAD.test(head) && PASSPORT_WORD.test(head) && PASSPORT_NUM.test(head)) return 'passport'
   if (FINANCIAL_TITLE.test(head) && (PAN_NUM.test(head) || ACCOUNT_NUM.test(head))) return 'financial_document'
