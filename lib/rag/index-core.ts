@@ -9,6 +9,7 @@
  * chunk size) through options rather than a second copy that can drift.
  */
 import { isIdentityDocument } from '@/lib/privacy/sensitive'
+import { ID_DOC_MAX_PASSAGES, identityReason } from '@/lib/privacy/id-content'
 import { createHash } from 'crypto'
 
 import { extractForIndex, isExtractable, INDEX_MAX_TEXT } from '@/lib/nas/extract'
@@ -125,6 +126,19 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
     // Near-empty chunks (number tables, stray headers) are left out: they match
     // every query about as well as real text does. See MIN_CHUNK_LETTERS.
     const { kept: chunks, skipped } = substantiveChunks(chunkText(extracted.text))
+    // Gap A1: a short document whose text is an ID card, PAN card, passport or
+    // ITR/Form 16/statement is never embedded; its old points are removed.
+    const idReason = chunks.length > 0 && chunks.length <= ID_DOC_MAX_PASSAGES
+      ? identityReason(chunks.slice(0, 3).map((c) => c.text).join('\n'))
+      : null
+    if (idReason) {
+      await pruneStaleChunks(organizationId, server, path, 0, collection)
+      await tracker.save(key, {
+        status: 'INDEXED', contentHash, chunkCount: 0, error: `identity document by content (${idReason}); not indexed`, indexedAt: new Date(),
+        retryCount: 0, nextRetryAt: null,
+      })
+      return { status: 'skipped', reason: 'identity or financial document (not indexed)' }
+    }
     const vectors = await embedTexts(chunks.map((c) => c.text))
 
     // Upsert FIRST: deterministic point ids mean the new chunks overwrite the

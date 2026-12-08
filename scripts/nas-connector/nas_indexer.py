@@ -40,6 +40,9 @@ import time
 import unicodedata
 
 from id_documents import is_identity_document
+from id_content import identity_reason
+
+ID_DOC_MAX_PASSAGES = 10  # longer documents with an ID page are kept, masked
 import urllib.error
 import urllib.request
 import zipfile
@@ -425,7 +428,7 @@ def db():
     c = sqlite3.connect(STATE_DB)
     c.execute("""CREATE TABLE IF NOT EXISTS files (
         server TEXT, path TEXT, size INTEGER, mtime INTEGER,
-        status TEXT,            -- PENDING | INDEXED | NO_TEXT | FAILED | GAVE_UP
+        status TEXT,            -- PENDING | INDEXED | NO_TEXT | ID_DOC | FAILED | GAVE_UP
         chunks INTEGER DEFAULT 0, content_hash TEXT, error TEXT,
         attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0,
         indexed_at REAL, seen_walk INTEGER,
@@ -549,11 +552,22 @@ def index_one(c, server, path, size):
         row = c.execute("SELECT content_hash, chunks FROM files WHERE server=? AND path=?", (server, path)).fetchone()
         if row and row[0] == h:
             # Same text as before: keep NO_TEXT for a file that had no readable passage (E6).
-            c.execute("UPDATE files SET status=CASE WHEN coalesce(chunks,0)=0 THEN 'NO_TEXT' ELSE 'INDEXED' END, "
+            c.execute("UPDATE files SET status=CASE WHEN status='ID_DOC' THEN 'ID_DOC' WHEN coalesce(chunks,0)=0 THEN 'NO_TEXT' ELSE 'INDEXED' END, "
                       "error=CASE WHEN coalesce(chunks,0)=0 THEN error ELSE NULL END, attempts=0 WHERE server=? AND path=?", (server, path))
             c.commit()
             return "unchanged"
         chunks = substantive(chunk_text(text))
+        # Gap A1: a short document whose text is an ID card, PAN card, passport
+        # or ITR/Form 16/statement is never embedded (named like "scan001.pdf",
+        # the name rule misses it). Long documents with an ID page are kept;
+        # their numbers are masked when read.
+        reason = identity_reason("\n".join(chunks[:3])) if 0 < len(chunks) <= ID_DOC_MAX_PASSAGES else None
+        if reason:
+            prune(server, path, 0)
+            c.execute("UPDATE files SET status='ID_DOC', chunks=0, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=? "
+                      "WHERE server=? AND path=?", (h, f"identity document by content ({reason}); not indexed", time.time(), server, path))
+            c.commit()
+            return "identity document (not indexed)"
         if chunks:
             upsert(server, path, chunks, embed(chunks))
         prune(server, path, len(chunks))

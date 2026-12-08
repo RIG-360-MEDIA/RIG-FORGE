@@ -18,7 +18,7 @@ BOX="${BOX:-trijya-3@100.99.155.88}"
 KEY="${SSH_KEY:-$HOME/.ssh/trijya7_embed}"
 SHA="$(git rev-parse --short=12 "$REF")"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-FILES="connector.py rag_embed.py nas_indexer.py krutidev.py qdrant_policy.py id_documents.py"
+FILES="connector.py rag_embed.py nas_indexer.py krutidev.py qdrant_policy.py id_documents.py id_content.py"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -i "$KEY" "$BOX")
 
 if [ "${FORCE:-0}" != "1" ]; then
@@ -38,6 +38,7 @@ cd "$S"
 PY=~/nas-connector/.venv/bin/python
 $PY test_qdrant_policy.py > /dev/null 2>&1 || { echo "tests failed: qdrant policy"; exit 1; }
 $PY test_id_documents.py > /dev/null 2>&1 || { echo "tests failed: id documents"; exit 1; }
+$PY test_id_content.py > /dev/null 2>&1 || { echo "tests failed: id content"; exit 1; }
 $PY test_chunk_text.py > /dev/null 2>&1 || { echo "tests failed: chunk text"; exit 1; }
 $PY test_rag_embed_queue.py > /dev/null 2>&1 || { echo "tests failed: embed queue"; exit 1; }
 for f in $FILES; do $PY -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f"; done
