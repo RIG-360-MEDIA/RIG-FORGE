@@ -1,4 +1,5 @@
--- Rules review (plan S1.5.2): an append-only record of every change made to a
+-- Rules review (plan S1.5.2): a version column on Rule and RuleTable, and an
+-- append-only record of every change made to a
 -- Rule or RuleTable row in the admin rules screen (add, edit, approve, reject,
 -- supersede), with who made it. The Rule_guard trigger (2026-12-08-rag-rules.sql)
 -- still decides what may change; this only records what did.
@@ -6,6 +7,12 @@
 -- Additive. Apply after 2026-12-08-rag-rules.sql. Sandbox first
 -- (scripts/ops/apply-sandbox-sql.mjs), then production with the owner's OK.
 -- Safe to run twice.
+
+-- Optimistic locking for the review screen: an edit names the version it was
+-- made on; a stale one is refused. Not one of the guarded fields, so the
+-- Rule_guard trigger lets it change on approved rows.
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "version" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE public."RuleTable" ADD COLUMN IF NOT EXISTS "version" INTEGER NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS public."RuleHistory" (
   "id"             TEXT PRIMARY KEY,

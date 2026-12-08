@@ -35,12 +35,3 @@ export function isMissingTableError(err: unknown): boolean {
   const e = err as { code?: string; meta?: { code?: string }; message?: string }
   return e.code === 'P2021' || e.meta?.code === '42P01' || /relation .* does not exist/i.test(e.message ?? '')
 }
-
-/** A message for a database error raised by a trigger or check (shown to the admin as is). */
-export function databaseMessage(err: unknown): string | null {
-  const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-  // Raw query errors carry Postgres' text after 'Message: `...`' or 'ERROR: ...'.
-  const m = /Message: `([^`]+)`/.exec(msg) ?? /ERROR:\s*([^\n]+)/.exec(msg) ?? /violates check constraint "([^"]+)"/.exec(msg)
-  if (m) return m[1]!.trim()
-  return null
-}
