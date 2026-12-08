@@ -80,9 +80,9 @@ MAX_ATTEMPTS = int(os.environ.get("NAS_INDEXER_MAX_ATTEMPTS", "4"))
 # page (never held in memory) up to this size; larger files are skipped.
 HUGE_PDF_MAX_MB = int(os.environ.get("NAS_INDEXER_HUGE_PDF_MAX_MB", "2048"))
 DEDUPE = os.environ.get("NAS_INDEXER_DEDUPE", "1") != "0"  # gap C7
-# Gap E5: GAVE_UP rows are re-queued once per value of this (bump it when the
+# Gap E5: GAVE_UP and SKIPPED rows are re-queued once per value of this (bump it when the
 # extraction code changes in a way that may read them now).
-RESCUE_GENERATION = "2026-12-08-e5"
+RESCUE_GENERATION = "2026-12-08-e5b"
 EMBED_BATCH = 64
 UPSERT_BATCH = 256
 
@@ -533,7 +533,7 @@ def requeue_gave_up_once(c):
     (attempts set so a single new failure gives up again)."""
     if meta_get(c, "rescue_generation") == RESCUE_GENERATION:
         return 0
-    n = c.execute("UPDATE files SET status='PENDING', attempts=?, next_try=0 WHERE status='GAVE_UP'",
+    n = c.execute("UPDATE files SET status='PENDING', attempts=?, next_try=0 WHERE status IN ('GAVE_UP','SKIPPED')",
                   (MAX_ATTEMPTS - 1,)).rowcount
     meta_set(c, "rescue_generation", RESCUE_GENERATION)
     log(f"re-queued {n} gave-up file(s) once for {RESCUE_GENERATION}")
