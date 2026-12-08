@@ -1,0 +1,104 @@
+from forge_ingest import triage
+from forge_ingest.pdf import PageData, Span
+from forge_ingest.vendor import krutidev
+
+ENGLISH = ("The minimum front setback for a residential plot of area above 150 sqm and up to 300 sqm shall be "
+           "3 metres and the rear setback shall be 1.5 metres as given in the table below for all buildings.")
+HINDI = "भवन की अधिकतम ऊंचाई सड़क की चौड़ाई के अनुसार होगी तथा भूखंड के क्षेत्रफल के आधार पर सेटबैक निर्धारित किए जाएंगे और यह नियम लागू होगा।"
+KRUTI = "600 rd 7-5 lsV cSd dk fu/kkZj.k fd;k tk;sxk rFkk Hkou dh mQapkbZ lM+d dh pkSM+kbZ ds vuqlkj gksxh vkSj ;g fu;e ykxw gksxk"
+# Broken Unicode: vowel signs typed before consonants
+BROKEN = "\u093f कतन \u0947 \u093e भवन \u093f नयम \u0940 कत \u0941 \u0940 सड़क \u093f लए \u0942 \u093f नम \u093e ण \u0947 \u093f कया \u093f जस \u0947 \u093e \u093f द \u093f नयम \u093f वकास \u0947 \u093f हत"
+
+
+def _page(text, font="Arial", image_coverage=0.0, invisible=False):
+    spans = [Span(w, font, i * 30.0, 700, i * 30.0 + 25, 712, invisible) for i, w in enumerate(text.split())]
+    return PageData(0, 595, 842, text, spans, image_coverage)
+
+
+def route(page, kfonts=frozenset()):
+    return triage.decide(triage.page_metrics(page, set(kfonts)))[0]
+
+
+def test_clean_english_is_kept():
+    assert route(_page(ENGLISH)) == triage.KEEP
+
+
+def test_clean_hindi_is_kept():
+    assert route(_page(HINDI, "Mangal")) == triage.KEEP
+
+
+def test_kruti_font_name_routes_to_convert():
+    assert route(_page(KRUTI, "KrutiDev010")) == triage.CONVERT
+
+
+def test_kruti_by_words_routes_to_convert():
+    assert route(_page(KRUTI, "F3"), {"F3"}) == triage.CONVERT
+
+
+def test_unknown_garbage_goes_to_ocr_not_keep():
+    assert route(_page(KRUTI, "F3")) == triage.OCR
+
+
+def test_broken_unicode_goes_to_ocr():
+    assert route(_page(BROKEN, "Mangal")) == triage.OCR
+
+
+def test_scan_without_text_goes_to_ocr_and_blank_page_is_empty():
+    assert route(_page("", image_coverage=0.95)) == triage.OCR
+    assert route(_page("")) == triage.EMPTY
+
+
+def test_scan_with_invisible_layer_is_reocrd():
+    assert route(_page(ENGLISH, image_coverage=0.9, invisible=True)) == triage.OCR
+
+
+def test_converted_kruti_passes_recheck():
+    ok, why = triage.converted_ok(krutidev.to_unicode(KRUTI))
+    assert ok, why
+    bad, _ = triage.converted_ok(KRUTI)
+    assert not bad
+
+
+def test_legacy_font_names():
+    for name in ("KrutiDev010", "Kruti Dev 010", "DevLys010", "Chanakya", "Walkman-Chanakya905", "Shree-Dev-0714"):
+        assert triage.LEGACY_FONT.search(name), name
+    for name in ("Arial", "Mangal", "TimesNewRomanPSMT", "NotoSansDevanagari"):
+        assert not triage.LEGACY_FONT.search(name), name
+
+
+def test_clean_title():
+    assert triage.clean_title("vkokl foHkkx", "MDDA Compiled.pdf") == "आवास विभाग"
+    assert triage.clean_title("Uttarakhand Building Bye-laws", "x.pdf") == "Uttarakhand Building Bye-laws"
+    assert triage.clean_title("", "MDDA Compiled.pdf") == "MDDA Compiled"
+    assert triage.clean_title("lsV cSd ;k Xx", "a b.pdf") in ("a b", "सेट बैक या ग्ग")
+
+
+def test_ocr_language_choice():
+    from forge_ingest import pipeline
+    from forge_ingest.config import Settings
+
+    s = Settings()
+    en = [_page(ENGLISH)]
+    assert pipeline.ocr_lang_for(s, ["en"], en) == "eng"
+    assert pipeline.ocr_lang_for(s, ["en", "hi"], en) == s.ocr_lang
+    assert pipeline.ocr_lang_for(s, ["en"], [_page(HINDI, "Mangal")]) == s.ocr_lang
+    assert pipeline.ocr_lang_for(s, ["en"], [_page(KRUTI, "KrutiDev010")]) == s.ocr_lang
+
+
+def test_ocr_symbol_soup_dropped_language_and_number_rows_kept():
+    text = ("Fe 25 §S Bs\n= =o = Go oo i= ® cr oc =\nThe minimum width of a staircase shall be 1.0 m\n"
+            "150 300 4.5 1.5\nue O2 SO ar OF wW2 32 5H GO EF\nभवन की ऊंचाई\nPlot area up to 150 | 1 | 0 | 0")
+    kept, dropped = triage.language_lines(text)
+    assert dropped == 3
+    assert kept.split("\n") == ["The minimum width of a staircase shall be 1.0 m", "150 300 4.5 1.5", "भवन की ऊंचाई",
+                                "Plot area up to 150 | 1 | 0 | 0"]
+
+
+def test_broken_unicode_title_falls_back_to_file_name():
+    assert triage.clean_title("मानकìकृत \u093fवकास एवंभवनिनमाªण", "SP-73-2023.pdf") == "SP-73-2023"
+
+
+def test_space_before_vowel_sign_removed_after_conversion():
+    from forge_ingest import convert
+
+    assert convert._tidy("हेत \u0941 अपेक्षाए \u0902 के लिए") == "हेतु अपेक्षाएं के लिए"
