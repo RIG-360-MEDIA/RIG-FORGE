@@ -70,3 +70,19 @@ def test_glyph_per_object_runs_merge_into_words(tmp_path):
     texts = [sp["text"] for b in shim["blocks"] for l in b["lines"] for sp in l["spans"]]
     assert len(texts) == 1 and texts[0].split()[:3] == ["dk", "ds", "vkSj"]
     doc.close()
+
+
+def test_vowel_signs_drawn_above_stay_on_their_line(tmp_path):
+    # "lsV cSd" (सेट बैक) with the e-signs drawn as their own raised glyphs,
+    # then a second line lower down starting at the left margin.
+    objs = [("l", "Helvetica", 72, 700), ("s", "Helvetica", 74, 705), ("V", "Helvetica", 80, 700),
+            ("c", "Helvetica", 100, 700), ("S", "Helvetica", 104, 705), ("d", "Helvetica", 108, 700),
+            ("rd", "Helvetica", 72, 680)]
+    path = _make_pdf(tmp_path, objs)
+    doc = pdf.open_pdf(path)
+    p = pdf.read_page(doc, 0)
+    lines = pdf.lines_of(p.spans)
+    assert len(lines) == 2
+    text = convert.page_text(p, {p.spans[0].font})
+    assert text.split("\n")[0].strip() == "सेट बैक" and text.split("\n")[1].strip() == "तक"
+    doc.close()

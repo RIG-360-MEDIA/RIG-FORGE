@@ -166,20 +166,27 @@ def render_gray(pdf, index: int, dpi: int, max_pixels: int = 16_000_000):
 # ── PyMuPDF-shaped view of the spans, for the vendored krutidev module ────────
 
 def lines_of(spans: list) -> list:
-    """Spans grouped into lines (same baseline band), each sorted left to right.
-    A span that starts after a visible gap gets a leading space: pdfium text
-    objects often hold one word, with the spaces left to positioning."""
-    ordered = sorted(spans, key=lambda s: (-(s.y0 + s.y1) / 2, s.x0))
+    """Spans grouped into lines in CONTENT order (the order they were typed).
+
+    Kruti Dev text depends on keystroke order (the ि key comes before its
+    consonant, the reph after its syllable), and its vowel signs are drawn as
+    separate glyphs above or below the line: sorting by position put them on
+    lines of their own in the first pilot (15% of words started with a vowel
+    sign). A new line starts only at a carriage return (lower and back to the
+    left) or a jump of more than 1.5 line heights."""
     lines: list = []
-    for s in ordered:
+    for s in spans:
         if lines:
-            ref = lines[-1][0]
-            mid = (s.y0 + s.y1) / 2
-            if ref.y0 - 0.2 * ref.height <= mid <= ref.y1 + 0.2 * ref.height:
-                lines[-1].append(s)
+            line = lines[-1]
+            ref, prev = line[0], line[-1]
+            h = ref.height
+            dy = (s.y0 + s.y1) / 2 - (ref.y0 + ref.y1) / 2
+            carriage_return = dy < -0.9 * h or (dy < -0.6 * h and s.x0 < prev.x1 - h)
+            if not carriage_return and abs(dy) <= 1.5 * h:
+                line.append(s)
                 continue
         lines.append([s])
-    return [sorted(line, key=lambda s: s.x0) for line in lines]
+    return lines
 
 
 def _shim_dict(spans: list) -> dict:
