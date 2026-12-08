@@ -14,7 +14,7 @@ import { extractText } from '@/lib/nas/extract'
 import { getOrgId } from '@/lib/tenant-context'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { embedQuery } from '@/lib/rag/embeddings'
-import { searchChunksConstrained } from '@/lib/rag/qdrant'
+import { SearchIndexUnavailableError, searchChunksConstrained } from '@/lib/rag/qdrant'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 
 export function buildNasTools(): ToolSet {
@@ -40,7 +40,8 @@ export function buildNasTools(): ToolSet {
             items: r.items.slice(0, 100).map((i) => ({ name: i.name, type: i.isDir ? 'folder' : 'file', size: i.size })),
           }
         } catch (e) {
-          return { error: e instanceof Error ? e.message : 'list failed' }
+          console.error('[nas_list]', e instanceof Error ? e.message : e)
+          return { error: 'The folder could not be listed just now.' }
         }
       },
     }),
@@ -81,7 +82,8 @@ export function buildNasTools(): ToolSet {
           }
           return { query, sort: sort ?? 'relevance', matches: all.slice(0, 50) }
         } catch (e) {
-          return { error: e instanceof Error ? e.message : 'search failed' }
+          console.error('[nas_search]', e instanceof Error ? e.message : e)
+          return { error: 'File search failed. Try again in a moment.' }
         }
       },
     }),
@@ -104,7 +106,8 @@ export function buildNasTools(): ToolSet {
           const text = maskSensitive(await extractText(path, buf)).text
           return { server, path, bytes: buf.length, content: wrapUntrusted(text, `${server}:${path}`) }
         } catch (e) {
-          return { error: e instanceof Error ? e.message : 'read failed' }
+          console.error('[nas_read]', e instanceof Error ? e.message : e)
+          return { error: 'The file could not be read just now.' }
         }
       },
     }),
@@ -114,7 +117,8 @@ export function buildNasTools(): ToolSet {
         'Search the CONTENT of the documents on the NAS (PDF, Word, Excel, text; every file on the NAS, however it got there) by meaning, not filename, and return the most relevant passages, e.g. "what does the spec say about fire rating" or "find the clause about payment terms". Pass the user\'s whole question. Each result includes the source file so you can cite it. If it returns nothing, fall back to nas_search + nas_read.',
       inputSchema: z.object({
         query: z.string().describe('A question or phrase describing what you\'re looking for, e.g. "fire rating requirements for the lobby".'),
-        limit: z.number().optional().describe('Max passages to return (default 6).'),
+        // Gap A11: bounded; a model asking for 10,000 passages gets 12.
+        limit: z.number().int().min(1).max(12).optional().describe('Max passages to return (default 6, at most 12).'),
       }),
       execute: async ({ query, limit }) => {
         if (!isNasEnabled()) return { error: 'NAS not available' }
@@ -140,7 +144,8 @@ export function buildNasTools(): ToolSet {
             })),
           }
         } catch (e) {
-          return { error: e instanceof Error ? e.message : 'semantic search failed' }
+          console.error('[nas_semantic_search]', e instanceof Error ? e.message : e)
+          return { error: e instanceof SearchIndexUnavailableError ? 'Document search is unavailable right now.' : 'Document search failed. Try again in a moment.' }
         }
       },
     }),

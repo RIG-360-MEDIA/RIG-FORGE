@@ -101,9 +101,26 @@ def log(msg):
 
 # ── Forge-compatible chunking and ids ─────────────────────────────────────────
 
+_JOINERS = {"\u094d", "\u200d", "\u200c"}  # virama, ZWJ, ZWNJ: the next letter belongs to this cluster
+
+
+def boundary_at_or_before(s, idx):
+    """Gap E4 (port of lib/rag/chunk.ts boundaryAtOrBefore, without a grapheme
+    library): move a cut back so a chunk never starts with a combining mark
+    (Devanagari vowel sign, nukta, virama) or right after a virama/joiner."""
+    if idx <= 0:
+        return 0
+    if idx >= len(s):
+        return len(s)
+    i = idx
+    while i > 0 and (unicodedata.category(s[i])[0] == "M" or s[i - 1] in _JOINERS):
+        i -= 1
+    return i
+
+
 def chunk_text(text, target=TARGET_CHARS, overlap=OVERLAP_CHARS):
-    """Port of lib/rag/chunk.ts chunkText."""
-    clean = text.replace("\r\n", "\n").strip()
+    """Port of lib/rag/chunk.ts chunkText (NFC, cluster-safe cuts: gap E4)."""
+    clean = unicodedata.normalize("NFC", text).replace("\r\n", "\n").strip()
     if not clean:
         return []
     target = max(1, int(target))
@@ -116,14 +133,22 @@ def chunk_text(text, target=TARGET_CHARS, overlap=OVERLAP_CHARS):
         if len(p) <= target:
             pieces.append(p)
             continue
-        for i in range(0, len(p), target - overlap):
-            pieces.append(p[i:i + target])
+        i = 0
+        while i < len(p):
+            end = boundary_at_or_before(p, i + target)
+            if end <= i:
+                end = min(len(p), i + target)
+            pieces.append(p[i:end])
+            if end >= len(p):
+                break
+            nxt = boundary_at_or_before(p, end - overlap)
+            i = nxt if nxt > i else end
     chunks, buf = [], ""
     for piece in pieces:
         candidate = f"{buf}\n\n{piece}" if buf else piece
         if len(candidate) > target and buf:
             chunks.append(buf)
-            tail = buf[max(0, len(buf) - overlap):]
+            tail = buf[boundary_at_or_before(buf, max(0, len(buf) - overlap)):]
             buf = f"{tail}\n\n{piece}"
         else:
             buf = candidate
@@ -400,7 +425,7 @@ def db():
     c = sqlite3.connect(STATE_DB)
     c.execute("""CREATE TABLE IF NOT EXISTS files (
         server TEXT, path TEXT, size INTEGER, mtime INTEGER,
-        status TEXT,            -- PENDING | INDEXED | FAILED | GAVE_UP
+        status TEXT,            -- PENDING | INDEXED | NO_TEXT | FAILED | GAVE_UP
         chunks INTEGER DEFAULT 0, content_hash TEXT, error TEXT,
         attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0,
         indexed_at REAL, seen_walk INTEGER,
@@ -523,18 +548,25 @@ def index_one(c, server, path, size):
         h = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
         row = c.execute("SELECT content_hash, chunks FROM files WHERE server=? AND path=?", (server, path)).fetchone()
         if row and row[0] == h:
-            c.execute("UPDATE files SET status='INDEXED', error=NULL, attempts=0 WHERE server=? AND path=?", (server, path))
+            # Same text as before: keep NO_TEXT for a file that had no readable passage (E6).
+            c.execute("UPDATE files SET status=CASE WHEN coalesce(chunks,0)=0 THEN 'NO_TEXT' ELSE 'INDEXED' END, "
+                      "error=CASE WHEN coalesce(chunks,0)=0 THEN error ELSE NULL END, attempts=0 WHERE server=? AND path=?", (server, path))
             c.commit()
             return "unchanged"
         chunks = substantive(chunk_text(text))
         if chunks:
             upsert(server, path, chunks, embed(chunks))
         prune(server, path, len(chunks))
-        warn = note
         if not chunks:
-            warn = "no passage had enough readable text to index"
+            # Gap E6: no readable passage is not "indexed". NO_TEXT rows are
+            # listed for review (a scan needing OCR, a broken font map) and are
+            # not retried until the file changes.
+            c.execute("UPDATE files SET status='NO_TEXT', chunks=0, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=? "
+                      "WHERE server=? AND path=?", (h, "no passage had enough readable text; needs OCR or review", time.time(), server, path))
+            c.commit()
+            return "no readable text"
         c.execute("UPDATE files SET status='INDEXED', chunks=?, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=? "
-                  "WHERE server=? AND path=?", (len(chunks), h, warn, time.time(), server, path))
+                  "WHERE server=? AND path=?", (len(chunks), h, note, time.time(), server, path))
         c.commit()
         return f"{len(chunks)} passages"
     except Exception as e:

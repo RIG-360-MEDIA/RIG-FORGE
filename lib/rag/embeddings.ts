@@ -414,7 +414,8 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
 
 /** Embed a single search query. */
 export async function embedQuery(text: string): Promise<number[]> {
-  const [vec] = await embedRaw([PREFIX.query + text], queryLimits())
+  // Same Unicode form as indexed passages (lib/rag/chunk.ts, gap E4).
+  const [vec] = await embedRaw([PREFIX.query + text.normalize('NFC')], queryLimits())
   if (!vec) throw new Error('HF embeddings returned no vector')
   return vec
 }

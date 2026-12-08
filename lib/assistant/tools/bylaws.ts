@@ -12,7 +12,7 @@ import { isNasEnabled } from '@/lib/nas/client'
 import { getOrgId } from '@/lib/tenant-context'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { embedQuery } from '@/lib/rag/embeddings'
-import { searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
+import { SearchIndexUnavailableError, searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 
 export function buildBylawsTools(): ToolSet {
@@ -22,7 +22,8 @@ export function buildBylawsTools(): ToolSet {
         'Search Trijya\'s bylaws and building codes (local bylaws, NBC, Hindi government orders) by meaning, e.g. "setback for a 200 sq m residential plot" or "FAR for a 2000 sq m plot". Pass the user\'s whole question, including any plot area. Every passage returned mentions each regulation topic in the question and, when a plot area is given, covers that area, in a table for the use named (residential, commercial, hospital, ...); `matchedRow` is the table row that applies, `section` its clause and `values` the row read against its column labels. Separate from general NAS file search.',
       inputSchema: z.object({
         query: z.string().describe('A question or phrase describing the bylaw topic, e.g. "maximum building height in residential zones".'),
-        limit: z.number().optional().describe('Max passages to return (default 6).'),
+        // Gap A11: bounded; a model asking for 10,000 passages gets 12.
+        limit: z.number().int().min(1).max(12).optional().describe('Max passages to return (default 6, at most 12).'),
       }),
       execute: async ({ query, limit }) => {
         if (!isNasEnabled()) return { error: 'Bylaws search is not available' }
@@ -50,7 +51,9 @@ export function buildBylawsTools(): ToolSet {
             })),
           }
         } catch (e) {
-          return { error: e instanceof Error ? e.message : 'bylaws search failed' }
+          // Gap A11: the detail goes to the log; the model and user get a plain message.
+          console.error('[bylaws_search]', e instanceof Error ? e.message : e)
+          return { error: e instanceof SearchIndexUnavailableError ? 'Bylaws search is unavailable right now.' : 'Bylaws search failed. Try again in a moment.' }
         }
       },
     }),

@@ -140,6 +140,14 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
     )
     await pruneStaleChunks(organizationId, server, path, chunks.length, collection)
 
+    // Gap E6: a file with no readable passage is a failure to look at (a scan
+    // that needs OCR, a broken font map), not "indexed with 0 chunks", which
+    // hid 4 bylaws that answered nothing. FAILED rows show in the tracker and
+    // the retry queue.
+    if (chunks.length === 0) {
+      return await fail(`no readable text: ${skipped} near-empty passage(s) and nothing else; needs OCR or review`, contentHash)
+    }
+
     // A non-null `error` on an INDEXED row is a WARNING, used to make partial
     // indexing visible instead of silent — that silence is what hid the old
     // 12,000-character cap.
@@ -147,7 +155,6 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
     if (extracted.truncated) warnings.push(`only the first ${extracted.text.length.toLocaleString('en-US')} characters were indexed (RAG_MAX_TEXT_CHARS)`)
     if (ocrUsed) warnings.push('text was recovered via OCR (connector) — may contain recognition errors')
     if (preExtracted?.note) warnings.push(preExtracted.note)
-    if (chunks.length === 0 && skipped > 0) warnings.push(`no passage had enough readable text to index (${skipped} near-empty skipped)`)
     const warning = warnings.length ? warnings.join('; ') : undefined
     await tracker.save(key, {
       status: 'INDEXED', contentHash, chunkCount: chunks.length, error: warning ?? null, indexedAt: new Date(),
