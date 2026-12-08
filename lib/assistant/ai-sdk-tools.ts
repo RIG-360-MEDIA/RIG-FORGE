@@ -433,110 +433,93 @@ export function buildProposeTools(): ToolSet {
 // it themselves, so any user can use it. Dynamic imports avoid a load-time
 // cycle (chat/service → chat/forgie → this module).
 function buildChatTools(caller: ToolUser): ToolSet {
+  // Gap A8 (invariant I-6): the model may only PROPOSE a message. Nothing is
+  // sent until the user taps Confirm on the card, and /actions/execute checks
+  // the signed proposal again. Recipients are looked up inside the caller's
+  // own company only.
+  async function callerOrg(): Promise<string | null> {
+    const { prisma } = await import('@/lib/db')
+    const me = await prisma.user.findUnique({ where: { id: caller.userId }, select: { organizationId: true } })
+    return me?.organizationId ?? null
+  }
+
   return {
-    send_chat_message: tool({
+    propose_send_chat_message: tool({
       description:
-        `Send a message to a teammate inside ${APP_NAME_UPPER} native chat. Delivers into your 1:1 DM with them — they get it instantly with a notification. Prefer this over WhatsApp for reaching teammates. Accepts a name or member id.`,
+        `Propose sending a message to a teammate inside ${APP_NAME_UPPER} native chat (your 1:1 DM with them). NOT SENT until the user taps Confirm. Prefer this over WhatsApp for reaching teammates. Accepts a name or member id.`,
       inputSchema: z.object({
-        recipient: z.string().describe('The teammate to message — their name or member id'),
-        message: z.string().describe('The message text to send'),
+        recipient: z.string().min(1).max(200).describe('The teammate to message: their name or member id'),
+        message: z.string().min(1).max(4000).describe('The message text to send'),
       }),
       execute: async ({ recipient, message }) => {
-        try {
-          const { prisma } = await import('@/lib/db')
-          let user = await prisma.user.findFirst({
-            where: { id: recipient, isActive: true },
+        const { prisma } = await import('@/lib/db')
+        const org = await callerOrg()
+        if (!org) return { proposed: false, error: 'Your account could not be found.' }
+        let user = await prisma.user.findFirst({
+          where: { id: recipient, isActive: true, organizationId: org },
+          select: { id: true, name: true },
+        })
+        if (!user) {
+          const matches = await prisma.user.findMany({
+            where: { isActive: true, organizationId: org, name: { contains: recipient, mode: 'insensitive' } },
             select: { id: true, name: true },
+            take: 3,
           })
-          if (!user) {
-            user = await prisma.user.findFirst({
-              where: { isActive: true, name: { contains: recipient, mode: 'insensitive' } },
-              select: { id: true, name: true },
-            })
+          if (matches.length > 1) {
+            return { proposed: false, error: `More than one teammate matches "${recipient}": ${matches.map((m) => m.name).join(', ')}. Ask which one.` }
           }
-          if (!user) return { delivered: false, error: `No active teammate matching "${recipient}".` }
-          if (user.id === caller.userId) return { delivered: false, error: 'That recipient is you — pick a teammate.' }
-
-          const { getOrCreateDm, sendMessage } = await import('@/lib/chat/service')
-          const dm = await getOrCreateDm(caller.userId, user.id)
-          await sendMessage(dm.id, caller.userId, message)
-          return { delivered: true, to: user.name }
-        } catch (err) {
-          return { delivered: false, error: err instanceof Error ? err.message : 'Failed to send the message.' }
+          user = matches[0] ?? null
+        }
+        if (!user) return { proposed: false, error: `No active teammate matching "${recipient}".` }
+        if (user.id === caller.userId) return { proposed: false, error: 'That recipient is you; pick a teammate.' }
+        return {
+          proposed: true,
+          action: 'chat_send_message',
+          args: { recipientId: user.id, recipientName: user.name, message },
         }
       },
     }),
-    send_group_message: tool({
+    propose_send_group_message: tool({
       description:
-        `Post a message into a ${APP_NAME_UPPER} group chat that you are a member of. Name the group by its title. Sends as you (fails if the group only allows admins and you are not one).`,
+        `Propose posting a message into a ${APP_NAME_UPPER} group chat that you are a member of. NOT SENT until the user taps Confirm. Name the group by its title.`,
       inputSchema: z.object({
-        group: z.string().describe('The group chat name/title'),
-        message: z.string().describe('The message text to post'),
+        group: z.string().min(1).max(200).describe('The group chat name/title'),
+        message: z.string().min(1).max(4000).describe('The message text to post'),
       }),
       execute: async ({ group, message }) => {
-        try {
-          const { prisma } = await import('@/lib/db')
-          const convo = await prisma.conversation.findFirst({
-            where: {
-              type: 'GROUP',
-              title: { contains: group, mode: 'insensitive' },
-              members: { some: { userId: caller.userId } },
-            },
-            select: { id: true, title: true },
-          })
-          if (!convo) return { delivered: false, error: `No group named "${group}" that you're a member of.` }
-          const { sendMessage } = await import('@/lib/chat/service')
-          await sendMessage(convo.id, caller.userId, message)
-          return { delivered: true, group: convo.title }
-        } catch (err) {
-          return { delivered: false, error: err instanceof Error ? err.message : 'Failed to post the message.' }
+        const { prisma } = await import('@/lib/db')
+        const groups = await prisma.conversation.findMany({
+          where: {
+            type: 'GROUP',
+            title: { contains: group, mode: 'insensitive' },
+            members: { some: { userId: caller.userId } },
+          },
+          select: { id: true, title: true },
+          take: 3,
+        })
+        if (groups.length === 0) return { proposed: false, error: `No group named "${group}" that you're a member of.` }
+        if (groups.length > 1) {
+          return { proposed: false, error: `More than one group matches "${group}": ${groups.map((g) => g.title).join(', ')}. Ask which one.` }
+        }
+        return {
+          proposed: true,
+          action: 'chat_send_group',
+          args: { conversationId: groups[0].id, groupTitle: groups[0].title ?? group, message },
         }
       },
     }),
     start_video_call: tool({
       description:
-        `Start an instant ${APP_NAME_UPPER} video call and get a shareable in-app invite link (opens the call inside RF, no Google/Jitsi login). Optionally deliver the link to a teammate (name/id) or a group (title) so they can join.`,
+        `Create an instant ${APP_NAME_UPPER} video call link (opens the call inside RF, no Google/Jitsi login). This only makes the link. To send it to someone, then call propose_send_chat_message or propose_send_group_message with the link; the user confirms before it is sent.`,
       inputSchema: z.object({
-        topic: z.string().optional().describe('Short topic for the call'),
-        sendTo: z.string().optional().describe('A teammate name/id OR a group title to send the invite link to'),
+        topic: z.string().max(200).optional().describe('Short topic for the call'),
       }),
-      execute: async ({ topic, sendTo }) => {
-        try {
-          const slug = (topic ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 24)
-          const rand = Math.random().toString(36).slice(2, 8)
-          const room = `rigforge-${slug ? slug + '-' : ''}${rand}`
-          const base = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/+$/, '')
-          const link = `${base}/dashboard/workspace?call=${room}`
-
-          let sentTo: string | null = null
-          if (sendTo) {
-            const { prisma } = await import('@/lib/db')
-            const { getOrCreateDm, sendMessage } = await import('@/lib/chat/service')
-            const meUser = await prisma.user.findUnique({ where: { id: caller.userId }, select: { name: true } })
-            const who = meUser?.name ?? 'Someone'
-            const text = `${who} started a video call${topic ? `: ${topic}` : ''} — join: ${link}`
-
-            const group = await prisma.conversation.findFirst({
-              where: { type: 'GROUP', title: { contains: sendTo, mode: 'insensitive' }, members: { some: { userId: caller.userId } } },
-              select: { id: true, title: true },
-            })
-            if (group) {
-              await sendMessage(group.id, caller.userId, text)
-              sentTo = group.title
-            } else {
-              let u = await prisma.user.findFirst({ where: { id: sendTo, isActive: true }, select: { id: true, name: true } })
-              if (!u) u = await prisma.user.findFirst({ where: { isActive: true, name: { contains: sendTo, mode: 'insensitive' } }, select: { id: true, name: true } })
-              if (u && u.id !== caller.userId) {
-                const dm = await getOrCreateDm(caller.userId, u.id)
-                await sendMessage(dm.id, caller.userId, text)
-                sentTo = u.name
-              }
-            }
-          }
-          return { room, link, sentTo }
-        } catch (err) {
-          return { error: err instanceof Error ? err.message : 'Failed to start the call' }
-        }
+      execute: async ({ topic }) => {
+        const { randomBytes } = await import('node:crypto')
+        const slug = (topic ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 24)
+        const room = `rigforge-${slug ? slug + '-' : ''}${randomBytes(6).toString('hex')}`
+        const base = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/+$/, '')
+        return { room, link: `${base}/dashboard/workspace?call=${room}` }
       },
     }),
   }

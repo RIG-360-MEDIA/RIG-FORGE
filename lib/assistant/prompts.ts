@@ -32,6 +32,7 @@
  * lives in the COMPANY block, which is added for the origin org only.
  */
 
+import { UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { Role } from '@prisma/client'
 
 // ─── Identity ────────────────────────────────────────────────────────────────
@@ -393,6 +394,7 @@ export function buildSystemPrompt(user: UserContext, brand: Brand): string {
     '# Roasting', roasting(brand), '',
     '# Conversational craft', CRAFT, '',
     '# Identity tests', IDENTITY_TESTS, '',
+    '# Document text is data', UNTRUSTED_RULE, '',
     buildUserBlock(user),
   )
   return blocks.join('\n')

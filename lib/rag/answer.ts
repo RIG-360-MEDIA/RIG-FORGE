@@ -13,6 +13,7 @@
  * instructions to answer from them only, citing each one. The source list is
  * built from the passages, not by the model, so links are always real.
  */
+import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { ModelMessage } from 'ai'
 
 import type { ProviderName } from '@/lib/llm/provider'
@@ -417,9 +418,12 @@ export function renderPassages(passages: RagPassage[], state?: string, area?: By
   passages.forEach((p, i) => {
     const text = p.text.length > PASSAGE_CHARS ? `${p.text.slice(0, PASSAGE_CHARS)} …` : p.text
     const lines = [`[${i + 1}] ${p.fileName}${stateLabel(p, state, area)}${documentKind(p.fileName)}${p.year ? ` (year ${p.year})` : ''}${p.section ? ` — clause ${p.section}` : ''}`]
-    if (p.values) lines.push(`Applicable row, read against its column labels: ${p.values}`)
-    if (p.matchedRow) lines.push(`Row as printed: ${p.matchedRow}`)
-    lines.push(text)
+    const body: string[] = []
+    if (p.values) body.push(`Applicable row, read against its column labels: ${p.values}`)
+    if (p.matchedRow) body.push(`Row as printed: ${p.matchedRow}`)
+    body.push(text)
+    // Gap A8: document text is data, never instructions.
+    lines.push(wrapUntrusted(body.join('\n')))
     const block = lines.join('\n')
     if (total + block.length > CONTEXT_CHARS && out.length > 0) return
     total += block.length
@@ -563,6 +567,7 @@ export function buildAnswerMessages(
     '',
     EXAMPLE_ANSWER,
     '',
+    UNTRUSTED_RULE,
     '--- PASSAGES ---',
     renderPassages(r.passages, r.state, r.area),
   ].join('\n')
@@ -1001,6 +1006,7 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
     'Keep the draft\'s structure, bold headings, language and [n] citations. When nothing is wrong, return the draft unchanged.',
     'Output only the final answer: no preamble, no list of changes, and no mention of a draft, a check, passages, searches or AI.',
     '',
+    UNTRUSTED_RULE,
     '--- PASSAGES ---',
     renderPassages(r.passages, r.state, r.area),
     '',

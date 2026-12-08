@@ -4,6 +4,7 @@
  * and app/api/nas/bylaws/reindex). Kept independent from nas_semantic_search
  * so bylaws answers are never diluted by unrelated drawings/specs/misc files.
  */
+import { wrapUntrusted } from '@/lib/security/untrusted'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 
@@ -42,7 +43,7 @@ export function buildBylawsTools(): ToolSet {
             }),
             matches: hits.map((h) => ({
               server: h.server, path: h.path, fileName: h.fileName,
-              score: Math.round(h.score * 1000) / 1000, matchType: h.matchType, excerpt: h.text,
+              score: Math.round(h.score * 1000) / 1000, matchType: h.matchType, excerpt: wrapUntrusted(h.text, h.fileName),
               ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow } : {}),
               ...('section' in h && h.section ? { section: h.section } : {}),
               ...('values' in h && h.values ? { values: h.values } : {}),

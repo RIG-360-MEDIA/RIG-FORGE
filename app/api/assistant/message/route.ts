@@ -864,6 +864,14 @@ function buildActionLabel(
     : undefined
 
   switch (action) {
+    case 'chat_send_message': {
+      const msg = typeof args.message === 'string' ? args.message : ''
+      return `Send chat message to ${String(args.recipientName ?? 'teammate')}: "${msg.slice(0, 500)}${msg.length > 500 ? '...' : ''}"`
+    }
+    case 'chat_send_group': {
+      const msg = typeof args.message === 'string' ? args.message : ''
+      return `Post in group "${String(args.groupTitle ?? '')}": "${msg.slice(0, 500)}${msg.length > 500 ? '...' : ''}"`
+    }
     case 'create_task': {
       const title = typeof args.title === 'string' ? args.title : 'New task'
       const due = typeof args.dueDate === 'string' ? ` (due ${args.dueDate.slice(0, 10)})` : ''

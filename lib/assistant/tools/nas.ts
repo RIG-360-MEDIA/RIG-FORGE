@@ -4,6 +4,7 @@
  * isNasEnabled() so only the NAS-owning org (Trijya) ever gets them. Read
  * supports text + spreadsheets today; other binaries return metadata.
  */
+import { wrapUntrusted } from '@/lib/security/untrusted'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 
@@ -96,7 +97,7 @@ export function buildNasTools(): ToolSet {
         try {
           const buf = await nasFetchBytes(server, path)
           const text = await extractText(path, buf)
-          return { server, path, bytes: buf.length, content: text }
+          return { server, path, bytes: buf.length, content: wrapUntrusted(text, `${server}:${path}`) }
         } catch (e) {
           return { error: e instanceof Error ? e.message : 'read failed' }
         }
@@ -127,7 +128,7 @@ export function buildNasTools(): ToolSet {
             }),
             matches: hits.map((h) => ({
               server: h.server, path: h.path, fileName: h.fileName,
-              score: Math.round(h.score * 1000) / 1000, matchType: h.matchType, excerpt: h.text,
+              score: Math.round(h.score * 1000) / 1000, matchType: h.matchType, excerpt: wrapUntrusted(h.text, h.fileName),
               ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow } : {}),
               ...('section' in h && h.section ? { section: h.section } : {}),
               ...('values' in h && h.values ? { values: h.values } : {}),
