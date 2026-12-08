@@ -161,8 +161,8 @@ export function samePlace(a: string, b: string): boolean {
 /**
  * A state's search, narrowed by what the registry says about each document
  * (the folder decides the state otherwise, lib/rag/regions.ts): out go a
- * document the review placed in another state, a national code or model
- * regulation filed in the state's folder, and, when the question names a
+ * document the review placed in another state or in none (a national code,
+ * model or guidance filed in the state's folder), and, when the question names a
  * city or authority, a document that applies to a different city (Greater
  * Noida's regulations for a Lucknow plot). Documents the registry does not
  * know, or knows without a place, stay. It only ever narrows.
@@ -174,7 +174,8 @@ export function registryStateScope(index: VersionIndex, paths: string[], state: 
     if (!v) return true
     if (v.docType === 'model_regulation') return false
     if (v.jurisdictionState && v.jurisdictionState !== state) return false
-    if (!v.jurisdictionState && v.docType === 'national_code') return false
+    // Reviewed as national (no state): a CPWD compendium or an MoUD model filed in a state's folder.
+    if (!v.jurisdictionState) return false
     if (city && v.jurisdictionCity && !samePlace(v.jurisdictionCity, city)) return false
     return true
   })
