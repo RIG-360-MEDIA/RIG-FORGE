@@ -24,7 +24,7 @@ export const runtime = 'nodejs'
 //   {"type":"status","text":"..."}                                         what is happening before text arrives
 //   {"type":"text","delta":"..."}                                          the answer (cross-checked), as it is written
 //   {"type":"sources","sources":[{n,fileName,section,quote,pdfUrl,sourceUrl}]}  the documents it cited
-//   {"type":"done","provider":...,"model":...}                             last
+//   {"type":"done","provider":...,"model":...,"queryLogId":...}            last (queryLogId for feedback)
 //
 // When neither this search nor a wider second one answers the question, the
 // reply says so and what was searched ("notfound" frame first); it is never
@@ -74,6 +74,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       try {
         write({ type: 'matches', ...matchesFrame(retrieval) })
         let meta = null
+        let queryLogId: string | null = null
         if (isAssistantEnabled()) {
           const brand = await getOrgIdentity(orgId)
           const out = await answerNeverNotFound({
@@ -104,14 +105,15 @@ export async function POST(request: NextRequest): Promise<Response> {
             write({ type: 'text', delta: text })
             write({ type: 'sources', sources: answerReferences(text, out.retrieval.passages, 'bylaws') })
           }
-          logRagQuery({
+          queryLogId = logRagQuery({
             organizationId: orgId, userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query,
             outcome: out.notFound ? 'not_found' : out.text.trim() ? 'answered' : 'no_provider',
             retrieval: out.retrieval ?? retrieval, cited, provider: meta?.provider ?? null, model: meta?.model ?? null,
             latencyMs: Date.now() - startedAt,
           })
         }
-        write({ type: 'done', provider: meta?.provider ?? null, model: meta?.model ?? null })
+        // queryLogId: the answer's RagQueryLog row, for thumbs up/down (gap G4).
+        write({ type: 'done', provider: meta?.provider ?? null, model: meta?.model ?? null, queryLogId })
       } catch (error) {
         console.error('[POST /api/nas/bylaws/answer] stream:', error)
         try { write({ type: 'error', error: 'Could not write an answer. The passages above are still from the bylaws.' }) } catch { /* closed */ }

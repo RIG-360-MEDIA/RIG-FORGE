@@ -209,7 +209,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         }
         if (docs) {
           const answered = await streamDocumentAnswer(docs, (d) => write(controller, { type: 'text', delta: d }))
-          logRagQuery({
+          const queryLogId = logRagQuery({
             organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.retrieval.source,
             question: args.content, outcome: answered.outcome, retrieval: answered.retrieval, cited: answered.cited,
             provider: answered.provider, model: answered.model, latencyMs: answered.latencyMs,
@@ -217,6 +217,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
           write(controller, {
             type: 'done', provider: answered.provider ?? 'rag', model: answered.model ?? 'rag',
             fallback: false, latencyMs: answered.latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[docs.retrieval.source]],
+            queryLogId,
           })
           await persistAssistant(args.conversationId, answered.text, {
             provider: answered.provider ?? 'rag',
@@ -227,7 +228,8 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
             toolCalls: [{
               name: RAG_TOOL[docs.retrieval.source],
               args: { query: docs.retrieval.query },
-              result: { passages: docs.retrieval.passages.length, allMatched: docs.retrieval.allMatched },
+              // queryLogId: lets the reloaded conversation offer feedback (gap G4).
+              result: { passages: docs.retrieval.passages.length, allMatched: docs.retrieval.allMatched, queryLogId },
               errored: false,
             }],
           })

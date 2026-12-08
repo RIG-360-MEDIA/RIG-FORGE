@@ -4,6 +4,7 @@ import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 import type { ChatMessage } from '@/store/assistantStore'
 import ActionCard from './ActionCard'
 import SourceDetails, { isSourceLink } from './SourceDetails'
+import FeedbackBar from './FeedbackBar'
 
 export default function Message({
   msg,
@@ -59,6 +60,13 @@ export default function Message({
           </div>
         )}
       </div>
+
+      {/* Thumbs up/down on document answers (gap G4). */}
+      {!isUser && msg.queryLogId && (
+        <div className="max-w-[85%] px-1">
+          <FeedbackBar queryLogId={msg.queryLogId} compact />
+        </div>
+      )}
 
       {/* Provider/cache/fallback meta is intentionally NOT shown to users —
           which LLM served the reply is an internal detail. (Still tracked in
