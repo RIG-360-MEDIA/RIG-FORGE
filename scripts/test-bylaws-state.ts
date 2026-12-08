@@ -240,7 +240,7 @@ async function main() {
   const yearOf = (p: string) => r.passages.find((x) => x.path === p)?.year
   check('each passage carries its year: 2023 from the title page, 2011 from the file name', yearOf(UK) === 2023 && yearOf(UK_OLD) === 2011, `${yearOf(UK)} / ${yearOf(UK_OLD)}`)
   check('the answer prompt shows each year and asks for the latest bylaws',
-    prompt.includes('(year 2023)') && prompt.includes('(year 2011)') && /Latest bylaws first/.test(prompt) && /never assumed to be the latest/.test(prompt))
+    prompt.includes('(year 2023, estimated)') && prompt.includes('(year 2011, estimated)') && /Latest bylaws first/.test(prompt) && /never assumed to be the latest/.test(prompt))
 
   console.log('\n## Cross-check before the answer is shown (fake model)')
   const nNew = r.passages.findIndex((p) => p.path === UK) + 1
@@ -275,12 +275,12 @@ async function main() {
   ].join('\n')
   const a = await run()
   check('only the cross-checked answer is shown; the draft never is', body(a.shown) === llm.verify && !a.shown.includes('Under the MDDA Building Bye-laws 2011'), a.shown)
-  check('  its first line names the document and its year (code, not the model)', a.shown.startsWith(`**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2023 [${nNew}]\n`), a.shown.split('\n')[0])
+  check('  its first line names the document and its year (code, not the model)', a.shown.startsWith(`**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2023, estimated [${nNew}]\n`), a.shown.split('\n')[0])
   check('  one draft, then one cross-check', a.roles === 'draft,verify', a.roles)
   check('  the user is told it is being cross-checked', a.statuses.includes('Cross-checking the answer against the latest bylaws…'), a.statuses.join(' | '))
   const verifyCall = llmCalls.find((c) => c.role === 'verify')?.system ?? ''
   check('  the cross-check is given the draft, the years, the latest year and the state rule',
-    verifyCall.includes('Under the MDDA Building Bye-laws 2011, the front setback is 6.0 m') && verifyCall.includes('(year 2023)') && verifyCall.includes('(year 2011)') &&
+    verifyCall.includes('Under the MDDA Building Bye-laws 2011, the front setback is 6.0 m') && verifyCall.includes('(year 2023, estimated)') && verifyCall.includes('(year 2011, estimated)') &&
     verifyCall.includes('The latest year among these passages is 2023') && verifyCall.includes("Only Uttarakhand's own documents were searched"))
   check('  and never a document outside the state', !verifyCall.includes('UP Building Bylaws') && !verifyCall.includes('NBC 2016') && !verifyCall.includes('Standardized'))
   const refs = ans.answerReferences(a.out.text, r.passages, 'bylaws')

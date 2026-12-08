@@ -343,7 +343,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                   )}
                   {(m.docDate || m.year) && (
                     <span className="text-[11px] px-1.5 py-0.5 rounded border border-border-default text-text-secondary" title="Date of the document">
-                      {documentDateText({ date: m.docDate ?? null, year: m.year ?? null, estimated: m.dateSource === 'file_name_estimated' || m.dateSource === 'folder_estimated' })}
+                      {documentDateText({ date: m.docDate ?? null, year: m.year ?? null, estimated: m.dateSource === 'file_name_estimated' || m.dateSource === 'folder_estimated' || m.dateSource === 'estimated' })}
                     </span>
                   )}
                   {m.superseded && (

@@ -206,7 +206,8 @@ export async function searchLatestFirst(opts: {
 /** The version facts for a passage of `path`; `fallbackYear` from lib/rag/years.ts when the registry has nothing. */
 export function versionOf(path: string, index: VersionIndex, fallbackYear: number | null): PassageVersion {
   const v = index.get(path)
-  if (!v) return fallbackYear ? { year: fallbackYear } : {}
+  // No registry: the year is the old guess from a name or title page, marked as an estimate.
+  if (!v) return fallbackYear ? { year: fallbackYear, dateSource: 'estimated' } : {}
   const year = v.year ?? (v.effectiveFrom ? Number(v.effectiveFrom.slice(0, 4)) : null) ?? fallbackYear
   return {
     ...(year ? { year } : {}),
@@ -222,6 +223,7 @@ export function versionOf(path: string, index: VersionIndex, fallbackYear: numbe
 }
 
 function estimate(p: PassageVersion, hindi = false): string {
+  if (p.dateSource === 'estimated') return hindi ? ', अनुमानित' : ', estimated'
   if (!isEstimated(p.dateSource as never)) return ''
   const where = p.dateSource === 'folder_estimated' ? (hindi ? 'फ़ोल्डर के नाम से' : 'folder name') : (hindi ? 'फ़ाइल के नाम से' : 'file name')
   return hindi ? `, ${where} अनुमानित` : `, estimated from the ${where}`

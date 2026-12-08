@@ -89,6 +89,7 @@ test('searchLatestFirst: older editions only after the current ones gave nothing
 test('labels and the source line', () => {
   assert.equal(versionLabel({ docDate: '2025-04-01', dateSource: 'title_page', latestInFamily: true, familyId: 'f' }), ' (dated 01 Apr 2025) [latest version in the library]')
   assert.equal(versionLabel({ year: 2023 }), ' (year 2023)')
+  assert.equal(versionLabel({ year: 2023, dateSource: 'estimated' }), ' (year 2023, estimated)')
   assert.match(versionLabel({ year: 2016, dateSource: 'folder_estimated' }), /year 2016, estimated from the folder name/)
   const shown = [
     { fileName: 'B2025.pdf', docDate: '2025-04-01', dateSource: 'title_page', latestInFamily: true, familyId: 'f' },
