@@ -49,6 +49,8 @@ function summarise(result: unknown): Record<string, unknown> | null {
       else if (typeof v === 'number') summary[key] = v
     }
     if (typeof r.allMatched === 'boolean') summary.allMatched = r.allMatched
+    // A RagQueryLog row id (a reference, not content): feedback on reload (gap G4).
+    if (typeof r.queryLogId === 'string' && /^[0-9a-f-]{36}$/i.test(r.queryLogId)) summary.queryLogId = r.queryLogId
   } else if (Array.isArray(result)) {
     summary.count = result.length
   }

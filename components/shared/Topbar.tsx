@@ -32,6 +32,7 @@ const ADMIN_NAV = [
   { href: '/dashboard/reports', label: 'REPORTS' },
   { href: '/dashboard/issues', label: 'ISSUES' },
   { href: '/dashboard/onboarding', label: 'ONBOARDING' },
+  { href: '/dashboard/knowledge', label: 'KNOWLEDGE' },
 ] as const
 
 // Super Admin sees everything Admin sees + no additional nav items needed

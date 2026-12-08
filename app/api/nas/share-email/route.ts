@@ -6,6 +6,7 @@ import { isIdentityDocument } from '@/lib/privacy/sensitive'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasFetchBytes } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
+import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 import { sendMessage, isUserGmailEnabled, guessMimeType } from '@/lib/assistant/tools/gmail'
 import { isGoogleReauthError } from '@/lib/google/oauth'
 
@@ -37,6 +38,10 @@ export async function POST(request: NextRequest) {
   if (!server || !path || !to) return errorResponse('server, path and to are required', 400)
   if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
   if (isIdentityDocument(path) && !isAdminRole(claims.role)) return errorResponse('This file is restricted to admins', 403)
+  // Gap A4: folder access policies.
+  const access = await folderAccessOrError(claims.userId)
+  if (access instanceof Response) return access
+  if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
   const filename = path.split('/').filter(Boolean).pop() || 'file'
   try {

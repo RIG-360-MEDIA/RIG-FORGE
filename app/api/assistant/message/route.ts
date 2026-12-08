@@ -44,6 +44,7 @@ import { buildAllToolsAsync, selectRelevantTools, usesIntegrationTools, TOOL_USE
 import { signActionToken } from '@/lib/assistant/action-token'
 import { toolCallsForStorage } from '@/lib/privacy/tool-call-log'
 import { tryNasFastLane, tryNasReadIntent } from '@/lib/nas/fastlane'
+import { folderAccessFor } from '@/lib/nas/folder-access'
 import { tryPeopleFastLane } from '@/lib/people/fastlane'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
@@ -55,6 +56,7 @@ import {
 } from '@/lib/rag/answer'
 import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/lib/rag/understand'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
+import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -192,7 +194,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // found, with no tools. Runs before the filename fast-lane (which
         // would treat "find the parking rules in the bylaws" as a filename)
         // and before the cache, so the answer always reflects the index.
-        const docs = await prepareDocumentAnswer(args.conversationId, args.content)
+        const docs = await prepareDocumentAnswer(args.conversationId, args.content, args.user.id)
         if (docs && 'unavailable' in docs) {
           const msg = docs.source === 'bylaws'
             ? 'Bylaws search is unavailable right now (the office search server is not answering), so I cannot answer this from the bylaws. I do not answer bylaw questions from memory. Please try again in a few minutes.'
@@ -226,7 +228,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         }
         if (docs) {
           const answered = await streamDocumentAnswer(docs, (d) => write(controller, { type: 'text', delta: d }))
-          logRagQuery({
+          const queryLogId = logRagQuery({
             organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.retrieval.source,
             question: args.content, outcome: answered.outcome, retrieval: answered.retrieval, cited: answered.cited,
             provider: answered.provider, model: answered.model, latencyMs: answered.latencyMs,
@@ -234,6 +236,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
           write(controller, {
             type: 'done', provider: answered.provider ?? 'rag', model: answered.model ?? 'rag',
             fallback: false, latencyMs: answered.latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[docs.retrieval.source]],
+            queryLogId,
           })
           await persistAssistant(args.conversationId, answered.text, {
             provider: answered.provider ?? 'rag',
@@ -244,7 +247,8 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
             toolCalls: [{
               name: RAG_TOOL[docs.retrieval.source],
               args: docs.toolArgs,
-              result: { passages: docs.retrieval.passages.length, allMatched: docs.retrieval.allMatched },
+              // queryLogId: lets the reloaded conversation offer feedback (gap G4).
+              result: { passages: docs.retrieval.passages.length, allMatched: docs.retrieval.allMatched, queryLogId },
               errored: false,
             }],
           })
@@ -258,7 +262,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // filename index in ~ms, no LLM. Runs before the cache so file results
         // are always fresh. Only fires for the NAS-owning org and clear
         // file-search phrasing; anything else returns null.
-        const nasFast = await tryNasFastLane(args.content)
+        const nasFast = await tryNasFastLane(args.content, args.user.id)
         if (nasFast) {
           write(controller, { type: 'text', delta: nasFast })
           write(controller, {
@@ -295,7 +299,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // "read/summarize <file>" → resolve + extract the file here, then answer
         // in ONE generation with no tools. Avoids the slow/fragile agentic
         // tool loop; local-first so it's fast and reliable.
-        const nasRead = await tryNasReadIntent(args.content)
+        const nasRead = await tryNasReadIntent(args.content, args.user.id)
         if (nasRead) {
           const sys =
             `You are Forgie. Answer the user's question about the file "${nasRead.name}" ` +
@@ -713,6 +717,8 @@ interface DocumentAnswerPlan {
   history: Array<{ role: 'user' | 'assistant'; content: string }>
   /** Stored with the turn, so a follow-up keeps the place, use and plot (gap B12). */
   toolArgs: DocumentToolArgs
+  /** Gap A4: drops passages from folders the user may not open (NAS documents). */
+  restrict: (r: RagRetrieval) => RagRetrieval
 }
 
 /** Answered without a search (lib/rag/understand.ts): a clarifying question
@@ -737,7 +743,7 @@ interface SearchUnavailable {
   source: RagSource
 }
 
-async function prepareDocumentAnswer(conversationId: string, content: string): Promise<DocumentAnswerPlan | DocumentReply | SearchUnavailable | null> {
+async function prepareDocumentAnswer(conversationId: string, content: string, userId: string): Promise<DocumentAnswerPlan | DocumentReply | SearchUnavailable | null> {
   if (!isNasEnabled()) return null
   const available = { bylaws: isBylawsIndexingEnabled(), nas: isRagIndexingEnabled() }
   if (!available.bylaws && !available.nas) return null
@@ -771,8 +777,15 @@ async function prepareDocumentAnswer(conversationId: string, content: string): P
   if (plan.kind === 'none') return null
   if (plan.kind === 'reply') return { reply: plan.text, reason: plan.reason, source: plan.source, toolArgs: plan.toolArgs }
   let retrieval: RagRetrieval
+  let restrict: (r: RagRetrieval) => RagRetrieval = (r) => r
   try {
-    retrieval = await retrieve(plan.source, plan.query, 8, plan.state ? { state: plan.state } : {})
+    // Gap A4: NAS documents follow the folder access policies (the bylaws
+    // library is firm-wide). Fails closed: unknown permissions = unavailable.
+    if (plan.source === 'nas') {
+      const access = await folderAccessFor(userId)
+      restrict = (r) => ({ ...r, passages: access.filter(r.passages, (p) => p.server, (p) => p.path) })
+    }
+    retrieval = restrict(await retrieve(plan.source, plan.query, 8, plan.state ? { state: plan.state } : {}))
   } catch (e) {
     return unavailable(plan.source, e)
   }
@@ -783,7 +796,7 @@ async function prepareDocumentAnswer(conversationId: string, content: string): P
     .slice(0, 4)
     .reverse()
     .map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content }))
-  return { retrieval, history, question: plan.question, toolArgs: plan.toolArgs }
+  return { retrieval, history, question: plan.question, toolArgs: plan.toolArgs, restrict }
 }
 
 /**
@@ -806,7 +819,7 @@ async function streamDocumentAnswer(
   // an honest "not found" naming what was searched (gap D2).
   const out = await answerNeverNotFound({
     first: plan.retrieval,
-    second: widerRetrieval(plan.retrieval),
+    second: async () => plan.restrict(await widerRetrieval(plan.retrieval)()),
     question: plan.question,
     history: plan.history,
     orgName: brand.appName,
@@ -817,10 +830,11 @@ async function streamDocumentAnswer(
   let answer = out.text
   const outcome: QueryOutcome = out.notFound ? 'not_found' : answer.trim() ? 'answered' : 'no_provider'
   if (!answer.trim()) {
-    // No provider answered: show the passages that would have been used.
+    // Gap F14, last fallback: no provider answered (all breakers open or all
+    // failed). Show the passages it would have used, quoted, with citations.
     answer = r
-      ? 'Here is what the documents say:\n\n' + r.passages.slice(0, 3).map((p, i) => `[${i + 1}] ${p.values ?? p.matchedRow ?? p.text.slice(0, 300)}`).join('\n\n')
-      : 'I could not write up an answer just now. Please try again in a moment.'
+      ? retrievalOnlyAnswer(r, plan.question)
+      :'I could not write up an answer just now. Please try again in a moment.'
     emit(answer)
   }
   if (!r) {

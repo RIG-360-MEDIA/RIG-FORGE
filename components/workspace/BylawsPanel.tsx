@@ -5,6 +5,7 @@ import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 import { FileSearch, ScrollText, Search } from 'lucide-react'
 
 import SourceDetails from '@/components/assistant/SourceDetails'
+import FeedbackBar from '@/components/assistant/FeedbackBar'
 import PassageText from '@/components/workspace/PassageText'
 import { tidy } from '@/lib/rag/highlight'
 import { stateOfPath } from '@/lib/rag/regions'
@@ -123,6 +124,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
   const [asked, setAsked] = useState('')
   // The documents the answer cited (the "sources" frame).
   const [sources, setSources] = useState<AnswerSource[]>([])
+  // The answer's query log row, for thumbs up/down (gap G4).
+  const [queryLogId, setQueryLogId] = useState<string | null>(null)
   // What the server is doing before the answer arrives ("status" frames).
   const [status, setStatus] = useState('')
   // The State dropdown: '' searches every document. With a state, only its
@@ -175,7 +178,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
     if (!query) return
     const id = ++searchId.current
     const chosen = central ? '' : state
-    setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setStatus(''); setSources([]); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
+    setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setQueryLogId(null); setStatus(''); setSources([]); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
     try {
       const res = await fetch('/api/nas/bylaws/answer', {
         method: 'POST',
@@ -204,6 +207,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
           setSources(Array.isArray(f.sources) ? (f.sources as AnswerSource[]) : [])
         } else if (f.type === 'text') {
           setAnswer((a) => a + String(f.delta ?? ''))
+        } else if (f.type === 'done') {
+          setQueryLogId(typeof f.queryLogId === 'string' ? f.queryLogId : null)
         } else if (f.type === 'error') {
           setErr(String(f.error ?? 'Could not write an answer'))
         }
@@ -319,6 +324,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                   ))}
                 </div>
               )}
+              {answer && queryLogId && !answering && <FeedbackBar queryLogId={queryLogId} />}
               {!general && matches.length > 0 && (
                 <p className="text-xs text-text-secondary">Numbers in brackets refer to the sources above and the passages below. Check the figure in the document before relying on it.</p>
               )}

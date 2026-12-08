@@ -11,7 +11,7 @@
  * counters to Postgres or Redis behind this same function.
  */
 
-export type LimitBucket = 'rag-answer' | 'rag-search' | 'nas-file'
+export type LimitBucket = 'rag-answer' | 'rag-search' | 'nas-file' | 'rag-feedback'
 
 interface Rule {
   perMinute: number
@@ -24,6 +24,7 @@ const DEFAULTS: Record<LimitBucket, Rule> = {
   'rag-answer': { perMinute: 6, perHour: 60 },
   'rag-search': { perMinute: 30, perHour: 400 },
   'nas-file': { perMinute: 60, perHour: 1000 },
+  'rag-feedback': { perMinute: 20, perHour: 200 },
 }
 
 function ruleFor(bucket: LimitBucket): Rule {
