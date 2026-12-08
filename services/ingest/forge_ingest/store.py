@@ -144,6 +144,7 @@ class Embedder:
         self.latencies: list = []
         self.waited_s = 0.0
         self._checked = 0.0
+        self._cpu_seen = None
 
     def _batch_size(self) -> int:
         return self.s.embed_batch_night if is_night() else self.s.embed_batch_day
@@ -173,6 +174,33 @@ class Embedder:
         if waited:
             self.waited_s += waited
             self.log(f"  embed waited {waited}s for the GPU (last reading {busy}%)")
+        self._wait_while_connector_on_cpu()
+
+    def _connector_on_cpu(self) -> bool:
+        """The connector falls back to CPU when its CUDA run fails (seen on
+        8 Dec: every micro-batch, GPU memory taken by other work). On CPU a
+        micro-batch takes ~5-10 s and a live search waits behind it."""
+        try:
+            info = _http("GET", self.s.connector_url + "/embed/info", timeout=30)
+        except Exception:
+            return False
+        served = (info.get("served") or {}).get(self.s.embed_model) or {}
+        last = (info.get("last_device") or {}).get(self.s.embed_model)
+        cpu_now = served.get("cpu", 0)
+        grew = self._cpu_seen is not None and cpu_now > self._cpu_seen
+        self._cpu_seen = cpu_now
+        return last == "cpu" or grew
+
+    def _wait_while_connector_on_cpu(self):
+        """By day, bulk embedding waits while the connector embeds on CPU, so
+        live searches are not slowed; at night (IST) it goes on."""
+        waited = 0
+        while not is_night() and self._connector_on_cpu():
+            if waited % 600 == 0:
+                self.log(f"  connector is embedding on CPU: bulk paused for live search ({waited}s so far)")
+            time.sleep(60)
+            waited += 60
+        self.waited_s += waited
 
     def embed(self, texts: list) -> list:
         out = []
