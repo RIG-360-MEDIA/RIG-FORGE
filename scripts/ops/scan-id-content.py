@@ -7,6 +7,11 @@ matched documents and verifies none remain. Files on the NAS are untouched.
 
   python3 scan-id-content.py            dry run
   python3 scan-id-content.py --apply
+
+Only documents of at most MAX_PASSAGES passages count (an ID card, an ITR-V,
+a short statement). A long document with an ID page (a PMAY or RERA
+submission with the owner's Aadhaar) is "contains ID": it stays searchable,
+with identity numbers masked at read time (plan S3.1 d).
 """
 import collections
 import json
@@ -21,6 +26,7 @@ QDRANT = os.environ.get("QDRANT_LOCAL_URL", "http://127.0.0.1:6333").rstrip("/")
 KEY_FILE = os.path.expanduser(os.environ.get("QDRANT_API_KEY_FILE", "~/qdrant/api-key"))
 KEY = open(KEY_FILE).read().strip() if os.path.exists(KEY_FILE) else ""
 COLLECTIONS = os.environ.get("COLLECTIONS", "nas_documents_e5 trijya_bylaws_e5").split()
+MAX_PASSAGES = int(os.environ.get("MAX_PASSAGES", "10"))
 
 
 def call(method, path, body=None):
@@ -67,6 +73,9 @@ def main():
         for path, chunks in docs.items():
             r = identity_reason("\n".join(chunks[k] for k in sorted(chunks)))
             if r:
+                if count(c, [path]) > MAX_PASSAGES:
+                    reasons["contains_id_kept_masked"] += 1
+                    continue
                 reasons[r] += 1
                 hits.append(path)
         entry = {"documents": len(docs), "identityByContent": len(hits), "byReason": dict(reasons),
