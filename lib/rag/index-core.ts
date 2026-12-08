@@ -8,6 +8,7 @@
  * passed in — which still lets the bylaws pipeline diverge later (e.g. its own
  * chunk size) through options rather than a second copy that can drift.
  */
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
 import { createHash } from 'crypto'
 
 import { extractForIndex, isExtractable, INDEX_MAX_TEXT } from '@/lib/nas/extract'
@@ -80,6 +81,8 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
 
   if (!job.enabled) return { status: 'skipped', reason: 'content indexing is not configured' }
   if (!isExtractable(name)) return { status: 'skipped', reason: 'file type not supported for content indexing' }
+  // Gap A1: identity and financial documents are never indexed.
+  if (isIdentityDocument(job.path)) return { status: 'skipped', reason: 'identity or financial document (not indexed)' }
 
   // Record a failure so it is VISIBLE in the tracking table. Previously some
   // failures were swallowed and others were stored as if they had succeeded.

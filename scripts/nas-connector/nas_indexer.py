@@ -38,6 +38,8 @@ import sys
 import tempfile
 import time
 import unicodedata
+
+from id_documents import is_identity_document
 import urllib.error
 import urllib.request
 import zipfile
@@ -443,6 +445,10 @@ def walk(server):
                     continue
                 ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
                 if ext not in EXTS or f.filename.startswith("~$") or JUNK_FILE.match(f.filename) or BYLAWS.search(fp):
+                    continue
+                # Gap A1: identity and financial documents are never indexed. Left
+                # out of `found`, so a complete walk also removes any old points.
+                if is_identity_document(fp):
                     continue
                 found[fp] = (int(f.file_size), int(f.last_write_time or 0))
     finally:
