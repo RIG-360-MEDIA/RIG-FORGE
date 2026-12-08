@@ -180,6 +180,67 @@ export function registryStateScope(index: VersionIndex, paths: string[], state: 
   })
 }
 
+/**
+ * Clause numbers in a passage that an amendment slip can name: lettered
+ * ("J-6.4", "A-2.1") or with at least three parts ("4.4.2.4.3.2"). Two-part
+ * numbers ("2.5") are left out: they are as often a figure as a clause.
+ */
+export function clauseIds(text: string): string[] {
+  const out = new Set<string>()
+  for (const m of text.matchAll(/(?<![\w.-])((?:[A-Z]{1,2}-)\d{1,3}(?:\.\d{1,3}){1,6}|\d{1,3}(?:\.\d{1,3}){2,6})(?![\w]|\.\d)/g)) out.add(m[1]!)
+  return [...out]
+}
+
+/** The sentence of an amendment slip that amends `clause` ("(Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'."), or null. */
+export function amendingLine(text: string, clause: string): string | null {
+  const esc = clause.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const at = new RegExp(String.raw`(?:clause|cl\.|खण्ड|प्रस्तर)\s*` + esc + String.raw`(?![\w]|\.\d)`, 'iu').exec(text)
+  if (!at) return null
+  // From the reference's opening bracket to the next one (the next amendment) or the end.
+  const start = Math.max(text.lastIndexOf('(', at.index), text.lastIndexOf('[', at.index), 0)
+  const rest = text.slice(at.index + at[0].length)
+  const next = rest.search(/[([]\s*Page\s+\d/i)
+  return text.slice(start, at.index + at[0].length + (next < 0 ? Math.min(rest.length, 400) : next)).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Amendment slips next to what they amend. A passage of a document the
+ * registry says is AMENDED by another (an NBC amendment slip, a G.O.) names
+ * clause numbers; a passage of the amending document that amends one of
+ * those clauses is put right before it, with the amending sentence as its
+ * row. Without it the slip ("Substitute '10 m2' for '6 m2'") shares no words
+ * with the question and is never found, and the old figure reads as current.
+ * `amending` holds the amending documents' passages by file name.
+ */
+export function withAmendingPassages<T extends { path: string; fileName: string; chunkIndex: number; text: string; matchedRow?: string }>(
+  passages: T[], index: VersionIndex, amending: Map<string, T[]>,
+): T[] {
+  if (!index.size || !amending.size) return passages
+  const have = new Set(passages.map((p) => `${p.path}\u0000${p.chunkIndex}`))
+  const out: T[] = []
+  for (const p of passages) {
+    const names = index.get(p.path)?.amendedByNames ?? []
+    const ids = names.length ? clauseIds(p.text) : []
+    for (const name of names) {
+      for (const a of amending.get(name) ?? []) {
+        const key = `${a.path}\u0000${a.chunkIndex}`
+        if (have.has(key)) continue
+        const line = ids.map((id) => amendingLine(a.text, id)).find((l): l is string => !!l)
+        if (!line) continue
+        have.add(key)
+        out.push({ ...a, matchedRow: line })
+      }
+    }
+    out.push(p)
+  }
+  return out
+}
+
+/** File names of the amending documents of `passages` (for withAmendingPassages). */
+export function amendingNames(passages: Array<{ path: string }>, index: VersionIndex): string[] {
+  return [...new Set(passages.flatMap((p) => index.get(p.path)?.amendedByNames ?? []))]
+}
+
 const dateKey = (v: DocVersion | undefined) => v?.effectiveFrom ?? (v?.year ? `${v.year}-01-01` : '')
 
 /**

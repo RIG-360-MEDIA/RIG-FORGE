@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 
 import { registryPayloads, type RegistryRow } from '../../lib/registry/payload'
 import {
-  asksForHistory, copyPaths, newestFirstInFamily, olderVersionPaths, registryStateScope, samePlace, searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
+  amendingLine, amendingNames, asksForHistory, clauseIds, copyPaths, newestFirstInFamily, olderVersionPaths, registryStateScope, samePlace, searchLatestFirst, withAmendingPassages, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
 } from '../../lib/rag/versions'
 import { requireDevCollection, requireSandboxUrl } from '../../scripts/lib/sandbox-guard'
 import { toSandboxSql } from '../../scripts/sandbox-apply-sql'
@@ -212,4 +212,37 @@ test('registry places: state, national, model and city narrow a state search; un
   assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Noida')), ['upInUkFolder', 'noPlace', 'gnida', 'not-in-registry'])
   assert.deepEqual(registryStateScope(new Map(), all, 'Uttarakhand'), all)
   assert.ok(samePlace('Greater Noida', 'YEIDA') && samePlace('Dehradun', 'mdda') && !samePlace('Lucknow', 'Greater Noida') && !samePlace('Nainital', 'Dehradun'))
+})
+
+// NBC Amendment No. 1 (March 2021) as printed: clause-referenced substitutions.
+const SLIP = "AMENDMENT NO. 1 March 2021 TO SP 7 : 2016 ... [Page 34, clause 4.4.2.4.3.2 (f), line 6] — Substitute '90 mm' for '115 mm'. [Page 34, clause 4.4.2.4.3.2 (h) (12)] — Substitute the following for the existing: '12) Scissors ...' (Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'. [Page 101, clause J-7.2] — Delete."
+
+test('amendment slips: clause numbers, the amending sentence, and the slip put before what it amends', () => {
+  assert.deepEqual(clauseIds('J-6.4 Incidental kiosks inside stations ... see 4.4.2.4.3.2 and Table 2.5; FAR 1.5; 12.18.2 head-room'), ['J-6.4', '4.4.2.4.3.2', '12.18.2'])
+  assert.deepEqual(clauseIds('ground coverage 2.25 m and 3.5 m'), [])
+  assert.equal(amendingLine(SLIP, 'J-6.4'), "(Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'.")
+  assert.equal(amendingLine(SLIP, '4.4.2.4.3.2'), "[Page 34, clause 4.4.2.4.3.2 (f), line 6] — Substitute '90 mm' for '115 mm'.")
+  assert.equal(amendingLine(SLIP, 'J-6.41'), null) // J-6.4 is not J-6.41
+  assert.equal(amendingLine(SLIP, '4.4.2.4'), null) // a prefix of a longer number is not that clause
+
+  const rows = [
+    row('nbc', { familyId: 'nbc', status: 'amended', year: 2016 }),
+    row('amd', { familyId: 'nbc', amendsId: 'nbc', year: 2021 }),
+    row('other', { year: 2020 }),
+  ]
+  const p = registryPayloads(rows)
+  const idx = versionIndexFrom(rows.map((r) => ({ path: r.path, fileName: r.fileName, ...p.get(r.id) })))
+  const pass = (id: string, chunkIndex: number, text: string): { path: string; fileName: string; chunkIndex: number; text: string; matchedRow?: string } => ({ path: `/b/${id}.pdf`, fileName: `${id}.pdf`, chunkIndex, text })
+  const kiosk = pass('nbc', 1150, 'J-6.3 No fire separation ... J-6.4 Incidental kiosks inside stations ... if areas exceed 6 m2.')
+  const other = pass('other', 3, 'J-6.4 of some other code')
+  const slip = pass('amd', 3, SLIP)
+  const out = withAmendingPassages([other, kiosk], idx, new Map([['amd.pdf', [pass('amd', 0, 'title page only'), slip]]]))
+  assert.deepEqual(out.map((x) => `${x.fileName}#${x.chunkIndex}`), ['other.pdf#3', 'amd.pdf#3', 'nbc.pdf#1150'])
+  assert.equal(out[1]!.matchedRow, "(Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'.")
+  assert.deepEqual(amendingNames([kiosk, other], idx), ['amd.pdf'])
+  // Already found by the search: not added twice. No registry: nothing changes.
+  assert.equal(withAmendingPassages([slip, kiosk], idx, new Map([['amd.pdf', [slip]]])).length, 2)
+  assert.deepEqual(withAmendingPassages([kiosk], new Map(), new Map([['amd.pdf', [slip]]])), [kiosk])
+  // A passage citing no amended clause gets no slip.
+  assert.equal(withAmendingPassages([pass('nbc', 7, '12.18.2 head-room 2.2 m')], idx, new Map([['amd.pdf', [slip]]])).length, 1)
 })

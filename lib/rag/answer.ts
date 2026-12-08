@@ -23,13 +23,13 @@ import { getOrgId } from '@/lib/tenant-context'
 
 import { embedQuery } from './embeddings'
 import { QUOTE_GAP, findSpan, tidy } from './highlight'
-import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPaths, searchChunksConstrained } from './qdrant'
+import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPassages, listDocumentPaths, searchChunksConstrained, type ChunkPayload } from './qdrant'
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
 import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
-import { loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
@@ -321,6 +321,17 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const inScope = strict && scope ? new Set(scope.paths) : null
   const hits = inScope ? found.filter((h) => inScope.has(h.path)) : found
   if (inScope && hits.length < found.length) console.error(`[rag] ${found.length - hits.length} passage(s) outside the ${state ?? area} scope dropped`)
+  const toPassage = (h: ChunkPayload & { score: number }): RagPassage => {
+    const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
+    return {
+      ...versionOf(h.path, versions, year),
+      server: h.server, path: h.path, fileName: h.fileName, chunkIndex: h.chunkIndex, score: h.score, text: h.text,
+      ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow as string } : {}),
+      ...('section' in h && h.section ? { section: h.section as string } : {}),
+      ...('values' in h && h.values ? { values: h.values as string } : {}),
+    }
+  }
+  const passages = hits.map(toPassage)
   return {
     source,
     query,
@@ -330,17 +341,33 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     allMatched,
     ...(languageNotice ? { languageNotice } : {}),
     ...(missingTopics?.length ? { missing: describeConstraints({ ...constraints, topics: missingTopics }) } : {}),
-    passages: hits.map((h) => {
-      const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
-      return {
-        ...versionOf(h.path, versions, year),
-        server: h.server, path: h.path, fileName: h.fileName, chunkIndex: h.chunkIndex, score: h.score, text: h.text,
-        ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow } : {}),
-        ...('section' in h && h.section ? { section: h.section } : {}),
-        ...('values' in h && h.values ? { values: h.values } : {}),
-      }
-    }),
+    passages: source === 'bylaws' ? await withAmendments(passages, versions, collection, inScope, toPassage) : passages,
   }
+}
+
+/**
+ * The amendment slips that amend a clause of the passages found, put right
+ * before the passage they amend (lib/rag/versions.ts withAmendingPassages).
+ * Only amending documents inside the search's scope; best effort: if one
+ * cannot be read, the passages are returned as found.
+ */
+async function withAmendments(
+  passages: RagPassage[], versions: VersionIndex, collection: string, inScope: Set<string> | null,
+  toPassage: (h: ChunkPayload & { score: number }) => RagPassage,
+): Promise<RagPassage[]> {
+  const names = amendingNames(passages, versions)
+  if (!names.length) return passages
+  const amending = new Map<string, RagPassage[]>()
+  for (const [path, v] of versions) {
+    if (!names.includes(v.fileName) || v.copyOf || (inScope && !inScope.has(path))) continue
+    try {
+      const rows = await listDocumentPassages(getOrgId(), collection, path)
+      amending.set(v.fileName, [...(amending.get(v.fileName) ?? []), ...rows.map((r) => toPassage({ ...r, score: 0 }))])
+    } catch (e) {
+      console.warn('[rag] amending document not read:', (e as Error).message.slice(0, 160))
+    }
+  }
+  return withAmendingPassages(passages, versions, amending)
 }
 
 /**
