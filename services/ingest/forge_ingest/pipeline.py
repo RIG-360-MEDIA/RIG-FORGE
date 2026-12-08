@@ -10,6 +10,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from . import PARSER_VERSION
@@ -21,6 +22,7 @@ from .vendor.id_documents import is_identity_document
 IMAGE_EXTS = {"jpg", "jpeg", "png", "tif", "tiff"}
 OFFICE_EXTS = {"xlsx", "docx", "pptx", "html", "htm"}
 CONVERT_OCR_SAMPLE_EVERY = int(os.environ.get("FORGE_INGEST_CONVERT_OCR_EVERY", "10"))
+OCR_WORKERS = max(1, int(os.environ.get("FORGE_INGEST_OCR_WORKERS", "4")))
 
 
 def log(msg: str):
@@ -154,9 +156,18 @@ def process_pdf(settings, path: str, audit: dict) -> list:
         ocr_blocks = {}
         convert_pages = [i for i, r in routes.items() if r == triage.CONVERT]
         sample = set(convert_pages[::CONVERT_OCR_SAMPLE_EVERY]) if CONVERT_OCR_SAMPLE_EVERY > 0 else set()
-        for i in sorted(i for i, r in routes.items() if r == triage.OCR or i in sample):
-            img = pdf.render_gray(doc, i, settings.ocr_dpi)
-            res = ocr.ocr_image(img, settings.ocr_lang, settings.tesseract_cmd)
+        todo = sorted(i for i, r in routes.items() if r == triage.OCR or i in sample)
+        results = {}
+        # pdfium is not thread-safe: render here, OCR (a tesseract process per
+        # page, one thread each) in a small pool.
+        with ThreadPoolExecutor(max_workers=OCR_WORKERS) as pool:
+            for k in range(0, len(todo), OCR_WORKERS * 2):
+                batch = todo[k:k + OCR_WORKERS * 2]
+                imgs = {i: pdf.render_gray(doc, i, settings.ocr_dpi) for i in batch}
+                futs = {i: pool.submit(ocr.ocr_image, imgs[i], settings.ocr_lang, settings.tesseract_cmd) for i in batch}
+                results.update({i: f.result() for i, f in futs.items()})
+        for i in todo:
+            res = results[i]
             rec = page_rec[i]
             if routes[i] == triage.CONVERT:
                 d = ocr.cer(texts[i], res.text)

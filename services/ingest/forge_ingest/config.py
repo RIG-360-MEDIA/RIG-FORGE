@@ -24,7 +24,8 @@ class Settings:
     # Pause embedding while the shared GPU is this busy (ROBIN, searches).
     gpu_busy_pct: int = field(default_factory=lambda: int(_env("FORGE_INGEST_GPU_BUSY_PCT", "60")))
     work_dir: str = field(default_factory=lambda: os.path.expanduser(_env("FORGE_INGEST_WORK", "~/forge-ingest/work")))
-    tesseract_cmd: str = field(default_factory=lambda: os.path.expanduser(_env("FORGE_INGEST_TESSERACT", "~/ocr/bin/tesseract")))
+    # deploy/tesseract1.sh runs ~/ocr/bin/tesseract on one thread (OCR pages run in a pool).
+    tesseract_cmd: str = field(default_factory=lambda: os.path.expanduser(_env("FORGE_INGEST_TESSERACT", "~/forge-ingest/current/deploy/tesseract1.sh")))
     ocr_lang: str = field(default_factory=lambda: _env("FORGE_INGEST_OCR_LANG", "hin+eng"))
     ocr_dpi: int = field(default_factory=lambda: int(_env("FORGE_INGEST_OCR_DPI", "300")))
     docling_threads: int = field(default_factory=lambda: int(_env("FORGE_INGEST_DOCLING_THREADS", "6")))
