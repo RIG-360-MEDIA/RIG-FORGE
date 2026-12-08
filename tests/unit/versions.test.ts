@@ -199,17 +199,18 @@ test('registry places: state, national, model and city narrow a state search; un
     row('nbcCopy', { jurisdictionState: null, docType: 'national_code' }),
     row('upInUkFolder', { jurisdictionState: 'Uttar Pradesh', docType: 'bylaw' }),
     row('noPlace', { jurisdictionState: null, docType: 'guidance' }), // e.g. a CPWD compendium in a state folder
+    row('notRecorded', {}), // place fields not recorded: stays
     row('gnida', { jurisdictionState: 'Uttar Pradesh', jurisdictionCity: 'Greater Noida', docType: 'bylaw' }),
   ]
   const p = registryPayloads(rows)
   const idx = versionIndexFrom(rows.map((r) => ({ path: r.path, fileName: r.fileName, ...p.get(r.id) })))
   const all = [...rows.map((r) => r.path), '/b/not-in-registry.pdf']
   const names = (xs: string[]) => xs.map((x) => x.replace(/^\/b\/|\.pdf$/g, ''))
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand')), ['ukBylaws', 'ddnZoning', 'ntlGo', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'Dehradun')), ['ukBylaws', 'ddnZoning', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'MDDA')), ['ukBylaws', 'ddnZoning', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Lucknow')), ['upInUkFolder', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Noida')), ['upInUkFolder', 'gnida', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand')), ['ukBylaws', 'ddnZoning', 'ntlGo', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'Dehradun')), ['ukBylaws', 'ddnZoning', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'MDDA')), ['ukBylaws', 'ddnZoning', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Lucknow')), ['upInUkFolder', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Noida')), ['upInUkFolder', 'notRecorded', 'gnida', 'not-in-registry'])
   assert.deepEqual(registryStateScope(new Map(), all, 'Uttarakhand'), all)
   assert.ok(samePlace('Greater Noida', 'YEIDA') && samePlace('Dehradun', 'mdda') && !samePlace('Lucknow', 'Greater Noida') && !samePlace('Nainital', 'Dehradun'))
 })

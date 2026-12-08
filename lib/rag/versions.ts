@@ -158,6 +158,8 @@ export function samePlace(a: string, b: string): boolean {
   return ka.some((x) => kb.some((y) => x === y || x.includes(y) || y.includes(x)))
 }
 
+const NATIONAL_KINDS = new Set(['national_code', 'model_regulation', 'guidance'])
+
 /**
  * A state's search, narrowed by what the registry says about each document
  * (the folder decides the state otherwise, lib/rag/regions.ts): out go a
@@ -174,8 +176,9 @@ export function registryStateScope(index: VersionIndex, paths: string[], state: 
     if (!v) return true
     if (v.docType === 'model_regulation') return false
     if (v.jurisdictionState && v.jurisdictionState !== state) return false
-    // Reviewed as national (no state): a CPWD compendium or an MoUD model filed in a state's folder.
-    if (!v.jurisdictionState) return false
+    // Reviewed as national (no state, and a national kind): a CPWD compendium or an MoUD model in a state's folder.
+    // A row with no state and no national kind (fields not recorded) stays.
+    if (!v.jurisdictionState && v.docType && NATIONAL_KINDS.has(v.docType)) return false
     if (city && v.jurisdictionCity && !samePlace(v.jurisdictionCity, city)) return false
     return true
   })
