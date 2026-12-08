@@ -10,7 +10,7 @@ export PATH="$HOME/ocr/bin:$PATH"
 export CUDA_VISIBLE_DEVICES=""            # never touch the shared GPU
 export OMP_NUM_THREADS="${FORGE_INGEST_DOCLING_THREADS:-6}"
 export TOKENIZERS_PARALLELISM=false
-LOG="$HOME/forge-ingest/logs/$1-$(date +%Y%m%d-%H%M%S).log"
+LOG="$HOME/forge-ingest/logs/$1-$(date +%Y%m%d-%H%M%S)-$$.log"
 setsid nohup nice -n 15 ionice -c3 "$HOME/forge-ingest/.venv/bin/python" -m forge_ingest "$@" > "$LOG" 2>&1 < /dev/null &
-echo $! > "$HOME/forge-ingest/$1.pid"
+echo $! > "${LOG%.log}.pid"
 echo "$LOG"

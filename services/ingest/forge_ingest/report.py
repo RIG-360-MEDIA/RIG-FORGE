@@ -16,12 +16,17 @@ ROUTES = ("keep", "convert", "ocr", "ocr_failed", "empty", "id_page", "office")
 
 
 def _records(s: Settings, collection: str) -> list:
-    path = os.path.join(s.work_dir, collection, "audit.jsonl")
+    import glob
+
     last = {}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            r = json.loads(line)
-            last[(r["server"], r["path"])] = r
+    files = sorted(glob.glob(os.path.join(s.work_dir, collection, "audit.jsonl")) + glob.glob(os.path.join(s.work_dir, collection, "audit-*of*.jsonl")))
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                r = json.loads(line)
+                prev = last.get((r["server"], r["path"]))
+                if prev is None or prev["status"] != "done" or r["status"] == "done":
+                    last[(r["server"], r["path"])] = r
     return list(last.values())
 
 

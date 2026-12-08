@@ -1,6 +1,6 @@
 """Command line.
 
-  python -m forge_ingest run --manifest m.json --corpus bylaws --day 20261208 [--limit N] [--match TEXT] [--dry]
+  python -m forge_ingest run --manifest m.json --corpus bylaws --day 20261208 [--limit N] [--match TEXT] [--shard k/n] [--dry]
   python -m forge_ingest summary --collection C
   python -m forge_ingest report --collection C --out DIR [--manifest m.json]
   python -m forge_ingest ocr-check --collection C --pages 40 --out DIR
@@ -35,6 +35,8 @@ def cmd_run(a, s: Settings):
         docs = [d for d in docs if a.match.lower() in d["path"].lower()]
     if a.limit:
         docs = docs[: a.limit]
+    k, n = (int(x) for x in a.shard.split("/"))
+    docs = [d for i, d in enumerate(docs) if i % n == k]
     collection = store.collection_name(a.corpus, C.CHUNKER_NAME, a.day)
     work = _work(s, collection)
     state = pipeline.State(os.path.join(work, "state.db"))
@@ -43,7 +45,8 @@ def cmd_run(a, s: Settings):
         qd.ensure_versioned(collection, s.embed_dim)
     emb = store.Embedder(s, pipeline.log)
     pipeline.log(f"run {collection}: {len(docs)} documents (dry={a.dry}) parser={PARSER_VERSION}")
-    with open(os.path.join(work, "audit-dry.jsonl" if a.dry else "audit.jsonl"), "a", encoding="utf-8") as audit:
+    name = ("audit-dry" if a.dry else "audit") + (f"-{k}of{n}" if n > 1 else "") + ".jsonl"
+    with open(os.path.join(work, name), "a", encoding="utf-8") as audit:
         for k, meta in enumerate(docs, 1):
             prev = state.get(meta["server"], meta["path"])
             if prev and prev[1] in ("done", "skipped", "duplicate") and not a.dry and not a.redo:
@@ -51,7 +54,7 @@ def cmd_run(a, s: Settings):
             res = pipeline.run_file(s, meta, collection, qd, emb, state, audit, dry=a.dry)
             pipeline.log(f"[{k}/{len(docs)}] {res['status']} {meta['path']} pages={res.get('page_count')} "
                          f"chunks={res.get('chunks')} t={res['timings'].get('total')}s {res.get('error', '')}")
-    if not a.dry:
+    if not a.dry and n == 1:
         cmd_summary(argparse.Namespace(collection=collection), s)
 
 
@@ -83,6 +86,7 @@ def main(argv=None):
     r.add_argument("--match", default="")
     r.add_argument("--dry", action="store_true")
     r.add_argument("--redo", action="store_true")
+    r.add_argument("--shard", default="0/1", help="k/n: this process takes documents i with i %% n == k")
     sm = sub.add_parser("summary")
     sm.add_argument("--collection", required=True)
     rp = sub.add_parser("report")

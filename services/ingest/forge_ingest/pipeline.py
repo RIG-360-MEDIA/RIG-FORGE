@@ -32,7 +32,7 @@ def log(msg: str):
 class State:
     def __init__(self, path: str):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, timeout=120)  # shards share it
         self.db.execute("""CREATE TABLE IF NOT EXISTS files (
             server TEXT, path TEXT, sha256 TEXT, status TEXT, chunks INTEGER, error TEXT, updated REAL,
             PRIMARY KEY (server, path))""")
