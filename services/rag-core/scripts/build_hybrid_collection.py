@@ -10,7 +10,7 @@ here), must differ from SOURCE, and an existing TARGET is only replaced with
 
 Run on TRIJYA-3 (local Qdrant), from services/rag-core:
   QDRANT_API_KEY=... python scripts/build_hybrid_collection.py dev_trijya_bylaws_e5 dev_trijya_bylaws_e5_hybrid
-Writes builds/<TARGET>.json (avgdl, scheme, counts) next to the service.
+Writes ~/forge-rag-core/builds/<TARGET>.json (avgdl, scheme, counts; RAG_BUILDS_DIR overrides).
 """
 from __future__ import annotations
 
@@ -110,8 +110,9 @@ def main():
                 "avgdl": round(avgdl, 3), "scheme": sparse.SCHEME, "passages_without_terms": empty,
                 "dense": {"size": vec["size"], "distance": vec.get("distance")},
                 "built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": int(time.time() - t0)}
-    os.makedirs(os.path.join(os.path.dirname(__file__), "..", "builds"), exist_ok=True)
-    with open(os.path.join(os.path.dirname(__file__), "..", "builds", f"{a.target}.json"), "w") as f:
+    out_dir = os.path.expanduser(os.environ.get("RAG_BUILDS_DIR", "~/forge-rag-core/builds"))
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, f"{a.target}.json"), "w") as f:
         json.dump(manifest, f, indent=2)
     print(json.dumps(manifest))
     if tgt_count != src_count:
