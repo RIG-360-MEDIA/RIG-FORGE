@@ -199,6 +199,8 @@ def process_pdf(settings, path: str, audit: dict) -> list:
                 imgs = {i: pdf.render_gray(doc, i, settings.ocr_dpi) for i in batch}
                 futs = {i: pool.submit(ocr.ocr_image, imgs[i], lang, settings.tesseract_cmd) for i in batch}
                 results.update({i: f.result() for i, f in futs.items()})
+                if len(results) % 100 < len(batch):
+                    log(f"  ocr {len(results)}/{len(todo)} pages ({lang}), {time.time() - t0:.0f}s")
         for i in todo:
             res = results[i]
             rec = page_rec[i]
