@@ -50,6 +50,7 @@ def _idle_loop():
 def _start():
     threading.Thread(target=_idle_loop, daemon=True).start()
     xlit.warm_up()
+    threading.Thread(target=rerank.warm_up, daemon=True).start()
 
 
 @app.middleware("http")

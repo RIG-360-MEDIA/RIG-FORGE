@@ -64,7 +64,10 @@ export interface SparseVector {
   values: number[]
 }
 
-async function post<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
+/** `pauses`: whether a failure here pauses rag-core. The reranker's does not:
+ * it is optional (fused order is used), and a slow first load must not take
+ * the sparse and transliteration calls down with it. */
+async function post<T>(path: string, body: unknown, timeoutMs: number, pauses = true): Promise<T> {
   const base = ragCoreBase()
   if (!base) throw new RagCoreUnavailableError('no RAG_CORE_URL or TRIJYA_NAS_BASE_URL')
   if (Date.now() < pausedUntil) throw new RagCoreUnavailableError('paused after a recent failure')
@@ -72,13 +75,13 @@ async function post<T>(path: string, body: unknown, timeoutMs: number): Promise<
   try {
     res = await fetch(`${base}${path}`, { method: 'POST', headers: ragCoreHeaders(), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
   } catch (e) {
-    pausedUntil = Date.now() + PAUSE_MS
+    if (pauses) pausedUntil = Date.now() + PAUSE_MS
     throw new RagCoreUnavailableError(`${path}: ${e instanceof Error ? e.message : 'request failed'}`)
   }
   if (!res.ok) {
     // 4xx is our request's fault (not a reason to pause); 5xx and 502 from the
     // connector (rag-core down) pause.
-    if (res.status >= 500) pausedUntil = Date.now() + PAUSE_MS
+    if (pauses && res.status >= 500) pausedUntil = Date.now() + PAUSE_MS
     throw new RagCoreUnavailableError(`${path}: HTTP ${res.status} ${(await res.text().catch(() => '')).slice(0, 120)}`)
   }
   return (await res.json()) as T
@@ -101,7 +104,7 @@ export const httpRagCore: RagCore = {
     return Array.isArray(r.candidates) ? r.candidates.filter((c): c is string => typeof c === 'string') : []
   },
   async rerank(query, passages) {
-    const r = await post<{ scores?: Array<{ score: number } | null> }>('/v1/rerank', { query, passages }, TIMEOUT.rerank)
+    const r = await post<{ scores?: Array<{ score: number } | null> }>('/v1/rerank', { query, passages }, TIMEOUT.rerank, false)
     if (!Array.isArray(r.scores) || r.scores.length !== passages.length) throw new RagCoreUnavailableError('/v1/rerank: bad response')
     return r.scores.map((s) => (s && typeof s.score === 'number' ? s.score : null))
   },
