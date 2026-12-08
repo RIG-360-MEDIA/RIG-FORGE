@@ -419,3 +419,16 @@ export async function embedQuery(text: string): Promise<number[]> {
   if (!vec) throw new Error('HF embeddings returned no vector')
   return vec
 }
+
+/** Embed several search queries in one request (query variants, lib/rag/hybrid.ts). */
+export async function embedQueries(texts: string[]): Promise<number[][]> {
+  if (texts.length === 0) return []
+  // At most 4 per request: the connector serves requests of 4 texts or fewer
+  // ahead of bulk indexing batches (NAS_RAG_EMBED_URGENT_MAX), so a search
+  // never waits behind the indexer.
+  const groups: string[][] = []
+  for (let i = 0; i < texts.length; i += 4) groups.push(texts.slice(i, i + 4))
+  const vecs = (await Promise.all(groups.map((g) => embedRaw(g.map((t) => PREFIX.query + t.normalize('NFC')), queryLimits())))).flat()
+  if (vecs.length !== texts.length) throw new Error(`embeddings returned ${vecs.length} vectors for ${texts.length} queries`)
+  return vecs
+}

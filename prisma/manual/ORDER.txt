@@ -12,6 +12,7 @@
 2026-12-08-rag-query-log.sql
 2026-12-08-rag-query-log-clarify.sql
 2026-12-08-rag-index-version.sql
+2026-12-08-rag-index-version-hybrid.sql
 2026-12-08-rag-registry.sql
 2026-12-08-rag-registry-versions.sql
 2026-12-08-rag-rules.sql

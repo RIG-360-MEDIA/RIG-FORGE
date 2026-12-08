@@ -241,6 +241,8 @@ export interface RagRetrieval {
   state?: string
   /** Without a state: the Central tab ('central') or the Bylaws tab's "All states" ('all-states'). */
   area?: BylawsArea
+  /** Gap C8: why a question in this language got no passages, or a caution (hybrid path). */
+  languageNotice?: string
 }
 
 /** Which bylaws documents a search without a state covers (lib/rag/regions.ts):
@@ -297,7 +299,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   ])
   // Latest version first, in both search paths (client brief step 3).
   const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
-  const { hits: found, constraints, allMatched, missingTopics } = await searchLatestFirst({
+  const { hits: found, constraints, allMatched, missingTopics, languageNotice } = await searchLatestFirst({
     index: versions, question: query, scope, allPaths,
     run: (s) => searchChunksConstrained(getOrgId(), vector, query, limit, collection, s, years),
   })
@@ -315,6 +317,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     ...(area ? { area } : {}),
     requirement: isConstrained(constraints) ? describeConstraints(constraints) : null,
     allMatched,
+    ...(languageNotice ? { languageNotice } : {}),
     ...(missingTopics?.length ? { missing: describeConstraints({ ...constraints, topics: missingTopics }) } : {}),
     passages: hits.map((h) => {
       const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
@@ -1144,6 +1147,8 @@ export function notFoundMessage(r: RagRetrieval, question: string, closest: RagR
     ? (r.state ? (hindi ? `${r.state} के बायलॉज़` : `the ${r.state} bylaws in the firm's library`) : (hindi ? 'फर्म की लाइब्रेरी के बायलॉज़ और कोड' : "the bylaws and codes in the firm's library"))
     : (hindi ? 'कंपनी के दस्तावेज़' : "the company's documents")
   const near = (closest?.passages ?? []).map((p) => p.fileName).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3)
+  // Gap C8: a question in a language Forge does not answer across languages.
+  if (r.languageNotice && r.passages.length === 0) return r.languageNotice
   if (hindi) {
     return [
       `मुझे यह ${where} में नहीं मिला।`,

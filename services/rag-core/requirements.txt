@@ -1,0 +1,13 @@
+# rag-core runtime (Python 3.11). Installed by deploy.sh into ~/forge-rag-core/.venv with uv.
+fastapi>=0.115
+uvicorn>=0.30
+numpy>=1.26
+# Reranker on the GPU: ONNX Runtime with its CUDA 12 + cuDNN 9 libraries from pip
+# Pinned to what the connector's embedder runs on this box (proven with its
+# driver, and already in the uv cache there).
+onnxruntime-gpu[cuda,cudnn]==1.31.0
+nvidia-cudnn-cu13==9.27.0.42
+tokenizers>=0.19
+huggingface_hub>=0.24
+# English stemmer for BM25 tokens (BSD, pure Python).
+snowballstemmer>=2.2
