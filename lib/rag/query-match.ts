@@ -33,6 +33,7 @@
  * not constrained.
  */
 
+import { parseArea } from '@/lib/rules/units'
 import { isModelRegulation } from './regions'
 
 
@@ -205,6 +206,16 @@ export function analyzeQuery(query: string): QueryConstraints {
       if (u.factor !== 1) areaAsAsked = `${v.toLocaleString('en-IN')} ${u.unit}`
       f = f.slice(0, m.index) + ' '.repeat(m[0].length) + f.slice(m.index + m[0].length)
       break
+    }
+  }
+  // Gap B8: units the table above misses ("200 वर्ग गज", "200 varg meter",
+  // "300 gaj"). Only exact conversions are used; a regional unit (bigha,
+  // marla, ...) gives no area rather than a guess.
+  if (area === null) {
+    const p = parseArea(query)
+    if (p && p.sqm !== null && p.sqm < 1e7) {
+      area = Math.round(p.sqm * 100) / 100
+      if (p.unit !== 'sqm') areaAsAsked = `${p.value.toLocaleString('en-IN')} ${p.unit === 'sqyd' ? 'sq yd' : p.unit === 'sqft' ? 'sq ft' : p.unit}`
     }
   }
   let road: number | null = null
