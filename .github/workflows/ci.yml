@@ -1,18 +1,26 @@
 name: CI
 
-# Merge gate for main (gap G2): types, unit tests, offline RAG regressions and
-# the connector's Qdrant policy. No secrets, no network services: every test
-# here runs against in-process fakes. The full API/UI suite (tests/suite)
-# needs a sandbox database and runs separately.
+# The merge gate for main. Branch protection requires every job below; a PR
+# cannot merge while one fails. What each job proves:
+#   check       types, unit tests, offline RAG regressions, connector tests
+#   build       the production build (Render skips type checks while building)
+#   migrations  every prisma/manual SQL file applies on a fresh Postgres, in
+#               ORDER.txt order, and applies again without error (re-runnable)
+#   security    no secrets in the PR's commits; no critical dependency advisories
+# Nothing here touches production or any real service.
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -46,14 +54,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Connector Qdrant policy
+      - name: Connector and indexer tests
         working-directory: scripts/nas-connector
         run: python test_qdrant_policy.py && python test_id_documents.py && python test_id_content.py && python test_chunk_text.py
 
   build:
-    # The production build (Render skips type checks during its build, so a
-    # broken build must be caught here). Placeholder settings only: nothing
-    # connects to a real service during the build.
+    # Placeholder settings only: nothing connects to a real service.
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -73,3 +79,64 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Production build
         run: pnpm run build
+
+  migrations:
+    # Production schema changes are hand-written SQL (prisma/manual). This
+    # proves each one runs on Postgres, in order, and is safe to run twice,
+    # before anyone applies it to the sandbox or production.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: forge
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/forge?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/forge?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Base schema from schema.prisma
+        run: pnpm exec prisma db push --skip-generate --accept-data-loss
+      - name: Every manual SQL file, in order, twice
+        run: node scripts/ops/apply-manual-sql.mjs --url-env DATABASE_URL --twice --include-data-changes
+      - name: Schema and SQL agree (Prisma sees no drift)
+        run: pnpm exec prisma db push --skip-generate --accept-data-loss
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan (this PR's commits)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            RANGE="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          else
+            RANGE="${{ github.event.before }}..${{ github.sha }}"
+            case "${{ github.event.before }}" in 0000000*|'') RANGE="-1 ${{ github.sha }}";; esac
+          fi
+          ./gitleaks detect --source . --log-opts="$RANGE" --redact --no-banner --exit-code 1
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dependency advisories (critical blocks)
+        run: pnpm audit --prod --audit-level critical
