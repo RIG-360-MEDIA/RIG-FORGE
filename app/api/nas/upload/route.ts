@@ -1,9 +1,11 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { isAdminRole } from '@/lib/auth'
+import { authenticateActive } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
-import { isNasEnabled, nasUpload } from '@/lib/nas/client'
+import { isNasEnabled, nasList, nasUpload } from '@/lib/nas/client'
 import { baseName, isSafeNasPath } from '@/lib/nas/path'
+import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 import { isBylawsPath } from '@/lib/nas/bylaws-crawl'
 import { isExtractable } from '@/lib/nas/extract'
 import { getOrgId } from '@/lib/tenant-context'
@@ -17,9 +19,10 @@ export const maxDuration = 120
 
 // POST /api/nas/upload?server=WD&path=/folder  (multipart form, field "file")
 export async function POST(request: NextRequest) {
-  const token = getTokenFromCookies(request)
-  if (!token) return errorResponse('Authentication required', 401)
-  if (!verifyToken(token)) return errorResponse('Invalid or expired session', 401)
+  // Live role and active check (gaps A5, A6): the bylaws rule below needs the
+  // current role, not the one baked into a 7-day token.
+  const caller = await authenticateActive(request)
+  if (!caller) return errorResponse('Authentication required', 401)
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
 
   const { searchParams } = new URL(request.url)
@@ -27,6 +30,10 @@ export async function POST(request: NextRequest) {
   const path = searchParams.get('path') || '/'
   if (!server) return errorResponse('server is required', 400)
   if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
+  // Gap A4: no uploads into a folder the caller may not open.
+  const access = await folderAccessOrError(caller.userId)
+  if (access instanceof Response) return access
+  if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
   let form: FormData
   try {
@@ -36,6 +43,26 @@ export async function POST(request: NextRequest) {
   }
   const file = form.get('file')
   if (!(file instanceof File)) return errorResponse('file field is required', 400)
+
+  // Gap A6: a file in a bylaws folder becomes firm-wide "law" in every answer.
+  // Only admins may add one, and an existing bylaws file is never overwritten
+  // (a changed bylaw is a new file, so the old one stays on record).
+  const targetPath = `${path.replace(/\/$/, '')}/${baseName(file.name)}`
+  if (isBylawsPath(targetPath)) {
+    if (!isAdminRole(caller.role)) {
+      return errorResponse('Only admins can add files to the bylaws folders', 403)
+    }
+    let existing: string[]
+    try {
+      existing = (await nasList(server, path)).items.map((i) => i.name.toLowerCase())
+    } catch {
+      return errorResponse('Could not check the bylaws folder; try again', 503)
+    }
+    if (existing.includes(baseName(file.name).toLowerCase())) {
+      return errorResponse('A bylaws file with this name already exists; rename the new file instead of replacing it', 409)
+    }
+    console.info('[bylaws-upload]', { by: caller.userId, server, path: targetPath, bytes: file.size })
+  }
 
   try {
     const res = await nasUpload(server, path, file, file.name)

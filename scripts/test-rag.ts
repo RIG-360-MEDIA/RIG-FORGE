@@ -21,6 +21,9 @@
  */
 process.env.HF_API_KEY = 'test-key-not-real'
 process.env.HF_EMBEDDING_DIM = '384'
+process.env.HF_EMBEDDING_MODEL = process.env.HF_EMBEDDING_MODEL || 'BAAI/bge-small-en-v1.5'
+process.env.QDRANT_COLLECTION = process.env.QDRANT_COLLECTION || 'test'
+process.env.QDRANT_BYLAWS_COLLECTION = process.env.QDRANT_BYLAWS_COLLECTION || 'test_bylaws'
 process.env.HF_MAX_CONCURRENT = '2'
 process.env.RAG_MAX_FILE_MB = '1'          // small, so the size guard is testable
 delete process.env.QDRANT_URL               // Qdrant unreachable on purpose here
@@ -59,11 +62,11 @@ async function main() {
   // ── FIX 1: chunker infinite loop ──────────────────────────────────────────
   console.log('\n## Fix 1 — chunker no longer loops forever')
   const probe = spawnSync(process.execPath, ['--max-old-space-size=256', '--import', 'tsx', '-e',
-    `import('./lib/rag/chunk.ts').then(m => { const c = m.chunkText('y'.repeat(5000), 100, 100); console.log('RETURNED', c.length) })`],
+    `import('./lib/rag/chunk.ts').then(m => { const c = (m.chunkText ?? m.default.chunkText)('y'.repeat(5000), 100, 100); console.log('RETURNED', c.length) })`],
     { timeout: 8000, encoding: 'utf8' })
   check('overlap == target returns instead of crashing', /RETURNED \d+/.test(probe.stdout || ''), (probe.stdout || probe.stderr || '').trim().slice(0, 60))
   const probe2 = spawnSync(process.execPath, ['--max-old-space-size=256', '--import', 'tsx', '-e',
-    `import('./lib/rag/chunk.ts').then(m => { const c = m.chunkText('y'.repeat(5000), 100, 500); console.log('RETURNED', c.length) })`],
+    `import('./lib/rag/chunk.ts').then(m => { const c = (m.chunkText ?? m.default.chunkText)('y'.repeat(5000), 100, 500); console.log('RETURNED', c.length) })`],
     { timeout: 8000, encoding: 'utf8' })
   check('overlap > target also returns', /RETURNED \d+/.test(probe2.stdout || ''))
   const { chunkText } = await import('../lib/rag/chunk')
@@ -1341,19 +1344,12 @@ async function main() {
     check('a bylaws prompt asks for NO_ANSWER instead of "not found"', sys.includes(ans.NO_ANSWER) && !/say that it was not found/.test(sys))
     const nasSys = String(ans.buildAnswerMessages({ ...r, source: 'nas' as const }, 'q', [], 'X')[0]!.content)
     check('a NAS prompt still says when the documents do not answer', !nasSys.includes(ans.NO_ANSWER) && nasSys.includes('not found in the documents'))
-    const gen = String(ans.buildGeneralAnswerMessages('bylaws', 'FAR for 200 sq m?', [], 'X', 'Uttarakhand')[0]!.content)
-    check('the general answer prompt names the state and forbids "not found" and citations', gen.includes('Uttarakhand') && /Never write that something was not found/.test(gen) && /Never invent a clause number/.test(gen))
-    // It once answered a Dehradun question with an invented "UDCR 2015", a
-    // "Dehradun Development Authority", FAR 1.5 and 30% coverage as Uttarakhand's rules.
-    check('with a state, the general answer never names that state\'s regulations or gives a figure as its rule; general practice, labelled',
-      !/name the building regulations in force there/.test(gen) && /you do not have Uttarakhand's bylaws text/.test(gen) &&
-      /Never name a regulation, act, bylaw, development authority, zone, clause, notification or year for Uttarakhand/.test(gen) &&
-      /never give a figure as Uttarakhand's rule/.test(gen) && /general practice in Indian building bylaws/.test(gen) &&
-      /this is general guidance, not from the Uttarakhand bylaws in the firm's library/.test(gen) && /No LaTeX/.test(gen) &&
-      /do not confirm that it exists/.test(gen) && /impossible or nonsensical/.test(gen))
-    const genAll = String(ans.buildGeneralAnswerMessages('bylaws', 'FAR for 200 sq m?', [], 'X')[0]!.content)
-    check('with no state, the general answer stays all-India and never attributes figures to a document or confirms a named clause',
-      /Never attribute a figure or rule to a named document/.test(genAll) && /do not confirm that it exists/.test(genAll) && /checked against the applicable bylaws/.test(genAll) && /No LaTeX/.test(genAll))
+    // Gap D2: no general-knowledge answer; the not-found reply says what was searched.
+    const nf = ans.notFoundMessage({ ...r, state: 'Uttarakhand' }, 'FAR for 200 sq m?', null)
+    check('not found: names the state and the search, and refuses a general answer',
+      nf.includes('the Uttarakhand bylaws') && nf.includes('Searched for:') && /do not answer bylaw questions from general knowledge/.test(nf) && !/\[\d\]/.test(nf), nf)
+    const nfHi = ans.notFoundMessage(r, 'FAR कितना है?', null)
+    check('not found: a Hindi question gets the reply in Hindi', /\p{Script=Devanagari}/u.test(nfHi.split('\n')[0] ?? ''), nfHi)
     check('the conversation and then the question follow the prompt', msgs.length === 4 && msgs[3]?.role === 'user' && msgs[3]?.content === 'FAR for 200 sq m?')
     const footer = ans.sourcesFooter('FAR is 1.75 [3][1], also [1]; not [9]', passages, 'bylaws')
     check('sources list the cited passages, in citation order, with their numbers',
@@ -1420,7 +1416,8 @@ async function main() {
     globalThis.fetch = (async () => new Response('Not Found', { status: 404 })) as typeof fetch
     check('page lookup is skipped (null) when the connector has no /locate yet', (await asTrijya(() => nasLocate('WD', '/x.pdf', ['some anchor text']))) === null)
     globalThis.fetch = realFetch
-    check('sources fall back to the top three when nothing is cited', ans.citedPassages('no citations', passages).length === 3)
+    // Gap D4: an answer that cites nothing lists no sources (it used to list the top three).
+    check('an answer that cites nothing lists no sources', ans.citedPassages('no citations', passages).length === 0)
   }
 
   console.log(`\n${pass} passed, ${fail} failed`)

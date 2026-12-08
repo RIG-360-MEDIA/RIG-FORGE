@@ -1,6 +1,8 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
+import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { getOrgId } from '@/lib/tenant-context'
@@ -8,6 +10,8 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
+import { logRagQuery } from '@/lib/rag/query-log'
+import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 export const runtime = 'nodejs'
 
@@ -16,19 +20,24 @@ export const runtime = 'nodejs'
 // answer from the passages found. NDJSON, one frame per line:
 //
 //   {"type":"matches","requirement":...,"allMatched":...,"matches":[...]}   first
-//   {"type":"general"}                                                     the passages do not answer: hide them
+//   {"type":"notfound"}                                                    the passages do not answer (gap D2)
 //   {"type":"status","text":"..."}                                         what is happening before text arrives
 //   {"type":"text","delta":"..."}                                          the answer (cross-checked), as it is written
 //   {"type":"sources","sources":[{n,fileName,section,quote,pdfUrl,sourceUrl}]}  the documents it cited
-//   {"type":"done","provider":...,"model":...}                             last
+//   {"type":"done","provider":...,"model":...,"queryLogId":...}            last (queryLogId for feedback)
 //
 // When neither this search nor a wider second one answers the question, the
-// answer is written without the documents ("general" frame first). Without
-// an LLM (ASSISTANT_ENABLED off) only matches + done are sent.
+// reply says so and what was searched ("notfound" frame first); it is never
+// written from general knowledge. Without an LLM (ASSISTANT_ENABLED off) only
+// matches + done are sent.
 export async function POST(request: NextRequest): Promise<Response> {
+  const startedAt = Date.now()
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  if (!verifyToken(token)) return errorResponse('Invalid or expired session', 401)
+  const rlClaims = await verifyActiveToken(token)
+  if (!rlClaims) return errorResponse('Invalid or expired session', 401)
+  const limited = rateLimitResponse(rlClaims.userId, 'rag-answer')
+  if (limited) return limited
   if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
   if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
 
@@ -52,7 +61,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch (error) {
     // Detail server-side only: Qdrant/embedding errors can include internal URLs.
     console.error('[POST /api/nas/bylaws/answer]', error)
-    return errorResponse('Bylaws search failed. Please try again.', 500)
+    logRagQuery({ organizationId: getOrgId(), userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query, outcome: 'unavailable' })
+    // Gap F12: an outage is shown as one clear state, not a 500.
+    return errorResponse('Bylaws search is unavailable right now (the office search server is not answering). Please try again in a few minutes.', 503)
   }
   const orgId = getOrgId()
 
@@ -63,6 +74,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       try {
         write({ type: 'matches', ...matchesFrame(retrieval) })
         let meta = null
+        let queryLogId: string | null = null
         if (isAssistantEnabled()) {
           const brand = await getOrgIdentity(orgId)
           const out = await answerNeverNotFound({
@@ -74,18 +86,34 @@ export async function POST(request: NextRequest): Promise<Response> {
             emit: (delta) => write({ type: 'text', delta }),
             // The wider search's passages, which its answer's citations refer to.
             onSecond: (r) => write({ type: 'matches', ...matchesFrame(r) }),
-            onGeneral: () => write({ type: 'general' }),
+            onNotFound: () => write({ type: 'notfound' }),
             // "Reading the bylaws…", "Cross-checking the answer against the latest bylaws…".
             onStatus: (text) => write({ type: 'status', text }),
           })
           meta = out.meta
           // Written from the documents: the ones it cited, with their exact
           // lines, clause and page. Never sent for an answer written without them.
+          let cited = 0
           if (out.retrieval && out.text.trim()) {
-            write({ type: 'sources', sources: answerReferences(out.text, out.retrieval.passages, 'bylaws') })
+            const sources = answerReferences(out.text, out.retrieval.passages, 'bylaws')
+            cited = sources.length
+            write({ type: 'sources', sources })
+          } else if (out.retrieval && !out.notFound) {
+            // Gap F14, last fallback: no provider answered. The passages,
+            // quoted with citations, instead of no answer.
+            const text = retrievalOnlyAnswer(out.retrieval, query)
+            write({ type: 'text', delta: text })
+            write({ type: 'sources', sources: answerReferences(text, out.retrieval.passages, 'bylaws') })
           }
+          queryLogId = logRagQuery({
+            organizationId: orgId, userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query,
+            outcome: out.notFound ? 'not_found' : out.text.trim() ? 'answered' : 'no_provider',
+            retrieval: out.retrieval ?? retrieval, cited, provider: meta?.provider ?? null, model: meta?.model ?? null,
+            latencyMs: Date.now() - startedAt,
+          })
         }
-        write({ type: 'done', provider: meta?.provider ?? null, model: meta?.model ?? null })
+        // queryLogId: the answer's RagQueryLog row, for thumbs up/down (gap G4).
+        write({ type: 'done', provider: meta?.provider ?? null, model: meta?.model ?? null, queryLogId })
       } catch (error) {
         console.error('[POST /api/nas/bylaws/answer] stream:', error)
         try { write({ type: 'error', error: 'Could not write an answer. The passages above are still from the bylaws.' }) } catch { /* closed */ }

@@ -223,6 +223,17 @@ const WaLeaveGroupArgs = z.object({
   }),
 })
 
+const ChatSendMessageArgs = z.object({
+  recipientId: z.string().min(1),
+  recipientName: z.string(),
+  message: z.string().min(1).max(4000),
+})
+const ChatSendGroupArgs = z.object({
+  conversationId: z.string().min(1),
+  groupTitle: z.string(),
+  message: z.string().min(1).max(4000),
+})
+
 const Body = z.object({
   conversationId: z.string().min(1).nullable().optional(),
   action: z.enum([
@@ -245,6 +256,8 @@ const Body = z.object({
     'wa_create_group',
     'wa_remove_participants',
     'wa_leave_group',
+    'chat_send_message',
+    'chat_send_group',
   ]),
   args: z.record(z.string(), z.unknown()),
   // HMAC token issued by /assistant/message when the action was proposed.
@@ -466,6 +479,38 @@ export async function POST(request: NextRequest) {
           throw new Error(`Invalid args for archive_project: ${a.error.issues[0]?.message ?? 'malformed'}`)
         }
         result = await archiveProject(caller, a.data.projectId)
+        break
+      }
+      case 'chat_send_message': {
+        // Proposed by propose_send_chat_message; re-checked here: recipient
+        // still active and in the caller's company.
+        const a = ChatSendMessageArgs.safeParse(args)
+        if (!a.success) throw new Error('Invalid message proposal.')
+        const [me, them] = await Promise.all([
+          prisma.user.findUnique({ where: { id: caller.userId }, select: { organizationId: true } }),
+          prisma.user.findUnique({ where: { id: a.data.recipientId }, select: { id: true, name: true, isActive: true, organizationId: true } }),
+        ])
+        if (!me || !them || !them.isActive || them.organizationId !== me.organizationId) {
+          throw new Error('That teammate is not available.')
+        }
+        if (them.id === caller.userId) throw new Error('That recipient is you.')
+        const { getOrCreateDm, sendMessage } = await import('@/lib/chat/service')
+        const dm = await getOrCreateDm(caller.userId, them.id)
+        await sendMessage(dm.id, caller.userId, a.data.message)
+        result = { delivered: true, to: them.name }
+        break
+      }
+      case 'chat_send_group': {
+        const a = ChatSendGroupArgs.safeParse(args)
+        if (!a.success) throw new Error('Invalid group message proposal.')
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: a.data.conversationId, userId: caller.userId } },
+          select: { id: true },
+        })
+        if (!member) throw new Error('You are not a member of that group.')
+        const { sendMessage } = await import('@/lib/chat/service')
+        await sendMessage(a.data.conversationId, caller.userId, a.data.message)
+        result = { delivered: true, group: a.data.groupTitle }
         break
       }
       case 'wa_send_message': {

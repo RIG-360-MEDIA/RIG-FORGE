@@ -272,8 +272,7 @@ type ConnectorAttempt =
 
 /** One request to the connector. Never throws. `permanent` marks failures a
  * retry cannot fix (endpoint missing, wrong model, wrong-sized vectors). */
-async function connectorAttempt(base: string, texts: string[]): Promise<ConnectorAttempt> {
-  const timeoutMs = connectorTimeoutMs()
+async function connectorAttempt(base: string, texts: string[], timeoutMs = connectorTimeoutMs()): Promise<ConnectorAttempt> {
   let res: Response
   try {
     res = await withSlot(() => fetch(`${base}/embed`, {
@@ -304,7 +303,24 @@ async function connectorAttempt(base: string, texts: string[]): Promise<Connecto
  * after each failure. Returns what it managed (`vectors` covers
  * texts[from..next)) and, if it gave up, why. Never throws.
  */
-async function embedViaConnector(base: string, texts: string[], from: number): Promise<{ vectors: number[][]; next: number; error?: string }> {
+/**
+ * A live search query (gap F12, attack scenario 14): a short timeout and two
+ * tries, so a hung box shows "search unavailable" within a minute instead of
+ * after 4 x 90 s. Bulk indexing keeps the long timeout and four tries. With
+ * the search-first queue on the box (F4), a healthy box answers a query in
+ * under a second; 20 s also covers a cold model load.
+ */
+interface ConnectorLimits {
+  timeoutMs: number
+  maxAttempts: number
+}
+const queryLimits = (): ConnectorLimits => ({
+  timeoutMs: Number(process.env.RAG_QUERY_EMBED_TIMEOUT_MS) || 20_000,
+  maxAttempts: 2,
+})
+const bulkLimits = (): ConnectorLimits => ({ timeoutMs: connectorTimeoutMs(), maxAttempts: CONNECTOR_MAX_ATTEMPTS })
+
+async function embedViaConnector(base: string, texts: string[], from: number, limits: ConnectorLimits = bulkLimits()): Promise<{ vectors: number[][]; next: number; error?: string }> {
   const out: number[][] = []
   let i = from
   let failures = 0
@@ -313,7 +329,7 @@ async function embedViaConnector(base: string, texts: string[], from: number): P
   let probing = Date.now() < connectorPausedUntil
   while (i < texts.length) {
     const size = Math.min(connectorBatch, texts.length - i)
-    const r = await connectorAttempt(base, texts.slice(i, i + size))
+    const r = await connectorAttempt(base, texts.slice(i, i + size), limits.timeoutMs)
     if (r.ok) {
       out.push(...r.vectors)
       i += size
@@ -333,7 +349,7 @@ async function embedViaConnector(base: string, texts: string[], from: number): P
       pauseConnector(LONG_PAUSE_MS, error)
       return { vectors: out, next: i, error }
     }
-    if (probing || failures >= CONNECTOR_MAX_ATTEMPTS) {
+    if (probing || failures >= limits.maxAttempts) {
       pauseConnector(PAUSE_MS, error)
       return { vectors: out, next: i, error }
     }
@@ -360,7 +376,7 @@ export function wellFormed(text: string): string {
   return text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�')
 }
 
-async function embedRaw(rawTexts: string[]): Promise<number[][]> {
+async function embedRaw(rawTexts: string[], limits?: ConnectorLimits): Promise<number[][]> {
   if (rawTexts.length === 0) return []
   const texts = rawTexts.map(wellFormed)
   const base = connectorBase()
@@ -370,7 +386,7 @@ async function embedRaw(rawTexts: string[]): Promise<number[][]> {
   while (i < texts.length) {
     let connectorError = 'NAS connector skipped (it failed within the last few minutes)'
     if (Date.now() >= connectorPausedUntil || !apiUsable()) {
-      const r = await embedViaConnector(base, texts, i)
+      const r = await embedViaConnector(base, texts, i, limits)
       out.push(...r.vectors)
       i = r.next
       if (!r.error) continue
@@ -398,7 +414,8 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
 
 /** Embed a single search query. */
 export async function embedQuery(text: string): Promise<number[]> {
-  const [vec] = await embedRaw([PREFIX.query + text])
+  // Same Unicode form as indexed passages (lib/rag/chunk.ts, gap E4).
+  const [vec] = await embedRaw([PREFIX.query + text.normalize('NFC')], queryLimits())
   if (!vec) throw new Error('HF embeddings returned no vector')
   return vec
 }

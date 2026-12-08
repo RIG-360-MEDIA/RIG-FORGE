@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    if (!verifyToken(token)) return errorResponse('Invalid or expired session', 401)
+    if (!await verifyActiveToken(token)) return errorResponse('Invalid or expired session', 401)
     if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)
     // withBylaws: the states with bylaws of their own, not only a BIS model

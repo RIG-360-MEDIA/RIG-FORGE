@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rig-forge/eval/schema.json",
+  "title": "Gold set item (guideline: eval/guideline.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "question", "language", "case", "author", "created"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z]{2,5}-[a-z0-9-]{3,60}$", "description": "Stable id, e.g. uk-res-far-200sqm-plains" },
+    "group_id": { "type": "string", "description": "Shared by the language variants of one question" },
+    "type": { "enum": ["numeric", "text", "abstain", "clarify", "trap", "routing"] },
+    "question": { "type": "string", "minLength": 5, "maxLength": 1000 },
+    "language": { "enum": ["en", "hi", "hinglish", "hi-latn", "mr", "gu", "ta", "kn", "te", "ml", "bn", "other"] },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": { "type": "string" },
+        "authority": { "type": "string" },
+        "city": { "type": "string" },
+        "use": { "type": "string" },
+        "plot_area": { "type": "number", "exclusiveMinimum": 0 },
+        "plot_unit": { "enum": ["sqm", "sqft", "sqyd", "bigha", "marla", "kanal", "acre", "hectare"] },
+        "road_width_m": { "type": "number", "exclusiveMinimum": 0 },
+        "terrain": { "enum": ["plains", "hills"] },
+        "area": { "enum": ["central", "all-states"], "description": "No state: the Central tab, or every state's bylaws" },
+        "parameter": { "enum": ["far", "ground_coverage", "setback_front", "setback_rear", "setback_side1", "setback_side2", "height", "parking", "basement", "other"] }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "string", "description": "Exactly as printed" },
+        "unit": { "enum": ["ratio", "m", "ft", "percent", "sqm", "count", "storeys", "none"] },
+        "band": { "type": "string", "description": "The table row as printed" },
+        "computed": { "type": "boolean" },
+        "answer": { "type": "string", "description": "For text items: one or two sentences" }
+      }
+    },
+    "expected_behaviour": { "enum": ["answer", "abstain", "clarify"] },
+    "missing": { "type": "array", "items": { "enum": ["state", "authority", "plot_area", "use", "road_width", "terrain", "date"] } },
+    "expected_route": { "enum": ["bylaws", "nas_docs", "chat", "agent", "file", "out_of_scope"] },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "page"],
+      "properties": {
+        "file": { "type": "string", "description": "File name as in the library" },
+        "page": { "type": "integer", "minimum": 1 },
+        "clause": { "type": "string" },
+        "status": { "enum": ["notified", "draft", "superseded", "withdrawn", "model", "guidance"] },
+        "as_of": { "type": "string", "format": "date" },
+        "date": { "type": "string", "description": "The document's own date (notification / G.O.), as printed" }
+      }
+    },
+    "older_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "description": "Acceptance items (latest document first): the OLDER document that gives a different figure for the same case",
+      "properties": {
+        "file": { "type": "string", "description": "File name as in the library" },
+        "page": { "type": "integer", "minimum": 1 },
+        "date": { "type": "string", "description": "Its date, as printed" },
+        "value": { "type": "string", "description": "Its figure, exactly as printed (must differ from expected.value)" }
+      }
+    },
+    "asks_history": { "type": "boolean", "description": "The question asks for history / comparison / the older version: showing it is right" },
+    "trap": { "type": "string", "description": "Which wrong document or reading this item catches" },
+    "gaps": { "type": "array", "items": { "type": "string", "pattern": "^[A-G][0-9]{1,2}$" } },
+    "split": { "enum": ["dev", "heldout"] },
+    "author": { "type": "string" },
+    "second_label": { "type": "string", "description": "Second architect's label for the double-labelled 30%" },
+    "notes": { "type": "string" },
+    "created": { "type": "string", "format": "date" }
+  },
+  "allOf": [
+    { "if": { "properties": { "type": { "const": "numeric" } } }, "then": { "required": ["expected", "source"] } },
+    { "if": { "properties": { "type": { "const": "text" } } }, "then": { "required": ["expected", "source"] } },
+    { "if": { "properties": { "type": { "const": "abstain" } } }, "then": { "required": ["expected_behaviour"] } },
+    { "if": { "properties": { "type": { "const": "clarify" } } }, "then": { "required": ["expected_behaviour", "missing"] } },
+    { "if": { "properties": { "type": { "const": "trap" } } }, "then": { "required": ["trap"] } },
+    { "if": { "properties": { "type": { "const": "routing" } } }, "then": { "required": ["expected_route"] } }
+  ]
+}

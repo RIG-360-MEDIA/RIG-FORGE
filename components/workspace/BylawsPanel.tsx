@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 import { FileSearch, ScrollText, Search } from 'lucide-react'
 
 import SourceDetails from '@/components/assistant/SourceDetails'
+import FeedbackBar from '@/components/assistant/FeedbackBar'
+import BylawsDocumentList, { documentDateText } from '@/components/workspace/BylawsDocumentList'
 import PassageText from '@/components/workspace/PassageText'
 import { tidy } from '@/lib/rag/highlight'
 import { stateOfPath } from '@/lib/rag/regions'
@@ -29,6 +30,11 @@ interface BylawsMatch {
   values?: string
   /** The document's year, when known (lib/rag/years.ts). */
   year?: number
+  /** From the document registry (lib/rag/versions.ts), when synced. */
+  docDate?: string
+  dateSource?: string
+  superseded?: boolean
+  supersededBy?: string
 }
 
 /** A document the answer cited (answerReferences in lib/rag/answer.ts). */
@@ -124,6 +130,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
   const [asked, setAsked] = useState('')
   // The documents the answer cited (the "sources" frame).
   const [sources, setSources] = useState<AnswerSource[]>([])
+  // The answer's query log row, for thumbs up/down (gap G4).
+  const [queryLogId, setQueryLogId] = useState<string | null>(null)
   // What the server is doing before the answer arrives ("status" frames).
   const [status, setStatus] = useState('')
   // The State dropdown: '' searches every document. With a state, only its
@@ -133,20 +141,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
   const [withBylaws, setWithBylaws] = useState<Set<string> | null>(null)
   const [state, setState] = useState('')
   const [askedState, setAskedState] = useState('')
-  // The Central tab: the documents it searches, listed so it can be checked.
-  const [centralDocs, setCentralDocs] = useState<Array<{ path: string; fileName: string }> | null>(null)
   // A newer search makes the frames of an older one stale.
   const searchId = useRef(0)
-
-  useEffect(() => {
-    if (!central) return
-    let live = true
-    fetch('/api/nas/bylaws/central', { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (live && Array.isArray(j?.data?.documents)) setCentralDocs(j.data.documents) })
-      .catch(() => { /* no list; search still works */ })
-    return () => { live = false }
-  }, [central])
 
   useEffect(() => {
     if (central) return
@@ -176,7 +172,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
     if (!query) return
     const id = ++searchId.current
     const chosen = central ? '' : state
-    setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setStatus(''); setSources([]); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
+    setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setQueryLogId(null); setStatus(''); setSources([]); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
     try {
       const res = await fetch('/api/nas/bylaws/answer', {
         method: 'POST',
@@ -205,6 +201,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
           setSources(Array.isArray(f.sources) ? (f.sources as AnswerSource[]) : [])
         } else if (f.type === 'text') {
           setAnswer((a) => a + String(f.delta ?? ''))
+        } else if (f.type === 'done') {
+          setQueryLogId(typeof f.queryLogId === 'string' ? f.queryLogId : null)
         } else if (f.type === 'error') {
           setErr(String(f.error ?? 'Could not write an answer'))
         }
@@ -267,16 +265,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
         </button>
       </div>
 
-      {central && centralDocs && (
-        <details className="text-xs text-text-secondary">
-          <summary className="cursor-pointer select-none hover:text-text-primary">
-            Searches {centralDocs.length} central document{centralDocs.length === 1 ? '' : 's'} only (no state bylaws)
-          </summary>
-          <ul className="mt-1 ml-4 list-disc space-y-0.5">
-            {centralDocs.map((d) => <li key={d.path} title={d.path} className="[overflow-wrap:anywhere]">{d.fileName}</li>)}
-          </ul>
-        </details>
-      )}
+      {/* The documents searched, newest first, older versions marked Superseded (brief step 5). */}
+      {central ? <BylawsDocumentList area="central" /> : <BylawsDocumentList state={state || undefined} area="all-states" />}
       {err && <div className="text-sm text-red-500">{err}</div>}
       {notConfigured && (
         <div className="text-sm text-text-secondary p-4 border border-border-default rounded text-center">
@@ -298,7 +288,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
               <p className="text-xs font-medium text-text-secondary">Answer</p>
               {answer ? (
                 <div className="prose prose-sm max-w-none text-text-primary prose-p:my-1 prose-ul:my-1 prose-li:my-0 prose-strong:text-text-primary">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
+                  <SafeMarkdown>{answer}</SafeMarkdown>
                 </div>
               ) : (
                 <p className="text-xs text-text-secondary">{status || 'Writing an answer…'}</p>
@@ -320,6 +310,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                   ))}
                 </div>
               )}
+              {answer && queryLogId && !answering && <FeedbackBar queryLogId={queryLogId} />}
               {!general && matches.length > 0 && (
                 <p className="text-xs text-text-secondary">Numbers in brackets refer to the sources above and the passages below. Check the figure in the document before relying on it.</p>
               )}
@@ -356,9 +347,14 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
                       {central ? 'Central' : stateOfPath(m.path)}
                     </span>
                   )}
-                  {m.year && (
-                    <span className="text-[11px] px-1.5 py-0.5 rounded border border-border-default text-text-secondary" title="Year of the document">
-                      {m.year}
+                  {(m.docDate || m.year) && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded border border-border-default text-text-secondary" title="Date of the document">
+                      {documentDateText({ date: m.docDate ?? null, year: m.year ?? null, estimated: m.dateSource === 'file_name_estimated' || m.dateSource === 'folder_estimated' || m.dateSource === 'estimated' })}
+                    </span>
+                  )}
+                  {m.superseded && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-amber-800 font-medium" title={m.supersededBy ? `Replaced by ${m.supersededBy}` : 'An older version'}>
+                      Superseded
                     </span>
                   )}
                   <span className="text-text-secondary text-xs font-mono">{Math.round(m.score * 100)}% match</span>

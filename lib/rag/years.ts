@@ -24,10 +24,26 @@ function asciiDigits(s: string): string {
 
 /** Years written in a name: alone (2025), at the end of a date run
  * ("8092017", "732023" for SP 73:2023), or a leading yyyymmdd timestamp. */
+/**
+ * Not the document's year (gap B5, stopgap until the registry records it):
+ * a master plan's horizon ("MPD 2021", "Master Plan 2041", "Vision 2047"), a
+ * measurement ("plot 2000 sqm"), and any year in a bill's name (a bill is not
+ * the law in force, so its year must never make it "the latest").
+ */
+const PLAN_BEFORE = /(?:mpd|\bmp|master\s*plan|\bzdp|zonal\s*(?:development\s*)?plan|vision|horizon|perspective\s*plan)\s*$/i
+const MEASURE_AFTER = /^\s*(?:sq|sqm|sqmt|square|m\b|mt|mtr|meter|metre|ha\b|hectare|acre|%|वर्ग|मी)/i
+const NOT_LAW = /(?<![a-z])bills?(?![a-z])|विधेयक/i
+
 function yearsInName(name: string): number[] {
   const n = asciiDigits(name)
+  if (NOT_LAW.test(n.replace(/[_-]+/g, ' '))) return []
   const out: number[] = []
-  for (const m of n.matchAll(/(?<!\d)(?:\d{2,4})?((?:19|20)\d{2})(?!\d)/g)) out.push(Number(m[1]))
+  for (const m of n.matchAll(/(?<!\d)(?:\d{2,4})?((?:19|20)\d{2})(?!\d)/g)) {
+    const before = n.slice(0, m.index).replace(/[_-]+/g, ' ')
+    const after = n.slice((m.index ?? 0) + m[0].length).replace(/^[_-]+/, ' ')
+    if (PLAN_BEFORE.test(before) || MEASURE_AFTER.test(after)) continue
+    out.push(Number(m[1]))
+  }
   const stamp = /(?<!\d)((?:19|20)\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4,}/.exec(n)
   if (stamp) out.push(Number(stamp[1]))
   return out.filter(plausible)

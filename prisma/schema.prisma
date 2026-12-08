@@ -1208,3 +1208,144 @@ model Proposal {
   @@index([projectId])
   @@index([organizationId])
 }
+
+/// One row per search question (gap G3). Created by prisma/manual/2026-12-08-rag-query-log.sql.
+model RagQueryLog {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  userId         String?
+  route          String
+  source         String
+  question       String
+  state          String?
+  area           String?
+  outcome        String
+  passages       Json?
+  topScore       Float?
+  allMatched     Boolean?
+  cited          Int?
+  provider       String?
+  model          String?
+  latencyMs      Int?
+  versions       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([outcome, createdAt])
+}
+
+/// Document registry (gaps B1, B2, B6, B7). Created by prisma/manual/2026-12-08-rag-registry.sql.
+model RagDocument {
+  id                    String    @id @default(cuid())
+  organizationId        String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  collection            String
+  server                String
+  path                  String
+  fileName              String
+  sha256                String?
+  instrumentId          String?
+  title                 String?
+  jurisdictionState     String?
+  jurisdictionCity      String?
+  authority             String?
+  docType               String    @default("other")
+  status                String    @default("unknown")
+  notificationNo        String?
+  gazetteDate           DateTime? @db.Date
+  effectiveFrom         DateTime? @db.Date
+  effectiveTo           DateTime? @db.Date
+  year                  Int?
+  /// Where effectiveFrom / year came from: title_page, gazette_ref, file_name_estimated, folder_estimated, manual (2026-12-08-rag-registry-versions.sql).
+  dateSource            String?
+  /// Versions of one instrument (editions, and the G.O.s / amendments to them).
+  familyId              String?
+  supersedesId          String?
+  /// An amendment or G.O.: the edition it amends.
+  amendsId              String?
+  inheritsFromId        String?
+  sourceUrl             String?
+  publishedOn           DateTime? @db.Date
+  downloadedAt          DateTime?
+  authoritativeLanguage String?
+  languages             String[]  @default([])
+  evidence              Json?
+  reviewStatus          String    @default("proposed")
+  reviewNote            String?
+  reviewedBy            String?
+  reviewedAt            DateTime?
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  @@unique([organizationId, collection, server, path], map: "RagDocument_org_collection_server_path_key")
+  @@index([jurisdictionState, status], map: "RagDocument_state_status_idx")
+  @@index([reviewStatus], map: "RagDocument_reviewStatus_idx")
+  @@index([familyId], map: "RagDocument_familyId_idx")
+}
+
+/// Append-only change log for RagDocument.
+model RagDocumentHistory {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya")
+  documentId     String
+  changedBy      String?
+  change         Json
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@index([documentId, createdAt], map: "RagDocumentHistory_documentId_idx")
+}
+
+/// Thumbs up/down on document answers (gap G4). Created by prisma/manual/2026-12-09-rag-feedback.sql.
+model RagFeedback {
+  id             String    @id @default(cuid())
+  organizationId String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  userId         String
+  queryLogId     String
+  route          String
+  rating         String
+  reasons        String[]  @default([])
+  comment        String?
+  reviewStatus   String    @default("open")
+  reviewNote     String?
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@unique([userId, queryLogId], map: "RagFeedback_user_query_key")
+  @@index([organizationId, rating, createdAt], map: "RagFeedback_org_rating_createdAt_idx")
+  @@index([queryLogId], map: "RagFeedback_queryLogId_idx")
+}
+
+/// Admin folder access policies for the NAS (gap A4, decision D-8). Created by
+/// prisma/manual/2026-12-09-nas-folder-policy.sql (unique on org + server + lower(prefix) lives there).
+model NasFolderPolicy {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya")
+  server         String?
+  pathPrefix     String
+  allowRoles     String[] @default([])
+  allowUserIds   String[] @default([])
+  denyRoles      String[] @default([])
+  denyUserIds    String[] @default([])
+  note           String?
+  isActive       Boolean  @default(true)
+  createdBy      String?
+  updatedBy      String?
+  version        Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+}
+
+/// Append-only change log for NasFolderPolicy.
+model NasFolderPolicyHistory {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya")
+  policyId       String
+  changedBy      String?
+  change         Json
+  createdAt      DateTime @default(now())
+
+  @@index([policyId, createdAt], map: "NasFolderPolicyHistory_policyId_idx")
+}

@@ -1,8 +1,11 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
+import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasLocate } from '@/lib/nas/client'
+import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 import { getOrgId } from '@/lib/tenant-context'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { BYLAWS_COLLECTION, COLLECTION, getPassage } from '@/lib/rag/qdrant'
@@ -38,7 +41,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    if (!verifyToken(token)) return errorResponse('Invalid or expired session', 401)
+    const rlClaims = await verifyActiveToken(token)
+    if (!rlClaims) return errorResponse('Invalid or expired session', 401)
+    const limited = rateLimitResponse(rlClaims.userId, 'nas-file')
+    if (limited) return limited
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
     if (!isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)
 
@@ -51,6 +57,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (!collection || !server || !path || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
       return errorResponse('c, s, p and i are required', 400)
     }
+
+    // Gap A4: folder access policies.
+    const access = await folderAccessOrError(rlClaims.userId)
+    if (access instanceof Response) return access
+    if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
     const passage = await getPassage(getOrgId(), server, path, chunkIndex, collection)
     if (!passage) return errorResponse('This passage is no longer in the index. The document may have been re-indexed or removed.', 404)

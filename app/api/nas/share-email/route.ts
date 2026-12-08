@@ -1,9 +1,12 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies, isAdminRole } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasFetchBytes } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
+import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 import { sendMessage, isUserGmailEnabled, guessMimeType } from '@/lib/assistant/tools/gmail'
 import { isGoogleReauthError } from '@/lib/google/oauth'
 
@@ -18,7 +21,7 @@ const MAX_ATTACH = 20 * 1024 * 1024
 export async function POST(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  const claims = verifyToken(token)
+  const claims = await verifyActiveToken(token)
   if (!claims) return errorResponse('Invalid or expired session', 401)
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
   if (!(await isUserGmailEnabled(claims.userId))) {
@@ -34,6 +37,11 @@ export async function POST(request: NextRequest) {
   const { server, path, to } = body
   if (!server || !path || !to) return errorResponse('server, path and to are required', 400)
   if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
+  if (isIdentityDocument(path) && !isAdminRole(claims.role)) return errorResponse('This file is restricted to admins', 403)
+  // Gap A4: folder access policies.
+  const access = await folderAccessOrError(claims.userId)
+  if (access instanceof Response) return access
+  if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
   const filename = path.split('/').filter(Boolean).pop() || 'file'
   try {

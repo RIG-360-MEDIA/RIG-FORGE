@@ -15,7 +15,7 @@
 import { type NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/db'
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies, verifyToken, type TokenPayload } from '@/lib/auth'
 import { resolveCapabilities } from '@/lib/permissions'
 
 export interface ActiveCaller {
@@ -67,5 +67,42 @@ export async function authenticateCapable(request: NextRequest): Promise<Capable
     userId: claims.userId,
     role: user.role,
     capabilities: resolveCapabilities(user.role, user.customRole),
+  }
+}
+
+// ─── Active-user check for every data route (gap A5) ─────────────────────────
+//
+// A session token lasts 7 days. Without this, a user deactivated today keeps
+// search, download, upload and assistant access until the token expires.
+// The answer is cached per user for 30 seconds so a busy page does not hit the
+// database on every request; deactivation takes effect within 30 seconds.
+
+const ACTIVE_TTL_MS = 30_000
+const activeCache = new Map<string, { active: boolean; until: number }>()
+
+async function isUserActive(userId: string): Promise<boolean> {
+  const now = Date.now()
+  const hit = activeCache.get(userId)
+  if (hit && hit.until > now) return hit.active
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } })
+  const active = Boolean(user?.isActive)
+  activeCache.set(userId, { active, until: now + ACTIVE_TTL_MS })
+  if (activeCache.size > 5000) activeCache.clear()
+  return active
+}
+
+/**
+ * verifyToken plus a live check that the account still exists and is active.
+ * Returns the token claims, or null (callers answer 401). Fails closed: a
+ * database error counts as "not active".
+ */
+export async function verifyActiveToken(token: string): Promise<TokenPayload | null> {
+  const claims = verifyToken(token)
+  if (!claims) return null
+  try {
+    return (await isUserActive(claims.userId)) ? claims : null
+  } catch (err) {
+    console.error('[authz] active-user check failed', err instanceof Error ? err.message : err)
+    return null
   }
 }

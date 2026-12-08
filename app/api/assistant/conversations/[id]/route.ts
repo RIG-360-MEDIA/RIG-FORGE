@@ -7,7 +7,8 @@
 import { type NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/db'
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 
 interface RouteContext {
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    const claims = verifyToken(token)
+    const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     const conversation = await prisma.assistantConversation.findFirst({
@@ -35,6 +36,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
             model: true,
             latencyMs: true,
             createdAt: true,
+            toolCalls: true,
           },
         },
       },
@@ -49,7 +51,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       isArchived: conversation.isArchived,
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
-      messages: conversation.messages,
+      // Tool calls stay server-side; only a document answer's query log id
+      // goes out, so the reloaded answer can still take feedback (gap G4).
+      messages: conversation.messages.map(({ toolCalls, ...m }) => ({ ...m, queryLogId: queryLogIdOf(toolCalls) })),
     })
   } catch (error) {
     console.error('[GET /api/assistant/conversations/[id]]', error)
@@ -61,7 +65,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    const claims = verifyToken(token)
+    const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     // Ownership check via deleteMany with the user predicate — atomic
@@ -81,7 +85,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    const claims = verifyToken(token)
+    const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     let body: unknown
@@ -143,4 +147,12 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     console.error('[PATCH /api/assistant/conversations/[id]]', error)
     return errorResponse('Failed to update conversation', 500)
   }
+}
+
+function queryLogIdOf(toolCalls: unknown): string | null {
+  if (!Array.isArray(toolCalls)) return null
+  for (const c of toolCalls as Array<{ result?: { queryLogId?: unknown } | null }>) {
+    if (typeof c?.result?.queryLogId === 'string') return c.result.queryLogId
+  }
+  return null
 }

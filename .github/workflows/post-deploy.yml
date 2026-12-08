@@ -1,0 +1,57 @@
+name: Post-deploy check
+
+# After a push to main, Render builds and deploys it. This waits until
+# production reports the new commit (/api/version), then checks that the app,
+# the database and search all work on it. A failure e-mails the repository
+# owner; roll back from the Render dashboard (Deploys > the previous one >
+# Rollback) and see docs/runbooks/deploy-and-rollback.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: post-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      WANT: ${{ github.sha }}
+    steps:
+      - name: Wait for production to run this commit
+        run: |
+          for i in $(seq 1 70); do
+            got=$(curl -s --max-time 30 "$APP_URL/api/version" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
+            if [ -n "$got" ] && [ "${WANT#$got}" != "$WANT" -o "$got" = "$WANT" ]; then echo "live: $got"; exit 0; fi
+            echo "waiting ($i): production reports '${got:-none}'"
+            sleep 30
+          done
+          echo "Production did not report $WANT within 35 minutes: the deploy failed or is stuck." >&2
+          exit 1
+      - name: App and database
+        run: |
+          code=$(curl -s -o health.json -w '%{http_code}' --max-time 60 "$APP_URL/api/health"); cat health.json; echo
+          [ "$code" = "200" ] || { echo "/api/health answered $code" >&2; exit 1; }
+          for p in / /login; do
+            c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$APP_URL$p")
+            echo "$p -> $c"; [ "$c" = "200" ] || { echo "$p answered $c" >&2; exit 1; }
+          done
+      - name: Search end to end
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET not set; skipping search check"; exit 0; fi
+          for i in 1 2 3; do
+            code=$(curl -s -o search.json -w '%{http_code}' --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/health/search")
+            [ "$code" = "200" ] && { cat search.json; echo; exit 0; }
+            echo "attempt $i: $code"; cat search.json; echo; sleep 20
+          done
+          echo "Search health failed after deploy." >&2
+          exit 1

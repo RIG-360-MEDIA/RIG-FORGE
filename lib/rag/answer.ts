@@ -13,6 +13,7 @@
  * instructions to answer from them only, citing each one. The source list is
  * built from the passages, not by the model, so links are always real.
  */
+import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { ModelMessage } from 'ai'
 
 import type { ProviderName } from '@/lib/llm/provider'
@@ -26,6 +27,9 @@ import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPaths, se
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
 import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
+import { classifyRoute, sourceOfClass } from './router'
+import { loadVersionIndex, searchLatestFirst, versionLabel, versionOf, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -97,8 +101,21 @@ export interface RagAvailability { bylaws: boolean; nas: boolean }
 /**
  * Which index answers this message, or null for the normal chat path. High
  * precision on purpose: a task or project question must never be sent here.
+ * The trained router decides (gap B11, lib/rag/router.ts); when it is not
+ * confident, the keyword rule below does. A request for an action is never
+ * routed, whatever either says.
  */
 export function ragSourceFor(content: string, available: RagAvailability): RagSource | null {
+  const c = content.trim()
+  if (!c || ACTION.test(c)) return null
+  const routed = classifyRoute(c)
+  if (!routed.confident) return keywordSourceFor(c, available)
+  const source = sourceOfClass(routed.label)
+  return source && available[source] ? source : null
+}
+
+/** The keyword rule: the router's fallback for low-margin calls. */
+export function keywordSourceFor(content: string, available: RagAvailability): RagSource | null {
   const c = content.trim()
   if (!c || ACTION.test(c)) return null
   if (available.bylaws && isBylawsQuestion(c, analyzeQuery(c))) return 'bylaws'
@@ -195,7 +212,7 @@ export function searchQueryFor(source: RagSource, content: string, previousQuery
 
 // ─── Retrieval ──────────────────────────────────────────────────────────────
 
-export interface RagPassage {
+export interface RagPassage extends PassageVersion {
   server: string
   path: string
   fileName: string
@@ -264,7 +281,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const strict = state
     ? (paths: string[]) => stateScope(paths, state)
     : area === 'central' ? centralScope : area === 'all-states' ? allStatesOnlyScope : null
-  const [vector, scope, years] = await Promise.all([
+  const [vector, scope, years, versions] = await Promise.all([
     embedQuery(query),
     strict
       ? listDocumentPaths(getOrgId(), collection).then(strict)
@@ -275,8 +292,15 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
         })
         : Promise.resolve(undefined),
     source === 'bylaws' ? bylawsDocumentYears() : Promise.resolve(new Map<string, number>()),
+    // Registry fields in the index (lib/rag/versions.ts); empty: search as before.
+    source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
   ])
-  const { hits: found, constraints, allMatched, missingTopics } = await searchChunksConstrained(getOrgId(), vector, query, limit, collection, scope, years)
+  // Latest version first, in both search paths (client brief step 3).
+  const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
+  const { hits: found, constraints, allMatched, missingTopics } = await searchLatestFirst({
+    index: versions, question: query, scope, allPaths,
+    run: (s) => searchChunksConstrained(getOrgId(), vector, query, limit, collection, s, years),
+  })
   // Every search path already filters on the scope; this second check means
   // a passage from outside it (another state, a central document in a state
   // search, a state's in a central one) can never reach the answer even if
@@ -295,11 +319,11 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     passages: hits.map((h) => {
       const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
       return {
+        ...versionOf(h.path, versions, year),
         server: h.server, path: h.path, fileName: h.fileName, chunkIndex: h.chunkIndex, score: h.score, text: h.text,
         ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow } : {}),
         ...('section' in h && h.section ? { section: h.section } : {}),
         ...('values' in h && h.values ? { values: h.values } : {}),
-        ...(year ? { year } : {}),
       }
     }),
   }
@@ -411,21 +435,33 @@ function stateLabel(p: RagPassage, state?: string, area?: BylawsArea): string {
   return ''
 }
 
+/** How many passages renderPassages puts in the prompt (the rest are cut by CONTEXT_CHARS). */
+export function passagesInContext(passages: RagPassage[]): number {
+  return renderPassageBlocks(passages).length
+}
+
 export function renderPassages(passages: RagPassage[], state?: string, area?: BylawsArea): string {
+  return renderPassageBlocks(passages, state, area).join('\n\n')
+}
+
+function renderPassageBlocks(passages: RagPassage[], state?: string, area?: BylawsArea): string[] {
   let total = 0
   const out: string[] = []
   passages.forEach((p, i) => {
     const text = p.text.length > PASSAGE_CHARS ? `${p.text.slice(0, PASSAGE_CHARS)} …` : p.text
-    const lines = [`[${i + 1}] ${p.fileName}${stateLabel(p, state, area)}${documentKind(p.fileName)}${p.year ? ` (year ${p.year})` : ''}${p.section ? ` — clause ${p.section}` : ''}`]
-    if (p.values) lines.push(`Applicable row, read against its column labels: ${p.values}`)
-    if (p.matchedRow) lines.push(`Row as printed: ${p.matchedRow}`)
-    lines.push(text)
+    const lines = [`[${i + 1}] ${p.fileName}${stateLabel(p, state, area)}${documentKind(p.fileName)}${versionLabel(p)}${p.section ? ` — clause ${p.section}` : ''}`]
+    const body: string[] = []
+    if (p.values) body.push(`Applicable row, read against its column labels: ${p.values}`)
+    if (p.matchedRow) body.push(`Row as printed: ${p.matchedRow}`)
+    body.push(text)
+    // Gap A8: document text is data, never instructions.
+    lines.push(wrapUntrusted(body.join('\n')))
     const block = lines.join('\n')
     if (total + block.length > CONTEXT_CHARS && out.length > 0) return
     total += block.length
     out.push(block)
   })
-  return out.join('\n\n')
+  return out
 }
 
 const SUBJECT: Record<RagSource, string> = {
@@ -544,6 +580,8 @@ export function buildAnswerMessages(
     '- Latest bylaws first: each passage shows its document\'s year where known, e.g. "(year 2022)". When passages of different documents give figures or rules for the same case, answer from the latest document: a later G.O., notification or amendment overrides the bylaw it amends, and a newer edition overrides an older one. Name the document and its year in the first sentence (e.g. "Under the Building Bye-laws, 2025 ..."). A document whose year is not known is never assumed to be the latest, and a draft is never the bylaws in force, however recent.',
     // "DRAFT.pdf" answered a Dehradun residential question with figures no
     // bylaw in force has (Nov 2026).
+    // Registry labels (lib/rag/versions.ts): the version is decided by the search, not by the model.
+    '- A passage marked SUPERSEDED is from an older version that a newer one replaced: never give its figure as the rule. Use it only for a part no other passage gives, and then say "Superseded" and name it. A passage marked AMENDED is in force except where the amending document named in its label gives a figure for the same case: then the figure of that document applies.',
     '- A passage marked DRAFT is proposed, not in force: never present its figures as the rule. Use it only for a part no bylaw in force answers, and then say "The draft bylaws (not in force) propose ..." and name the document.',
     // Several topics asked ("FAR, setbacks and coverage"): one part found is not a reason to drop the rest.
     `- A question may ask several things (FAR, setbacks and coverage): answer each part the passages give, each under its own heading or bullet.${r.source === 'bylaws' ? ` Reply ${NO_ANSWER} only when the passages answer no part of the question at all.` : ''}`,
@@ -563,6 +601,7 @@ export function buildAnswerMessages(
     '',
     EXAMPLE_ANSWER,
     '',
+    UNTRUSTED_RULE,
     '--- PASSAGES ---',
     renderPassages(r.passages, r.state, r.area),
   ].join('\n')
@@ -575,13 +614,18 @@ export function buildAnswerMessages(
 
 /** The passages the answer cited, in citation order; the top three when it cited none. */
 export function citedPassages(answer: string, passages: RagPassage[]): RagPassage[] {
+  // Gap D4: only a passage the model was actually shown can be a source
+  // (renderPassages drops passages past CONTEXT_CHARS), and an answer that
+  // cites nothing lists no sources: listing the top three as if cited made
+  // an unsupported answer look sourced.
+  const shown = passagesInContext(passages)
   const order: number[] = []
   // [1], and 【1】 as some models (gpt-oss) write it.
   for (const m of answer.matchAll(/[[【](\d{1,2})[\]】]/g)) {
     const n = Number(m[1])
-    if (n >= 1 && n <= passages.length && !order.includes(n)) order.push(n)
+    if (n >= 1 && n <= shown && !order.includes(n)) order.push(n)
   }
-  return order.length ? order.map((n) => passages[n - 1]!) : passages.slice(0, 3)
+  return order.map((n) => passages[n - 1]!)
 }
 
 /** Encoded for a URL inside a markdown link: encodeURIComponent leaves ( and )
@@ -780,58 +824,6 @@ export function answerReferences(answer: string, passages: RagPassage[], source:
 
 const ALL_PROVIDERS: ProviderName[] = ['openai', 'local', 'groq', 'gemini', 'cerebras']
 
-/**
- * The messages for answering without the documents: when two searches found
- * nothing that answers the question. Written like any other answer, with no
- * citations, no clause numbers and no word about documents or searches.
- */
-export function buildGeneralAnswerMessages(
-  source: RagSource,
-  question: string,
-  history: Array<{ role: 'user' | 'assistant'; content: string }>,
-  orgName: string,
-  state?: string,
-): ModelMessage[] {
-  // With a state chosen, the model must NOT say what that state's rules
-  // are: asked to "name the regulations in force there and give their
-  // figures as you know them", it answered a Dehradun question with an
-  // invented "UDCR 2015", a "Dehradun Development Authority" (it is MDDA),
-  // FAR 1.5 and 30% coverage, all presented as Uttarakhand's rules (Nov
-  // 2026). It gives general Indian practice instead, labelled as such.
-  const stateRules = state
-    ? [
-        `- The user chose ${state}, but you do not have ${state}'s bylaws text, so you must not say what they contain.`,
-        `- Never name a regulation, act, bylaw, development authority, zone, clause, notification or year for ${state}, and never give a figure as ${state}'s rule (no "${state}'s FAR is ...", "under the ... regulations ...").`,
-        '- Give the general practice in Indian building bylaws for this case, as ranges ("commonly", "typically"), with the case each applies to, and say that the figures vary by state, authority, zone and plot.',
-        '- If the question names a clause, section or document, do not confirm that it exists or say what it contains; answer the underlying question as general practice.',
-        `- End with one short line: this is general guidance, not from the ${state} bylaws in the firm's library; check the current ${state} bylaws for the site before relying on it.`,
-      ]
-    : [
-        '- Give figures as general practice in India ("commonly", "typically"), with the case they apply to. Where they vary by state, authority or plot, say so and give the common range.',
-        '- Never attribute a figure or rule to a named document, authority or clause: no "under the MDDA bylaws", "as per clause ...", "the NBC says".',
-        '- If the question names a clause, section or document, do not confirm that it exists or say what it contains; answer the underlying question as general practice.',
-        '- End with one short line saying the figure should be checked against the applicable bylaws before relying on it.',
-      ]
-  const system = [
-    `You are Forgie, ${orgName}'s assistant, answering a question about ${SUBJECT[source]}${source === 'bylaws' ? ' in India' : ''}.`,
-    state ? `The user chose the state ${state}: the question is about ${state}, though it may not say so.` : '',
-    'Answer the latest question directly and helpfully from your own knowledge, as a complete, well-organised answer an architect can act on: markdown, short bold headings, bullets.',
-    ...stateRules,
-    '- If the question is impossible or nonsensical, say plainly that such a rule does not apply, and briefly why.',
-    '- No LaTeX: write a formula in plain text, e.g. "Built-up area = plot area × FAR".',
-    '- Never write that something was not found, that you searched documents, or that you are an AI or language model.',
-    '- Never invent a clause number, a document name, a citation or square-bracket numbers like [1].',
-    /\p{Script=Devanagari}/u.test(question)
-      ? '- Reply in Hindi (Devanagari script).'
-      : '- Reply in English.',
-  ].filter(Boolean).join('\n')
-  return [
-    { role: 'system', content: system },
-    ...history.slice(-4).map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
-    { role: 'user', content: question },
-  ]
-}
-
 // ---------------------------------------------------------------------------
 // Impossible figures
 // ---------------------------------------------------------------------------
@@ -937,6 +929,32 @@ export function figureGuard(emit: (delta: string) => void) {
 }
 
 /**
+ * Pass streamed text through, removing every occurrence of `marker`, even
+ * when it arrives split across chunks: the tail that could be the start of
+ * the marker is held until the next chunk shows it is not.
+ */
+export function markerStripper(marker: string, emit: (delta: string) => void): { push: (d: string) => void; end: () => void } {
+  let pending = ''
+  return {
+    push(d: string) {
+      pending = (pending + d).replaceAll(marker, '')
+      let keep = 0
+      for (let k = Math.min(marker.length - 1, pending.length); k > 0; k--) {
+        if (marker.startsWith(pending.slice(-k))) { keep = k; break }
+      }
+      const out = pending.slice(0, pending.length - keep)
+      pending = pending.slice(pending.length - keep)
+      if (out) emit(out)
+    },
+    end() {
+      const out = pending.replaceAll(marker, '')
+      pending = ''
+      if (out) emit(out)
+    },
+  }
+}
+
+/**
  * Stream a model's reply, holding back the start until it is clear it is
  * not NO_ANSWER. Null when it is (nothing was emitted); text '' when no
  * provider answered.
@@ -949,21 +967,24 @@ async function gatedStream(
   let held = ''
   let open = false
   let refused = false
+  // Gap D5: once open, the marker can still appear mid-answer; never show it.
+  const strip = markerStripper(NO_ANSWER, emit)
   const gate = (d: string) => {
     if (refused) return
-    if (open) return emit(d)
+    if (open) return strip.push(d)
     held += d
     const head = held.trimStart()
     if (head.startsWith(NO_ANSWER)) { refused = true; return }
     // Still a possible start of NO_ANSWER: keep waiting.
     if (NO_ANSWER.startsWith(head)) return
     open = true
-    emit(held)
+    strip.push(held)
   }
   const { text, meta } = await streamPlainAnswer(messages, options, (d) => gate(cleanCitations(d)))
   if (refused || (!open && text.includes(NO_ANSWER))) return null
-  if (!open && held) emit(held)
-  return { text: cleanCitations(text).replace(NO_ANSWER, '').trim(), meta }
+  if (!open && held) strip.push(held)
+  strip.end()
+  return { text: cleanCitations(text).replaceAll(NO_ANSWER, '').trim(), meta }
 }
 
 /**
@@ -1001,6 +1022,7 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
     'Keep the draft\'s structure, bold headings, language and [n] citations. When nothing is wrong, return the draft unchanged.',
     'Output only the final answer: no preamble, no list of changes, and no mention of a draft, a check, passages, searches or AI.',
     '',
+    UNTRUSTED_RULE,
     '--- PASSAGES ---',
     renderPassages(r.passages, r.state, r.area),
     '',
@@ -1046,22 +1068,59 @@ async function streamFromPassages(
   const issues = impossibleFigures(cleanDraft)
   if (issues.length) console.warn('[rag] draft states impossible figures:', issues.join('; '))
   onStatus?.('Cross-checking the answer against the latest bylaws…')
-  const guard = figureGuard(emit)
+  // The checked answer is read in full before anything is shown: its figures
+  // are verified in code first (finalBylawsAnswer).
   const checked = await gatedStream(
     buildVerifyMessages(r, question, cleanDraft, orgName, issues),
     { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
-    guard.push,
+    () => {},
   )
-  if (checked === null) return null
-  if (checked.text) {
-    guard.end()
-    return { text: guard.finish(), meta: checked.meta }
+  const show = (text: string, meta: StreamMetadata | null) => {
+    const final = finalBylawsAnswer(text, r, question)
+    emit(final)
+    return { text: final, meta }
   }
+  if (checked === null) {
+    // Gap D3: the check found no support, but a draft whose every figure is
+    // in the passage it cites is a correct draft: keep it, never discard it.
+    if (draftVerifies(cleanDraft, r, question)) {
+      console.warn('[rag] cross-check said not in the documents, but every figure of the draft is in its cited passages; showing the draft')
+      return show(cleanDraft, draft.meta)
+    }
+    return null
+  }
+  if (checked.text) return show(checked.text, checked.meta)
   // The check got no reply: show the draft rather than nothing.
   console.warn('[rag] answer cross-check got no reply; showing the unchecked draft')
-  guard.push(cleanDraft)
+  return show(cleanDraft, draft.meta)
+}
+
+/** The passages the model was shown ([n] is the n-th). */
+const shownPassages = (r: RagRetrieval) => r.passages.slice(0, passagesInContext(r.passages))
+
+/**
+ * A bylaws answer as it is shown (client brief steps 4-5), in code, whatever
+ * the model wrote: lines with impossible figures held back (figureGuard);
+ * every figure checked against the passage its sentence cites, and a
+ * sentence or table cell with a figure not found replaced
+ * (lib/rag/verify-numbers.ts); then the first line names the document, its
+ * date and status (lib/rag/versions.ts).
+ */
+export function finalBylawsAnswer(text: string, r: RagRetrieval, question: string): string {
+  const guard = figureGuard(() => {})
+  guard.push(text)
   guard.end()
-  return { text: guard.finish(), meta: draft.meta }
+  const shown = shownPassages(r)
+  const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
+  return withSourceLines(verified, shown, question)
+}
+
+/** Gap D3: the draft cites a passage, states at least one figure, and every figure is in a passage it cites. */
+export function draftVerifies(draft: string, r: RagRetrieval, question: string): boolean {
+  const shown = shownPassages(r)
+  if (!citedPassages(draft, r.passages).length || impossibleFigures(draft).length) return false
+  const { removed, verified } = verifyAnswerNumbers({ answer: draft, passages: shown, question })
+  return removed.length === 0 && verified > 0
 }
 
 export interface DocumentAnswer {
@@ -1069,13 +1128,46 @@ export interface DocumentAnswer {
   meta: StreamMetadata | null
   /** The retrieval the answer was written from; null when written without the documents. */
   retrieval: RagRetrieval | null
+  /** True when the documents did not answer and the reply says so (gap D2). */
+  notFound?: boolean
 }
 
 /**
- * Answer a question, never with "not found": from the first search's
- * passages; failing that, from a second, wider search (more passages, same
- * state scope); failing that, from the model's own knowledge, Groq first, shown
- * like any other answer. `text` is '' only when no model answered at all.
+ * What the user sees when the documents do not answer (gap D2, invariant
+ * I-2): what was searched and that it was not found, never an answer from the
+ * model's own knowledge. A plausible general figure for a bylaw is the most
+ * harmful answer this system can give, because it reads like the rule.
+ */
+export function notFoundMessage(r: RagRetrieval, question: string, closest: RagRetrieval | null): string {
+  const hindi = /\p{Script=Devanagari}/u.test(question)
+  const where = r.source === 'bylaws'
+    ? (r.state ? (hindi ? `${r.state} के बायलॉज़` : `the ${r.state} bylaws in the firm's library`) : (hindi ? 'फर्म की लाइब्रेरी के बायलॉज़ और कोड' : "the bylaws and codes in the firm's library"))
+    : (hindi ? 'कंपनी के दस्तावेज़' : "the company's documents")
+  const near = (closest?.passages ?? []).map((p) => p.fileName).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3)
+  if (hindi) {
+    return [
+      `मुझे यह ${where} में नहीं मिला।`,
+      `खोजा गया: "${r.query.slice(0, 200)}"${r.requirement ? ` (${r.requirement})` : ''}।`,
+      near.length ? `सबसे नज़दीकी दस्तावेज़: ${near.join(', ')}। इन्हें खोलकर देख लें।` : '',
+      'मैं बायलॉज़ के सवालों का जवाब सामान्य जानकारी से नहीं देता, क्योंकि वह नियम जैसा लगता है पर नियम नहीं होता।',
+    ].filter(Boolean).join('\n\n')
+  }
+  return [
+    `I could not find this in ${where}.`,
+    `Searched for: "${r.query.slice(0, 200)}"${r.requirement ? ` (needs ${r.requirement})` : ''}.`,
+    near.length ? `Closest documents: ${near.join(', ')}. Open them to check.` : '',
+    r.source === 'bylaws'
+      ? 'I do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.'
+      : 'Try other words, or search the file by name in the Files tab.',
+  ].filter(Boolean).join('\n\n')
+}
+
+/**
+ * Answer a question from the documents: from the first search's passages;
+ * failing that (bylaws), from a second, wider search in the same scope;
+ * failing that, an honest "not found" naming what was searched (gap D2).
+ * `text` is '' only when no model answered at all (the caller then shows the
+ * passages themselves); `notFound` is set when the documents do not answer.
  */
 export async function answerNeverNotFound(opts: {
   first: RagRetrieval
@@ -1087,8 +1179,8 @@ export async function answerNeverNotFound(opts: {
   emit: (delta: string) => void
   /** Called before the second search's passages are answered from. */
   onSecond?: (r: RagRetrieval) => void
-  /** Called before a general answer is streamed. */
-  onGeneral?: () => void
+  /** Called before the "not found" message is streamed. */
+  onNotFound?: () => void
   /** What is happening while nothing is streamed yet (reading, cross-checking). */
   onStatus?: (status: string) => void
 }): Promise<DocumentAnswer> {
@@ -1109,23 +1201,11 @@ export async function answerNeverNotFound(opts: {
     return { ...out, retrieval: r }
   }
 
-  if (first.source !== 'bylaws') return { text: '', meta: null, retrieval: lastWithPassages }
-  opts.onGeneral?.()
-  opts.onStatus?.('Writing an answer…')
-  const messages = buildGeneralAnswerMessages(first.source, question, history, orgName, first.state)
-  const settings = { temperature: 0.3, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS }
-  // Groq first, then any cloud model.
-  let guard = figureGuard(emit)
-  let res = await streamPlainAnswer(messages, { ...settings, exclude: ALL_PROVIDERS.filter((p) => p !== 'groq') }, guard.push)
-  if (!res.text.trim()) {
-    guard = figureGuard(emit)
-    res = await streamPlainAnswer(messages, { ...settings, ...answerProviders() }, guard.push)
-  }
-  if (res.text.trim()) {
-    guard.end()
-    return { text: guard.finish(), meta: res.meta, retrieval: null }
-  }
-  return { text: '', meta: null, retrieval: lastWithPassages }
+  // Gap D2: the documents do not answer. Say so; never answer from memory.
+  opts.onNotFound?.()
+  const text = notFoundMessage(first, question, lastWithPassages)
+  emit(text)
+  return { text, meta: null, retrieval: null, notFound: true }
 }
 
 /**

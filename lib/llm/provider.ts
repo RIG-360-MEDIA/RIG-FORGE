@@ -22,6 +22,8 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModel } from 'ai'
 
+import { providerBreakers } from './circuit-breaker'
+
 export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
 
 const COOLDOWN_MS = 60_000  // mark a key cool for 60s after a 429
@@ -234,8 +236,12 @@ export function selectNextModel(opts?: { deprioritize?: ProviderName[]; exclude?
   for (const providerName of order) {
     const pool = map.get(providerName)
     if (!pool) continue
+    // Gap F14: a provider whose breaker is open is skipped without a request.
+    if (providerBreakers.isOpen(providerName)) continue
     const key = pickKey(pool)
     if (!key) continue  // all keys in this provider are cooling down — try next
+    // allow() admits the half-open probe (one at a time).
+    if (!providerBreakers.allow(providerName)) continue
     return {
       model: pool.buildModel(key.key, pool.model),
       provider: pool.name,
@@ -268,6 +274,17 @@ export function reportProviderExhausted(provider: ProviderName): void {
   for (const k of pool.keys) k.cooldownUntil = until
 }
 
+/**
+ * True when every configured provider (in the current order) has an open
+ * breaker: callers should degrade at once (retrieval-only answers) instead of
+ * waiting for requests that will not be sent.
+ */
+export function allProvidersOpen(opts?: { exclude?: ProviderName[] }): boolean {
+  const skip = new Set(opts?.exclude ?? [])
+  const configured = getProviderOrder().filter((p) => !skip.has(p) && getPools().has(p))
+  return providerBreakers.allOpen(configured)
+}
+
 // ─── Diagnostics (for admin debug UI later) ──────────────────────────────────
 
 export function getPoolStatus() {
@@ -279,5 +296,6 @@ export function getPoolStatus() {
     keyCount: pool.keys.length,
     availableKeys: pool.keys.filter((k) => k.cooldownUntil <= now).length,
     coolingDownKeys: pool.keys.filter((k) => k.cooldownUntil > now).length,
+    breaker: providerBreakers.snapshot().find((b) => b.provider === pool.name)?.state ?? 'closed',
   }))
 }

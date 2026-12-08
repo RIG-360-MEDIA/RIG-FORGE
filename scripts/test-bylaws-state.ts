@@ -171,7 +171,7 @@ async function main() {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   // Read when the modules load, so set before importing them.
   Object.assign(process.env, {
-    QDRANT_URL: base, QDRANT_API_KEY: '', QDRANT_BYLAWS_COLLECTION: 'trijya_bylaws',
+    QDRANT_URL: base, QDRANT_API_KEY: '', QDRANT_BYLAWS_COLLECTION: 'trijya_bylaws', QDRANT_COLLECTION: 'nas_documents',
     TRIJYA_NAS_BASE_URL: base, HF_EMBEDDING_DIM: '4', HF_EMBEDDING_MODEL: 'test-model', RAG_MIN_SCORE: '0.8',
     CF_ACCESS_CLIENT_ID: '', CF_ACCESS_CLIENT_SECRET: '',
     // Answers come from the fake model only: no cloud key is set.
@@ -240,21 +240,25 @@ async function main() {
   const yearOf = (p: string) => r.passages.find((x) => x.path === p)?.year
   check('each passage carries its year: 2023 from the title page, 2011 from the file name', yearOf(UK) === 2023 && yearOf(UK_OLD) === 2011, `${yearOf(UK)} / ${yearOf(UK_OLD)}`)
   check('the answer prompt shows each year and asks for the latest bylaws',
-    prompt.includes('(year 2023)') && prompt.includes('(year 2011)') && /Latest bylaws first/.test(prompt) && /never assumed to be the latest/.test(prompt))
+    prompt.includes('(year 2023, estimated)') && prompt.includes('(year 2011, estimated)') && /Latest bylaws first/.test(prompt) && /never assumed to be the latest/.test(prompt))
 
   console.log('\n## Cross-check before the answer is shown (fake model)')
   const nNew = r.passages.findIndex((p) => p.path === UK) + 1
   const nOld = r.passages.findIndex((p) => p.path === UK_OLD) + 1
+  // Every bylaws answer now starts with a code-built source line (document,
+  // date, status: lib/rag/versions.ts); the model's text follows it.
+  const SOURCE = /^\*\*Source:\*\* [^\n]+\n(?:\*\*Older version cited:\*\*[^\n]+\n)*\n/
+  const body = (s: string) => s.replace(SOURCE, '')
   const run = async () => {
     const shown: string[] = []
     const statuses: string[] = []
-    let general = false
+    let notFound = false
     llmCalls.length = 0
     const out = await inOrg('trijya', () => ans.answerNeverNotFound({
       first: r, second: ans.widerRetrieval(r), question: 'setback for 500 sq m commercial plot', history: [], orgName: 'Forge',
-      emit: (d) => shown.push(d), onStatus: (s) => statuses.push(s), onGeneral: () => { general = true },
+      emit: (d) => shown.push(d), onStatus: (s) => statuses.push(s), onNotFound: () => { notFound = true },
     }))
-    return { out, shown: shown.join(''), statuses, general, roles: llmCalls.map((c) => c.role).join(',') }
+    return { out, shown: shown.join(''), statuses, notFound, roles: llmCalls.map((c) => c.role).join(',') }
   }
 
   // A: the draft used the 2011 edition; the cross-check corrects it from 2023.
@@ -270,12 +274,13 @@ async function main() {
     `| MDDA Building Bye-laws 2011.pdf | 2011 | 6.0 m [${nOld}] | Older edition: superseded |`,
   ].join('\n')
   const a = await run()
-  check('only the cross-checked answer is shown; the draft never is', a.shown === llm.verify && !a.shown.includes('Under the MDDA Building Bye-laws 2011'), a.shown)
+  check('only the cross-checked answer is shown; the draft never is', body(a.shown) === llm.verify && !a.shown.includes('Under the MDDA Building Bye-laws 2011'), a.shown)
+  check('  its first line names the document and its year (code, not the model)', a.shown.startsWith(`**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2023, estimated [${nNew}]\n`), a.shown.split('\n')[0])
   check('  one draft, then one cross-check', a.roles === 'draft,verify', a.roles)
   check('  the user is told it is being cross-checked', a.statuses.includes('Cross-checking the answer against the latest bylaws…'), a.statuses.join(' | '))
   const verifyCall = llmCalls.find((c) => c.role === 'verify')?.system ?? ''
   check('  the cross-check is given the draft, the years, the latest year and the state rule',
-    verifyCall.includes('Under the MDDA Building Bye-laws 2011, the front setback is 6.0 m') && verifyCall.includes('(year 2023)') && verifyCall.includes('(year 2011)') &&
+    verifyCall.includes('Under the MDDA Building Bye-laws 2011, the front setback is 6.0 m') && verifyCall.includes('(year 2023, estimated)') && verifyCall.includes('(year 2011, estimated)') &&
     verifyCall.includes('The latest year among these passages is 2023') && verifyCall.includes("Only Uttarakhand's own documents were searched"))
   check('  and never a document outside the state', !verifyCall.includes('UP Building Bylaws') && !verifyCall.includes('NBC 2016') && !verifyCall.includes('Standardized'))
   const refs = ans.answerReferences(a.out.text, r.passages, 'bylaws')
@@ -285,19 +290,21 @@ async function main() {
   check('  the drafter and the cross-check are both told to show both years in a By year table',
     /Both years shown/.test(llmCalls.find((x) => x.role === 'draft')?.system ?? '') && /Both years are shown/.test(verifyCall) && /never drop the older document's row/.test(verifyCall))
 
-  // B: the cross-check finds no passage supports an answer, twice: the general answer.
+  // B: the cross-check finds no passage supports an answer, twice: an honest
+  // "not found" (gap D2), never an answer from the model's own knowledge.
   llm.draft = 'Front setback 6.0 m [1].'
   llm.verify = 'NOT_IN_DOCUMENTS'
-  llm.general = 'Commonly, commercial plots of this size need a front setback of about 6 to 7.5 m. Check the current Uttarakhand bylaws before relying on it.'
+  llm.general = 'Commonly, commercial plots of this size need a front setback of about 6 to 7.5 m.'
   const b = await run()
-  check('cross-check rejects both drafts: the general answer is shown, nothing of the drafts or the marker',
-    b.shown === llm.general && b.general && b.out.retrieval === null && !/NOT_IN|DOCUMENTS|6\.0 m \[1\]/.test(b.shown), `${b.roles} | ${b.shown}`)
-  check('  draft, check, wider draft, check, general', b.roles === 'draft,verify,draft,verify,general', b.roles)
+  check('cross-check rejects both drafts: "not found" is shown, never a general answer, the drafts or the marker',
+    b.notFound && b.out.notFound === true && b.out.retrieval === null && b.shown.startsWith('I could not find this in the Uttarakhand bylaws') &&
+    !b.shown.includes('Commonly') && !/NOT_IN|DOCUMENTS|6\.0 m \[1\]/.test(b.shown), `${b.roles} | ${b.shown}`)
+  check('  draft, check, wider draft, check, and no general-answer call', b.roles === 'draft,verify,draft,verify', b.roles)
 
   // C: the draft itself says the passages do not answer: no cross-check is run.
   llm.draft = 'NOT_IN_DOCUMENTS'
   const c = await run()
-  check('a draft that says "not in the documents" is never checked or shown; the general answer is', c.roles === 'draft,draft,general' && c.shown === llm.general, `${c.roles} | ${c.shown}`)
+  check('a draft that says "not in the documents" is never checked or shown; "not found" is', c.roles === 'draft,draft' && c.shown.startsWith('I could not find this'), `${c.roles} | ${c.shown}`)
 
   // E: the draft says "FAR 55, ground coverage 500%" (the reported answer):
   // the check is told which figures cannot be right; if it still returns them,
@@ -305,7 +312,7 @@ async function main() {
   llm.draft = [
     '**The answer**',
     `The Uttarakhand bylaws give a FAR of **55** and a ground coverage of **500%** [${nNew}].`,
-    `- Setbacks: Front 6.0 m, Rear 2.0 m, Side-1: 3.0 m [${nNew}].`,
+    `- Setbacks: Front 7.5 m, Rear 3.0 m, Side-1: 3.0 m [${nNew}].`,
     `- Floor area: 400 sq m × 55 = 22,000 sq m [${nNew}].`,
   ].join('\n')
   llm.verify = llm.draft
@@ -314,15 +321,17 @@ async function main() {
   check('impossible figures in the draft are named to the cross-check',
     /The draft states figures that cannot be right: [^\n]*FAR 55[^\n]*ground coverage 500%/.test(eVerify) && /ground coverage is never above 100%/.test(eVerify), eVerify.split('\n').filter((l) => /cannot be right|Sanity/.test(l)).join(' | '))
   check('  if the check still returns them, no line with FAR 55, 500% or 22,000 is shown; the setbacks are, with a note',
-    !/\b55\b|500%|22,000/.test(e.shown) && e.shown.includes('Front 6.0 m, Rear 2.0 m, Side-1: 3.0 m') && e.shown.includes(ans.UNREADABLE_NOTE) && e.out.text === e.shown.trim(), e.shown)
+    !/\b55\b|500%|22,000/.test(e.shown) && e.shown.includes('Front 7.5 m, Rear 3.0 m, Side-1: 3.0 m') && e.shown.includes(ans.UNREADABLE_NOTE) && e.out.text === e.shown.trim(), e.shown)
   // The check corrects them: its answer is shown as it is, with no note.
+  // (Its figures are those of the passage it cites: a figure from another
+  // passage is now replaced by the numeric verifier, see test-bylaws-latest.ts.)
   llm.verify = [
     '**The answer**',
-    `Under the MDDA bylaws (2023), a 400 sq m commercial plot in the plains has a FAR of 1.80 and ground coverage of 55% [${nNew}].`,
-    `- Floor area: 400 sq m × 1.80 = 720 sq m [${nNew}].`,
+    `Under the MDDA bylaws (2023), a 500 sq m commercial plot has a front setback of 7.5 m and a rear setback of 3.0 m [${nNew}].`,
+    `- Side-1: 3.0 m [${nNew}].`,
   ].join('\n')
   const e2 = await run()
-  check('  a corrected answer is shown unchanged, with no note', e2.shown === llm.verify && !e2.shown.includes(ans.UNREADABLE_NOTE), e2.shown)
+  check('  a corrected answer is shown unchanged, with no note', body(e2.shown) === llm.verify && !e2.shown.includes(ans.UNREADABLE_NOTE), e2.shown)
   check('the drafter is told coverage is at most 100% and FAR a small ratio, and to write "Side-1: 3.0 m"',
     /ground coverage is a share of the plot, never above 100%/.test(llmCalls.find((x) => x.role === 'draft')?.system ?? '') && /"Side-1: 3\.0 m"/.test(llmCalls.find((x) => x.role === 'draft')?.system ?? ''))
 
@@ -330,7 +339,7 @@ async function main() {
   llm.draft = `**The answer**\nThe front setback is 7.5 m [${nNew}].`
   llm.verify = 500
   const d = await run()
-  check('if the cross-check gets no reply, the draft is shown rather than nothing', d.shown === llm.draft && d.out.text === llm.draft && d.out.retrieval === r, `${d.roles} | ${d.shown}`)
+  check('if the cross-check gets no reply, the draft is shown rather than nothing', body(d.shown) === llm.draft && d.out.text === d.shown && d.out.retrieval === r, `${d.roles} | ${d.shown}`)
 
   console.log('\n## "FAR, setbacks and coverage for a 200sqm residential plot in dehradun plains" (the reported question)')
   const dq = 'FAR, setbacks and coverage for a 200sqm residential plot in dehradun plains.'
@@ -422,6 +431,39 @@ async function main() {
     return inOrg('trijya', () => ans.retrieve('bylaws', `setback for ${300 + i * 10} sq m commercial plot`, 8, opts)).then((x) => x.passages.filter((p) => !ok.has(p.path)).length)
   }))
   check('60 concurrent Central / Uttarakhand / All states questions: none takes another tab\'s documents', mixed.every((n) => n === 0), `${mixed.filter((n) => n > 0).length} leaked`)
+
+  // ── Egress canary (gaps A1, A2, invariant I-3) ──────────────────────────
+  // A passage holding a checksum-valid synthetic Aadhaar and a PAN, and an
+  // identity document filed among the bylaws, both scored above everything
+  // else. Nothing sent to a model may contain the numbers or the ID document.
+  console.log('\n## Egress canary: identity numbers and ID documents never reach a model')
+  const { verhoeffValid } = await import('../lib/privacy/sensitive')
+  let synth = ''
+  for (let d = 0; d <= 9 && !synth; d++) if (verhoeffValid(`98765432101${d}`)) synth = `98765432101${d}`
+  const synthPan = 'ZZZPZ9999Z'
+  const ID_DOC = '/utility data/By_Laws/MDDA UTTARAKHAND/Aadhaar card owner.pdf'
+  add('trijya', UK, 90, 0.99, `Commercial setback note. Applicant UID ${synth.slice(0, 4)} ${synth.slice(4, 8)} ${synth.slice(8)}, PAN ${synthPan}. Front setback 7.5 m.`)
+  add('trijya', ID_DOC, 0, 0.995, `Aadhaar card. Name: Test Person. ${synth}. Commercial setback for 500 sq m plot.`)
+  llmCalls.length = 0
+  llm.draft = '**The answer**\nFront setback 7.5 m [1].'
+  llm.verify = llm.draft
+  const canaryR = await inOrg('trijya', () => ans.retrieve('bylaws', 'setback for 500 sq m commercial plot', 8, { state: 'Uttarakhand' }))
+  check('the ID document is never retrieved', !canaryR.passages.some((x) => x.path === ID_DOC), canaryR.passages.map((x) => x.fileName).join(' | '))
+  check('identity numbers in a retrieved passage are masked', canaryR.passages.every((x) => !x.text.includes(synth.slice(4, 8)) && !x.text.includes(synthPan)))
+  // The exact messages the answering model would receive (the fake model is
+  // on cooldown after test D, so the prompt is checked rather than a call).
+  // A question with no plot size, so the planted passage is not filtered out
+  // by the table-row rules and really reaches the prompt.
+  const plain = await inOrg('trijya', () => ans.retrieve('bylaws', 'commercial setback note for the applicant', 8, { state: 'Uttarakhand' }))
+  const planted = plain.passages.find((x) => x.path === UK && x.chunkIndex === 90)
+  check('canary: the planted passage is retrieved, masked', !!planted && planted.text.includes('[AADHAAR REMOVED]') && planted.text.includes('[PAN REMOVED]'), plain.passages.map((x) => `${x.fileName}#${x.chunkIndex}`).join(' | '))
+  check('canary: the ID document is not retrieved for a plain question either', !plain.passages.some((x) => x.path === ID_DOC))
+  const withPlanted = plain
+  const msgs = ans.buildAnswerMessages(withPlanted, 'setback for 500 sq m commercial plot', [], 'Forge')
+  const sent = msgs.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n')
+  check('canary: the answer prompt holds the masked passage', sent.includes('[AADHAAR REMOVED]') && sent.includes('[PAN REMOVED]'))
+  check('canary: the answer prompt has no Aadhaar digits, no PAN and no ID document',
+    !sent.includes(synth.slice(4, 8)) && !sent.includes(synthPan) && !sent.includes('Aadhaar card owner'))
 
   server.close()
   console.log(`\n${pass} passed, ${fail} failed`)

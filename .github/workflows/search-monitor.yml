@@ -1,0 +1,28 @@
+name: Search monitor
+
+# Hourly deep check of bylaws and document search (gap F9). Calls
+# /api/health/search, which embeds a question, reads both collections and
+# runs one search. A failed run makes GitHub e-mail the repository owner.
+# Uses the same CRON_SECRET secret and APP_URL variable as forgie-crons.yml.
+
+on:
+  schedule:
+    - cron: '10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Deep search health
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then echo "APP_URL or CRON_SECRET secret missing" >&2; exit 1; fi
+          # Render's free plan can be asleep: one wake-up try first.
+          curl -s -o /dev/null --max-time 90 "$APP_URL/api/health" || true
+          code=$(curl -s -o body.json -w '%{http_code}' --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/health/search")
+          cat body.json; echo
+          if [ "$code" != "200" ]; then echo "Search health failed: HTTP $code" >&2; exit 1; fi

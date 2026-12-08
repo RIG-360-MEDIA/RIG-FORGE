@@ -8,11 +8,14 @@
  * the separate Trijya bylaws index) — every function takes an optional
  * `collection` override and defaults to the general-purpose one.
  */
+import { anyFound, isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
+import { ragConfigProblems } from './config'
 import { createHash } from 'crypto'
 import { QdrantClient } from '@qdrant/js-client-rest'
 
 import { cleanPassage } from './chunk'
-import { EMBEDDING_DIM, embedQuery } from './embeddings'
+import { EMBEDDING_DIM, embedQuery, inputPrefixes } from './embeddings'
+import { checkIndexVersion } from './index-version'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
@@ -55,17 +58,67 @@ function getClient(): QdrantClient {
   return client
 }
 
+/**
+ * A search index that is missing or built for another embedding size is an
+ * outage, not something to paper over (gaps F2, F3, invariant I-2). The old
+ * code recreated a missing collection EMPTY, so every search quietly returned
+ * nothing and the assistant fell back to general knowledge. Now a missing or
+ * mismatched collection is an error the caller shows as "search unavailable".
+ *
+ * Creating a collection is allowed only for development copies (names that
+ * start with "dev_") or when RAG_ALLOW_CREATE_COLLECTION=1 is set for a
+ * deliberate first build.
+ */
+export class SearchIndexUnavailableError extends Error {
+  constructor(public readonly collection: string, reason: string) {
+    super(`Search index "${collection}" is unavailable: ${reason}`)
+    this.name = 'SearchIndexUnavailableError'
+  }
+}
+
+function mayCreate(collection: string): boolean {
+  return collection.startsWith('dev_') || process.env.RAG_ALLOW_CREATE_COLLECTION === '1'
+}
+
+function vectorSize(info: unknown): number | null {
+  const vectors = (info as { config?: { params?: { vectors?: unknown } } } | null)?.config?.params?.vectors
+  if (vectors && typeof vectors === 'object' && 'size' in vectors) {
+    const size = (vectors as { size?: unknown }).size
+    return typeof size === 'number' ? size : null
+  }
+  return null // named vectors: checked by the indexer that built them
+}
+
 const collectionReady = new Map<string, Promise<void>>()
 export function ensureCollection(collection: string = COLLECTION): Promise<void> {
   let ready = collectionReady.get(collection)
   if (!ready) {
     ready = (async () => {
+      // Gap C3: lost or mismatched settings are refused, not defaulted.
+      const problems = ragConfigProblems()
+      if (problems.length) throw new SearchIndexUnavailableError(collection, `search settings: ${problems.join('; ')}`)
       const c = getClient()
       const { exists } = await c.collectionExists(collection)
       if (!exists) {
+        if (!mayCreate(collection)) throw new SearchIndexUnavailableError(collection, 'it does not exist')
         await c.createCollection(collection, {
           vectors: { size: EMBEDDING_DIM, distance: 'Cosine' },
         })
+      } else {
+        const size = vectorSize(await c.getCollection(collection).catch(() => null))
+        if (size !== null && size !== EMBEDDING_DIM) {
+          throw new SearchIndexUnavailableError(
+            collection,
+            `it holds ${size}-dimension vectors but the app embeds ${EMBEDDING_DIM}; check HF_EMBEDDING_MODEL and HF_EMBEDDING_DIM`,
+          )
+        }
+        // Gap F3: the registry says what built this index; the app must match.
+        const prefixes = inputPrefixes()
+        const mismatches = await checkIndexVersion(collection, {
+          embedder: process.env.HF_EMBEDDING_MODEL?.trim() ?? '', dims: EMBEDDING_DIM,
+          queryPrefix: prefixes.query, passagePrefix: prefixes.passage,
+        })
+        if (mismatches.length) throw new SearchIndexUnavailableError(collection, `index version: ${mismatches.join('; ')}`)
       }
       // Payload indexes on every field we filter by. Without them every
       // filtered search and delete is a scan of the whole collection, and
@@ -94,11 +147,9 @@ function isMissingCollection(e: unknown): boolean {
 }
 
 /**
- * Run an operation against a collection, recreating the collection once if it
- * vanished while the app was running. ensureCollection() remembers a collection
- * it has set up, so without this a collection dropped by hand, or wiped when a
- * free Qdrant Cloud cluster is reset after inactivity, made every index and
- * search fail with "Not Found" until the server restarted.
+ * Run an operation against a collection. If the collection vanished while the
+ * app was running, forget it and fail closed: the next call checks again, and
+ * an admin restores it from a snapshot (runbook: collection missing).
  */
 async function withCollection<T>(collection: string, op: () => Promise<T>): Promise<T> {
   await ensureCollection(collection)
@@ -107,9 +158,24 @@ async function withCollection<T>(collection: string, op: () => Promise<T>): Prom
   } catch (e) {
     if (!isMissingCollection(e)) throw e
     collectionReady.delete(collection)
-    await ensureCollection(collection)
-    return op()
+    throw new SearchIndexUnavailableError(collection, 'it disappeared while the app was running')
   }
+}
+
+/**
+ * Every passage read from the index passes here (gaps A1, A2, invariant I-3):
+ * identity and financial documents are dropped, identity numbers in any other
+ * passage are masked, before the text can reach a model, a log or the screen.
+ */
+let maskedTotal = 0
+function guardPayload(pl: ChunkPayload): ChunkPayload | null {
+  if (!pl || isIdentityDocument(pl.path) || isIdentityDocument(pl.fileName)) return null
+  const masked = maskSensitive(cleanPassage(pl.text ?? ''))
+  if (anyFound(masked.found)) {
+    maskedTotal++
+    if (maskedTotal % 50 === 1) console.warn('[privacy] identity numbers masked in a passage', { path: pl.path, found: masked.found, total: maskedTotal })
+  }
+  return { ...pl, text: masked.text }
 }
 
 /** Deterministic point id so re-indexing the same chunk overwrites in place. */
@@ -210,7 +276,7 @@ export async function getPassage(
   }))
   const pl = pts[0]?.payload as unknown as ChunkPayload | undefined
   if (!pl || pl.organizationId !== organizationId) return null
-  return { ...pl, text: cleanPassage(pl.text ?? '') }
+  return guardPayload(pl)
 }
 
 export interface ChunkSearchHit extends ChunkPayload {
@@ -255,7 +321,7 @@ export function listDocumentPaths(organizationId: string, collection: string = C
       }))
       for (const p of res.points) {
         const path = (p.payload as { path?: unknown } | null | undefined)?.path
-        if (typeof path === 'string') out.add(path)
+        if (typeof path === 'string' && !isIdentityDocument(path)) out.add(path)
       }
       const next = res.next_page_offset
       if (next === null || next === undefined || typeof next === 'object') break
@@ -296,7 +362,9 @@ export function listDocumentHeads(organizationId: string, collection: string = C
       }))
       for (const p of res.points) {
         const pl = p.payload as { path?: unknown; text?: unknown } | null | undefined
-        if (typeof pl?.path === 'string') out.set(pl.path, typeof pl.text === 'string' ? pl.text.slice(0, HEAD_TEXT) : '')
+        if (typeof pl?.path === 'string' && !isIdentityDocument(pl.path)) {
+          out.set(pl.path, typeof pl.text === 'string' ? maskSensitive(pl.text.slice(0, HEAD_TEXT)).text : '')
+        }
       }
       const next = res.next_page_offset
       if (next === null || next === undefined || typeof next === 'object') break
@@ -309,6 +377,46 @@ export function listDocumentHeads(organizationId: string, collection: string = C
   return heads
 }
 const HEAD_TEXT = 1500
+
+const firstPayloadsCache = new Map<string, { at: number; rows: Promise<Array<Record<string, unknown>>> }>()
+
+/**
+ * The payload of every document's first passage (one point per document),
+ * limited to `fields` plus path and fileName: the registry fields the payload
+ * sync copied there (lib/rag/versions.ts). Cached for 10 minutes.
+ */
+export function listFirstPassagePayloads(organizationId: string, collection: string, fields: string[]): Promise<Array<Record<string, unknown>>> {
+  const key = `${organizationId}\u0000${collection}\u0000${fields.join(',')}`
+  const had = firstPayloadsCache.get(key)
+  if (had && Date.now() - had.at < DOCUMENTS_TTL_MS) return had.rows
+  const rows = (async () => {
+    const out: Array<Record<string, unknown>> = []
+    let offset: string | number | undefined
+    for (let page = 0; page < 50; page++) {
+      const res = await withCollection(collection, () => getClient().scroll(collection, {
+        filter: { must: [
+          { key: 'organizationId', match: { value: organizationId } },
+          { key: 'chunkIndex', match: { value: 0 } },
+        ] },
+        with_payload: ['path', 'fileName', ...fields],
+        with_vector: false,
+        limit: 500,
+        ...(offset !== undefined ? { offset } : {}),
+      }))
+      for (const p of res.points) {
+        const pl = p.payload as Record<string, unknown> | null | undefined
+        if (pl && typeof pl.path === 'string' && !isIdentityDocument(pl.path)) out.push(pl)
+      }
+      const next = res.next_page_offset
+      if (next === null || next === undefined || typeof next === 'object') break
+      offset = next
+    }
+    return out
+  })()
+  rows.catch(() => firstPayloadsCache.delete(key))
+  firstPayloadsCache.set(key, { at: Date.now(), rows })
+  return rows
+}
 
 /**
  * Minimum cosine similarity for a passage to be returned at all. Without one,
@@ -353,10 +461,12 @@ export async function searchChunks(
     with_payload: true,
     score_threshold: minScore,
   }))
-  return res.map((r) => {
-    const p = r.payload as unknown as ChunkPayload
-    return { ...p, text: cleanPassage(p.text ?? ''), score: r.score }
-  })
+  const out: ChunkSearchHit[] = []
+  for (const r of res) {
+    const p = guardPayload(r.payload as unknown as ChunkPayload)
+    if (p) out.push({ ...p, score: r.score })
+  }
+  return out
 }
 
 export interface HybridChunkSearchHit extends ChunkSearchHit {
@@ -391,6 +501,21 @@ function keywordTokens(text: string): string[] {
  * on a synthetic candidate array without a live Qdrant (see scripts/test-rag.ts).
  * Boosts candidates sharing query keywords, re-sorts, truncates to `limit`.
  */
+/**
+ * Whole-word keyword match (gap B10): "far" must not match "farm" or
+ * "farther". A token of 5 or more letters also matches longer forms of the
+ * same word ("setback" -> "setbacks"), which plain stemming would give.
+ */
+export function tokenMatches(token: string, text: string): boolean {
+  const words = new Set(fold(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+  if (words.has(token)) return true
+  // Hindi inflects by suffix (भवन -> भवनों): a shorter stem is enough there.
+  const min = /\p{Script=Devanagari}/u.test(token) ? 3 : 5
+  if (token.length < min) return false
+  for (const w of words) if (w.startsWith(token) && w.length - token.length <= 3) return true
+  return false
+}
+
 export function rerankByKeyword<T extends { score: number; text: string }>(
   candidates: T[],
   queryText: string,
@@ -402,8 +527,7 @@ export function rerankByKeyword<T extends { score: number; text: string }>(
   }
 
   const scored = candidates.map((c) => {
-    const haystack = fold(c.text)
-    const matched = queryTokens.filter((t) => haystack.includes(t)).length
+    const matched = queryTokens.filter((t) => tokenMatches(t, c.text)).length
     const keywordScore = matched / queryTokens.length
     return { hit: c, keywordScore, combined: c.score + KEYWORD_BOOST_WEIGHT * keywordScore }
   })
@@ -517,8 +641,8 @@ async function neighbourPassages(
   try {
     const pts = await withCollection(collection, () => getClient().retrieve(collection, { ids: [...ids], with_payload: true, with_vector: false }))
     for (const p of pts) {
-      const pl = p.payload as unknown as ChunkPayload
-      out.set(passageKey(pl.server, pl.path, pl.chunkIndex), { ...pl, text: cleanPassage(pl.text ?? '') })
+      const pl = guardPayload(p.payload as unknown as ChunkPayload)
+      if (pl) out.set(passageKey(pl.server, pl.path, pl.chunkIndex), pl)
     }
   } catch (e) {
     console.warn('[rag] previous passages not fetched:', (e as Error).message)
@@ -696,4 +820,45 @@ export async function searchChunksConstrained(
   // presenting them as the answer.
   const closest = rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
   return { hits: closest, constraints, allMatched: false }
+}
+
+/**
+ * For the deep health check (gap F9): the collection is reachable, set up
+ * for the configured embedder, and how many points it holds.
+ */
+export async function collectionStatus(collection: string): Promise<{ points: number; ms: number }> {
+  const t0 = Date.now()
+  await ensureCollection(collection)
+  const res = await getClient().count(collection, { exact: false })
+  return { points: res.count, ms: Date.now() - t0 }
+}
+
+/**
+ * Every document in a collection for an organisation, with its server, file
+ * name and first passage (for the document registry proposer, gap B1).
+ * Identity documents are left out, like everywhere else.
+ */
+export async function listDocuments(organizationId: string, collection: string = COLLECTION): Promise<Array<{ server: string; path: string; fileName: string; head: string }>> {
+  const out: Array<{ server: string; path: string; fileName: string; head: string }> = []
+  let offset: string | number | undefined
+  for (let page = 0; page < 200; page++) {
+    const res = await withCollection(collection, () => getClient().scroll(collection, {
+      filter: { must: [
+        { key: 'organizationId', match: { value: organizationId } },
+        { key: 'chunkIndex', match: { value: 0 } },
+      ] },
+      with_payload: ['server', 'path', 'fileName', 'text'],
+      with_vector: false,
+      limit: 250,
+      ...(offset !== undefined ? { offset } : {}),
+    }))
+    for (const p of res.points) {
+      const pl = guardPayload(p.payload as unknown as ChunkPayload)
+      if (pl) out.push({ server: pl.server, path: pl.path, fileName: pl.fileName, head: pl.text.slice(0, 1500) })
+    }
+    const next = res.next_page_offset
+    if (next === null || next === undefined || typeof next === 'object') break
+    offset = next
+  }
+  return out
 }

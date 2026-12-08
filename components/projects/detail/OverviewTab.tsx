@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 
 import MemberRow from '@/components/projects/detail/MemberRow'
 import MemberSlideOver from '@/components/people/MemberSlideOver'
@@ -260,9 +261,9 @@ function DescriptionSection({ projectId, description, isAdmin, canEdit, onSaved 
       ) : (
         /* Description card with left accent border */
         <div className="bg-surface-mid border border-border-default border-l-[3px] border-l-accent rounded-card px-5 py-4">
-          <ReactMarkdown components={markdownComponents}>
+          <SafeMarkdown gfm={false} components={markdownComponents}>
             {description}
-          </ReactMarkdown>
+          </SafeMarkdown>
         </div>
       )}
     </div>

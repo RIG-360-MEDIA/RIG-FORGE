@@ -13,8 +13,41 @@ export interface TextChunk {
   text: string
 }
 
+/**
+ * Cut points that never split a character (gap E4). A plain index can land
+ * inside a UTF-16 surrogate pair (a math letter such as U+1D465, which then
+ * broke the connector's tokenizer for whole PDFs) or between a Devanagari
+ * consonant and its vowel sign or virama (a chunk then starts with a lone
+ * mark). The cut moves back to the nearest grapheme boundary.
+ */
+const graphemes = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+  ? new Intl.Segmenter('hi', { granularity: 'grapheme' })
+  : null
+
+export function boundaryAtOrBefore(s: string, idx: number): number {
+  if (idx <= 0) return 0
+  if (idx >= s.length) return s.length
+  if (!graphemes) {
+    // No Segmenter: at least never split a surrogate pair.
+    const c = s.charCodeAt(idx)
+    return c >= 0xdc00 && c <= 0xdfff ? idx - 1 : idx
+  }
+  // Clusters are short; segment a window around the cut and take the last
+  // boundary at or before it.
+  const from = Math.max(0, idx - 32)
+  let best = from
+  for (const seg of graphemes.segment(s.slice(from, Math.min(s.length, idx + 32)))) {
+    const at = from + seg.index
+    if (at > idx) break
+    best = at
+  }
+  return best
+}
+
 export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars = OVERLAP_CHARS): TextChunk[] {
-  const clean = text.replace(/\r\n/g, '\n').trim()
+  // One Unicode form for documents and queries (embedQuery normalises too), so
+  // the same word typed two ways (precomposed or decomposed nukta) matches.
+  const clean = text.normalize('NFC').replace(/\r\n/g, '\n').trim()
   if (!clean) return []
 
   // Guard the hard-split step below. If overlap >= target the step is <= 0, the
@@ -31,8 +64,14 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
       pieces.push(p)
       continue
     }
-    for (let i = 0; i < p.length; i += targetChars - overlapChars) {
-      pieces.push(p.slice(i, i + targetChars))
+    for (let i = 0; i < p.length;) {
+      let end = boundaryAtOrBefore(p, i + targetChars)
+      if (end <= i) end = Math.min(p.length, i + targetChars)
+      pieces.push(p.slice(i, end))
+      if (end >= p.length) break
+      let next = boundaryAtOrBefore(p, end - overlapChars)
+      if (next <= i) next = end
+      i = next
     }
   }
 
@@ -42,7 +81,7 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
     const candidate = buf ? `${buf}\n\n${piece}` : piece
     if (candidate.length > targetChars && buf) {
       chunks.push({ index: chunks.length, text: buf })
-      const tail = buf.slice(Math.max(0, buf.length - overlapChars))
+      const tail = buf.slice(boundaryAtOrBefore(buf, Math.max(0, buf.length - overlapChars)))
       buf = `${tail}\n\n${piece}`
     } else {
       buf = candidate

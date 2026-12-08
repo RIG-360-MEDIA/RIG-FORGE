@@ -944,18 +944,28 @@ def embed(body: dict):
 # scripts/nas-connector/QDRANT.md). Qdrant only listens on localhost, so Forge
 # reaches it here, behind the same Cloudflare tunnel + Access check as every
 # other route; Qdrant's own API key (sent by Forge, checked by Qdrant) is the
-# second lock. Requests and responses are passed through unchanged.
+# second lock. Only the calls in qdrant_policy.py pass (gap A10).
 QDRANT_LOCAL_URL = os.environ.get("QDRANT_LOCAL_URL", "http://127.0.0.1:6333").rstrip("/")
 _QDRANT_FWD_HEADERS = ("api-key", "authorization", "content-type")
 
 from fastapi import Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
+from qdrant_policy import qdrant_call_allowed
 import urllib.error
 
 
 @app.api_route("/qdrant/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def qdrant_proxy(path: str, request: Request):
+    # Gap A10: only the calls Forge needs (see qdrant_policy.py); no collection
+    # deletes, snapshots, aliases or cluster calls from outside the box.
+    allowed, reason = qdrant_call_allowed(request.method, path)
+    if not allowed:
+        return Response(
+            content=json.dumps({"status": {"error": f"refused by connector: {reason}"}}).encode(),
+            status_code=403,
+            media_type="application/json",
+        )
     body = await request.body()
     url = f"{QDRANT_LOCAL_URL}/{path}" + (f"?{request.url.query}" if request.url.query else "")
     headers = {h: request.headers[h] for h in _QDRANT_FWD_HEADERS if h in request.headers}
@@ -995,8 +1005,12 @@ async def upload(server: str, path: str, file: UploadFile = File(...)):
         # (no waiting for the 30-min full refresh).
         with INDEX_LOCK:
             if server in INDEX:
-                INDEX[server] = [e for e in INDEX[server] if e["path"] != dest]
-                INDEX[server].append({"name": os.path.basename(dest), "path": dest, "isDir": False, "size": size})
+                # Gap F11: INDEX and INDEX_SQ are parallel lists; update both
+                # together, or every name after an upload is read off by one.
+                entries = [e for e in INDEX[server] if e["path"] != dest]
+                entries.append({"name": os.path.basename(dest), "path": dest, "isDir": False, "size": size})
+                INDEX[server] = entries
+                INDEX_SQ[server] = [_squash(e["name"]) for e in entries]
         return {"ok": True, "server": server, "path": dest}
     except HTTPException:
         raise

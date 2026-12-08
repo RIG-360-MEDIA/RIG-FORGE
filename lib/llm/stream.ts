@@ -33,6 +33,7 @@ import {
   reportProviderExhausted,
   type ProviderName,
 } from './provider'
+import { isRateLimitError, isTimeoutError, providerBreakers } from './circuit-breaker'
 
 const MAX_FALLBACK_ATTEMPTS = 10
 // Raised from 3 → 6.
@@ -173,6 +174,7 @@ export async function startStream(
       console.warn(
         `[llm-stream] ${selection.provider} failed to start (key ...${selection.apiKey.slice(-6)}): ${errMsg(err)}`,
       )
+      if (!isRateLimitError(err)) providerBreakers.recordFailure(selection.provider, errMsg(err))
       reportRateLimit(selection.provider, selection.apiKey)
       continue
     }
@@ -190,9 +192,17 @@ export async function consumeStream(
   start: Extract<StreamStart, { success: true }>,
   onText: (delta: string) => void,
 ): Promise<StreamMetadata> {
-  // Drain the text stream first; tools and usage settle after.
-  for await (const delta of start.result.textStream) {
-    if (delta) onText(delta)
+  // Drain the text stream first; tools and usage settle after. The outcome
+  // feeds the provider's circuit breaker (gap F14).
+  let produced = false
+  try {
+    for await (const delta of start.result.textStream) {
+      if (delta) { produced = true; onText(delta) }
+    }
+  } catch (err) {
+    if (isTimeoutError(err)) providerBreakers.recordFailure(start.provider, 'timeout')
+    else if (!isRateLimitError(err)) providerBreakers.recordFailure(start.provider, errMsg(err))
+    throw err
   }
 
   // After the iterator drains, AI SDK has resolved all promises.
@@ -223,6 +233,10 @@ export async function consumeStream(
       })
     }
   }
+
+  // Tool-only turns can end without text; nothing at all counts as a failure.
+  if (produced || toolCalls.length > 0) providerBreakers.recordSuccess(start.provider)
+  else providerBreakers.recordFailure(start.provider, 'empty reply')
 
   return {
     provider: start.provider,

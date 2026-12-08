@@ -16,7 +16,7 @@
 
 /** Name shown in the dropdown, and the folder-name pattern that means it.
  * Authority abbreviations are listed only where they are unambiguous. */
-const STATES: Array<[string, RegExp]> = [
+export const STATES: Array<[string, RegExp]> = [
   ['Andhra Pradesh', /andhra|\bapcrda\b/],
   ['Arunachal Pradesh', /aruna?chal/], // the NAS folder is "2 Arunchal Pradesh"
   ['Assam', /assam/],
@@ -26,12 +26,12 @@ const STATES: Array<[string, RegExp]> = [
   ['Goa', /\bgoa\b/],
   ['Gujarat', /gujarat|\bgdcr\b|\bauda\b/],
   ['Haryana', /haryana|\bhuda\b|\bhsvp\b/],
-  ['Himachal Pradesh', /himachal|\bhp\b/],
+  ['Himachal Pradesh', /himachal/],
   ['Jammu and Kashmir', /jammu|kashmir/],
   ['Jharkhand', /jharkhand/],
   ['Karnataka', /karnataka|\bbbmp\b/],
   ['Kerala', /kerala|\bkmbr\b/],
-  ['Madhya Pradesh', /madhya|\bmp\b/],
+  ['Madhya Pradesh', /madhya/],
   ['Maharashtra', /maharashtra|\budcpr\b|\bmmrda\b|\bmcgm\b/],
   ['Manipur', /manipur/],
   ['Meghalaya', /meghalaya/],
@@ -44,7 +44,7 @@ const STATES: Array<[string, RegExp]> = [
   ['Tamil Nadu', /tamil|\bcmda\b/],
   ['Telangana', /telangana|\bhmda\b/],
   ['Tripura', /tripura/],
-  ['Uttar Pradesh', /uttar[\s_-]*pradesh|\bup\b|\blda\b/],
+  ['Uttar Pradesh', /uttar[\s_-]*pradesh|\blda\b/],
   ['Uttarakhand', /uttarakhand|uttaranchal|\bmdda\b|dehra[\s_-]*dun/],
   ['West Bengal', /bengal|\bkmda\b/],
   ['Chandigarh', /chandigarh/],
@@ -74,7 +74,7 @@ export function isModelRegulation(pathOrName: string): boolean {
  * in a general folder ("bye laws/Bye-Laws-nlrda,nainital.pdf"), which would
  * otherwise count as national and turn up in every state's search.
  */
-const PLACES: Array<[string, RegExp]> = [
+export const PLACES: Array<[string, RegExp]> = [
   ['Uttarakhand', /nainital|\bnlrda\b|dehra[\s.]*dun|\bd[\s.]*dun\b|\bddun\b|\bdoon\b|mus+o+r+i+e|mas+o+r+i+e|haridwar|\bhrda\b|rishikesh|roorkee|haldwani|almora|kashipur|rudrapur|udham[\s]*singh|pithoragarh|uttarkashi|tehri|chamoli|kotdwar|badrinath|kedarnath|\bsidcul\b/],
   ['Uttar Pradesh', /lucknow|\bnoida\b|ghaziabad|kanpur|varanasi|prayagraj|allahabad|meerut|moradabad|muradabad|bareilly|gorakhpur|aligarh|saharanpur|\bupavp\b|\bupsida\b/],
 ]
@@ -90,11 +90,30 @@ function placeOf(n: string): string | null {
   return null
 }
 
+/**
+ * Two-letter state abbreviations, read last and guarded (gap B4): "Set up"
+ * was read as UP, and "MP 2041 Dehradun" (Master Plan 2041) as Madhya
+ * Pradesh. Full state names, authorities and cities are checked first, so a
+ * folder naming Dehradun is Uttarakhand whatever else it says. Stopgap until
+ * the document registry (P1) records each document's state.
+ */
+const VERB_BEFORE = String.raw`(?<!\b(?:set|setting|sign|signed|back|backed|pick|make|built|build|start|started|follow|clean|look|catch|grade|bring|line|lined|sum|top|pop|warm|wind|break|speed|tie|team)\s)`
+export const ABBREVIATIONS: Array<[string, RegExp]> = [
+  ['Uttar Pradesh', new RegExp(String.raw`${VERB_BEFORE}\bup\b(?!\s*(?:to|till|until|front|side)\b)`)],
+  // "MP 2041", "MPD 2021": a master plan with its horizon year, not Madhya Pradesh.
+  ['Madhya Pradesh', /(?<!master\s)\bmp\b(?!\s*(?:19|20)\d{2})/],
+  // "5 HP pump": horsepower.
+  ['Himachal Pradesh', /(?<!\d\s?)\bhp\b/],
+]
+
 /** The state a folder name stands for, or null. */
 export function stateOfFolder(name: string): string | null {
   const n = plain(name)
   for (const [state, re] of STATES) if (re.test(n)) return state
-  return placeOf(n)
+  const place = placeOf(n)
+  if (place) return place
+  for (const [state, re] of ABBREVIATIONS) if (re.test(n)) return state
+  return null
 }
 
 /** The state of a document, or null for a national one. The innermost

@@ -8,6 +8,8 @@
  * passed in — which still lets the bylaws pipeline diverge later (e.g. its own
  * chunk size) through options rather than a second copy that can drift.
  */
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
+import { ID_DOC_MAX_PASSAGES, identityReason } from '@/lib/privacy/id-content'
 import { createHash } from 'crypto'
 
 import { extractForIndex, isExtractable, INDEX_MAX_TEXT } from '@/lib/nas/extract'
@@ -80,6 +82,8 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
 
   if (!job.enabled) return { status: 'skipped', reason: 'content indexing is not configured' }
   if (!isExtractable(name)) return { status: 'skipped', reason: 'file type not supported for content indexing' }
+  // Gap A1: identity and financial documents are never indexed.
+  if (isIdentityDocument(job.path)) return { status: 'skipped', reason: 'identity or financial document (not indexed)' }
 
   // Record a failure so it is VISIBLE in the tracking table. Previously some
   // failures were swallowed and others were stored as if they had succeeded.
@@ -122,6 +126,25 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
     // Near-empty chunks (number tables, stray headers) are left out: they match
     // every query about as well as real text does. See MIN_CHUNK_LETTERS.
     const { kept: chunks, skipped } = substantiveChunks(chunkText(extracted.text))
+    // Gap A1: a short document whose text is an ID card, PAN card, passport or
+    // ITR/Form 16/statement is never embedded; its old points are removed.
+    const idReason = chunks.length > 0 && chunks.length <= ID_DOC_MAX_PASSAGES
+      ? identityReason(chunks.slice(0, 3).map((c) => c.text).join('\n'))
+      : null
+    if (idReason) {
+      await pruneStaleChunks(organizationId, server, path, 0, collection)
+      await tracker.save(key, {
+        status: 'INDEXED', contentHash, chunkCount: 0, error: `identity document by content (${idReason}); not indexed`, indexedAt: new Date(),
+        retryCount: 0, nextRetryAt: null,
+      })
+      return { status: 'skipped', reason: 'identity or financial document (not indexed)' }
+    }
+    // Gap A1: in a longer document, a passage that IS an ID page is dropped;
+    // the rest stays. Indexes are renumbered so pruning stays correct.
+    if (chunks.some((c) => identityReason(c.text))) {
+      const kept = chunks.filter((c) => !identityReason(c.text)).map((c, index) => ({ index, text: c.text }))
+      chunks.splice(0, chunks.length, ...kept)
+    }
     const vectors = await embedTexts(chunks.map((c) => c.text))
 
     // Upsert FIRST: deterministic point ids mean the new chunks overwrite the
@@ -137,6 +160,14 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
     )
     await pruneStaleChunks(organizationId, server, path, chunks.length, collection)
 
+    // Gap E6: a file with no readable passage is a failure to look at (a scan
+    // that needs OCR, a broken font map), not "indexed with 0 chunks", which
+    // hid 4 bylaws that answered nothing. FAILED rows show in the tracker and
+    // the retry queue.
+    if (chunks.length === 0) {
+      return await fail(`no readable text: ${skipped} near-empty passage(s) and nothing else; needs OCR or review`, contentHash)
+    }
+
     // A non-null `error` on an INDEXED row is a WARNING, used to make partial
     // indexing visible instead of silent — that silence is what hid the old
     // 12,000-character cap.
@@ -144,7 +175,6 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
     if (extracted.truncated) warnings.push(`only the first ${extracted.text.length.toLocaleString('en-US')} characters were indexed (RAG_MAX_TEXT_CHARS)`)
     if (ocrUsed) warnings.push('text was recovered via OCR (connector) — may contain recognition errors')
     if (preExtracted?.note) warnings.push(preExtracted.note)
-    if (chunks.length === 0 && skipped > 0) warnings.push(`no passage had enough readable text to index (${skipped} near-empty skipped)`)
     const warning = warnings.length ? warnings.join('; ') : undefined
     await tracker.save(key, {
       status: 'INDEXED', contentHash, chunkCount: chunks.length, error: warning ?? null, indexedAt: new Date(),

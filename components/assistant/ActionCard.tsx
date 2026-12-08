@@ -237,6 +237,10 @@ function buildResultText(action: string, result: unknown): string {
     number?: number
   }
   switch (action) {
+    case 'chat_send_message':
+      return `Message sent to ${(result as { to?: string }).to ?? "teammate"}.`
+    case 'chat_send_group':
+      return `Posted in ${(result as { group?: string }).group ?? "the group"}.`
     case 'create_task':
       return `Task created${r.title ? `: "${r.title}"` : ''}.`
     case 'create_ticket':
