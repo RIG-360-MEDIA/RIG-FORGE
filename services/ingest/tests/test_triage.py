@@ -71,3 +71,15 @@ def test_clean_title():
     assert triage.clean_title("Uttarakhand Building Bye-laws", "x.pdf") == "Uttarakhand Building Bye-laws"
     assert triage.clean_title("", "MDDA Compiled.pdf") == "MDDA Compiled"
     assert triage.clean_title("lsV cSd ;k Xx", "a b.pdf") in ("a b", "सेट बैक या ग्ग")
+
+
+def test_ocr_language_choice():
+    from forge_ingest import pipeline
+    from forge_ingest.config import Settings
+
+    s = Settings()
+    en = [_page(ENGLISH)]
+    assert pipeline.ocr_lang_for(s, ["en"], en) == "eng"
+    assert pipeline.ocr_lang_for(s, ["en", "hi"], en) == s.ocr_lang
+    assert pipeline.ocr_lang_for(s, ["en"], [_page(HINDI, "Mangal")]) == s.ocr_lang
+    assert pipeline.ocr_lang_for(s, ["en"], [_page(KRUTI, "KrutiDev010")]) == s.ocr_lang
