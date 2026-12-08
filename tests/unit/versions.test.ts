@@ -284,3 +284,22 @@ test('source lines: an edition in force cited next to its amendment is marked Su
   assert.equal(sourceLines("10 m2 [1]; formerly 6 m2 [2]; see [3].", shown, 'kiosk?'),
     '**Source:** NBC AMENDMENT.pdf, year 2021 [1]\n**Older version cited:** NBC_Vol1.pdf, year 2016 — amended by NBC AMENDMENT.pdf: Superseded where it amends [2]')
 })
+
+test('searchLatestFirst: a history question searches the current and the older editions separately, current first', async () => {
+  const idx = index()
+  const all = ['/b/b2011.pdf', '/b/b2025.pdf', '/b/go2022.pdf', '/b/alone.pdf']
+  const seen: string[][] = []
+  const hit = (path: string, chunkIndex: number) => ({ path, server: 'WD', fileName: path, chunkIndex, score: 0.9, text: 't', organizationId: 'o', matchType: 'hybrid' as const })
+  const res = await searchLatestFirst({
+    index: idx, question: 'compare the 2011 and the current FAR', scope: { paths: all, preferred: new Set(all) },
+    run: async (s) => {
+      seen.push(s!.paths)
+      return s!.paths.includes('/b/b2011.pdf')
+        ? { hits: [hit('/b/b2011.pdf', 35)], constraints: { topics: ['far'] } as never, allMatched: true }
+        : { hits: [1, 2, 3, 4, 5, 6].map((n) => hit('/b/b2025.pdf', n)), constraints: { topics: ['far'] } as never, allMatched: true }
+    },
+  })
+  assert.equal(res.versionMode, 'history')
+  assert.deepEqual(seen, [['/b/b2025.pdf', '/b/alone.pdf'], ['/b/b2011.pdf', '/b/go2022.pdf']])
+  assert.deepEqual(res.hits.map((h) => `${h.path}#${h.chunkIndex}`), ['/b/b2025.pdf#1', '/b/b2025.pdf#2', '/b/b2025.pdf#3', '/b/b2025.pdf#4', '/b/b2011.pdf#35', '/b/b2025.pdf#5', '/b/b2025.pdf#6'])
+})

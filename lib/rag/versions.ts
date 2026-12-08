@@ -308,8 +308,31 @@ export async function searchLatestFirst(opts: {
     preferred: new Set([...(scope?.preferred ?? [])].filter((p) => keep(p) && !copies.has(p))),
   })
   const withoutCopies = copies.size ? only(() => true) : scope
-  if (asksForHistory(question)) return { ...order(await run(withoutCopies)), versionMode: 'history' }
   const older = olderVersionPaths(index, basePaths)
+  if (asksForHistory(question)) {
+    // Compare / history: the current and the older editions are searched
+    // separately, so the older edition's row is not crowded out by the
+    // current one's neighbours (a "2008 and 2025 FAR" question got four 2025
+    // passages and no 2008 row, and the answer said 2008 had none).
+    if (!older.size) return { ...order(await run(withoutCopies)), versionMode: 'history' }
+    const current = order(await run(only((p) => !older.has(p))))
+    let past: ConstrainedSearchResult
+    try {
+      past = order(await run(only((p) => older.has(p))))
+    } catch (e) {
+      console.warn('[rag] older-edition search failed:', (e as Error).message)
+      return { ...current, versionMode: 'history' }
+    }
+    const key = (h: { path: string; chunkIndex: number }) => `${h.path}|${h.chunkIndex}`
+    const seen = new Set(current.hits.map(key))
+    const added = past.hits.filter((h) => !seen.has(key(h))).slice(0, OLDER_ADDED)
+    return {
+      ...current,
+      hits: [...current.hits.slice(0, CURRENT_FIRST), ...added, ...current.hits.slice(CURRENT_FIRST)],
+      allMatched: current.allMatched || past.allMatched,
+      versionMode: 'history',
+    }
+  }
   if (!older.size) return { ...order(await run(withoutCopies)), versionMode: 'latest' }
 
   const primary = order(await run(only((p) => !older.has(p))))
