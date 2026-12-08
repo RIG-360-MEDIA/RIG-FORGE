@@ -6,10 +6,12 @@ import csv
 import json
 import os
 import random
+import re
 import statistics as st
 from collections import Counter
 
 from . import ocr, pdf, pipeline
+from .tables import rows_floor
 from .config import Settings
 
 ROUTES = ("keep", "convert", "ocr", "ocr_failed", "ocr_no_text", "empty", "id_page", "office")
@@ -37,10 +39,20 @@ def _q(vals: list, p: float):
     return vals[min(len(vals) - 1, int(p * len(vals)))]
 
 
+def _still_issue(issue: str) -> bool:
+    """rows_missing was tightened after the first files (wrapped cells): apply
+    today's rule to issues recorded by older runs."""
+    m = re.match(r"rows_missing: (\d+) rows for (\d+) text lines", issue)
+    if not m:
+        return True
+    rows, lines = int(m.group(1)), int(m.group(2))
+    return lines >= 12 and rows < rows_floor(lines)
+
+
 def summarise(recs: list) -> dict:
     status = Counter(r["status"] for r in recs)
     routes, reasons = Counter(), Counter()
-    with_text, garbage = 0, 0
+    with_text, garbage, scans = 0, 0, 0
     ocr_conf, ocr_cat, repeats, conv_cer = [], 0, 0, []
     tables_found = tables_multi = 0
     failing = []
@@ -55,9 +67,11 @@ def summarise(recs: list) -> dict:
             routes[p["r"]] += 1
             reasons[(p["r"], p["why"].split(":")[0].split("(")[0].strip())] += 1
             m = p.get("m") or {}
-            if m.get("chars", 0) >= 20:
-                with_text += 1
-                if p["r"] != "keep":
+            scan = m.get("image_coverage", 0) >= 0.7 and m.get("invisible_share", 0) >= 0.5
+            scans += 1 if scan or (m.get("chars", 0) < 20 and p["r"] in ("ocr", "ocr_failed", "ocr_no_text")) else 0
+            if m.get("chars", 0) >= 20 and not scan:
+                with_text += 1  # a visible text layer of its own
+                if p["r"] not in ("keep", "id_page"):
                     garbage += 1
             o = p.get("ocr")
             if o:
@@ -67,6 +81,7 @@ def summarise(recs: list) -> dict:
             if "convert_vs_ocr_cer" in p:
                 conv_cer.append(p["convert_vs_ocr_cer"])
         for t in r.get("tables") or []:
+            t = {**t, "issues": [i for i in t["issues"] if _still_issue(i)]}  # validators as of today
             tables_found += 1
             tables_multi += 1 if t["pieces"] > 1 else 0
             if t["issues"]:
@@ -77,6 +92,7 @@ def summarise(recs: list) -> dict:
         "route_share": {k: round(v / max(1, pages), 4) for k, v in routes.items()},
         "top_reasons": [{"route": k[0], "reason": k[1], "pages": v} for k, v in reasons.most_common(15)],
         "garbage_text_layer_rate": round(garbage / max(1, with_text), 4),
+        "pages_with_own_text_layer": with_text, "scanned_pages": scans,
         "unreadable_after_pipeline_rate": round(routes.get("ocr_failed", 0) / max(1, pages), 4),
         "ocr": {"pages": len(ocr_conf), "conf_median": _q(ocr_conf, 0.5), "conf_p10": _q(ocr_conf, 0.1),
                 "catastrophic": ocr_cat, "repeat_lines_cut": repeats},
@@ -118,7 +134,7 @@ def _markdown(collection: str, s: dict, failing: list) -> str:
              f"Files: {s['files']}. Pages: {s['pages']}.", "", "## Pages per route", "", "| Route | Pages | Share |", "|---|---|---|"]
     for k, v in sorted(s["routes"].items(), key=lambda kv: -kv[1]):
         lines.append(f"| {k} | {v} | {v / pages:.1%} |")
-    lines += ["", f"- Garbage text-layer rate (pages with a text layer that could not be kept as is): **{s['garbage_text_layer_rate']:.1%}**",
+    lines += ["", f"- Garbage text-layer rate: **{s['garbage_text_layer_rate']:.1%}** of the {s['pages_with_own_text_layer']} pages with a visible text layer of their own could not be kept as is (legacy font, broken Unicode, not language); {s['scanned_pages']} scanned pages are counted apart",
               f"- Unreadable after the pipeline (OCR failed, not indexed, listed for review): **{s['unreadable_after_pipeline_rate']:.1%}**",
               f"- OCR: {s['ocr']}", f"- Kruti conversion vs OCR sample (CER): {s['convert_vs_ocr_cer']}",
               f"- Tables: {s['tables']}", f"- Chunks: {s['chunks']}", f"- Seconds by step (sum over files): {s['seconds']}", "",
