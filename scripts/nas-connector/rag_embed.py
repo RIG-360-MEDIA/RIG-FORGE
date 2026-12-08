@@ -196,6 +196,39 @@ def _load_safe(model_id):
         return _load(model_id, cpu_only=True)
 
 
+_rebuilt_at = {}  # model id -> time of the last GPU session rebuild
+
+
+def _is_alloc_error(err):
+    m = str(err).lower()
+    return "bfc_arena" in m or "failed to allocate" in m or "out of memory" in m or "cudaerrormemoryallocation" in m
+
+
+def _may_rebuild(model_id):
+    import time
+    now = time.time()
+    if now - _rebuilt_at.get(model_id, 0) < 300:
+        return False
+    _rebuilt_at[model_id] = now
+    return True
+
+
+_RUN_OPTIONS = None
+
+
+def _run_options():
+    """Shrink the GPU memory pool after each run (ONNX Runtime
+    memory.enable_memory_arena_shrinkage), so long bulk runs do not
+    fragment it until every batch fails."""
+    global _RUN_OPTIONS
+    if _RUN_OPTIONS is None:
+        import onnxruntime as ort
+        ro = ort.RunOptions()
+        ro.add_run_config_entry("memory.enable_memory_arena_shrinkage", "gpu:0")
+        _RUN_OPTIONS = ro
+    return _RUN_OPTIONS
+
+
 def _run_safe(s, texts):
     """Run on the GPU; if it fails, run the same model on the CPU.
 
@@ -213,6 +246,20 @@ def _run_safe(s, texts):
     except Exception as e:
         if _device(s["session"]) == "cpu":
             raise
+        # A fragmented GPU memory pool (BFC arena) fails every later batch
+        # even with free VRAM (8 Dec: hours of bulk ingest, then all CPU).
+        # Rebuild the GPU session once (at most every 5 minutes) and retry
+        # on the GPU before falling back to the CPU.
+        if _is_alloc_error(e) and _may_rebuild(s["model_id"]):
+            try:
+                fresh = _load(s["model_id"])
+                s["session"] = fresh["session"]
+                out = _run(s, texts)
+                _count(s["model_id"], _device(s["session"]))
+                _note_fallback(s["model_id"], RuntimeError(f"GPU session rebuilt after: {e}"))
+                return out
+            except Exception as e2:
+                e = e2
         if "cpu" not in s:
             s["cpu"] = _load(s["model_id"], cpu_only=True)
         _fallbacks[s["model_id"]] = _fallbacks.get(s["model_id"], 0) + 1
@@ -231,7 +278,9 @@ def _run(s, texts):
     feed = {"input_ids": ids, "attention_mask": mask}
     if "token_type_ids" in s["inputs"]:
         feed["token_type_ids"] = np.array([e.type_ids for e in enc], dtype=np.int64)
-    hidden = s["session"].run(None, feed)[0]  # (batch, seq, dim)
+    sess = s["session"]
+    run_opts = _run_options() if _device(sess) == "cuda" else None
+    hidden = sess.run(None, feed, run_opts)[0]  # (batch, seq, dim)
     if s["pooling"] == "cls":
         vec = hidden[:, 0, :]
     else:
