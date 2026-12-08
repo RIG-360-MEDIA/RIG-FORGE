@@ -1,0 +1,1444 @@
+[
+ {
+  "id": "set-res-200",
+  "q": "setback for 200 sq m residential plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-plot-200",
+  "q": "find setback rules for 200sq meter plot?",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-res-500",
+  "q": "setback required for a 500 square metre residential plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">300 to 500 3 3 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-res-1000",
+  "q": "front setback for 1000 sqm residential plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">500 to 1200 4\\.5 4\\.5 1\\.5 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-res-100",
+  "q": "setback for a house on 100 sq m plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 150 1 0 0 0",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-res-1500",
+  "q": "setback for detached house on 1500 sq m plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">1200 6 6 1\\.5 1\\.5",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-res-300",
+  "q": "rear setback for 300 sqm plot residential",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-sqft",
+  "q": "setback for 2000 sq ft residential plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-gaj",
+  "q": "setback for 150 gaj plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 150 1 0 0 0",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-com-250",
+  "q": "setback for commercial plot of 250 sq m",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">100 - 300 3 - - -",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-shop-2000",
+  "q": "setbacks for a shop on 2000 sqm plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">1000 - 3000 6 3 3 3",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-hosp-1500",
+  "q": "setback for a hospital on 1500 sqm plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">1000 - 2000 6 3 3 3",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-school-3000",
+  "q": "school building setback on 3000 sq m plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">2000 - 4000 9 3 3 3",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-ind-400",
+  "q": "industrial building setback for 400 sqm plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">300 - 500 4\\.5 3 3 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-gh",
+  "q": "setback for group housing up to 15 m height",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 15-?\\s?meters 5 5 5 5",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-h20",
+  "q": "setback for a 20 m high building",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">17\\.5 - 21 6 6 6 6",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "set-h40",
+  "q": "setbacks for building height 40 meters",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">39 - 45 10 10 10 10",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "far-2000",
+  "q": "FAR for 2000 sq m plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">1200 1\\.25 2\\.0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "far-250",
+  "q": "FAR for 250 sqm residential plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 (to|-) 300 1\\.8 2\\.0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "far-100",
+  "q": "maximum FAR for a 100 sq m plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "(up to|≥40 -) 150 2\\.00? 2\\.0",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "far-shop-18",
+  "q": "FAR for shops on an 18 m road",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">12 - 24 ?m 1\\.5 3",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "far-gh-30",
+  "q": "FAR for group housing on 30 m wide road",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">24 - 45 ?m (1\\.5 5\\.25|2\\.5 8\\.75)",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "far-school-10",
+  "q": "FAR for a primary school on 10 m road",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 12 ?m 1\\.(0|2) 1\\.4",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "cov-400",
+  "q": "ground coverage for 400 sq m residential plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">300 to 500",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "park-120",
+  "q": "parking requirement for a 120 sq m flat",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">100 - 150 1\\.25",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "park-mall",
+  "q": "parking for a shopping mall",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "shopping mall 3 \\/ 100 sqm",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "park-hosp",
+  "q": "parking requirement for hospital",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "1\\.5 (ECS )?(\\/|per) 125 sqm",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "park-ecs-base",
+  "q": "area of one ECS in basement parking",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "basement 32 square meters",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "height-single",
+  "q": "maximum height of a plotted single unit house",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "plotted - single-unit 15",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "three floors with stilts up to 15 meter",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "stair-res",
+  "q": "minimum width of staircase in residential buildings",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "NBC_MBBL",
+     "flags": ""
+    },
+    "row": {
+     "source": "residential buildings \\(dwellings\\) 1\\.0 ?m",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "1\\.0 meter in residential buildings",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "vent-20",
+  "q": "ventilation shaft size for a 20 m high building",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 24 5\\.4 1\\.8",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "base-1500",
+  "q": "how many basements are allowed on a 1500 sq m plot",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "1000 ?- ?2000 sq\\.?m\\.? - 2 basements",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "road-gh",
+  "q": "minimum road width for group housing",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "group housing shall be located on road of minimum 12-meter",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "group housing projects, the minimum width of access road shall be 12 ?m",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "group housing 1000 \\(built-up\\) 1500 \\(non-built-up\\) 9 \\(built-up area\\) 12",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "fire-hr",
+  "q": "fire exit requirements for high rise buildings",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "NBC|Booklet",
+     "flags": ""
+    },
+    "row": {
+     "source": "fire",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "junk",
+  "q": "what is a banana spaceship",
+  "top": 3,
+  "none": true,
+  "review": false,
+  "expect": []
+ },
+ {
+  "id": "junk2",
+  "q": "best biryani recipe",
+  "top": 3,
+  "none": true,
+  "review": false,
+  "expect": []
+ },
+ {
+  "id": "hi-set-200",
+  "q": "200 वर्ग मीटर आवासीय भूखंड का सेटबैक कितना होगा",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   },
+   {
+    "file": {
+     "source": "Compiled",
+     "flags": ""
+    },
+    "row": {
+     "source": "सेट ?बैक",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "hi-height",
+  "q": "भवन की अधिकतम ऊंचाई कितनी हो सकती है",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Compiled|Bylaws|G-O",
+     "flags": ""
+    },
+    "row": {
+     "source": "ऊँचाई|ऊंचाई|height",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "hi-park",
+  "q": "पार्किंग के लिए कितनी जगह छोड़नी होगी",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Compiled",
+     "flags": ""
+    },
+    "row": {
+     "source": "पार्किंग|पाकिंग",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "hi-far-gh",
+  "q": "ग्रुप हाउसिंग के लिए एफ.ए.आर. कितना है",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Compiled|Bylaws",
+     "flags": ""
+    },
+    "row": {
+     "source": "(एफ|FAR)",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "hi-school",
+  "q": "स्कूल के लिए 2000 वर्गमीटर भूखंड पर सेट बैक",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">1000 - 2000 6 3 3 3",
+     "flags": ""
+    }
+   },
+   {
+    "file": {
+     "source": "Compiled",
+     "flags": ""
+    },
+    "row": {
+     "source": "1001 से 3000 तक",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-semi-700",
+  "q": "rear setback for 700 sq m semi-detached house",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">500 to 1200 4\\.5 4\\.5 1\\.5 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-row-120",
+  "q": "setback for a row house on 120 sqm",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 150 1 0 0 0",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-ind-5000",
+  "q": "setback for 5000 sqm industrial plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">2000 - 6000 7\\.5 6 4\\.5 4\\.5",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-h25",
+  "q": "setback for a 25 m tall building",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">21 - 27 7 7 7 7",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-h55",
+  "q": "what setback is needed for a building of height 55 m",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">51 15 12 12 12",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-far-600",
+  "q": "FAR for 600 sqm plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">500 (to|-) ?1200 1\\.50? 2\\.0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-far-1200",
+  "q": "permissible FAR on a 1200 sq m plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">500 (to|-) ?1200 1\\.50? 2\\.0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-far-hosp-20",
+  "q": "FAR for a hospital on 20 m road",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "(=?>)1[28] - 24 ?m 1\\.5 3(\\.0)?",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-far-ind-30",
+  "q": "FAR for industrial building on 30 m road",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">24 - 45 ?m 2\\.5 8\\.75",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-park-gh-80",
+  "q": "parking for an 80 sq m flat in group housing",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">50 - 100 1\\.00",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-park-office",
+  "q": "parking requirement for office building",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "office buildings 2\\.0 per 100 sqm",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-park-ind",
+  "q": "parking for industrial building",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "industrial buildings 1 per 300 sqm",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-park-marriage",
+  "q": "parking for marriage hall",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "marriage hall.{0,60}2 \\/ 100 sqm",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "G-O-07|Tourism",
+     "flags": ""
+    },
+    "row": {
+     "source": "2\\.00 ecs per 100 sq",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-height-gh",
+  "q": "maximum height allowed for group housing",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "group housing no restriction",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "no restriction on the maximum permissible building height for group housing",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-vent-12",
+  "q": "ventilation shaft for a 12 m high building",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 15 1\\.2 0\\.9",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-petrol",
+  "q": "setback for petrol pump",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "petrol filling station w\\/o service station 3",
+     "flags": "i"
+    }
+   },
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "petrol pump\\/ filling station.*3-m",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-base-2500",
+  "q": "how many basements allowed on 2500 sqm plot",
+  "top": 2,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">2000 sq\\.?m\\.? - 3 basements",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-hi-sqft",
+  "q": "2000 वर्ग फुट प्लॉट पर सेटबैक",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-50",
+  "q": "setback for 50 sqm plot",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "up to 150 1 0 0 0",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-edu-10000",
+  "q": "setback for 10000 sqm school",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">4000 - 30000 9 4\\.5 3 3",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-junk3",
+  "q": "who won the cricket world cup",
+  "top": 3,
+  "none": true,
+  "review": false,
+  "expect": []
+ },
+ {
+  "id": "b2-junk4",
+  "q": "how to cook pasta",
+  "top": 3,
+  "none": true,
+  "review": false,
+  "expect": []
+ },
+ {
+  "id": "b2-hi-far-500",
+  "q": "500 वर्ग मीटर प्लॉट का एफएआर",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">300 (to|-) 500 1\\.75 2\\.0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-cov-gh",
+  "q": "ground coverage for group housing",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "coverage",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-stair-gh",
+  "q": "minimum staircase width in group housing above three storeys",
+  "top": 3,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": "group housing buildings more than three storeys high shall be 1\\.5 met",
+     "flags": "i"
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-com-5000",
+  "q": "setback for commercial plot 5000 sqm",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">3000 12 6 6 6",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "b2-set-range",
+  "q": "setback for a residential plot between 250 and 300 sqm",
+  "top": 1,
+  "none": false,
+  "review": false,
+  "expect": [
+   {
+    "file": {
+     "source": "Bylaws_160425",
+     "flags": ""
+    },
+    "row": {
+     "source": ">150 to 300 3 1\\.5 0 0",
+     "flags": ""
+    }
+   }
+  ]
+ },
+ {
+  "id": "r3-0",
+  "q": "minimum front and side setback for plot size 180 sqm",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-1",
+  "q": "setbac for 200 sqm plot",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-2",
+  "q": "far 2000 sqm",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-3",
+  "q": "setback 1500 sq.m. plot",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-4",
+  "q": "plot area 300 sqm setback",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-5",
+  "q": "setback for 0.5 acre plot",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-6",
+  "q": "what is the FAR for a hospital on a 2000 sq m plot",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-7",
+  "q": "parking for 200 sqm shop",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-8",
+  "q": "ग्रुप हाउसिंग 30 मीटर सड़क एफएआर",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-9",
+  "q": "basement allowed in 800 sq m residential plot",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-10",
+  "q": "setback for 200 sq m plot in hilly area",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-11",
+  "q": "how much ground coverage on 150 sq m plot",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ },
+ {
+  "id": "r3-12",
+  "q": "height limit for building on 12 m road",
+  "top": 3,
+  "none": false,
+  "review": true,
+  "expect": []
+ }
+]

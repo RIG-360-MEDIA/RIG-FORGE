@@ -1,0 +1,11 @@
+# Direct dependencies (pinned). Full lock: requirements.lock.
+# CPU-only torch (no GPU use: t3's GPU is shared with ROBIN and live search).
+--extra-index-url https://download.pytorch.org/whl/cpu
+docling==2.157.0
+pypdfium2==5.15.2
+pytesseract==0.3.13
+regex==2026.12.6
+wordfreq==3.1.1
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+pytest==9.2.0
