@@ -139,6 +139,12 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
       })
       return { status: 'skipped', reason: 'identity or financial document (not indexed)' }
     }
+    // Gap A1: in a longer document, a passage that IS an ID page is dropped;
+    // the rest stays. Indexes are renumbered so pruning stays correct.
+    if (chunks.some((c) => identityReason(c.text))) {
+      const kept = chunks.filter((c) => !identityReason(c.text)).map((c, index) => ({ index, text: c.text }))
+      chunks.splice(0, chunks.length, ...kept)
+    }
     const vectors = await embedTexts(chunks.map((c) => c.text))
 
     // Upsert FIRST: deterministic point ids mean the new chunks overwrite the

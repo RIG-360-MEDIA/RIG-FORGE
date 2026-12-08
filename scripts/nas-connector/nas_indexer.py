@@ -568,6 +568,9 @@ def index_one(c, server, path, size):
                       "WHERE server=? AND path=?", (h, f"identity document by content ({reason}); not indexed", time.time(), server, path))
             c.commit()
             return "identity document (not indexed)"
+        # Gap A1: in a longer document, a passage that IS an ID page (an
+        # owner's Aadhaar in a PMAY or RERA file) is dropped; the rest stays.
+        chunks = [ch for ch in chunks if not identity_reason(ch)]
         if chunks:
             upsert(server, path, chunks, embed(chunks))
         prune(server, path, len(chunks))
