@@ -11,6 +11,7 @@ import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
 import { logRagQuery } from '@/lib/rag/query-log'
+import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 export const runtime = 'nodejs'
 
@@ -96,6 +97,12 @@ export async function POST(request: NextRequest): Promise<Response> {
             const sources = answerReferences(out.text, out.retrieval.passages, 'bylaws')
             cited = sources.length
             write({ type: 'sources', sources })
+          } else if (out.retrieval && !out.notFound) {
+            // Gap F14, last fallback: no provider answered. The passages,
+            // quoted with citations, instead of no answer.
+            const text = retrievalOnlyAnswer(out.retrieval, query)
+            write({ type: 'text', delta: text })
+            write({ type: 'sources', sources: answerReferences(text, out.retrieval.passages, 'bylaws') })
           }
           logRagQuery({
             organizationId: orgId, userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query,

@@ -19,6 +19,7 @@ import {
   reportRateLimit,
   type ProviderName,
 } from './provider'
+import { isTimeoutError, providerBreakers } from './circuit-breaker'
 
 export interface ToolCallRecord {
   name: string
@@ -141,6 +142,7 @@ export async function generate(
         }
       }
 
+      providerBreakers.recordSuccess(selection.provider)
       return {
         text: result.text,
         provider: selection.provider,
@@ -155,6 +157,9 @@ export async function generate(
       lastError = err
       const isRateLimit = looksLikeRateLimit(err)
       const errSummary = errToSummary(err)
+      // Gap F14: outages and timeouts count towards the provider's breaker;
+      // a rate-limited key does not (its cooldown handles it).
+      if (!isRateLimit) providerBreakers.recordFailure(selection.provider, isTimeoutError(err) ? 'timeout' : errSummary)
       if (isRateLimit) {
         console.warn(`[llm] ${selection.provider} rate-limited (key ending ...${selection.apiKey.slice(-6)}), trying next: ${errSummary}`)
         reportRateLimit(selection.provider, selection.apiKey)

@@ -54,6 +54,7 @@ import {
   type RagRetrieval, type RagSource,
 } from '@/lib/rag/answer'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
+import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -789,10 +790,11 @@ async function streamDocumentAnswer(
   let answer = out.text
   const outcome: QueryOutcome = out.notFound ? 'not_found' : answer.trim() ? 'answered' : 'no_provider'
   if (!answer.trim()) {
-    // No provider answered: show the passages that would have been used.
+    // Gap F14, last fallback: no provider answered (all breakers open or all
+    // failed). Show the passages it would have used, quoted, with citations.
     answer = r
-      ? 'Here is what the documents say:\n\n' + r.passages.slice(0, 3).map((p, i) => `[${i + 1}] ${p.values ?? p.matchedRow ?? p.text.slice(0, 300)}`).join('\n\n')
-      : 'I could not write up an answer just now. Please try again in a moment.'
+      ? retrievalOnlyAnswer(r, plan.question)
+      :'I could not write up an answer just now. Please try again in a moment.'
     emit(answer)
   }
   if (!r) {
