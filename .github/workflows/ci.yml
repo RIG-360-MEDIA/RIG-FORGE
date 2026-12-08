@@ -56,7 +56,7 @@ jobs:
 
       - name: Connector and indexer tests
         working-directory: scripts/nas-connector
-        run: python test_qdrant_policy.py && python test_id_documents.py && python test_id_content.py && python test_chunk_text.py
+        run: for t in test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py; do python "$t" || exit 1; done
 
   build:
     # Placeholder settings only: nothing connects to a real service.

@@ -404,3 +404,51 @@ export async function nasUpload(server: string, path: string, file: Blob, filena
   if (!r.ok) throw new Error(`NAS upload failed (${r.status})`)
   return (await r.json()) as { ok: boolean; path: string }
 }
+
+// ── Box-side ingestion bookkeeping (scripts/nas-connector/ops_routes.py) ─────
+
+export interface NasTombstone {
+  server: string
+  path: string
+  /** Unix seconds. */
+  removedAt: number
+  passages: number
+}
+
+/** Gap A13: files the TRIJYA-3 indexer removed from the index after a
+ * complete walk proved them gone (since `since`, unix seconds). */
+export async function nasTombstones(since: number, source: 'nas' | 'bylaws' = 'nas', limit = 5000): Promise<NasTombstone[]> {
+  const qs = new URLSearchParams({ since: String(Math.max(0, Math.floor(since))), source, limit: String(limit) })
+  const r = await nasFetch(`/indexer/tombstones?${qs}`)
+  if (!r.ok) throw new Error(`NAS tombstones failed (${r.status})`)
+  const j = (await r.json()) as { tombstones?: NasTombstone[] }
+  return Array.isArray(j.tombstones) ? j.tombstones : []
+}
+
+/** A bylaws backfill run on the box (bylaws_job.py view()). */
+export interface BoxJobView {
+  runId: string
+  status: 'requested' | 'running' | 'done' | 'failed' | 'interrupted'
+  requestedAt: string | null
+  startedAt: string | null
+  lastProgressAt: string | null
+  finishedAt: string | null
+  results: unknown
+  error: string | null
+  started?: boolean
+}
+
+/** Gap F10: queue (or join) the bylaws backfill on the box. */
+export async function nasStartBylawsJob(): Promise<BoxJobView> {
+  const r = await nasFetch('/jobs/bylaws', { method: 'POST' })
+  if (!r.ok) throw new Error(`NAS bylaws job start failed (${r.status})`)
+  return (await r.json()) as BoxJobView
+}
+
+/** Gap F10: a box bylaws run (latest when runId is null); null if unknown. */
+export async function nasBylawsJob(runId: string | null): Promise<BoxJobView | null> {
+  const r = await nasFetch(`/jobs/bylaws${runId ? `?runId=${encodeURIComponent(runId)}` : ''}`)
+  if (r.status === 404) return null
+  if (!r.ok) throw new Error(`NAS bylaws job status failed (${r.status})`)
+  return (await r.json()) as BoxJobView
+}

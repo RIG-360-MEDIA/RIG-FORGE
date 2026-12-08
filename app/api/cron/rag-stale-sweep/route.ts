@@ -3,8 +3,8 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
 import { prisma } from '@/lib/db'
-import { isNasEnabled, nasOrgId, nasServers } from '@/lib/nas/client'
-import { findBylawsFolder, listFilesRecursiveWithStatus } from '@/lib/nas/bylaws-crawl'
+import { isNasEnabled, nasOrgId, nasServers, nasTombstones } from '@/lib/nas/client'
+import { BYLAWS_MAX_FILES, findBylawsFolder, listFilesRecursiveWithStatus } from '@/lib/nas/bylaws-crawl'
 import { parseIndexFolders, INDEX_FOLDER_MAX_FILES } from '@/lib/nas/index-folders'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { pruneStaleChunks, BYLAWS_COLLECTION, COLLECTION } from '@/lib/rag/qdrant'
@@ -15,7 +15,6 @@ import { runWithOrg } from '@/lib/tenant-context'
 // a false prune — see the lastSeenAt field in prisma/schema.prisma.
 const graceHours = Number(process.env.RAG_STALE_GRACE_HOURS)
 const GRACE_MS = (Number.isFinite(graceHours) && graceHours >= 1 ? graceHours : 48) * 3_600_000
-const BYLAWS_MAX_FILES = 2000
 // Postgres caps one statement at 32,767 parameters; stay far below it.
 const IN_CHUNK = 5000
 
@@ -128,6 +127,51 @@ async function sweepNas(organizationId: string): Promise<SweepTally> {
   return tally
 }
 
+/** Box tombstones older than this are not read again (the sweep runs daily;
+ * a week covers missed nights). Deleting an already-deleted row is a no-op. */
+const TOMBSTONE_WINDOW_S = 8 * 86_400
+
+interface TombstoneTally {
+  read: number
+  rowsDeleted: number
+  failed: Array<{ source: string; error: string }>
+}
+
+/**
+ * Gap A13: the TRIJYA-3 indexer and bylaws job remove a deleted file's points
+ * after a COMPLETE walk and record a tombstone. Forge's own tracking rows for
+ * those files (an upload indexed here, outside NAS_INDEX_FOLDERS, is never
+ * swept above) are dropped here, and any points Forge wrote under the same
+ * path are pruned too. A connector that is down skips this part only.
+ */
+async function applyBoxTombstones(organizationId: string): Promise<TombstoneTally> {
+  const tally: TombstoneTally = { read: 0, rowsDeleted: 0, failed: [] }
+  const since = Math.floor(Date.now() / 1000) - TOMBSTONE_WINDOW_S
+  for (const source of ['nas', 'bylaws'] as const) {
+    let items: Awaited<ReturnType<typeof nasTombstones>>
+    try {
+      items = await nasTombstones(since, source)
+    } catch (e) {
+      tally.failed.push({ source, error: e instanceof Error ? e.message : 'tombstones unavailable' })
+      continue
+    }
+    tally.read += items.length
+    for (const t of items) {
+      try {
+        await pruneStaleChunks(organizationId, t.server, t.path, 0, source === 'bylaws' ? BYLAWS_COLLECTION : COLLECTION)
+      } catch {
+        continue // keep the row; the next sweep tries again
+      }
+      const where = { organizationId, server: t.server, path: t.path }
+      const { count } = source === 'bylaws'
+        ? await prisma.bylawsIndexedFile.deleteMany({ where })
+        : await prisma.nasIndexedFile.deleteMany({ where })
+      tally.rowsDeleted += count
+    }
+  }
+  return tally
+}
+
 // POST /api/cron/rag-stale-sweep — files deleted/renamed on the NAS stay
 // searchable forever otherwise (nothing else removes their Qdrant chunks).
 // Mark-and-sweep with a grace window, not a one-shot diff: only "not seen for
@@ -146,7 +190,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!isNasEnabled()) return { skipped: 'NAS is not configured' }
       const bylaws = await sweepBylaws(organizationId)
       const nas = await sweepNas(organizationId)
-      return { bylaws, nas }
+      const tombstones = await applyBoxTombstones(organizationId)
+      return { bylaws, nas, tombstones }
     })
     return successResponse(result)
   } catch (error) {

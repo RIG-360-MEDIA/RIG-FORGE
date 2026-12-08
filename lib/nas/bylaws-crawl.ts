@@ -35,8 +35,12 @@ const REQUIRED_SEGMENTS: RegExp[] = [
  * folders the TRIJYA-3 indexer skips (JUNK_DIR in nas_indexer.py). */
 const JUNK_DIR = /^(softwares?|drivers?|.*\bdriver\b.*|setup|installers?|program files.*|appdata|x64|x86|_?getintopc.*|libraries)$/i
 
-/** Files listed per crawl at most; `listingComplete: false` reports a cut-off. */
-const MAX_FILES = Number(process.env.BYLAWS_MAX_FILES ?? 5000)
+/** Files listed per crawl at most; `listingComplete: false` reports a cut-off.
+ * One cap for the backfill AND the stale sweep (gap A13): the sweep used its
+ * own 2,000, so once the folder passed 2,000 files the sweep's listing was
+ * always "incomplete" and deleted bylaws were never pruned. */
+export const BYLAWS_MAX_FILES = Number(process.env.BYLAWS_MAX_FILES ?? 5000)
+const MAX_FILES = BYLAWS_MAX_FILES
 
 /**
  * True if `path` (forward-slash NAS path) is inside the bylaws folder, on any
