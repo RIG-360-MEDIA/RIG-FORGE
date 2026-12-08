@@ -99,12 +99,26 @@ async function main() {
     const hits = await q.searchChunks(ORG, await embedQuery(text), K, OLD, 0)
     return { hits: hits.map((h) => ({ id: pointIdOf(h), text: h.text, fileName: h.fileName })), ms: Date.now() - t0 }
   }
+  const { resetRagCorePause } = await import('../lib/rag/hybrid')
+  let rerankFallbacks = 0
+  const warn = console.warn.bind(console)
+  console.warn = (...a: unknown[]) => { if (String(a[0]).startsWith('[hybrid] rerank failed')) rerankFallbacks++; warn(...a) }
+  let retries = 0
   const newSearch = async (text: string): Promise<{ hits: Hit[]; ms: number }> => {
-    const t0 = Date.now()
     process.env.RAG_HYBRID = '1'
-    const hits = await q.searchWithRagCore(ORG, text, K, NEW)
-    if (!hits) throw new Error('hybrid path returned null (rag-core down or collection has no bm25 vectors); refusing to report it as the new path')
-    return { hits: hits.map((h) => ({ id: pointIdOf(h), text: h.text, fileName: h.fileName })), ms: Date.now() - t0 }
+    // The office link drops now and then (Cloudflare 502). The app then falls
+    // back to dense search, which must not be scored as the new path: wait,
+    // retry once, and count it in the report.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const t0 = Date.now()
+      const hits = await q.searchWithRagCore(ORG, text, K, NEW)
+      if (hits) return { hits: hits.map((h) => ({ id: pointIdOf(h), text: h.text, fileName: h.fileName })), ms: Date.now() - t0 }
+      retries++
+      console.warn(`[eval] hybrid path fell back for "${text.slice(0, 40)}"; retrying in 65 s`)
+      await new Promise((r) => setTimeout(r, 65_000))
+      resetRagCorePause()
+    }
+    throw new Error('hybrid path returned null twice (rag-core or tunnel down); refusing to report it as the new path')
   }
 
   const rows: Array<{ set: string; lang: Lang; path: 'old' | 'new'; overlap: number | null; rr: number; ms: number; top: string[] }> = []
@@ -146,6 +160,7 @@ async function main() {
     `# Cross-language search eval (C1, C2) - ${stamp}`,
     '',
     `Old path: dense e5 top-${K} on \`${OLD}\` (the audit probe). New path: lib/rag/hybrid.ts on \`${NEW}\` (variants, dense + BM25, RRF k=60, bge-reranker-v2-m3 on the fused top 40).`,
+    `Retries after a fallback (tunnel or rag-core outage): ${retries}. Searches where the reranker failed and fused order was used: ${rerankFallbacks}.`,
     `${SETS.length} question sets x 4 languages. overlap@${K}: passages shared with the English question's top ${K} on the same path (audit baseline 0-2). MRR@${K}: first passage meeting every part of the question per lib/rag/query-match (automatic proxy, not the gold set).`,
     '',
     '| Language | overlap@8 old | overlap@8 new | MRR@8 old | MRR@8 new | ms old | ms new |',
@@ -162,7 +177,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const base = path.join(OUT, `xling-eval-${stamp.replace(/[:.]/g, '-')}`)
   fs.writeFileSync(`${base}.md`, md)
-  fs.writeFileSync(`${base}.json`, JSON.stringify({ stamp, old: OLD, new: NEW, k: K, summary, rows }, null, 2))
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ stamp, old: OLD, new: NEW, k: K, retries, rerankFallbacks, summary, rows }, null, 2))
   console.log(md.split('## Per question set')[0])
   console.log(`report: ${base}.md`)
   try { const { prisma } = await import('../lib/db'); await prisma.$disconnect() } catch { /* not loaded */ }

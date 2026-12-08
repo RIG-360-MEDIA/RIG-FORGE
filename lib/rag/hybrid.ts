@@ -5,8 +5,8 @@
  * 1. Query variants: the original; Devanagari candidates when the question is
  *    romanised Hindi (rag-core /v1/xlit); a glossary expansion (FAR = FSI =
  *    एफ.ए.आर = तल क्षेत्र अनुपात, setback = सेटबैक, coverage = भू-आच्छादन);
- *    the question's parts restated in the other language (query-match's
- *    describeConstraints). R01 rec. 2: multi-variant retrieval fused by RRF.
+ *    the question's parts restated in English and Hindi (query-match's
+ *    describeConstraints), shared by every language version of a question. R01 rec. 2: multi-variant retrieval fused by RRF.
  * 2. Per variant: dense (e5, as today) and BM25 sparse (rag-core /v1/sparse
  *    with an Indic-aware tokenizer) in one Qdrant query batch.
  * 3. Reciprocal rank fusion over all lists (Cormack et al. 2009; k = 60).
@@ -154,7 +154,7 @@ export function glossaryExpansion(query: string): { concepts: string[]; extra: s
 }
 
 export interface QueryVariant {
-  kind: 'original' | 'xlit' | 'glossary' | 'other-language'
+  kind: 'original' | 'xlit' | 'glossary' | 'restatement'
   text: string
 }
 
@@ -167,26 +167,44 @@ export function looksRomanisedHindi(query: string): boolean {
   return hits >= 1
 }
 
-export const MAX_VARIANTS = 5
+export const MAX_VARIANTS = 6
 
-/** Variants to search with, deduplicated, original first. */
+/** How many parts of a question the parser found (topics, uses, sizes). */
+function partCount(c: ReturnType<typeof analyzeQuery>): number {
+  return c.topics.length + c.uses.length + [c.area, c.height, c.road].filter((x) => x !== null).length
+}
+
+/**
+ * Variants to search with, deduplicated, original first.
+ *
+ * The question's parts (topic, use, plot size) restated in English AND in
+ * Hindi are added for every language. They come from the fullest parse among
+ * the original and its Devanagari candidates (a romanised question parses
+ * only after transliteration). The same question asked in any language then
+ * shares these two variants exactly, which is what pulls the result lists
+ * together (measured 8 Dec: one-way restatement left Hindi at 1.75 of 8).
+ */
 export async function buildVariants(query: string, core: Pick<RagCore, 'xlit'>): Promise<QueryVariant[]> {
-  const out: QueryVariant[] = [{ kind: 'original', text: query }]
+  const xlit: QueryVariant[] = []
   if (looksRomanisedHindi(query)) {
     try {
-      for (const c of (await core.xlit(query, 2)).slice(0, 2)) out.push({ kind: 'xlit', text: c })
+      for (const c of (await core.xlit(query, 2)).slice(0, 2)) xlit.push({ kind: 'xlit', text: c })
     } catch (e) {
       console.warn('[hybrid] xlit failed; searching without Devanagari variants:', (e as Error).message)
     }
   }
+  const parses = [query, ...xlit.map((v) => v.text)].map(analyzeQuery)
+  const best = parses.reduce((a, b) => (partCount(b) > partCount(a) ? b : a))
+  const restated: QueryVariant[] = isConstrained(best)
+    ? [describeConstraints(best), describeConstraintsHindi(best)].filter(Boolean).map((text) => ({ kind: 'restatement' as const, text }))
+    : []
   const g = glossaryExpansion(query)
-  if (g.extra.length) out.push({ kind: 'glossary', text: `${query} ${g.extra.join(' ')}` })
-  const c = analyzeQuery(query)
-  if (isConstrained(c)) {
-    // A Devanagari question gets the English restatement; anything else the Hindi one.
-    const other = /\p{Script=Devanagari}/u.test(query) ? describeConstraints(c) : describeConstraintsHindi(c)
-    if (other) out.push({ kind: 'other-language', text: other })
-  }
+  const out: QueryVariant[] = [
+    { kind: 'original', text: query },
+    ...restated,
+    ...xlit,
+    ...(g.extra.length ? [{ kind: 'glossary' as const, text: `${query} ${g.extra.join(' ')}` }] : []),
+  ]
   const seen = new Set<string>()
   return out.filter((v) => {
     const k = fold(v.text).trim()
@@ -194,6 +212,15 @@ export async function buildVariants(query: string, core: Pick<RagCore, 'xlit'>):
     seen.add(k)
     return true
   }).slice(0, MAX_VARIANTS)
+}
+
+/** What the reranker reads as the question: the original, plus the
+ * restatements (shared across languages) or, failing those, the first
+ * Devanagari candidate of a romanised question. */
+export function rerankQuery(query: string, variants: QueryVariant[]): string {
+  const restated = variants.filter((v) => v.kind === 'restatement').map((v) => v.text)
+  const extra = restated.length ? restated : variants.filter((v) => v.kind === 'xlit').slice(0, 1).map((v) => v.text)
+  return [query, ...extra].join(' | ')
 }
 
 // ── Fusion ───────────────────────────────────────────────────────────────────
@@ -286,8 +313,7 @@ export async function hybridSearch(query: string, limit: number, deps: HybridDep
   let order = fused.map((f, i) => ({ id: f.id, fusedRank: i + 1, rerankScore: null as number | null }))
   let reranked = false
   try {
-    const rq = variants.find((v) => v.kind === 'xlit') ? `${query} (${variants.find((v) => v.kind === 'xlit')!.text})` : query
-    const scores = await deps.core.rerank(rq, order.map((o) => byId.get(o.id)!.text))
+    const scores = await deps.core.rerank(rerankQuery(query, variants), order.map((o) => byId.get(o.id)!.text))
     order = order.map((o, i) => ({ ...o, rerankScore: scores[i] ?? null }))
     // Scored passages by reranker score; any the reranker skipped (CPU mode) keep fused order after them.
     order.sort((a, b) => (b.rerankScore ?? -1) - (a.rerankScore ?? -1) || a.fusedRank - b.fusedRank)

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  buildVariants, glossaryExpansion, hybridSearch, looksRomanisedHindi, rrfFuse, RagCoreUnavailableError,
+  buildVariants, glossaryExpansion, hybridSearch, looksRomanisedHindi, rerankQuery, rrfFuse, RagCoreUnavailableError,
   type Candidate, type HybridDeps, type RagCore,
 } from '../../lib/rag/hybrid'
 
@@ -108,4 +108,28 @@ test('hybridSearch: passages without a dense score of the original get one fetch
   const r = await hybridSearch('plot', 2, fakeDeps(fakeCore(), lists))
   const s = r.hits.find((h) => h.id === 'sparse-only')!
   assert.equal(s.score, 0.7)
+})
+
+test('variants: English, Hindi and Hinglish versions share both restatements', async () => {
+  const qs = [
+    'What is the maximum FAR for a residential plot of 200 square metres?',
+    'देहरादून में 200 वर्ग मीटर के आवासीय भूखंड के लिए अधिकतम एफएआर कितना है?',
+    'Dehradun me 200 sq m residential plot ka max FAR kitna hai?',
+  ]
+  const sets = await Promise.all(qs.map(async (q) => (await buildVariants(q, fakeCore({ xlit: async () => [] }))).filter((v) => v.kind === 'restatement').map((v) => v.text)))
+  assert.equal(sets[0]!.length, 2)
+  assert.deepEqual(sets[1], sets[0])
+  assert.deepEqual(sets[2], sets[0])
+})
+
+test('variants: a romanised question is parsed from its Devanagari candidate', async () => {
+  const v = await buildVariants('dehradun mein 200 varg meter aawasiya bhukhand ka adhiktam far kitna hai',
+    fakeCore({ xlit: async () => ['देहरादून में 200 वर्ग मीटर आवासीय भूखंड का अधिकतम एफएआर कितना है'] }))
+  assert.ok(v.some((x) => x.kind === 'restatement' && x.text.includes('residential')))
+})
+
+test('rerank query: original plus restatements, else the first Devanagari candidate', () => {
+  assert.equal(rerankQuery('q', [{ kind: 'original', text: 'q' }, { kind: 'restatement', text: 'A' }, { kind: 'restatement', text: 'B' }]), 'q | A | B')
+  assert.equal(rerankQuery('q', [{ kind: 'original', text: 'q' }, { kind: 'xlit', text: 'क' }]), 'q | क')
+  assert.equal(rerankQuery('q', [{ kind: 'original', text: 'q' }]), 'q')
 })
