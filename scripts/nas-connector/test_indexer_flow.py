@@ -181,6 +181,40 @@ class Flow(unittest.TestCase):
         self.assertEqual(ni.meta_get(self.c, "removal_held:WD"), "")
         self.assertFalse(os.path.exists(os.environ["NAS_INDEXER_ALLOW_MASS_REMOVE"]))  # consumed
 
+    def test_walk_survives_a_broken_smb_session(self):
+        from types import SimpleNamespace as NS
+        tree = {"/": [("a", True), ("b", True)], "/a": [("x.pdf", False)], "/b": [("y.pdf", False)]}
+        made = []
+
+        class Conn:
+            def __init__(self):
+                self.broken = not made  # the first session dies after one listing
+                self.calls = 0
+                made.append(self)
+
+            def listPath(self, share, p):
+                self.calls += 1
+                if self.broken and self.calls > 1:
+                    raise RuntimeError("Invalid protocol header for Direct TCP session message")
+                return [NS(filename=n, isDirectory=d, file_size=10, last_write_time=1) for n, d in tree[p]]
+
+            def close(self):
+                pass
+
+        ni.connector._connect = lambda server: (Conn(), "share")
+        found, complete = ni.walk("WD")
+        self.assertTrue(complete)
+        self.assertEqual(sorted(found), ["/a/x.pdf", "/b/y.pdf"])
+        self.assertEqual(len(made), 2)  # one reconnect
+
+        ni.WALK_MAX_RECONNECTS = 0
+        made.clear()
+        try:
+            _, complete = ni.walk("WD")
+        finally:
+            ni.WALK_MAX_RECONNECTS = 50
+        self.assertFalse(complete)  # no reconnects allowed: incomplete, so nothing is removed
+
     # ── E5 retry classes ──
     def test_skip_is_terminal_and_prunes(self):
         self.add("WD", "/enc.pdf", TEXT_A)

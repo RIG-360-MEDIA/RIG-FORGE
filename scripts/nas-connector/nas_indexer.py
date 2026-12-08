@@ -83,6 +83,7 @@ DEDUPE = os.environ.get("NAS_INDEXER_DEDUPE", "1") != "0"  # gap C7
 # Gap E5: GAVE_UP and SKIPPED rows are re-queued once per value of this (bump it when the
 # extraction code changes in a way that may read them now).
 RESCUE_GENERATION = "2026-12-08-e5b"
+WALK_MAX_RECONNECTS = int(os.environ.get("NAS_INDEXER_WALK_MAX_RECONNECTS", "50"))  # per share per walk (A13)
 EMBED_BATCH = 64
 UPSERT_BATCH = 256
 
@@ -559,14 +560,34 @@ def walk(server, root="/", skip_bylaws=True):
     conn, share = connector._connect(server)
     found, complete = {}, True
     q = deque([root])
+    reconnects, failed = 0, []
     try:
         while q:
             p = q.popleft()
             try:
                 items = conn.listPath(share, p)
-            except Exception:
-                complete = False
-                continue
+            except Exception as e:
+                # Gap A13: one broken SMB session ("Invalid protocol header")
+                # used to fail every later folder, so Seagate Download was
+                # never walked completely (171 of 171 walks) and deletions
+                # there never left the index. Reconnect and retry the folder.
+                items = None
+                if reconnects < WALK_MAX_RECONNECTS:
+                    reconnects += 1
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    try:
+                        conn, share = connector._connect(server)
+                        items = conn.listPath(share, p)
+                    except Exception as e2:
+                        e = e2
+                if items is None:
+                    complete = False
+                    if len(failed) < 20:
+                        failed.append(f"{p} ({type(e).__name__})")
+                    continue
             for f in items:
                 if f.filename in (".", ".."):
                     continue
@@ -592,6 +613,8 @@ def walk(server, root="/", skip_bylaws=True):
             conn.close()
         except Exception:
             pass
+    if reconnects or failed:
+        log(f"walk {server}: {reconnects} reconnect(s); folders not listed: {failed[:5]}")
     return found, complete
 
 
