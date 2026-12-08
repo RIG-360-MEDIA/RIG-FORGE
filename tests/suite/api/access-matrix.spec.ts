@@ -20,6 +20,7 @@ const PUBLIC: Record<string, number[]> = {
   'POST /api/auth/logout': [200],
   'GET /api/auth/google/callback': [302, 307, 400],
   'GET /api/branding': [200],
+  'POST /api/csp-report': [204],
   'GET /api/health': [200],
   'GET /api/nas/shared': [400],
   'GET /api/socket': [200],

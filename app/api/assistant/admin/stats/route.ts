@@ -13,7 +13,8 @@
 import { type NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/db'
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { tokenCan } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { RESERVATION_PROVIDER } from '@/lib/assistant/rate-limit'
@@ -21,7 +22,7 @@ import { RESERVATION_PROVIDER } from '@/lib/assistant/rate-limit'
 export async function GET(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  const claims = verifyToken(token)
+  const claims = await verifyActiveToken(token)
   if (!claims) return errorResponse('Invalid or expired session', 401)
   if (!tokenCan(claims, 'assistant.admin')) return errorResponse('Admin access required', 403)
 

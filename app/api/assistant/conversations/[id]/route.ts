@@ -7,7 +7,8 @@
 import { type NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/db'
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 
 interface RouteContext {
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    const claims = verifyToken(token)
+    const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     const conversation = await prisma.assistantConversation.findFirst({
@@ -61,7 +62,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    const claims = verifyToken(token)
+    const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     // Ownership check via deleteMany with the user predicate — atomic
@@ -81,7 +82,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    const claims = verifyToken(token)
+    const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
 
     let body: unknown

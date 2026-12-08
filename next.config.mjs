@@ -1,3 +1,34 @@
+/**
+ * Content-Security-Policy (gap A7, invariant I-6).
+ *
+ * Enforced now: no plugins, no <base> hijack, no framing by other sites, forms
+ * post only to this site. Images: report-only first. A tight img-src blocks the
+ * zero-click exfiltration route (an injected image URL carrying data), but the
+ * app loads images from several places (R2 media, Google photos, chat link
+ * previews), so violations are collected at /api/csp-report before it is
+ * enforced. The markdown sanitiser (components/markdown/SafeMarkdown.tsx) is the
+ * primary control and already blocks outside images in AI and user text.
+ */
+function cspHeaders() {
+  const media = process.env.R2_PUBLIC_HOST ? ` https://${process.env.R2_PUBLIC_HOST}` : ''
+  const enforced = [
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'self'",
+    "form-action 'self'",
+  ].join('; ')
+  const reportOnly = [
+    `img-src 'self' data: blob:${media} https://*.googleusercontent.com`,
+    'report-uri /api/csp-report',
+  ].join('; ')
+  return [
+    { key: 'Content-Security-Policy', value: enforced },
+    { key: 'Content-Security-Policy-Report-Only', value: reportOnly },
+    { key: 'X-Content-Type-Options', value: 'nosniff' },
+    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  ]
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -31,6 +62,10 @@ const nextConfig = {
   // font and layout engines that webpack does not need to touch.
   experimental: {
     serverComponentsExternalPackages: ['pdf-parse', '@react-pdf/renderer'],
+  },
+
+  async headers() {
+    return [{ source: '/:path*', headers: cspHeaders() }]
   },
 }
 

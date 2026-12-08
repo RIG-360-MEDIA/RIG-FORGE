@@ -27,7 +27,8 @@ import type { ModelMessage } from 'ai'
 import type { Role } from '@prisma/client'
 
 import { prisma } from '@/lib/db'
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { errorResponse } from '@/lib/api-helpers'
 import { isAssistantEnabled, reportRateLimit, reportProviderExhausted, type ProviderName } from '@/lib/llm/provider'
 import { startStream, consumeStream, streamPlainAnswer } from '@/lib/llm/stream'
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
   // ── 1. Auth ──────────────────────────────────────────────────────────────
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  const claims = verifyToken(token)
+  const claims = await verifyActiveToken(token)
   if (!claims) return errorResponse('Invalid or expired session', 401)
 
   // ── 1b. Feature flag ─────────────────────────────────────────────────────

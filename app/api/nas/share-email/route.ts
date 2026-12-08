@@ -1,6 +1,7 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasFetchBytes } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
@@ -18,7 +19,7 @@ const MAX_ATTACH = 20 * 1024 * 1024
 export async function POST(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  const claims = verifyToken(token)
+  const claims = await verifyActiveToken(token)
   if (!claims) return errorResponse('Invalid or expired session', 401)
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
   if (!(await isUserGmailEnabled(claims.userId))) {

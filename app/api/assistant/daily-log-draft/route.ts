@@ -11,14 +11,15 @@ import { type NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { prisma } from '@/lib/db'
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { istDateOnly } from '@/lib/date-ist'
 
 export async function GET(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  const claims = verifyToken(token)
+  const claims = await verifyActiveToken(token)
   if (!claims) return errorResponse('Invalid or expired session', 401)
 
   const dateOnly = istDateOnly()
@@ -51,7 +52,7 @@ const Body = z.object({
 export async function POST(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  const claims = verifyToken(token)
+  const claims = await verifyActiveToken(token)
   if (!claims) return errorResponse('Invalid or expired session', 401)
 
   let raw: unknown

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 
 interface Digest {
   id: string
@@ -65,7 +65,7 @@ export default function StandupCard() {
 
       {!collapsed && (
         <div className="prose prose-sm max-w-none text-text-primary prose-p:my-2 prose-strong:text-text-primary prose-strong:font-semibold">
-          <ReactMarkdown>{digest.summary}</ReactMarkdown>
+          <SafeMarkdown gfm={false}>{digest.summary}</SafeMarkdown>
         </div>
       )}
     </div>

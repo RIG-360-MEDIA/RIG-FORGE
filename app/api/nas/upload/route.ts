@@ -1,6 +1,7 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasUpload } from '@/lib/nas/client'
 import { baseName, isSafeNasPath } from '@/lib/nas/path'
@@ -19,7 +20,7 @@ export const maxDuration = 120
 export async function POST(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  if (!verifyToken(token)) return errorResponse('Invalid or expired session', 401)
+  if (!await verifyActiveToken(token)) return errorResponse('Invalid or expired session', 401)
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
 
   const { searchParams } = new URL(request.url)

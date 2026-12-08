@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 import { FileSearch, ScrollText, Search } from 'lucide-react'
 
 import SourceDetails from '@/components/assistant/SourceDetails'
@@ -298,7 +297,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
               <p className="text-xs font-medium text-text-secondary">Answer</p>
               {answer ? (
                 <div className="prose prose-sm max-w-none text-text-primary prose-p:my-1 prose-ul:my-1 prose-li:my-0 prose-strong:text-text-primary">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
+                  <SafeMarkdown>{answer}</SafeMarkdown>
                 </div>
               ) : (
                 <p className="text-xs text-text-secondary">{status || 'Writing an answer…'}</p>

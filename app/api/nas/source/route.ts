@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
-import { getTokenFromCookies, verifyToken } from '@/lib/auth'
+import { getTokenFromCookies } from '@/lib/auth'
+import { verifyActiveToken } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasLocate } from '@/lib/nas/client'
 import { getOrgId } from '@/lib/tenant-context'
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
-    if (!verifyToken(token)) return errorResponse('Invalid or expired session', 401)
+    if (!await verifyActiveToken(token)) return errorResponse('Invalid or expired session', 401)
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
     if (!isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)
 
