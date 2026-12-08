@@ -1101,12 +1101,18 @@ async function streamFromPassages(
   const draft = await streamPlainAnswer(messages, settings, () => {})
   const draftText = cleanCitations(draft.text).trim()
   if (!draftText) return { text: '', meta: null }
-  if (draftText.startsWith(NO_ANSWER)) return null
-  const cleanDraft = draftText.replace(NO_ANSWER, '').trim()
+  // A draft that says "not in the documents" although the search tied
+  // passages to every part of the question gets a second reading by the
+  // cross-check, which answers the parts the passages give ("compare the 2011
+  // and the current setback" was refused whole because the 2011 row was not
+  // found, though the current one was). Otherwise it is final.
+  const draftRefused = draftText.startsWith(NO_ANSWER)
+  if (draftRefused && !(r.allMatched && r.passages.length)) return null
+  const cleanDraft = draftRefused ? NO_ANSWER : draftText.replace(NO_ANSWER, '').trim()
 
   // Impossible figures in the draft (coverage 500%, FAR 55) are named to the
   // check, and any that still reach the answer are held back line by line.
-  const issues = impossibleFigures(cleanDraft)
+  const issues = draftRefused ? [] : impossibleFigures(cleanDraft)
   if (issues.length) console.warn('[rag] draft states impossible figures:', issues.join('; '))
   onStatus?.('Cross-checking the answer against the latest bylaws…')
   // The checked answer is read in full before anything is shown: its figures
@@ -1124,16 +1130,33 @@ async function streamFromPassages(
   if (checked === null) {
     // Gap D3: the check found no support, but a draft whose every figure is
     // in the passage it cites is a correct draft: keep it, never discard it.
-    if (draftVerifies(cleanDraft, r, question)) {
+    if (!draftRefused && draftVerifies(cleanDraft, r, question)) {
       console.warn('[rag] cross-check said not in the documents, but every figure of the draft is in its cited passages; showing the draft')
       return show(cleanDraft, draft.meta)
     }
     return null
   }
-  if (checked.text) return show(checked.text, checked.meta)
+  if (checked.text) {
+    // A checked answer none of whose figures is in a passage it cites (it
+    // cited none) would be shown as a page of "Figure not found": the draft
+    // stands in if it verifies, else the documents are taken not to answer.
+    if (!keepsAnyFigure(checked.text, r, question)) {
+      console.warn('[rag] no figure of the checked answer is in a passage it cites')
+      if (!draftRefused && draftVerifies(cleanDraft, r, question)) return show(cleanDraft, draft.meta)
+      return null
+    }
+    return show(checked.text, checked.meta)
+  }
+  if (draftRefused) return null
   // The check got no reply: show the draft rather than nothing.
   console.warn('[rag] answer cross-check got no reply; showing the unchecked draft')
   return show(cleanDraft, draft.meta)
+}
+
+/** False when the answer states figures and verification would remove every one of them. */
+export function keepsAnyFigure(answer: string, r: RagRetrieval, question: string): boolean {
+  const { removed, verified } = verifyAnswerNumbers({ answer, passages: shownPassages(r), question })
+  return verified > 0 || removed.length === 0
 }
 
 /** The passages the model was shown ([n] is the n-th). */

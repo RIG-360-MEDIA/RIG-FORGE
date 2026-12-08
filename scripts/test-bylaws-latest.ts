@@ -225,6 +225,18 @@ async function main() {
   const d3b = await run(r, Q)
   check('  but a draft with a figure not in its passage (the 2011 6.0 m) is not: "not found" instead', d3b.out.notFound === true && !d3b.shown.includes('6.0'), `${d3b.roles} | ${d3b.shown.slice(0, 80)}`)
 
+  // The draft refuses ("compare 2011 and now": one part missing) though the search matched every part:
+  // the cross-check gets a second reading and its answer, verified, is shown.
+  llm.draft = 'NOT_IN_DOCUMENTS'
+  llm.verify = `**The answer**\nThe current front setback is 7.5 m [${nNew}]. No passage gives the earlier figure.`
+  const re = await run(r, Q)
+  check('a refused draft with matched passages gets the cross-check, whose verified answer is shown',
+    re.roles === 'draft,verify' && re.shown.includes('7.5 m') && re.shown.startsWith('**Source:** MDDA Building Bye-laws 2025.pdf') && !re.out.notFound, `${re.roles} | ${re.shown.slice(0, 120)}`)
+  // A checked answer citing nothing would lose every figure: "not found" instead of a page of "Figure not found".
+  llm.verify = '**The answer**\nThe front setback is 7.5 m. The rear setback is 3.0 m.'
+  const nc = await run(r, Q)
+  check('  a checked answer none of whose figures survives verification is not shown', nc.out.notFound === true && !nc.shown.includes('Figure not found'), `${nc.roles} | ${nc.shown.slice(0, 120)}`)
+
   // An answer from the superseded edition (no current row) says so in its first line.
   const no = o.passages.findIndex((p) => p.path === OLD) + 1
   llm.draft = `**The answer**\nThe 2011 bylaws give a front setback of 9.0 m [${no}].`
