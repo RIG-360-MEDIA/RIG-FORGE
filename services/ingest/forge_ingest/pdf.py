@@ -168,7 +168,7 @@ def render_gray(pdf, index: int, dpi: int, max_pixels: int = 16_000_000):
 def lines_of(spans: list) -> list:
     """Spans grouped into lines in CONTENT order (the order they were typed).
 
-    Kruti Dev text depends on keystroke order (the ि key comes before its
+    Kruti Dev text depends on keystroke order (the \u093f key comes before its
     consonant, the reph after its syllable), and its vowel signs are drawn as
     separate glyphs above or below the line: sorting by position put them on
     lines of their own in the first pilot (15% of words started with a vowel

@@ -107,7 +107,7 @@ def cap_repeats(text: str, max_repeats: int = MAX_LINE_REPEATS) -> tuple:
 
 
 _LOOKALIKE = str.maketrans({"S": "5", "s": "5", "i": "1", "I": "1", "l": "1", "O": "0", "o": "0"})
-_NUMTOKEN = re.compile(r"(?<![A-Za-zऀ-ॿ])[0-9SsiIlOo][0-9SsiIlOo.,]*[0-9SsiIlOo](?![A-Za-zऀ-ॿ])")
+_NUMTOKEN = re.compile(r"(?<![A-Za-z\u0900-\u097f])[0-9SsiIlOo][0-9SsiIlOo.,]*[0-9SsiIlOo](?![A-Za-z\u0900-\u097f])")
 
 
 def fix_digit_lookalikes(text: str) -> tuple:

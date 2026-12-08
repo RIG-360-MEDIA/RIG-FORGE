@@ -24,9 +24,9 @@ LEGACY_FONT = re.compile(
     re.I,
 )
 
-_DEVA = re.compile(r"[ऀ-ॿ]")
+_DEVA = re.compile(r"[\u0900-\u097f]")
 _LATIN = re.compile(r"[A-Za-z]")
-_TOKEN = re.compile(r"[A-Za-zऀ-ॿ][A-Za-zऀ-ॿ‌‍]*")
+_TOKEN = re.compile(r"[A-Za-z\u0900-\u097f][A-Za-z\u0900-\u097f\u200c\u200d]*")
 
 MIN_TEXT_CHARS = 20
 SCAN_IMAGE_SHARE = 0.7
@@ -100,7 +100,7 @@ def text_stats(text: str) -> dict:
     latin = len(_LATIN.findall(text or ""))
     toks = _TOKEN.findall(text or "")
     deva_words = [t for t in toks if _DEVA.match(t)]
-    dep = sum(1 for t in deva_words if unicodedata.category(t[0])[0] == "M" or t[0] == "्")
+    dep = sum(1 for t in deva_words if unicodedata.category(t[0])[0] == "M" or t[0] == "\u094d")
     # Latin tokens need 3+ letters: two-letter Kruti keystrokes ("dk", "ds", "rd")
     # are often abbreviations in English word lists.
     dict_words = [t for t in toks if len(t) >= (2 if _DEVA.match(t) else 3)]
@@ -174,9 +174,9 @@ def clean_title(title: str, file_name: str) -> str:
     st = text_stats(t)
     if st["letters"] == 0:
         return stem
-    # Broken Unicode from a bad ToUnicode map ("मानकìकृत िवकास"): Latin-1 letters
+    # Broken Unicode from a bad ToUnicode map ("मानकìकृत \u093fवकास"): Latin-1 letters
     # inside Devanagari, or words starting with a vowel sign.
-    if _DEVA.search(t) and (re.search("[À-ÿ]", t) or st["dep_start_rate"] > DEP_START_MAX):
+    if _DEVA.search(t) and (re.search(r"[\u00c0-\u00ff]", t) or st["dep_start_rate"] > DEP_START_MAX):
         return stem
     if st["deva_share"] >= 0.5 and st["dep_start_rate"] <= DEP_START_MAX:
         return t

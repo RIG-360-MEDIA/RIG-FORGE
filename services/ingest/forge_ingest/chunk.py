@@ -27,9 +27,9 @@ MIN_TEXT_LETTERS = 20
 CHUNKER_NAME = "struct"
 CHUNKER_VERSION = "struct v1 (clause paths, 1200/150, table rows + headers, prefix)"
 
-_JOINERS = {"्", "‍", "‌"}
+_JOINERS = {"\u094d", "\u200d", "\u200c"}
 _GRAPHEME = regex.compile(r"\X")
-_INVISIBLE = re.compile("[​­\U000E0000-\U000E007F]")
+_INVISIBLE = re.compile("[\u200b\u00ad\U000E0000-\U000E007F]")
 _CLAUSE = re.compile(
     r"^\s*(?:(?:clause|section|rule|regulation|bye-?law|para(?:graph)?|नियम|खण्ड|खंड|धारा|उपविधि)\s*)?"
     r"(\d{1,3}(?:\.\d{1,3}){0,6})\s*[.):-]?\s+(\S.{0,200})$",

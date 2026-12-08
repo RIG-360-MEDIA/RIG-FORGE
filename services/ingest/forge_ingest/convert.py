@@ -7,6 +7,8 @@ rebuilt from the spans inside the item's box, converted the same way.
 """
 from __future__ import annotations
 
+import re
+
 from .pdf import ShimDoc, ShimPage
 from .vendor import krutidev
 
@@ -25,9 +27,19 @@ def legacy_fonts_for(pages: list, triage_fonts: set, detected: set) -> set:
     return set(detected) | named
 
 
+# A Hindi word never starts with a vowel sign, anusvara, visarga, nukta or
+# virama: a space before one is a PDF artefact (Kruti/DevLys text often has
+# pdfium-made spaces before the "q" and "a" keys: "हेत \u0941", "अपेक्षाए \u0902").
+_SPACE_BEFORE_SIGN = re.compile(r"[ \t]+(?=[\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962\u0963])")
+
+
+def _tidy(text: str) -> str:
+    return _SPACE_BEFORE_SIGN.sub("", text)
+
+
 def page_text(page, fonts: set) -> str:
     """The page's text with Kruti Dev runs converted to Unicode."""
-    return krutidev.page_text(ShimPage(page.spans), fonts)
+    return _tidy(krutidev.page_text(ShimPage(page.spans), fonts))
 
 
 def text_in_box(page, fonts: set, box: tuple) -> str:
@@ -37,4 +49,4 @@ def text_in_box(page, fonts: set, box: tuple) -> str:
     inside = [s for s in page.spans if x0 - 1 <= (s.x0 + s.x1) / 2 <= x1 + 1 and y0 - 1 <= (s.y0 + s.y1) / 2 <= y1 + 1]
     if not inside:
         return ""
-    return krutidev.page_text(ShimPage(inside), fonts).strip()
+    return _tidy(krutidev.page_text(ShimPage(inside), fonts)).strip()

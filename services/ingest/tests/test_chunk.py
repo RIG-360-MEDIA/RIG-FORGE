@@ -10,7 +10,7 @@ def test_no_cut_inside_a_cluster():
     s = "क्षेत्र" * 400  # conjuncts with virama everywhere
     for piece in C.split_long(s, 100, 20):
         assert unicodedata.category(piece[0])[0] != "M"
-        assert piece[0] != "्"
+        assert piece[0] != "\u094d"
     for i in range(1, len(s)):
         b = C.boundary_at_or_before(s, i)
         assert b == 0 or (s[b - 1] not in C._JOINERS and unicodedata.category(s[b])[0] != "M")
@@ -24,8 +24,8 @@ def test_surrogate_pairs_never_split():
 
 def test_nfc_and_invisible_strip():
     decomposed = "क़"  # KA + NUKTA -> NFC keeps it decomposed (composition exclusion)
-    assert C.normalise("a​b­c" + decomposed) == "abc" + unicodedata.normalize("NFC", decomposed)
-    assert C.normalise("‍‌") == "‍‌"
+    assert C.normalise("a\u200bb\u00adc" + decomposed) == "abc" + unicodedata.normalize("NFC", decomposed)
+    assert C.normalise("\u200d\u200c") == "\u200d\u200c"
 
 
 def test_clause_paths_and_prefix():

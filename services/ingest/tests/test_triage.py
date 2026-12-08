@@ -7,7 +7,7 @@ ENGLISH = ("The minimum front setback for a residential plot of area above 150 s
 HINDI = "भवन की अधिकतम ऊंचाई सड़क की चौड़ाई के अनुसार होगी तथा भूखंड के क्षेत्रफल के आधार पर सेटबैक निर्धारित किए जाएंगे और यह नियम लागू होगा।"
 KRUTI = "600 rd 7-5 lsV cSd dk fu/kkZj.k fd;k tk;sxk rFkk Hkou dh mQapkbZ lM+d dh pkSM+kbZ ds vuqlkj gksxh vkSj ;g fu;e ykxw gksxk"
 # Broken Unicode: vowel signs typed before consonants
-BROKEN = "ि कतन े ा भवन ि नयम ी कत ु ी सड़क ि लए ू ि नम ा ण े ि कया ि जस े ा ि द ि नयम ि वकास े ि हत"
+BROKEN = "\u093f कतन \u0947 \u093e भवन \u093f नयम \u0940 कत \u0941 \u0940 सड़क \u093f लए \u0942 \u093f नम \u093e ण \u0947 \u093f कया \u093f जस \u0947 \u093e \u093f द \u093f नयम \u093f वकास \u0947 \u093f हत"
 
 
 def _page(text, font="Arial", image_coverage=0.0, invisible=False):
@@ -95,4 +95,10 @@ def test_ocr_symbol_soup_dropped_language_and_number_rows_kept():
 
 
 def test_broken_unicode_title_falls_back_to_file_name():
-    assert triage.clean_title("मानकìकृत िवकास एवंभवनिनमाªण", "SP-73-2023.pdf") == "SP-73-2023"
+    assert triage.clean_title("मानकìकृत \u093fवकास एवंभवनिनमाªण", "SP-73-2023.pdf") == "SP-73-2023"
+
+
+def test_space_before_vowel_sign_removed_after_conversion():
+    from forge_ingest import convert
+
+    assert convert._tidy("हेत \u0941 अपेक्षाए \u0902 के लिए") == "हेतु अपेक्षाएं के लिए"
