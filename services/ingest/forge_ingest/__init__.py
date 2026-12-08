@@ -4,4 +4,4 @@ One code path for every file: intake -> ID filter -> page triage -> convert /
 OCR -> layout and tables (Docling, pinned) -> structure-aware chunks ->
 embed -> write to a NEW versioned collection -> audit record.
 """
-PARSER_VERSION = "forge-ingest 1.0"
+PARSER_VERSION = "forge-ingest 1.1"

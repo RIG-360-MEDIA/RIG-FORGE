@@ -48,6 +48,9 @@ def cmd_run(a, s: Settings):
     name = ("audit-dry" if a.dry else "audit") + (f"-{k}of{n}" if n > 1 else "") + ".jsonl"
     with open(os.path.join(work, name), "a", encoding="utf-8") as audit:
         for k, meta in enumerate(docs, 1):
+            if os.path.exists(os.path.join(work, "STOP")):
+                pipeline.log("STOP file found: stopping between documents")
+                break
             prev = state.get(meta["server"], meta["path"])
             if prev and prev[1] in ("done", "skipped", "duplicate") and not a.dry and not a.redo:
                 continue
