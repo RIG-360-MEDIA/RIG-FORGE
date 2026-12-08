@@ -77,3 +77,34 @@ def test_protected_alias_refused(tmp_path, monkeypatch):
     q = FakeQ([])
     with pytest.raises(store.RefusedWrite):
         promote._check_alias(q, "prod_bylaws")
+
+
+def test_gate_blocks_incomplete_builds_and_uninformative_packs(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_INGEST_WORK", str(tmp_path))
+    s = Settings()
+    coll = "bylaws__e5__struct__20261208"
+    (tmp_path / coll).mkdir()
+    build = {"expectedPoints": 10, "files": {"done": 2}, "manifestDocuments": 380}
+    (tmp_path / coll / "build.json").write_text(json.dumps(build))
+
+    class GateQ(FakeQ):
+        def info(self, c):
+            return {"status": "green", "config": {"params": {"vectors": {"size": 1024}}}}
+
+        def count(self, c, flt=None):
+            return 10
+
+        def call(self, method, path, body=None, timeout=300):
+            if path.endswith("/points/scroll"):
+                return {"result": {"points": [{"payload": {"text": "t", "path": "/p", "sha256": "x"}}]}}
+            return super().call(method, path, body, timeout)
+
+    monkeypatch.setattr(promote.store, "Qdrant", lambda *a, **k: GateQ([coll]))
+    monkeypatch.setattr(promote, "_embed_query", lambda s, q: [0.0])
+    rates = {coll: 0.0, "base": 0.03}
+    monkeypatch.setattr(promote, "golden", lambda s, qd, c, cases, v: {"rate": rates[c], "passed": 0, "scored": 64, "failed_ids": []})
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([{"id": "a", "q": "x", "top": 1, "none": False, "review": False, "expect": [{"file": None, "row": None}]}]))
+    assert promote.gate(s, coll, "base", str(cases), str(tmp_path)) == 2
+    g = json.loads((tmp_path / f"gate-{coll}.json").read_text())
+    assert g["verdict"] == "BLOCK" and not g["checks"]["build_complete"] and not g["checks"]["golden_pack_informative"]

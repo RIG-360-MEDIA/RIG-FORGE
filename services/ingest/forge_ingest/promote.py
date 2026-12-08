@@ -27,6 +27,7 @@ from .pipeline import log
 
 MAX_DROP = 0.05
 MAX_FAILED_FILES = 0.05
+MIN_BASELINE = float(os.environ.get("FORGE_INGEST_GATE_MIN_BASELINE", "0.5"))
 
 
 def _protected() -> set:
@@ -95,6 +96,11 @@ def gate(s, collection: str, baseline: str, cases_file: str, out_dir: str) -> in
     files = build.get("files", {})
     total = sum(files.values()) or 1
     checks["failed_files_under_5pct"] = files.get("failed", 0) / total <= MAX_FAILED_FILES
+    # every manifest document accounted for (written, skipped as an ID
+    # document, or a duplicate of one written); unknown = not complete
+    settled = sum(files.get(k, 0) for k in ("done", "skipped", "duplicate"))
+    want = build.get("manifestDocuments")
+    checks["build_complete"] = bool(want) and settled + files.get("failed", 0) >= want
     sample = qd.call("POST", f"/collections/{collection}/points/scroll", {"limit": 200, "with_payload": True})["result"]["points"]
     checks["payload_complete"] = all((p["payload"].get("text") and p["payload"].get("path") and p["payload"].get("sha256")) for p in sample)
     cases = json.load(open(cases_file, encoding="utf-8"))
@@ -102,6 +108,10 @@ def gate(s, collection: str, baseline: str, cases_file: str, out_dir: str) -> in
     cand = golden(s, qd, collection, cases, vectors)
     base = golden(s, qd, baseline, cases, vectors)
     checks["golden_within_5_points"] = cand["rate"] >= base["rate"] - MAX_DROP
+    # A pack the current index itself fails cannot tell a good build from a
+    # bad one (the Oct 2026 pack names a file no longer in the corpus): no PASS
+    # on it. The G1 gold set (architects) replaces it.
+    checks["golden_pack_informative"] = base["rate"] >= MIN_BASELINE
     verdict = "PASS" if all(checks.values()) else "BLOCK"
     result = {"collection": collection, "baseline": baseline, "verdict": verdict, "checks": checks, "points": points,
               "build": build, "golden": {"candidate": cand, "baseline": base}, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),

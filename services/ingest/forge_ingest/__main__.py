@@ -58,7 +58,8 @@ def cmd_run(a, s: Settings):
             pipeline.log(f"[{k}/{len(docs)}] {res['status']} {meta['path']} pages={res.get('page_count')} "
                          f"chunks={res.get('chunks')} t={res['timings'].get('total')}s {res.get('error', '')}")
     if not a.dry and n == 1:
-        cmd_summary(argparse.Namespace(collection=collection), s)
+        whole = not a.match and not a.limit
+        cmd_summary(argparse.Namespace(collection=collection, manifest_documents=len(manifest["documents"]) if whole else None), s)
 
 
 def cmd_triage(a, s: Settings):
@@ -95,7 +96,7 @@ def cmd_summary(a, s: Settings):
         "collection": a.collection, "embedder": s.embed_model, "dims": s.embed_dim, "queryPrefix": "query: ",
         "passagePrefix": s.passage_prefix, "chunker": C.CHUNKER_VERSION, "parserVersion": PARSER_VERSION,
         "qdrantVersion": version, "points": qd.count(a.collection), "expectedPoints": state.total_chunks(),
-        "files": state.counts(), "status": info.get("status"), "builtAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "files": state.counts(), "manifestDocuments": getattr(a, "manifest_documents", None), "status": info.get("status"), "builtAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
     with open(os.path.join(work, "build.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=1)
