@@ -259,3 +259,17 @@ test('copies: the copy indexed in full stands for the group, whatever the duplic
   assert.deepEqual(p.get('nbcVol1')?.amendedByNames, ['amd.pdf'])
   assert.deepEqual(p.get('nbc2016')?.amendedByNames, ['amd.pdf'])
 })
+
+test('searchLatestFirst: current passages that match no part still come first, then the older matching ones', async () => {
+  const idx = index()
+  const all = ['/b/b2011.pdf', '/b/b2025.pdf', '/b/go2022.pdf', '/b/alone.pdf']
+  const hit = (path: string, chunkIndex: number) => ({ path, server: 'WD', fileName: path, chunkIndex, score: 0.9, text: 't', organizationId: 'o', matchType: 'hybrid' as const })
+  const res = await searchLatestFirst({
+    index: idx, question: 'height for a 250 sq m plot', scope: { paths: all, preferred: new Set(all) },
+    run: async (s) => s!.paths.includes('/b/b2011.pdf')
+      ? { hits: [hit('/b/b2011.pdf', 79)], constraints: { topics: ['height'] } as never, allMatched: true }
+      : { hits: [1, 2, 3, 4, 5].map((n) => hit('/b/b2025.pdf', n)), constraints: { topics: ['height'] } as never, allMatched: false, missingTopics: ['height'] },
+  })
+  assert.equal(res.versionMode, 'older-fallback')
+  assert.deepEqual(res.hits.map((h) => `${h.path}#${h.chunkIndex}`), ['/b/b2025.pdf#1', '/b/b2025.pdf#2', '/b/b2025.pdf#3', '/b/b2025.pdf#4', '/b/b2011.pdf#79', '/b/b2025.pdf#5'])
+})

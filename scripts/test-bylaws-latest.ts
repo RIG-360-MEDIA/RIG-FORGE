@@ -165,9 +165,12 @@ async function main() {
 
   console.log('\n## Older edition only when the latest has no provision, then labelled Superseded')
   const o = await inOrg('trijya', () => ans.retrieve('bylaws', 'setback for 1200 sq m commercial plot', 8, { state: 'Uttarakhand' }))
-  const op = o.passages[0]
+  const op = o.passages.find((p) => p.path === OLD)
   check('1200 sq m (only the 2011 table has the row): the 2011 row is given, marked superseded by the 2025 edition',
-    op?.path === OLD && op.superseded === true && op.supersededBy === 'MDDA Building Bye-laws 2025.pdf' && o.allMatched, `${names(o)} ${op?.values ?? ''}`)
+    op?.superseded === true && op.supersededBy === 'MDDA Building Bye-laws 2025.pdf' && o.allMatched, `${names(o)} ${op?.values ?? ''}`)
+  // The 2025 table still comes first: it may be read for what it does say (here: no row past 1000 sq m),
+  // and a row the matcher cannot tie to the question is never dropped in favour of an older one.
+  check('  the passages of the 2025 edition come before the 2011 row', o.passages[0]?.path === NEW && o.passages.findIndex((p) => p.path === OLD) > 0, names(o))
   const oPrompt = String(ans.buildAnswerMessages(o, 'setback for 1200 sq m commercial plot', [], 'Forge')[0]!.content)
   check('  the model is told it is SUPERSEDED and how to treat that', oPrompt.includes('[SUPERSEDED by MDDA Building Bye-laws 2025.pdf: an older version, not in force') && /A passage marked SUPERSEDED/.test(oPrompt))
 

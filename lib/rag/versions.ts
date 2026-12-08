@@ -277,6 +277,8 @@ const answered = (r: ConstrainedSearchResult) =>
 
 /** At most this many passages of older editions are added to a partly answered question. */
 const OLDER_ADDED = 4
+/** When the current editions match no part, this many of their passages still come before the older ones. */
+const CURRENT_FIRST = 4
 
 /**
  * Run a search (either path) latest version first. `run` searches within the
@@ -319,7 +321,21 @@ export async function searchLatestFirst(opts: {
     return { ...primary, versionMode: 'latest' }
   }
   if (!answered(secondary)) return { ...primary, versionMode: 'latest' }
-  if (!answered(primary)) return { ...secondary, versionMode: 'older-fallback' }
+  if (!answered(primary)) {
+    // The current editions gave passages, but none the matcher could tie to
+    // every part of the question (a height table by use, with no plot-size
+    // column, for "250 sq m plot"): their best passages still come first, then
+    // the older edition's matching ones (labelled Superseded), then the rest.
+    // Dropping them let a 2016 row stand alone for a 2025 rule.
+    if (!primary.hits.length) return { ...secondary, versionMode: 'older-fallback' }
+    const seen = new Set(primary.hits.map((h) => `${h.path}\u0000${h.chunkIndex}`))
+    const older = secondary.hits.filter((h) => !seen.has(`${h.path}\u0000${h.chunkIndex}`)).slice(0, OLDER_ADDED)
+    return {
+      ...secondary,
+      hits: [...primary.hits.slice(0, CURRENT_FIRST), ...older, ...primary.hits.slice(CURRENT_FIRST)],
+      versionMode: 'older-fallback',
+    }
+  }
   const seen = new Set(primary.hits.map((h) => `${h.path}\u0000${h.chunkIndex}`))
   const added = secondary.hits.filter((h) => !seen.has(`${h.path}\u0000${h.chunkIndex}`)).slice(0, OLDER_ADDED)
   const stillMissing = secondary.allMatched ? [] : (primary.missingTopics ?? []).filter((t) => (secondary.missingTopics ?? []).includes(t))
