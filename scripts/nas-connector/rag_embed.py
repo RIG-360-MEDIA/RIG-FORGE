@@ -102,6 +102,9 @@ def _providers(ort):
             "device_id": 0,
             "gpu_mem_limit": GPU_MB * 1024 * 1024,
             "arena_extend_strategy": "kSameAsRequested",
+            # Gap F5: no exhaustive cuDNN search (it allocates large scratch
+            # buffers outside the arena cap).
+            "cudnn_conv_algo_search": "HEURISTIC",
         }),
         "CPUExecutionProvider",
     ]
@@ -149,14 +152,48 @@ def _load(model_id, cpu_only=False):
 
 
 def info() -> dict:
-    """What this box serves, without loading anything."""
+    """What this box serves, without loading anything (also in /health, gap F6)."""
     return {"model": MODEL_ID, "models": MODELS, "threads": THREADS, "microbatch": MICROBATCH,
-            "device": DEVICE, "loaded": MODEL_ID in _states, "loaded_models": sorted(_states),
+            "device": DEVICE, "gpu_mem_limit_mb": GPU_MB if DEVICE == "cuda" else None,
+            "loaded": MODEL_ID in _states, "loaded_models": sorted(_states),
             "providers": {m: s["session"].get_providers()[0] for m, s in _states.items()},
-            "cpu_fallbacks": dict(_fallbacks)}
+            "cpu_fallbacks": dict(_fallbacks), "served": {m: dict(v) for m, v in _served.items()},
+            "last_device": dict(_last_device), "last_fallback": dict(_last_fallback) or None}
 
 
 _fallbacks = {}  # model id -> micro-batches the GPU could not run, done on the CPU
+_served = {}  # model id -> {"cuda": micro-batches, "cpu": micro-batches}
+_last_device = {}  # model id -> device that served the last micro-batch
+_last_fallback = {}  # {"model", "at", "error"} of the latest GPU failure
+
+
+def _device(sess):
+    return "cuda" if sess.get_providers()[0] == "CUDAExecutionProvider" else "cpu"
+
+
+def _count(model_id, device):
+    d = _served.setdefault(model_id, {"cuda": 0, "cpu": 0})
+    d[device] = d.get(device, 0) + 1
+    _last_device[model_id] = device
+
+
+def _note_fallback(model_id, err):
+    import sys
+    import time
+    _last_fallback.update({"model": model_id, "at": int(time.time()), "error": f"{type(err).__name__}: {str(err)[:200]}"})
+    print(f"rag_embed: GPU failed for {model_id}, served on CPU: {_last_fallback['error']}", file=sys.stderr, flush=True)
+
+
+def _load_safe(model_id):
+    """Gap F6: a GPU that is full when the model first loads must not fail
+    every request: the same model is loaded on the CPU instead."""
+    try:
+        return _load(model_id)
+    except Exception as e:
+        if DEVICE != "cuda":
+            raise
+        _note_fallback(model_id, e)
+        return _load(model_id, cpu_only=True)
 
 
 def _run_safe(s, texts):
@@ -166,17 +203,23 @@ def _run_safe(s, texts):
     SURVEILLANCE's), and when they hold most of its 12 GB a batch can fail to
     get memory. That must never fail a search, so the batch is done on the
     CPU instead (same model, same vectors, just slower). The CPU copy is
-    loaded once, on the first failure.
+    loaded once, on the first failure. Which device served is counted
+    (`served`, `last_device`) and the failure logged (gap F6).
     """
     try:
-        return _run(s, texts)
-    except Exception:
-        if s["session"].get_providers()[0] == "CPUExecutionProvider":
+        out = _run(s, texts)
+        _count(s["model_id"], _device(s["session"]))
+        return out
+    except Exception as e:
+        if _device(s["session"]) == "cpu":
             raise
         if "cpu" not in s:
             s["cpu"] = _load(s["model_id"], cpu_only=True)
         _fallbacks[s["model_id"]] = _fallbacks.get(s["model_id"], 0) + 1
-        return _run(s["cpu"], texts)
+        _note_fallback(s["model_id"], e)
+        out = _run(s["cpu"], texts)
+        _count(s["model_id"], "cpu")
+        return out
 
 
 def _run(s, texts):
@@ -211,7 +254,7 @@ def embed(texts, model=None):
         raise ValueError(f"at most {MAX_BATCH} texts per request")
     with _lock:  # load each model once
         if model not in _states:
-            _states[model] = _load(model)
+            _states[model] = _load_safe(model)
         s = _states[model]
     urgent = len(texts) <= URGENT_MAX
     # Embed in length order: each micro-batch is padded to its longest
