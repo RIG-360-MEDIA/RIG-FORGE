@@ -5,7 +5,7 @@
 # Run from the repo root on a machine with SSH to the box:
 #   services/rag-core/deploy.sh [git-ref]        (default HEAD)
 # Env: BOX (default trijya-3@100.99.155.88), SSH_KEY (default ~/.ssh/trijya7_embed),
-#      XLIT=1 also installs requirements-xlit.txt (IndicXlit + PyTorch, large).
+#      XLIT=1 also builds .venv-xlit (Python 3.10) from requirements-xlit.txt (IndicXlit + PyTorch, large).
 #
 # Layout on the box (~/forge-rag-core):
 #   releases/<sha>-<stamp>/services/rag-core   one folder per deploy (old ones kept)
@@ -38,7 +38,10 @@ UV=~/.local/bin/uv
 cd "$BASE"
 [ -x .venv/bin/python ] || "$UV" venv -p 3.11 .venv > /dev/null
 VIRTUAL_ENV="$BASE/.venv" "$UV" pip install -q -r "$SRC/requirements.txt"
-[ "$XLIT" = 1 ] && VIRTUAL_ENV="$BASE/.venv" "$UV" pip install -q -r "$SRC/requirements-xlit.txt"
+if [ "$XLIT" = 1 ]; then  # IndicXlit worker venv (Python 3.10: fairseq 0.12.2 fails on 3.11)
+  [ -x .venv-xlit/bin/python ] || "$UV" venv -p 3.10 .venv-xlit > /dev/null
+  VIRTUAL_ENV="$BASE/.venv-xlit" "$UV" pip install -q -r "$SRC/requirements-xlit.txt"
+fi
 (cd "$SRC" && RAG_XLIT_INDICXLIT=0 "$BASE/.venv/bin/python" -m unittest discover -s tests > /dev/null 2>&1) \
   || { echo "tests failed in $SRC; current not switched"; exit 1; }
 cp "$SRC/ops/start.sh" "$SRC/ops/ensure-running.sh" "$BASE/"
