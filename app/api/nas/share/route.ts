@@ -1,7 +1,8 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies } from '@/lib/auth'
+import { getTokenFromCookies, isAdminRole } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
@@ -12,7 +13,8 @@ import { signShareToken } from '@/lib/nas/share-token'
 export async function POST(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  if (!await verifyActiveToken(token)) return errorResponse('Invalid or expired session', 401)
+  const claims = await verifyActiveToken(token)
+  if (!claims) return errorResponse('Invalid or expired session', 401)
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
 
   let body: { server?: string; path?: string; ttlDays?: number }
@@ -24,6 +26,8 @@ export async function POST(request: NextRequest) {
   const { server, path } = body
   if (!server || !path) return errorResponse('server and path are required', 400)
   if (typeof server !== 'string' || server.length > 100 || !isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
+  // Gap A1 stopgap: identity documents cannot be shared by link except by an admin.
+  if (isIdentityDocument(path) && !isAdminRole(claims.role)) return errorResponse('This file is restricted to admins', 403)
   const ttlDays = Math.min(Math.max(Number(body.ttlDays) || 7, 1), 30)
 
   try {

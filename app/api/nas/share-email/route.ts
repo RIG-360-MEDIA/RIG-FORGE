@@ -1,7 +1,8 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies } from '@/lib/auth'
+import { getTokenFromCookies, isAdminRole } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasFetchBytes } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
@@ -35,6 +36,7 @@ export async function POST(request: NextRequest) {
   const { server, path, to } = body
   if (!server || !path || !to) return errorResponse('server, path and to are required', 400)
   if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
+  if (isIdentityDocument(path) && !isAdminRole(claims.role)) return errorResponse('This file is restricted to admins', 403)
 
   const filename = path.split('/').filter(Boolean).pop() || 'file'
   try {

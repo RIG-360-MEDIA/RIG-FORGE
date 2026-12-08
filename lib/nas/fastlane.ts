@@ -4,6 +4,7 @@
  * defers to the LLM (returns null) on anything ambiguous, long, or without a
  * concrete search term. Only runs when NAS is enabled for the org (Trijya).
  */
+import { isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { isNasEnabled, nasServers, nasSearch, nasSemantic, nasFetchBytes } from './client'
 import { extractText, isExtractable } from './extract'
 
@@ -165,9 +166,11 @@ export async function tryNasReadIntent(raw: string): Promise<NasReadHit | null> 
       found.find((f) => isExtractable(f.name)) ||
       found[0]
     if (!best || !isExtractable(best.name)) return null // e.g. a .dwg — can't read
+    // Gaps A1, A2: identity documents are never read; numbers are masked.
+    if (isIdentityDocument(best.path)) return null
 
     const buf = await nasFetchBytes(best.server, best.path)
-    const text = await extractText(best.name, buf)
+    const text = maskSensitive(await extractText(best.name, buf)).text
     return { name: best.name, server: best.server, path: best.path, text }
   } catch {
     return null

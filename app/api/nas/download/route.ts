@@ -1,7 +1,8 @@
 import { type NextRequest } from 'next/server'
 
-import { getTokenFromCookies } from '@/lib/auth'
+import { getTokenFromCookies, isAdminRole } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasDownload } from '@/lib/nas/client'
@@ -24,6 +25,10 @@ export async function GET(request: NextRequest) {
   const inline = searchParams.get('inline') === '1'
   if (!server || !path) return errorResponse('server and path are required', 400)
   if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
+  // Stopgap for gap A1 until file permissions (A4): identity documents are admin-only.
+  if (isIdentityDocument(path) && !isAdminRole(rlClaims.role)) {
+    return errorResponse('This file is restricted to admins', 403)
+  }
 
   try {
     const upstream = await nasDownload(server, path)

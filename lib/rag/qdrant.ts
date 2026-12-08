@@ -8,6 +8,7 @@
  * the separate Trijya bylaws index) — every function takes an optional
  * `collection` override and defaults to the general-purpose one.
  */
+import { anyFound, isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { createHash } from 'crypto'
 import { QdrantClient } from '@qdrant/js-client-rest'
 
@@ -149,6 +150,22 @@ async function withCollection<T>(collection: string, op: () => Promise<T>): Prom
   }
 }
 
+/**
+ * Every passage read from the index passes here (gaps A1, A2, invariant I-3):
+ * identity and financial documents are dropped, identity numbers in any other
+ * passage are masked, before the text can reach a model, a log or the screen.
+ */
+let maskedTotal = 0
+function guardPayload(pl: ChunkPayload): ChunkPayload | null {
+  if (!pl || isIdentityDocument(pl.path) || isIdentityDocument(pl.fileName)) return null
+  const masked = maskSensitive(cleanPassage(pl.text ?? ''))
+  if (anyFound(masked.found)) {
+    maskedTotal++
+    if (maskedTotal % 50 === 1) console.warn('[privacy] identity numbers masked in a passage', { path: pl.path, found: masked.found, total: maskedTotal })
+  }
+  return { ...pl, text: masked.text }
+}
+
 /** Deterministic point id so re-indexing the same chunk overwrites in place. */
 function pointId(organizationId: string, server: string, path: string, chunkIndex: number): string {
   const hash = createHash('sha256').update(`${organizationId}:${server}:${path}:${chunkIndex}`).digest('hex')
@@ -247,7 +264,7 @@ export async function getPassage(
   }))
   const pl = pts[0]?.payload as unknown as ChunkPayload | undefined
   if (!pl || pl.organizationId !== organizationId) return null
-  return { ...pl, text: cleanPassage(pl.text ?? '') }
+  return guardPayload(pl)
 }
 
 export interface ChunkSearchHit extends ChunkPayload {
@@ -292,7 +309,7 @@ export function listDocumentPaths(organizationId: string, collection: string = C
       }))
       for (const p of res.points) {
         const path = (p.payload as { path?: unknown } | null | undefined)?.path
-        if (typeof path === 'string') out.add(path)
+        if (typeof path === 'string' && !isIdentityDocument(path)) out.add(path)
       }
       const next = res.next_page_offset
       if (next === null || next === undefined || typeof next === 'object') break
@@ -333,7 +350,9 @@ export function listDocumentHeads(organizationId: string, collection: string = C
       }))
       for (const p of res.points) {
         const pl = p.payload as { path?: unknown; text?: unknown } | null | undefined
-        if (typeof pl?.path === 'string') out.set(pl.path, typeof pl.text === 'string' ? pl.text.slice(0, HEAD_TEXT) : '')
+        if (typeof pl?.path === 'string' && !isIdentityDocument(pl.path)) {
+          out.set(pl.path, typeof pl.text === 'string' ? maskSensitive(pl.text.slice(0, HEAD_TEXT)).text : '')
+        }
       }
       const next = res.next_page_offset
       if (next === null || next === undefined || typeof next === 'object') break
@@ -390,10 +409,12 @@ export async function searchChunks(
     with_payload: true,
     score_threshold: minScore,
   }))
-  return res.map((r) => {
-    const p = r.payload as unknown as ChunkPayload
-    return { ...p, text: cleanPassage(p.text ?? ''), score: r.score }
-  })
+  const out: ChunkSearchHit[] = []
+  for (const r of res) {
+    const p = guardPayload(r.payload as unknown as ChunkPayload)
+    if (p) out.push({ ...p, score: r.score })
+  }
+  return out
 }
 
 export interface HybridChunkSearchHit extends ChunkSearchHit {
@@ -554,8 +575,8 @@ async function neighbourPassages(
   try {
     const pts = await withCollection(collection, () => getClient().retrieve(collection, { ids: [...ids], with_payload: true, with_vector: false }))
     for (const p of pts) {
-      const pl = p.payload as unknown as ChunkPayload
-      out.set(passageKey(pl.server, pl.path, pl.chunkIndex), { ...pl, text: cleanPassage(pl.text ?? '') })
+      const pl = guardPayload(p.payload as unknown as ChunkPayload)
+      if (pl) out.set(passageKey(pl.server, pl.path, pl.chunkIndex), pl)
     }
   } catch (e) {
     console.warn('[rag] previous passages not fetched:', (e as Error).message)

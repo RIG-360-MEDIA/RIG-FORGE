@@ -42,6 +42,7 @@ import { lookupCache, storeCache, maybeSweepCache } from '@/lib/assistant/cache'
 import { isCacheableResponse } from '@/lib/assistant/cache-guard'
 import { buildAllToolsAsync, selectRelevantTools, usesIntegrationTools, TOOL_USE_GUIDANCE } from '@/lib/assistant/ai-sdk-tools'
 import { signActionToken } from '@/lib/assistant/action-token'
+import { toolCallsForStorage } from '@/lib/privacy/tool-call-log'
 import { tryNasFastLane, tryNasReadIntent } from '@/lib/nas/fastlane'
 import { tryPeopleFastLane } from '@/lib/people/fastlane'
 import { isNasEnabled } from '@/lib/nas/client'
@@ -828,9 +829,8 @@ async function persistAssistant(
         inputTokens: meta.inputTokens ?? null,
         outputTokens: meta.outputTokens ?? null,
         latencyMs: meta.latencyMs ?? null,
-        toolCalls: meta.toolCalls
-          ? (meta.toolCalls as object)
-          : undefined,
+        // Gap A3: references and summaries only, never file text.
+        toolCalls: toolCallsForStorage(meta.toolCalls) as object | undefined,
       },
     })
     .catch((err) => {

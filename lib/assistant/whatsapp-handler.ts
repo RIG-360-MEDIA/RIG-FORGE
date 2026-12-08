@@ -28,6 +28,7 @@ import { buildForgieContext, renderContextBlock } from './context'
 import { tryRuleAnswer } from './rules'
 import type { GenerateResult } from '@/lib/llm/generate'
 import { buildSystemPrompt } from './prompts'
+import { toolCallsForStorage } from '@/lib/privacy/tool-call-log'
 import { getOrgId } from '@/lib/tenant-context'
 import { getOrgIdentity } from '@/lib/org-branding'
 import { buildAllToolsAsync } from './ai-sdk-tools'
@@ -320,7 +321,7 @@ export async function handleIncomingWhatsapp(
           outputTokens: result.outputTokens ?? undefined,
           latencyMs: result.latencyMs,
           ...(result.toolCalls.length && {
-            toolCalls: JSON.parse(JSON.stringify(result.toolCalls)),
+            toolCalls: toolCallsForStorage(result.toolCalls) as object | undefined,
           }),
         },
       })

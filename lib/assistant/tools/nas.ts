@@ -5,6 +5,7 @@
  * supports text + spreadsheets today; other binaries return metadata.
  */
 import { wrapUntrusted } from '@/lib/security/untrusted'
+import { isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 
@@ -94,9 +95,13 @@ export function buildNasTools(): ToolSet {
       }),
       execute: async ({ server, path }) => {
         if (!isNasEnabled()) return { error: 'NAS not available' }
+        // Gaps A1, A2: identity documents are never read; numbers are masked.
+        if (isIdentityDocument(path)) {
+          return { error: 'This file looks like an identity or financial document. The assistant does not read those; open it from the Files tab if you are allowed to.' }
+        }
         try {
           const buf = await nasFetchBytes(server, path)
-          const text = await extractText(path, buf)
+          const text = maskSensitive(await extractText(path, buf)).text
           return { server, path, bytes: buf.length, content: wrapUntrusted(text, `${server}:${path}`) }
         } catch (e) {
           return { error: e instanceof Error ? e.message : 'read failed' }
