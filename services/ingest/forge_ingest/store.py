@@ -163,15 +163,17 @@ class Embedder:
             n = self._batch_size()
             batch = [self.s.passage_prefix + t for t in texts[i:i + n]]
             self._wait_for_room()
-            for attempt in range(6):
+            # A connector restart (deploys by other work on the box) drops the
+            # request: short timeout, up to ~25 minutes of retries in total.
+            for attempt in range(10):
                 t0 = time.time()
                 try:
-                    r = _http("POST", self.s.connector_url + "/embed", {"model": self.s.embed_model, "texts": batch}, timeout=600)
+                    r = _http("POST", self.s.connector_url + "/embed", {"model": self.s.embed_model, "texts": batch}, timeout=180)
                     break
                 except Exception as e:
-                    if attempt == 5:
+                    if attempt == 9:
                         raise
-                    pause = 10 * 2 ** attempt
+                    pause = min(300, 10 * 2 ** attempt)
                     self.log(f"embed failed ({type(e).__name__}); retry in {pause}s")
                     time.sleep(pause)
                     self.waited_s += pause
