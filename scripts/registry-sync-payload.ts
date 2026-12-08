@@ -90,8 +90,17 @@ async function main() {
     supersedesId: r.supersedesId && ids.has(r.supersedesId) ? r.supersedesId : null,
     amendsId: r.amendsId && ids.has(r.amendsId) ? r.amendsId : null,
   }))
-  const payloads = registryPayloads(usable)
-  const counts = { collection, includeProposed, rows: rows.length, superseded: 0, copies: 0, written: 0, failed: 0 }
+  // Passages per document: of same-content copies, the one indexed in full stands for the others.
+  const counted = []
+  for (const r of usable) {
+    const n = await withRetry(() => client.count(collection, { filter: { must: [
+      { key: 'organizationId', match: { value: org } }, { key: 'server', match: { value: r.server } }, { key: 'path', match: { value: r.path } },
+    ] }, exact: true })).then((c) => c.count)
+    counted.push({ ...r, indexedPassages: n })
+  }
+  const payloads = registryPayloads(counted)
+  const notIndexed = counted.filter((r) => r.indexedPassages === 0).map((r) => r.fileName)
+  const counts = { collection, includeProposed, rows: rows.length, notIndexed: notIndexed.length, superseded: 0, copies: 0, written: 0, failed: 0 }
   for (const p of payloads.values()) { if (p.superseded) counts.superseded++; if (p.copyOf) counts.copies++ }
   if (verifyOnly) {
     const differs: string[] = []

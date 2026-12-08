@@ -37,6 +37,8 @@ export interface AcceptanceItem {
 export interface ShownPassage extends NumberSource {
   fileName: string
   superseded?: boolean
+  /** The documents that amend this one, as labelled for the model ("AMENDED by ..."). */
+  amendedBy?: string[]
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -127,5 +129,7 @@ export function olderShownOnlyIfAskedOrMarked(answer: string, passages: ShownPas
 /** Check 4, retrieval half: no older-version passage reaches the model unmarked unless history was asked. */
 export function olderPassagesMarked(passages: ShownPassage[], item: AcceptanceItem): boolean {
   if (item.asksHistory || !item.olderFile) return true
-  return passages.filter((p) => isOlderDocument(p.fileName, item)).every((p) => p.superseded === true)
+  // Marked: Superseded, or (an edition still in force where not amended) AMENDED by the latest document itself.
+  return passages.filter((p) => isOlderDocument(p.fileName, item))
+    .every((p) => p.superseded === true || (p.amendedBy ?? []).some((name) => isLatestDocument(name, item)))
 }

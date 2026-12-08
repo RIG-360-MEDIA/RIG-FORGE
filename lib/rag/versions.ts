@@ -158,11 +158,13 @@ export function samePlace(a: string, b: string): boolean {
   return ka.some((x) => kb.some((y) => x === y || x.includes(y) || y.includes(x)))
 }
 
+const NATIONAL_KINDS = new Set(['national_code', 'model_regulation', 'guidance'])
+
 /**
  * A state's search, narrowed by what the registry says about each document
  * (the folder decides the state otherwise, lib/rag/regions.ts): out go a
- * document the review placed in another state, a national code or model
- * regulation filed in the state's folder, and, when the question names a
+ * document the review placed in another state or in none (a national code,
+ * model or guidance filed in the state's folder), and, when the question names a
  * city or authority, a document that applies to a different city (Greater
  * Noida's regulations for a Lucknow plot). Documents the registry does not
  * know, or knows without a place, stay. It only ever narrows.
@@ -174,10 +176,73 @@ export function registryStateScope(index: VersionIndex, paths: string[], state: 
     if (!v) return true
     if (v.docType === 'model_regulation') return false
     if (v.jurisdictionState && v.jurisdictionState !== state) return false
-    if (!v.jurisdictionState && v.docType === 'national_code') return false
+    // Reviewed as national (no state, and a national kind): a CPWD compendium or an MoUD model in a state's folder.
+    // A row with no state and no national kind (fields not recorded) stays.
+    if (!v.jurisdictionState && v.docType && NATIONAL_KINDS.has(v.docType)) return false
     if (city && v.jurisdictionCity && !samePlace(v.jurisdictionCity, city)) return false
     return true
   })
+}
+
+/**
+ * Clause numbers in a passage that an amendment slip can name: lettered
+ * ("J-6.4", "A-2.1") or with at least three parts ("4.4.2.4.3.2"). Two-part
+ * numbers ("2.5") are left out: they are as often a figure as a clause.
+ */
+export function clauseIds(text: string): string[] {
+  const out = new Set<string>()
+  for (const m of text.matchAll(/(?<![\w.-])((?:[A-Z]{1,2}-)\d{1,3}(?:\.\d{1,3}){1,6}|\d{1,3}(?:\.\d{1,3}){2,6})(?![\w]|\.\d)/g)) out.add(m[1]!)
+  return [...out]
+}
+
+/** The sentence of an amendment slip that amends `clause` ("(Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'."), or null. */
+export function amendingLine(text: string, clause: string): string | null {
+  const esc = clause.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const at = new RegExp(String.raw`(?:clause|cl\.|खण्ड|प्रस्तर)\s*` + esc + String.raw`(?![\w]|\.\d)`, 'iu').exec(text)
+  if (!at) return null
+  // From the reference's opening bracket to the next one (the next amendment) or the end.
+  const start = Math.max(text.lastIndexOf('(', at.index), text.lastIndexOf('[', at.index), 0)
+  const rest = text.slice(at.index + at[0].length)
+  const next = rest.search(/[([]\s*Page\s+\d/i)
+  return text.slice(start, at.index + at[0].length + (next < 0 ? Math.min(rest.length, 400) : next)).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Amendment slips next to what they amend. A passage of a document the
+ * registry says is AMENDED by another (an NBC amendment slip, a G.O.) names
+ * clause numbers; a passage of the amending document that amends one of
+ * those clauses is put right before it, with the amending sentence as its
+ * row. Without it the slip ("Substitute '10 m2' for '6 m2'") shares no words
+ * with the question and is never found, and the old figure reads as current.
+ * `amending` holds the amending documents' passages by file name.
+ */
+export function withAmendingPassages<T extends { path: string; fileName: string; chunkIndex: number; text: string; matchedRow?: string }>(
+  passages: T[], index: VersionIndex, amending: Map<string, T[]>,
+): T[] {
+  if (!index.size || !amending.size) return passages
+  const have = new Set(passages.map((p) => `${p.path}\u0000${p.chunkIndex}`))
+  const out: T[] = []
+  for (const p of passages) {
+    const names = index.get(p.path)?.amendedByNames ?? []
+    const ids = names.length ? clauseIds(p.text) : []
+    for (const name of names) {
+      for (const a of amending.get(name) ?? []) {
+        const key = `${a.path}\u0000${a.chunkIndex}`
+        if (have.has(key)) continue
+        const line = ids.map((id) => amendingLine(a.text, id)).find((l): l is string => !!l)
+        if (!line) continue
+        have.add(key)
+        out.push({ ...a, matchedRow: line })
+      }
+    }
+    out.push(p)
+  }
+  return out
+}
+
+/** File names of the amending documents of `passages` (for withAmendingPassages). */
+export function amendingNames(passages: Array<{ path: string }>, index: VersionIndex): string[] {
+  return [...new Set(passages.flatMap((p) => index.get(p.path)?.amendedByNames ?? []))]
 }
 
 const dateKey = (v: DocVersion | undefined) => v?.effectiveFrom ?? (v?.year ? `${v.year}-01-01` : '')
@@ -216,6 +281,8 @@ const answered = (r: ConstrainedSearchResult) =>
 
 /** At most this many passages of older editions are added to a partly answered question. */
 const OLDER_ADDED = 4
+/** When the current editions match no part, this many of their passages still come before the older ones. */
+const CURRENT_FIRST = 4
 
 /**
  * Run a search (either path) latest version first. `run` searches within the
@@ -258,7 +325,21 @@ export async function searchLatestFirst(opts: {
     return { ...primary, versionMode: 'latest' }
   }
   if (!answered(secondary)) return { ...primary, versionMode: 'latest' }
-  if (!answered(primary)) return { ...secondary, versionMode: 'older-fallback' }
+  if (!answered(primary)) {
+    // The current editions gave passages, but none the matcher could tie to
+    // every part of the question (a height table by use, with no plot-size
+    // column, for "250 sq m plot"): their best passages still come first, then
+    // the older edition's matching ones (labelled Superseded), then the rest.
+    // Dropping them let a 2016 row stand alone for a 2025 rule.
+    if (!primary.hits.length) return { ...secondary, versionMode: 'older-fallback' }
+    const seen = new Set(primary.hits.map((h) => `${h.path}\u0000${h.chunkIndex}`))
+    const older = secondary.hits.filter((h) => !seen.has(`${h.path}\u0000${h.chunkIndex}`)).slice(0, OLDER_ADDED)
+    return {
+      ...secondary,
+      hits: [...primary.hits.slice(0, CURRENT_FIRST), ...older, ...primary.hits.slice(CURRENT_FIRST)],
+      versionMode: 'older-fallback',
+    }
+  }
   const seen = new Set(primary.hits.map((h) => `${h.path}\u0000${h.chunkIndex}`))
   const added = secondary.hits.filter((h) => !seen.has(`${h.path}\u0000${h.chunkIndex}`)).slice(0, OLDER_ADDED)
   const stillMissing = secondary.allMatched ? [] : (primary.missingTopics ?? []).filter((t) => (secondary.missingTopics ?? []).includes(t))
@@ -345,9 +426,17 @@ export function sourceLines(answer: string, shown: Array<PassageVersion & { file
   const named = new Set([p.fileName])
   for (const n of cited.slice(1)) {
     const o = shown[n - 1]!
-    if (!o.superseded || named.has(o.fileName)) continue
+    if (named.has(o.fileName)) continue
+    // An edition still in force, cited next to the amendment the answer is
+    // from (NBC 2016 next to its Amendment No. 1): its figure for the amended
+    // clause is the old one, and is marked so.
+    const amendedByFirst = !o.superseded && (o.amendedBy ?? []).includes(p.fileName)
+    if (!o.superseded && !amendedByFirst) continue
     named.add(o.fileName)
-    lines.push(`**${hindi ? 'पुराना संस्करण' : 'Older version cited'}:** ${o.fileName}, ${dateText(o, hindi)}${statusText(o, hindi)} [${n}]`)
+    const status = amendedByFirst
+      ? (hindi ? ` — ${p.fileName} द्वारा संशोधित; संशोधित प्रावधान अधिक्रमित (Superseded)` : ` — amended by ${p.fileName}: Superseded where it amends`)
+      : statusText(o, hindi)
+    lines.push(`**${hindi ? 'पुराना संस्करण' : 'Older version cited'}:** ${o.fileName}, ${dateText(o, hindi)}${status} [${n}]`)
   }
   return lines.join('\n')
 }

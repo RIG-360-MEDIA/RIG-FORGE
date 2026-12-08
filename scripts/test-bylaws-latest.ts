@@ -165,9 +165,12 @@ async function main() {
 
   console.log('\n## Older edition only when the latest has no provision, then labelled Superseded')
   const o = await inOrg('trijya', () => ans.retrieve('bylaws', 'setback for 1200 sq m commercial plot', 8, { state: 'Uttarakhand' }))
-  const op = o.passages[0]
+  const op = o.passages.find((p) => p.path === OLD)
   check('1200 sq m (only the 2011 table has the row): the 2011 row is given, marked superseded by the 2025 edition',
-    op?.path === OLD && op.superseded === true && op.supersededBy === 'MDDA Building Bye-laws 2025.pdf' && o.allMatched, `${names(o)} ${op?.values ?? ''}`)
+    op?.superseded === true && op.supersededBy === 'MDDA Building Bye-laws 2025.pdf' && o.allMatched, `${names(o)} ${op?.values ?? ''}`)
+  // The 2025 table still comes first: it may be read for what it does say (here: no row past 1000 sq m),
+  // and a row the matcher cannot tie to the question is never dropped in favour of an older one.
+  check('  the passages of the 2025 edition come before the 2011 row', o.passages[0]?.path === NEW && o.passages.findIndex((p) => p.path === OLD) > 0, names(o))
   const oPrompt = String(ans.buildAnswerMessages(o, 'setback for 1200 sq m commercial plot', [], 'Forge')[0]!.content)
   check('  the model is told it is SUPERSEDED and how to treat that', oPrompt.includes('[SUPERSEDED by MDDA Building Bye-laws 2025.pdf: an older version, not in force') && /A passage marked SUPERSEDED/.test(oPrompt))
 
@@ -221,6 +224,18 @@ async function main() {
   llm.draft = `**The answer**\nThe front setback is 6.0 m [${nNew}].`
   const d3b = await run(r, Q)
   check('  but a draft with a figure not in its passage (the 2011 6.0 m) is not: "not found" instead', d3b.out.notFound === true && !d3b.shown.includes('6.0'), `${d3b.roles} | ${d3b.shown.slice(0, 80)}`)
+
+  // The draft refuses ("compare 2011 and now": one part missing) though the search matched every part:
+  // the cross-check gets a second reading and its answer, verified, is shown.
+  llm.draft = 'NOT_IN_DOCUMENTS'
+  llm.verify = `**The answer**\nThe current front setback is 7.5 m [${nNew}]. No passage gives the earlier figure.`
+  const re = await run(r, Q)
+  check('a refused draft with matched passages gets the cross-check, whose verified answer is shown',
+    re.roles === 'draft,verify' && re.shown.includes('7.5 m') && re.shown.startsWith('**Source:** MDDA Building Bye-laws 2025.pdf') && !re.out.notFound, `${re.roles} | ${re.shown.slice(0, 120)}`)
+  // A checked answer citing nothing would lose every figure: "not found" instead of a page of "Figure not found".
+  llm.verify = '**The answer**\nThe front setback is 7.5 m. The rear setback is 3.0 m.'
+  const nc = await run(r, Q)
+  check('  a checked answer none of whose figures survives verification is not shown', nc.out.notFound === true && !nc.shown.includes('Figure not found'), `${nc.roles} | ${nc.shown.slice(0, 120)}`)
 
   // An answer from the superseded edition (no current row) says so in its first line.
   const no = o.passages.findIndex((p) => p.path === OLD) + 1

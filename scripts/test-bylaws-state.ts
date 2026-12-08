@@ -301,10 +301,12 @@ async function main() {
     !b.shown.includes('Commonly') && !/NOT_IN|DOCUMENTS|6\.0 m \[1\]/.test(b.shown), `${b.roles} | ${b.shown}`)
   check('  draft, check, wider draft, check, and no general-answer call', b.roles === 'draft,verify,draft,verify', b.roles)
 
-  // C: the draft itself says the passages do not answer: no cross-check is run.
+  // C: the draft itself says the passages do not answer. The search matched every part, so the
+  // cross-check gets a second reading; it refuses too, so "not found" is shown, never the marker.
   llm.draft = 'NOT_IN_DOCUMENTS'
   const c = await run()
-  check('a draft that says "not in the documents" is never checked or shown; "not found" is', c.roles === 'draft,draft' && c.shown.startsWith('I could not find this'), `${c.roles} | ${c.shown}`)
+  check('a draft that says "not in the documents" is never shown; with matched passages it is cross-checked, and "not found" is shown when the check agrees',
+    c.roles === 'draft,verify,draft,verify' && c.shown.startsWith('I could not find this') && !/NOT_IN|DOCUMENTS/.test(c.shown), `${c.roles} | ${c.shown}`)
 
   // E: the draft says "FAR 55, ground coverage 500%" (the reported answer):
   // the check is told which figures cannot be right; if it still returns them,

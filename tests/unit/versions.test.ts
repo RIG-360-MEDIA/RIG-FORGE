@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 
 import { registryPayloads, type RegistryRow } from '../../lib/registry/payload'
 import {
-  asksForHistory, copyPaths, newestFirstInFamily, olderVersionPaths, registryStateScope, samePlace, searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
+  amendingLine, amendingNames, asksForHistory, clauseIds, copyPaths, newestFirstInFamily, olderVersionPaths, registryStateScope, samePlace, searchLatestFirst, withAmendingPassages, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
 } from '../../lib/rag/versions'
 import { requireDevCollection, requireSandboxUrl } from '../../scripts/lib/sandbox-guard'
 import { toSandboxSql } from '../../scripts/sandbox-apply-sql'
@@ -198,18 +198,89 @@ test('registry places: state, national, model and city narrow a state search; un
     row('mbbl', { jurisdictionState: null, docType: 'model_regulation' }),
     row('nbcCopy', { jurisdictionState: null, docType: 'national_code' }),
     row('upInUkFolder', { jurisdictionState: 'Uttar Pradesh', docType: 'bylaw' }),
-    row('noPlace', { jurisdictionState: null, docType: 'other' }),
+    row('noPlace', { jurisdictionState: null, docType: 'guidance' }), // e.g. a CPWD compendium in a state folder
+    row('notRecorded', {}), // place fields not recorded: stays
     row('gnida', { jurisdictionState: 'Uttar Pradesh', jurisdictionCity: 'Greater Noida', docType: 'bylaw' }),
   ]
   const p = registryPayloads(rows)
   const idx = versionIndexFrom(rows.map((r) => ({ path: r.path, fileName: r.fileName, ...p.get(r.id) })))
   const all = [...rows.map((r) => r.path), '/b/not-in-registry.pdf']
   const names = (xs: string[]) => xs.map((x) => x.replace(/^\/b\/|\.pdf$/g, ''))
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand')), ['ukBylaws', 'ddnZoning', 'ntlGo', 'noPlace', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'Dehradun')), ['ukBylaws', 'ddnZoning', 'noPlace', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'MDDA')), ['ukBylaws', 'ddnZoning', 'noPlace', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Lucknow')), ['upInUkFolder', 'noPlace', 'not-in-registry'])
-  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Noida')), ['upInUkFolder', 'noPlace', 'gnida', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand')), ['ukBylaws', 'ddnZoning', 'ntlGo', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'Dehradun')), ['ukBylaws', 'ddnZoning', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'MDDA')), ['ukBylaws', 'ddnZoning', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Lucknow')), ['upInUkFolder', 'notRecorded', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Noida')), ['upInUkFolder', 'notRecorded', 'gnida', 'not-in-registry'])
   assert.deepEqual(registryStateScope(new Map(), all, 'Uttarakhand'), all)
   assert.ok(samePlace('Greater Noida', 'YEIDA') && samePlace('Dehradun', 'mdda') && !samePlace('Lucknow', 'Greater Noida') && !samePlace('Nainital', 'Dehradun'))
+})
+
+// NBC Amendment No. 1 (March 2021) as printed: clause-referenced substitutions.
+const SLIP = "AMENDMENT NO. 1 March 2021 TO SP 7 : 2016 ... [Page 34, clause 4.4.2.4.3.2 (f), line 6] — Substitute '90 mm' for '115 mm'. [Page 34, clause 4.4.2.4.3.2 (h) (12)] — Substitute the following for the existing: '12) Scissors ...' (Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'. [Page 101, clause J-7.2] — Delete."
+
+test('amendment slips: clause numbers, the amending sentence, and the slip put before what it amends', () => {
+  assert.deepEqual(clauseIds('J-6.4 Incidental kiosks inside stations ... see 4.4.2.4.3.2 and Table 2.5; FAR 1.5; 12.18.2 head-room'), ['J-6.4', '4.4.2.4.3.2', '12.18.2'])
+  assert.deepEqual(clauseIds('ground coverage 2.25 m and 3.5 m'), [])
+  assert.equal(amendingLine(SLIP, 'J-6.4'), "(Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'.")
+  assert.equal(amendingLine(SLIP, '4.4.2.4.3.2'), "[Page 34, clause 4.4.2.4.3.2 (f), line 6] — Substitute '90 mm' for '115 mm'.")
+  assert.equal(amendingLine(SLIP, 'J-6.41'), null) // J-6.4 is not J-6.41
+  assert.equal(amendingLine(SLIP, '4.4.2.4'), null) // a prefix of a longer number is not that clause
+
+  const rows = [
+    row('nbc', { familyId: 'nbc', status: 'amended', year: 2016 }),
+    row('amd', { familyId: 'nbc', amendsId: 'nbc', year: 2021 }),
+    row('other', { year: 2020 }),
+  ]
+  const p = registryPayloads(rows)
+  const idx = versionIndexFrom(rows.map((r) => ({ path: r.path, fileName: r.fileName, ...p.get(r.id) })))
+  const pass = (id: string, chunkIndex: number, text: string): { path: string; fileName: string; chunkIndex: number; text: string; matchedRow?: string } => ({ path: `/b/${id}.pdf`, fileName: `${id}.pdf`, chunkIndex, text })
+  const kiosk = pass('nbc', 1150, 'J-6.3 No fire separation ... J-6.4 Incidental kiosks inside stations ... if areas exceed 6 m2.')
+  const other = pass('other', 3, 'J-6.4 of some other code')
+  const slip = pass('amd', 3, SLIP)
+  const out = withAmendingPassages([other, kiosk], idx, new Map([['amd.pdf', [pass('amd', 0, 'title page only'), slip]]]))
+  assert.deepEqual(out.map((x) => `${x.fileName}#${x.chunkIndex}`), ['other.pdf#3', 'amd.pdf#3', 'nbc.pdf#1150'])
+  assert.equal(out[1]!.matchedRow, "(Page 100, clause J-6.4, line 4) — Substitute '10 m2' for '6 m2'.")
+  assert.deepEqual(amendingNames([kiosk, other], idx), ['amd.pdf'])
+  // Already found by the search: not added twice. No registry: nothing changes.
+  assert.equal(withAmendingPassages([slip, kiosk], idx, new Map([['amd.pdf', [slip]]])).length, 2)
+  assert.deepEqual(withAmendingPassages([kiosk], new Map(), new Map([['amd.pdf', [slip]]])), [kiosk])
+  // A passage citing no amended clause gets no slip.
+  assert.equal(withAmendingPassages([pass('nbc', 7, '12.18.2 head-room 2.2 m')], idx, new Map([['amd.pdf', [slip]]])).length, 1)
+})
+
+test('copies: the copy indexed in full stands for the group, whatever the duplicate link says', () => {
+  const rows = [
+    row('nbc2016', { familyId: 'nbc', status: 'amended', year: 2016, indexedPassages: 1122 }),
+    row('nbcVol1', { familyId: 'nbc', status: 'amended', year: 2016, duplicateOfPath: '/b/nbc2016.pdf', indexedPassages: 4292 }),
+    row('amd', { familyId: 'nbc', amendsId: 'nbc2016', year: 2021, indexedPassages: 5 }),
+  ]
+  const p = registryPayloads(rows)
+  assert.equal(p.get('nbc2016')?.copyOf, 'nbcVol1')
+  assert.equal(p.get('nbcVol1')?.copyOf, null)
+  assert.deepEqual(p.get('nbcVol1')?.amendedByNames, ['amd.pdf'])
+  assert.deepEqual(p.get('nbc2016')?.amendedByNames, ['amd.pdf'])
+})
+
+test('searchLatestFirst: current passages that match no part still come first, then the older matching ones', async () => {
+  const idx = index()
+  const all = ['/b/b2011.pdf', '/b/b2025.pdf', '/b/go2022.pdf', '/b/alone.pdf']
+  const hit = (path: string, chunkIndex: number) => ({ path, server: 'WD', fileName: path, chunkIndex, score: 0.9, text: 't', organizationId: 'o', matchType: 'hybrid' as const })
+  const res = await searchLatestFirst({
+    index: idx, question: 'height for a 250 sq m plot', scope: { paths: all, preferred: new Set(all) },
+    run: async (s) => s!.paths.includes('/b/b2011.pdf')
+      ? { hits: [hit('/b/b2011.pdf', 79)], constraints: { topics: ['height'] } as never, allMatched: true }
+      : { hits: [1, 2, 3, 4, 5].map((n) => hit('/b/b2025.pdf', n)), constraints: { topics: ['height'] } as never, allMatched: false, missingTopics: ['height'] },
+  })
+  assert.equal(res.versionMode, 'older-fallback')
+  assert.deepEqual(res.hits.map((h) => `${h.path}#${h.chunkIndex}`), ['/b/b2025.pdf#1', '/b/b2025.pdf#2', '/b/b2025.pdf#3', '/b/b2025.pdf#4', '/b/b2011.pdf#79', '/b/b2025.pdf#5'])
+})
+
+test('source lines: an edition in force cited next to its amendment is marked Superseded where it amends; one amended by another document is not listed', () => {
+  const shown = [
+    { fileName: 'NBC AMENDMENT.pdf', year: 2021, latestInFamily: false, familyId: 'nbc' },
+    { fileName: 'NBC_Vol1.pdf', year: 2016, docStatus: 'amended', amendedBy: ['NBC AMENDMENT.pdf'], familyId: 'nbc' },
+    { fileName: 'Other.pdf', year: 2019, amendedBy: ['Some G.O.pdf'] },
+  ]
+  assert.equal(sourceLines("10 m2 [1]; formerly 6 m2 [2]; see [3].", shown, 'kiosk?'),
+    '**Source:** NBC AMENDMENT.pdf, year 2021 [1]\n**Older version cited:** NBC_Vol1.pdf, year 2016 — amended by NBC AMENDMENT.pdf: Superseded where it amends [2]')
 })

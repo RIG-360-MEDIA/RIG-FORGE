@@ -23,13 +23,13 @@ import { getOrgId } from '@/lib/tenant-context'
 
 import { embedQuery } from './embeddings'
 import { QUOTE_GAP, findSpan, tidy } from './highlight'
-import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPaths, searchChunksConstrained } from './qdrant'
+import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPassages, listDocumentPaths, searchChunksConstrained, type ChunkPayload } from './qdrant'
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
 import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
-import { loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
@@ -321,6 +321,17 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const inScope = strict && scope ? new Set(scope.paths) : null
   const hits = inScope ? found.filter((h) => inScope.has(h.path)) : found
   if (inScope && hits.length < found.length) console.error(`[rag] ${found.length - hits.length} passage(s) outside the ${state ?? area} scope dropped`)
+  const toPassage = (h: ChunkPayload & { score: number }): RagPassage => {
+    const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
+    return {
+      ...versionOf(h.path, versions, year),
+      server: h.server, path: h.path, fileName: h.fileName, chunkIndex: h.chunkIndex, score: h.score, text: h.text,
+      ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow as string } : {}),
+      ...('section' in h && h.section ? { section: h.section as string } : {}),
+      ...('values' in h && h.values ? { values: h.values as string } : {}),
+    }
+  }
+  const passages = hits.map(toPassage)
   return {
     source,
     query,
@@ -330,17 +341,33 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     allMatched,
     ...(languageNotice ? { languageNotice } : {}),
     ...(missingTopics?.length ? { missing: describeConstraints({ ...constraints, topics: missingTopics }) } : {}),
-    passages: hits.map((h) => {
-      const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
-      return {
-        ...versionOf(h.path, versions, year),
-        server: h.server, path: h.path, fileName: h.fileName, chunkIndex: h.chunkIndex, score: h.score, text: h.text,
-        ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow } : {}),
-        ...('section' in h && h.section ? { section: h.section } : {}),
-        ...('values' in h && h.values ? { values: h.values } : {}),
-      }
-    }),
+    passages: source === 'bylaws' ? await withAmendments(passages, versions, collection, inScope, toPassage) : passages,
   }
+}
+
+/**
+ * The amendment slips that amend a clause of the passages found, put right
+ * before the passage they amend (lib/rag/versions.ts withAmendingPassages).
+ * Only amending documents inside the search's scope; best effort: if one
+ * cannot be read, the passages are returned as found.
+ */
+async function withAmendments(
+  passages: RagPassage[], versions: VersionIndex, collection: string, inScope: Set<string> | null,
+  toPassage: (h: ChunkPayload & { score: number }) => RagPassage,
+): Promise<RagPassage[]> {
+  const names = amendingNames(passages, versions)
+  if (!names.length) return passages
+  const amending = new Map<string, RagPassage[]>()
+  for (const [path, v] of versions) {
+    if (!names.includes(v.fileName) || v.copyOf || (inScope && !inScope.has(path))) continue
+    try {
+      const rows = await listDocumentPassages(getOrgId(), collection, path)
+      amending.set(v.fileName, [...(amending.get(v.fileName) ?? []), ...rows.map((r) => toPassage({ ...r, score: 0 }))])
+    } catch (e) {
+      console.warn('[rag] amending document not read:', (e as Error).message.slice(0, 160))
+    }
+  }
+  return withAmendingPassages(passages, versions, amending)
 }
 
 /**
@@ -1074,12 +1101,18 @@ async function streamFromPassages(
   const draft = await streamPlainAnswer(messages, settings, () => {})
   const draftText = cleanCitations(draft.text).trim()
   if (!draftText) return { text: '', meta: null }
-  if (draftText.startsWith(NO_ANSWER)) return null
-  const cleanDraft = draftText.replace(NO_ANSWER, '').trim()
+  // A draft that says "not in the documents" although the search tied
+  // passages to every part of the question gets a second reading by the
+  // cross-check, which answers the parts the passages give ("compare the 2011
+  // and the current setback" was refused whole because the 2011 row was not
+  // found, though the current one was). Otherwise it is final.
+  const draftRefused = draftText.startsWith(NO_ANSWER)
+  if (draftRefused && !(r.allMatched && r.passages.length)) return null
+  const cleanDraft = draftRefused ? NO_ANSWER : draftText.replace(NO_ANSWER, '').trim()
 
   // Impossible figures in the draft (coverage 500%, FAR 55) are named to the
   // check, and any that still reach the answer are held back line by line.
-  const issues = impossibleFigures(cleanDraft)
+  const issues = draftRefused ? [] : impossibleFigures(cleanDraft)
   if (issues.length) console.warn('[rag] draft states impossible figures:', issues.join('; '))
   onStatus?.('Cross-checking the answer against the latest bylaws…')
   // The checked answer is read in full before anything is shown: its figures
@@ -1097,16 +1130,33 @@ async function streamFromPassages(
   if (checked === null) {
     // Gap D3: the check found no support, but a draft whose every figure is
     // in the passage it cites is a correct draft: keep it, never discard it.
-    if (draftVerifies(cleanDraft, r, question)) {
+    if (!draftRefused && draftVerifies(cleanDraft, r, question)) {
       console.warn('[rag] cross-check said not in the documents, but every figure of the draft is in its cited passages; showing the draft')
       return show(cleanDraft, draft.meta)
     }
     return null
   }
-  if (checked.text) return show(checked.text, checked.meta)
+  if (checked.text) {
+    // A checked answer none of whose figures is in a passage it cites (it
+    // cited none) would be shown as a page of "Figure not found": the draft
+    // stands in if it verifies, else the documents are taken not to answer.
+    if (!keepsAnyFigure(checked.text, r, question)) {
+      console.warn('[rag] no figure of the checked answer is in a passage it cites')
+      if (!draftRefused && draftVerifies(cleanDraft, r, question)) return show(cleanDraft, draft.meta)
+      return null
+    }
+    return show(checked.text, checked.meta)
+  }
+  if (draftRefused) return null
   // The check got no reply: show the draft rather than nothing.
   console.warn('[rag] answer cross-check got no reply; showing the unchecked draft')
   return show(cleanDraft, draft.meta)
+}
+
+/** False when the answer states figures and verification would remove every one of them. */
+export function keepsAnyFigure(answer: string, r: RagRetrieval, question: string): boolean {
+  const { removed, verified } = verifyAnswerNumbers({ answer, passages: shownPassages(r), question })
+  return verified > 0 || removed.length === 0
 }
 
 /** The passages the model was shown ([n] is the n-th). */

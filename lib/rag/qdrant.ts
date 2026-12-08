@@ -337,6 +337,40 @@ export function listDocumentPaths(organizationId: string, collection: string = C
   return paths
 }
 
+const passagesCache = new Map<string, { at: number; rows: Promise<ChunkPayload[]> }>()
+
+/**
+ * Every passage of one SHORT document (an amendment slip, a G.O.), in order,
+ * cached for 10 minutes. Refuses (throws) a document longer than `max`
+ * passages: this is for amendments, not for reading whole bye-laws.
+ */
+export function listDocumentPassages(organizationId: string, collection: string, path: string, max = 80): Promise<ChunkPayload[]> {
+  const key = `${organizationId}\u0000${collection}\u0000${path}`
+  const had = passagesCache.get(key)
+  if (had && Date.now() - had.at < DOCUMENTS_TTL_MS) return had.rows
+  const rows = (async () => {
+    const res = await withCollection(collection, () => getClient().scroll(collection, {
+      filter: { must: [
+        { key: 'organizationId', match: { value: organizationId } },
+        { key: 'path', match: { value: path } },
+      ] },
+      with_payload: true,
+      with_vector: false,
+      limit: max + 1,
+    }))
+    if (res.points.length > max) throw new Error(`${path.split('/').pop()}: more than ${max} passages, not an amendment slip`)
+    return res.points
+      .map((p) => p.payload as unknown as ChunkPayload)
+      .filter((pl) => pl?.organizationId === organizationId)
+      .map((pl) => guardPayload(pl))
+      .filter((pl): pl is ChunkPayload => pl !== null)
+      .sort((a, b) => a.chunkIndex - b.chunkIndex)
+  })()
+  rows.catch(() => passagesCache.delete(key))
+  passagesCache.set(key, { at: Date.now(), rows })
+  return rows
+}
+
 const headsCache = new Map<string, { at: number; heads: Promise<Map<string, string>> }>()
 
 /**
