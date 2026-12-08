@@ -31,7 +31,10 @@ fi
 echo "connector-deploy: shipping $SHA"
 git -c core.autocrlf=false archive "$REF" scripts/nas-connector scripts/ops | "${SSH[@]}" "rm -rf ~/forge-stage && mkdir -p ~/forge-stage && tar -x -C ~/forge-stage"
 
-"${SSH[@]}" bash -s -- "$SHA" "$STAMP" "$FILES" "$TESTS" <<'REMOTE'
+# ssh joins its arguments into one command line: quote each for the remote
+# shell, or FILES arrives as its first word only (only connector.py was
+# installed by every deploy before 8 Dec 2026).
+"${SSH[@]}" "bash -s -- '$SHA' '$STAMP' '$FILES' '$TESTS'" <<'REMOTE'
 set -euo pipefail
 SHA="$1"; STAMP="$2"; FILES="$3"; TESTS="$4"
 S=~/forge-stage/scripts/nas-connector
