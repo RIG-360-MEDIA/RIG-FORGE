@@ -184,7 +184,17 @@ const HINDI_SUBUSE: Record<string, string[]> = {
   shop: ['दुकान'], shops: ['दुकान', 'दुकानें'], office: ['कार्यालय'], offices: ['कार्यालय'],
 }
 
+/**
+ * An area that is the unit of a rate, not the plot: "ECS per 100 sq m of
+ * covered area", "प्रति 100 वर्गमीटर", "1 ECS / 100 sqm". Read as the plot,
+ * it limited a hospital-parking question to rows for 100 sq m plots and the
+ * parking table was never found.
+ */
+const RATE_AREA = new RegExp(String.raw`(?:\bper|\bevery|\beach|\bfor\s+each|प्रति|/|@)\s*(?:${NUMQ.replace('(', '(?:')}\s*)?(?:${AREA_UNITS.map((u) => u.re).join('|')})(?![\p{L}\p{M}])`, 'giu')
+export const withoutRateAreas = (s: string): string => s.replace(RATE_AREA, (m) => ' '.repeat(m.length))
+
 export function analyzeQuery(query: string): QueryConstraints {
+  query = withoutRateAreas(query.normalize('NFC'))
   let f = fold(query)
   for (const [re, to] of FRACTION_WORDS) f = f.replace(re, to)
   let area: number | null = null, areaAsAsked: string | null = null
