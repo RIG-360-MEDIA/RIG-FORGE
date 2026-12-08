@@ -106,8 +106,31 @@ def write(s: Settings, collection: str, out: str) -> int:
             w.writerow([r["server"], r["path"], r["status"], r.get("page_count"), *[rc.get(k, 0) for k in ROUTES],
                         len(tabs), sum(1 for t in tabs if t["issues"]), sum((r.get("chunks") or {}).values()),
                         (r.get("timings") or {}).get("total"), r.get("error", "")])
+    with open(os.path.join(out, "page-quality.md"), "w", encoding="utf-8") as f:
+        f.write(_markdown(collection, summ, failing))
     print(json.dumps({k: summ[k] for k in ("files", "pages", "route_share", "garbage_text_layer_rate", "tables", "chunks")}, ensure_ascii=False))
     return 0
+
+
+def _markdown(collection: str, s: dict, failing: list) -> str:
+    pages = s["pages"] or 1
+    lines = [f"# Page-quality report: {collection}", "",
+             f"Files: {s['files']}. Pages: {s['pages']}.", "", "## Pages per route", "", "| Route | Pages | Share |", "|---|---|---|"]
+    for k, v in sorted(s["routes"].items(), key=lambda kv: -kv[1]):
+        lines.append(f"| {k} | {v} | {v / pages:.1%} |")
+    lines += ["", f"- Garbage text-layer rate (pages with a text layer that could not be kept as is): **{s['garbage_text_layer_rate']:.1%}**",
+              f"- Unreadable after the pipeline (OCR failed, not indexed, listed for review): **{s['unreadable_after_pipeline_rate']:.1%}**",
+              f"- OCR: {s['ocr']}", f"- Kruti conversion vs OCR sample (CER): {s['convert_vs_ocr_cer']}",
+              f"- Tables: {s['tables']}", f"- Chunks: {s['chunks']}", f"- Seconds by step (sum over files): {s['seconds']}", "",
+              "## Top reasons", "", "| Route | Reason | Pages |", "|---|---|---|"]
+    lines += [f"| {r['route']} | {r['reason']} | {r['pages']} |" for r in s["top_reasons"]]
+    issues = Counter(i.split(":")[0] for t in failing for i in t["issues"])
+    lines += ["", "## Tables failing validation (full list: tables-review.json)", "", f"By issue: {dict(issues)}", ""]
+    lines += [f"- {t['path'].rsplit('/', 1)[-1]} p.{t['pages'][0]}-{t['pages'][1]} ({t['rows']}x{t['cols']}, {t['pieces']} piece(s)): {'; '.join(t['issues'][:3])}"
+              for t in failing[:25]]
+    if s["failed_files"]:
+        lines += ["", "## Failed files", ""] + [f"- {x['path']}: {x['error']}" for x in s["failed_files"]]
+    return "\n".join(lines) + "\n"
 
 
 def ocr_check(s: Settings, collection: str, n: int, out: str) -> int:
