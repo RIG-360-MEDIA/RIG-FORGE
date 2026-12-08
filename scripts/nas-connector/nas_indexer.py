@@ -41,13 +41,15 @@ import unicodedata
 
 from id_documents import is_identity_document
 from id_content import identity_reason
+import dedupe
+import deletes
+import file_rescue
+from docx_clean import docx_text, flags_text
 
 ID_DOC_MAX_PASSAGES = 10  # longer documents with an ID page are kept, masked
 import urllib.error
 import urllib.request
-import zipfile
 from collections import deque
-from xml.etree import ElementTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -74,6 +76,13 @@ WALK_EVERY = int(os.environ.get("NAS_INDEXER_WALK_EVERY", str(2 * 3600)))  # sec
 MAX_FILE_MB = int(os.environ.get("NAS_INDEXER_MAX_FILE_MB", "300"))
 MAX_TEXT_CHARS = int(os.environ.get("NAS_INDEXER_MAX_TEXT_CHARS", "5000000"))  # = Forge RAG_MAX_TEXT_CHARS
 MAX_ATTEMPTS = int(os.environ.get("NAS_INDEXER_MAX_ATTEMPTS", "4"))
+# Gap E5: an over-size PDF is streamed to a temporary file and read page by
+# page (never held in memory) up to this size; larger files are skipped.
+HUGE_PDF_MAX_MB = int(os.environ.get("NAS_INDEXER_HUGE_PDF_MAX_MB", "2048"))
+DEDUPE = os.environ.get("NAS_INDEXER_DEDUPE", "1") != "0"  # gap C7
+# Gap E5: GAVE_UP rows are re-queued once per value of this (bump it when the
+# extraction code changes in a way that may read them now).
+RESCUE_GENERATION = "2026-12-08-e5"
 EMBED_BATCH = 64
 UPSERT_BATCH = 256
 
@@ -245,14 +254,15 @@ def _file_filter(server, path, min_index=None):
     return {"must": must}
 
 
-def upsert(server, path, chunks, vectors):
+def upsert(server, path, chunks, vectors, flags=None):
     name = path.rsplit("/", 1)[-1]
+    extra = {"contentFlags": flags} if flags else {}  # gap E9: hidden content was removed
     for i in range(0, len(chunks), UPSERT_BATCH):
         pts = [{
             "id": point_id(server, path, j),
             "vector": vectors[j],
             "payload": {"organizationId": ORG, "server": server, "path": path, "fileName": name,
-                        "chunkIndex": j, "text": chunks[j]},
+                        "chunkIndex": j, "text": chunks[j], **extra},
         } for j in range(i, min(i + UPSERT_BATCH, len(chunks)))]
         qdrant("PUT", f"/collections/{COLLECTION}/points?wait=true", {"points": pts})
 
@@ -260,6 +270,22 @@ def upsert(server, path, chunks, vectors):
 def prune(server, path, keep):
     """Remove this file's points with chunkIndex >= keep (keep=0: all of them)."""
     qdrant("POST", f"/collections/{COLLECTION}/points/delete?wait=true", {"filter": _file_filter(server, path, keep)})
+
+
+def prune_everywhere(server, path):
+    """Gap A13: a deleted file's points go from every collection that may hold
+    it (the live one and any extra, e.g. the next index version)."""
+    for name in deletes.collections(COLLECTION):
+        try:
+            qdrant("POST", f"/collections/{name}/points/delete?wait=true", {"filter": _file_filter(server, path)})
+        except urllib.error.HTTPError as e:
+            if e.code != 404 or name == COLLECTION:  # an extra collection may not exist yet
+                raise
+
+
+def set_copies(c, server, path):
+    """Gap C7: payload `copies` on a canonical file's points."""
+    return dedupe.refresh_copies_payload(c, qdrant, COLLECTION, ORG, server, path)
 
 
 # ── Extraction ───────────────────────────────────────────────────────────────
@@ -307,15 +333,36 @@ DRAWING_SHEET_PT = 1300
 OCR_MAX_PAGES = int(os.environ.get("NAS_OCR_MAX_PAGES", "20"))
 
 
-def _pdf_text(b):
-    """Like the connector's extractor (text layer; OCR for unreadable pages),
-    reading bytes already fetched, and skipping OCR on drawing sheets."""
+def _open_pdf(b=None, filename=None):
+    """Gap E5: open a PDF; a damaged one is repaired with qpdf (pikepdf) first,
+    an encrypted one is opened with the empty password or one from the PDF
+    password list. Raises file_rescue.Skip when neither works."""
     import fitz
     try:
-        doc = fitz.open(stream=b, filetype="pdf")
+        doc = fitz.open(filename) if filename else fitz.open(stream=b, filetype="pdf")
     except Exception as e:
-        raise RuntimeError(f"PDF could not be opened: {type(e).__name__}")
+        fixed = file_rescue.repair_pdf(b) if b is not None else None
+        if not fixed:
+            raise file_rescue.Skip(f"damaged PDF: could not be opened or repaired ({type(e).__name__})")
+        try:
+            doc = fitz.open(stream=fixed, filetype="pdf")
+        except Exception:
+            raise file_rescue.Skip(f"damaged PDF: could not be opened or repaired ({type(e).__name__})")
     try:
+        return file_rescue.unlock(doc, file_rescue.pdf_passwords())
+    except file_rescue.Skip:
+        doc.close()
+        raise
+
+
+def _pdf_text(b=None, filename=None):
+    """Like the connector's extractor (text layer; OCR for unreadable pages),
+    reading bytes already fetched (or a temporary file for a huge PDF), and
+    skipping OCR on drawing sheets."""
+    doc = _open_pdf(b, filename)
+    try:
+        if filename:
+            return _pdf_pages_streamed(doc)
         pages = [p.get_text() for p in doc]
         bad = {i for i, t in enumerate(pages) if not connector._readable(t)}
         if len(bad) / (len(pages) or 1) < connector.UNREADABLE_DOC_SHARE:
@@ -355,6 +402,22 @@ def _pdf_text(b):
         doc.close()
 
 
+def _pdf_pages_streamed(doc):
+    """Gap E5 (over-size PDFs): text layer page by page, stopping at
+    MAX_TEXT_CHARS; no OCR (a 300 MB+ file is almost always drawings or a
+    scan set far beyond the OCR cap)."""
+    parts, size, n = [], 0, 0
+    for page in doc:
+        t = page.get_text()
+        n += 1
+        if connector._readable(t):
+            parts.append(t)
+            size += len(t)
+        if size > MAX_TEXT_CHARS:
+            break
+    return "\n\n".join(parts).strip(), f"over-size PDF read page by page ({n} of {doc.page_count} pages, text layer only)"
+
+
 def _decode(b):
     if b.startswith(b"\xff\xfe") or b.startswith(b"\xfe\xff"):
         return b.decode("utf-16", errors="replace")
@@ -362,27 +425,6 @@ def _decode(b):
         return b.decode("utf-8")
     except UnicodeDecodeError:
         return b.decode("cp1252", errors="replace")
-
-
-_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-
-
-def _docx_text(b):
-    with zipfile.ZipFile(io.BytesIO(b)) as z:
-        root = ElementTree.fromstring(z.read("word/document.xml"))
-    paras = []
-    for p in root.iter(_W + "p"):
-        parts = []
-        for x in p.iter():
-            if x.tag == _W + "t":
-                parts.append(x.text or "")
-            elif x.tag == _W + "tab":
-                parts.append("\t")
-            elif x.tag in (_W + "br", _W + "cr"):
-                parts.append("\n")
-        paras.append("".join(parts))
-    # Paragraphs separated by a blank line, as mammoth's raw text does.
-    return "\n\n".join(x for x in paras if x.strip())
 
 
 def _sheet_text(b, ext):
@@ -406,36 +448,96 @@ def _sheet_text(b, ext):
     return "\n\n".join(out)
 
 
+def _xls_text(b):
+    """Old binary Excel; LibreOffice converts what xlrd cannot read."""
+    try:
+        return _sheet_text(b, "xls")
+    except Exception as e:
+        if type(e).__name__ != "XLRDError" and not isinstance(e, AssertionError):
+            raise
+        return _sheet_text(file_rescue.soffice_convert(b, "xls", "xlsx"), "xlsx")
+
+
+_SAME_KIND = {("text", "txt"), ("text", "csv"), ("text", "tsv"), ("text", "md")}
+
+
 def extract(server, path, ext):
-    """-> (text, note) or raises with a reason."""
+    """-> (text, note, flags) or raises with a reason (file_rescue.Skip for a
+    permanent one). The file's CONTENT picks the reader (gap E5): an .xlsx
+    that is an old binary workbook, an .xls that is an HTML table, a .pdf that
+    is a macOS resource fork."""
     b = _fetch(server, path)
-    if ext == "pdf":
-        text, note = _pdf_text(b)
-        return text[:MAX_TEXT_CHARS], note
-    if ext == "docx":
-        text = _docx_text(b)
-    elif ext in ("xlsx", "xls"):
-        text = _sheet_text(b, ext)
+    kind = file_rescue.real_kind(ext, b)
+    note = None if kind == ext or (kind, ext) in _SAME_KIND else f"read as {kind} (named .{ext})"
+    flags = None
+    if kind == "pdf":
+        text, pdf_note = _pdf_text(b)
+        note = "; ".join(x for x in (note, pdf_note) if x) or None
+    elif kind == "docx":
+        text, found = docx_text(b)  # gap E9: hidden text, tracked-change ghosts, comments removed
+        flags = flags_text(found)
+    elif kind == "doc":
+        text, found = docx_text(file_rescue.soffice_convert(b, "doc", "docx"))
+        flags = flags_text(found)
+    elif kind == "xlsx":
+        text = _sheet_text(b, "xlsx")
+    elif kind == "xls":
+        text = _xls_text(b)
+    elif kind == "html":
+        text = file_rescue.html_text(b)
+    elif kind == "rtf":
+        text = file_rescue.rtf_text(b)
     else:
         text = _decode(b)
-    return text[:MAX_TEXT_CHARS], None
+    return text[:MAX_TEXT_CHARS], note, flags
+
+
+def extract_huge_pdf(server, path):
+    """Gap E5: a PDF over MAX_FILE_MB, streamed to a temporary file and read
+    page by page."""
+    conn, share = _session(server)
+    with tempfile.NamedTemporaryFile(prefix="nas-huge-", suffix=".pdf") as f:
+        try:
+            conn.retrieveFile(share, path, f)
+        except Exception:
+            _drop_session(server)
+            raise
+        f.flush()
+        text, note = _pdf_text(filename=f.name)
+    return text[:MAX_TEXT_CHARS], note, None
 
 
 # ── State ────────────────────────────────────────────────────────────────────
 
 def db():
     os.makedirs(os.path.dirname(STATE_DB), exist_ok=True)
-    c = sqlite3.connect(STATE_DB)
+    c = sqlite3.connect(STATE_DB, timeout=30)
     c.execute("""CREATE TABLE IF NOT EXISTS files (
         server TEXT, path TEXT, size INTEGER, mtime INTEGER,
-        status TEXT,            -- PENDING | INDEXED | NO_TEXT | ID_DOC | FAILED | GAVE_UP
+        status TEXT,            -- PENDING | INDEXED | NO_TEXT | ID_DOC | DUPLICATE | SKIPPED | FAILED | GAVE_UP
         chunks INTEGER DEFAULT 0, content_hash TEXT, error TEXT,
         attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0,
         indexed_at REAL, seen_walk INTEGER,
         PRIMARY KEY (server, path))""")
     c.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+    if "flags" not in {r[1] for r in c.execute("PRAGMA table_info(files)")}:
+        c.execute("ALTER TABLE files ADD COLUMN flags TEXT")  # gap E9: hidden content removed
     c.commit()
+    dedupe.ensure_columns(c)
+    deletes.ensure_table(c)
     return c
+
+
+def requeue_gave_up_once(c):
+    """Gap E5: files that gave up on older code get one more try on this code
+    (attempts set so a single new failure gives up again)."""
+    if meta_get(c, "rescue_generation") == RESCUE_GENERATION:
+        return 0
+    n = c.execute("UPDATE files SET status='PENDING', attempts=?, next_try=0 WHERE status='GAVE_UP'",
+                  (MAX_ATTEMPTS - 1,)).rowcount
+    meta_set(c, "rescue_generation", RESCUE_GENERATION)
+    log(f"re-queued {n} gave-up file(s) once for {RESCUE_GENERATION}")
+    return n
 
 
 def meta_get(c, k, default=None):
@@ -450,11 +552,13 @@ def meta_set(c, k, v):
 
 # ── Walk ─────────────────────────────────────────────────────────────────────
 
-def walk(server):
-    """All indexable files on a share -> (dict path -> (size, mtime), complete)."""
+def walk(server, root="/", skip_bylaws=True):
+    """All indexable files on a share (under `root`) -> (dict path -> (size,
+    mtime), complete). The bylaws job (bylaws_job.py) walks only the bylaws
+    folder, with skip_bylaws=False."""
     conn, share = connector._connect(server)
     found, complete = {}, True
-    q = deque(["/"])
+    q = deque([root])
     try:
         while q:
             p = q.popleft()
@@ -468,11 +572,15 @@ def walk(server):
                     continue
                 fp = p.rstrip("/") + "/" + f.filename
                 if f.isDirectory:
-                    if not connector.DENY_DIR.search(f.filename) and not JUNK_DIR.match(f.filename) and not BYLAWS.search(fp + "/"):
+                    if not connector.DENY_DIR.search(f.filename) and not JUNK_DIR.match(f.filename) \
+                            and not (skip_bylaws and BYLAWS.search(fp + "/")):
                         q.append(fp)
                     continue
                 ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
-                if ext not in EXTS or f.filename.startswith("~$") or JUNK_FILE.match(f.filename) or BYLAWS.search(fp):
+                # "~$" = Office lock files; "._" = macOS AppleDouble resource
+                # forks (26 of the GAVE_UP "PDFs", gap E5): not documents.
+                if ext not in EXTS or f.filename.startswith(("~$", "._")) or JUNK_FILE.match(f.filename) \
+                        or (skip_bylaws and BYLAWS.search(fp)):
                     continue
                 # Gap A1: identity and financial documents are never indexed. Left
                 # out of `found`, so a complete walk also removes any old points.
@@ -497,30 +605,13 @@ def sync_walk(c):
         except Exception as e:
             log(f"walk {server} failed: {type(e).__name__}: {e}")
             continue
-        known = {p: (s, m, st) for p, s, m, st in c.execute("SELECT path, size, mtime, status FROM files WHERE server=?", (server,))}
-        new = changed = 0
-        for p, (size, mtime) in found.items():
-            k = known.get(p)
-            if k is None:
-                c.execute("INSERT INTO files (server, path, size, mtime, status, seen_walk) VALUES (?,?,?,?, 'PENDING', ?)", (server, p, size, mtime, walk_no))
-                new += 1
-            elif (k[0], k[1]) != (size, mtime):
-                c.execute("UPDATE files SET size=?, mtime=?, status='PENDING', attempts=0, next_try=0, seen_walk=? WHERE server=? AND path=?",
-                          (size, mtime, walk_no, server, p))
-                changed += 1
-            else:
-                c.execute("UPDATE files SET seen_walk=? WHERE server=? AND path=?", (walk_no, server, p))
+        new, changed = record_walk(c, server, found, walk_no)
         gone = 0
         if complete:
             # Only a complete walk proves a file is gone (a folder that failed
-            # to list would otherwise look like deleted files).
-            for (p,) in c.execute("SELECT path FROM files WHERE server=? AND seen_walk<?", (server, walk_no)).fetchall():
-                try:
-                    prune(server, p, 0)
-                    c.execute("DELETE FROM files WHERE server=? AND path=?", (server, p))
-                    gone += 1
-                except Exception as e:
-                    log(f"remove {server}:{p} failed: {e}")
+            # to list would otherwise look like deleted files). Gap A13.
+            gone = remove_missing(c, server, walk_no)
+            meta_set(c, f"walk_complete:{server}", json.dumps({"walk": walk_no, "at": int(time.time()), "files": len(found)}))
         c.commit()
         log(f"walk {server}: {len(found)} indexable files, {new} new, {changed} changed, {gone} removed, "
             f"{'complete' if complete else 'INCOMPLETE (no removals)'}, {time.time() - t0:.0f}s")
@@ -530,9 +621,71 @@ def sync_walk(c):
     return total_new, total_changed, total_gone
 
 
+def record_walk(c, server, found, walk_no):
+    """Queue new and changed files; mark every listed file as seen."""
+    known = {p: (s, m, st) for p, s, m, st in c.execute("SELECT path, size, mtime, status FROM files WHERE server=?", (server,))}
+    new = changed = 0
+    for p, (size, mtime) in found.items():
+        k = known.get(p)
+        if k is None:
+            c.execute("INSERT INTO files (server, path, size, mtime, status, seen_walk) VALUES (?,?,?,?, 'PENDING', ?)", (server, p, size, mtime, walk_no))
+            new += 1
+        elif (k[0], k[1]) != (size, mtime):
+            c.execute("UPDATE files SET size=?, mtime=?, status='PENDING', attempts=0, next_try=0, seen_walk=? WHERE server=? AND path=?",
+                      (size, mtime, walk_no, server, p))
+            changed += 1
+        else:
+            c.execute("UPDATE files SET seen_walk=? WHERE server=? AND path=?", (walk_no, server, p))
+    return new, changed
+
+
+def remove_missing(c, server, walk_no):
+    """Gap A13: tombstone files missing from a complete walk (see deletes.py);
+    a removed canonical copy hands over to one of its duplicates (C7)."""
+    canon_to_refresh = set()
+
+    def on_removed(srv, path):
+        row = c.execute("SELECT status, canonical_server, canonical_path FROM files WHERE server=? AND path=?", (srv, path)).fetchone()
+        if row and row[0] == "DUPLICATE" and row[1]:
+            canon_to_refresh.add((row[1], row[2]))
+        dedupe.requeue_dependants(c, srv, path)
+
+    removed, held, errors = deletes.remove_gone(c, server, walk_no, prune_everywhere, on_removed)
+    for e in errors[:20]:
+        log(f"remove {server}:{e}")
+    if held:
+        log(f"walk {server}: removals {held}")
+    meta_set(c, f"removal_held:{server}", held or "")
+    for cs, cp in canon_to_refresh:
+        try:
+            set_copies(c, cs, cp)
+        except Exception as e:
+            log(f"copies payload {cs}:{cp} failed: {e}")
+    return removed
+
+
 # ── Index one file ───────────────────────────────────────────────────────────
 
 BACKOFF = [15 * 60, 3600, 6 * 3600, 24 * 3600]
+
+
+def _read(server, path, ext, size):
+    """-> (text, note, flags). Gap E5: an over-size PDF is read page by page
+    from a temporary file; other over-size files are skipped with a reason."""
+    if size > MAX_FILE_MB * 1024 * 1024:
+        if ext != "pdf" or size > HUGE_PDF_MAX_MB * 1024 * 1024:
+            raise file_rescue.Skip(f"file is {size / 1048576:.0f} MB, over the {MAX_FILE_MB} MB limit"
+                                   + ("" if ext == "pdf" else " (only PDFs are read page by page)"))
+        return extract_huge_pdf(server, path)
+    return extract(server, path, ext)
+
+
+def _refresh_old_canonical(c, old, new=None):
+    if old and old[0] and tuple(old) != tuple(new or ()):
+        try:
+            set_copies(c, old[0], old[1])
+        except Exception as e:
+            log(f"copies payload {old[0]}:{old[1]} failed: {e}")
 
 
 def index_one(c, server, path, size):
@@ -541,21 +694,22 @@ def index_one(c, server, path, size):
         c.execute("UPDATE files SET status='INDEXED', chunks=0, error='empty file', attempts=0 WHERE server=? AND path=?", (server, path))
         c.commit()
         return "empty file"
-    if size > MAX_FILE_MB * 1024 * 1024:
-        c.execute("UPDATE files SET status='GAVE_UP', error=? WHERE server=? AND path=?",
-                  (f"file is {size / 1048576:.0f} MB, over the {MAX_FILE_MB} MB limit", server, path))
-        c.commit()
-        return "skipped"
+    row = c.execute("SELECT content_hash, chunks, status, canonical_server, canonical_path FROM files WHERE server=? AND path=?",
+                    (server, path)).fetchone()
+    old_canon = (row[3], row[4]) if row and row[2] == "DUPLICATE" else None
     try:
-        text, note = extract(server, path, ext)
+        text, note, flags = _read(server, path, ext, size)
         h = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
-        row = c.execute("SELECT content_hash, chunks FROM files WHERE server=? AND path=?", (server, path)).fetchone()
         if row and row[0] == h:
-            # Same text as before: keep NO_TEXT for a file that had no readable passage (E6).
-            c.execute("UPDATE files SET status=CASE WHEN status='ID_DOC' THEN 'ID_DOC' WHEN coalesce(chunks,0)=0 THEN 'NO_TEXT' ELSE 'INDEXED' END, "
+            # Same text as before: keep NO_TEXT for a file that had no readable
+            # passage (E6), and ID_DOC / DUPLICATE as they were (A1, C7).
+            c.execute("UPDATE files SET status=CASE WHEN status IN ('ID_DOC','DUPLICATE') THEN status "
+                      "WHEN coalesce(chunks,0)=0 THEN 'NO_TEXT' ELSE 'INDEXED' END, "
                       "error=CASE WHEN coalesce(chunks,0)=0 THEN error ELSE NULL END, attempts=0 WHERE server=? AND path=?", (server, path))
             c.commit()
             return "unchanged"
+        # New text: this file is no longer the indexed copy its duplicates point at (C7).
+        requeued = dedupe.requeue_dependants(c, server, path)
         chunks = substantive(chunk_text(text))
         # Gap A1: a short document whose text is an ID card, PAN card, passport
         # or ITR/Form 16/statement is never embedded (named like "scan001.pdf",
@@ -564,28 +718,58 @@ def index_one(c, server, path, size):
         reason = identity_reason("\n".join(chunks[:3])) if 0 < len(chunks) <= ID_DOC_MAX_PASSAGES else None
         if reason:
             prune(server, path, 0)
-            c.execute("UPDATE files SET status='ID_DOC', chunks=0, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=? "
-                      "WHERE server=? AND path=?", (h, f"identity document by content ({reason}); not indexed", time.time(), server, path))
+            c.execute("UPDATE files SET status='ID_DOC', chunks=0, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=?, "
+                      "canonical_server=NULL, canonical_path=NULL WHERE server=? AND path=?",
+                      (h, f"identity document by content ({reason}); not indexed", time.time(), server, path))
             c.commit()
+            _refresh_old_canonical(c, old_canon)
             return "identity document (not indexed)"
         # Gap A1: in a longer document, a passage that IS an ID page (an
         # owner's Aadhaar in a PMAY or RERA file) is dropped; the rest stays.
         chunks = [ch for ch in chunks if not identity_reason(ch)]
+        # Gap C7: the same text is already indexed from another copy.
+        canon = dedupe.find_canonical(c, h, server, path) if DEDUPE and chunks else None
+        if canon:
+            prune(server, path, 0)
+            dedupe.mark_duplicate(c, server, path, h, canon, time.time())
+            c.execute("UPDATE files SET flags=? WHERE server=? AND path=?", (flags, server, path))
+            c.commit()
+            set_copies(c, canon[0], canon[1])
+            _refresh_old_canonical(c, old_canon, canon)
+            return f"duplicate of {canon[0]}:{canon[1]}"
         if chunks:
-            upsert(server, path, chunks, embed(chunks))
+            upsert(server, path, chunks, embed(chunks), flags)
         prune(server, path, len(chunks))
         if not chunks:
             # Gap E6: no readable passage is not "indexed". NO_TEXT rows are
             # listed for review (a scan needing OCR, a broken font map) and are
             # not retried until the file changes.
-            c.execute("UPDATE files SET status='NO_TEXT', chunks=0, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=? "
-                      "WHERE server=? AND path=?", (h, "no passage had enough readable text; needs OCR or review", time.time(), server, path))
+            c.execute("UPDATE files SET status='NO_TEXT', chunks=0, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=?, "
+                      "flags=?, canonical_server=NULL, canonical_path=NULL WHERE server=? AND path=?",
+                      (h, "no passage had enough readable text; needs OCR or review", time.time(), flags, server, path))
             c.commit()
+            _refresh_old_canonical(c, old_canon)
             return "no readable text"
-        c.execute("UPDATE files SET status='INDEXED', chunks=?, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=? "
-                  "WHERE server=? AND path=?", (len(chunks), h, note, time.time(), server, path))
+        c.execute("UPDATE files SET status='INDEXED', chunks=?, content_hash=?, error=?, attempts=0, next_try=0, indexed_at=?, "
+                  "flags=?, canonical_server=NULL, canonical_path=NULL WHERE server=? AND path=?",
+                  (len(chunks), h, note, time.time(), flags, server, path))
         c.commit()
-        return f"{len(chunks)} passages"
+        _refresh_old_canonical(c, old_canon)
+        extra = f", hidden content removed ({flags})" if flags else ""
+        return f"{len(chunks)} passages{extra}" + (f"; {requeued} copies re-queued" if requeued else "")
+    except file_rescue.Skip as e:
+        # Gap E5: a permanent, known reason. Not retried until the file changes;
+        # nothing from an older readable version stays searchable.
+        try:
+            prune(server, path, 0)
+        except Exception as pe:
+            log(f"prune {server}:{path} failed: {pe}")
+        dedupe.requeue_dependants(c, server, path)
+        c.execute("UPDATE files SET status='SKIPPED', chunks=0, error=?, attempts=0, next_try=0, indexed_at=?, "
+                  "canonical_server=NULL, canonical_path=NULL WHERE server=? AND path=?", (str(e)[:300], time.time(), server, path))
+        c.commit()
+        _refresh_old_canonical(c, old_canon)
+        return f"skipped ({str(e)[:80]})"
     except Exception as e:
         reason = f"{type(e).__name__}: {str(e)[:300]}"
         a = (c.execute("SELECT attempts FROM files WHERE server=? AND path=?", (server, path)).fetchone() or [0])[0] + 1
@@ -599,12 +783,42 @@ def index_one(c, server, path, size):
 def write_status(c, extra=None):
     counts = dict(c.execute("SELECT status, count(*) FROM files GROUP BY status").fetchall())
     passages = c.execute("SELECT coalesce(sum(chunks),0) FROM files WHERE status='INDEXED'").fetchone()[0]
+    week = time.time() - 7 * 86400
+    held = {k.split(":", 1)[1]: v for k, v in c.execute("SELECT k, v FROM meta WHERE k LIKE 'removal_held:%' AND v<>''")}
     s = {"updated": int(time.time()), "collection": COLLECTION, "files": counts, "passages": passages,
-         "last_walk": int(meta_get(c, "last_walk", "0")), **(extra or {})}
+         "last_walk": int(meta_get(c, "last_walk", "0")),
+         "duplicates": dedupe.counts(c),
+         "tombstones": {"total": c.execute("SELECT count(*) FROM tombstones").fetchone()[0],
+                        "last7d": c.execute("SELECT count(*) FROM tombstones WHERE removed_at>?", (week,)).fetchone()[0]},
+         "hiddenContentFiles": c.execute("SELECT count(*) FROM files WHERE flags IS NOT NULL AND flags<>''").fetchone()[0],
+         **({"removalsHeld": held} if held else {}), **(extra or {})}
     tmp = STATUS_FILE + ".tmp"
     with open(tmp, "w") as f:
         json.dump(s, f)
     os.replace(tmp, STATUS_FILE)
+
+
+def dedupe_existing(c, apply):
+    """Gap C7 for files indexed before dedupe existed: print counts; with
+    apply, delete the copies' points and mark them DUPLICATE."""
+    groups = dedupe.plan(c)
+    copies = sum(len(g[2]) for g in groups)
+    passages = 0
+    for _, _, cps in groups:
+        for s_, p_ in cps:
+            passages += (c.execute("SELECT coalesce(chunks,0) FROM files WHERE server=? AND path=?", (s_, p_)).fetchone() or [0])[0]
+    summary = {"groups": len(groups), "copies": copies, "passagesToRemove": passages,
+               "crossDrive": sum(1 for _, cn, cps in groups if any(s_ != cn[0] for s_, _ in cps))}
+    log(f"dedupe plan: {json.dumps(summary)}")
+    if not apply:
+        return summary
+    collapsed, done, errors = dedupe.apply_plan(c, groups, lambda s_, p_: prune(s_, p_, 0),
+                                                lambda s_, p_: set_copies(c, s_, p_), time.time())
+    for e in errors[:20]:
+        log(f"dedupe error {e}")
+    log(f"dedupe applied: {collapsed} copies collapsed into {done} canonical files, {len(errors)} errors")
+    write_status(c)
+    return {**summary, "collapsed": collapsed, "done": done, "errors": len(errors)}
 
 
 def main():
@@ -612,11 +826,16 @@ def main():
     ap = argparse.ArgumentParser(description="Whole-NAS content indexer")
     ap.add_argument("--walk-only", action="store_true", help="walk the shares, update the queue, print counts, exit")
     ap.add_argument("--max-files", type=int, default=0, help="index at most N files, then exit (testing)")
+    ap.add_argument("--dedupe", choices=("plan", "apply"), help="gap C7: collapse duplicates already indexed (plan = counts only)")
     args = ap.parse_args()
 
     c = db()
     ensure_collection()
     log(f"indexer up: org={ORG} collection={COLLECTION} model={MODEL} exts={sorted(EXTS)}")
+    if args.dedupe:
+        dedupe_existing(c, apply=args.dedupe == "apply")
+        return
+    requeue_gave_up_once(c)
     if args.walk_only:
         sync_walk(c)
         write_status(c)
