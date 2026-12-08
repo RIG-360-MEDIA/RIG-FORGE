@@ -51,7 +51,8 @@
         "clause": { "type": "string" },
         "status": { "enum": ["notified", "draft", "superseded", "withdrawn", "model", "guidance"] },
         "as_of": { "type": "string", "format": "date" },
-        "date": { "type": "string", "description": "The document's own date (notification / G.O.), as printed" }
+        "date": { "type": "string", "description": "The document's own date (notification / G.O.), as printed" },
+        "same_content": { "type": "array", "items": { "type": "string" }, "description": "Other file names in the library with the same content (byte-identical copies): a passage of a copy is a passage of this document" }
       }
     },
     "older_source": {
@@ -63,7 +64,8 @@
         "file": { "type": "string", "description": "File name as in the library" },
         "page": { "type": "integer", "minimum": 1 },
         "date": { "type": "string", "description": "Its date, as printed" },
-        "value": { "type": "string", "description": "Its figure, exactly as printed (must differ from expected.value)" }
+        "value": { "type": "string", "description": "Its figure, exactly as printed (must differ from expected.value)" },
+        "same_content": { "type": "array", "items": { "type": "string" }, "description": "Other file names with the same content (byte-identical copies)" }
       }
     },
     "asks_history": { "type": "boolean", "description": "The question asks for history / comparison / the older version: showing it is right" },

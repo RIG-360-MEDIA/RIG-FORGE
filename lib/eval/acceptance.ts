@@ -25,6 +25,13 @@ export interface AcceptanceItem {
   olderFile?: string
   /** The question asks for history / comparison: the older one may be shown. */
   asksHistory?: boolean
+  /**
+   * The same document under other names (byte-identical copies in the
+   * library, e.g. one PDF in two folders under two names). A passage or
+   * citation of a copy is a passage or citation of the document itself.
+   */
+  latestCopies?: string[]
+  olderCopies?: string[]
 }
 
 export interface ShownPassage extends NumberSource {
@@ -34,9 +41,38 @@ export interface ShownPassage extends NumberSource {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+/** The file is the latest document or a same-content copy of it. */
+export function isLatestDocument(fileName: string, item: AcceptanceItem): boolean {
+  return [item.latestFile, ...(item.latestCopies ?? [])].some((f) => same(fileName, f))
+}
+
+/** The file is the older document or a same-content copy of it. */
+export function isOlderDocument(fileName: string, item: AcceptanceItem): boolean {
+  return !!item.olderFile && [item.olderFile, ...(item.olderCopies ?? [])].some((f) => same(fileName, f))
+}
+
+/**
+ * Same-content copies of `fileName` by the registry's duplicate links
+ * (evidence.review.duplicateOf: the path of the copy kept as the original),
+ * followed both ways and transitively. The file itself is not in the result.
+ */
+export function sameContentCopies(rows: Array<{ path: string; fileName: string; duplicateOf: string | null }>, fileName: string): string[] {
+  const byPath = new Map(rows.map((r) => [r.path, r]))
+  const links = new Map<string, Set<string>>()
+  const link = (a: string, b: string) => { links.set(a, (links.get(a) ?? new Set()).add(b)); links.set(b, (links.get(b) ?? new Set()).add(a)) }
+  for (const r of rows) if (r.duplicateOf && byPath.has(r.duplicateOf)) link(r.path, r.duplicateOf)
+  const seen = new Set(rows.filter((r) => same(r.fileName, fileName)).map((r) => r.path))
+  const queue = [...seen]
+  while (queue.length) {
+    for (const next of links.get(queue.pop()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
+  }
+  const names = new Set([...seen].map((p) => byPath.get(p)!.fileName).filter((n) => !same(n, fileName)))
+  return [...names].sort()
+}
+
 /** Check 1, retrieval half: the first passage the model is given is from the latest document. */
 export function firstPassageIsLatest(passages: ShownPassage[], item: AcceptanceItem): boolean {
-  return !!passages[0] && same(passages[0].fileName, item.latestFile)
+  return !!passages[0] && isLatestDocument(passages[0].fileName, item)
 }
 
 /** The [n]s an answer cites, in order, within the passages shown. */
@@ -57,7 +93,7 @@ export function answerBody(answer: string): string {
 /** Check 1, answer half: the document the answer cites first is the latest one, and its figure is the expected one. */
 export function answeredFromLatest(answer: string, passages: ShownPassage[], item: AcceptanceItem): boolean {
   const first = citedIn(answerBody(answer), passages.length)[0]
-  if (!first || !same(passages[first - 1]!.fileName, item.latestFile)) return false
+  if (!first || !isLatestDocument(passages[first - 1]!.fileName, item)) return false
   if (!item.expectedValue) return true
   return scoreNumeric(answerBody(answer), { value: item.expectedValue, unit: item.unit ?? 'none' }).verdict === 'correct'
 }
@@ -82,7 +118,7 @@ export function olderShownOnlyIfAskedOrMarked(answer: string, passages: ShownPas
   if (item.asksHistory) return true
   const older = passages
     .map((p, i) => ({ p, n: i + 1 }))
-    .filter(({ p }) => p.superseded || (item.olderFile && same(p.fileName, item.olderFile)))
+    .filter(({ p }) => p.superseded || isOlderDocument(p.fileName, item))
   const cites = new Set(citedIn(answer, passages.length))
   const shown = older.filter(({ p, n }) => cites.has(n) || answer.includes(p.fileName))
   return shown.every(({ p }) => new RegExp(`${p.fileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^\\n]*Superseded|Superseded[^\\n]*${p.fileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(answer))
@@ -91,5 +127,5 @@ export function olderShownOnlyIfAskedOrMarked(answer: string, passages: ShownPas
 /** Check 4, retrieval half: no older-version passage reaches the model unmarked unless history was asked. */
 export function olderPassagesMarked(passages: ShownPassage[], item: AcceptanceItem): boolean {
   if (item.asksHistory || !item.olderFile) return true
-  return passages.filter((p) => same(p.fileName, item.olderFile!)).every((p) => p.superseded === true)
+  return passages.filter((p) => isOlderDocument(p.fileName, item)).every((p) => p.superseded === true)
 }
