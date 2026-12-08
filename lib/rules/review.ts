@@ -155,3 +155,49 @@ export function databaseRefusal(err: unknown): string | null {
   if (check) return `The database refused this row (${check}).`
   return null
 }
+
+/** Ends of a [lo,hi) literal; null side = open. */
+function ends(lit: RangeLiteral): { lo: number | null; hi: number | null } | null {
+  if (!lit) return null
+  const m = RANGE.exec(lit)
+  if (!m) return null
+  return { lo: m[2] === undefined ? null : Number(m[2]), hi: m[3] === undefined ? null : Number(m[3]) }
+}
+
+export interface BandRow {
+  id: string
+  parameter: string
+  useType: string
+  terrain: string | null
+  roadWidthRange: RangeLiteral
+  plotAreaRange: RangeLiteral
+  reviewStatus: string
+}
+
+/**
+ * Band continuity check for the review screen (plan S1.5.2): within one case
+ * (parameter, use, terrain, road band), plot bands of the live rows (proposed
+ * and approved) should follow on without gaps or overlaps. Warnings only: a
+ * table may really leave a gap; the reviewer decides.
+ */
+export function bandWarnings(rows: readonly BandRow[]): string[] {
+  const live = rows.filter((r) => r.reviewStatus === 'proposed' || r.reviewStatus === 'approved')
+  const groups = new Map<string, BandRow[]>()
+  for (const r of live) {
+    const key = [r.parameter, r.useType, r.terrain ?? 'both', r.roadWidthRange ?? 'any road'].join(' | ')
+    groups.set(key, [...(groups.get(key) ?? []), r])
+  }
+  const out: string[] = []
+  for (const [key, list] of groups) {
+    const banded = list.map((r) => ({ r, e: ends(r.plotAreaRange) })).filter((x) => x.e) as Array<{ r: BandRow; e: { lo: number | null; hi: number | null } }>
+    if (banded.length < 2) continue
+    banded.sort((a, b) => (a.e.lo ?? -Infinity) - (b.e.lo ?? -Infinity))
+    for (let i = 1; i < banded.length; i++) {
+      const prev = banded[i - 1]!.e
+      const cur = banded[i]!.e
+      if (prev.hi === null || (cur.lo !== null && prev.hi > cur.lo)) out.push(`${key}: plot bands overlap near ${cur.lo ?? 0} sq m`)
+      else if (cur.lo !== null && prev.hi < cur.lo) out.push(`${key}: gap from ${prev.hi} to ${cur.lo} sq m`)
+    }
+  }
+  return out
+}

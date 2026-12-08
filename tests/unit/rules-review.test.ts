@@ -71,3 +71,12 @@ test('trigger and check errors are shown in plain words', () => {
   assert.match(databaseRefusal(new Error('new row violates check constraint "Rule_sane_values"')) ?? '', /Rule_sane_values/)
   assert.equal(databaseRefusal(new Error('connection reset')), null)
 })
+
+test('band continuity: gaps and overlaps among live rows are flagged', async () => {
+  const { bandWarnings } = await import('../../lib/rules/review')
+  const row = (id: string, plot: string | null, status = 'proposed') => ({ id, parameter: 'far', useType: 'residential', terrain: null, roadWidthRange: null, plotAreaRange: plot, reviewStatus: status })
+  assert.deepEqual(bandWarnings([row('a', '[0,150)'), row('b', '[150,250)'), row('c', '[250,)')]), [])
+  assert.match(bandWarnings([row('a', '[0,150)'), row('b', '[200,250)')])[0] ?? '', /gap from 150 to 200/)
+  assert.match(bandWarnings([row('a', '[0,200)', 'approved'), row('b', '[150,250)')])[0] ?? '', /overlap/)
+  assert.deepEqual(bandWarnings([row('a', '[0,200)', 'superseded'), row('b', '[150,250)')]), [], 'superseded rows ignored')
+})
