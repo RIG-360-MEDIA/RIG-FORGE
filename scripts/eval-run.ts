@@ -41,8 +41,8 @@ interface Item {
   case?: { state?: string; area?: 'central' | 'all-states' }
   expected?: { value?: string; unit?: string }
   expected_behaviour?: string
-  source?: { file: string; page: number }
-  older_source?: { file: string; value?: string }
+  source?: { file: string; page: number; same_content?: string[] }
+  older_source?: { file: string; value?: string; same_content?: string[] }
   asks_history?: boolean
   split?: string
 }
@@ -74,6 +74,11 @@ async function main() {
   const acc = await import('../lib/eval/acceptance')
   const { runWithOrg } = await import('../lib/tenant-context')
 
+  // Same-content copies (one PDF under two names) count as the document
+  // itself: the item's own list plus the registry's duplicate links.
+  const registry = items.some((i) => i.older_source) ? await registryCopies(org, runWithOrg) : []
+  const copiesOf = (file: string, listed: string[] = []) => [...new Set([...listed, ...acc.sameContentCopies(registry, file)])].filter((f) => f.toLowerCase() !== file.toLowerCase()).sort()
+
   const rows: Array<Record<string, unknown>> = []
   for (const item of items) {
     const row: Record<string, unknown> = { id: item.id, type: item.type, language: item.language, state: item.case?.state ?? null, split: item.split ?? 'dev' }
@@ -82,10 +87,16 @@ async function main() {
       const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, 8, scope))
       if (item.source?.file) row.rank = sc.firstHitRank(r.passages.map((p) => p.fileName), item.source.file)
       const accItem = item.older_source && item.source?.file
-        ? { question: item.question, latestFile: item.source.file, expectedValue: item.expected?.value, unit: (item.expected?.unit ?? 'none') as never, olderFile: item.older_source.file, asksHistory: item.asks_history === true }
+        ? {
+            question: item.question, latestFile: item.source.file, expectedValue: item.expected?.value, unit: (item.expected?.unit ?? 'none') as never,
+            olderFile: item.older_source.file, asksHistory: item.asks_history === true,
+            latestCopies: copiesOf(item.source.file, item.source.same_content), olderCopies: copiesOf(item.older_source.file, item.older_source.same_content),
+          }
         : null
       if (accItem) {
         row.acceptance = true
+        row.latestCopies = accItem.latestCopies
+        row.firstPassage = r.passages[0]?.fileName ?? null
         const shown = r.passages.slice(0, ans.passagesInContext(r.passages))
         row.accFirstPassageLatest = acc.firstPassageIsLatest(shown, accItem)
         row.accOlderPassagesMarked = acc.olderPassagesMarked(shown, accItem)
@@ -179,6 +190,24 @@ async function main() {
   ].join('\n')
   fs.writeFileSync(path.join(outDir, `${stamp}.md`), md + '\n')
   console.log(md)
+}
+
+/** Registry rows with their duplicate link (evidence.review.duplicateOf), read-only; empty when the database cannot be read. */
+async function registryCopies(orgId: string, runWithOrg: typeof import('../lib/tenant-context').runWithOrg) {
+  try {
+    const { prisma } = await import('../lib/db')
+    const rows = await runWithOrg(orgId, () => prisma.ragDocument.findMany({
+      where: { organizationId: orgId, collection: 'bylaws', reviewStatus: 'approved' },
+      select: { path: true, fileName: true, evidence: true },
+    }))
+    return rows.map((r) => {
+      const dup = (r.evidence as { review?: { duplicateOf?: unknown } } | null)?.review?.duplicateOf
+      return { path: r.path, fileName: r.fileName, duplicateOf: typeof dup === 'string' ? dup : null }
+    })
+  } catch (e) {
+    console.warn('eval-run: registry copies not read:', (e as Error).message.replace(/postgres(?:ql)?:\/\/\S+/g, '<url>').slice(0, 160))
+    return []
+  }
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.message.slice(0, 300) : e); process.exit(1) })
