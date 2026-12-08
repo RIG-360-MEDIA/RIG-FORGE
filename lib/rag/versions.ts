@@ -426,9 +426,17 @@ export function sourceLines(answer: string, shown: Array<PassageVersion & { file
   const named = new Set([p.fileName])
   for (const n of cited.slice(1)) {
     const o = shown[n - 1]!
-    if (!o.superseded || named.has(o.fileName)) continue
+    if (named.has(o.fileName)) continue
+    // An edition still in force, cited next to the amendment the answer is
+    // from (NBC 2016 next to its Amendment No. 1): its figure for the amended
+    // clause is the old one, and is marked so.
+    const amendedByFirst = !o.superseded && (o.amendedBy ?? []).includes(p.fileName)
+    if (!o.superseded && !amendedByFirst) continue
     named.add(o.fileName)
-    lines.push(`**${hindi ? 'पुराना संस्करण' : 'Older version cited'}:** ${o.fileName}, ${dateText(o, hindi)}${statusText(o, hindi)} [${n}]`)
+    const status = amendedByFirst
+      ? (hindi ? ` — ${p.fileName} द्वारा संशोधित; संशोधित प्रावधान अधिक्रमित (Superseded)` : ` — amended by ${p.fileName}: Superseded where it amends`)
+      : statusText(o, hindi)
+    lines.push(`**${hindi ? 'पुराना संस्करण' : 'Older version cited'}:** ${o.fileName}, ${dateText(o, hindi)}${status} [${n}]`)
   }
   return lines.join('\n')
 }

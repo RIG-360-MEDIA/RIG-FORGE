@@ -274,3 +274,13 @@ test('searchLatestFirst: current passages that match no part still come first, t
   assert.equal(res.versionMode, 'older-fallback')
   assert.deepEqual(res.hits.map((h) => `${h.path}#${h.chunkIndex}`), ['/b/b2025.pdf#1', '/b/b2025.pdf#2', '/b/b2025.pdf#3', '/b/b2025.pdf#4', '/b/b2011.pdf#79', '/b/b2025.pdf#5'])
 })
+
+test('source lines: an edition in force cited next to its amendment is marked Superseded where it amends; one amended by another document is not listed', () => {
+  const shown = [
+    { fileName: 'NBC AMENDMENT.pdf', year: 2021, latestInFamily: false, familyId: 'nbc' },
+    { fileName: 'NBC_Vol1.pdf', year: 2016, docStatus: 'amended', amendedBy: ['NBC AMENDMENT.pdf'], familyId: 'nbc' },
+    { fileName: 'Other.pdf', year: 2019, amendedBy: ['Some G.O.pdf'] },
+  ]
+  assert.equal(sourceLines("10 m2 [1]; formerly 6 m2 [2]; see [3].", shown, 'kiosk?'),
+    '**Source:** NBC AMENDMENT.pdf, year 2021 [1]\n**Older version cited:** NBC_Vol1.pdf, year 2016 — amended by NBC AMENDMENT.pdf: Superseded where it amends [2]')
+})
