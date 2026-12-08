@@ -97,10 +97,10 @@ def parse_band(cell: str):
 
 def band_issues(rows: list, col: int) -> list:
     """Gaps or overlaps between consecutive bands in one column."""
-    bands = [(i, parse_band(r[col])) for i, r in enumerate(rows) if col < len(r) and r[col].strip()]
-    bands = [(i, b) for i, b in bands if b is not None]
-    if len(bands) < 3:
-        return []
+    cells = [(i, parse_band(r[col])) for i, r in enumerate(rows) if col < len(r) and r[col].strip()]
+    bands = [(i, b) for i, b in cells if b is not None]
+    if len(bands) < 3 or len(bands) < 0.6 * len(cells):
+        return []  # not a range-key column
     increasing = sum(1 for (_, a), (_, b) in zip(bands, bands[1:]) if b[0] >= a[0])
     if increasing / (len(bands) - 1) < 0.6:
         return []  # not a range-key column (or several sub-tables)

@@ -64,3 +64,10 @@ def test_legacy_font_names():
         assert triage.LEGACY_FONT.search(name), name
     for name in ("Arial", "Mangal", "TimesNewRomanPSMT", "NotoSansDevanagari"):
         assert not triage.LEGACY_FONT.search(name), name
+
+
+def test_clean_title():
+    assert triage.clean_title("vkokl foHkkx", "MDDA Compiled.pdf") == "आवास विभाग"
+    assert triage.clean_title("Uttarakhand Building Bye-laws", "x.pdf") == "Uttarakhand Building Bye-laws"
+    assert triage.clean_title("", "MDDA Compiled.pdf") == "MDDA Compiled"
+    assert triage.clean_title("lsV cSd ;k Xx", "a b.pdf") in ("a b", "सेट बैक या ग्ग")

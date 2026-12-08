@@ -147,6 +147,7 @@ def process_pdf(settings, path: str, audit: dict) -> list:
             routes[p.index] = route
             page_rec.append(rec)
         t["triage"] = round(time.time() - t0, 2)
+        log(f"  triage {n} pages in {t['triage']}s: {dict(Counter(routes.values()))}")
 
         # OCR (scans, broken layers, failed conversions) + sampled check of conversions
         t0 = time.time()
@@ -208,6 +209,7 @@ def process_pdf(settings, path: str, audit: dict) -> list:
                 got = layout.blocks_from_doc(ddoc, cell_text, item_text)
                 got = [b for b in got if (b.page - 1) in set(run)]
                 blocks.extend(got)
+                log(f"  layout pages {run[0] + 1}-{run[-1] + 1}: {len(got)} blocks, {sum(1 for b in got if b.kind == layout.TABLE)} tables")
             except Exception as e:  # fall back to the page text, recorded
                 audit["layout_failures"].append({"pages": [run[0] + 1, run[-1] + 1], "error": f"{type(e).__name__}: {str(e)[:200]}"})
                 for i in run:
@@ -329,7 +331,7 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
             raise RuntimeError(f"unsupported file type {ext} ({mime})")
         t0 = time.time()
         doc_meta = {"state": meta.get("jurisdictionState"), "authority": meta.get("authority"),
-                    "title": meta.get("title") or meta.get("fileName") or path.rsplit("/", 1)[-1]}
+                    "title": triage.clean_title(meta.get("title") or "", meta.get("fileName") or path.rsplit("/", 1)[-1])}
         chunks = C.chunk_blocks(blocks, doc_meta)
         audit["timings"]["chunk"] = round(time.time() - t0, 2)
         audit["chunks"] = dict(Counter(c.kind for c in chunks))

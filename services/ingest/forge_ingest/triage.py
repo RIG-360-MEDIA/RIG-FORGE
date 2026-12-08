@@ -159,3 +159,27 @@ def converted_ok(text: str) -> tuple:
     if st["dict_hit"] < DICT_HIT_MIN:
         return False, f"converted text not language ({st['dict_hit']:.0%} dictionary hits)"
     return True, "converted text checks out"
+
+
+def clean_title(title: str, file_name: str) -> str:
+    """A registry title proposed from a Kruti Dev text layer reads "vkokl
+    foHkkx" (= आवास विभाग): convert it when that makes it Hindi, else fall back
+    to the file name. Used in the chunk prefix."""
+    from .vendor import krutidev
+
+    stem = (file_name or "").rsplit(".", 1)[0]
+    t = " ".join((title or "").split())
+    if not t:
+        return stem
+    st = text_stats(t)
+    if st["letters"] == 0:
+        return stem
+    if st["deva_share"] >= 0.5 and st["dep_start_rate"] <= DEP_START_MAX:
+        return t
+    if st["dict_hit"] >= 0.5:
+        return t
+    conv = krutidev.to_unicode(t)
+    c = text_stats(conv)
+    if c["deva_share"] >= 0.5 and c["dep_start_rate"] <= DEP_START_MAX and c["dict_hit"] >= 0.3:
+        return conv
+    return stem

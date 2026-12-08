@@ -45,6 +45,12 @@ class PageData:
     image_coverage: float = 0.0
 
 
+def _bounds(obj) -> tuple:
+    """(left, bottom, right, top); pypdfium2 5 renamed get_pos to get_bounds."""
+    f = getattr(obj, "get_bounds", None) or getattr(obj, "get_pos")
+    return tuple(float(v) for v in f())
+
+
 def _font_name(obj_raw) -> str:
     font = pdfium_c.FPDFTextObj_GetFont(obj_raw)
     if not font:
@@ -77,15 +83,14 @@ def _obj_text(obj_raw, textpage_raw) -> str:
 def _spans(page, textpage) -> list:
     out = []
     for obj in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_TEXT,), max_depth=3):
-        try:
-            text = _obj_text(obj.raw, textpage.raw)
-            if not text.strip():
-                continue
-            x0, y0, x1, y1 = obj.get_pos()
-            mode = pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw)
-            out.append(Span(text, _font_name(obj.raw), x0, y0, x1, y1, mode == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE))
-        except Exception:
+        # No try/except: a reader error must fail the file, not empty its spans
+        # silently (that hid a pypdfium2 API change in the first pilot).
+        text = _obj_text(obj.raw, textpage.raw)
+        if not text.strip():
             continue
+        x0, y0, x1, y1 = _bounds(obj)
+        mode = pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw)
+        out.append(Span(text, _font_name(obj.raw), x0, y0, x1, y1, mode == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE))
     return out
 
 
@@ -95,10 +100,7 @@ def _image_coverage(page, width: float, height: float) -> float:
         return 0.0
     boxes = []
     for obj in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,), max_depth=3):
-        try:
-            x0, y0, x1, y1 = obj.get_pos()
-        except Exception:
-            continue
+        x0, y0, x1, y1 = _bounds(obj)
         x0, y0, x1, y1 = max(0.0, x0), max(0.0, y0), min(width, x1), min(height, y1)
         if x1 > x0 and y1 > y0:
             boxes.append((x0, y0, x1, y1))
