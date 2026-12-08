@@ -53,3 +53,20 @@ def test_kruti_spans_convert_through_the_shim(tmp_path):
 def test_union_area():
     assert pdf._union_area([(0, 0, 10, 10), (5, 5, 15, 15)]) == 175
     assert triage.decide(triage.PageMetrics(0, 0, 0, 0, 0, 0, 0, 0, 0.9, 0, ()))[0] == triage.OCR
+
+
+def test_glyph_per_object_runs_merge_into_words(tmp_path):
+    words = []
+    x = 72.0
+    for word in ("dk", "ds", "vkSj", "rd", "gS", "dh", "esa", "ls", "dks", "rFkk", "}kjk", "vuqlkj"):
+        for ch in word:
+            words.append((ch, "Helvetica", x, 700))
+            x += 6.0
+        x += 8.0
+    path = _make_pdf(tmp_path, words * 1)
+    doc = pdf.open_pdf(path)
+    p = pdf.read_page(doc, 0)
+    shim = pdf.ShimPage(p.spans).get_text("dict")
+    texts = [sp["text"] for b in shim["blocks"] for l in b["lines"] for sp in l["spans"]]
+    assert len(texts) == 1 and texts[0].split()[:3] == ["dk", "ds", "vkSj"]
+    doc.close()

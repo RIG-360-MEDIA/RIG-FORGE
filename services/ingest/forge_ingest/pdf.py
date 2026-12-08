@@ -190,7 +190,12 @@ def _shim_dict(spans: list) -> dict:
             text = s.text
             if prev is not None and s.x0 - prev.x1 > 0.2 * min(s.height, prev.height) and not text.startswith(" ") and not prev.text.endswith(" "):
                 text = " " + text
-            out.append({"font": s.font, "text": text})
+            # Some PDFs draw one glyph per text object: merge a font's run on a
+            # line into one span, so the Kruti detector sees words.
+            if out and out[-1]["font"] == s.font:
+                out[-1]["text"] += text
+            else:
+                out.append({"font": s.font, "text": text})
             prev = s
         blocks_lines.append({"spans": out})
     return {"blocks": [{"type": 0, "lines": blocks_lines}]}

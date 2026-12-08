@@ -58,6 +58,30 @@ def cmd_run(a, s: Settings):
         cmd_summary(argparse.Namespace(collection=collection), s)
 
 
+def cmd_triage(a, s: Settings):
+    """Routes for one file without writing anything (ops and debugging)."""
+    from collections import Counter
+
+    from . import convert, pdf, triage
+
+    tmp, sha, size, mime = pipeline.fetch(s, a.server, a.path, os.path.join(s.work_dir, "tmp"))
+    try:
+        doc = pdf.open_pdf(tmp)
+        pages = [pdf.read_page(doc, i) for i in range(len(doc))]
+        doc.close()
+    finally:
+        os.unlink(tmp)
+    named = {sp.font for p in pages for sp in p.spans if sp.font and triage.LEGACY_FONT.search(sp.font)}
+    kf = convert.legacy_fonts_for(pages, named, convert.kruti_fonts(pages))
+    fonts = Counter(sp.font for p in pages for sp in p.spans)
+    routes = Counter()
+    for p in pages:
+        route, why = triage.decide(triage.page_metrics(p, kf))
+        routes[(route, why.split("(")[0].strip())] += 1
+    print(json.dumps({"pages": len(pages), "kruti_fonts": sorted(kf), "fonts": fonts.most_common(8),
+                      "routes": [[k[0], k[1], v] for k, v in routes.most_common()]}, ensure_ascii=False))
+
+
 def cmd_summary(a, s: Settings):
     work = _work(s, a.collection)
     state = pipeline.State(os.path.join(work, "state.db"))
@@ -87,6 +111,9 @@ def main(argv=None):
     r.add_argument("--dry", action="store_true")
     r.add_argument("--redo", action="store_true")
     r.add_argument("--shard", default="0/1", help="k/n: this process takes documents i with i %% n == k")
+    tg = sub.add_parser("triage")
+    tg.add_argument("--server", required=True)
+    tg.add_argument("--path", required=True)
     sm = sub.add_parser("summary")
     sm.add_argument("--collection", required=True)
     rp = sub.add_parser("report")
@@ -112,6 +139,8 @@ def main(argv=None):
     s = Settings()
     if a.cmd == "run":
         return cmd_run(a, s)
+    if a.cmd == "triage":
+        return cmd_triage(a, s)
     if a.cmd == "summary":
         return cmd_summary(a, s)
     if a.cmd == "report":
