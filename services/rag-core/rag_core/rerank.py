@@ -6,7 +6,8 @@ connector's embedder (no PyTorch on the box for this).
 
 Devices:
 - GPU: model_fp16.onnx (about 1.1 GB of weights) with the CUDA arena capped at
-  RAG_RERANK_GPU_MB (default 1600 MiB; with the CUDA context that keeps Forge's
+  RAG_RERANK_GPU_MB (default 1400 MiB; measured 1.4-1.7 GB used with the CUDA
+  context on 8 Dec, keeping Forge's
   reranker under 2 GB). Loaded only when nvidia-smi shows at least
   cap + RAG_RERANK_GPU_RESERVE_MB (default 2048) free, so ROBIN keeps room to
   grow. Unloaded after RAG_RERANK_IDLE_S (default 600 s) without requests, so
@@ -30,7 +31,7 @@ REPO = os.environ.get("RAG_RERANK_REPO", "onnx-community/bge-reranker-v2-m3-ONNX
 MODEL_NAME = "BAAI/bge-reranker-v2-m3"
 MODEL_DIR = os.path.expanduser(os.environ.get("RAG_MODEL_DIR", "~/.cache/rag-models"))
 DEVICE = os.environ.get("RAG_RERANK_DEVICE", "cuda").strip().lower()
-GPU_MB = int(os.environ.get("RAG_RERANK_GPU_MB", "1600"))
+GPU_MB = int(os.environ.get("RAG_RERANK_GPU_MB", "1400"))
 GPU_RESERVE_MB = int(os.environ.get("RAG_RERANK_GPU_RESERVE_MB", "2048"))
 IDLE_S = int(os.environ.get("RAG_RERANK_IDLE_S", "600"))
 CPU_THREADS = int(os.environ.get("RAG_RERANK_CPU_THREADS", "6"))
@@ -96,6 +97,14 @@ def _load_gpu():
     ok, why = _gpu_allowed()
     if not ok:
         _state["gpu_refused"] = why
+        return None
+    try:
+        # Files first (the first download takes minutes), so the VRAM sample
+        # below brackets only the load and first run.
+        _download("onnx/model_fp16.onnx")
+        _download("tokenizer.json")
+    except Exception as e:
+        _state["gpu_refused"] = f"download failed: {type(e).__name__}"
         return None
     before = gpu.free_mb()
     try:
