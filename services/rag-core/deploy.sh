@@ -34,6 +34,7 @@ SHA="$1"; REL="$2"; XLIT="$3"
 BASE=~/forge-rag-core
 SRC="$BASE/releases/$REL/services/rag-core"
 UV=~/.local/bin/uv
+export UV_HTTP_TIMEOUT=300  # CUDA wheels are large; the 30 s default timed out
 [ -f "$SRC/rag_core/app.py" ] && [ -f "$SRC/ops/start.sh" ] || { echo "release is incomplete: $SRC"; exit 1; }
 cd "$BASE"
 [ -x .venv/bin/python ] || "$UV" venv -p 3.11 .venv > /dev/null

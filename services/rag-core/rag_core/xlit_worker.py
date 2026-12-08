@@ -5,7 +5,7 @@ fails on Python 3.11 ("mutable default ... CommonConfig", a known fairseq
 issue), and it pulls PyTorch and TensorFlow. So it lives in its own venv
 (~/forge-rag-core/.venv-xlit, Python 3.10) and talks JSON lines over stdin/stdout.
 
-Two shims, both narrow:
+Three shims, all narrow (the third is in main()):
 - `urduhack` is replaced by a no-op module: IndicXlit imports it only to
   normalise Urdu (Shahmukhi) input, which Forge never asks for, and its
   import chain breaks on current Keras (keras.src.engine missing).
@@ -30,8 +30,13 @@ def main():
     # everything else goes to stderr (the parent's log).
     out = sys.stdout
     sys.stdout = sys.stderr
+    import argparse
     import torch
     torch.cuda.is_available = lambda: False
+    # PyTorch >= 2.6 loads checkpoints with weights_only=True; fairseq's
+    # checkpoint (AI4Bharat's official release) stores its args as an
+    # argparse.Namespace. Allow exactly that class, not arbitrary pickles.
+    torch.serialization.add_safe_globals([argparse.Namespace])
     torch.set_num_threads(int(os.environ.get("RAG_XLIT_THREADS", "2")))
     from ai4bharat.transliteration import XlitEngine
     engine = XlitEngine("hi", beam_width=10, rescore=True)
