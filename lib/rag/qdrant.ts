@@ -55,6 +55,37 @@ function getClient(): QdrantClient {
   return client
 }
 
+/**
+ * A search index that is missing or built for another embedding size is an
+ * outage, not something to paper over (gaps F2, F3, invariant I-2). The old
+ * code recreated a missing collection EMPTY, so every search quietly returned
+ * nothing and the assistant fell back to general knowledge. Now a missing or
+ * mismatched collection is an error the caller shows as "search unavailable".
+ *
+ * Creating a collection is allowed only for development copies (names that
+ * start with "dev_") or when RAG_ALLOW_CREATE_COLLECTION=1 is set for a
+ * deliberate first build.
+ */
+export class SearchIndexUnavailableError extends Error {
+  constructor(public readonly collection: string, reason: string) {
+    super(`Search index "${collection}" is unavailable: ${reason}`)
+    this.name = 'SearchIndexUnavailableError'
+  }
+}
+
+function mayCreate(collection: string): boolean {
+  return collection.startsWith('dev_') || process.env.RAG_ALLOW_CREATE_COLLECTION === '1'
+}
+
+function vectorSize(info: unknown): number | null {
+  const vectors = (info as { config?: { params?: { vectors?: unknown } } } | null)?.config?.params?.vectors
+  if (vectors && typeof vectors === 'object' && 'size' in vectors) {
+    const size = (vectors as { size?: unknown }).size
+    return typeof size === 'number' ? size : null
+  }
+  return null // named vectors: checked by the indexer that built them
+}
+
 const collectionReady = new Map<string, Promise<void>>()
 export function ensureCollection(collection: string = COLLECTION): Promise<void> {
   let ready = collectionReady.get(collection)
@@ -63,9 +94,18 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       const c = getClient()
       const { exists } = await c.collectionExists(collection)
       if (!exists) {
+        if (!mayCreate(collection)) throw new SearchIndexUnavailableError(collection, 'it does not exist')
         await c.createCollection(collection, {
           vectors: { size: EMBEDDING_DIM, distance: 'Cosine' },
         })
+      } else {
+        const size = vectorSize(await c.getCollection(collection).catch(() => null))
+        if (size !== null && size !== EMBEDDING_DIM) {
+          throw new SearchIndexUnavailableError(
+            collection,
+            `it holds ${size}-dimension vectors but the app embeds ${EMBEDDING_DIM}; check HF_EMBEDDING_MODEL and HF_EMBEDDING_DIM`,
+          )
+        }
       }
       // Payload indexes on every field we filter by. Without them every
       // filtered search and delete is a scan of the whole collection, and
@@ -94,11 +134,9 @@ function isMissingCollection(e: unknown): boolean {
 }
 
 /**
- * Run an operation against a collection, recreating the collection once if it
- * vanished while the app was running. ensureCollection() remembers a collection
- * it has set up, so without this a collection dropped by hand, or wiped when a
- * free Qdrant Cloud cluster is reset after inactivity, made every index and
- * search fail with "Not Found" until the server restarted.
+ * Run an operation against a collection. If the collection vanished while the
+ * app was running, forget it and fail closed: the next call checks again, and
+ * an admin restores it from a snapshot (runbook: collection missing).
  */
 async function withCollection<T>(collection: string, op: () => Promise<T>): Promise<T> {
   await ensureCollection(collection)
@@ -107,8 +145,7 @@ async function withCollection<T>(collection: string, op: () => Promise<T>): Prom
   } catch (e) {
     if (!isMissingCollection(e)) throw e
     collectionReady.delete(collection)
-    await ensureCollection(collection)
-    return op()
+    throw new SearchIndexUnavailableError(collection, 'it disappeared while the app was running')
   }
 }
 

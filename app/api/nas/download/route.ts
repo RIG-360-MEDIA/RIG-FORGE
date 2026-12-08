@@ -2,6 +2,7 @@ import { type NextRequest } from 'next/server'
 
 import { getTokenFromCookies } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
+import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasDownload } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
@@ -11,7 +12,10 @@ import { isSafeNasPath } from '@/lib/nas/path'
 export async function GET(request: NextRequest) {
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
-  if (!await verifyActiveToken(token)) return errorResponse('Invalid or expired session', 401)
+  const rlClaims = await verifyActiveToken(token)
+  if (!rlClaims) return errorResponse('Invalid or expired session', 401)
+  const limited = rateLimitResponse(rlClaims.userId, 'nas-file')
+  if (limited) return limited
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
 
   const { searchParams } = new URL(request.url)

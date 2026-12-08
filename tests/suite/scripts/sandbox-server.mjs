@@ -98,6 +98,11 @@ env.SESSION_COOKIE_SECURE = 'false'
 env.PORT = String(port)
 env.NEXT_DIST_DIR = mode === 'dev' ? `.next-suite-dev-${port}` : '.next-suite'
 env.FORGE_TEST_SANDBOX = schema
+// The suite calls the search routes far faster than a person; keep the per-user
+// limits (lib/security/rate-limit.ts) out of its way unless a test sets them.
+env.RATE_LIMIT_RAG_ANSWER = env.RATE_LIMIT_RAG_ANSWER || '1000,100000'
+env.RATE_LIMIT_RAG_SEARCH = env.RATE_LIMIT_RAG_SEARCH || '1000,100000'
+env.RATE_LIMIT_NAS_FILE = env.RATE_LIMIT_NAS_FILE || '1000,100000'
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx'
 if (mode === 'start') {
