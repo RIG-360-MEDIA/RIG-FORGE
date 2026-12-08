@@ -35,27 +35,43 @@ async function main() {
   const byStatus = new Map<string, number>()
 
   await runWithOrg(org, async () => {
+    // One read of what exists, then bulk writes: one round trip per document
+    // took over 10 minutes against the Tokyo database.
+    const existing = new Map(
+      (await prisma.ragDocument.findMany({ where: { organizationId: org, collection: 'bylaws' }, select: { id: true, server: true, path: true, reviewStatus: true } }))
+        .map((r) => [`${r.server}\u0000${r.path}`, r]),
+    )
+    const creates: Array<Record<string, unknown>> = []
     for (const d of docs) {
       const p = proposeRegistryEntry(d.path, d.head)
       byState.set(p.jurisdictionState ?? '(national or unknown)', (byState.get(p.jurisdictionState ?? '(national or unknown)') ?? 0) + 1)
       byType.set(p.docType, (byType.get(p.docType) ?? 0) + 1)
       byStatus.set(p.status, (byStatus.get(p.status) ?? 0) + 1)
       if (dry) continue
-      const key = { organizationId: org, collection: 'bylaws', server: d.server, path: d.path }
-      const existing = await prisma.ragDocument.findFirst({ where: key })
       const data = {
         fileName: p.fileName, title: p.title, jurisdictionState: p.jurisdictionState, authority: p.authority,
         docType: p.docType, status: p.status, year: p.year, languages: p.languages, evidence: p.evidence,
       }
-      if (existing && existing.reviewStatus !== 'proposed') { counts.keptReviewed++; continue }
-      if (existing) {
-        await prisma.ragDocument.update({ where: { id: existing.id }, data: { ...data, version: { increment: 1 } } })
+      const row = existing.get(`${d.server}\u0000${d.path}`)
+      if (row && row.reviewStatus !== 'proposed') { counts.keptReviewed++; continue }
+      if (row) {
+        await prisma.ragDocument.update({ where: { id: row.id }, data: { ...data, version: { increment: 1 } } })
         counts.updated++
         continue
       }
-      const row = await prisma.ragDocument.create({ data: { ...key, ...data } })
-      await prisma.ragDocumentHistory.create({ data: { organizationId: org, documentId: row.id, changedBy: 'proposer', change: data, reason: 'machine proposal' } })
-      counts.created++
+      creates.push({ organizationId: org, collection: 'bylaws', server: d.server, path: d.path, ...data })
+    }
+    for (let i = 0; i < creates.length; i += 100) {
+      const batch = creates.slice(i, i + 100)
+      await prisma.ragDocument.createMany({ data: batch as never, skipDuplicates: true })
+      const made = await prisma.ragDocument.findMany({
+        where: { organizationId: org, collection: 'bylaws', path: { in: batch.map((b) => String(b.path)) } },
+        select: { id: true, fileName: true, jurisdictionState: true, docType: true, status: true, year: true },
+      })
+      await prisma.ragDocumentHistory.createMany({
+        data: made.map((m) => ({ organizationId: org, documentId: m.id, changedBy: 'proposer', change: m, reason: 'machine proposal' })) as never,
+      })
+      counts.created += batch.length
     }
   })
 
