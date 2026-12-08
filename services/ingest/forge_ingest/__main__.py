@@ -133,6 +133,9 @@ def main(argv=None):
     r.add_argument("--shard", default="0/1", help="k/n: this process takes documents i with i %% n == k")
     sv = sub.add_parser("survey")
     sv.add_argument("--manifest", required=True)
+    sr = sub.add_parser("survey-report")
+    sr.add_argument("--corpus", required=True)
+    sr.add_argument("--out", required=True)
     tg = sub.add_parser("triage")
     tg.add_argument("--server", required=True)
     tg.add_argument("--path", required=True)
@@ -163,6 +166,9 @@ def main(argv=None):
         return cmd_run(a, s)
     if a.cmd == "survey":
         return cmd_survey(a, s)
+    if a.cmd == "survey-report":
+        from . import report
+        return report.survey(s, a.corpus, a.out)
     if a.cmd == "triage":
         return cmd_triage(a, s)
     if a.cmd == "summary":

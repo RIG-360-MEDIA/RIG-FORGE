@@ -194,3 +194,39 @@ def ocr_check(s: Settings, collection: str, n: int, out: str) -> int:
                   f, indent=1, ensure_ascii=False)
     print(json.dumps(out_rows))
     return 0
+
+
+def survey(s: Settings, corpus: str, out: str) -> int:
+    """Page routes for the whole corpus from the triage-only survey (one
+    record per distinct file content: copies with the same SHA-256 count once)."""
+    path = os.path.join(s.work_dir, f"{corpus}-survey.jsonl")
+    recs, by_sha, dups = {}, set(), 0
+    for line in open(path, encoding="utf-8"):
+        r = json.loads(line)
+        recs[(r["server"], r["path"])] = r
+    unique = []
+    for r in recs.values():
+        sha = r.get("sha256")
+        if r.get("status") == "done" and sha in by_sha:
+            dups += 1
+            continue
+        by_sha.add(sha)
+        unique.append(r)
+    summ = summarise(unique)
+    summ.pop("failing_tables")
+    fonts = Counter(f for r in unique for f in (r.get("kruti_fonts") or []))
+    legacy_docs = sum(1 for r in unique if any(p["r"] == "convert" or "legacy" in p["why"] for p in r.get("pages") or []))
+    summ.update({"documents_listed": len(recs), "duplicate_copies": dups, "documents_with_legacy_font_pages": legacy_docs,
+                 "not_pdf": [r["path"] for r in unique if r.get("status") == "not_pdf"],
+                 "kruti_font_names": fonts.most_common(10)})
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "survey-page-routes.json"), "w", encoding="utf-8") as f:
+        json.dump({"corpus": corpus, "mode": "triage only (no OCR / layout)", **summ}, f, indent=1, ensure_ascii=False)
+    with open(os.path.join(out, "survey-per-file.csv"), "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["server", "path", "status", "pages", *ROUTES, "duplicate_of_listed"])
+        for r in sorted(recs.values(), key=lambda r: r["path"]):
+            rc = Counter(p["r"] for p in r.get("pages") or [])
+            w.writerow([r["server"], r["path"], r["status"], r.get("page_count"), *[rc.get(k, 0) for k in ROUTES], r not in unique])
+    print(json.dumps({k: summ[k] for k in ("files", "pages", "routes", "garbage_text_layer_rate", "documents_listed", "duplicate_copies")}, ensure_ascii=False))
+    return 0
