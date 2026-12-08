@@ -50,9 +50,10 @@ import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import {
   RAG_TOOL, answerNeverNotFound, isFollowUp, questionForAnswer, ragSourceFor, retrieve,
-  searchQueryFor, sourcesFooter, widerRetrieval,
+  citedPassages, searchQueryFor, sourcesFooter, widerRetrieval,
   type RagRetrieval, type RagSource,
 } from '@/lib/rag/answer'
+import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -200,11 +201,17 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
             type: 'done', provider: null, model: null, fallback: true, latencyMs: 0, pendingActions: [], toolsUsed: [],
           })
           await persistAssistant(args.conversationId, msg, { provider: null, model: 'search-unavailable', fallback: true })
+          logRagQuery({ organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.source, question: args.content, outcome: 'unavailable' })
           controller.close()
           return
         }
         if (docs) {
           const answered = await streamDocumentAnswer(docs, (d) => write(controller, { type: 'text', delta: d }))
+          logRagQuery({
+            organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.retrieval.source,
+            question: args.content, outcome: answered.outcome, retrieval: answered.retrieval, cited: answered.cited,
+            provider: answered.provider, model: answered.model, latencyMs: answered.latencyMs,
+          })
           write(controller, {
             type: 'done', provider: answered.provider ?? 'rag', model: answered.model ?? 'rag',
             fallback: false, latencyMs: answered.latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[docs.retrieval.source]],
@@ -764,11 +771,11 @@ function previousDocumentSearch(toolCalls: unknown): { source: RagSource; query:
 async function streamDocumentAnswer(
   plan: DocumentAnswerPlan,
   emit: (delta: string) => void,
-): Promise<{ text: string; provider: string | null; model: string | null; inputTokens: number | null; outputTokens: number | null; latencyMs: number }> {
+): Promise<{ text: string; provider: string | null; model: string | null; inputTokens: number | null; outputTokens: number | null; latencyMs: number; outcome: QueryOutcome; retrieval: RagRetrieval | null; cited: number }> {
   const t0 = Date.now()
   const brand = await getOrgIdentity(getOrgId())
   // Passages of the first search, then of a wider second one; failing both,
-  // an answer from the model itself. Never "not found".
+  // an honest "not found" naming what was searched (gap D2).
   const out = await answerNeverNotFound({
     first: plan.retrieval,
     second: widerRetrieval(plan.retrieval),
@@ -780,6 +787,7 @@ async function streamDocumentAnswer(
   const meta = out.meta
   const r = out.retrieval
   let answer = out.text
+  const outcome: QueryOutcome = out.notFound ? 'not_found' : answer.trim() ? 'answered' : 'no_provider'
   if (!answer.trim()) {
     // No provider answered: show the passages that would have been used.
     answer = r
@@ -795,6 +803,9 @@ async function streamDocumentAnswer(
       inputTokens: meta?.inputTokens ?? null,
       outputTokens: meta?.outputTokens ?? null,
       latencyMs: Date.now() - t0,
+      outcome,
+      retrieval: plan.retrieval,
+      cited: 0,
     }
   }
   const footer = sourcesFooter(answer, r.passages, r.source)
@@ -806,6 +817,9 @@ async function streamDocumentAnswer(
     inputTokens: meta?.inputTokens ?? null,
     outputTokens: meta?.outputTokens ?? null,
     latencyMs: Date.now() - t0,
+    outcome,
+    retrieval: r,
+    cited: citedPassages(answer, r.passages).length,
   }
 }
 

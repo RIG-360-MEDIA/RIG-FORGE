@@ -773,3 +773,14 @@ export async function searchChunksConstrained(
   const closest = rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
   return { hits: closest, constraints, allMatched: false }
 }
+
+/**
+ * For the deep health check (gap F9): the collection is reachable, set up
+ * for the configured embedder, and how many points it holds.
+ */
+export async function collectionStatus(collection: string): Promise<{ points: number; ms: number }> {
+  const t0 = Date.now()
+  await ensureCollection(collection)
+  const res = await getClient().count(collection, { exact: false })
+  return { points: res.count, ms: Date.now() - t0 }
+}

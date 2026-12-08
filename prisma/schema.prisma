@@ -1208,3 +1208,28 @@ model Proposal {
   @@index([projectId])
   @@index([organizationId])
 }
+
+/// One row per search question (gap G3). Created by prisma/manual/2026-12-08-rag-query-log.sql.
+model RagQueryLog {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  userId         String?
+  route          String
+  source         String
+  question       String
+  state          String?
+  area           String?
+  outcome        String
+  passages       Json?
+  topScore       Float?
+  allMatched     Boolean?
+  cited          Int?
+  provider       String?
+  model          String?
+  latencyMs      Int?
+  versions       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([outcome, createdAt])
+}

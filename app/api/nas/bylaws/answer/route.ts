@@ -10,6 +10,7 @@ import { getOrgIdentity } from '@/lib/org-branding'
 import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
+import { logRagQuery } from '@/lib/rag/query-log'
 
 export const runtime = 'nodejs'
 
@@ -18,16 +19,18 @@ export const runtime = 'nodejs'
 // answer from the passages found. NDJSON, one frame per line:
 //
 //   {"type":"matches","requirement":...,"allMatched":...,"matches":[...]}   first
-//   {"type":"general"}                                                     the passages do not answer: hide them
+//   {"type":"notfound"}                                                    the passages do not answer (gap D2)
 //   {"type":"status","text":"..."}                                         what is happening before text arrives
 //   {"type":"text","delta":"..."}                                          the answer (cross-checked), as it is written
 //   {"type":"sources","sources":[{n,fileName,section,quote,pdfUrl,sourceUrl}]}  the documents it cited
 //   {"type":"done","provider":...,"model":...}                             last
 //
 // When neither this search nor a wider second one answers the question, the
-// answer is written without the documents ("general" frame first). Without
-// an LLM (ASSISTANT_ENABLED off) only matches + done are sent.
+// reply says so and what was searched ("notfound" frame first); it is never
+// written from general knowledge. Without an LLM (ASSISTANT_ENABLED off) only
+// matches + done are sent.
 export async function POST(request: NextRequest): Promise<Response> {
+  const startedAt = Date.now()
   const token = getTokenFromCookies(request)
   if (!token) return errorResponse('Authentication required', 401)
   const rlClaims = await verifyActiveToken(token)
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch (error) {
     // Detail server-side only: Qdrant/embedding errors can include internal URLs.
     console.error('[POST /api/nas/bylaws/answer]', error)
+    logRagQuery({ organizationId: getOrgId(), userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query, outcome: 'unavailable' })
     // Gap F12: an outage is shown as one clear state, not a 500.
     return errorResponse('Bylaws search is unavailable right now (the office search server is not answering). Please try again in a few minutes.', 503)
   }
@@ -87,9 +91,18 @@ export async function POST(request: NextRequest): Promise<Response> {
           meta = out.meta
           // Written from the documents: the ones it cited, with their exact
           // lines, clause and page. Never sent for an answer written without them.
+          let cited = 0
           if (out.retrieval && out.text.trim()) {
-            write({ type: 'sources', sources: answerReferences(out.text, out.retrieval.passages, 'bylaws') })
+            const sources = answerReferences(out.text, out.retrieval.passages, 'bylaws')
+            cited = sources.length
+            write({ type: 'sources', sources })
           }
+          logRagQuery({
+            organizationId: orgId, userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query,
+            outcome: out.notFound ? 'not_found' : out.text.trim() ? 'answered' : 'no_provider',
+            retrieval: out.retrieval ?? retrieval, cited, provider: meta?.provider ?? null, model: meta?.model ?? null,
+            latencyMs: Date.now() - startedAt,
+          })
         }
         write({ type: 'done', provider: meta?.provider ?? null, model: meta?.model ?? null })
       } catch (error) {
