@@ -46,7 +46,7 @@ test('the brief example: 2011 bylaws -> G.O. 2022 -> 2025 edition', () => {
 test('a G.O. after the latest edition amends it (status amended), nothing superseded', () => {
   const { links } = proposeFamilies([
     doc('b2016', 'MDDA Bye-laws 2016.pdf', { effectiveFrom: '2016-07-01', year: 2016 }),
-    doc('go2023', 'GO amendment 2023.pdf', { docType: 'amendment', effectiveFrom: '2023-03-15', year: 2023 }),
+    doc('go2023', 'GO amendment 2023.pdf', { docType: 'amendment', effectiveFrom: '2023-03-15', year: 2023, head: 'Amendment to the MDDA Building Bye-laws, 2016' }),
   ])
   const by = new Map(links.map((l) => [l.id, l]))
   assert.equal(by.get('go2023')?.amendsId, 'b2016')
@@ -70,7 +70,7 @@ test('an amendment that could belong to two families is not linked', () => {
   const { links } = proposeFamilies([
     doc('m', 'MDDA Bye-laws 2016.pdf', { effectiveFrom: '2016-07-01' }),
     doc('h', 'HRDA Bye-laws 2016.pdf', { authority: 'HRDA', effectiveFrom: '2016-07-01' }),
-    doc('go', 'GO 2022.pdf', { docType: 'government_order', authority: null, effectiveFrom: '2022-01-07' }),
+    doc('go', 'GO 2022.pdf', { docType: 'government_order', authority: null, effectiveFrom: '2022-01-07', head: 'भवन निर्माण एवं विकास उपविधि में संशोधन' }),
   ])
   const go = links.find((l) => l.id === 'go')!
   assert.equal(go.amendsId, null)
@@ -86,4 +86,18 @@ test('other states, kinds and national codes never join a family', () => {
     doc('v2', 'NBC 2016 VOL2.pdf', { authority: null, jurisdictionState: null, docType: 'national_code', year: 2016 }),
   ])
   assert.equal(families.length, 0)
+})
+
+test('page-range parts are not versions; a policy amendment amends no bylaws; a compiled "as amended" bylaws is an edition', () => {
+  const { families, links } = proposeFamilies([
+    doc('p1', 'BYE-LAWS-2011-Page01-9.pdf', { year: 2011 }),
+    doc('p2', 'BYE-LAWS-2011-Page10-25.pdf', { year: 2011 }),
+    doc('b2016', 'MDDA Bye-laws 2016.pdf', { effectiveFrom: '2016-07-01' }),
+    doc('comp', 'MDDA Compiled_byelaws_uttarakhand.pdf', { docType: 'amendment', effectiveFrom: '2019-02-05', head: 'as amended' }),
+    doc('ahp', 'Amendment in the AFFORDABLE_HOUSING_POLICY-22.7.2015.pdf', { docType: 'amendment', effectiveFrom: '2015-07-22', head: 'Affordable Housing Policy' }),
+  ])
+  const by = new Map(links.map((l) => [l.id, l]))
+  assert.ok(!families.some((f) => f.editions.includes('p1') && f.editions.includes('p2')))
+  assert.equal(by.get('comp')?.supersedesId, 'b2016')
+  assert.equal(by.get('ahp'), undefined)
 })

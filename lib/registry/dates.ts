@@ -28,7 +28,7 @@ export const DATE_SOURCES: readonly DateSource[] = ['title_page', 'gazette_ref',
 /** Sources read from the document itself; the others are estimates. */
 export const isEstimated = (s: DateSource | null | undefined): boolean => s === 'file_name_estimated' || s === 'folder_estimated'
 
-export type DateKind = 'effective' | 'notification' | 'government_order' | 'amended' | 'gazette' | 'dated' | 'reference' | 'unmarked'
+export type DateKind = 'effective' | 'notification' | 'government_order' | 'amended' | 'gazette' | 'dated' | 'reference' | 'unmarked' | 'amended_upto'
 
 export interface DateFinding {
   /** YYYY-MM-DD */
@@ -91,13 +91,14 @@ function datesIn(text: string, today: Date): RawDate[] {
     out.push({ date: iso, at, end: at + m[0].length, text: m[0] })
   }
   // 07.01.2022, 07-01-2022, 07/01/2022, 7.1.22 (two-digit years only after "dated"/"दिनांक"/"dt").
-  for (const m of text.matchAll(/(?<![\d.\/-])(\d{1,2})\s?[.\/-]\s?(\d{1,2})\s?[.\/-]\s?(\d{4}|\d{2})(?![\d])/g)) {
-    const shortYear = m[3]!.length === 2
+  // The same separator twice: "5-2/2013" in "संख्या-888 / 5-2/2013-55" is a file number, not a date.
+  for (const m of text.matchAll(/(?<![\d.\/-])(\d{1,2})\s?([.\/-])\s?(\d{1,2})\s?\2\s?(\d{4}|\d{2})(?![\d])(?!\s?[-\/]\s?\d)/g)) {
+    const shortYear = m[4]!.length === 2
     const lead = text.slice(Math.max(0, (m.index ?? 0) - 14), m.index)
     if (shortYear && !/(?:dated|dt\.?|दिनांक|दि0)\s*[:ः-]?\s*$/i.test(lead)) continue
     // "Table 3.2.2016", "clause 4.1.1998": a clause number, not a date.
     if (/(?:table|clause|section|para(?:graph)?|rule|chapter|figure|item|annex(?:ure)?|सारणी|तालिका|प्रस्तर|धारा|नियम)\s*(?:no\.?)?\s*$/i.test(lead)) continue
-    take(m, isoDate(Number(m[3]), Number(m[2]), Number(m[1]), today))
+    take(m, isoDate(Number(m[4]), Number(m[3]), Number(m[1]), today))
   }
   // 30 June, 2016 / 30th June 2016 / 07 जनवरी, 2022
   const dmy = new RegExp(String.raw`(?<!\d)(\d{1,2})(?:st|nd|rd|th)?\s*(${EN_MONTH}|${HI_MONTH})\s*,?\s*(\d{4})(?!\d)`, 'giu')
@@ -119,14 +120,15 @@ function datesIn(text: string, today: Date): RawDate[] {
 const KIND_BEFORE: Array<[RegExp, DateKind]> = [
   [/in\s+supersession\s+of|superseding|in\s+(?:partial\s+)?(?:modification|cancellation|continuation|pursuance)\s+of|(?:published|issued)\s+vide|के\s+अधिक्रमण|अधिक्रमित\s+करते|with\s+reference\s+to|reference\s*:|ref\.?\s*:|read\s+with|vide\s+letter|letter\s+no|पत्र\s*(?:संख्या|सं0|सं\.)|पत्रांक|के\s+क्रम\s+में|संदर्भ|सन्दर्भ|previous|earlier/i, 'reference'],
   [/with\s+effect\s+from|w\.?\s*e\.?\s*f\.?|come\s+into\s+force|came\s+into\s+force|in\s+force\s+from|effective\s+(?:from|date)|प्रवृत्त|लागू\s+(?:होगी|होंगे|होगा|होंगी)|प्रभावी/i, 'effective'],
-  [/as\s+amended\s+(?:up\s*to|upto|till)|amended\s+vide|amendment\s+(?:no|notification)|संशोधित|संशोधन/i, 'amended'],
+  [/as\s+amended\s+(?:up\s*to|upto|till)|यथा\s*संशोधित/i, 'amended_upto'],
+  [/amended\s+vide|amendment\s+(?:no|notification)|संशोधित|संशोधन/i, 'amended'],
   [/शासनादेश|government\s+order|\bg\.?\s?o\.?(?![a-z])|office\s+memorandum|कार्यालय\s+ज्ञाप/i, 'government_order'],
   [/notification|अधिसूचना|विज्ञप्ति/i, 'notification'],
   [/gazette|गजट|राजपत्र|असाधारण|extraordinary/i, 'gazette'],
   [/dated|\bdt\.?|दिनांक|दि0|date\s*:/i, 'dated'],
 ]
 
-const REFERENCE_AFTER = /^\s*(?:ई0|ई\.)?\s*(?:के\s+(?:क्रम|अधिक्रमण|संदर्भ|सन्दर्भ|अनुक्रम)|द्वारा\s+(?:अधिक्रमित|निर्गत\s+.{0,20}के\s+क्रम)|को\s+अधिक्रमित|which\s+(?:is|stands)\s+superseded|is\s+hereby\s+superseded|stands\s+superseded)/iu
+const REFERENCE_AFTER = /^\s*(?:ई0|ई\.)?\s*(?:के\s+द्वारा|के\s+(?:क्रम|अधिक्रमण|संदर्भ|सन्दर्भ|अनुक्रम)|द्वारा\s+(?:अधिक्रमित|निर्गत\s+.{0,20}के\s+क्रम)|को\s+अधिक्रमित|which\s+(?:is|stands)\s+superseded|is\s+hereby\s+superseded|stands\s+superseded)/iu
 
 /** How far back from a date its words are read, in characters. */
 const CONTEXT_BEFORE = 140
@@ -163,6 +165,9 @@ function numberBefore(before: string): string | undefined {
   return n && /\d/.test(n) && n.length <= 60 ? n : undefined
 }
 
+/** How far from the top a date is the document's letter-head date. */
+const HEADER_CHARS = 600
+
 /** How much of the document is read for its own dates: its title page. */
 export const TITLE_PAGE_CHARS = 3000
 
@@ -175,6 +180,7 @@ export const TITLE_PAGE_CHARS = 3000
 export function parseTitlePageDates(text: string, today = new Date()): TitlePageDates {
   const t = normaliseDigits(text.slice(0, TITLE_PAGE_CHARS).normalize('NFC'))
   const findings: DateFinding[] = []
+  const positions = new Map<DateFinding, number>()
   let prevEnd = 0
   for (const d of datesIn(t, today)) {
     const before = t.slice(Math.max(prevEnd, d.at - CONTEXT_BEFORE), d.at)
@@ -184,20 +190,27 @@ export function parseTitlePageDates(text: string, today = new Date()): TitlePage
     const kind = REFERENCE_AFTER.test(after) ? 'reference' : kindOf(before)
     const quote = t.slice(Math.max(0, d.at - 60), Math.min(t.length, d.end + 10)).replace(/\s+/g, ' ').trim()
     const notificationNo = kind === 'reference' ? undefined : numberBefore(before)
-    findings.push({ date: d.date, kind, quote, ...(notificationNo ? { notificationNo } : {}) })
+    const f: DateFinding = { date: d.date, kind, quote, ...(notificationNo ? { notificationNo } : {}) }
+    positions.set(f, d.at)
+    findings.push(f)
   }
   const own = findings.filter((f) => f.kind !== 'reference' && f.kind !== 'unmarked')
   const latest = (fs: DateFinding[]) => fs.reduce<DateFinding | null>((best, f) => (!best || f.date > best.date ? f : best), null)
-  const effective = latest(own.filter((f) => f.kind === 'effective'))
+  const effective = latest(own.filter((f) => f.kind === 'effective')) ?? latest(own.filter((f) => f.kind === 'amended_upto'))
+  // The letter head: the first own date near the top ("संख्या ... देहरादून,
+  // दिनांक 07 जनवरी, 2022", "Notification No. ... dated ..."). Later G.O. and
+  // notification dates in the body are usually the orders it refers to.
+  const first = own[0]
+  const header = first && (positions.get(first) ?? Infinity) < HEADER_CHARS ? first : null
   const issued = latest(own.filter((f) => f.kind === 'notification' || f.kind === 'government_order' || f.kind === 'amended'))
   const gazette = latest(own.filter((f) => f.kind === 'gazette'))
   const dated = own.find((f) => f.kind === 'dated') ?? null
-  const chosen = effective ?? issued ?? dated ?? gazette
+  const chosen = effective ?? header ?? issued ?? dated ?? gazette
   const notificationNo = (issued ?? effective ?? dated)?.notificationNo ?? own.find((f) => f.notificationNo)?.notificationNo ?? null
   if (!chosen) return { effectiveFrom: null, gazetteDate: null, notificationNo, dateSource: null, evidence: null, findings }
   const why: Record<DateKind, string> = {
     effective: 'in force from', notification: 'notification date', government_order: 'G.O. date', amended: 'as amended up to',
-    gazette: 'gazette date', dated: 'dated', reference: 'reference', unmarked: 'unmarked',
+    gazette: 'gazette date', dated: 'dated', reference: 'reference', unmarked: 'unmarked', amended_upto: 'as amended up to',
   }
   return {
     effectiveFrom: chosen.date,
@@ -240,11 +253,14 @@ export interface DocumentDate {
  */
 export function documentDate(path: string, titlePage: string, today = new Date()): DocumentDate {
   const page = parseTitlePageDates(titlePage, today)
-  if (page.effectiveFrom) {
-    return { ...page, year: Number(page.effectiveFrom.slice(0, 4)), evidence: page.evidence ?? '' }
-  }
   const parts = path.split('/').filter(Boolean)
   const file = parts[parts.length - 1] ?? ''
+  if (page.effectiveFrom) {
+    // The name disagrees: kept as the page says, flagged for the reviewer.
+    const named = dateInName(file, today)
+    const conflict = named && named !== page.effectiveFrom ? `; the file name says ${named}: check which is right` : ''
+    return { ...page, year: Number(page.effectiveFrom.slice(0, 4)), evidence: `${page.evidence ?? ''}${conflict}` }
+  }
   const base = { gazetteDate: page.gazetteDate, notificationNo: page.notificationNo, findings: page.findings }
   const fullInFile = dateInName(file, today)
   if (fullInFile) return { ...base, effectiveFrom: fullInFile, year: Number(fullInFile.slice(0, 4)), dateSource: 'file_name_estimated', evidence: `date in the file name "${file}" (estimated)` }

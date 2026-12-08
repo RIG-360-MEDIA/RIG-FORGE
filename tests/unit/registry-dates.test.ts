@@ -112,3 +112,15 @@ test('B7: a date in the prose (no marker) or one the page quotes about another d
   const amend = parseTitlePageDates('Notification No. 8/5/2 dated 28.03.2016. In modification of notification dated 19.08.2013 ...', TODAY)
   assert.equal(amend.effectiveFrom, '2016-03-28')
 })
+
+test('B7: a G.O. letter head date wins over the earlier G.O.s its body cites; file numbers are not dates', () => {
+  const go = `संख्या- 54-2/21/55(आ0)/2006 टी0सी0-1
+देहरादून, दिनांक: 07 जनवरी, 2022
+अधिसूचना
+भवन निर्माण एवं विकास उपविधि संशोधन, 2021 आवास विभाग के शासनादेश संख्या-888 / 5-2/2013-55(आ0) / 2006-टी0सी0, दिनांक: 12.06.2015 एवं
+इस संबंध में शासनादेश संख्या-39 / 4-2/2019-55(आ0) / 2006-टी0सी0, दिनांकः 05 फरवरी, 2019 तथा शासनादेश संख्या-1037 / 5-2/55(आ0)/2006-टी0सी0, दिनांक: 26 अगस्त, 2019 के द्वारा`
+  const d = parseTitlePageDates(go, TODAY)
+  assert.equal(d.effectiveFrom, '2022-01-07')
+  assert.ok(!d.findings.some((f) => f.date === '2013-02-05'), JSON.stringify(d.findings))
+  assert.equal(d.findings.find((f) => f.date === '2019-08-26')?.kind, 'reference')
+})

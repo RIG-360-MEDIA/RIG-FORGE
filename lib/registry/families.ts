@@ -38,6 +38,8 @@ export interface FamilyInput {
   /** YYYY-MM-DD */
   effectiveFrom: string | null
   year: number | null
+  /** lib/registry/dates.ts DateSource: an estimated date never supersedes on its own. */
+  dateSource?: string | null
   /** Title page text, for what an amendment says it amends. */
   head?: string
 }
@@ -76,6 +78,9 @@ const GENERIC = new Set([
   'zoning', 'zonal', 'master', 'plan', 'मसौदा', 'भवन', 'निर्माण', 'एवं', 'विकास', 'उपविधि', 'उपविधियां', 'उत्तराखण्ड', 'उत्तराखंड',
 ])
 
+/** A section of a document, never a version of it: "vol1", "part2", "page01" (pages 1-9 of a split file). */
+const SECTION = /^(?:[a-z]+\d+|(?:vol|part)[ivx]+)$/
+
 /** The distinguishing words of a document's name. */
 export function nameKey(fileName: string, authority: string | null): string[] {
   let n = fileName.replace(/\.[a-z0-9]{2,4}$/i, '').toLowerCase().normalize('NFC')
@@ -86,15 +91,15 @@ export function nameKey(fileName: string, authority: string | null): string[] {
   const auth = authority?.toLowerCase()
   return [...new Set(
     n.split(/[^\p{L}\p{M}\p{N}]+/u)
-      .filter((t) => t && !GENERIC.has(t) && t !== auth && (/^(?:vol|part)[\divx]+$/.test(t) || !/\d/.test(t)) && t.length > 1),
+      .filter((t) => t && !GENERIC.has(t) && t !== auth && (SECTION.test(t) || !/\d/.test(t)) && t.length > 1),
   )].sort()
 }
 
 function sameName(a: string[], b: string[]): boolean {
   if (a.join(' ') === b.join(' ')) return true
   if (!a.length || !b.length) return false
-  // Volumes / parts must match exactly.
-  const vol = (x: string[]) => x.filter((t) => /^(?:vol|part)/.test(t)).join(' ')
+  // Volumes / parts / page ranges must match exactly.
+  const vol = (x: string[]) => x.filter((t) => SECTION.test(t)).join(' ')
   if (vol(a) !== vol(b)) return false
   const inter = a.filter((t) => b.includes(t)).length
   return inter / new Set([...a, ...b]).size >= 0.6
@@ -106,6 +111,30 @@ const label = (d: FamilyInput) => `${d.fileName} (${d.effectiveFrom ?? d.year ??
 
 function inFamilyAtAll(d: FamilyInput): boolean {
   return d.status !== 'draft' && d.status !== 'withdrawn' && !NEVER_IN_FAMILY_KINDS.has(d.docType)
+}
+
+/** A name that says the file amends or orders something. */
+const AMEND_NAME = /amend|संशोधन|(?<![a-z])g[\s._-]?o(?![a-z])|government[\s_-]*order|शासनादेश|circular|परिपत्र|clarification|corrigendum|notification|अधिसूचना|changes/i
+/** Words that say what it amends is bylaws. */
+const BYLAW_WORDS = /bye?[\s_-]*laws?|bbl|building\s*(?:code|rules|regulations)|उपविधि|भवन\s*(?:निर्माण|उपविधि)/i
+
+/**
+ * How a document takes part in families: as an edition of its kind, as an
+ * amendment, or not at all. The machine type alone is not trusted: a
+ * compiled bylaws whose title page says "as amended" is an edition, and a
+ * policy amendment ("Amendment in the Affordable Housing Policy") amends no
+ * bylaws.
+ */
+function roleOf(d: FamilyInput): 'base' | 'amendment' | null {
+  if (!inFamilyAtAll(d)) return null
+  const head = (d.head ?? '').slice(0, 1500)
+  const amendingType = AMENDING_KINDS.has(d.docType) || (d.docType === 'gazette' && /amend|संशोधन/i.test(`${d.fileName} ${head}`))
+  if (amendingType) {
+    if (AMEND_NAME.test(d.fileName)) return (BYLAW_WORDS.test(`${d.fileName}
+${head}`) || amendedKind(d) !== 'bylaws') ? 'amendment' : null
+    return BYLAW_WORDS.test(d.fileName) ? 'base' : null
+  }
+  return BASE_KINDS[d.docType] ? 'base' : null
 }
 
 /** What an amendment names as the thing it amends. */
@@ -129,14 +158,15 @@ export function proposeFamilies(docs: FamilyInput[]): { families: FamilyProposal
   }
 
   // 1. Editions, grouped.
-  const bases = docs.filter((d) => inFamilyAtAll(d) && BASE_KINDS[d.docType])
+  const bases = docs.filter((d) => roleOf(d) === 'base')
+  const kindOf = (d: FamilyInput) => BASE_KINDS[d.docType] ?? 'bylaws'
   const groups: FamilyInput[][] = []
   const keyOf = new Map(bases.map((d) => [d.id, nameKey(d.fileName, d.authority)]))
   for (const d of bases) {
     const g = groups.find((members) => {
       const m = members[0]!
       return m.jurisdictionState === d.jurisdictionState && (m.authority ?? '') === (d.authority ?? '') &&
-        BASE_KINDS[m.docType] === BASE_KINDS[d.docType] && sameName(keyOf.get(m.id)!, keyOf.get(d.id)!)
+        kindOf(m) === kindOf(d) && sameName(keyOf.get(m.id)!, keyOf.get(d.id)!)
     })
     if (g) g.push(d)
     else groups.push([d])
@@ -144,13 +174,13 @@ export function proposeFamilies(docs: FamilyInput[]): { families: FamilyProposal
 
   const families: FamilyProposal[] = []
   for (const g of groups) {
-    const sorted = [...g].sort((a, b) => (dateOf(b) ?? '').localeCompare(dateOf(a) ?? '') || a.fileName.localeCompare(b.fileName))
+    const sorted = [...g].sort((a, b) => (dateOf(b) ?? '').localeCompare(dateOf(a) ?? '') || a.fileName.localeCompare(b.fileName) || a.id.localeCompare(b.id))
     const familyId = `fam-${[...g].sort((a, b) => a.id.localeCompare(b.id))[0]!.id}`
     const dated = sorted.filter((d) => dateOf(d))
     const latest = dated[0] ?? null
     families.push({ familyId, editions: sorted.map((d) => d.id), amendments: [], latestId: g.length > 1 ? latest?.id ?? null : g[0]!.id })
     if (g.length === 1) continue
-    const kind = BASE_KINDS[g[0]!.docType]
+    const kind = kindOf(g[0]!)
     const where = [g[0]!.jurisdictionState ?? 'national', g[0]!.authority].filter(Boolean).join(', ')
     for (const d of g) {
       link(d).familyId = familyId
@@ -160,6 +190,11 @@ export function proposeFamilies(docs: FamilyInput[]): { families: FamilyProposal
       const newer = dated[i]!, older = dated[i + 1]!
       if (dateOf(newer) === dateOf(older)) {
         note(newer, `same date as ${older.fileName}: possibly two copies; a person decides which is current`)
+        continue
+      }
+      // An estimate (a year in a file or folder name) never retires an edition by itself.
+      if (newer.dateSource === 'file_name_estimated' || newer.dateSource === 'folder_estimated') {
+        note(older, `possibly superseded by ${label(newer)}, but that date is only estimated from a name: a person decides`)
         continue
       }
       link(newer).supersedesId = older.id
@@ -172,11 +207,11 @@ export function proposeFamilies(docs: FamilyInput[]): { families: FamilyProposal
   // 3. Amendments and G.O.s.
   const famOf = (id: string) => families.find((f) => f.editions.includes(id))!
   const byId = new Map(docs.map((d) => [d.id, d]))
-  for (const a of docs.filter((d) => inFamilyAtAll(d) && (AMENDING_KINDS.has(d.docType) || (d.docType === 'gazette' && /amend|संशोधन/i.test(`${d.fileName} ${d.head ?? ''}`))))) {
+  for (const a of docs.filter((d) => roleOf(d) === 'amendment')) {
     const kind = amendedKind(a)
     const candidates = families.filter((f) => {
       const first = byId.get(f.editions[0]!)!
-      return first.jurisdictionState === a.jurisdictionState && first.jurisdictionState !== null && BASE_KINDS[first.docType] === kind &&
+      return first.jurisdictionState === a.jurisdictionState && first.jurisdictionState !== null && kindOf(first) === kind &&
         (!a.authority || !first.authority || a.authority === first.authority)
     })
     let chosen = candidates
@@ -217,7 +252,9 @@ export function proposeFamilies(docs: FamilyInput[]): { families: FamilyProposal
         note(target, `amended in part by ${label(a)}`)
       }
     }
-    if (later) {
+    if (later && (later.dateSource === 'file_name_estimated' || later.dateSource === 'folder_estimated')) {
+      note(a, `possibly superseded by ${label(later)}, but that date is only estimated from a name: a person decides`)
+    } else if (later) {
       l.status = 'superseded'
       note(a, `superseded by ${label(later)}, an edition issued after it`)
     }
