@@ -225,6 +225,8 @@ export interface RagRetrieval {
   state?: string
   /** Without a state: the Central tab ('central') or the Bylaws tab's "All states" ('all-states'). */
   area?: BylawsArea
+  /** Gap C8: why a question in this language got no passages, or a caution (hybrid path). */
+  languageNotice?: string
 }
 
 /** Which bylaws documents a search without a state covers (lib/rag/regions.ts):
@@ -277,7 +279,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
         : Promise.resolve(undefined),
     source === 'bylaws' ? bylawsDocumentYears() : Promise.resolve(new Map<string, number>()),
   ])
-  const { hits: found, constraints, allMatched, missingTopics } = await searchChunksConstrained(getOrgId(), vector, query, limit, collection, scope, years)
+  const { hits: found, constraints, allMatched, missingTopics, languageNotice } = await searchChunksConstrained(getOrgId(), vector, query, limit, collection, scope, years)
   // Every search path already filters on the scope; this second check means
   // a passage from outside it (another state, a central document in a state
   // search, a state's in a central one) can never reach the answer even if
@@ -292,6 +294,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     ...(area ? { area } : {}),
     requirement: isConstrained(constraints) ? describeConstraints(constraints) : null,
     allMatched,
+    ...(languageNotice ? { languageNotice } : {}),
     ...(missingTopics?.length ? { missing: describeConstraints({ ...constraints, topics: missingTopics }) } : {}),
     passages: hits.map((h) => {
       const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
@@ -1082,6 +1085,8 @@ export function notFoundMessage(r: RagRetrieval, question: string, closest: RagR
     ? (r.state ? (hindi ? `${r.state} के बायलॉज़` : `the ${r.state} bylaws in the firm's library`) : (hindi ? 'फर्म की लाइब्रेरी के बायलॉज़ और कोड' : "the bylaws and codes in the firm's library"))
     : (hindi ? 'कंपनी के दस्तावेज़' : "the company's documents")
   const near = (closest?.passages ?? []).map((p) => p.fileName).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3)
+  // Gap C8: a question in a language Forge does not answer across languages.
+  if (r.languageNotice && r.passages.length === 0) return r.languageNotice
   if (hindi) {
     return [
       `मुझे यह ${where} में नहीं मिला।`,

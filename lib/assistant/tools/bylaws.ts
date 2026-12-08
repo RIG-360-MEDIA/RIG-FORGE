@@ -30,9 +30,9 @@ export function buildBylawsTools(): ToolSet {
         if (!isBylawsIndexingEnabled()) return { error: 'Bylaws search is not configured for this deployment.' }
         try {
           const vector = await embedQuery(query)
-          const { hits, constraints, allMatched } = await searchChunksConstrained(getOrgId(), vector, query, limit ?? 6, BYLAWS_COLLECTION)
+          const { hits, constraints, allMatched, languageNotice } = await searchChunksConstrained(getOrgId(), vector, query, limit ?? 6, BYLAWS_COLLECTION)
           if (hits.length === 0) {
-            return { query, matches: [], hint: 'No bylaws passage matched this question. Say so; do not answer from general knowledge.' }
+            return { query, matches: [], hint: languageNotice ? `${languageNotice} Tell the user exactly this.` : 'No bylaws passage matched this question. Say so; do not answer from general knowledge.' }
           }
           const requirement = isConstrained(constraints) ? describeConstraints(constraints) : null
           return {
