@@ -312,7 +312,8 @@ export async function hybridSearch(query: string, limit: number, deps: HybridDep
 
   let order = fused.map((f, i) => ({ id: f.id, fusedRank: i + 1, rerankScore: null as number | null }))
   let reranked = false
-  try {
+  // RAG_HYBRID_RERANK=0 switches the reranker off (fused order only).
+  if (process.env.RAG_HYBRID_RERANK?.trim() !== '0') try {
     const scores = await deps.core.rerank(rerankQuery(query, variants), order.map((o) => byId.get(o.id)!.text))
     order = order.map((o, i) => ({ ...o, rerankScore: scores[i] ?? null }))
     // Scored passages by reranker score; any the reranker skipped (CPU mode) keep fused order after them.

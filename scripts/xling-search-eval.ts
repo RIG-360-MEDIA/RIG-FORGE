@@ -121,11 +121,27 @@ async function main() {
     throw new Error('hybrid path returned null twice (rag-core or tunnel down); refusing to report it as the new path')
   }
 
-  const rows: Array<{ set: string; lang: Lang; path: 'old' | 'new'; overlap: number | null; rr: number; ms: number; top: string[] }> = []
+  // End-to-end app path: what a user's search returns (row matcher on top).
+  const appSearch = (collection: string, hybrid: boolean) => async (text: string): Promise<{ hits: Hit[]; ms: number }> => {
+    const t0 = Date.now()
+    process.env.RAG_HYBRID = hybrid ? '1' : '0'
+    const r = await q.searchChunksConstrained(ORG, await embedQuery(text), text, K, collection)
+    return { hits: r.hits.map((h) => ({ id: pointIdOf(h), text: h.text, fileName: h.fileName })), ms: Date.now() - t0 }
+  }
+  const fusedSearch = async (text: string) => {
+    process.env.RAG_HYBRID_RERANK = '0'
+    try { return await newSearch(text) } finally { delete process.env.RAG_HYBRID_RERANK }
+  }
+  const PATHS = [
+    ['old', oldSearch], ['new', newSearch], ['fused', fusedSearch], ['app-old', appSearch(OLD, false)], ['app-new', appSearch(NEW, true)],
+  ] as const
+  type PathName = typeof PATHS[number][0]
+
+  const rows: Array<{ set: string; lang: Lang; path: PathName; overlap: number | null; rr: number; ms: number; top: string[] }> = []
   for (const s of SETS) {
     const c = analyzeQuery(s.q.en)
     const relevant = (h: Hit) => isConstrained(c) && !!matchPassage(h.text, c)
-    for (const [label, run] of [['old', oldSearch], ['new', newSearch]] as const) {
+    for (const [label, run] of PATHS) {
       const results = {} as Record<Lang, { hits: Hit[]; ms: number }>
       for (const lang of LANGS) results[lang] = await run(s.q[lang])
       const en = new Set(results.en.hits.map((h) => h.id))
@@ -144,28 +160,24 @@ async function main() {
   }
 
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
-  const summary = LANGS.map((lang) => {
-    const pick = (p: 'old' | 'new') => rows.filter((r) => r.lang === lang && r.path === p)
-    return {
-      lang,
-      overlapOld: lang === 'en' ? null : mean(pick('old').map((r) => r.overlap ?? 0)),
-      overlapNew: lang === 'en' ? null : mean(pick('new').map((r) => r.overlap ?? 0)),
-      mrrOld: mean(pick('old').map((r) => r.rr)), mrrNew: mean(pick('new').map((r) => r.rr)),
-      msOld: Math.round(mean(pick('old').map((r) => r.ms))), msNew: Math.round(mean(pick('new').map((r) => r.ms))),
-    }
-  })
+  const summary = PATHS.flatMap(([p]) => LANGS.map((lang) => {
+    const pick = rows.filter((r) => r.lang === lang && r.path === p)
+    return { path: p, lang, overlap: lang === 'en' ? null : mean(pick.map((r) => r.overlap ?? 0)), mrr: mean(pick.map((r) => r.rr)), ms: Math.round(mean(pick.map((r) => r.ms))) }
+  }))
   const f = (x: number | null, d = 2) => (x === null ? '-' : x.toFixed(d))
   const stamp = new Date().toISOString()
   const md = [
     `# Cross-language search eval (C1, C2) - ${stamp}`,
     '',
-    `Old path: dense e5 top-${K} on \`${OLD}\` (the audit probe). New path: lib/rag/hybrid.ts on \`${NEW}\` (variants, dense + BM25, RRF k=60, bge-reranker-v2-m3 on the fused top 40).`,
+    `Old path: dense e5 top-${K} on \`${OLD}\` (the audit probe). New path: lib/rag/hybrid.ts on \`${NEW}\` (variants incl. both-language restatements, dense + BM25, RRF k=60, bge-reranker-v2-m3 on the fused top 40).`,
     `Retries after a fallback (tunnel or rag-core outage): ${retries}. Searches where the reranker failed and fused order was used: ${rerankFallbacks}.`,
     `${SETS.length} question sets x 4 languages. overlap@${K}: passages shared with the English question's top ${K} on the same path (audit baseline 0-2). MRR@${K}: first passage meeting every part of the question per lib/rag/query-match (automatic proxy, not the gold set).`,
     '',
-    '| Language | overlap@8 old | overlap@8 new | MRR@8 old | MRR@8 new | ms old | ms new |',
-    '|---|---|---|---|---|---|---|',
-    ...summary.map((s) => `| ${s.lang} | ${f(s.overlapOld)} | ${f(s.overlapNew)} | ${f(s.mrrOld)} | ${f(s.mrrNew)} | ${s.msOld} | ${s.msNew} |`),
+    'Paths: old = dense top-8 (audit probe); new = hybrid with rerank; fused = hybrid without rerank (ablation); app-old / app-new = the app searchChunksConstrained (row matcher on top) with RAG_HYBRID off / on.',
+    '',
+    '| Path | Language | overlap@8 | MRR@8 | ms |',
+    '|---|---|---|---|---|',
+    ...summary.map((s) => `| ${s.path} | ${s.lang} | ${f(s.overlap)} | ${f(s.mrr)} | ${s.ms} |`),
     '',
     '## Per question set',
     '',
