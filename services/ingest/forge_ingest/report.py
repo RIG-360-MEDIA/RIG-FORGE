@@ -12,7 +12,7 @@ from collections import Counter
 from . import ocr, pdf, pipeline
 from .config import Settings
 
-ROUTES = ("keep", "convert", "ocr", "ocr_failed", "empty", "id_page", "office")
+ROUTES = ("keep", "convert", "ocr", "ocr_failed", "ocr_no_text", "empty", "id_page", "office")
 
 
 def _records(s: Settings, collection: str) -> list:
