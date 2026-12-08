@@ -7,7 +7,14 @@
  * a document is re-indexed (re-indexing rewrites its payload).
  *
  *   npx tsx scripts/registry-sync-payload.ts [--collection dev_trijya_bylaws_e5] [--env .env.local]
- *        [--org trijya] [--include-proposed] [--via-upsert] [--dry]
+ *        [--org trijya] [--include-proposed] [--via-upsert] [--dry] [--verify] [--rollback]
+ *
+ * --verify writes nothing: it reads each document's first passage and counts
+ * the documents whose registry fields differ from what a sync would write.
+ * --rollback sets the registry fields to null on every document of the org
+ * (search then behaves as before the sync: lib/rag/versions.ts steps aside).
+ * Each document is written with up to 3 tries; a document still failing is
+ * named and the run exits 1.
  *
  * Writes only to dev_ collections. A live collection is refused unless
  * --owner-approved-live is given: production sync is a separate step the
@@ -26,6 +33,8 @@ const org = opt('org', 'trijya')
 const dry = argv.includes('--dry')
 const includeProposed = argv.includes('--include-proposed')
 const ownerApprovedLive = argv.includes('--owner-approved-live')
+const verifyOnly = argv.includes('--verify')
+const rollback = argv.includes('--rollback')
 loadEnvFile(opt('env', '.env.local'))
 function chosenCollection(): string {
   try {
@@ -46,26 +55,62 @@ if (viaUpsert && !collection.startsWith('dev_')) {
 
 async function main() {
   const { scriptQdrant } = await import('./lib/qdrant-script')
-  const { registryPayloads, REGISTRY_PAYLOAD_INDEXES } = await import('../lib/registry/payload')
+  const { registryPayloads, REGISTRY_PAYLOAD_INDEXES, REGISTRY_PAYLOAD_KEYS } = await import('../lib/registry/payload')
   const { prisma } = await import('../lib/db')
   const { runWithOrg } = await import('../lib/tenant-context')
   const client = scriptQdrant()
 
   const rows = await runWithOrg(org, () => prisma.ragDocument.findMany({
     where: { organizationId: org, collection: 'bylaws', reviewStatus: includeProposed ? { in: ['approved', 'proposed'] } : 'approved' },
-    select: { id: true, server: true, path: true, fileName: true, status: true, familyId: true, supersedesId: true, amendsId: true, effectiveFrom: true, year: true, dateSource: true, reviewStatus: true },
+    select: { id: true, server: true, path: true, fileName: true, status: true, familyId: true, supersedesId: true, amendsId: true, effectiveFrom: true, year: true, dateSource: true, reviewStatus: true, evidence: true },
   }))
+  if (rollback) {
+    if (dry) { console.log(JSON.stringify({ dry, rollback, collection, keys: REGISTRY_PAYLOAD_KEYS }, null, 2)); await prisma.$disconnect(); return }
+    // Every key set to null, org-wide, in one call: versionIndexFrom skips documents without a docId.
+    await withRetry(() => client.setPayload(collection, {
+      payload: Object.fromEntries(REGISTRY_PAYLOAD_KEYS.map((k) => [k, null])),
+      filter: { must: [{ key: 'organizationId', match: { value: org } }] },
+      wait: true,
+    }))
+    const left = await client.count(collection, { filter: { must: [{ key: 'organizationId', match: { value: org } }], must_not: [{ is_empty: { key: 'docId' } }] }, exact: true }).then((c) => c.count)
+    console.log(JSON.stringify({ rollback, collection, passagesStillWithDocId: left }, null, 2))
+    await prisma.$disconnect()
+    process.exit(left === 0 ? 0 : 1)
+  }
   // Family links to rows that are not copied (e.g. proposed rows on a live
   // collection) are dropped, so nothing is superseded by an unapproved row.
   const ids = new Set(rows.map((r) => r.id))
-  const usable = rows.map((r) => ({
+  const usable = rows.map(({ evidence, ...r }) => ({
     ...r,
+    // Same-content copy (registry review), so amendments and search treat the copies as one document.
+    duplicateOfPath: (() => {
+      const d = (evidence as { review?: { duplicateOf?: unknown } } | null)?.review?.duplicateOf
+      return typeof d === 'string' && ids.has(rows.find((x) => x.path === d)?.id ?? '') ? d : null
+    })(),
     supersedesId: r.supersedesId && ids.has(r.supersedesId) ? r.supersedesId : null,
     amendsId: r.amendsId && ids.has(r.amendsId) ? r.amendsId : null,
   }))
   const payloads = registryPayloads(usable)
-  const counts = { collection, includeProposed, rows: rows.length, superseded: 0, written: 0, failed: 0 }
-  for (const p of payloads.values()) if (p.superseded) counts.superseded++
+  const counts = { collection, includeProposed, rows: rows.length, superseded: 0, copies: 0, written: 0, failed: 0 }
+  for (const p of payloads.values()) { if (p.superseded) counts.superseded++; if (p.copyOf) counts.copies++ }
+  if (verifyOnly) {
+    const differs: string[] = []
+    for (const r of usable) {
+      const want = payloads.get(r.id) as unknown as Record<string, unknown>
+      const got = await withRetry(() => client.scroll(collection, {
+        filter: { must: [
+          { key: 'organizationId', match: { value: org } }, { key: 'server', match: { value: r.server } },
+          { key: 'path', match: { value: r.path } }, { key: 'chunkIndex', match: { value: 0 } },
+        ] },
+        with_payload: REGISTRY_PAYLOAD_KEYS as string[], with_vector: false, limit: 1,
+      }))
+      const have = (got.points[0]?.payload ?? null) as Record<string, unknown> | null
+      if (!have || REGISTRY_PAYLOAD_KEYS.some((k) => JSON.stringify(have[k] ?? null) !== JSON.stringify(want[k] ?? null))) differs.push(r.fileName)
+    }
+    console.log(JSON.stringify({ verify: true, ...counts, matching: usable.length - differs.length, differing: differs.length, differs: differs.slice(0, 20) }, null, 2))
+    await prisma.$disconnect()
+    process.exit(differs.length ? 1 : 0)
+  }
   if (dry) {
     console.log(JSON.stringify({ dry, ...counts }, null, 2))
     await prisma.$disconnect()
@@ -74,13 +119,14 @@ async function main() {
   for (const [field, schema] of Object.entries(REGISTRY_PAYLOAD_INDEXES)) {
     await client.createPayloadIndex(collection, { field_name: field, field_schema: schema, wait: true }).catch((e) => console.warn(`index ${field}:`, (e as Error).message.slice(0, 120)))
   }
+  const failedNames: string[] = []
   for (const r of usable) {
     try {
       if (viaUpsert) {
-        counts.written += await rewriteByUpsert(client, r, payloads.get(r.id) as unknown as Record<string, unknown>) ? 1 : 0
+        counts.written += await withRetry(() => rewriteByUpsert(client, r, payloads.get(r.id) as unknown as Record<string, unknown>)) ? 1 : 0
         continue
       }
-      await client.setPayload(collection, {
+      await withRetry(() => client.setPayload(collection, {
         payload: payloads.get(r.id) as unknown as Record<string, unknown>,
         filter: { must: [
           { key: 'organizationId', match: { value: org } },
@@ -88,11 +134,12 @@ async function main() {
           { key: 'path', match: { value: r.path } },
         ] },
         wait: true,
-      })
+      }))
       counts.written++
     } catch (e) {
       counts.failed++
-      console.warn('payload not written for one document:', (e as Error).message.slice(0, 120))
+      failedNames.push(r.fileName)
+      console.warn(`payload not written for ${r.fileName}:`, (e as Error).message.slice(0, 120))
     }
   }
   // Check: every document's first passage now carries docId.
@@ -100,8 +147,21 @@ async function main() {
     filter: { must: [{ key: 'organizationId', match: { value: org } }, { key: 'chunkIndex', match: { value: 0 } }], must_not: [{ is_empty: { key: 'docId' } }] },
     exact: true,
   }).then((c) => c.count).catch(() => -1)
-  console.log(JSON.stringify({ dry, ...counts, documentsWithDocId: missing }, null, 2))
+  console.log(JSON.stringify({ dry, ...counts, documentsWithDocId: missing, failedNames }, null, 2))
   await prisma.$disconnect()
+  if (counts.failed) process.exit(1)
+}
+
+/** Up to 3 tries with a growing pause: the connector link drops a request now and then ("fetch failed"). */
+async function withRetry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn()
+    } catch (e) {
+      if (i >= tries) throw e
+      await new Promise((res) => setTimeout(res, 1000 * i * i))
+    }
+  }
 }
 
 /**
