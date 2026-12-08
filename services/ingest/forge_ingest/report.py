@@ -151,41 +151,56 @@ def _markdown(collection: str, s: dict, failing: list) -> str:
 
 def ocr_check(s: Settings, collection: str, n: int, out: str, survey_corpus: str = "") -> int:
     """CER of Tesseract (hin+eng, the production settings) against pages whose
-    text layer passed triage, rendered and OCR'd: half Hindi-dominant, half
-    English. Reading-order differences inflate CER, so word recall (share of
+    text is known, rendered and OCR'd: Unicode Hindi pages, Kruti pages
+    (reference = our conversion, so this also measures how far conversion and
+    OCR agree) and English pages, a third each. Reading-order differences inflate CER, so word recall (share of
     the text layer's words found in the OCR) is reported as well."""
     if survey_corpus:  # pages from the triage-only survey of the whole corpus
         path = os.path.join(s.work_dir, f"{survey_corpus}-survey.jsonl")
         recs = [r for r in map(json.loads, open(path, encoding="utf-8")) if r.get("status") == "done"]
     else:
         recs = [r for r in _records(s, collection) if r["status"] == "done" and r.get("mime") == "application/pdf"]
-    hindi, english = [], []
+    hindi, english, kruti = [], [], []
     for r in recs:
         for p in r.get("pages") or []:
             m = p.get("m") or {}
-            if p["r"] != "keep" or m.get("chars", 0) < 300 or m.get("dict_hit", 0) < 0.4:
+            if p["r"] == "convert" and m.get("chars", 0) >= 200:
+                kruti.append((r, p["p"]))
                 continue
-            (hindi if m.get("deva_share", 0) >= 0.6 else english if m.get("deva_share", 0) < 0.05 else []).append((r, p["p"]))
+            if p["r"] != "keep" or m.get("chars", 0) < 200:
+                continue
+            if m.get("deva_share", 0) >= 0.3:
+                hindi.append((r, p["p"]))
+            elif m.get("deva_share", 0) < 0.05 and m.get("dict_hit", 0) >= 0.4 and m.get("chars", 0) >= 300:
+                english.append((r, p["p"]))
     rnd = random.Random(20261208)
-    pick = rnd.sample(hindi, min(len(hindi), n // 2)) + rnd.sample(english, min(len(english), n - min(len(hindi), n // 2)))
+    third = max(1, n // 3)
+    picked = {"hi": rnd.sample(hindi, min(len(hindi), third)), "hi-kruti": rnd.sample(kruti, min(len(kruti), third))}
+    picked["en"] = rnd.sample(english, min(len(english), n - len(picked["hi"]) - len(picked["hi-kruti"])))
     rows = []
-    for r, page_no in pick:
-        tmp, *_ = pipeline.fetch(s, r["server"], r["path"], os.path.join(s.work_dir, "tmp"))
-        try:
-            doc = pdf.open_pdf(tmp)
+    for script, items in picked.items():
+        for r, page_no in items:
+            tmp, *_ = pipeline.fetch(s, r["server"], r["path"], os.path.join(s.work_dir, "tmp"))
             try:
-                ref = pdf.read_page(doc, page_no - 1).text
-                res = ocr.ocr_image(pdf.render_gray(doc, page_no - 1, s.ocr_dpi), s.ocr_lang, s.tesseract_cmd)
+                doc = pdf.open_pdf(tmp)
+                try:
+                    if script == "hi-kruti":  # reference: our own Kruti conversion
+                        pages = [pdf.read_page(doc, i) for i in range(len(doc))]
+                        _, _, texts, _ = pipeline.triage_pages(pages)
+                        ref = texts.get(page_no - 1, "")
+                    else:
+                        ref = pdf.read_page(doc, page_no - 1).text
+                    res = ocr.ocr_image(pdf.render_gray(doc, page_no - 1, s.ocr_dpi), s.ocr_lang, s.tesseract_cmd)
+                finally:
+                    doc.close()
             finally:
-                doc.close()
-        finally:
-            os.unlink(tmp)
-        ref_words = set(ref.split())
-        recall = len(ref_words & set(res.text.split())) / max(1, len(ref_words))
-        rows.append({"path": r["path"], "page": page_no, "script": "hi" if (r, page_no) in hindi else "en",
-                     "cer": round(ocr.cer(ref, res.text), 4), "word_recall": round(recall, 4), "conf": res.confidence})
+                os.unlink(tmp)
+            ref_words = set(ref.split())
+            recall = len(ref_words & set(res.text.split())) / max(1, len(ref_words))
+            rows.append({"path": r["path"], "page": page_no, "script": script,
+                         "cer": round(ocr.cer(ref, res.text), 4), "word_recall": round(recall, 4), "conf": res.confidence})
     out_rows = {}
-    for script in ("hi", "en"):
+    for script in ("hi", "hi-kruti", "en"):
         sub = [x for x in rows if x["script"] == script]
         if sub:
             cers = [x["cer"] for x in sub]
