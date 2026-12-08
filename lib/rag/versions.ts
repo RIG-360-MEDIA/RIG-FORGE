@@ -1,0 +1,290 @@
+/**
+ * Latest version first, in both search paths (client brief step 3; gaps B7,
+ * I-5). Date and version are a primary key, not a tie-breaker:
+ *
+ * - Within a family (lib/registry/families.ts) only the edition in force is
+ *   searched: a superseded edition is taken out of the search scope, so its
+ *   passages cannot fill the context or push the newer one out.
+ * - An older edition is searched only when the current documents give no
+ *   passage for the question (then labelled "Superseded"), or when the
+ *   question asks for history, a comparison, a previous version or a date.
+ * - Among the hits, members of one family are put newest first (an amending
+ *   G.O. before the edition it amends), in both paths.
+ *
+ * What a document is comes from the registry fields the payload sync copied
+ * into the index (lib/registry/payload.ts). When the index has none (the
+ * production collection before the owner-approved sync), everything here
+ * steps aside and search behaves exactly as before (years from names and
+ * title pages, lib/rag/years.ts), so nothing breaks before the sync.
+ */
+import { formatDate, isEstimated } from '@/lib/registry/dates'
+import { REGISTRY_PAYLOAD_KEYS } from '@/lib/registry/payload'
+
+import { listFirstPassagePayloads, type ConstrainedSearchResult, type SearchScope } from './qdrant'
+
+export interface DocVersion {
+  path: string
+  fileName: string
+  docId: string
+  familyId: string
+  status: string
+  effectiveFrom: string | null
+  year: number | null
+  dateSource: string | null
+  superseded: boolean
+  supersededByName: string | null
+  amendedByNames: string[]
+  latestInFamily: boolean
+}
+
+/** Registry facts about each document, by path. Empty: no registry fields in the index. */
+export type VersionIndex = Map<string, DocVersion>
+
+/** What a passage carries about its document's version (on RagPassage). */
+export interface PassageVersion {
+  /** The document's year, when known: from the registry, else lib/rag/years.ts. */
+  year?: number
+  /** YYYY-MM-DD, from the registry. */
+  docDate?: string
+  /** Where the date came from (lib/registry/dates.ts DateSource). */
+  dateSource?: string
+  docStatus?: string
+  superseded?: boolean
+  /** The edition that replaces it. */
+  supersededBy?: string
+  /** Later G.O.s / amendments that change it. */
+  amendedBy?: string[]
+  latestInFamily?: boolean
+  familyId?: string
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+
+/** The index from first-passage payloads; documents without registry fields are left out. */
+export function versionIndexFrom(payloads: Array<Record<string, unknown>>): VersionIndex {
+  const out: VersionIndex = new Map()
+  for (const p of payloads) {
+    const path = str(p.path), docId = str(p.docId)
+    if (!path || !docId) continue
+    out.set(path, {
+      path,
+      fileName: str(p.fileName) ?? path.split('/').pop() ?? path,
+      docId,
+      familyId: str(p.familyId) ?? docId,
+      status: str(p.status) ?? 'unknown',
+      effectiveFrom: str(p.effectiveFrom),
+      year: typeof p.year === 'number' ? p.year : null,
+      dateSource: str(p.dateSource),
+      superseded: p.superseded === true,
+      supersededByName: str(p.supersededByName),
+      amendedByNames: Array.isArray(p.amendedByNames) ? p.amendedByNames.filter((x): x is string => typeof x === 'string') : [],
+      latestInFamily: p.latestInFamily === true,
+    })
+  }
+  return out
+}
+
+/** The registry facts in a collection; empty (search as before) when they cannot be read. */
+export async function loadVersionIndex(organizationId: string, collection: string): Promise<VersionIndex> {
+  try {
+    return versionIndexFrom(await listFirstPassagePayloads(organizationId, collection, REGISTRY_PAYLOAD_KEYS as string[]))
+  } catch (e) {
+    console.warn('[rag] registry fields not read; searching without versions:', (e as Error).message)
+    return new Map()
+  }
+}
+
+/** The question asks about earlier versions: history, a comparison, an old or previous edition, a date in the past. */
+export function asksForHistory(question: string): boolean {
+  const q = question.normalize('NFC')
+  return /\b(?:history|historical|compare[ds]?|comparison|versus|vs\.?|differen(?:ce|t)\s+(?:between|from)|changed?\s+(?:from|since|over)|what\s+changed|previous(?:ly)?|earlier\s+(?:version|edition|bye?-?laws?|rules?|g\.?o\.?|notification|figure|one)|superseded|old(?:er)?\s+(?:version|edition|bye?-?laws?|rules?|regulations?|g\.?o\.?|notification|document|one|master\s*plan|figure)|as\s+(?:of|on)\s+(?:\d{1,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)|before\s+(?:the\s+)?(?:amendment|19\d\d|20\d\d)|in\s+force\s+(?:on|in)\s+(?:19|20)\d\d)\b/i.test(q) ||
+    /इतिहास|तुलना|पुरान[ाीे]|पिछल[ाीे]|पूर्व\s*(?:के|का|की|संस्करण|नियम)|अधिक्रमित|संशोधन\s+से\s+पहले|बदलाव/u.test(q)
+}
+
+/** Superseded documents among `paths` whose family's current edition is also among them. */
+export function olderVersionPaths(index: VersionIndex, paths: string[]): Set<string> {
+  const current = new Set<string>()
+  for (const p of paths) {
+    const v = index.get(p)
+    if (v && !v.superseded) current.add(v.familyId)
+  }
+  const out = new Set<string>()
+  for (const p of paths) {
+    const v = index.get(p)
+    if (v?.superseded && current.has(v.familyId)) out.add(p)
+  }
+  return out
+}
+
+const dateKey = (v: DocVersion | undefined) => v?.effectiveFrom ?? (v?.year ? `${v.year}-01-01` : '')
+
+/**
+ * Members of one family, newest first, in the places the family's hits
+ * already hold: a family's first hit is its newest member's (an amending
+ * G.O. before the edition it amends; a superseded edition last). Hits of
+ * other documents keep their places.
+ */
+export function newestFirstInFamily<T extends { path: string }>(hits: T[], index: VersionIndex): T[] {
+  if (!index.size) return hits
+  const slots = new Map<string, number[]>()
+  hits.forEach((h, i) => {
+    const v = index.get(h.path)
+    if (v) slots.set(v.familyId, [...(slots.get(v.familyId) ?? []), i])
+  })
+  const out = [...hits]
+  for (const [, idx] of slots) {
+    if (idx.length < 2) continue
+    const members = idx.map((i) => hits[i]!)
+    // Stable: equal dates keep their order.
+    const sorted = members.map((h, k) => ({ h, k })).sort((a, b) => {
+      const va = index.get(a.h.path), vb = index.get(b.h.path)
+      return Number(!!va?.superseded) - Number(!!vb?.superseded) || dateKey(vb).localeCompare(dateKey(va)) || a.k - b.k
+    }).map((x) => x.h)
+    idx.forEach((slot, k) => { out[slot] = sorted[k]! })
+  }
+  return out
+}
+
+export type VersionMode = 'no-registry' | 'latest' | 'history' | 'older-fallback'
+
+const answered = (r: ConstrainedSearchResult) =>
+  r.hits.length > 0 && (r.allMatched || (!!r.missingTopics && r.missingTopics.length < r.constraints.topics.length))
+
+/** At most this many passages of older editions are added to a partly answered question. */
+const OLDER_ADDED = 4
+
+/**
+ * Run a search (either path) latest version first. `run` searches within the
+ * scope it is given; `allPaths` are every document's paths, for a search
+ * with no scope (the chat).
+ */
+export async function searchLatestFirst(opts: {
+  index: VersionIndex
+  question: string
+  scope?: SearchScope
+  allPaths?: string[]
+  run: (scope?: SearchScope) => Promise<ConstrainedSearchResult>
+}): Promise<ConstrainedSearchResult & { versionMode: VersionMode }> {
+  const { index, question, scope, run } = opts
+  if (!index.size) return { ...(await run(scope)), versionMode: 'no-registry' }
+  const order = (r: ConstrainedSearchResult) => ({ ...r, hits: newestFirstInFamily(r.hits, index) })
+  const basePaths = scope?.paths ?? opts.allPaths
+  if (asksForHistory(question) || !basePaths) return { ...order(await run(scope)), versionMode: asksForHistory(question) ? 'history' : 'latest' }
+  const older = olderVersionPaths(index, basePaths)
+  if (!older.size) return { ...order(await run(scope)), versionMode: 'latest' }
+
+  const only = (keep: (p: string) => boolean): SearchScope => ({
+    paths: basePaths.filter(keep),
+    preferred: new Set([...(scope?.preferred ?? [])].filter(keep)),
+  })
+  const primary = order(await run(only((p) => !older.has(p))))
+  if (primary.allMatched && primary.hits.length) return { ...primary, versionMode: 'latest' }
+
+  // The current editions give no passage (or not for every part asked): the
+  // older ones are searched, and what they give is labelled Superseded.
+  let secondary: ConstrainedSearchResult
+  try {
+    secondary = order(await run(only((p) => older.has(p))))
+  } catch (e) {
+    console.warn('[rag] older-edition search failed:', (e as Error).message)
+    return { ...primary, versionMode: 'latest' }
+  }
+  if (!answered(secondary)) return { ...primary, versionMode: 'latest' }
+  if (!answered(primary)) return { ...secondary, versionMode: 'older-fallback' }
+  const seen = new Set(primary.hits.map((h) => `${h.path}\u0000${h.chunkIndex}`))
+  const added = secondary.hits.filter((h) => !seen.has(`${h.path}\u0000${h.chunkIndex}`)).slice(0, OLDER_ADDED)
+  const stillMissing = secondary.allMatched ? [] : (primary.missingTopics ?? []).filter((t) => (secondary.missingTopics ?? []).includes(t))
+  return {
+    ...primary,
+    hits: [...primary.hits, ...added],
+    allMatched: stillMissing.length === 0,
+    ...(stillMissing.length ? { missingTopics: stillMissing } : { missingTopics: undefined }),
+    versionMode: 'older-fallback',
+  }
+}
+
+/** The version facts for a passage of `path`; `fallbackYear` from lib/rag/years.ts when the registry has nothing. */
+export function versionOf(path: string, index: VersionIndex, fallbackYear: number | null): PassageVersion {
+  const v = index.get(path)
+  if (!v) return fallbackYear ? { year: fallbackYear } : {}
+  const year = v.year ?? (v.effectiveFrom ? Number(v.effectiveFrom.slice(0, 4)) : null) ?? fallbackYear
+  return {
+    ...(year ? { year } : {}),
+    ...(v.effectiveFrom ? { docDate: v.effectiveFrom } : {}),
+    ...(v.dateSource ? { dateSource: v.dateSource } : {}),
+    docStatus: v.status,
+    superseded: v.superseded,
+    ...(v.supersededByName ? { supersededBy: v.supersededByName } : {}),
+    ...(v.amendedByNames.length ? { amendedBy: v.amendedByNames } : {}),
+    latestInFamily: v.latestInFamily,
+    familyId: v.familyId,
+  }
+}
+
+function estimate(p: PassageVersion, hindi = false): string {
+  if (!isEstimated(p.dateSource as never)) return ''
+  const where = p.dateSource === 'folder_estimated' ? (hindi ? 'फ़ोल्डर के नाम से' : 'folder name') : (hindi ? 'फ़ाइल के नाम से' : 'file name')
+  return hindi ? `, ${where} अनुमानित` : `, estimated from the ${where}`
+}
+
+/** The date and status of a passage's document, for the model: "(dated 07 Jan 2022) [SUPERSEDED by ...]". */
+export function versionLabel(p: PassageVersion): string {
+  const date = p.docDate ? ` (dated ${formatDate(p.docDate)}${estimate(p)})` : p.year ? ` (year ${p.year}${estimate(p)})` : ''
+  const status = p.superseded
+    ? ` [SUPERSEDED${p.supersededBy ? ` by ${p.supersededBy}` : ''}: an older version, not in force. Use it only for what no current document gives, and then say it is superseded]`
+    : p.amendedBy?.length
+      ? ` [AMENDED by ${p.amendedBy.join(', ')}: where that document gives a figure for the same case, its figure applies]`
+      : p.latestInFamily && p.familyId
+        ? ' [latest version in the library]'
+        : ''
+  return `${date}${status}`
+}
+
+function dateText(p: PassageVersion, hindi: boolean): string {
+  if (p.docDate) return `${hindi ? 'दिनांक' : 'dated'} ${formatDate(p.docDate, hindi)}${estimate(p, hindi)}`
+  if (p.year) return `${hindi ? 'वर्ष' : 'year'} ${p.year}${estimate(p, hindi)}`
+  return hindi ? 'दिनांक ज्ञात नहीं' : 'date not known'
+}
+
+function statusText(p: PassageVersion, hindi: boolean): string {
+  if (p.superseded) return ` — ${hindi ? 'अधिक्रमित (Superseded)' : 'Superseded'}${p.supersededBy ? ` ${hindi ? 'नया संस्करण:' : 'by'} ${p.supersededBy}` : ''}`
+  if (p.amendedBy?.length) return ` — ${hindi ? 'संशोधित:' : 'amended by'} ${p.amendedBy.join(', ')}`
+  if (p.latestInFamily && p.familyId) return hindi ? ' — लाइब्रेरी में नवीनतम संस्करण' : ' — latest version in the library'
+  return ''
+}
+
+const SOURCE_LINE = /^\*\*(?:Source|स्रोत):\*\*.*\n(?:\*\*(?:Older version cited|पुराना संस्करण):\*\*.*\n)*\n?/u
+
+/**
+ * The first line of every bylaws answer, built in code (brief step 5): the
+ * document the answer cites first, its date and status; then each older
+ * (superseded) version it also cites, marked Superseded. `shown` are the
+ * passages the model was given, in order ([n] is shown[n - 1]).
+ */
+export function sourceLines(answer: string, shown: Array<PassageVersion & { fileName: string }>, question: string): string {
+  if (!shown.length) return ''
+  const hindi = /\p{Script=Devanagari}/u.test(question)
+  const cited: number[] = []
+  for (const m of answer.matchAll(/\[(\d{1,2})\]/g)) {
+    const n = Number(m[1])
+    if (n >= 1 && n <= shown.length && !cited.includes(n)) cited.push(n)
+  }
+  const first = cited[0] ?? 1
+  const p = shown[first - 1]!
+  const lines = [`**${hindi ? 'स्रोत' : 'Source'}:** ${p.fileName}, ${dateText(p, hindi)}${statusText(p, hindi)}${cited.length ? ` [${first}]` : ''}`]
+  const named = new Set([p.fileName])
+  for (const n of cited.slice(1)) {
+    const o = shown[n - 1]!
+    if (!o.superseded || named.has(o.fileName)) continue
+    named.add(o.fileName)
+    lines.push(`**${hindi ? 'पुराना संस्करण' : 'Older version cited'}:** ${o.fileName}, ${dateText(o, hindi)}${statusText(o, hindi)} [${n}]`)
+  }
+  return lines.join('\n')
+}
+
+/** The answer with its source line first (any earlier one replaced). */
+export function withSourceLines(answer: string, shown: Array<PassageVersion & { fileName: string }>, question: string): string {
+  const body = answer.replace(SOURCE_LINE, '').trim()
+  const head = sourceLines(body, shown, question)
+  return head ? `${head}\n\n${body}` : body
+}

@@ -66,7 +66,7 @@ const NOT_FIGURES: RegExp[] = [
   new RegExp(String.raw`${MONTHS}\s+\d{1,2},\s+(?:19|20)\d{2}(?!\d)`, 'giu'), // Jan 7, 2022
   /(?<![\d.])\d+(?:\.\d+){2,}(?![\d])/g, // clause 3.2.4.1
   /(?<![\p{L}])(?:table|clause|section|sub-?section|part|chapter|annex(?:ure)?|appendix|schedule|vol(?:ume)?\.?|rule|regulation|para(?:graph)?|item|note|row|step|phase|serial|sr\.?|s\.\s?no\.?|no\.|category|zone|sector|ward|figure|fig\.?|सारणी|तालिका|नियम|प्रस्तर|धारा|अध्याय|क्रम(?:ांक)?|टिप्पणी)\s*[-:#]?\s*\(?[\divx]+(?:\.\d+)?\)?[a-z]?/giu,
-  /(?<=[\p{L}])-?\d+(?:\.\d+)?/gu, // Side-1, H1, G+... label digits
+  /(?<=[\p{L}])-?\d+(?:\.\d+)?/gu, // Side-1, H1: label digits (LABEL_DIGITS)
   /(?<![\d.,])\d+(?:st|nd|rd|th)\b/gi, // ordinals
   /^\s*\d+[.)]\s/gm, // list numbers
 ]
@@ -100,8 +100,16 @@ function figuresIn(text: string, opts: { skipNonFigures: boolean; skipYears: boo
 
 /** Every number printed in a passage (its text, its read row), as values. */
 function passageValues(p: NumberSource): number[] {
-  return figuresIn(`${p.text}\n${p.values ?? ''}\n${p.matchedRow ?? ''}`, { skipNonFigures: false, skipYears: false }).map((f) => f.value)
+  // Label digits ("Side-2", "एफ0ए0आर0") are not figures in a passage either:
+  // "Side-2" must not let "2.0 m" through.
+  const text = `${p.text}\n${p.values ?? ''}\n${p.matchedRow ?? ''}`.replace(LABEL_DIGITS, (m) => ' '.repeat(m.length))
+  return figuresIn(text, { skipNonFigures: false, skipYears: false }).map((f) => f.value)
 }
+
+const LABEL_DIGITS = /(?<=[\p{L}])-?\d+(?:\.\d+)?/gu
+
+/** The sentence shows a sum: only then can a figure be arithmetic on others. */
+const ARITHMETIC = /[×*=]|(?<![\p{L}])x(?=\s*\d)|%\s*of\b|\btimes\b|गुणा|प्रतिशत\s*(?:का|की)/iu
 
 const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 
@@ -159,16 +167,21 @@ function unverifiedIn(unit: string, cited: number[], ctx: Context): { bad: Fig[]
   const ok = (f: Fig) => pool.some((v) => same(v, f.value))
   const good = figs.filter(ok)
   // Arithmetic on allowed figures of this unit or the question: a × b, a% of b.
+  // Only where the sentence shows a sum ("×", "=", "% of"): otherwise "rear
+  // 6.0 m" would pass as 3.0 × 2.
   const operands = [...new Set([...good.map((f) => f.value), ...ctx.global])]
-  const derived = (c: Fig) => operands.some((a, i) => operands.some((b, j) => i !== j && (roundsTo(c, a * b) || roundsTo(c, (a * b) / 100))))
+  const sums = ARITHMETIC.test(unit)
+  const derived = (c: Fig) => sums && operands.some((a, i) => operands.some((b, j) => i !== j && (roundsTo(c, a * b) || roundsTo(c, (a * b) / 100))))
   const bad = figs.filter((f) => !ok(f) && !derived(f))
   return { bad, good: figs.length - bad.length }
 }
 
 /** The line's leading markdown and its label ("- Base FAR:"), kept when the rest is replaced. */
 function keptPrefix(sentence: string): string {
-  const m = /^(\s*(?:[-*+]\s+|\d+[.)]\s+|>\s+)?)((?:\*\*|__)?[^:\d\n]{1,60}?:(?:\*\*|__)?\s+)?/.exec(sentence)
-  return `${m?.[1] ?? ''}${m?.[2] ?? ''}`
+  const m = /^(\s*(?:[-*+]\s+|\d+[.)]\s+|>\s+)?)((?:\*\*|__)?[^:\n]{1,60}?:(?:\*\*|__)?\s+)?/.exec(sentence)
+  // A label holds no figure ("Side-2:" yes, "FAR 2.0:" no).
+  const label = m?.[2] && !figuresIn(m[2], { skipNonFigures: true, skipYears: true }).length ? m[2] : ''
+  return `${m?.[1] ?? ''}${label}`
 }
 
 /**

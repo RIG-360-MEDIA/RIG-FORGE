@@ -245,6 +245,10 @@ async function main() {
   console.log('\n## Cross-check before the answer is shown (fake model)')
   const nNew = r.passages.findIndex((p) => p.path === UK) + 1
   const nOld = r.passages.findIndex((p) => p.path === UK_OLD) + 1
+  // Every bylaws answer now starts with a code-built source line (document,
+  // date, status: lib/rag/versions.ts); the model's text follows it.
+  const SOURCE = /^\*\*Source:\*\* [^\n]+\n(?:\*\*Older version cited:\*\*[^\n]+\n)*\n/
+  const body = (s: string) => s.replace(SOURCE, '')
   const run = async () => {
     const shown: string[] = []
     const statuses: string[] = []
@@ -270,7 +274,8 @@ async function main() {
     `| MDDA Building Bye-laws 2011.pdf | 2011 | 6.0 m [${nOld}] | Older edition: superseded |`,
   ].join('\n')
   const a = await run()
-  check('only the cross-checked answer is shown; the draft never is', a.shown === llm.verify && !a.shown.includes('Under the MDDA Building Bye-laws 2011'), a.shown)
+  check('only the cross-checked answer is shown; the draft never is', body(a.shown) === llm.verify && !a.shown.includes('Under the MDDA Building Bye-laws 2011'), a.shown)
+  check('  its first line names the document and its year (code, not the model)', a.shown.startsWith(`**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2023 [${nNew}]\n`), a.shown.split('\n')[0])
   check('  one draft, then one cross-check', a.roles === 'draft,verify', a.roles)
   check('  the user is told it is being cross-checked', a.statuses.includes('Cross-checking the answer against the latest bylaws…'), a.statuses.join(' | '))
   const verifyCall = llmCalls.find((c) => c.role === 'verify')?.system ?? ''
@@ -307,7 +312,7 @@ async function main() {
   llm.draft = [
     '**The answer**',
     `The Uttarakhand bylaws give a FAR of **55** and a ground coverage of **500%** [${nNew}].`,
-    `- Setbacks: Front 6.0 m, Rear 2.0 m, Side-1: 3.0 m [${nNew}].`,
+    `- Setbacks: Front 7.5 m, Rear 3.0 m, Side-1: 3.0 m [${nNew}].`,
     `- Floor area: 400 sq m × 55 = 22,000 sq m [${nNew}].`,
   ].join('\n')
   llm.verify = llm.draft
@@ -316,15 +321,17 @@ async function main() {
   check('impossible figures in the draft are named to the cross-check',
     /The draft states figures that cannot be right: [^\n]*FAR 55[^\n]*ground coverage 500%/.test(eVerify) && /ground coverage is never above 100%/.test(eVerify), eVerify.split('\n').filter((l) => /cannot be right|Sanity/.test(l)).join(' | '))
   check('  if the check still returns them, no line with FAR 55, 500% or 22,000 is shown; the setbacks are, with a note',
-    !/\b55\b|500%|22,000/.test(e.shown) && e.shown.includes('Front 6.0 m, Rear 2.0 m, Side-1: 3.0 m') && e.shown.includes(ans.UNREADABLE_NOTE) && e.out.text === e.shown.trim(), e.shown)
+    !/\b55\b|500%|22,000/.test(e.shown) && e.shown.includes('Front 7.5 m, Rear 3.0 m, Side-1: 3.0 m') && e.shown.includes(ans.UNREADABLE_NOTE) && e.out.text === e.shown.trim(), e.shown)
   // The check corrects them: its answer is shown as it is, with no note.
+  // (Its figures are those of the passage it cites: a figure from another
+  // passage is now replaced by the numeric verifier, see test-bylaws-latest.ts.)
   llm.verify = [
     '**The answer**',
-    `Under the MDDA bylaws (2023), a 400 sq m commercial plot in the plains has a FAR of 1.80 and ground coverage of 55% [${nNew}].`,
-    `- Floor area: 400 sq m × 1.80 = 720 sq m [${nNew}].`,
+    `Under the MDDA bylaws (2023), a 500 sq m commercial plot has a front setback of 7.5 m and a rear setback of 3.0 m [${nNew}].`,
+    `- Side-1: 3.0 m [${nNew}].`,
   ].join('\n')
   const e2 = await run()
-  check('  a corrected answer is shown unchanged, with no note', e2.shown === llm.verify && !e2.shown.includes(ans.UNREADABLE_NOTE), e2.shown)
+  check('  a corrected answer is shown unchanged, with no note', body(e2.shown) === llm.verify && !e2.shown.includes(ans.UNREADABLE_NOTE), e2.shown)
   check('the drafter is told coverage is at most 100% and FAR a small ratio, and to write "Side-1: 3.0 m"',
     /ground coverage is a share of the plot, never above 100%/.test(llmCalls.find((x) => x.role === 'draft')?.system ?? '') && /"Side-1: 3\.0 m"/.test(llmCalls.find((x) => x.role === 'draft')?.system ?? ''))
 
@@ -332,7 +339,7 @@ async function main() {
   llm.draft = `**The answer**\nThe front setback is 7.5 m [${nNew}].`
   llm.verify = 500
   const d = await run()
-  check('if the cross-check gets no reply, the draft is shown rather than nothing', d.shown === llm.draft && d.out.text === llm.draft && d.out.retrieval === r, `${d.roles} | ${d.shown}`)
+  check('if the cross-check gets no reply, the draft is shown rather than nothing', body(d.shown) === llm.draft && d.out.text === d.shown && d.out.retrieval === r, `${d.roles} | ${d.shown}`)
 
   console.log('\n## "FAR, setbacks and coverage for a 200sqm residential plot in dehradun plains" (the reported question)')
   const dq = 'FAR, setbacks and coverage for a 200sqm residential plot in dehradun plains.'
