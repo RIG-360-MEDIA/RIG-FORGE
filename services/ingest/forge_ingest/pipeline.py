@@ -8,6 +8,7 @@ import os
 import sqlite3
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -73,8 +74,25 @@ def sniff(head: bytes) -> str:
     return "application/octet-stream"
 
 
-def fetch(settings, server: str, path: str, dest_dir: str) -> tuple:
-    """Read-only download through the connector. Returns (file, sha256, size, mime)."""
+def fetch(settings, server: str, path: str, dest_dir: str, attempts: int = 20) -> tuple:
+    """Read-only download through the connector, waiting out a connector
+    restart (connection refused / 5xx) for up to ~10 minutes. Returns
+    (file, sha256, size, mime)."""
+    for k in range(attempts):
+        try:
+            return _fetch_once(settings, server, path, dest_dir)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or k == attempts - 1:
+                raise
+        except urllib.error.URLError:
+            if k == attempts - 1:
+                raise
+        log(f"  connector unavailable; retry {k + 1}/{attempts} in 30s")
+        time.sleep(30)
+    raise RuntimeError("unreachable")
+
+
+def _fetch_once(settings, server: str, path: str, dest_dir: str) -> tuple:
     os.makedirs(dest_dir, exist_ok=True)
     ext = path.rsplit(".", 1)[-1].lower() if "." in path else "bin"
     tmp = os.path.join(dest_dir, hashlib.sha1(f"{server}:{path}".encode()).hexdigest() + "." + ext)
