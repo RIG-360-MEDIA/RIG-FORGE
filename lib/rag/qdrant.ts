@@ -14,7 +14,8 @@ import { createHash } from 'crypto'
 import { QdrantClient } from '@qdrant/js-client-rest'
 
 import { cleanPassage } from './chunk'
-import { EMBEDDING_DIM, embedQuery } from './embeddings'
+import { EMBEDDING_DIM, embedQuery, inputPrefixes } from './embeddings'
+import { checkIndexVersion } from './index-version'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
@@ -111,6 +112,13 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
             `it holds ${size}-dimension vectors but the app embeds ${EMBEDDING_DIM}; check HF_EMBEDDING_MODEL and HF_EMBEDDING_DIM`,
           )
         }
+        // Gap F3: the registry says what built this index; the app must match.
+        const prefixes = inputPrefixes()
+        const mismatches = await checkIndexVersion(collection, {
+          embedder: process.env.HF_EMBEDDING_MODEL?.trim() ?? '', dims: EMBEDDING_DIM,
+          queryPrefix: prefixes.query, passagePrefix: prefixes.passage,
+        })
+        if (mismatches.length) throw new SearchIndexUnavailableError(collection, `index version: ${mismatches.join('; ')}`)
       }
       // Payload indexes on every field we filter by. Without them every
       // filtered search and delete is a scan of the whole collection, and
