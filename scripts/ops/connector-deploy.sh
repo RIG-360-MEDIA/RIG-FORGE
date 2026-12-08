@@ -64,7 +64,9 @@ PID="$(pgrep -f 'uvicorn connector:app' | head -1 || true)"
 for i in $(seq 1 30); do
   sleep 2
   curl -sf -o /dev/null --max-time 3 http://127.0.0.1:8787/health && break
-  [ "$i" = 3 ] && setsid bash -c "bash start-nas.sh >> nas.log 2>&1" < /dev/null > /dev/null 2>&1 &
+  # setsid -f, not `&`: a backgrounded child kept this shell (and the ssh
+  # session) waiting until it was killed (8 Dec 2026).
+  if [ "$i" = 3 ]; then setsid -f bash -c "bash start-nas.sh >> nas.log 2>&1" < /dev/null > /dev/null 2>&1; fi
 done
 curl -sf -o /dev/null --max-time 5 http://127.0.0.1:8787/health || { echo "connector not healthy after restart; restore .bak-$STAMP"; exit 1; }
 bash restart-indexer.sh > /dev/null 2>&1 < /dev/null || true
