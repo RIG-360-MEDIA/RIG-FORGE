@@ -25,6 +25,7 @@ class OcrResult:
     confidence: float
     variant: str
     repeats_cut: int
+    digits_fixed: int = 0
 
     @property
     def catastrophic(self) -> bool:
@@ -104,6 +105,31 @@ def cap_repeats(text: str, max_repeats: int = MAX_LINE_REPEATS) -> tuple:
     return "\n".join(out), cut
 
 
+_LOOKALIKE = str.maketrans({"S": "5", "s": "5", "i": "1", "I": "1", "l": "1", "O": "0", "o": "0"})
+_NUMTOKEN = re.compile(r"(?<![A-Za-zऀ-ॿ])[0-9SsiIlOo][0-9SsiIlOo.,]*[0-9SsiIlOo](?![A-Za-zऀ-ॿ])")
+
+
+def fix_digit_lookalikes(text: str) -> tuple:
+    """Tesseract reads digits as look-alike letters in numeric cells ("S00",
+    "20i7", "50i-750"). A token made only of digits and those letters, with at
+    least two real digits and exactly one look-alike, is read as a number.
+    Our own heuristic (not from a paper); counted in the audit so its effect
+    can be checked. Returns (text, tokens changed)."""
+    n = 0
+
+    def fix(m):
+        nonlocal n
+        tok = m.group(0)
+        digits = sum(ch.isdigit() for ch in tok)
+        looks = sum(ch in "SsiIlOo" for ch in tok)
+        if digits >= 2 and looks == 1:
+            n += 1
+            return tok.translate(_LOOKALIKE)
+        return tok
+
+    return _NUMTOKEN.sub(fix, text), n
+
+
 def ocr_image(img, lang: str, cmd: str) -> OcrResult:
     if not os.path.exists(cmd):
         raise RuntimeError(f"tesseract not found at {cmd}")
@@ -114,7 +140,8 @@ def ocr_image(img, lang: str, cmd: str) -> OcrResult:
         if conf > best[0]:
             best = (conf, text, name)
     text, cut = cap_repeats(best[1])
-    return OcrResult(text=text, confidence=round(best[0], 1), variant=best[2], repeats_cut=cut)
+    text, fixed = fix_digit_lookalikes(text)
+    return OcrResult(text=text, confidence=round(best[0], 1), variant=best[2], repeats_cut=cut, digits_fixed=fixed)
 
 
 def image_frames(path: str):

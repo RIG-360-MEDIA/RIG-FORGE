@@ -176,7 +176,8 @@ def process_pdf(settings, path: str, audit: dict) -> list:
                     routes[i], rec["r"], rec["why"] = triage.OCR, triage.OCR, f"conversion disagrees with OCR (CER {d:.2f})"
                 else:
                     continue
-            rec["ocr"] = {"conf": res.confidence, "variant": res.variant, "repeats_cut": res.repeats_cut, "catastrophic": res.catastrophic}
+            rec["ocr"] = {"conf": res.confidence, "variant": res.variant, "repeats_cut": res.repeats_cut,
+                         "digits_fixed": res.digits_fixed, "catastrophic": res.catastrophic}
             if res.catastrophic:
                 routes[i] = rec["r"] = "ocr_failed"
                 continue

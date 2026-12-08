@@ -91,3 +91,8 @@ def test_ocr_reads_rendered_text():
     d.text((20, 60), "Front setback 4.5 m for plots", fill=0, font=font)
     res = ocr.ocr_image(img, "eng", os.path.expanduser("~/ocr/bin/tesseract"))
     assert ocr.cer("Front setback 4.5 m for plots", res.text) < 0.1
+
+
+def test_digit_lookalikes():
+    text, n = ocr.fix_digit_lookalikes("upto S00 | 20i7 | 50i-750 | Side | is | 500 | Sl | 4i5i")
+    assert text == "upto 500 | 2017 | 501-750 | Side | is | 500 | Sl | 4i5i" and n == 3
