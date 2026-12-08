@@ -1,0 +1,3 @@
+# Run reports are local output. Copy the one a gate decision rests on into eval/gates/.
+*
+!.gitignore
