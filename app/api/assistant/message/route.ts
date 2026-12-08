@@ -44,6 +44,7 @@ import { buildAllToolsAsync, selectRelevantTools, usesIntegrationTools, TOOL_USE
 import { signActionToken } from '@/lib/assistant/action-token'
 import { toolCallsForStorage } from '@/lib/privacy/tool-call-log'
 import { tryNasFastLane, tryNasReadIntent } from '@/lib/nas/fastlane'
+import { folderAccessFor } from '@/lib/nas/folder-access'
 import { tryPeopleFastLane } from '@/lib/people/fastlane'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
@@ -192,7 +193,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // found, with no tools. Runs before the filename fast-lane (which
         // would treat "find the parking rules in the bylaws" as a filename)
         // and before the cache, so the answer always reflects the index.
-        const docs = await prepareDocumentAnswer(args.conversationId, args.content)
+        const docs = await prepareDocumentAnswer(args.conversationId, args.content, args.user.id)
         if (docs && 'unavailable' in docs) {
           const msg = docs.source === 'bylaws'
             ? 'Bylaws search is unavailable right now (the office search server is not answering), so I cannot answer this from the bylaws. I do not answer bylaw questions from memory. Please try again in a few minutes.'
@@ -240,7 +241,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // filename index in ~ms, no LLM. Runs before the cache so file results
         // are always fresh. Only fires for the NAS-owning org and clear
         // file-search phrasing; anything else returns null.
-        const nasFast = await tryNasFastLane(args.content)
+        const nasFast = await tryNasFastLane(args.content, args.user.id)
         if (nasFast) {
           write(controller, { type: 'text', delta: nasFast })
           write(controller, {
@@ -277,7 +278,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // "read/summarize <file>" → resolve + extract the file here, then answer
         // in ONE generation with no tools. Avoids the slow/fragile agentic
         // tool loop; local-first so it's fast and reliable.
-        const nasRead = await tryNasReadIntent(args.content)
+        const nasRead = await tryNasReadIntent(args.content, args.user.id)
         if (nasRead) {
           const sys =
             `You are Forgie. Answer the user's question about the file "${nasRead.name}" ` +
@@ -693,6 +694,8 @@ interface DocumentAnswerPlan {
   /** The question for the model: the message, plus the merged question for a follow-up. */
   question: string
   history: Array<{ role: 'user' | 'assistant'; content: string }>
+  /** Gap A4: drops passages from folders the user may not open (NAS documents). */
+  restrict: (r: RagRetrieval) => RagRetrieval
 }
 
 /**
@@ -708,7 +711,7 @@ interface SearchUnavailable {
   source: RagSource
 }
 
-async function prepareDocumentAnswer(conversationId: string, content: string): Promise<DocumentAnswerPlan | SearchUnavailable | null> {
+async function prepareDocumentAnswer(conversationId: string, content: string, userId: string): Promise<DocumentAnswerPlan | SearchUnavailable | null> {
   if (!isNasEnabled()) return null
   const available = { bylaws: isBylawsIndexingEnabled(), nas: isRagIndexingEnabled() }
   if (!available.bylaws && !available.nas) return null
@@ -730,8 +733,15 @@ async function prepareDocumentAnswer(conversationId: string, content: string): P
 
   const query = searchQueryFor(source, content, followUp && previous.source === source ? previous.query : null)
   let retrieval: RagRetrieval
+  let restrict: (r: RagRetrieval) => RagRetrieval = (r) => r
   try {
-    retrieval = await retrieve(source, query)
+    // Gap A4: NAS documents follow the folder access policies (the bylaws
+    // library is firm-wide). Fails closed: unknown permissions = unavailable.
+    if (source === 'nas') {
+      const access = await folderAccessFor(userId)
+      restrict = (r) => ({ ...r, passages: access.filter(r.passages, (p) => p.server, (p) => p.path) })
+    }
+    retrieval = restrict(await retrieve(source, query))
   } catch (e) {
     // Gap F12 (invariant I-2): the box, Qdrant or the embedder is down. The
     // agent path would answer a bylaw question from the model's memory, so
@@ -746,7 +756,7 @@ async function prepareDocumentAnswer(conversationId: string, content: string): P
     .slice(0, 4)
     .reverse()
     .map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content }))
-  return { retrieval, history, question: questionForAnswer(content, query) }
+  return { retrieval, history, question: questionForAnswer(content, query), restrict }
 }
 
 /** The search a previous assistant turn ran, from its stored tool calls. */
@@ -779,7 +789,7 @@ async function streamDocumentAnswer(
   // an honest "not found" naming what was searched (gap D2).
   const out = await answerNeverNotFound({
     first: plan.retrieval,
-    second: widerRetrieval(plan.retrieval),
+    second: async () => plan.restrict(await widerRetrieval(plan.retrieval)()),
     question: plan.question,
     history: plan.history,
     orgName: brand.appName,

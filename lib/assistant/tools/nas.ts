@@ -16,8 +16,11 @@ import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { SearchIndexUnavailableError, searchChunksConstrained } from '@/lib/rag/qdrant'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
+import { FOLDER_DENIED_MESSAGE, folderAccessFor, joinNasPath } from '@/lib/nas/folder-access'
 
-export function buildNasTools(): ToolSet {
+/** `caller`: whose folder access policies apply (gap A4). */
+export function buildNasTools(caller: { userId: string }): ToolSet {
+  const access = () => folderAccessFor(caller.userId)
   return {
     nas_list: tool({
       description:
@@ -33,11 +36,14 @@ export function buildNasTools(): ToolSet {
             const servers = await nasServers()
             return { drives: servers.map((s) => s.label), hint: 'Call nas_list again with a server to browse it.' }
           }
+          const a = await access()
+          if (!a.canRead(server, path || '/')) return { error: FOLDER_DENIED_MESSAGE }
           const r = await nasList(server, path || '/')
+          const items = a.filter(r.items, () => server, (i) => joinNasPath(r.path || path || '/', i.name))
           return {
             server,
             path: r.path,
-            items: r.items.slice(0, 100).map((i) => ({ name: i.name, type: i.isDir ? 'folder' : 'file', size: i.size })),
+            items: items.slice(0, 100).map((i) => ({ name: i.name, type: i.isDir ? 'folder' : 'file', size: i.size })),
           }
         } catch (e) {
           console.error('[nas_list]', e instanceof Error ? e.message : e)
@@ -63,11 +69,12 @@ export function buildNasTools(): ToolSet {
         if (!isNasEnabled()) return { error: 'NAS not available' }
         try {
           const since = days && days > 0 ? Math.floor(Date.now() / 1000) - days * 86400 : undefined
+          const a = await access()
           const targets = server ? [server] : (await nasServers()).map((s) => s.label)
           const all: Array<{ server: string; name: string; path: string; type: string; size: number; modified: string | null }> = []
           for (const t of targets) {
             const r = await nasSearch(t, query, { limit: 30, path: folder, sort: sort ?? 'relevance', since })
-            for (const h of r.results) {
+            for (const h of a.filter(r.results, () => t, (x) => x.path)) {
               all.push({
                 server: t, name: h.name, path: h.path,
                 type: h.isDir ? 'folder' : 'file', size: h.size,
@@ -102,6 +109,7 @@ export function buildNasTools(): ToolSet {
           return { error: 'This file looks like an identity or financial document. The assistant does not read those; open it from the Files tab if you are allowed to.' }
         }
         try {
+          if (!(await access()).canRead(server, path)) return { error: FOLDER_DENIED_MESSAGE }
           const buf = await nasFetchBytes(server, path)
           const text = maskSensitive(await extractText(path, buf)).text
           return { server, path, bytes: buf.length, content: wrapUntrusted(text, `${server}:${path}`) }
@@ -124,8 +132,11 @@ export function buildNasTools(): ToolSet {
         if (!isNasEnabled()) return { error: 'NAS not available' }
         if (!isRagIndexingEnabled()) return { error: 'Content search is not configured for this deployment.' }
         try {
+          const a = await access()
           const vector = await embedQuery(query)
-          const { hits, constraints, allMatched } = await searchChunksConstrained(getOrgId(), vector, query, limit ?? 6)
+          const found = await searchChunksConstrained(getOrgId(), vector, query, limit ?? 6)
+          const { constraints, allMatched } = found
+          const hits = a.filter(found.hits, (h) => h.server, (h) => h.path)
           if (hits.length === 0) {
             return { query, matches: [], hint: 'No indexed passages matched — try nas_search for a filename match instead.' }
           }

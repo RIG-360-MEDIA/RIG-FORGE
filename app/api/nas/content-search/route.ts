@@ -5,6 +5,7 @@ import { verifyActiveToken } from '@/lib/authz'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
+import { folderAccessOrError } from '@/lib/nas/folder-access'
 import { getOrgId } from '@/lib/tenant-context'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import { embedQuery } from '@/lib/rag/embeddings'
@@ -37,8 +38,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       ? Math.min(Math.max(Math.floor(body.limit), 1), 30)
       : 15
 
+    // Gap A4: folder access policies; passages from refused folders are dropped.
+    const access = await folderAccessOrError(rlClaims.userId)
+    if (access instanceof Response) return access
+
     const vector = await embedQuery(query)
-    const { hits, constraints, allMatched } = await searchChunksConstrained(getOrgId(), vector, query, limit)
+    const found = await searchChunksConstrained(getOrgId(), vector, query, limit)
+    const { constraints, allMatched } = found
+    const hits = access.filter(found.hits, (h) => h.server, (h) => h.path)
 
     return successResponse({
       query,
