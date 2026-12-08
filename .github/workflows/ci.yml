@@ -49,3 +49,27 @@ jobs:
       - name: Connector Qdrant policy
         working-directory: scripts/nas-connector
         run: python test_qdrant_policy.py
+
+  build:
+    # The production build (Render skips type checks during its build, so a
+    # broken build must be caught here). Placeholder settings only: nothing
+    # connects to a real service during the build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://build:build@localhost:5432/build?schema=public
+      DIRECT_URL: postgresql://build:build@localhost:5432/build?schema=public
+      JWT_SECRET: build-only-placeholder-secret-32-chars
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Production build
+        run: pnpm run build
