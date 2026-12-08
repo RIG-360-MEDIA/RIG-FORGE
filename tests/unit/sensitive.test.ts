@@ -48,10 +48,12 @@ test('A1: identity and financial document names are recognised', () => {
     '/HR/Rahul/Aadhaar card.pdf', 'aadhar_front.jpg', 'PAN Card Scan.pdf', 'pan_copy.pdf',
     'Passport-2021.pdf', 'ITR-V 2024-25.pdf', 'Form16_FY24.pdf', 'Salary Slip Oct.pdf',
     'bank statement march.pdf', '/HR/Aadhaar/scan001.pdf', 'आधार.pdf', 'Driving Licence.jpg',
+    'adharcard.pdf', 'Adhar Card Front.jpg', 'Panjwani adhar card.pdf', 'eaadhaar_rahul.pdf',
   ]) assert.equal(isIdentityDocument(n), true, n)
   for (const n of [
     'MDDA Building Bye-laws 2025.pdf', 'Panel layout.dwg', 'Pantry detail.pdf', 'company.pdf',
     'Japan visit.pdf', 'Expansion plan.pdf', 'Litre.xlsx',
+    '/Projects/SAHASTRADHARA RESORT/site plan.pdf', 'Shastradhara estimate.xlsx', 'sahastradharaheights.pdf',
   ]) assert.equal(isIdentityDocument(n), false, n)
 })
 

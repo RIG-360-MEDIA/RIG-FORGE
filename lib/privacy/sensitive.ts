@@ -22,8 +22,11 @@
 
 const ID_DOC_NAME = new RegExp(
   [
-    'aadh?a+r',
-    'adhar',
+    // "aadhar"/"aadhaar" anywhere; "adhar" only at a word start, because
+    // "Sahastradhara" (a Dehradun locality in 4,000+ project paths) contains it.
+    'aadh?aa?r',
+    '(?<![a-z])adh?aa?r',
+    'adh?aa?r[ _.-]?card',
     'uidai',
     'e-?aadhaar',
     '\\bpan[ _.-]?card',

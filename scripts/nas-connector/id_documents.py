@@ -10,8 +10,11 @@ with OCR (P3) closes that.
 import re
 
 _PARTS = [
-    r"aadh?a+r",
-    r"adhar",
+    # "aadhar"/"aadhaar" anywhere; "adhar" only at a word start, because
+    # "Sahastradhara" (a Dehradun locality in 4,000+ project paths) contains it.
+    r"aadh?aa?r",
+    r"(?<![a-z])adh?aa?r",
+    r"adh?aa?r[ _.-]?card",
     r"uidai",
     r"e-?aadhaar",
     r"\bpan[ _.-]?card",
