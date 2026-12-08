@@ -27,6 +27,10 @@ export interface RegistryRow {
    * library twice under two names; the copies are one document.
    */
   duplicateOfPath?: string | null
+  /** Where the document applies (registry review); search narrows a state's documents by them. */
+  jurisdictionState?: string | null
+  jurisdictionCity?: string | null
+  docType?: string | null
 }
 
 /** The registry fields on a passage. Field names are the payload keys. */
@@ -49,17 +53,21 @@ export interface RegistryPayload {
   latestInFamily: boolean
   /** Set on a same-content copy: the docId of the copy that stands for the document (search leaves the others out). */
   copyOf: string | null
+  /** Where it applies and what it is, as reviewed (null when the registry does not say). */
+  jurisdictionState: string | null
+  jurisdictionCity: string | null
+  docType: string | null
   registryReview: string
 }
 
 /** The payload keys the sync job writes and indexes. */
 export const REGISTRY_PAYLOAD_KEYS: Array<keyof RegistryPayload> = [
-  'docId', 'familyId', 'status', 'effectiveFrom', 'year', 'dateSource', 'superseded', 'supersededById', 'supersededByName', 'amendedByNames', 'latestInFamily', 'copyOf', 'registryReview',
+  'docId', 'familyId', 'status', 'effectiveFrom', 'year', 'dateSource', 'superseded', 'supersededById', 'supersededByName', 'amendedByNames', 'latestInFamily', 'copyOf', 'jurisdictionState', 'jurisdictionCity', 'docType', 'registryReview',
 ]
 
 /** Payload indexes for filtering: field -> Qdrant schema type. */
 export const REGISTRY_PAYLOAD_INDEXES: Record<string, 'keyword' | 'bool' | 'integer'> = {
-  docId: 'keyword', familyId: 'keyword', status: 'keyword', superseded: 'bool', dateSource: 'keyword', effectiveFrom: 'keyword', year: 'integer', latestInFamily: 'bool', copyOf: 'keyword',
+  docId: 'keyword', familyId: 'keyword', status: 'keyword', superseded: 'bool', dateSource: 'keyword', effectiveFrom: 'keyword', year: 'integer', latestInFamily: 'bool', copyOf: 'keyword', jurisdictionState: 'keyword', jurisdictionCity: 'keyword', docType: 'keyword',
 }
 
 const iso = (d: Date | string | null): string | null => (d === null ? null : typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10))
@@ -124,9 +132,15 @@ export function registryPayloads(rows: RegistryRow[]): Map<string, RegistryPaylo
   const out = new Map<string, RegistryPayload>()
   for (const r of rows) {
     const latest = r.familyId ? latestOf.get(r.familyId) ?? null : null
-    const superseded = r.status === 'superseded'
     // Every copy of the family's latest edition is the latest edition.
-    const isLatest = !!latest && headOf(latest.id) === headOf(r.id) && !superseded
+    const isLatest = !!latest && headOf(latest.id) === headOf(r.id) && r.status !== 'superseded'
+    // A text of the family whose force was never shown (status unknown or
+    // draft), dated before the edition in force, is an older version: it is
+    // searched and labelled like a superseded one (e.g. an undated-notification
+    // 2017 English text of bye-laws consolidated again in 2019).
+    const olderUnproven = (r.status === 'unknown' || r.status === 'draft') && !!latest && !isLatest && !r.amendsId
+      && !!sortKey(r) && sortKey(r) < sortKey(latest)
+    const superseded = r.status === 'superseded' || olderUnproven
     out.set(r.id, {
       docId: r.id,
       familyId: r.familyId ?? r.id,
@@ -140,6 +154,9 @@ export function registryPayloads(rows: RegistryRow[]): Map<string, RegistryPaylo
       amendedByNames: (amendedBy.get(headOf(r.id)) ?? []).filter((n) => n !== r.fileName),
       latestInFamily: r.familyId ? isLatest : !superseded,
       copyOf: copies.has(r.id) && headOf(r.id) !== r.id ? headOf(r.id) : null,
+      jurisdictionState: r.jurisdictionState ?? null,
+      jurisdictionCity: r.jurisdictionCity ?? null,
+      docType: r.docType ?? null,
       registryReview: r.reviewStatus,
     })
   }

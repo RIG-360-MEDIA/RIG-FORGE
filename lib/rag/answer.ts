@@ -28,7 +28,8 @@ import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isD
 import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
-import { loadVersionIndex, searchLatestFirst, versionLabel, versionOf, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { placeOf } from './place'
+import { loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
@@ -283,7 +284,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const strict = state
     ? (paths: string[]) => stateScope(paths, state)
     : area === 'central' ? centralScope : area === 'all-states' ? allStatesOnlyScope : null
-  const [vector, scope, years, versions] = await Promise.all([
+  const [vector, folderScope, years, versions] = await Promise.all([
     embedQuery(query),
     strict
       ? listDocumentPaths(getOrgId(), collection).then(strict)
@@ -297,6 +298,16 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     // Registry fields in the index (lib/rag/versions.ts); empty: search as before.
     source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
   ])
+  // A state's documents as the registry places them (state, national, city).
+  let scope = folderScope
+  if (state && scope && versions.size) {
+    const named = placeOf(query)
+    const kept = registryStateScope(versions, scope.paths, state, named?.state === state ? named.city : undefined)
+    if (kept.length < scope.paths.length) {
+      const keep = new Set(kept)
+      scope = { paths: kept, preferred: new Set([...scope.preferred].filter((p) => keep.has(p))) }
+    }
+  }
   // Latest version first, in both search paths (client brief step 3).
   const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
   const { hits: found, constraints, allMatched, missingTopics, languageNotice } = await searchLatestFirst({
