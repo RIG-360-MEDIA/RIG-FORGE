@@ -1233,3 +1233,55 @@ model RagQueryLog {
   @@index([organizationId, createdAt])
   @@index([outcome, createdAt])
 }
+
+/// Document registry (gaps B1, B2, B6, B7). Created by prisma/manual/2026-12-08-rag-registry.sql.
+model RagDocument {
+  id                    String    @id @default(cuid())
+  organizationId        String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  collection            String
+  server                String
+  path                  String
+  fileName              String
+  sha256                String?
+  instrumentId          String?
+  title                 String?
+  jurisdictionState     String?
+  jurisdictionCity      String?
+  authority             String?
+  docType               String    @default("other")
+  status                String    @default("unknown")
+  notificationNo        String?
+  gazetteDate           DateTime? @db.Date
+  effectiveFrom         DateTime? @db.Date
+  effectiveTo           DateTime? @db.Date
+  year                  Int?
+  supersedesId          String?
+  inheritsFromId        String?
+  authoritativeLanguage String?
+  languages             String[]  @default([])
+  evidence              Json?
+  reviewStatus          String    @default("proposed")
+  reviewNote            String?
+  reviewedBy            String?
+  reviewedAt            DateTime?
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  @@unique([organizationId, collection, server, path], map: "RagDocument_org_collection_server_path_key")
+  @@index([jurisdictionState, status], map: "RagDocument_state_status_idx")
+  @@index([reviewStatus], map: "RagDocument_reviewStatus_idx")
+}
+
+/// Append-only change log for RagDocument.
+model RagDocumentHistory {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya")
+  documentId     String
+  changedBy      String?
+  change         Json
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@index([documentId, createdAt], map: "RagDocumentHistory_documentId_idx")
+}

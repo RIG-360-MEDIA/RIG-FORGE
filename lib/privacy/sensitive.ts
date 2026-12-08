@@ -135,33 +135,66 @@ const PASSPORT_CONTEXT = /passport|पासपोर्ट/i
 // Bank account: 9-18 digits right after an account keyword.
 const BANK = /((?:a\/c|acc(?:oun)?t|acct|account\s*(?:no|number)|खाता)[^\d\n]{0,20})(\d[\d -]{7,20}\d)/gi
 
+// A bare 12-digit run is masked only near one of these words: in bylaw tables
+// concatenated cells form 12-digit runs, and about 1 in 10 random runs passes
+// the Verhoeff check, which would corrupt figures. Grouped 4-4-4 numbers are
+// masked anywhere.
+const AADHAAR_CONTEXT = /aadh?aa?r|adhaar|\buid\b|uidai|enrol|आधार/i
+
+interface Cut {
+  start: number
+  end: number
+  repl: string
+}
+
+/**
+ * Mask identity numbers. Matching runs on a digit-normalised copy (Indian
+ * digits as ASCII); normalisation keeps every position, so the cuts are made
+ * in the ORIGINAL text and everything else stays exactly as written
+ * (Devanagari figures in a bylaw are not rewritten).
+ */
 export function maskSensitive(input: string): MaskResult {
   const found: MaskResult['found'] = { aadhaar: 0, pan: 0, passport: 0, bank_account: 0 }
   if (!input) return { text: input, found }
-  let text = normaliseDigits(input)
+  const norm = normaliseDigits(input)
+  const cuts: Cut[] = []
 
-  text = text.replace(AADHAAR, (m, a: string, b: string, c: string) => {
-    if (!verhoeffValid(a + b + c)) return m
+  for (const m of norm.matchAll(AADHAAR)) {
+    const at = m.index ?? 0
+    if (!verhoeffValid(m[1]! + m[2]! + m[3]!)) continue
+    const grouped = m[0].length > 12
+    if (!grouped && !AADHAAR_CONTEXT.test(norm.slice(Math.max(0, at - 60), at + m[0].length + 20))) continue
     found.aadhaar++
-    return '[AADHAAR REMOVED]'
-  })
-  text = text.replace(PAN, () => {
-    found.pan++
-    return '[PAN REMOVED]'
-  })
-  if (PASSPORT_CONTEXT.test(text)) {
-    text = text.replace(PASSPORT, () => {
-      found.passport++
-      return '[PASSPORT NO. REMOVED]'
-    })
+    cuts.push({ start: at, end: at + m[0].length, repl: '[AADHAAR REMOVED]' })
   }
-  text = text.replace(BANK, (m, lead: string, num: string) => {
-    const digits = num.replace(/\D/g, '')
-    if (digits.length < 9 || digits.length > 18) return m
+  for (const m of norm.matchAll(PAN)) {
+    found.pan++
+    cuts.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, repl: '[PAN REMOVED]' })
+  }
+  if (PASSPORT_CONTEXT.test(norm)) {
+    for (const m of norm.matchAll(PASSPORT)) {
+      found.passport++
+      cuts.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, repl: '[PASSPORT NO. REMOVED]' })
+    }
+  }
+  for (const m of norm.matchAll(BANK)) {
+    const digits = m[2]!.replace(/\D/g, '')
+    if (digits.length < 9 || digits.length > 18) continue
     found.bank_account++
-    return `${lead}[ACCOUNT NO. REMOVED]`
-  })
-  return { text, found }
+    const start = (m.index ?? 0) + m[1]!.length
+    cuts.push({ start, end: start + m[2]!.length, repl: '[ACCOUNT NO. REMOVED]' })
+  }
+  if (!cuts.length) return { text: input, found }
+
+  cuts.sort((a, b) => a.start - b.start)
+  let out = ''
+  let pos = 0
+  for (const c of cuts) {
+    if (c.start < pos) continue // overlapping match: the earlier one already covers it
+    out += input.slice(pos, c.start) + c.repl
+    pos = c.end
+  }
+  return { text: out + input.slice(pos), found }
 }
 
 export function anyFound(found: MaskResult['found']): boolean {

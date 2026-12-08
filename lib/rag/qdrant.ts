@@ -784,3 +784,33 @@ export async function collectionStatus(collection: string): Promise<{ points: nu
   const res = await getClient().count(collection, { exact: false })
   return { points: res.count, ms: Date.now() - t0 }
 }
+
+/**
+ * Every document in a collection for an organisation, with its server, file
+ * name and first passage (for the document registry proposer, gap B1).
+ * Identity documents are left out, like everywhere else.
+ */
+export async function listDocuments(organizationId: string, collection: string = COLLECTION): Promise<Array<{ server: string; path: string; fileName: string; head: string }>> {
+  const out: Array<{ server: string; path: string; fileName: string; head: string }> = []
+  let offset: string | number | undefined
+  for (let page = 0; page < 200; page++) {
+    const res = await withCollection(collection, () => getClient().scroll(collection, {
+      filter: { must: [
+        { key: 'organizationId', match: { value: organizationId } },
+        { key: 'chunkIndex', match: { value: 0 } },
+      ] },
+      with_payload: ['server', 'path', 'fileName', 'text'],
+      with_vector: false,
+      limit: 250,
+      ...(offset !== undefined ? { offset } : {}),
+    }))
+    for (const p of res.points) {
+      const pl = guardPayload(p.payload as unknown as ChunkPayload)
+      if (pl) out.push({ server: pl.server, path: pl.path, fileName: pl.fileName, head: pl.text.slice(0, 1500) })
+    }
+    const next = res.next_page_offset
+    if (next === null || next === undefined || typeof next === 'object') break
+    offset = next
+  }
+  return out
+}

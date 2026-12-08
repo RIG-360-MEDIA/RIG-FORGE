@@ -23,7 +23,7 @@ const TENANT_MODELS = new Set<string>([
   'Issue', 'CustomRole', 'NasIndexedFile', 'BylawsIndexedFile',
   'BylawsReindexRun', 'NasReindexRun', 'TaskCategory', 'TaskTemplate', 'TaskTemplateItem',
   'PaymentPlan', 'PaymentFeeChange', 'PaymentPhase', 'PaymentReceipt', 'PaymentAllocation', 'PaymentAuditLog', 'ProposalSettings', 'Proposal',
-  'RagQueryLog',
+  'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
 ])
 
 /**
