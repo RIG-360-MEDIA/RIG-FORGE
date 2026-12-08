@@ -28,7 +28,7 @@ export const DATE_SOURCES: readonly DateSource[] = ['title_page', 'gazette_ref',
 /** Sources read from the document itself; the others are estimates. */
 export const isEstimated = (s: DateSource | null | undefined): boolean => s === 'file_name_estimated' || s === 'folder_estimated'
 
-export type DateKind = 'effective' | 'notification' | 'government_order' | 'amended' | 'gazette' | 'dated' | 'reference'
+export type DateKind = 'effective' | 'notification' | 'government_order' | 'amended' | 'gazette' | 'dated' | 'reference' | 'unmarked'
 
 export interface DateFinding {
   /** YYYY-MM-DD */
@@ -117,7 +117,7 @@ function datesIn(text: string, today: Date): RawDate[] {
 /** What the words before a date say it is. Order matters: a reference to
  * another document wins over the kind of that document. */
 const KIND_BEFORE: Array<[RegExp, DateKind]> = [
-  [/in\s+supersession\s+of|superseding|के\s+अधिक्रमण|अधिक्रमित\s+करते|with\s+reference\s+to|reference\s*:|ref\.?\s*:|read\s+with|vide\s+letter|letter\s+no|पत्र\s*(?:संख्या|सं0|सं\.)|पत्रांक|के\s+क्रम\s+में|संदर्भ|सन्दर्भ|previous|earlier/i, 'reference'],
+  [/in\s+supersession\s+of|superseding|in\s+(?:partial\s+)?(?:modification|cancellation|continuation|pursuance)\s+of|(?:published|issued)\s+vide|के\s+अधिक्रमण|अधिक्रमित\s+करते|with\s+reference\s+to|reference\s*:|ref\.?\s*:|read\s+with|vide\s+letter|letter\s+no|पत्र\s*(?:संख्या|सं0|सं\.)|पत्रांक|के\s+क्रम\s+में|संदर्भ|सन्दर्भ|previous|earlier/i, 'reference'],
   [/with\s+effect\s+from|w\.?\s*e\.?\s*f\.?|come\s+into\s+force|came\s+into\s+force|in\s+force\s+from|effective\s+(?:from|date)|प्रवृत्त|लागू\s+(?:होगी|होंगे|होगा|होंगी)|प्रभावी/i, 'effective'],
   [/as\s+amended\s+(?:up\s*to|upto|till)|amended\s+vide|amendment\s+(?:no|notification)|संशोधित|संशोधन/i, 'amended'],
   [/शासनादेश|government\s+order|\bg\.?\s?o\.?(?![a-z])|office\s+memorandum|कार्यालय\s+ज्ञाप/i, 'government_order'],
@@ -144,11 +144,13 @@ function kindOf(before: string): DateKind {
     const last = all[all.length - 1]
     if (!last) continue
     if (kind === 'reference') return 'reference'
-    if (kind === 'dated') continue
     const at = last.index ?? 0
+    if (kind === 'dated') { best = best ?? { kind, at: -1 }; continue }
     if (!best || at > best.at) best = { kind, at }
   }
-  return best?.kind ?? 'dated'
+  // No marker at all ("the Joint Session of Parliament on 9th June, 2014", an
+  // e-mail header): a date in the prose, not the document's own.
+  return best?.kind ?? 'unmarked'
 }
 
 /** "Notification No. 1567/V-2/2016", "शासनादेश संख्या 234/आठ-3-22": the number printed before a date. */
@@ -184,7 +186,7 @@ export function parseTitlePageDates(text: string, today = new Date()): TitlePage
     const notificationNo = kind === 'reference' ? undefined : numberBefore(before)
     findings.push({ date: d.date, kind, quote, ...(notificationNo ? { notificationNo } : {}) })
   }
-  const own = findings.filter((f) => f.kind !== 'reference')
+  const own = findings.filter((f) => f.kind !== 'reference' && f.kind !== 'unmarked')
   const latest = (fs: DateFinding[]) => fs.reduce<DateFinding | null>((best, f) => (!best || f.date > best.date ? f : best), null)
   const effective = latest(own.filter((f) => f.kind === 'effective'))
   const issued = latest(own.filter((f) => f.kind === 'notification' || f.kind === 'government_order' || f.kind === 'amended'))
@@ -195,7 +197,7 @@ export function parseTitlePageDates(text: string, today = new Date()): TitlePage
   if (!chosen) return { effectiveFrom: null, gazetteDate: null, notificationNo, dateSource: null, evidence: null, findings }
   const why: Record<DateKind, string> = {
     effective: 'in force from', notification: 'notification date', government_order: 'G.O. date', amended: 'as amended up to',
-    gazette: 'gazette date', dated: 'dated', reference: 'reference',
+    gazette: 'gazette date', dated: 'dated', reference: 'reference', unmarked: 'unmarked',
   }
   return {
     effectiveFrom: chosen.date,

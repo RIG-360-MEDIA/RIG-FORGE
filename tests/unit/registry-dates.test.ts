@@ -104,3 +104,11 @@ test('formatDate: English and Hindi', () => {
   assert.equal(formatDate('2022-01-07'), '07 Jan 2022')
   assert.equal(formatDate('2022-01-07', true), '07 जनवरी 2022')
 })
+
+test('B7: a date in the prose (no marker) or one the page quotes about another document is not the document date', () => {
+  assert.equal(parseTitlePageDates('The Prime Minister, in his address to Parliament on 9th June, 2014 announced the mission.', TODAY).effectiveFrom, null)
+  assert.equal(parseTitlePageDates('Amendment to the Affordable Housing Policy-2013 published vide notification dated 19th August 2013.', TODAY).effectiveFrom, null)
+  assert.equal(parseTitlePageDates('In partial modification of notification no 2159/77 dated 20 December, 2010, the following is notified.', TODAY).effectiveFrom, null)
+  const amend = parseTitlePageDates('Notification No. 8/5/2 dated 28.03.2016. In modification of notification dated 19.08.2013 ...', TODAY)
+  assert.equal(amend.effectiveFrom, '2016-03-28')
+})
