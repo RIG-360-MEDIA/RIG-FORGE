@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 
 import { registryPayloads, type RegistryRow } from '../../lib/registry/payload'
 import {
-  asksForHistory, newestFirstInFamily, olderVersionPaths, searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
+  asksForHistory, copyPaths, newestFirstInFamily, olderVersionPaths, searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
 } from '../../lib/rag/versions'
 import { requireDevCollection, requireSandboxUrl } from '../../scripts/lib/sandbox-guard'
 import { toSandboxSql } from '../../scripts/sandbox-apply-sql'
@@ -114,4 +114,58 @@ test('sandbox guard: dev_perm URLs and dev_ collections only', () => {
   const sql = toSandboxSql('ALTER TABLE public."X" ADD c INT;\nCREATE FUNCTION public.f() LANGUAGE plpgsql SET search_path = public AS $$ BEGIN END $$;')
   assert.ok(!/\bpublic\b/.test(sql) && sql.includes('dev_perm."X"') && sql.includes('search_path = dev_perm'))
   assert.throws(() => toSandboxSql('GRANT SELECT ON dev_perm."X" TO public;'), /public schema/)
+})
+
+// The same PDF under two names (MDDA compiled bye-laws, G.O. 07.01.2022, NBC 2016 Vol 1):
+// the registry links one copy to the other (evidence.review.duplicateOf).
+const COPY_ROWS = [
+  row('comp', { familyId: 'uk', status: 'amended', year: 2019 }),
+  row('compI', { familyId: 'uk', status: 'amended', year: 2019, duplicateOfPath: '/b/comp.pdf' }),
+  row('go', { familyId: 'uk', amendsId: 'comp', year: 2022 }),
+  row('goNew', { familyId: 'uk', amendsId: 'comp', year: 2022, duplicateOfPath: '/b/go.pdf' }),
+  row('nbc', { familyId: 'nbc', status: 'amended', year: 2016 }),
+  row('nbcVol1', { familyId: 'nbc', status: 'amended', year: 2016, duplicateOfPath: '/b/nbc.pdf' }),
+  row('nbcAmd', { familyId: 'nbc', amendsId: 'nbc', year: 2021 }),
+  row('upA', { familyId: 'up', status: 'superseded', year: 2008, duplicateOfPath: '/b/upB.pdf' }),
+  row('upB', { familyId: 'up', status: 'superseded', year: 2008, duplicateOfPath: '/b/upA.pdf' }),
+  row('up25', { familyId: 'up', supersedesId: 'upA', year: 2025 }),
+]
+
+test('copies: an amendment recorded against one copy amends every copy, and is named once', () => {
+  const p = registryPayloads(COPY_ROWS)
+  assert.deepEqual(p.get('comp')?.amendedByNames, ['go.pdf'])
+  assert.deepEqual(p.get('compI')?.amendedByNames, ['go.pdf'])
+  // NBC Amendment No. 1 was linked to "NBC 2016 VOL1"; the identical "NBC_Vol1" is amended too.
+  assert.deepEqual(p.get('nbcVol1')?.amendedByNames, ['nbcAmd.pdf'])
+  assert.deepEqual(p.get('nbc')?.amendedByNames, ['nbcAmd.pdf'])
+  // Both copies of the latest edition are the latest edition.
+  assert.equal(p.get('comp')?.latestInFamily, true)
+  assert.equal(p.get('compI')?.latestInFamily, true)
+  // A copy points at the copy that stands for it; the original and lone documents point nowhere.
+  assert.equal(p.get('compI')?.copyOf, 'comp')
+  assert.equal(p.get('goNew')?.copyOf, 'go')
+  assert.equal(p.get('comp')?.copyOf, null)
+  assert.equal(p.get('nbcAmd')?.copyOf, null)
+  // Two copies pointing at each other: the first path stands for both; both are superseded by the 2025 edition.
+  assert.equal(p.get('upA')?.copyOf, null)
+  assert.equal(p.get('upB')?.copyOf, 'upA')
+  assert.equal(p.get('upB')?.supersededByName, 'up25.pdf')
+  // No copies: nothing changes (copyOf null everywhere).
+  for (const v of registryPayloads(ROWS).values()) assert.equal(v.copyOf, null)
+})
+
+test('copies: a copy is left out of the search only when its original is in scope', async () => {
+  const p = registryPayloads(COPY_ROWS)
+  const idx = versionIndexFrom(COPY_ROWS.map((r) => ({ path: r.path, fileName: r.fileName, ...p.get(r.id) })))
+  assert.deepEqual([...copyPaths(idx, COPY_ROWS.map((r) => r.path))].sort(), ['/b/compI.pdf', '/b/goNew.pdf', '/b/nbcVol1.pdf', '/b/upB.pdf'])
+  assert.deepEqual([...copyPaths(idx, ['/b/compI.pdf', '/b/go.pdf'])], [])
+  const seen: string[][] = []
+  const all = ['/b/comp.pdf', '/b/compI.pdf', '/b/go.pdf', '/b/goNew.pdf']
+  for (const question of ['FAR for a 1200 sq m plot', 'compare the old bylaws FAR']) {
+    await searchLatestFirst({
+      index: idx, question, scope: { paths: all, preferred: new Set(all) },
+      run: async (s) => { seen.push(s!.paths); assert.deepEqual([...s!.preferred], s!.paths); return { hits: [], constraints: { topics: [] } as never, allMatched: true } },
+    })
+  }
+  assert.deepEqual(seen, [['/b/comp.pdf', '/b/go.pdf'], ['/b/comp.pdf', '/b/go.pdf']])
 })

@@ -35,6 +35,8 @@ export interface DocVersion {
   supersededByName: string | null
   amendedByNames: string[]
   latestInFamily: boolean
+  /** A same-content copy: the docId of the copy that stands for the document. */
+  copyOf: string | null
 }
 
 /** Registry facts about each document, by path. Empty: no registry fields in the index. */
@@ -79,6 +81,7 @@ export function versionIndexFrom(payloads: Array<Record<string, unknown>>): Vers
       supersededByName: str(p.supersededByName),
       amendedByNames: Array.isArray(p.amendedByNames) ? p.amendedByNames.filter((x): x is string => typeof x === 'string') : [],
       latestInFamily: p.latestInFamily === true,
+      copyOf: str(p.copyOf),
     })
   }
   return out
@@ -114,6 +117,24 @@ export function olderVersionPaths(index: VersionIndex, paths: string[]): Set<str
     if (v?.superseded && current.has(v.familyId)) out.add(p)
   }
   return out
+}
+
+/**
+ * Same-content copies among `paths` whose original is also among them. The
+ * same PDF in two folders under two names gives every passage twice: the
+ * second copy only takes the place of a different passage, so it is left
+ * out of the search. A copy whose original is not in the scope stays.
+ */
+export function copyPaths(index: VersionIndex, paths: string[]): Set<string> {
+  const ids = new Set<string>()
+  for (const p of paths) {
+    const v = index.get(p)
+    if (v) ids.add(v.docId)
+  }
+  return new Set(paths.filter((p) => {
+    const c = index.get(p)?.copyOf
+    return !!c && ids.has(c)
+  }))
 }
 
 const dateKey = (v: DocVersion | undefined) => v?.effectiveFrom ?? (v?.year ? `${v.year}-01-01` : '')
@@ -168,15 +189,19 @@ export async function searchLatestFirst(opts: {
   const { index, question, scope, run } = opts
   if (!index.size) return { ...(await run(scope)), versionMode: 'no-registry' }
   const order = (r: ConstrainedSearchResult) => ({ ...r, hits: newestFirstInFamily(r.hits, index) })
-  const basePaths = scope?.paths ?? opts.allPaths
-  if (asksForHistory(question) || !basePaths) return { ...order(await run(scope)), versionMode: asksForHistory(question) ? 'history' : 'latest' }
-  const older = olderVersionPaths(index, basePaths)
-  if (!older.size) return { ...order(await run(scope)), versionMode: 'latest' }
-
+  const allBase = scope?.paths ?? opts.allPaths
+  if (!allBase) return { ...order(await run(scope)), versionMode: asksForHistory(question) ? 'history' : 'latest' }
+  const copies = copyPaths(index, allBase)
+  const basePaths = copies.size ? allBase.filter((p) => !copies.has(p)) : allBase
   const only = (keep: (p: string) => boolean): SearchScope => ({
     paths: basePaths.filter(keep),
-    preferred: new Set([...(scope?.preferred ?? [])].filter(keep)),
+    preferred: new Set([...(scope?.preferred ?? [])].filter((p) => keep(p) && !copies.has(p))),
   })
+  const withoutCopies = copies.size ? only(() => true) : scope
+  if (asksForHistory(question)) return { ...order(await run(withoutCopies)), versionMode: 'history' }
+  const older = olderVersionPaths(index, basePaths)
+  if (!older.size) return { ...order(await run(withoutCopies)), versionMode: 'latest' }
+
   const primary = order(await run(only((p) => !older.has(p))))
   if (primary.allMatched && primary.hits.length) return { ...primary, versionMode: 'latest' }
 

@@ -21,6 +21,12 @@ export interface RegistryRow {
   year: number | null
   dateSource: string | null
   reviewStatus: string
+  /**
+   * The path of the document this one is a same-content copy of (registry
+   * review: evidence.review.duplicateOf). The same PDF is often in the
+   * library twice under two names; the copies are one document.
+   */
+  duplicateOfPath?: string | null
 }
 
 /** The registry fields on a passage. Field names are the payload keys. */
@@ -41,29 +47,72 @@ export interface RegistryPayload {
   amendedByNames: string[]
   /** The family's latest edition in force (or the document alone in its family). */
   latestInFamily: boolean
+  /** Set on a same-content copy: the docId of the copy that stands for the document (search leaves the others out). */
+  copyOf: string | null
   registryReview: string
 }
 
 /** The payload keys the sync job writes and indexes. */
 export const REGISTRY_PAYLOAD_KEYS: Array<keyof RegistryPayload> = [
-  'docId', 'familyId', 'status', 'effectiveFrom', 'year', 'dateSource', 'superseded', 'supersededById', 'supersededByName', 'amendedByNames', 'latestInFamily', 'registryReview',
+  'docId', 'familyId', 'status', 'effectiveFrom', 'year', 'dateSource', 'superseded', 'supersededById', 'supersededByName', 'amendedByNames', 'latestInFamily', 'copyOf', 'registryReview',
 ]
 
 /** Payload indexes for filtering: field -> Qdrant schema type. */
 export const REGISTRY_PAYLOAD_INDEXES: Record<string, 'keyword' | 'bool' | 'integer'> = {
-  docId: 'keyword', familyId: 'keyword', status: 'keyword', superseded: 'bool', dateSource: 'keyword', effectiveFrom: 'keyword', year: 'integer', latestInFamily: 'bool',
+  docId: 'keyword', familyId: 'keyword', status: 'keyword', superseded: 'bool', dateSource: 'keyword', effectiveFrom: 'keyword', year: 'integer', latestInFamily: 'bool', copyOf: 'keyword',
 }
 
 const iso = (d: Date | string | null): string | null => (d === null ? null : typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10))
 const sortKey = (r: RegistryRow) => iso(r.effectiveFrom) ?? (r.year ? `${r.year}-01-01` : '')
 
+/**
+ * Same-content copies: row id -> the id of the copy that stands for the
+ * group (the one the others point at; failing that, the first path). Links
+ * are followed both ways and transitively; a link to a row not given is
+ * ignored. Rows with no copy are not in the map.
+ */
+export function copyGroups(rows: RegistryRow[]): Map<string, string> {
+  const byPath = new Map(rows.map((r) => [r.path, r]))
+  const parent = new Map(rows.map((r) => [r.id, r.id]))
+  const find = (id: string): string => {
+    let r = id
+    while (parent.get(r) !== r) r = parent.get(r)!
+    return r
+  }
+  for (const r of rows) {
+    const other = r.duplicateOfPath ? byPath.get(r.duplicateOfPath) : undefined
+    if (other && other.id !== r.id) parent.set(find(r.id), find(other.id))
+  }
+  const groups = new Map<string, RegistryRow[]>()
+  for (const r of rows) groups.set(find(r.id), [...(groups.get(find(r.id)) ?? []), r])
+  const out = new Map<string, string>()
+  for (const members of groups.values()) {
+    if (members.length < 2) continue
+    const pointedAt = new Set(members.map((m) => m.duplicateOfPath).filter(Boolean))
+    // The original: pointed at by a copy and pointing at none; else pointed at; else the first path.
+    const byPathOrder = [...members].sort((a, b) => a.path.localeCompare(b.path))
+    const head = byPathOrder.find((m) => pointedAt.has(m.path) && !m.duplicateOfPath)
+      ?? byPathOrder.find((m) => pointedAt.has(m.path)) ?? byPathOrder[0]!
+    for (const m of members) out.set(m.id, head.id)
+  }
+  return out
+}
+
 /** Payloads for every row, by row id. */
 export function registryPayloads(rows: RegistryRow[]): Map<string, RegistryPayload> {
+  const copies = copyGroups(rows)
+  const headOf = (id: string) => copies.get(id) ?? id
+  const byId = new Map(rows.map((r) => [r.id, r]))
   const byFamily = new Map<string, RegistryRow[]>()
   for (const r of rows) if (r.familyId) byFamily.set(r.familyId, [...(byFamily.get(r.familyId) ?? []), r])
+  // Amendments are recorded against one copy of a document; they amend
+  // every copy. An amendment that is itself in the library twice is named once.
   const amendedBy = new Map<string, string[]>()
   for (const r of rows) {
-    if (r.amendsId && r.status !== 'superseded' && r.status !== 'withdrawn') amendedBy.set(r.amendsId, [...(amendedBy.get(r.amendsId) ?? []), r.fileName])
+    if (!r.amendsId || r.status === 'superseded' || r.status === 'withdrawn') continue
+    const target = headOf(r.amendsId)
+    const name = byId.get(headOf(r.id))?.fileName ?? r.fileName
+    if (!(amendedBy.get(target) ?? []).includes(name)) amendedBy.set(target, [...(amendedBy.get(target) ?? []), name])
   }
   // A family's edition in force: the newest dated member that is not superseded,
   // draft or withdrawn, and is not itself an amendment.
@@ -76,6 +125,8 @@ export function registryPayloads(rows: RegistryRow[]): Map<string, RegistryPaylo
   for (const r of rows) {
     const latest = r.familyId ? latestOf.get(r.familyId) ?? null : null
     const superseded = r.status === 'superseded'
+    // Every copy of the family's latest edition is the latest edition.
+    const isLatest = !!latest && headOf(latest.id) === headOf(r.id) && !superseded
     out.set(r.id, {
       docId: r.id,
       familyId: r.familyId ?? r.id,
@@ -84,10 +135,11 @@ export function registryPayloads(rows: RegistryRow[]): Map<string, RegistryPaylo
       year: r.year,
       dateSource: r.dateSource,
       superseded,
-      supersededById: superseded && latest && latest.id !== r.id ? latest.id : null,
-      supersededByName: superseded && latest && latest.id !== r.id ? latest.fileName : null,
-      amendedByNames: amendedBy.get(r.id) ?? [],
-      latestInFamily: r.familyId ? latest?.id === r.id : !superseded,
+      supersededById: superseded && latest && headOf(latest.id) !== headOf(r.id) ? latest.id : null,
+      supersededByName: superseded && latest && headOf(latest.id) !== headOf(r.id) ? latest.fileName : null,
+      amendedByNames: (amendedBy.get(headOf(r.id)) ?? []).filter((n) => n !== r.fileName),
+      latestInFamily: r.familyId ? isLatest : !superseded,
+      copyOf: copies.has(r.id) && headOf(r.id) !== r.id ? headOf(r.id) : null,
       registryReview: r.reviewStatus,
     })
   }
