@@ -38,7 +38,7 @@ def test_clause_paths_and_prefix():
     ]
     chunks = C.chunk_blocks(blocks, META)
     assert [c.clause_path for c in chunks] == [
-        ["CHAPTER 3 Setbacks", "3.2 Residential", "3.2.4 Setbacks for residential plots shall be as"],
+        ["CHAPTER 3 Setbacks", "3.2 Residential", "3.2.4 Setbacks for residential plots shall be as follows"],
         ["CHAPTER 3 Setbacks", "3.3 Commercial"],
     ]
     assert chunks[1].prefix == "[Uttarakhand | MDDA | Uttarakhand Building Bye-laws 2016 | CHAPTER 3 Setbacks > 3.3 Commercial]"

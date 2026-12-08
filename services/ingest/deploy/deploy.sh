@@ -38,5 +38,5 @@ echo $SHA > DEPLOYED_SHA
 echo deployed \$(cat DEPLOYED_SHA)"
 
 if [[ "${1:-}" == "--test" ]]; then
-  "${SSH[@]}" "cd ~/forge-ingest/current && timeout 600 nice -n 10 ../.venv/bin/python -m pytest -q tests 2>&1 | tail -15"
+  "${SSH[@]}" "cd ~/forge-ingest/current && PATH=\$HOME/ocr/bin:\$PATH CUDA_VISIBLE_DEVICES= timeout 600 nice -n 10 ~/forge-ingest/.venv/bin/python -m pytest -q tests 2>&1 | tail -15"
 fi

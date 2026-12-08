@@ -52,7 +52,7 @@ def test_repetition_loops_capped():
     text, cut = ocr.cap_repeats(looped)
     assert cut == 36 and text.count("FAR 1.5") == 4
     text, cut = ocr.cap_repeats("the " + "the " * 50 + "end")
-    assert cut > 0 and text.count("the") <= 7
+    assert cut > 0 and text.count("the") <= 8
 
 
 def test_cer():

@@ -84,7 +84,7 @@ def cap_repeats(text: str, max_repeats: int = MAX_LINE_REPEATS) -> tuple:
         key = line.strip()
         if key and key == prev:
             run += 1
-            if run >= max_repeats:
+            if run > max_repeats:
                 cut += 1
                 continue
         else:
@@ -94,7 +94,7 @@ def cap_repeats(text: str, max_repeats: int = MAX_LINE_REPEATS) -> tuple:
         for t in toks:
             if t and t == tprev:
                 trun += 1
-                if trun >= max_repeats * 2:
+                if trun > max_repeats * 2:
                     cut += 1
                     continue
             else:

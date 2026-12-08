@@ -101,7 +101,9 @@ def text_stats(text: str) -> dict:
     toks = _TOKEN.findall(text or "")
     deva_words = [t for t in toks if _DEVA.match(t)]
     dep = sum(1 for t in deva_words if unicodedata.category(t[0])[0] == "M" or t[0] == "्")
-    dict_words = [t for t in toks if len(t) >= 2]
+    # Latin tokens need 3+ letters: two-letter Kruti keystrokes ("dk", "ds", "rd")
+    # are often abbreviations in English word lists.
+    dict_words = [t for t in toks if len(t) >= (2 if _DEVA.match(t) else 3)]
     hits = sum(1 for t in dict_words if _case_ok(t) and _known(t))
     return {
         "chars": len(nonsp),
