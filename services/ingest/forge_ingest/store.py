@@ -77,10 +77,17 @@ class Qdrant:
     def ensure_versioned(self, collection: str, dim: int):
         check_versioned(collection)
         if not self.exists(collection):
-            self.call("PUT", f"/collections/{collection}", {
-                "vectors": {"size": dim, "distance": "Cosine", "on_disk": True},
-                "on_disk_payload": True,
-            })
+            try:
+                self.call("PUT", f"/collections/{collection}", {
+                    "vectors": {"size": dim, "distance": "Cosine", "on_disk": True},
+                    "on_disk_payload": True,
+                })
+            except urllib.error.HTTPError as e:
+                if e.code != 409:  # 409: another shard created it a moment ago
+                    raise
+        size = self.info(collection)["config"]["params"]["vectors"]["size"]
+        if size != dim:
+            raise RefusedWrite(f"{collection} has {size}-dim vectors, this build makes {dim}")
         for field, schema in (("organizationId", "keyword"), ("server", "keyword"), ("path", "keyword"),
                               ("chunkIndex", "integer"), ("docId", "keyword"), ("kind", "keyword"),
                               ("jurisdictionState", "keyword"), ("sha256", "keyword"), ("page", "integer")):
