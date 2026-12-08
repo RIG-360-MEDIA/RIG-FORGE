@@ -75,3 +75,12 @@ test('sameContentCopies follows registry duplicate links both ways and transitiv
   assert.deepEqual(sameContentCopies(rows, 'main text.pdf'), [])
   assert.deepEqual(sameContentCopies(rows, 'Not in registry.pdf'), [])
 })
+
+test('check 4 (passages): an edition in force marked AMENDED by the latest document counts as marked; by another document it does not', () => {
+  const BASE = { fileName: 'NBC_Vol1.pdf', text: 'J-6.4 ... exceed 6 m2' }
+  const SLIP = { fileName: 'NBC AMENDMENT.pdf', text: "Substitute '10 m2' for '6 m2'" }
+  const it = { question: 'kiosk area', latestFile: SLIP.fileName, olderFile: BASE.fileName, expectedValue: '10', unit: 'sqm' as const }
+  assert.ok(olderPassagesMarked([SLIP, { ...BASE, amendedBy: ['NBC AMENDMENT.pdf'] }], it))
+  assert.ok(!olderPassagesMarked([SLIP, { ...BASE, amendedBy: ['Some other G.O.pdf'] }], it))
+  assert.ok(!olderPassagesMarked([SLIP, BASE], it))
+})
