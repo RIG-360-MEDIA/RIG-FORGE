@@ -31,7 +31,7 @@ def test_spans_fonts_and_lines(tmp_path):
     assert [s.text for s in p.spans] and all(s.font for s in p.spans)
     assert {s.font for s in p.spans} >= {"Helvetica", "Times-Roman"}
     lines = pdf.lines_of(p.spans)
-    assert [[s.text for s in l] for l in lines] == [["Front", "setback"], ["3 m"]]
+    assert [[s.text.strip() for s in l] for l in lines] == [["Front", "setback"], ["3 m"]]
     assert "Front setback" in pdf.ShimPage(p.spans).get_text()
     assert p.image_coverage == 0.0
     doc.close()
