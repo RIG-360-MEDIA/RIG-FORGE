@@ -1,0 +1,5 @@
+# Optional: AI4Bharat IndicXlit (MIT) for romanised Hindi -> Devanagari.
+# Pulls PyTorch and fairseq 0.12.2 (builds on Python 3.11). Run on the CPU
+# (rag_core/xlit.py hides CUDA from PyTorch). Without it xlit.py uses its
+# dictionary + rule-based fallback.
+ai4bharat-transliteration
