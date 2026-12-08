@@ -425,6 +425,39 @@ async function main() {
   }))
   check('60 concurrent Central / Uttarakhand / All states questions: none takes another tab\'s documents', mixed.every((n) => n === 0), `${mixed.filter((n) => n > 0).length} leaked`)
 
+  // ── Egress canary (gaps A1, A2, invariant I-3) ──────────────────────────
+  // A passage holding a checksum-valid synthetic Aadhaar and a PAN, and an
+  // identity document filed among the bylaws, both scored above everything
+  // else. Nothing sent to a model may contain the numbers or the ID document.
+  console.log('\n## Egress canary: identity numbers and ID documents never reach a model')
+  const { verhoeffValid } = await import('../lib/privacy/sensitive')
+  let synth = ''
+  for (let d = 0; d <= 9 && !synth; d++) if (verhoeffValid(`98765432101${d}`)) synth = `98765432101${d}`
+  const synthPan = 'ZZZPZ9999Z'
+  const ID_DOC = '/utility data/By_Laws/MDDA UTTARAKHAND/Aadhaar card owner.pdf'
+  add('trijya', UK, 90, 0.99, `Commercial setback note. Applicant UID ${synth.slice(0, 4)} ${synth.slice(4, 8)} ${synth.slice(8)}, PAN ${synthPan}. Front setback 7.5 m.`)
+  add('trijya', ID_DOC, 0, 0.995, `Aadhaar card. Name: Test Person. ${synth}. Commercial setback for 500 sq m plot.`)
+  llmCalls.length = 0
+  llm.draft = '**The answer**\nFront setback 7.5 m [1].'
+  llm.verify = llm.draft
+  const canaryR = await inOrg('trijya', () => ans.retrieve('bylaws', 'setback for 500 sq m commercial plot', 8, { state: 'Uttarakhand' }))
+  check('the ID document is never retrieved', !canaryR.passages.some((x) => x.path === ID_DOC), canaryR.passages.map((x) => x.fileName).join(' | '))
+  check('identity numbers in a retrieved passage are masked', canaryR.passages.every((x) => !x.text.includes(synth.slice(4, 8)) && !x.text.includes(synthPan)))
+  // The exact messages the answering model would receive (the fake model is
+  // on cooldown after test D, so the prompt is checked rather than a call).
+  // A question with no plot size, so the planted passage is not filtered out
+  // by the table-row rules and really reaches the prompt.
+  const plain = await inOrg('trijya', () => ans.retrieve('bylaws', 'commercial setback note for the applicant', 8, { state: 'Uttarakhand' }))
+  const planted = plain.passages.find((x) => x.path === UK && x.chunkIndex === 90)
+  check('canary: the planted passage is retrieved, masked', !!planted && planted.text.includes('[AADHAAR REMOVED]') && planted.text.includes('[PAN REMOVED]'), plain.passages.map((x) => `${x.fileName}#${x.chunkIndex}`).join(' | '))
+  check('canary: the ID document is not retrieved for a plain question either', !plain.passages.some((x) => x.path === ID_DOC))
+  const withPlanted = plain
+  const msgs = ans.buildAnswerMessages(withPlanted, 'setback for 500 sq m commercial plot', [], 'Forge')
+  const sent = msgs.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n')
+  check('canary: the answer prompt holds the masked passage', sent.includes('[AADHAAR REMOVED]') && sent.includes('[PAN REMOVED]'))
+  check('canary: the answer prompt has no Aadhaar digits, no PAN and no ID document',
+    !sent.includes(synth.slice(4, 8)) && !sent.includes(synthPan) && !sent.includes('Aadhaar card owner'))
+
   server.close()
   console.log(`\n${pass} passed, ${fail} failed`)
   process.exitCode = fail ? 1 : 0
