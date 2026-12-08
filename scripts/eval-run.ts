@@ -107,6 +107,9 @@ async function main() {
           first: r, second: ans.widerRetrieval(r), question: item.question, history: [], orgName: 'Forge', emit: (d) => { text += d },
         }))
         text = out.text || text
+        // Kept in the report (not the .md) so a failing check can be read against the answer and its passages.
+        row.answer = text
+        row.answerFrom = out.retrieval?.passages.slice(0, ans.passagesInContext(out.retrieval.passages)).map((p) => p.fileName) ?? []
         if (item.type === 'numeric' && item.expected?.value) {
           row.numeric = sc.scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as never }).verdict
         }
