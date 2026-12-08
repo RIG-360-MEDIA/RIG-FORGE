@@ -1255,8 +1255,17 @@ model RagDocument {
   effectiveFrom         DateTime? @db.Date
   effectiveTo           DateTime? @db.Date
   year                  Int?
+  /// Where effectiveFrom / year came from: title_page, gazette_ref, file_name_estimated, folder_estimated, manual (2026-12-08-rag-registry-versions.sql).
+  dateSource            String?
+  /// Versions of one instrument (editions, and the G.O.s / amendments to them).
+  familyId              String?
   supersedesId          String?
+  /// An amendment or G.O.: the edition it amends.
+  amendsId              String?
   inheritsFromId        String?
+  sourceUrl             String?
+  publishedOn           DateTime? @db.Date
+  downloadedAt          DateTime?
   authoritativeLanguage String?
   languages             String[]  @default([])
   evidence              Json?
@@ -1271,6 +1280,7 @@ model RagDocument {
   @@unique([organizationId, collection, server, path], map: "RagDocument_org_collection_server_path_key")
   @@index([jurisdictionState, status], map: "RagDocument_state_status_idx")
   @@index([reviewStatus], map: "RagDocument_reviewStatus_idx")
+  @@index([familyId], map: "RagDocument_familyId_idx")
 }
 
 /// Append-only change log for RagDocument.
