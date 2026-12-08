@@ -4,9 +4,9 @@ import { isAdminRole } from '@/lib/auth'
 import { authenticateActive } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { getOrgId } from '@/lib/tenant-context'
-import { isNasEnabled } from '@/lib/nas/client'
+import { isNasEnabled, nasBylawsJob } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
-import { startBylawsBackfill } from '@/lib/rag/bylaws-backfill'
+import { bylawsRunsOnBox, startBylawsBackfill } from '@/lib/rag/bylaws-backfill'
 import { getRun, runView } from '@/lib/rag/reindex-runs'
 
 export const runtime = 'nodejs'
@@ -53,6 +53,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const organizationId = getOrgId()
     const runId = request.nextUrl.searchParams.get('runId')
 
+    if (bylawsRunsOnBox()) {
+      // Gap F10: the run lives on the box (scripts/nas-connector/bylaws_job.py).
+      const job = await nasBylawsJob(runId)
+      if (!job) return errorResponse('Run not found', 404)
+      return successResponse({ ...job, runner: 'box' })
+    }
     const run = await getRun('bylaws', organizationId, runId)
     if (!run) return errorResponse('Run not found', 404)
     return successResponse(runView(run))

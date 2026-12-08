@@ -23,6 +23,7 @@
         "plot_unit": { "enum": ["sqm", "sqft", "sqyd", "bigha", "marla", "kanal", "acre", "hectare"] },
         "road_width_m": { "type": "number", "exclusiveMinimum": 0 },
         "terrain": { "enum": ["plains", "hills"] },
+        "area": { "enum": ["central", "all-states"], "description": "No state: the Central tab, or every state's bylaws" },
         "parameter": { "enum": ["far", "ground_coverage", "setback_front", "setback_rear", "setback_side1", "setback_side2", "height", "parking", "basement", "other"] }
       }
     },
@@ -49,9 +50,23 @@
         "page": { "type": "integer", "minimum": 1 },
         "clause": { "type": "string" },
         "status": { "enum": ["notified", "draft", "superseded", "withdrawn", "model", "guidance"] },
-        "as_of": { "type": "string", "format": "date" }
+        "as_of": { "type": "string", "format": "date" },
+        "date": { "type": "string", "description": "The document's own date (notification / G.O.), as printed" }
       }
     },
+    "older_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "description": "Acceptance items (latest document first): the OLDER document that gives a different figure for the same case",
+      "properties": {
+        "file": { "type": "string", "description": "File name as in the library" },
+        "page": { "type": "integer", "minimum": 1 },
+        "date": { "type": "string", "description": "Its date, as printed" },
+        "value": { "type": "string", "description": "Its figure, exactly as printed (must differ from expected.value)" }
+      }
+    },
+    "asks_history": { "type": "boolean", "description": "The question asks for history / comparison / the older version: showing it is right" },
     "trap": { "type": "string", "description": "Which wrong document or reading this item catches" },
     "gaps": { "type": "array", "items": { "type": "string", "pattern": "^[A-G][0-9]{1,2}$" } },
     "split": { "enum": ["dev", "heldout"] },

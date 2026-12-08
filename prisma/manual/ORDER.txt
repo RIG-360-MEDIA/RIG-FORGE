@@ -1,0 +1,22 @@
+# Apply order for prisma/manual/*.sql (file names do not sort in dependency order).
+# scripts/ops/apply-manual-sql.mjs reads this list; CI applies every file twice
+# on a fresh Postgres to prove each is valid and safe to re-run.
+# Files marked "!" change or delete existing data: they are skipped unless
+# --include-data-changes is given, and need the owner's explicit OK.
+2026-10-14-standup-digest-per-org.sql
+2026-10-23-task-categories.sql
+2026-10-24-task-templates.sql
+2026-11-12-project-payments.sql
+2026-11-14-proposals.sql
+2026-11-25-proposals-workspace.sql
+2026-12-08-rag-query-log.sql
+2026-12-08-rag-query-log-clarify.sql
+2026-12-08-rag-index-version.sql
+2026-12-08-rag-index-version-hybrid.sql
+2026-12-08-rag-registry.sql
+2026-12-08-rag-registry-versions.sql
+2026-12-08-rag-rules.sql
+2026-12-09-rule-history.sql
+2026-12-09-rag-feedback.sql
+2026-12-09-nas-folder-policy.sql
+!2026-12-08-redact-tool-results.sql

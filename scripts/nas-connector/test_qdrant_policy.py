@@ -19,6 +19,7 @@ class QdrantProxyPolicy(unittest.TestCase):
             ("POST", "collections/nas_documents_e5/points/delete"),
             ("PUT", "collections/nas_documents_e5/points"),
             ("PUT", "collections/nas_documents_e5/index"),
+            ("POST", "collections/trijya_bylaws_e5/points/payload"),  # set_payload (registry sync)
             ("PUT", "collections/dev_nas_documents_e5"),
         ]:
             self.assertTrue(ok(m, p)[0], f"{m} {p}")
@@ -34,6 +35,8 @@ class QdrantProxyPolicy(unittest.TestCase):
             ("POST", "snapshots"),
             ("PUT", "collections/nas_documents_e5/points/payload"),
             ("POST", "collections/nas_documents_e5/points/payload/clear"),
+            ("POST", "collections/nas_documents_e5/points/payload/delete"),
+            ("PUT", "collections/trijya_bylaws_e5/points/payload"),  # overwrite
             ("DELETE", "collections/nas_documents_e5/index/path"),
             ("GET", "cluster"),
             ("GET", "telemetry"),

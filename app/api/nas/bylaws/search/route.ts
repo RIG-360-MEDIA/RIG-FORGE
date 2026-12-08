@@ -42,7 +42,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const vector = await embedQuery(query)
     // Every part of the question (topic + plot area) must hold for the same
     // passage; see lib/rag/query-match.ts.
-    const { hits, constraints, allMatched } = await searchChunksConstrained(getOrgId(), vector, query, limit, BYLAWS_COLLECTION)
+    const { hits, constraints, allMatched, languageNotice } = await searchChunksConstrained(getOrgId(), vector, query, limit, BYLAWS_COLLECTION)
 
     return successResponse({
       query,
@@ -50,6 +50,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // null when the question named no topic or area.
       requirement: isConstrained(constraints) ? describeConstraints(constraints) : null,
       allMatched,
+      ...(languageNotice ? { languageNotice } : {}),
       matches: hits.map((h) => ({
         server: h.server, path: h.path, fileName: h.fileName,
         score: Math.round(h.score * 1000) / 1000, matchType: h.matchType, excerpt: h.text,

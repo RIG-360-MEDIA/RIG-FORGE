@@ -220,7 +220,12 @@ def health():
         meta = {k: {"count": v.get("count", 0), "updated": v.get("updated", 0)} for k, v in INDEX_META.items()}
     with EMBED_LOCK:
         emeta = {k: {"count": v.get("count", 0), "updated": v.get("updated", 0)} for k, v in EMBED_META.items()}
-    return {"ok": True, "servers": list(SERVERS.keys()), "index": meta, "semantic": emeta}
+    try:  # gap F6: which device serves embeddings, GPU->CPU fallbacks
+        import rag_embed
+        embed_state = rag_embed.info()
+    except Exception as e:
+        embed_state = {"error": type(e).__name__}
+    return {"ok": True, "servers": list(SERVERS.keys()), "index": meta, "semantic": emeta, "embed": embed_state}
 
 
 @app.get("/semantic")
@@ -984,6 +989,37 @@ async def qdrant_proxy(path: str, request: Request):
     return Response(content=data, status_code=status, media_type=ctype)
 
 
+# ── rag-core pass-through (services/rag-core, 127.0.0.1:8790) ────────────────
+# Only its read-only endpoints; bodies up to 2 MB. Down -> 502 (the app then
+# falls back to its dense search).
+RAG_CORE_URL = os.environ.get("RAG_CORE_LOCAL_URL", "http://127.0.0.1:8790").rstrip("/")
+_RAG_ALLOWED = {("GET", "v1/health"), ("GET", "v1/version"), ("POST", "v1/rerank"),
+                ("POST", "v1/sparse"), ("POST", "v1/xlit"), ("POST", "v1/langid")}
+
+
+@app.api_route("/rag/{path:path}", methods=["GET", "POST"])
+async def rag_core_proxy(path: str, request: Request):
+    if (request.method, path.strip("/")) not in _RAG_ALLOWED:
+        return Response(content=b'{"detail":"not allowed"}', status_code=403, media_type="application/json")
+    body = await request.body()
+    if len(body) > 2_000_000:
+        return Response(content=b'{"detail":"body too large"}', status_code=413, media_type="application/json")
+    headers = {"content-type": "application/json", "x-trace-id": request.headers.get("x-trace-id", "")}
+
+    def call():
+        req = urllib.request.Request(f"{RAG_CORE_URL}/{path.strip('/')}", data=body or None, method=request.method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+        except Exception as e:
+            return 502, json.dumps({"detail": f"rag-core unreachable: {type(e).__name__}"}).encode()
+
+    status, data = await run_in_threadpool(call)
+    return Response(content=data, status_code=status, media_type="application/json")
+
+
 @app.post("/upload")
 async def upload(server: str, path: str, file: UploadFile = File(...)):
     conn, share = _connect(server)
@@ -1153,3 +1189,9 @@ def search(
     # Index not ready yet → one-time live fallback (already path-scoped).
     results = _live_walk_search(server, q, max(limit, 200) if (since or sort != "relevance") else limit, base=scope)
     return _finish(results, "live")
+
+
+# Indexer tombstones (gap A13) and the bylaws job (gap F10): see ops_routes.py.
+from ops_routes import router as _ops_router  # noqa: E402
+
+app.include_router(_ops_router)

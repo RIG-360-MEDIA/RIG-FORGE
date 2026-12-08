@@ -8,7 +8,8 @@
  */
 import { prisma } from '@/lib/db'
 import { isEmbeddingConfigured } from './embeddings'
-import { isQdrantConfigured, BYLAWS_COLLECTION } from './qdrant'
+import { recordIngestDate } from '@/lib/registry/ingest'
+import { getPassage, isQdrantConfigured, BYLAWS_COLLECTION } from './qdrant'
 import { indexFile, type IndexOutcome, type PreExtracted, type Tracker } from './index-core'
 
 export function isBylawsIndexingEnabled(): boolean {
@@ -46,7 +47,20 @@ export function indexBylawsFile(
     bytes: isPreExtracted ? undefined : bytesOrText,
     preExtracted: isPreExtracted ? bytesOrText : undefined,
     collection: BYLAWS_COLLECTION, tracker, enabled: isBylawsIndexingEnabled(),
+  }).then((outcome) => {
+    // Real dates at ingest (lib/registry/ingest.ts): from the title page just indexed. Never blocks or fails indexing.
+    if (outcome.status === 'indexed') void recordDateAfterIndex(organizationId, server, path)
+    return outcome
   })
+}
+
+async function recordDateAfterIndex(organizationId: string, server: string, path: string): Promise<void> {
+  try {
+    const first = await Promise.all([0, 1].map((i) => getPassage(organizationId, server, path, i, BYLAWS_COLLECTION)))
+    await recordIngestDate(organizationId, server, path, first.map((p) => p?.text ?? '').join('\n'))
+  } catch (e) {
+    console.warn('[registry] title page not read after indexing:', (e as Error).message.slice(0, 200))
+  }
 }
 
 /** Whether a bylaws file is in the index. */

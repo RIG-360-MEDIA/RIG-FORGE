@@ -7,6 +7,7 @@
 import { isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { isNasEnabled, nasServers, nasSearch, nasSemantic, nasFetchBytes } from './client'
 import { extractText, isExtractable } from './extract'
+import { folderAccessFor } from './folder-access'
 
 const VERB = /\b(find|search|locate|look for|looking for|show me|do we have|is there|are there|where is|where are|pull up|get me)\b/i
 // Bylaws in any spelling (bylaws, by laws, by_laws, bye-laws, byelaws) are
@@ -24,7 +25,8 @@ const LATEST = /\b(latest|newest|most recent|recent|last|current)\b/i
 const STOP =
   /\b(can|could|would|will|you|u|please|pls|plz|kindly|able|find|search|locate|look|for|looking|show|me|do|we|have|has|is|are|there|where|the|a|an|any|all|some|on|in|from|of|about|our|my|whats|what|it|to|related|named|name|call|called|regarding|with|and|or|nas|file|files|folder|folders|drawing|drawings|dwg|revit|document|documents|pdf|pdfs|blueprint|render|renders|drive|server|latest|recent)\b/gi
 
-export async function tryNasFastLane(raw: string): Promise<string | null> {
+/** `userId`: whose folder access policies apply (gap A4). */
+export async function tryNasFastLane(raw: string, userId: string): Promise<string | null> {
   if (!isNasEnabled()) return null
   const c = (raw ?? '').trim()
   if (!c || c.length > 140) return null // long/complex → let the LLM handle it
@@ -46,6 +48,7 @@ export async function tryNasFastLane(raw: string): Promise<string | null> {
   if (term.length < 3) return null // no concrete term → defer to the LLM
 
   try {
+    const access = await folderAccessFor(userId)
     const servers = await nasServers()
     // Search every NAS concurrently (servers cached) — one round-trip, not N.
     const perServer = await Promise.all(
@@ -55,7 +58,7 @@ export async function tryNasFastLane(raw: string): Promise<string | null> {
           .catch(() => []),
       ),
     )
-    let hits = perServer.flat().slice(0, 40)
+    let hits = access.filter(perServer.flat(), (h) => h.server, (h) => h.path).slice(0, 40)
     // Merging drives breaks per-drive ordering — re-sort across both.
     if (wantsLatest) hits.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0))
 
@@ -70,7 +73,7 @@ export async function tryNasFastLane(raw: string): Promise<string | null> {
             .catch(() => []),
         ),
       )
-      hits = perServerSem.flat().slice(0, 24)
+      hits = access.filter(perServerSem.flat(), (h) => h.server, (h) => h.path).slice(0, 24)
       semantic = hits.length > 0
     }
 
@@ -136,7 +139,8 @@ export interface NasReadHit {
 
 const READ_NOUN = /\b(nas|file|files|folder|drawing|dwg|document|pdf|xlsx?|docx?|spreadsheet|drive|server|report|spec|specs|boq|sheet)\b/i
 
-export async function tryNasReadIntent(raw: string): Promise<NasReadHit | null> {
+/** `userId`: whose folder access policies apply (gap A4). */
+export async function tryNasReadIntent(raw: string, userId: string): Promise<NasReadHit | null> {
   if (!isNasEnabled()) return null
   const c = (raw ?? '').trim()
   if (!c || c.length > 200 || !READ_VERB.test(c)) return null
@@ -147,8 +151,9 @@ export async function tryNasReadIntent(raw: string): Promise<NasReadHit | null> 
   if (!hint) return null
 
   try {
+    const access = await folderAccessFor(userId)
     const servers = await nasServers()
-    const found = (
+    const unfiltered = (
       await Promise.all(
         servers.map((s) =>
           nasSearch(s.label, hint, { limit: 8 })
@@ -157,6 +162,7 @@ export async function tryNasReadIntent(raw: string): Promise<NasReadHit | null> 
         ),
       )
     ).flat()
+    const found = access.filter(unfiltered, (f) => f.server, (f) => f.path)
     if (!found.length) return null
 
     // Prefer an exact filename match, then any extractable file, then first.

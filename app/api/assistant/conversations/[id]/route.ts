@@ -36,6 +36,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
             model: true,
             latencyMs: true,
             createdAt: true,
+            toolCalls: true,
           },
         },
       },
@@ -50,7 +51,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       isArchived: conversation.isArchived,
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
-      messages: conversation.messages,
+      // Tool calls stay server-side; only a document answer's query log id
+      // goes out, so the reloaded answer can still take feedback (gap G4).
+      messages: conversation.messages.map(({ toolCalls, ...m }) => ({ ...m, queryLogId: queryLogIdOf(toolCalls) })),
     })
   } catch (error) {
     console.error('[GET /api/assistant/conversations/[id]]', error)
@@ -144,4 +147,12 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     console.error('[PATCH /api/assistant/conversations/[id]]', error)
     return errorResponse('Failed to update conversation', 500)
   }
+}
+
+function queryLogIdOf(toolCalls: unknown): string | null {
+  if (!Array.isArray(toolCalls)) return null
+  for (const c of toolCalls as Array<{ result?: { queryLogId?: unknown } | null }>) {
+    if (typeof c?.result?.queryLogId === 'string') return c.result.queryLogId
+  }
+  return null
 }

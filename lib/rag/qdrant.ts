@@ -14,8 +14,10 @@ import { createHash } from 'crypto'
 import { QdrantClient } from '@qdrant/js-client-rest'
 
 import { cleanPassage } from './chunk'
-import { EMBEDDING_DIM, embedQuery, inputPrefixes } from './embeddings'
+import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
+import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
 import { checkIndexVersion } from './index-version'
+import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
@@ -378,6 +380,46 @@ export function listDocumentHeads(organizationId: string, collection: string = C
 }
 const HEAD_TEXT = 1500
 
+const firstPayloadsCache = new Map<string, { at: number; rows: Promise<Array<Record<string, unknown>>> }>()
+
+/**
+ * The payload of every document's first passage (one point per document),
+ * limited to `fields` plus path and fileName: the registry fields the payload
+ * sync copied there (lib/rag/versions.ts). Cached for 10 minutes.
+ */
+export function listFirstPassagePayloads(organizationId: string, collection: string, fields: string[]): Promise<Array<Record<string, unknown>>> {
+  const key = `${organizationId}\u0000${collection}\u0000${fields.join(',')}`
+  const had = firstPayloadsCache.get(key)
+  if (had && Date.now() - had.at < DOCUMENTS_TTL_MS) return had.rows
+  const rows = (async () => {
+    const out: Array<Record<string, unknown>> = []
+    let offset: string | number | undefined
+    for (let page = 0; page < 50; page++) {
+      const res = await withCollection(collection, () => getClient().scroll(collection, {
+        filter: { must: [
+          { key: 'organizationId', match: { value: organizationId } },
+          { key: 'chunkIndex', match: { value: 0 } },
+        ] },
+        with_payload: ['path', 'fileName', ...fields],
+        with_vector: false,
+        limit: 500,
+        ...(offset !== undefined ? { offset } : {}),
+      }))
+      for (const p of res.points) {
+        const pl = p.payload as Record<string, unknown> | null | undefined
+        if (pl && typeof pl.path === 'string' && !isIdentityDocument(pl.path)) out.push(pl)
+      }
+      const next = res.next_page_offset
+      if (next === null || next === undefined || typeof next === 'object') break
+      offset = next
+    }
+    return out
+  })()
+  rows.catch(() => firstPayloadsCache.delete(key))
+  firstPayloadsCache.set(key, { at: Date.now(), rows })
+  return rows
+}
+
 /**
  * Minimum cosine similarity for a passage to be returned at all. Without one,
  * search always returns `limit` passages however unrelated, and the assistant
@@ -536,8 +578,86 @@ export async function searchChunksHybrid(
   collection: string = COLLECTION,
   scope?: SearchScope,
 ): Promise<HybridChunkSearchHit[]> {
+  const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
+  if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
   const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
   return rerankInScope(candidates, queryText, limit, scope)
+}
+
+// ── Hybrid path (lib/rag/hybrid.ts, RAG_HYBRID=1) ─────────────────────────────
+
+export interface RerankedChunkSearchHit extends ChunkSearchHit {
+  /** bge-reranker-v2-m3 score (0-1), null when the reranker did not score it. */
+  rerankScore: number | null
+}
+
+const sparseReady = new Map<string, Promise<boolean>>()
+/** Whether a collection has the "bm25" sparse vector the hybrid path needs (cached). */
+function hasSparseVector(collection: string): Promise<boolean> {
+  let p = sparseReady.get(collection)
+  if (!p) {
+    p = getClient().getCollection(collection)
+      .then((info) => !!(info as { config?: { params?: { sparse_vectors?: Record<string, unknown> } } }).config?.params?.sparse_vectors?.bm25)
+      .catch(() => { sparseReady.delete(collection); return false })
+    sparseReady.set(collection, p)
+  }
+  return p
+}
+
+function hybridDeps(organizationId: string, collection: string, paths?: string[]): HybridDeps {
+  const filter = { must: [
+    { key: 'organizationId', match: { value: organizationId } },
+    ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
+  ] }
+  return {
+    core: httpRagCore,
+    embed: embedQueries,
+    async search(requests, limit) {
+      const res = await withCollection(collection, () => getClient().queryBatch(collection, {
+        searches: requests.map((r) => 'dense' in r
+          ? { query: r.dense, filter, limit, with_payload: true }
+          : { query: r.sparse, using: 'bm25', filter, limit, with_payload: true }),
+      }))
+      return res.map((batch, i) => batch.points.flatMap((p) => {
+        const pl = guardPayload(p.payload as unknown as ChunkPayload)
+        if (!pl) return []
+        return [{ id: String(p.id), text: pl.text, payload: pl, ...('dense' in requests[i]! ? { dense: p.score } : {}) }]
+      }))
+    },
+    async denseScores(vector, ids) {
+      const res = await withCollection(collection, () => getClient().query(collection, {
+        query: vector, limit: ids.length, with_payload: false,
+        filter: { must: [...filter.must, { has_id: ids }] },
+      }))
+      return new Map(res.points.map((p) => [String(p.id), p.score]))
+    },
+  }
+}
+
+/**
+ * The hybrid search (variants, dense + BM25, RRF, rerank), or null when it is
+ * off (RAG_HYBRID unset), the collection has no BM25 vectors, or rag-core is
+ * unavailable: the caller then runs today's dense search (fail soft).
+ */
+export async function searchWithRagCore(
+  organizationId: string,
+  queryText: string,
+  limit: number,
+  collection: string,
+  paths?: string[],
+): Promise<RerankedChunkSearchHit[] | null> {
+  if (!hybridEnabled()) return null
+  if (paths && paths.length === 0) return []
+  try {
+    await ensureCollection(collection)
+    if (!(await hasSparseVector(collection))) return null
+    const r = await hybridSearch(queryText, limit, hybridDeps(organizationId, collection, paths))
+    return r.hits.map((h) => ({ ...(h.payload as ChunkPayload), score: h.score, rerankScore: h.rerankScore }))
+  } catch (e) {
+    if (e instanceof SearchIndexUnavailableError) throw e // the index itself is down: not a rag-core problem
+    console.warn('[hybrid] falling back to dense search:', e instanceof RagCoreUnavailableError ? e.message : (e as Error).message)
+    return null
+  }
 }
 
 export interface ConstrainedSearchHit extends HybridChunkSearchHit {
@@ -558,6 +678,17 @@ export interface ConstrainedSearchResult {
   allMatched: boolean
   /** A question with several topics: those no row was found for (the hits answer the others). */
   missingTopics?: QueryConstraints['topics']
+  /** Gap C8 (hybrid path only): why nothing is returned for this language,
+   * or a caution for a best-effort language. Shown to the user as is. */
+  languageNotice?: string
+}
+
+/** Gap C8 language tiers, applied on the hybrid path (RAG_HYBRID=1) only. */
+function withLanguageTier(result: ConstrainedSearchResult, queryText: string): ConstrainedSearchResult {
+  if (!hybridEnabled()) return result
+  const d = languageDecision(queryText, result.hits)
+  if (d.abstain) return { hits: [], constraints: result.constraints, allMatched: false, languageNotice: d.abstain }
+  return d.note ? { ...result, languageNotice: d.note } : result
 }
 
 /** How far below MIN_SCORE the candidate pool reaches when the question is
@@ -629,12 +760,33 @@ export async function searchChunksConstrained(
    * otherwise equal, the newer document's goes first. */
   years?: Map<string, number>,
 ): Promise<ConstrainedSearchResult> {
+  return withLanguageTier(await searchConstrainedInner(organizationId, vector, queryText, limit, collection, scope, years), queryText)
+}
+
+/** Passages the hybrid path adds to a constrained search's pool (its whole reranked list). */
+const HYBRID_POOL = 40
+
+async function searchConstrainedInner(
+  organizationId: string,
+  vector: number[],
+  queryText: string,
+  limit: number,
+  collection: string,
+  scope?: SearchScope,
+  years?: Map<string, number>,
+): Promise<ConstrainedSearchResult> {
   const constraints = analyzeQuery(queryText)
   if (!isConstrained(constraints)) {
     return { hits: await searchChunksHybrid(organizationId, vector, queryText, limit, collection, scope), constraints, allMatched: true }
   }
   const floor = MIN_SCORE - CONSTRAINED_POOL_MARGIN
-  let pool = await searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths)
+  // Hybrid path (RAG_HYBRID=1): cross-language and keyword candidates join the
+  // pool; the row matching below stays the relevance test. null = off or down.
+  const [first, hybrid] = await Promise.all([
+    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths),
+    searchWithRagCore(organizationId, queryText, HYBRID_POOL, collection, scope?.paths),
+  ])
+  let pool = first
   const merge = (more: ChunkSearchHit[]) => {
     const byKey = new Map(pool.map((h) => [passageKey(h.server, h.path, h.chunkIndex), h]))
     for (const h of more) {
@@ -644,6 +796,7 @@ export async function searchChunksConstrained(
     }
     pool = [...byKey.values()].sort((a, b) => b.score - a.score)
   }
+  if (hybrid) merge(hybrid)
   // With a state chosen, its own bylaws are searched on their own too. They
   // are a few hundred passages against thousands of NBC and BIS ones, and an
   // English question scores their Hindi tables low: MDDA's commercial
@@ -777,8 +930,10 @@ export async function searchChunksConstrained(
   }
   // Nothing meets every part: return the closest passages by meaning (still
   // above the normal floor), flagged so the caller says so instead of
-  // presenting them as the answer.
-  const closest = rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
+  // presenting them as the answer. On the hybrid path: the reranker's order.
+  const closest = hybrid
+    ? hybrid.slice(0, limit).map((h) => ({ ...h, matchType: 'hybrid' as const }))
+    : rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
   return { hits: closest, constraints, allMatched: false }
 }
 

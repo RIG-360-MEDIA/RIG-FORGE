@@ -3,8 +3,8 @@
 The pass-through used to forward ANY method on ANY path, so anyone holding the
 tunnel token and the Qdrant key could delete a whole collection, drop aliases or
 take snapshots from the internet. Forge needs only: check a collection, read
-its info, search/scroll/retrieve/count points, upsert and delete points, and
-create payload indexes. Everything else is refused here.
+its info, search/scroll/retrieve/count points, upsert and delete points, set
+payload fields, and create payload indexes. Everything else is refused here.
 
 Collection names are also restricted: set QDRANT_PROXY_COLLECTIONS to a
 comma-separated list (the live and dev collection names). Empty = any name
@@ -29,6 +29,9 @@ _RULES = [
     ("POST", rf"^collections/(?P<c>{_NAME})/points/(search|query)/batch$"),
     ("POST", rf"^collections/(?P<c>{_NAME})/points/delete$"),  # delete points (by id or filter)
     ("PUT", rf"^collections/(?P<c>{_NAME})/points$"),  # upsert
+    # set_payload only (registry payload sync): merges fields into points.
+    # Overwrite (PUT .../payload), delete-keys and clear stay refused.
+    ("POST", rf"^collections/(?P<c>{_NAME})/points/payload$"),
     ("PUT", rf"^collections/(?P<c>{_NAME})/index$"),  # payload index
     ("PUT", rf"^collections/(?P<c>dev_{_NAME})$"),  # create a dev collection only
 ]
