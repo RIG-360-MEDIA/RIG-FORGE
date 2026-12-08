@@ -6,12 +6,15 @@
  * stored with identity numbers masked; passages are stored as references
  * (path, passage number, score), never their text.
  */
+import { randomUUID } from 'node:crypto'
+
 import { prisma } from '@/lib/db'
 import { maskSensitive } from '@/lib/privacy/sensitive'
 
 import type { RagRetrieval } from './answer'
 
-export type QueryOutcome = 'answered' | 'not_found' | 'unavailable' | 'no_provider'
+/** 'clarify': a clarifying question was asked instead of searching (gap D7). */
+export type QueryOutcome = 'answered' | 'not_found' | 'unavailable' | 'no_provider' | 'clarify'
 
 export interface QueryLogEntry {
   organizationId: string
@@ -37,12 +40,19 @@ function versions() {
 
 let failures = 0
 
-export function logRagQuery(e: QueryLogEntry): void {
+/**
+ * Returns the row's id at once (the write is not awaited), so the answer can
+ * carry it to the client for feedback (gap G4). The id may name a row that
+ * failed to write; feedback on it is then refused as unknown.
+ */
+export function logRagQuery(e: QueryLogEntry): string {
+  const id = randomUUID()
   const r = e.retrieval ?? null
   const passages = r?.passages.slice(0, 16).map((p) => ({ path: p.path, chunkIndex: p.chunkIndex, score: Math.round(p.score * 1000) / 1000 })) ?? null
   prisma.ragQueryLog
     .create({
       data: {
+        id,
         organizationId: e.organizationId,
         userId: e.userId ?? null,
         route: e.route,
@@ -66,4 +76,5 @@ export function logRagQuery(e: QueryLogEntry): void {
       failures++
       if (failures % 50 === 1) console.warn('[rag-query-log] write failed', failures, err instanceof Error ? err.message.slice(0, 160) : err)
     })
+  return id
 }

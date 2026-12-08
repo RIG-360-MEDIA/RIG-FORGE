@@ -16,7 +16,7 @@
 
 /** Name shown in the dropdown, and the folder-name pattern that means it.
  * Authority abbreviations are listed only where they are unambiguous. */
-const STATES: Array<[string, RegExp]> = [
+export const STATES: Array<[string, RegExp]> = [
   ['Andhra Pradesh', /andhra|\bapcrda\b/],
   ['Arunachal Pradesh', /aruna?chal/], // the NAS folder is "2 Arunchal Pradesh"
   ['Assam', /assam/],
@@ -74,7 +74,7 @@ export function isModelRegulation(pathOrName: string): boolean {
  * in a general folder ("bye laws/Bye-Laws-nlrda,nainital.pdf"), which would
  * otherwise count as national and turn up in every state's search.
  */
-const PLACES: Array<[string, RegExp]> = [
+export const PLACES: Array<[string, RegExp]> = [
   ['Uttarakhand', /nainital|\bnlrda\b|dehra[\s.]*dun|\bd[\s.]*dun\b|\bddun\b|\bdoon\b|mus+o+r+i+e|mas+o+r+i+e|haridwar|\bhrda\b|rishikesh|roorkee|haldwani|almora|kashipur|rudrapur|udham[\s]*singh|pithoragarh|uttarkashi|tehri|chamoli|kotdwar|badrinath|kedarnath|\bsidcul\b/],
   ['Uttar Pradesh', /lucknow|\bnoida\b|ghaziabad|kanpur|varanasi|prayagraj|allahabad|meerut|moradabad|muradabad|bareilly|gorakhpur|aligarh|saharanpur|\bupavp\b|\bupsida\b/],
 ]
@@ -98,7 +98,7 @@ function placeOf(n: string): string | null {
  * the document registry (P1) records each document's state.
  */
 const VERB_BEFORE = String.raw`(?<!\b(?:set|setting|sign|signed|back|backed|pick|make|built|build|start|started|follow|clean|look|catch|grade|bring|line|lined|sum|top|pop|warm|wind|break|speed|tie|team)\s)`
-const ABBREVIATIONS: Array<[string, RegExp]> = [
+export const ABBREVIATIONS: Array<[string, RegExp]> = [
   ['Uttar Pradesh', new RegExp(String.raw`${VERB_BEFORE}\bup\b(?!\s*(?:to|till|until|front|side)\b)`)],
   // "MP 2041", "MPD 2021": a master plan with its horizon year, not Madhya Pradesh.
   ['Madhya Pradesh', /(?<!master\s)\bmp\b(?!\s*(?:19|20)\d{2})/],

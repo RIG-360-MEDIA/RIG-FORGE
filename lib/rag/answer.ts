@@ -27,6 +27,9 @@ import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPaths, se
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
 import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
+import { classifyRoute, sourceOfClass } from './router'
+import { loadVersionIndex, searchLatestFirst, versionLabel, versionOf, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -98,8 +101,21 @@ export interface RagAvailability { bylaws: boolean; nas: boolean }
 /**
  * Which index answers this message, or null for the normal chat path. High
  * precision on purpose: a task or project question must never be sent here.
+ * The trained router decides (gap B11, lib/rag/router.ts); when it is not
+ * confident, the keyword rule below does. A request for an action is never
+ * routed, whatever either says.
  */
 export function ragSourceFor(content: string, available: RagAvailability): RagSource | null {
+  const c = content.trim()
+  if (!c || ACTION.test(c)) return null
+  const routed = classifyRoute(c)
+  if (!routed.confident) return keywordSourceFor(c, available)
+  const source = sourceOfClass(routed.label)
+  return source && available[source] ? source : null
+}
+
+/** The keyword rule: the router's fallback for low-margin calls. */
+export function keywordSourceFor(content: string, available: RagAvailability): RagSource | null {
   const c = content.trim()
   if (!c || ACTION.test(c)) return null
   if (available.bylaws && isBylawsQuestion(c, analyzeQuery(c))) return 'bylaws'
@@ -196,7 +212,7 @@ export function searchQueryFor(source: RagSource, content: string, previousQuery
 
 // ─── Retrieval ──────────────────────────────────────────────────────────────
 
-export interface RagPassage {
+export interface RagPassage extends PassageVersion {
   server: string
   path: string
   fileName: string
@@ -265,7 +281,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const strict = state
     ? (paths: string[]) => stateScope(paths, state)
     : area === 'central' ? centralScope : area === 'all-states' ? allStatesOnlyScope : null
-  const [vector, scope, years] = await Promise.all([
+  const [vector, scope, years, versions] = await Promise.all([
     embedQuery(query),
     strict
       ? listDocumentPaths(getOrgId(), collection).then(strict)
@@ -276,8 +292,15 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
         })
         : Promise.resolve(undefined),
     source === 'bylaws' ? bylawsDocumentYears() : Promise.resolve(new Map<string, number>()),
+    // Registry fields in the index (lib/rag/versions.ts); empty: search as before.
+    source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
   ])
-  const { hits: found, constraints, allMatched, missingTopics } = await searchChunksConstrained(getOrgId(), vector, query, limit, collection, scope, years)
+  // Latest version first, in both search paths (client brief step 3).
+  const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
+  const { hits: found, constraints, allMatched, missingTopics } = await searchLatestFirst({
+    index: versions, question: query, scope, allPaths,
+    run: (s) => searchChunksConstrained(getOrgId(), vector, query, limit, collection, s, years),
+  })
   // Every search path already filters on the scope; this second check means
   // a passage from outside it (another state, a central document in a state
   // search, a state's in a central one) can never reach the answer even if
@@ -296,11 +319,11 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     passages: hits.map((h) => {
       const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
       return {
+        ...versionOf(h.path, versions, year),
         server: h.server, path: h.path, fileName: h.fileName, chunkIndex: h.chunkIndex, score: h.score, text: h.text,
         ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow } : {}),
         ...('section' in h && h.section ? { section: h.section } : {}),
         ...('values' in h && h.values ? { values: h.values } : {}),
-        ...(year ? { year } : {}),
       }
     }),
   }
@@ -426,7 +449,7 @@ function renderPassageBlocks(passages: RagPassage[], state?: string, area?: Byla
   const out: string[] = []
   passages.forEach((p, i) => {
     const text = p.text.length > PASSAGE_CHARS ? `${p.text.slice(0, PASSAGE_CHARS)} …` : p.text
-    const lines = [`[${i + 1}] ${p.fileName}${stateLabel(p, state, area)}${documentKind(p.fileName)}${p.year ? ` (year ${p.year})` : ''}${p.section ? ` — clause ${p.section}` : ''}`]
+    const lines = [`[${i + 1}] ${p.fileName}${stateLabel(p, state, area)}${documentKind(p.fileName)}${versionLabel(p)}${p.section ? ` — clause ${p.section}` : ''}`]
     const body: string[] = []
     if (p.values) body.push(`Applicable row, read against its column labels: ${p.values}`)
     if (p.matchedRow) body.push(`Row as printed: ${p.matchedRow}`)
@@ -557,6 +580,8 @@ export function buildAnswerMessages(
     '- Latest bylaws first: each passage shows its document\'s year where known, e.g. "(year 2022)". When passages of different documents give figures or rules for the same case, answer from the latest document: a later G.O., notification or amendment overrides the bylaw it amends, and a newer edition overrides an older one. Name the document and its year in the first sentence (e.g. "Under the Building Bye-laws, 2025 ..."). A document whose year is not known is never assumed to be the latest, and a draft is never the bylaws in force, however recent.',
     // "DRAFT.pdf" answered a Dehradun residential question with figures no
     // bylaw in force has (Nov 2026).
+    // Registry labels (lib/rag/versions.ts): the version is decided by the search, not by the model.
+    '- A passage marked SUPERSEDED is from an older version that a newer one replaced: never give its figure as the rule. Use it only for a part no other passage gives, and then say "Superseded" and name it. A passage marked AMENDED is in force except where the amending document named in its label gives a figure for the same case: then the figure of that document applies.',
     '- A passage marked DRAFT is proposed, not in force: never present its figures as the rule. Use it only for a part no bylaw in force answers, and then say "The draft bylaws (not in force) propose ..." and name the document.',
     // Several topics asked ("FAR, setbacks and coverage"): one part found is not a reason to drop the rest.
     `- A question may ask several things (FAR, setbacks and coverage): answer each part the passages give, each under its own heading or bullet.${r.source === 'bylaws' ? ` Reply ${NO_ANSWER} only when the passages answer no part of the question at all.` : ''}`,
@@ -1043,22 +1068,59 @@ async function streamFromPassages(
   const issues = impossibleFigures(cleanDraft)
   if (issues.length) console.warn('[rag] draft states impossible figures:', issues.join('; '))
   onStatus?.('Cross-checking the answer against the latest bylaws…')
-  const guard = figureGuard(emit)
+  // The checked answer is read in full before anything is shown: its figures
+  // are verified in code first (finalBylawsAnswer).
   const checked = await gatedStream(
     buildVerifyMessages(r, question, cleanDraft, orgName, issues),
     { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
-    guard.push,
+    () => {},
   )
-  if (checked === null) return null
-  if (checked.text) {
-    guard.end()
-    return { text: guard.finish(), meta: checked.meta }
+  const show = (text: string, meta: StreamMetadata | null) => {
+    const final = finalBylawsAnswer(text, r, question)
+    emit(final)
+    return { text: final, meta }
   }
+  if (checked === null) {
+    // Gap D3: the check found no support, but a draft whose every figure is
+    // in the passage it cites is a correct draft: keep it, never discard it.
+    if (draftVerifies(cleanDraft, r, question)) {
+      console.warn('[rag] cross-check said not in the documents, but every figure of the draft is in its cited passages; showing the draft')
+      return show(cleanDraft, draft.meta)
+    }
+    return null
+  }
+  if (checked.text) return show(checked.text, checked.meta)
   // The check got no reply: show the draft rather than nothing.
   console.warn('[rag] answer cross-check got no reply; showing the unchecked draft')
-  guard.push(cleanDraft)
+  return show(cleanDraft, draft.meta)
+}
+
+/** The passages the model was shown ([n] is the n-th). */
+const shownPassages = (r: RagRetrieval) => r.passages.slice(0, passagesInContext(r.passages))
+
+/**
+ * A bylaws answer as it is shown (client brief steps 4-5), in code, whatever
+ * the model wrote: lines with impossible figures held back (figureGuard);
+ * every figure checked against the passage its sentence cites, and a
+ * sentence or table cell with a figure not found replaced
+ * (lib/rag/verify-numbers.ts); then the first line names the document, its
+ * date and status (lib/rag/versions.ts).
+ */
+export function finalBylawsAnswer(text: string, r: RagRetrieval, question: string): string {
+  const guard = figureGuard(() => {})
+  guard.push(text)
   guard.end()
-  return { text: guard.finish(), meta: draft.meta }
+  const shown = shownPassages(r)
+  const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
+  return withSourceLines(verified, shown, question)
+}
+
+/** Gap D3: the draft cites a passage, states at least one figure, and every figure is in a passage it cites. */
+export function draftVerifies(draft: string, r: RagRetrieval, question: string): boolean {
+  const shown = shownPassages(r)
+  if (!citedPassages(draft, r.passages).length || impossibleFigures(draft).length) return false
+  const { removed, verified } = verifyAnswerNumbers({ answer: draft, passages: shown, question })
+  return removed.length === 0 && verified > 0
 }
 
 export interface DocumentAnswer {

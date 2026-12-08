@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS public."RagQueryLog" (
   "question"       TEXT NOT NULL,          -- masked, at most 1000 characters
   "state"          TEXT,
   "area"           TEXT,
-  "outcome"        TEXT NOT NULL,          -- answered | not_found | unavailable | no_provider
+  "outcome"        TEXT NOT NULL,          -- answered | not_found | unavailable | no_provider | clarify
   "passages"       JSONB,                  -- [{path, chunkIndex, score}] in rank order
   "topScore"       DOUBLE PRECISION,
   "allMatched"     BOOLEAN,
@@ -37,7 +37,7 @@ DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'RagQueryLog_outcome_valid' AND conrelid = 'public."RagQueryLog"'::regclass) THEN
     ALTER TABLE public."RagQueryLog" ADD CONSTRAINT "RagQueryLog_outcome_valid"
-      CHECK ("outcome" IN ('answered', 'not_found', 'unavailable', 'no_provider'));
+      CHECK ("outcome" IN ('answered', 'not_found', 'unavailable', 'no_provider', 'clarify'));
   END IF;
 END $$;
 

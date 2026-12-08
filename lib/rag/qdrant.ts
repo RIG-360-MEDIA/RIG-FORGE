@@ -378,6 +378,46 @@ export function listDocumentHeads(organizationId: string, collection: string = C
 }
 const HEAD_TEXT = 1500
 
+const firstPayloadsCache = new Map<string, { at: number; rows: Promise<Array<Record<string, unknown>>> }>()
+
+/**
+ * The payload of every document's first passage (one point per document),
+ * limited to `fields` plus path and fileName: the registry fields the payload
+ * sync copied there (lib/rag/versions.ts). Cached for 10 minutes.
+ */
+export function listFirstPassagePayloads(organizationId: string, collection: string, fields: string[]): Promise<Array<Record<string, unknown>>> {
+  const key = `${organizationId}\u0000${collection}\u0000${fields.join(',')}`
+  const had = firstPayloadsCache.get(key)
+  if (had && Date.now() - had.at < DOCUMENTS_TTL_MS) return had.rows
+  const rows = (async () => {
+    const out: Array<Record<string, unknown>> = []
+    let offset: string | number | undefined
+    for (let page = 0; page < 50; page++) {
+      const res = await withCollection(collection, () => getClient().scroll(collection, {
+        filter: { must: [
+          { key: 'organizationId', match: { value: organizationId } },
+          { key: 'chunkIndex', match: { value: 0 } },
+        ] },
+        with_payload: ['path', 'fileName', ...fields],
+        with_vector: false,
+        limit: 500,
+        ...(offset !== undefined ? { offset } : {}),
+      }))
+      for (const p of res.points) {
+        const pl = p.payload as Record<string, unknown> | null | undefined
+        if (pl && typeof pl.path === 'string' && !isIdentityDocument(pl.path)) out.push(pl)
+      }
+      const next = res.next_page_offset
+      if (next === null || next === undefined || typeof next === 'object') break
+      offset = next
+    }
+    return out
+  })()
+  rows.catch(() => firstPayloadsCache.delete(key))
+  firstPayloadsCache.set(key, { at: Date.now(), rows })
+  return rows
+}
+
 /**
  * Minimum cosine similarity for a passage to be returned at all. Without one,
  * search always returns `limit` passages however unrelated, and the assistant

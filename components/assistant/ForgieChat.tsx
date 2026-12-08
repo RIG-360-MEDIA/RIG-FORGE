@@ -139,6 +139,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
           cached: Boolean(finalMeta.cached),
           fallback: Boolean(finalMeta.fallback),
           pendingActions: pendingActions.length > 0 ? pendingActions : undefined,
+          queryLogId: typeof finalMeta.queryLogId === 'string' ? finalMeta.queryLogId : null,
         })
       }
     } catch {

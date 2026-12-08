@@ -27,6 +27,8 @@ export interface ChatMessage {
   cached?: boolean
   fallback?: boolean
   pendingActions?: PendingAction[]
+  /** A document answer's RagQueryLog id: shows thumbs up/down (gap G4). */
+  queryLogId?: string | null
   createdAt: Date
 }
 
@@ -139,6 +141,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => ({
             content: string
             provider: string | null
             createdAt: string
+            queryLogId?: string | null
           }>
         }
       }
@@ -148,6 +151,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => ({
         role: m.role === 'USER' ? 'user' : 'assistant',
         content: m.content,
         provider: m.provider,
+        queryLogId: m.queryLogId ?? null,
         createdAt: new Date(m.createdAt),
       }))
       set({
