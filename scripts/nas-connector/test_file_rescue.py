@@ -47,6 +47,13 @@ class Sniff(unittest.TestCase):
         self.assertEqual(fr.real_kind("xls", b"Account,Amount\n1,2\n"), "text")
         self.assertEqual(fr.real_kind("txt", b"plain"), "text")
 
+    def test_password_protected_office_file(self):
+        b = OLE + "EncryptionInfo".encode("utf-16-le") + b"\x00" * 64
+        with self.assertRaises(fr.Skip) as cm:
+            fr.real_kind("xlsx", b)
+        self.assertIn("password-protected", str(cm.exception))
+        self.assertEqual(fr.failure_class(str(cm.exception), "/a.xlsx"), "encrypted")
+
     def test_not_documents_are_skipped_with_reason(self):
         for ext, b, words in (("pdf", APPLEDOUBLE, "resource-fork"), ("xls", b"\xff\xd8\xff\xe0\x00", "image"),
                               ("pdf", b"\x00" * 10, "empty"), ("docx", zip_with("other.txt"), "zip archive"),
@@ -117,8 +124,8 @@ class Pdf(unittest.TestCase):
 class Classes(unittest.TestCase):
     def test_measured_errors(self):
         cases = {
-            "ValueError: document closed or encrypted": "encrypted_pdf",
-            "encrypted PDF: needs a password (add it to the PDF password list to index it)": "encrypted_pdf",
+            "ValueError: document closed or encrypted": "encrypted",
+            "encrypted PDF: needs a password (add it to the PDF password list to index it)": "encrypted",
             "RuntimeError: PDF could not be opened: FileDataError": "damaged_pdf",
             "damaged PDF: could not be opened or repaired (FileDataError)": "damaged_pdf",
             "BadZipFile: File is not a zip file": "bad_office_zip",

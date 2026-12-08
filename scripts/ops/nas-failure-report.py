@@ -22,7 +22,7 @@ from file_rescue import failure_class  # noqa: E402
 OUT_DIR = os.path.expanduser("~/forge-ops")
 STATES = {"nas": "~/nas-indexer/state.db", "bylaws": "~/nas-indexer/bylaws.db"}
 ACTION = {
-    "encrypted_pdf": "add the password to ~/nas-indexer/pdf-passwords.txt (one per line); re-queued when the file changes",
+    "encrypted": "PDF: add the password to ~/nas-indexer/pdf-passwords.txt (one per line); Office: save an unprotected copy",
     "damaged_pdf": "file is damaged beyond qpdf repair: ask the owner for a fresh copy",
     "bad_office_zip": "not a valid Office file: open and re-save it",
     "old_xls": "old Excel that xlrd cannot read: re-save as .xlsx (or install LibreOffice on the box)",
@@ -41,6 +41,8 @@ def report(name, path):
         return None
     c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
     try:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone():
+            return None  # e.g. the bylaws job has only queued runs so far
         rows = c.execute("SELECT server, path, status, error, size, attempts FROM files "
                          "WHERE status IN ('SKIPPED','GAVE_UP','FAILED','NO_TEXT') ORDER BY status, path").fetchall()
         totals = dict(c.execute("SELECT status, count(*) FROM files GROUP BY status").fetchall())

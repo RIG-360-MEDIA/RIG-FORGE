@@ -86,6 +86,10 @@ def real_kind(ext, b):
             raise Skip("a zip archive, not a Word or Excel file")
         return z
     if k == "ole":
+        # A password-protected .docx/.xlsx is stored as an OLE container with
+        # an EncryptionInfo stream (24 of the 25 "old Excel" .xlsx files).
+        if _ENCRYPTED_OOXML in b:
+            raise Skip("password-protected (encrypted) Office file: save an unprotected copy to index it")
         if ext in ("doc", "docx", "rtf"):
             return "doc"
         return "xls"
@@ -102,6 +106,9 @@ def real_kind(ext, b):
     if k == "image":
         raise Skip(f"an image saved with a .{ext} name, not a document")
     raise Skip(f"not a readable .{ext} file (unknown binary content)")
+
+
+_ENCRYPTED_OOXML = "EncryptionInfo".encode("utf-16-le")  # OLE directory entry name
 
 
 def _bad(ext, k):
@@ -330,7 +337,7 @@ def repair_pdf(b):
 
 # ── Failure classes (report and retry policy) ────────────────────────────────
 
-CLASSES = ("encrypted_pdf", "damaged_pdf", "bad_office_zip", "old_xls", "oversize", "not_a_document",
+CLASSES = ("encrypted", "damaged_pdf", "bad_office_zip", "old_xls", "oversize", "not_a_document",
            "needs_converter", "stale_code", "nas_unreachable", "other")
 
 
@@ -339,7 +346,7 @@ def failure_class(error, path=""):
     e = (error or "").lower()
     ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
     if "encrypted" in e or "password" in e:
-        return "encrypted_pdf"
+        return "encrypted"
     if "libreoffice" in e or "converter" in e:
         return "needs_converter"
     if "resource-fork" in e or "not a document" in e or "an image saved" in e or "unknown binary" in e \
