@@ -1005,8 +1005,12 @@ async def upload(server: str, path: str, file: UploadFile = File(...)):
         # (no waiting for the 30-min full refresh).
         with INDEX_LOCK:
             if server in INDEX:
-                INDEX[server] = [e for e in INDEX[server] if e["path"] != dest]
-                INDEX[server].append({"name": os.path.basename(dest), "path": dest, "isDir": False, "size": size})
+                # Gap F11: INDEX and INDEX_SQ are parallel lists; update both
+                # together, or every name after an upload is read off by one.
+                entries = [e for e in INDEX[server] if e["path"] != dest]
+                entries.append({"name": os.path.basename(dest), "path": dest, "isDir": False, "size": size})
+                INDEX[server] = entries
+                INDEX_SQ[server] = [_squash(e["name"]) for e in entries]
         return {"ok": True, "server": server, "path": dest}
     except HTTPException:
         raise

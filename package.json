@@ -9,6 +9,7 @@
     "lint": "next lint",
     "test:unit": "node --import tsx --test \"tests/unit/**/*.test.ts\"",
     "test:rag": "tsx scripts/test-rag.ts && tsx scripts/test-bylaws-state.ts",
+    "deploy:check": "node scripts/deploy-check.mjs",
     "postinstall": "prisma generate",
     "render-build": "pnpm install && prisma generate && next build",
     "db:generate": "prisma generate",
