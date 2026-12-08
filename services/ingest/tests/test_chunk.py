@@ -66,3 +66,9 @@ def test_long_clause_splits_with_overlap_under_target():
     text = ("The owner shall provide parking as per table. " * 80).strip()
     chunks = C.chunk_blocks([Block(TEXT, 1, text)], META)
     assert len(chunks) > 2 and all(len(c.text) <= C.TARGET_CHARS for c in chunks)
+
+
+def test_column_number_row_skipped():
+    t = Table(1, 1, [["Sl No.", "Description", "Area"], ["(1)", "(2)", "(3)"], ["1", "Hostel", "9"]], 1, 3)
+    rows = [c for c in C.chunk_blocks([Block(TABLE, 1, "", (), 0, t)], META) if c.kind == "table_row"]
+    assert [r.row_text for r in rows] == ["1 Hostel 9"]

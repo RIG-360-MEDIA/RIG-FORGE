@@ -118,10 +118,17 @@ def band_issues(rows: list, col: int) -> list:
     return issues
 
 
+def rows_floor(text_lines: int) -> float:
+    return max(3.0, 0.15 * text_lines)
+
+
 def validate(table: Table, text_lines: int = 0) -> list:
     issues = list(table.issues)
     body = table.body
-    if text_lines >= 6 and len(table.rows) < 0.35 * text_lines:
+    # Wrapped cells make several text lines per row (13 rows for 55 lines is a
+    # normal text-heavy table in SP 7); the failure this catches is a table
+    # collapsing to a few rows (2 cells out of 120).
+    if text_lines >= 12 and len(table.rows) < rows_floor(text_lines):
         issues.append(f"rows_missing: {len(table.rows)} rows for {text_lines} text lines")
     empty = sum(1 for r in body if not any(c.strip() for c in r))
     if body and empty / len(body) > 0.1:

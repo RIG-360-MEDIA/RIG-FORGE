@@ -174,6 +174,10 @@ def clean_title(title: str, file_name: str) -> str:
     st = text_stats(t)
     if st["letters"] == 0:
         return stem
+    # Broken Unicode from a bad ToUnicode map ("मानकìकृत िवकास"): Latin-1 letters
+    # inside Devanagari, or words starting with a vowel sign.
+    if _DEVA.search(t) and (re.search("[À-ÿ]", t) or st["dep_start_rate"] > DEP_START_MAX):
+        return stem
     if st["deva_share"] >= 0.5 and st["dep_start_rate"] <= DEP_START_MAX:
         return t
     if st["dict_hit"] >= 0.5:

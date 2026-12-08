@@ -83,3 +83,10 @@ def test_label_column_lost_on_continuation():
 def test_verbalise_row_uses_headers():
     s = tables.verbalise_row([HEADER], [">150 to 300", "3", "1.5", "0", "0"])
     assert s == "Plot area (sqm): >150 to 300; Front: 3; Rear: 1.5; Side 1: 0; Side 2: 0"
+
+
+def test_rows_missing_tolerates_wrapped_cells():
+    t = Table(1, 1, [HEADER] + [["a", "1", "2", "3", "4"]] * 12, 1, 5)
+    assert not any(i.startswith("rows_missing") for i in tables.validate(t, text_lines=55))
+    tiny = Table(1, 1, [HEADER, ["a", "1", "2", "3", "4"]], 1, 5)
+    assert any(i.startswith("rows_missing") for i in tables.validate(tiny, text_lines=120))

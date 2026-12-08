@@ -35,6 +35,7 @@ _CLAUSE = re.compile(
     r"(\d{1,3}(?:\.\d{1,3}){0,6})\s*[.):-]?\s+(\S.{0,200})$",
     re.I | re.S,
 )
+_COLNUM = re.compile(r"^\(?\d{1,2}\)?$")
 _CHAPTER = re.compile(r"^\s*(chapter|part|schedule|appendix|annex(?:ure)?|अध्याय|भाग|अनुसूची|परिशिष्ट)\b", re.I)
 
 
@@ -211,7 +212,8 @@ def chunk_blocks(blocks: list, meta: dict) -> list:
 def _table_chunks(table, table_id: str, emit):
     header, body = _header_for(table)
     for r, row in enumerate(body):
-        if not any(c.strip() for c in row):
+        if not any(c.strip() for c in row) or all(_COLNUM.match(c) for c in row if c.strip()):
+            # empty, or the "(1) (2) (3)" column-number row under a header
             continue
         line = T.verbalise_row(header, row) if header else "; ".join(c for c in row if c.strip())
         if table.caption:

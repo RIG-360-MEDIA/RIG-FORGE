@@ -92,3 +92,7 @@ def test_ocr_symbol_soup_dropped_language_and_number_rows_kept():
     assert dropped == 3
     assert kept.split("\n") == ["The minimum width of a staircase shall be 1.0 m", "150 300 4.5 1.5", "भवन की ऊंचाई",
                                 "Plot area up to 150 | 1 | 0 | 0"]
+
+
+def test_broken_unicode_title_falls_back_to_file_name():
+    assert triage.clean_title("मानकìकृत िवकास एवंभवनिनमाªण", "SP-73-2023.pdf") == "SP-73-2023"
