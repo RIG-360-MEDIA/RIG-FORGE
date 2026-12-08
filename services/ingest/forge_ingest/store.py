@@ -205,7 +205,10 @@ class Embedder:
                 self.log(f"  embedded {i}/{len(texts)}")
             self.latencies.append(took / max(1, len(batch)))
             med = sorted(self.latencies[-50:])[len(self.latencies[-50:]) // 2]
-            if len(self.latencies) > 10 and took / len(batch) > 3 * med:
-                time.sleep(min(30, took))  # someone else is using the model: give way
-                self.waited_s += min(30, took)
+            # Live searches already jump the connector's queue (urgent lane), so
+            # queueing behind other bulk work is not a reason to stop; only a
+            # model that has become slow for everyone (CPU fallback) is.
+            if len(self.latencies) > 10 and took > 20 and took / len(batch) > 3 * med:
+                time.sleep(5)
+                self.waited_s += 5
         return out

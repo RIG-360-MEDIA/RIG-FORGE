@@ -19,7 +19,7 @@ class Settings:
     # Texts per /embed call by day and by night (IST). The connector embeds one
     # micro-batch at a time with live searches first, so small day batches keep
     # a search's wait short.
-    embed_batch_day: int = field(default_factory=lambda: int(_env("FORGE_INGEST_EMBED_BATCH_DAY", "8")))
+    embed_batch_day: int = field(default_factory=lambda: int(_env("FORGE_INGEST_EMBED_BATCH_DAY", "16")))
     embed_batch_night: int = field(default_factory=lambda: int(_env("FORGE_INGEST_EMBED_BATCH_NIGHT", "32")))
     # Pause embedding while the shared GPU is this busy (ROBIN, searches).
     gpu_busy_pct: int = field(default_factory=lambda: int(_env("FORGE_INGEST_GPU_BUSY_PCT", "60")))
