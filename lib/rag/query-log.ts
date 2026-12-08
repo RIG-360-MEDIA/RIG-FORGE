@@ -11,7 +11,8 @@ import { maskSensitive } from '@/lib/privacy/sensitive'
 
 import type { RagRetrieval } from './answer'
 
-export type QueryOutcome = 'answered' | 'not_found' | 'unavailable' | 'no_provider'
+/** 'clarify': a clarifying question was asked instead of searching (gap D7). */
+export type QueryOutcome = 'answered' | 'not_found' | 'unavailable' | 'no_provider' | 'clarify'
 
 export interface QueryLogEntry {
   organizationId: string
