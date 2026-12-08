@@ -57,7 +57,8 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch (error) {
     // Detail server-side only: Qdrant/embedding errors can include internal URLs.
     console.error('[POST /api/nas/bylaws/answer]', error)
-    return errorResponse('Bylaws search failed. Please try again.', 500)
+    // Gap F12: an outage is shown as one clear state, not a 500.
+    return errorResponse('Bylaws search is unavailable right now (the office search server is not answering). Please try again in a few minutes.', 503)
   }
   const orgId = getOrgId()
 
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest): Promise<Response> {
             emit: (delta) => write({ type: 'text', delta }),
             // The wider search's passages, which its answer's citations refer to.
             onSecond: (r) => write({ type: 'matches', ...matchesFrame(r) }),
-            onGeneral: () => write({ type: 'general' }),
+            onNotFound: () => write({ type: 'notfound' }),
             // "Reading the bylaws…", "Cross-checking the answer against the latest bylaws…".
             onStatus: (text) => write({ type: 'status', text }),
           })

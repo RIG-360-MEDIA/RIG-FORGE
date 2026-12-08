@@ -789,7 +789,9 @@ function pickCovering(t: string, toks: Token[], from: number, to: number, dim: D
   const closedness = (k: Token) => (k.kind === 'between' || k.kind === 'exact' ? 0 : 1)
   const slack = (k: Token) => (k.kind === 'above' ? at(k) - k.lo : k.kind === 'upto' ? k.hi - at(k) : k.hi - k.lo)
   const labelRe = labelWords.length
-    ? new RegExp(`(?<![\p{L}\p{M}])(?:${labelWords.map(escapeRe).join('|')})(?:s|es)?(?![\p{L}\p{M}])`, 'iu')
+    // Gap B9: String.raw keeps \p{L}; in a plain template string it became
+    // "p{L}", so "mall" matched inside "small" and "shop" inside "workshop".
+    ? new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${labelWords.map(escapeRe).join('|')})(?:s|es)?(?![\p{L}\p{M}])`, 'iu')
     : null
   const labelled = (k: Token) => (labelRe && labelRe.test(t.slice(Math.max(sectionStart, k.s - 200), k.s)) ? 0 : 1)
   // A row under a sub-heading of its own inside the table ("मॉल /मल्टीफ्लेक्स :"

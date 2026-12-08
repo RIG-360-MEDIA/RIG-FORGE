@@ -9,6 +9,7 @@
  * `collection` override and defaults to the general-purpose one.
  */
 import { anyFound, isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
+import { ragConfigProblems } from './config'
 import { createHash } from 'crypto'
 import { QdrantClient } from '@qdrant/js-client-rest'
 
@@ -92,6 +93,9 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
   let ready = collectionReady.get(collection)
   if (!ready) {
     ready = (async () => {
+      // Gap C3: lost or mismatched settings are refused, not defaulted.
+      const problems = ragConfigProblems()
+      if (problems.length) throw new SearchIndexUnavailableError(collection, `search settings: ${problems.join('; ')}`)
       const c = getClient()
       const { exists } = await c.collectionExists(collection)
       if (!exists) {
@@ -449,6 +453,21 @@ function keywordTokens(text: string): string[] {
  * on a synthetic candidate array without a live Qdrant (see scripts/test-rag.ts).
  * Boosts candidates sharing query keywords, re-sorts, truncates to `limit`.
  */
+/**
+ * Whole-word keyword match (gap B10): "far" must not match "farm" or
+ * "farther". A token of 5 or more letters also matches longer forms of the
+ * same word ("setback" -> "setbacks"), which plain stemming would give.
+ */
+export function tokenMatches(token: string, text: string): boolean {
+  const words = new Set(fold(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+  if (words.has(token)) return true
+  // Hindi inflects by suffix (भवन -> भवनों): a shorter stem is enough there.
+  const min = /\p{Script=Devanagari}/u.test(token) ? 3 : 5
+  if (token.length < min) return false
+  for (const w of words) if (w.startsWith(token) && w.length - token.length <= 3) return true
+  return false
+}
+
 export function rerankByKeyword<T extends { score: number; text: string }>(
   candidates: T[],
   queryText: string,
@@ -460,8 +479,7 @@ export function rerankByKeyword<T extends { score: number; text: string }>(
   }
 
   const scored = candidates.map((c) => {
-    const haystack = fold(c.text)
-    const matched = queryTokens.filter((t) => haystack.includes(t)).length
+    const matched = queryTokens.filter((t) => tokenMatches(t, c.text)).length
     const keywordScore = matched / queryTokens.length
     return { hit: c, keywordScore, combined: c.score + KEYWORD_BOOST_WEIGHT * keywordScore }
   })

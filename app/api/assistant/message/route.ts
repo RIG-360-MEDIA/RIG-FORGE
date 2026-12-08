@@ -191,6 +191,18 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // would treat "find the parking rules in the bylaws" as a filename)
         // and before the cache, so the answer always reflects the index.
         const docs = await prepareDocumentAnswer(args.conversationId, args.content)
+        if (docs && 'unavailable' in docs) {
+          const msg = docs.source === 'bylaws'
+            ? 'Bylaws search is unavailable right now (the office search server is not answering), so I cannot answer this from the bylaws. I do not answer bylaw questions from memory. Please try again in a few minutes.'
+            : 'Document search is unavailable right now (the office search server is not answering). Please try again in a few minutes, or open the file from the Files tab.'
+          write(controller, { type: 'text', delta: msg })
+          write(controller, {
+            type: 'done', provider: null, model: null, fallback: true, latencyMs: 0, pendingActions: [], toolsUsed: [],
+          })
+          await persistAssistant(args.conversationId, msg, { provider: null, model: 'search-unavailable', fallback: true })
+          controller.close()
+          return
+        }
         if (docs) {
           const answered = await streamDocumentAnswer(docs, (d) => write(controller, { type: 'text', delta: d }))
           write(controller, {
@@ -682,7 +694,13 @@ interface DocumentAnswerPlan {
  * Null: not a document question, or the search failed (the normal path then
  * answers, and can still call the search tools itself).
  */
-async function prepareDocumentAnswer(conversationId: string, content: string): Promise<DocumentAnswerPlan | null> {
+/** A document question whose search could not run (gap F12): say so, never answer from memory. */
+interface SearchUnavailable {
+  unavailable: true
+  source: RagSource
+}
+
+async function prepareDocumentAnswer(conversationId: string, content: string): Promise<DocumentAnswerPlan | SearchUnavailable | null> {
   if (!isNasEnabled()) return null
   const available = { bylaws: isBylawsIndexingEnabled(), nas: isRagIndexingEnabled() }
   if (!available.bylaws && !available.nas) return null
@@ -707,8 +725,11 @@ async function prepareDocumentAnswer(conversationId: string, content: string): P
   try {
     retrieval = await retrieve(source, query)
   } catch (e) {
-    console.warn(`[docs-answer] ${source} search failed, using the normal path:`, e instanceof Error ? e.message : e)
-    return null
+    // Gap F12 (invariant I-2): the box, Qdrant or the embedder is down. The
+    // agent path would answer a bylaw question from the model's memory, so
+    // the user is told search is unavailable instead.
+    console.warn(`[docs-answer] ${source} search failed:`, e instanceof Error ? e.message : e)
+    return { unavailable: true, source }
   }
   // Nothing inside the NAS documents: the normal path may still find the file by name.
   if (retrieval.passages.length === 0 && source === 'nas') return null

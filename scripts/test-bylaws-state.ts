@@ -171,7 +171,7 @@ async function main() {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   // Read when the modules load, so set before importing them.
   Object.assign(process.env, {
-    QDRANT_URL: base, QDRANT_API_KEY: '', QDRANT_BYLAWS_COLLECTION: 'trijya_bylaws',
+    QDRANT_URL: base, QDRANT_API_KEY: '', QDRANT_BYLAWS_COLLECTION: 'trijya_bylaws', QDRANT_COLLECTION: 'nas_documents',
     TRIJYA_NAS_BASE_URL: base, HF_EMBEDDING_DIM: '4', HF_EMBEDDING_MODEL: 'test-model', RAG_MIN_SCORE: '0.8',
     CF_ACCESS_CLIENT_ID: '', CF_ACCESS_CLIENT_SECRET: '',
     // Answers come from the fake model only: no cloud key is set.
@@ -248,13 +248,13 @@ async function main() {
   const run = async () => {
     const shown: string[] = []
     const statuses: string[] = []
-    let general = false
+    let notFound = false
     llmCalls.length = 0
     const out = await inOrg('trijya', () => ans.answerNeverNotFound({
       first: r, second: ans.widerRetrieval(r), question: 'setback for 500 sq m commercial plot', history: [], orgName: 'Forge',
-      emit: (d) => shown.push(d), onStatus: (s) => statuses.push(s), onGeneral: () => { general = true },
+      emit: (d) => shown.push(d), onStatus: (s) => statuses.push(s), onNotFound: () => { notFound = true },
     }))
-    return { out, shown: shown.join(''), statuses, general, roles: llmCalls.map((c) => c.role).join(',') }
+    return { out, shown: shown.join(''), statuses, notFound, roles: llmCalls.map((c) => c.role).join(',') }
   }
 
   // A: the draft used the 2011 edition; the cross-check corrects it from 2023.
@@ -285,19 +285,21 @@ async function main() {
   check('  the drafter and the cross-check are both told to show both years in a By year table',
     /Both years shown/.test(llmCalls.find((x) => x.role === 'draft')?.system ?? '') && /Both years are shown/.test(verifyCall) && /never drop the older document's row/.test(verifyCall))
 
-  // B: the cross-check finds no passage supports an answer, twice: the general answer.
+  // B: the cross-check finds no passage supports an answer, twice: an honest
+  // "not found" (gap D2), never an answer from the model's own knowledge.
   llm.draft = 'Front setback 6.0 m [1].'
   llm.verify = 'NOT_IN_DOCUMENTS'
-  llm.general = 'Commonly, commercial plots of this size need a front setback of about 6 to 7.5 m. Check the current Uttarakhand bylaws before relying on it.'
+  llm.general = 'Commonly, commercial plots of this size need a front setback of about 6 to 7.5 m.'
   const b = await run()
-  check('cross-check rejects both drafts: the general answer is shown, nothing of the drafts or the marker',
-    b.shown === llm.general && b.general && b.out.retrieval === null && !/NOT_IN|DOCUMENTS|6\.0 m \[1\]/.test(b.shown), `${b.roles} | ${b.shown}`)
-  check('  draft, check, wider draft, check, general', b.roles === 'draft,verify,draft,verify,general', b.roles)
+  check('cross-check rejects both drafts: "not found" is shown, never a general answer, the drafts or the marker',
+    b.notFound && b.out.notFound === true && b.out.retrieval === null && b.shown.startsWith('I could not find this in the Uttarakhand bylaws') &&
+    !b.shown.includes('Commonly') && !/NOT_IN|DOCUMENTS|6\.0 m \[1\]/.test(b.shown), `${b.roles} | ${b.shown}`)
+  check('  draft, check, wider draft, check, and no general-answer call', b.roles === 'draft,verify,draft,verify', b.roles)
 
   // C: the draft itself says the passages do not answer: no cross-check is run.
   llm.draft = 'NOT_IN_DOCUMENTS'
   const c = await run()
-  check('a draft that says "not in the documents" is never checked or shown; the general answer is', c.roles === 'draft,draft,general' && c.shown === llm.general, `${c.roles} | ${c.shown}`)
+  check('a draft that says "not in the documents" is never checked or shown; "not found" is', c.roles === 'draft,draft' && c.shown.startsWith('I could not find this'), `${c.roles} | ${c.shown}`)
 
   // E: the draft says "FAR 55, ground coverage 500%" (the reported answer):
   // the check is told which figures cannot be right; if it still returns them,

@@ -412,7 +412,16 @@ function stateLabel(p: RagPassage, state?: string, area?: BylawsArea): string {
   return ''
 }
 
+/** How many passages renderPassages puts in the prompt (the rest are cut by CONTEXT_CHARS). */
+export function passagesInContext(passages: RagPassage[]): number {
+  return renderPassageBlocks(passages).length
+}
+
 export function renderPassages(passages: RagPassage[], state?: string, area?: BylawsArea): string {
+  return renderPassageBlocks(passages, state, area).join('\n\n')
+}
+
+function renderPassageBlocks(passages: RagPassage[], state?: string, area?: BylawsArea): string[] {
   let total = 0
   const out: string[] = []
   passages.forEach((p, i) => {
@@ -429,7 +438,7 @@ export function renderPassages(passages: RagPassage[], state?: string, area?: By
     total += block.length
     out.push(block)
   })
-  return out.join('\n\n')
+  return out
 }
 
 const SUBJECT: Record<RagSource, string> = {
@@ -580,13 +589,18 @@ export function buildAnswerMessages(
 
 /** The passages the answer cited, in citation order; the top three when it cited none. */
 export function citedPassages(answer: string, passages: RagPassage[]): RagPassage[] {
+  // Gap D4: only a passage the model was actually shown can be a source
+  // (renderPassages drops passages past CONTEXT_CHARS), and an answer that
+  // cites nothing lists no sources: listing the top three as if cited made
+  // an unsupported answer look sourced.
+  const shown = passagesInContext(passages)
   const order: number[] = []
   // [1], and 【1】 as some models (gpt-oss) write it.
   for (const m of answer.matchAll(/[[【](\d{1,2})[\]】]/g)) {
     const n = Number(m[1])
-    if (n >= 1 && n <= passages.length && !order.includes(n)) order.push(n)
+    if (n >= 1 && n <= shown && !order.includes(n)) order.push(n)
   }
-  return order.length ? order.map((n) => passages[n - 1]!) : passages.slice(0, 3)
+  return order.map((n) => passages[n - 1]!)
 }
 
 /** Encoded for a URL inside a markdown link: encodeURIComponent leaves ( and )
@@ -785,58 +799,6 @@ export function answerReferences(answer: string, passages: RagPassage[], source:
 
 const ALL_PROVIDERS: ProviderName[] = ['openai', 'local', 'groq', 'gemini', 'cerebras']
 
-/**
- * The messages for answering without the documents: when two searches found
- * nothing that answers the question. Written like any other answer, with no
- * citations, no clause numbers and no word about documents or searches.
- */
-export function buildGeneralAnswerMessages(
-  source: RagSource,
-  question: string,
-  history: Array<{ role: 'user' | 'assistant'; content: string }>,
-  orgName: string,
-  state?: string,
-): ModelMessage[] {
-  // With a state chosen, the model must NOT say what that state's rules
-  // are: asked to "name the regulations in force there and give their
-  // figures as you know them", it answered a Dehradun question with an
-  // invented "UDCR 2015", a "Dehradun Development Authority" (it is MDDA),
-  // FAR 1.5 and 30% coverage, all presented as Uttarakhand's rules (Nov
-  // 2026). It gives general Indian practice instead, labelled as such.
-  const stateRules = state
-    ? [
-        `- The user chose ${state}, but you do not have ${state}'s bylaws text, so you must not say what they contain.`,
-        `- Never name a regulation, act, bylaw, development authority, zone, clause, notification or year for ${state}, and never give a figure as ${state}'s rule (no "${state}'s FAR is ...", "under the ... regulations ...").`,
-        '- Give the general practice in Indian building bylaws for this case, as ranges ("commonly", "typically"), with the case each applies to, and say that the figures vary by state, authority, zone and plot.',
-        '- If the question names a clause, section or document, do not confirm that it exists or say what it contains; answer the underlying question as general practice.',
-        `- End with one short line: this is general guidance, not from the ${state} bylaws in the firm's library; check the current ${state} bylaws for the site before relying on it.`,
-      ]
-    : [
-        '- Give figures as general practice in India ("commonly", "typically"), with the case they apply to. Where they vary by state, authority or plot, say so and give the common range.',
-        '- Never attribute a figure or rule to a named document, authority or clause: no "under the MDDA bylaws", "as per clause ...", "the NBC says".',
-        '- If the question names a clause, section or document, do not confirm that it exists or say what it contains; answer the underlying question as general practice.',
-        '- End with one short line saying the figure should be checked against the applicable bylaws before relying on it.',
-      ]
-  const system = [
-    `You are Forgie, ${orgName}'s assistant, answering a question about ${SUBJECT[source]}${source === 'bylaws' ? ' in India' : ''}.`,
-    state ? `The user chose the state ${state}: the question is about ${state}, though it may not say so.` : '',
-    'Answer the latest question directly and helpfully from your own knowledge, as a complete, well-organised answer an architect can act on: markdown, short bold headings, bullets.',
-    ...stateRules,
-    '- If the question is impossible or nonsensical, say plainly that such a rule does not apply, and briefly why.',
-    '- No LaTeX: write a formula in plain text, e.g. "Built-up area = plot area × FAR".',
-    '- Never write that something was not found, that you searched documents, or that you are an AI or language model.',
-    '- Never invent a clause number, a document name, a citation or square-bracket numbers like [1].',
-    /\p{Script=Devanagari}/u.test(question)
-      ? '- Reply in Hindi (Devanagari script).'
-      : '- Reply in English.',
-  ].filter(Boolean).join('\n')
-  return [
-    { role: 'system', content: system },
-    ...history.slice(-4).map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
-    { role: 'user', content: question },
-  ]
-}
-
 // ---------------------------------------------------------------------------
 // Impossible figures
 // ---------------------------------------------------------------------------
@@ -942,6 +904,32 @@ export function figureGuard(emit: (delta: string) => void) {
 }
 
 /**
+ * Pass streamed text through, removing every occurrence of `marker`, even
+ * when it arrives split across chunks: the tail that could be the start of
+ * the marker is held until the next chunk shows it is not.
+ */
+export function markerStripper(marker: string, emit: (delta: string) => void): { push: (d: string) => void; end: () => void } {
+  let pending = ''
+  return {
+    push(d: string) {
+      pending = (pending + d).replaceAll(marker, '')
+      let keep = 0
+      for (let k = Math.min(marker.length - 1, pending.length); k > 0; k--) {
+        if (marker.startsWith(pending.slice(-k))) { keep = k; break }
+      }
+      const out = pending.slice(0, pending.length - keep)
+      pending = pending.slice(pending.length - keep)
+      if (out) emit(out)
+    },
+    end() {
+      const out = pending.replaceAll(marker, '')
+      pending = ''
+      if (out) emit(out)
+    },
+  }
+}
+
+/**
  * Stream a model's reply, holding back the start until it is clear it is
  * not NO_ANSWER. Null when it is (nothing was emitted); text '' when no
  * provider answered.
@@ -954,21 +942,24 @@ async function gatedStream(
   let held = ''
   let open = false
   let refused = false
+  // Gap D5: once open, the marker can still appear mid-answer; never show it.
+  const strip = markerStripper(NO_ANSWER, emit)
   const gate = (d: string) => {
     if (refused) return
-    if (open) return emit(d)
+    if (open) return strip.push(d)
     held += d
     const head = held.trimStart()
     if (head.startsWith(NO_ANSWER)) { refused = true; return }
     // Still a possible start of NO_ANSWER: keep waiting.
     if (NO_ANSWER.startsWith(head)) return
     open = true
-    emit(held)
+    strip.push(held)
   }
   const { text, meta } = await streamPlainAnswer(messages, options, (d) => gate(cleanCitations(d)))
   if (refused || (!open && text.includes(NO_ANSWER))) return null
-  if (!open && held) emit(held)
-  return { text: cleanCitations(text).replace(NO_ANSWER, '').trim(), meta }
+  if (!open && held) strip.push(held)
+  strip.end()
+  return { text: cleanCitations(text).replaceAll(NO_ANSWER, '').trim(), meta }
 }
 
 /**
@@ -1075,13 +1066,46 @@ export interface DocumentAnswer {
   meta: StreamMetadata | null
   /** The retrieval the answer was written from; null when written without the documents. */
   retrieval: RagRetrieval | null
+  /** True when the documents did not answer and the reply says so (gap D2). */
+  notFound?: boolean
 }
 
 /**
- * Answer a question, never with "not found": from the first search's
- * passages; failing that, from a second, wider search (more passages, same
- * state scope); failing that, from the model's own knowledge, Groq first, shown
- * like any other answer. `text` is '' only when no model answered at all.
+ * What the user sees when the documents do not answer (gap D2, invariant
+ * I-2): what was searched and that it was not found, never an answer from the
+ * model's own knowledge. A plausible general figure for a bylaw is the most
+ * harmful answer this system can give, because it reads like the rule.
+ */
+export function notFoundMessage(r: RagRetrieval, question: string, closest: RagRetrieval | null): string {
+  const hindi = /\p{Script=Devanagari}/u.test(question)
+  const where = r.source === 'bylaws'
+    ? (r.state ? (hindi ? `${r.state} के बायलॉज़` : `the ${r.state} bylaws in the firm's library`) : (hindi ? 'फर्म की लाइब्रेरी के बायलॉज़ और कोड' : "the bylaws and codes in the firm's library"))
+    : (hindi ? 'कंपनी के दस्तावेज़' : "the company's documents")
+  const near = (closest?.passages ?? []).map((p) => p.fileName).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3)
+  if (hindi) {
+    return [
+      `मुझे यह ${where} में नहीं मिला।`,
+      `खोजा गया: "${r.query.slice(0, 200)}"${r.requirement ? ` (${r.requirement})` : ''}।`,
+      near.length ? `सबसे नज़दीकी दस्तावेज़: ${near.join(', ')}। इन्हें खोलकर देख लें।` : '',
+      'मैं बायलॉज़ के सवालों का जवाब सामान्य जानकारी से नहीं देता, क्योंकि वह नियम जैसा लगता है पर नियम नहीं होता।',
+    ].filter(Boolean).join('\n\n')
+  }
+  return [
+    `I could not find this in ${where}.`,
+    `Searched for: "${r.query.slice(0, 200)}"${r.requirement ? ` (needs ${r.requirement})` : ''}.`,
+    near.length ? `Closest documents: ${near.join(', ')}. Open them to check.` : '',
+    r.source === 'bylaws'
+      ? 'I do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.'
+      : 'Try other words, or search the file by name in the Files tab.',
+  ].filter(Boolean).join('\n\n')
+}
+
+/**
+ * Answer a question from the documents: from the first search's passages;
+ * failing that (bylaws), from a second, wider search in the same scope;
+ * failing that, an honest "not found" naming what was searched (gap D2).
+ * `text` is '' only when no model answered at all (the caller then shows the
+ * passages themselves); `notFound` is set when the documents do not answer.
  */
 export async function answerNeverNotFound(opts: {
   first: RagRetrieval
@@ -1093,8 +1117,8 @@ export async function answerNeverNotFound(opts: {
   emit: (delta: string) => void
   /** Called before the second search's passages are answered from. */
   onSecond?: (r: RagRetrieval) => void
-  /** Called before a general answer is streamed. */
-  onGeneral?: () => void
+  /** Called before the "not found" message is streamed. */
+  onNotFound?: () => void
   /** What is happening while nothing is streamed yet (reading, cross-checking). */
   onStatus?: (status: string) => void
 }): Promise<DocumentAnswer> {
@@ -1115,23 +1139,11 @@ export async function answerNeverNotFound(opts: {
     return { ...out, retrieval: r }
   }
 
-  if (first.source !== 'bylaws') return { text: '', meta: null, retrieval: lastWithPassages }
-  opts.onGeneral?.()
-  opts.onStatus?.('Writing an answer…')
-  const messages = buildGeneralAnswerMessages(first.source, question, history, orgName, first.state)
-  const settings = { temperature: 0.3, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS }
-  // Groq first, then any cloud model.
-  let guard = figureGuard(emit)
-  let res = await streamPlainAnswer(messages, { ...settings, exclude: ALL_PROVIDERS.filter((p) => p !== 'groq') }, guard.push)
-  if (!res.text.trim()) {
-    guard = figureGuard(emit)
-    res = await streamPlainAnswer(messages, { ...settings, ...answerProviders() }, guard.push)
-  }
-  if (res.text.trim()) {
-    guard.end()
-    return { text: guard.finish(), meta: res.meta, retrieval: null }
-  }
-  return { text: '', meta: null, retrieval: lastWithPassages }
+  // Gap D2: the documents do not answer. Say so; never answer from memory.
+  opts.onNotFound?.()
+  const text = notFoundMessage(first, question, lastWithPassages)
+  emit(text)
+  return { text, meta: null, retrieval: null, notFound: true }
 }
 
 /**
