@@ -27,6 +27,7 @@ import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPaths, se
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
 import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
+import { classifyRoute, sourceOfClass } from './router'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -98,8 +99,21 @@ export interface RagAvailability { bylaws: boolean; nas: boolean }
 /**
  * Which index answers this message, or null for the normal chat path. High
  * precision on purpose: a task or project question must never be sent here.
+ * The trained router decides (gap B11, lib/rag/router.ts); when it is not
+ * confident, the keyword rule below does. A request for an action is never
+ * routed, whatever either says.
  */
 export function ragSourceFor(content: string, available: RagAvailability): RagSource | null {
+  const c = content.trim()
+  if (!c || ACTION.test(c)) return null
+  const routed = classifyRoute(c)
+  if (!routed.confident) return keywordSourceFor(c, available)
+  const source = sourceOfClass(routed.label)
+  return source && available[source] ? source : null
+}
+
+/** The keyword rule: the router's fallback for low-margin calls. */
+export function keywordSourceFor(content: string, available: RagAvailability): RagSource | null {
   const c = content.trim()
   if (!c || ACTION.test(c)) return null
   if (available.bylaws && isBylawsQuestion(c, analyzeQuery(c))) return 'bylaws'
