@@ -145,7 +145,8 @@ def main(argv=None):
     rp.add_argument("--collection", required=True)
     rp.add_argument("--out", required=True)
     oc = sub.add_parser("ocr-check")
-    oc.add_argument("--collection", required=True)
+    oc.add_argument("--collection", default="")
+    oc.add_argument("--survey", default="", help="corpus name: take pages from its survey instead of a build")
     oc.add_argument("--pages", type=int, default=40)
     oc.add_argument("--out", required=True)
     g = sub.add_parser("gate")
@@ -178,7 +179,7 @@ def main(argv=None):
         return report.write(s, a.collection, a.out)
     if a.cmd == "ocr-check":
         from . import report
-        return report.ocr_check(s, a.collection, a.pages, a.out)
+        return report.ocr_check(s, a.collection, a.pages, a.out, survey_corpus=a.survey)
     from . import promote
     if a.cmd == "gate":
         return promote.gate(s, a.collection, a.baseline, a.cases, a.out)

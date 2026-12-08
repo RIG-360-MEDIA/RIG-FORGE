@@ -149,12 +149,16 @@ def _markdown(collection: str, s: dict, failing: list) -> str:
     return "\n".join(lines) + "\n"
 
 
-def ocr_check(s: Settings, collection: str, n: int, out: str) -> int:
+def ocr_check(s: Settings, collection: str, n: int, out: str, survey_corpus: str = "") -> int:
     """CER of Tesseract (hin+eng, the production settings) against pages whose
     text layer passed triage, rendered and OCR'd: half Hindi-dominant, half
     English. Reading-order differences inflate CER, so word recall (share of
     the text layer's words found in the OCR) is reported as well."""
-    recs = [r for r in _records(s, collection) if r["status"] == "done" and r.get("mime") == "application/pdf"]
+    if survey_corpus:  # pages from the triage-only survey of the whole corpus
+        path = os.path.join(s.work_dir, f"{survey_corpus}-survey.jsonl")
+        recs = [r for r in map(json.loads, open(path, encoding="utf-8")) if r.get("status") == "done"]
+    else:
+        recs = [r for r in _records(s, collection) if r["status"] == "done" and r.get("mime") == "application/pdf"]
     hindi, english = [], []
     for r in recs:
         for p in r.get("pages") or []:
