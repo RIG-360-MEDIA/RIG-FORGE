@@ -246,3 +246,16 @@ test('amendment slips: clause numbers, the amending sentence, and the slip put b
   // A passage citing no amended clause gets no slip.
   assert.equal(withAmendingPassages([pass('nbc', 7, '12.18.2 head-room 2.2 m')], idx, new Map([['amd.pdf', [slip]]])).length, 1)
 })
+
+test('copies: the copy indexed in full stands for the group, whatever the duplicate link says', () => {
+  const rows = [
+    row('nbc2016', { familyId: 'nbc', status: 'amended', year: 2016, indexedPassages: 1122 }),
+    row('nbcVol1', { familyId: 'nbc', status: 'amended', year: 2016, duplicateOfPath: '/b/nbc2016.pdf', indexedPassages: 4292 }),
+    row('amd', { familyId: 'nbc', amendsId: 'nbc2016', year: 2021, indexedPassages: 5 }),
+  ]
+  const p = registryPayloads(rows)
+  assert.equal(p.get('nbc2016')?.copyOf, 'nbcVol1')
+  assert.equal(p.get('nbcVol1')?.copyOf, null)
+  assert.deepEqual(p.get('nbcVol1')?.amendedByNames, ['amd.pdf'])
+  assert.deepEqual(p.get('nbc2016')?.amendedByNames, ['amd.pdf'])
+})

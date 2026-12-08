@@ -27,6 +27,8 @@ export interface RegistryRow {
    * library twice under two names; the copies are one document.
    */
   duplicateOfPath?: string | null
+  /** Passages of the document in the index (sync job). A copy indexed in full stands for one indexed in part. */
+  indexedPassages?: number
   /** Where the document applies (registry review); search narrows a state's documents by them. */
   jurisdictionState?: string | null
   jurisdictionCity?: string | null
@@ -97,10 +99,15 @@ export function copyGroups(rows: RegistryRow[]): Map<string, string> {
   for (const members of groups.values()) {
     if (members.length < 2) continue
     const pointedAt = new Set(members.map((m) => m.duplicateOfPath).filter(Boolean))
-    // The original: pointed at by a copy and pointing at none; else pointed at; else the first path.
-    const byPathOrder = [...members].sort((a, b) => a.path.localeCompare(b.path))
-    const head = byPathOrder.find((m) => pointedAt.has(m.path) && !m.duplicateOfPath)
-      ?? byPathOrder.find((m) => pointedAt.has(m.path)) ?? byPathOrder[0]!
+    // The copy with the most passages in the index (an interrupted index run
+    // leaves one copy short: NBC 2016 Vol 1 had 1,122 passages under one name
+    // and 4,292 under the other); then the original (pointed at by a copy and
+    // pointing at none); then pointed at; then the first path.
+    const rank = (m: RegistryRow) => [-(m.indexedPassages ?? 0), pointedAt.has(m.path) && !m.duplicateOfPath ? 0 : 1, pointedAt.has(m.path) ? 0 : 1]
+    const head = [...members].sort((a, b) => {
+      const ra = rank(a), rb = rank(b)
+      return ra[0]! - rb[0]! || ra[1]! - rb[1]! || ra[2]! - rb[2]! || a.path.localeCompare(b.path)
+    })[0]!
     for (const m of members) out.set(m.id, head.id)
   }
   return out
