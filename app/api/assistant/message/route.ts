@@ -44,16 +44,19 @@ import { buildAllToolsAsync, selectRelevantTools, usesIntegrationTools, TOOL_USE
 import { signActionToken } from '@/lib/assistant/action-token'
 import { toolCallsForStorage } from '@/lib/privacy/tool-call-log'
 import { tryNasFastLane, tryNasReadIntent } from '@/lib/nas/fastlane'
+import { folderAccessFor } from '@/lib/nas/folder-access'
 import { tryPeopleFastLane } from '@/lib/people/fastlane'
 import { isNasEnabled } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import {
-  RAG_TOOL, answerNeverNotFound, isFollowUp, questionForAnswer, ragSourceFor, retrieve,
-  citedPassages, searchQueryFor, sourcesFooter, widerRetrieval,
+  RAG_TOOL, answerNeverNotFound, bylawsStatesWithOwnDocuments, retrieve,
+  citedPassages, sourcesFooter, widerRetrieval,
   type RagRetrieval, type RagSource,
 } from '@/lib/rag/answer'
+import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/lib/rag/understand'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
+import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -191,7 +194,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // found, with no tools. Runs before the filename fast-lane (which
         // would treat "find the parking rules in the bylaws" as a filename)
         // and before the cache, so the answer always reflects the index.
-        const docs = await prepareDocumentAnswer(args.conversationId, args.content)
+        const docs = await prepareDocumentAnswer(args.conversationId, args.content, args.user.id)
         if (docs && 'unavailable' in docs) {
           const msg = docs.source === 'bylaws'
             ? 'Bylaws search is unavailable right now (the office search server is not answering), so I cannot answer this from the bylaws. I do not answer bylaw questions from memory. Please try again in a few minutes.'
@@ -205,9 +208,27 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
           controller.close()
           return
         }
+        if (docs && 'reply' in docs) {
+          // A clarifying question (gap D7) or "no bylaws for this state" (gap
+          // B3): no search ran. Stored like a search turn, with the filters,
+          // so the user's answer continues the same question (gap B12).
+          write(controller, { type: 'text', delta: docs.reply })
+          write(controller, {
+            type: 'done', provider: 'rule', model: docs.reason, fallback: false, latencyMs: 0, pendingActions: [], toolsUsed: [RAG_TOOL[docs.source]],
+          })
+          await persistAssistant(args.conversationId, docs.reply, {
+            provider: 'rule',
+            model: docs.reason,
+            toolCalls: [{ name: RAG_TOOL[docs.source], args: docs.toolArgs, result: { passages: 0, reason: docs.reason }, errored: false }],
+          })
+          logRagQuery({ organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.source, question: args.content, outcome: docs.reason === 'clarify' ? 'clarify' : 'not_found' })
+          await maybeAutoTitle(args.conversationId, args.content, priorCount)
+          controller.close()
+          return
+        }
         if (docs) {
           const answered = await streamDocumentAnswer(docs, (d) => write(controller, { type: 'text', delta: d }))
-          logRagQuery({
+          const queryLogId = logRagQuery({
             organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.retrieval.source,
             question: args.content, outcome: answered.outcome, retrieval: answered.retrieval, cited: answered.cited,
             provider: answered.provider, model: answered.model, latencyMs: answered.latencyMs,
@@ -215,6 +236,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
           write(controller, {
             type: 'done', provider: answered.provider ?? 'rag', model: answered.model ?? 'rag',
             fallback: false, latencyMs: answered.latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[docs.retrieval.source]],
+            queryLogId,
           })
           await persistAssistant(args.conversationId, answered.text, {
             provider: answered.provider ?? 'rag',
@@ -224,8 +246,9 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
             latencyMs: answered.latencyMs,
             toolCalls: [{
               name: RAG_TOOL[docs.retrieval.source],
-              args: { query: docs.retrieval.query },
-              result: { passages: docs.retrieval.passages.length, allMatched: docs.retrieval.allMatched },
+              args: docs.toolArgs,
+              // queryLogId: lets the reloaded conversation offer feedback (gap G4).
+              result: { passages: docs.retrieval.passages.length, allMatched: docs.retrieval.allMatched, queryLogId },
               errored: false,
             }],
           })
@@ -239,7 +262,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // filename index in ~ms, no LLM. Runs before the cache so file results
         // are always fresh. Only fires for the NAS-owning org and clear
         // file-search phrasing; anything else returns null.
-        const nasFast = await tryNasFastLane(args.content)
+        const nasFast = await tryNasFastLane(args.content, args.user.id)
         if (nasFast) {
           write(controller, { type: 'text', delta: nasFast })
           write(controller, {
@@ -276,7 +299,7 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // "read/summarize <file>" → resolve + extract the file here, then answer
         // in ONE generation with no tools. Avoids the slow/fragile agentic
         // tool loop; local-first so it's fast and reliable.
-        const nasRead = await tryNasReadIntent(args.content)
+        const nasRead = await tryNasReadIntent(args.content, args.user.id)
         if (nasRead) {
           const sys =
             `You are Forgie. Answer the user's question about the file "${nasRead.name}" ` +
@@ -692,6 +715,19 @@ interface DocumentAnswerPlan {
   /** The question for the model: the message, plus the merged question for a follow-up. */
   question: string
   history: Array<{ role: 'user' | 'assistant'; content: string }>
+  /** Stored with the turn, so a follow-up keeps the place, use and plot (gap B12). */
+  toolArgs: DocumentToolArgs
+  /** Gap A4: drops passages from folders the user may not open (NAS documents). */
+  restrict: (r: RagRetrieval) => RagRetrieval
+}
+
+/** Answered without a search (lib/rag/understand.ts): a clarifying question
+ * (gap D7) or "no bylaws for this state" (gap B3). */
+interface DocumentReply {
+  reply: string
+  reason: 'clarify' | 'state-not-indexed'
+  source: RagSource
+  toolArgs: DocumentToolArgs
 }
 
 /**
@@ -707,7 +743,7 @@ interface SearchUnavailable {
   source: RagSource
 }
 
-async function prepareDocumentAnswer(conversationId: string, content: string): Promise<DocumentAnswerPlan | SearchUnavailable | null> {
+async function prepareDocumentAnswer(conversationId: string, content: string, userId: string): Promise<DocumentAnswerPlan | DocumentReply | SearchUnavailable | null> {
   if (!isNasEnabled()) return null
   const available = { bylaws: isBylawsIndexingEnabled(), nas: isRagIndexingEnabled() }
   if (!available.bylaws && !available.nas) return null
@@ -720,42 +756,47 @@ async function prepareDocumentAnswer(conversationId: string, content: string): P
     select: { role: true, content: true, toolCalls: true },
   })
   const earlier = recent.slice(1)
-  const previous = previousDocumentSearch(earlier[0]?.toolCalls)
+  const previous = previousSearchFrom(earlier[0]?.toolCalls)
 
-  let source = ragSourceFor(content, available)
-  const followUp = previous !== null && available[previous.source] && isFollowUp(content)
-  if (!source && followUp) source = previous.source
-  if (!source) return null
-
-  const query = searchQueryFor(source, content, followUp && previous.source === source ? previous.query : null)
-  let retrieval: RagRetrieval
-  try {
-    retrieval = await retrieve(source, query)
-  } catch (e) {
-    // Gap F12 (invariant I-2): the box, Qdrant or the embedder is down. The
-    // agent path would answer a bylaw question from the model's memory, so
-    // the user is told search is unavailable instead.
+  // Router, place, conversation state, requirement check, long-question
+  // condensing (gaps B11, B3, B12, D7, C6): lib/rag/understand.ts.
+  // Gap F12 (invariant I-2): the box, Qdrant or the embedder is down. The
+  // agent path would answer a bylaw question from the model's memory, so
+  // the user is told search is unavailable instead.
+  const unavailable = (source: RagSource, e: unknown): SearchUnavailable => {
     console.warn(`[docs-answer] ${source} search failed:`, e instanceof Error ? e.message : e)
     return { unavailable: true, source }
   }
+  let plan: Awaited<ReturnType<typeof planDocumentQuery>>
+  try {
+    plan = await planDocumentQuery({ content, previous, available, statesWithBylaws: bylawsStatesWithOwnDocuments })
+  } catch (e) {
+    // Only the bylaws state listing can fail while planning.
+    return unavailable('bylaws', e)
+  }
+  if (plan.kind === 'none') return null
+  if (plan.kind === 'reply') return { reply: plan.text, reason: plan.reason, source: plan.source, toolArgs: plan.toolArgs }
+  let retrieval: RagRetrieval
+  let restrict: (r: RagRetrieval) => RagRetrieval = (r) => r
+  try {
+    // Gap A4: NAS documents follow the folder access policies (the bylaws
+    // library is firm-wide). Fails closed: unknown permissions = unavailable.
+    if (plan.source === 'nas') {
+      const access = await folderAccessFor(userId)
+      restrict = (r) => ({ ...r, passages: access.filter(r.passages, (p) => p.server, (p) => p.path) })
+    }
+    retrieval = restrict(await retrieve(plan.source, plan.query, 8, plan.state ? { state: plan.state } : {}))
+  } catch (e) {
+    return unavailable(plan.source, e)
+  }
   // Nothing inside the NAS documents: the normal path may still find the file by name.
-  if (retrieval.passages.length === 0 && source === 'nas') return null
+  if (retrieval.passages.length === 0 && plan.source === 'nas') return null
 
   const history = earlier
     .slice(0, 4)
     .reverse()
     .map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content }))
-  return { retrieval, history, question: questionForAnswer(content, query) }
-}
-
-/** The search a previous assistant turn ran, from its stored tool calls. */
-function previousDocumentSearch(toolCalls: unknown): { source: RagSource; query: string } | null {
-  if (!Array.isArray(toolCalls)) return null
-  for (const c of toolCalls as Array<{ name?: unknown; args?: { query?: unknown } }>) {
-    const source = (Object.keys(RAG_TOOL) as RagSource[]).find((s) => RAG_TOOL[s] === c?.name)
-    if (source && typeof c.args?.query === 'string') return { source, query: c.args.query }
-  }
-  return null
+  return { retrieval, history, question: plan.question, toolArgs: plan.toolArgs, restrict }
 }
 
 /**
@@ -778,7 +819,7 @@ async function streamDocumentAnswer(
   // an honest "not found" naming what was searched (gap D2).
   const out = await answerNeverNotFound({
     first: plan.retrieval,
-    second: widerRetrieval(plan.retrieval),
+    second: async () => plan.restrict(await widerRetrieval(plan.retrieval)()),
     question: plan.question,
     history: plan.history,
     orgName: brand.appName,
@@ -789,10 +830,11 @@ async function streamDocumentAnswer(
   let answer = out.text
   const outcome: QueryOutcome = out.notFound ? 'not_found' : answer.trim() ? 'answered' : 'no_provider'
   if (!answer.trim()) {
-    // No provider answered: show the passages that would have been used.
+    // Gap F14, last fallback: no provider answered (all breakers open or all
+    // failed). Show the passages it would have used, quoted, with citations.
     answer = r
-      ? 'Here is what the documents say:\n\n' + r.passages.slice(0, 3).map((p, i) => `[${i + 1}] ${p.values ?? p.matchedRow ?? p.text.slice(0, 300)}`).join('\n\n')
-      : 'I could not write up an answer just now. Please try again in a moment.'
+      ? retrievalOnlyAnswer(r, plan.question)
+      :'I could not write up an answer just now. Please try again in a moment.'
     emit(answer)
   }
   if (!r) {

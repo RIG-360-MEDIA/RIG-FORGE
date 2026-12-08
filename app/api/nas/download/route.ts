@@ -7,6 +7,7 @@ import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 import { errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasDownload } from '@/lib/nas/client'
 import { isSafeNasPath } from '@/lib/nas/path'
+import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 
 // GET /api/nas/download?server=WD&path=/foo/bar.pdf — stream a NAS file to the
 // browser (Trijya only). Proxies the connector response without buffering.
@@ -29,6 +30,10 @@ export async function GET(request: NextRequest) {
   if (isIdentityDocument(path) && !isAdminRole(rlClaims.role)) {
     return errorResponse('This file is restricted to admins', 403)
   }
+  // Gap A4: folder access policies.
+  const access = await folderAccessOrError(rlClaims.userId)
+  if (access instanceof Response) return access
+  if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
   try {
     const upstream = await nasDownload(server, path)

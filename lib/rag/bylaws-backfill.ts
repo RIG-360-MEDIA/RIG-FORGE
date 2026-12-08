@@ -7,7 +7,7 @@
  * by the bylaws-sync cron; one run at a time per organisation
  * (lib/rag/reindex-runs.ts).
  */
-import { nasServers } from '@/lib/nas/client'
+import { nasServers, nasStartBylawsJob } from '@/lib/nas/client'
 import { findBylawsFolder, listFilesRecursiveWithStatus } from '@/lib/nas/bylaws-crawl'
 import { isExtractable } from '@/lib/nas/extract'
 import { indexBylawsFile, isBylawsFileIndexed } from '@/lib/rag/index-bylaws-file'
@@ -27,6 +27,11 @@ export interface ServerResult {
   failed: number
   /** First few failures with their reasons, so an admin can see WHY. */
   failures: Array<{ path: string; reason: string }>
+}
+
+/** Gap F10: where bylaws backfills run: 'box' (TRIJYA-3 job) or here (default). */
+export function bylawsRunsOnBox(): boolean {
+  return (process.env.BYLAWS_BACKFILL_RUNNER ?? '').trim().toLowerCase() === 'box'
 }
 
 async function runBackfill(runId: string, organizationId: string): Promise<void> {
@@ -98,6 +103,14 @@ async function runBackfill(runId: string, organizationId: string): Promise<void>
  * cron): NAS access is checked against it while the run works.
  */
 export async function startBylawsBackfill(organizationId: string): Promise<{ runId: string; started: boolean; startedAt: Date }> {
+  // Gap F10: with BYLAWS_BACKFILL_RUNNER=box the work runs on TRIJYA-3 as a
+  // checkpointed job (scripts/nas-connector/bylaws_job.py) that a Render
+  // restart cannot kill; this process only asks for it. Run ids are then the
+  // box's; GET /api/nas/bylaws/reindex reads them from the box too.
+  if (bylawsRunsOnBox()) {
+    const job = await nasStartBylawsJob()
+    return { runId: job.runId, started: job.started === true, startedAt: new Date(job.requestedAt ?? Date.now()) }
+  }
   // One run at a time per org. A run interrupted by a restart no longer
   // blocks this forever (lib/rag/reindex-runs.ts).
   const { run, started } = await startRun('bylaws', organizationId)

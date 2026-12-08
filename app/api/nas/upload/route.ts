@@ -5,6 +5,7 @@ import { authenticateActive } from '@/lib/authz'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled, nasList, nasUpload } from '@/lib/nas/client'
 import { baseName, isSafeNasPath } from '@/lib/nas/path'
+import { FOLDER_DENIED_MESSAGE, folderAccessOrError } from '@/lib/nas/folder-access'
 import { isBylawsPath } from '@/lib/nas/bylaws-crawl'
 import { isExtractable } from '@/lib/nas/extract'
 import { getOrgId } from '@/lib/tenant-context'
@@ -29,6 +30,10 @@ export async function POST(request: NextRequest) {
   const path = searchParams.get('path') || '/'
   if (!server) return errorResponse('server is required', 400)
   if (!isSafeNasPath(path)) return errorResponse('That path is not allowed', 400)
+  // Gap A4: no uploads into a folder the caller may not open.
+  const access = await folderAccessOrError(caller.userId)
+  if (access instanceof Response) return access
+  if (!access.canRead(server, path)) return errorResponse(FOLDER_DENIED_MESSAGE, 403)
 
   let form: FormData
   try {

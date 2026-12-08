@@ -220,7 +220,12 @@ def health():
         meta = {k: {"count": v.get("count", 0), "updated": v.get("updated", 0)} for k, v in INDEX_META.items()}
     with EMBED_LOCK:
         emeta = {k: {"count": v.get("count", 0), "updated": v.get("updated", 0)} for k, v in EMBED_META.items()}
-    return {"ok": True, "servers": list(SERVERS.keys()), "index": meta, "semantic": emeta}
+    try:  # gap F6: which device serves embeddings, GPU->CPU fallbacks
+        import rag_embed
+        embed_state = rag_embed.info()
+    except Exception as e:
+        embed_state = {"error": type(e).__name__}
+    return {"ok": True, "servers": list(SERVERS.keys()), "index": meta, "semantic": emeta, "embed": embed_state}
 
 
 @app.get("/semantic")
@@ -1184,3 +1189,9 @@ def search(
     # Index not ready yet → one-time live fallback (already path-scoped).
     results = _live_walk_search(server, q, max(limit, 200) if (since or sort != "relevance") else limit, base=scope)
     return _finish(results, "live")
+
+
+# Indexer tombstones (gap A13) and the bylaws job (gap F10): see ops_routes.py.
+from ops_routes import router as _ops_router  # noqa: E402
+
+app.include_router(_ops_router)

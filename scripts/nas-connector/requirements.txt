@@ -13,3 +13,4 @@ huggingface_hub
 
 # pytesseract also needs the tesseract-ocr system binary installed on the
 # host (TRIJYA-3), e.g. `apt install tesseract-ocr` — not a pip package.
+pikepdf  # gap E5: qpdf repair of damaged PDFs (bundles libqpdf; pip, not a system package)

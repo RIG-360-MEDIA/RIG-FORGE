@@ -64,6 +64,11 @@ const nextConfig = {
     serverComponentsExternalPackages: ['pdf-parse', '@react-pdf/renderer'],
   },
 
+  // Image Optimization API off: the app uses no next/image, and the optimizer
+  // is the attack surface of GHSA-2xp9-vwfh-vxw4 and GHSA-2464-fhr4-w9xw
+  // (docs/runbooks/security-exceptions.md).
+  images: { unoptimized: true },
+
   async headers() {
     return [{ source: '/:path*', headers: cspHeaders() }]
   },

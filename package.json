@@ -8,7 +8,8 @@
     "start": "next start -p ${PORT:-3000}",
     "lint": "next lint",
     "test:unit": "node --import tsx --test \"tests/unit/**/*.test.ts\"",
-    "test:rag": "tsx scripts/test-rag.ts && tsx scripts/test-bylaws-state.ts",
+    "test:rag": "tsx scripts/test-rag.ts && tsx scripts/test-bylaws-state.ts && tsx scripts/test-bylaws-latest.ts",
+    "train:router": "tsx scripts/train-router.ts",
     "deploy:check": "node scripts/deploy-check.mjs",
     "eval": "tsx scripts/eval-run.ts",
     "postinstall": "prisma generate",
@@ -42,7 +43,7 @@
     "jsonwebtoken": "9.0.2",
     "lucide-react": "^1.7.0",
     "mammoth": "^1.13.0",
-    "next": "14.2.5",
+    "next": "14.2.35",
     "pdf-parse": "1.1.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
@@ -59,7 +60,14 @@
       "@prisma/client",
       "@prisma/engines",
       "prisma"
-    ]
+    ],
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-p293-qw3h-jr36",
+        "GHSA-2xp9-vwfh-vxw4",
+        "GHSA-2464-fhr4-w9xw"
+      ]
+    }
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
