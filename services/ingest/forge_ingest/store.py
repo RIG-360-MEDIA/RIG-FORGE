@@ -143,18 +143,36 @@ class Embedder:
         self.log = log
         self.latencies: list = []
         self.waited_s = 0.0
+        self._checked = 0.0
 
     def _batch_size(self) -> int:
         return self.s.embed_batch_night if is_night() else self.s.embed_batch_day
 
+    def _busy(self) -> int:
+        """Sustained GPU use: the lowest of three readings a second apart, so
+        the spike from our own last batch does not count as someone else."""
+        lows = []
+        for k in range(3):
+            lows.append(gpu_busy_pct())
+            if lows[-1] < self.s.gpu_busy_pct:
+                break
+            time.sleep(1)
+        return min(lows)
+
     def _wait_for_room(self):
-        for _ in range(60):
-            busy = gpu_busy_pct()
+        if time.time() - self._checked < 30:
+            return
+        self._checked = time.time()
+        waited = 0
+        while waited < 600:
+            busy = self._busy()
             if busy < self.s.gpu_busy_pct:
-                return
-            time.sleep(10)
-            self.waited_s += 10
-        self.log(f"GPU still busy ({busy}%) after 10 minutes; going on with small batches")
+                break
+            time.sleep(15)
+            waited += 15
+        if waited:
+            self.waited_s += waited
+            self.log(f"  embed waited {waited}s for the GPU (last reading {busy}%)")
 
     def embed(self, texts: list) -> list:
         out = []
@@ -183,6 +201,8 @@ class Embedder:
                 raise RuntimeError(f"embedding returned {len(vecs)} vectors, wanted {len(batch)} x {self.s.embed_dim}")
             out.extend(vecs)
             i += len(batch)
+            if i % 500 < len(batch):
+                self.log(f"  embedded {i}/{len(texts)}")
             self.latencies.append(took / max(1, len(batch)))
             med = sorted(self.latencies[-50:])[len(self.latencies[-50:]) // 2]
             if len(self.latencies) > 10 and took / len(batch) > 3 * med:
