@@ -29,7 +29,7 @@ def fake_run(s, texts):
 
 class Fallback(unittest.TestCase):
     def setUp(self):
-        for d in (rag_embed._states, rag_embed._fallbacks, rag_embed._served, rag_embed._last_device, rag_embed._last_fallback):
+        for d in (rag_embed._states, rag_embed._fallbacks, rag_embed._served, rag_embed._last_device, rag_embed._last_fallback, rag_embed._rebuilt_at):
             d.clear()
         rag_embed._run = fake_run
         self.loaded = []
@@ -58,9 +58,13 @@ class Fallback(unittest.TestCase):
         self.assertEqual(info["last_device"], {"m": "cpu"})
         self.assertEqual(info["cpu_fallbacks"], {"m": 1})
         self.assertIn("out of memory", info["last_fallback"]["error"])
-        self.assertEqual(self.loaded, [False, True])  # CPU copy loaded once
+        # On an out-of-memory error the GPU session is rebuilt once and the
+        # batch retried on the GPU (fragmented pool, 8 Dec); it still fails
+        # here, so the CPU copy is loaded once.
+        self.assertEqual(self.loaded, [False, False, True])
         rag_embed.embed(["x"], "m")
-        self.assertEqual(self.loaded, [False, True])
+        # No second rebuild within 5 minutes: straight to the CPU copy.
+        self.assertEqual(self.loaded, [False, False, True])
         self.assertEqual(rag_embed.info()["cpu_fallbacks"], {"m": 2})
 
     def test_gpu_full_at_load_time_uses_cpu(self):
