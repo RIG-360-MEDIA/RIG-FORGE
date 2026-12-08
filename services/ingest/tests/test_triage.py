@@ -83,3 +83,12 @@ def test_ocr_language_choice():
     assert pipeline.ocr_lang_for(s, ["en", "hi"], en) == s.ocr_lang
     assert pipeline.ocr_lang_for(s, ["en"], [_page(HINDI, "Mangal")]) == s.ocr_lang
     assert pipeline.ocr_lang_for(s, ["en"], [_page(KRUTI, "KrutiDev010")]) == s.ocr_lang
+
+
+def test_ocr_symbol_soup_dropped_language_and_number_rows_kept():
+    text = ("Fe 25 §S Bs\n= =o = Go oo i= ® cr oc =\nThe minimum width of a staircase shall be 1.0 m\n"
+            "150 300 4.5 1.5\nue O2 SO ar OF wW2 32 5H GO EF\nभवन की ऊंचाई\nPlot area up to 150 | 1 | 0 | 0")
+    kept, dropped = triage.language_lines(text)
+    assert dropped == 3
+    assert kept.split("\n") == ["The minimum width of a staircase shall be 1.0 m", "150 300 4.5 1.5", "भवन की ऊंचाई",
+                                "Plot area up to 150 | 1 | 0 | 0"]

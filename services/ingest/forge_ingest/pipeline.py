@@ -216,8 +216,15 @@ def process_pdf(settings, path: str, audit: dict) -> list:
             if res.catastrophic:
                 routes[i] = rec["r"] = "ocr_failed"
                 continue
-            texts[i] = res.text
-            ocr_blocks[i] = layout.text_blocks(res.text, i + 1)
+            kept, dropped = triage.language_lines(res.text)
+            rec["ocr"]["lines_dropped"] = dropped
+            if triage.text_stats(kept)["letters"] < triage.MIN_TEXT_CHARS:
+                # a drawing or photo: OCR finds shapes, not words
+                routes[i] = rec["r"] = "ocr_no_text"
+                rec["why"] = "OCR found no language (drawing or picture)"
+                continue
+            texts[i] = kept
+            ocr_blocks[i] = layout.text_blocks(kept, i + 1)
         t["ocr"] = round(time.time() - t0, 2)
 
         # ID pages dropped (A1), on the final text of each page
@@ -292,12 +299,15 @@ def process_image(settings, path: str, audit: dict) -> list:
     for k, img in enumerate(ocr.image_frames(path), 1):
         res = ocr.ocr_image(img, settings.ocr_lang, settings.tesseract_cmd)
         rec = {"p": k, "r": triage.OCR, "why": "image file", "ocr": {"conf": res.confidence, "repeats_cut": res.repeats_cut, "catastrophic": res.catastrophic}}
+        kept, rec["ocr"]["lines_dropped"] = triage.language_lines(res.text)
         if res.catastrophic:
             rec["r"] = "ocr_failed"
-        elif identity_reason(res.text):
+        elif triage.text_stats(kept)["letters"] < triage.MIN_TEXT_CHARS:
+            rec["r"], rec["why"] = "ocr_no_text", "OCR found no language"
+        elif identity_reason(kept):
             rec["r"], rec["why"] = "id_page", "identity page"
         else:
-            blocks.extend(layout.text_blocks(res.text, k))
+            blocks.extend(layout.text_blocks(kept, k))
         page_rec.append(rec)
     audit["pages"], audit["tables"], audit["page_count"] = page_rec, [], len(page_rec)
     audit["timings"]["ocr"] = round(time.time() - t0, 2)

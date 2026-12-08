@@ -183,3 +183,28 @@ def clean_title(title: str, file_name: str) -> str:
     if c["deva_share"] >= 0.5 and c["dep_start_rate"] <= DEP_START_MAX and c["dict_hit"] >= 0.3:
         return conv
     return stem
+
+
+def language_lines(text: str) -> tuple:
+    """OCR text with the lines that are not language removed: drawings and
+    photos OCR into symbol soup ("Fe 25 §S Bs = =o = Go oo"). A line stays if
+    it is mostly digits (a scanned table row), or its letters and digits are
+    at least half of it and, with 2+ word tokens, 25%+ are dictionary words.
+    Returns (text, lines dropped)."""
+    out, dropped = [], 0
+    for line in (text or "").split("\n"):
+        nonsp = re.sub(r"\s", "", line)
+        if not nonsp:
+            out.append(line)
+            continue
+        digits = sum(ch.isdigit() for ch in nonsp)
+        alnum = sum(ch.isalnum() or unicodedata.category(ch)[0] == "M" for ch in nonsp)
+        words = [t for t in _TOKEN.findall(line) if len(t) >= (2 if _DEVA.match(t) else 3)]
+        hits = sum(1 for t in words if _case_ok(t) and _known(t))
+        if digits / len(nonsp) >= 0.4 and alnum / len(nonsp) >= 0.6:
+            out.append(line)  # a row of numbers
+        elif alnum / len(nonsp) >= 0.5 and words and hits >= max(1, 0.25 * len(words)):
+            out.append(line)
+        else:
+            dropped += 1
+    return "\n".join(out).strip(), dropped
