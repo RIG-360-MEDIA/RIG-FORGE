@@ -20,8 +20,8 @@ Steps, each with its source:
   कुल "total", नीचे/अंदर "below/inside", नहीं "not").
 - Hindi light stemmer: Ramanathan and Rao, as implemented in Lucene's
   HindiStemmer (Apache-2.0), ported below.
-- English: lower case, small stopword list, Snowball English stemmer when the
-  snowballstemmer package is installed (else no stemming).
+- English: lower case, small stopword list, Snowball English stemmer
+  (snowballstemmer, required).
 """
 from __future__ import annotations
 
@@ -132,18 +132,17 @@ def stem_hindi(word: str) -> str:
 
 @lru_cache(maxsize=1)
 def _english_stemmer():
-    try:
-        import snowballstemmer  # BSD; pure Python
-        return snowballstemmer.stemmer("english")
-    except Exception:
-        return None
+    # Required, not optional: passages and questions must be stemmed the same
+    # way, or English terms stop matching (an index built with it and a query
+    # tokenised without it would share no English tokens).
+    import snowballstemmer  # BSD; pure Python
+    return snowballstemmer.stemmer("english")
 
 
 def stem_latin(word: str) -> str:
     if word.isdigit() or "." in word:
         return word
-    st = _english_stemmer()
-    return st.stemWord(word) if st else word
+    return _english_stemmer().stemWord(word)
 
 
 def tokenize(text: str) -> list[str]:
