@@ -9,6 +9,14 @@
  * the gold source file. --answers also runs the answer path (provider calls
  * per the env file) and scores numeric items, abstain and clarify items.
  * Run against the sandbox and dev collections; never tune on 'heldout'.
+ *
+ * Acceptance items (eval/data/acceptance-latest.jsonl: an older_source is
+ * given) are also scored on the client's four checks for "answers from the
+ * latest document" (lib/eval/acceptance.ts; brief 30 Nov 2026, section 4):
+ * latest document answers (retrieval: first passage; answers: first cited
+ * document + figure), zero figures outside the cited passages, document name
+ * and date stated, older version only when asked or marked Superseded.
+ * Template slots still holding "<fill: ...>" are skipped and counted.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,18 +38,27 @@ interface Item {
   type: string
   question: string
   language: string
-  case?: { state?: string }
+  case?: { state?: string; area?: 'central' | 'all-states' }
   expected?: { value?: string; unit?: string }
   expected_behaviour?: string
   source?: { file: string; page: number }
+  older_source?: { file: string; value?: string }
+  asks_history?: boolean
   split?: string
 }
+
+let templateSlots = 0
 
 function loadItems(): Item[] {
   const dir = opt('data', path.join('eval', 'data'))
   const items: Item[] = []
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl') && x !== 'TEMPLATE.jsonl')) {
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/)) if (line.trim()) items.push(JSON.parse(line) as Item)
+    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/)) {
+      if (!line.trim()) continue
+      // A template slot an architect has not filled yet.
+      if (line.includes('<fill') || line.includes('"<architect>"')) { templateSlots++; continue }
+      items.push(JSON.parse(line) as Item)
+    }
   }
   return items.filter((i) => splitWanted === 'all' || (i.split ?? 'dev') === splitWanted)
 }
@@ -49,19 +66,30 @@ function loadItems(): Item[] {
 async function main() {
   const items = loadItems()
   if (!items.length) {
-    console.log('eval-run: no gold items yet (eval/data/*.jsonl besides TEMPLATE). Architects write them per eval/guideline.md.')
+    console.log(`eval-run: no gold items yet (eval/data/*.jsonl besides TEMPLATE; ${templateSlots} template slots not filled). Architects write them per eval/guideline.md.`)
     return
   }
   const ans = await import('../lib/rag/answer')
   const sc = await import('../lib/eval/scorers')
+  const acc = await import('../lib/eval/acceptance')
   const { runWithOrg } = await import('../lib/tenant-context')
 
   const rows: Array<Record<string, unknown>> = []
   for (const item of items) {
     const row: Record<string, unknown> = { id: item.id, type: item.type, language: item.language, state: item.case?.state ?? null, split: item.split ?? 'dev' }
     try {
-      const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, 8, item.case?.state ? { state: item.case.state } : { area: 'all-states' }))
+      const scope = item.case?.state ? { state: item.case.state } : { area: item.case?.area ?? 'all-states' as const }
+      const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, 8, scope))
       if (item.source?.file) row.rank = sc.firstHitRank(r.passages.map((p) => p.fileName), item.source.file)
+      const accItem = item.older_source && item.source?.file
+        ? { question: item.question, latestFile: item.source.file, expectedValue: item.expected?.value, unit: (item.expected?.unit ?? 'none') as never, olderFile: item.older_source.file, asksHistory: item.asks_history === true }
+        : null
+      if (accItem) {
+        row.acceptance = true
+        const shown = r.passages.slice(0, ans.passagesInContext(r.passages))
+        row.accFirstPassageLatest = acc.firstPassageIsLatest(shown, accItem)
+        row.accOlderPassagesMarked = acc.olderPassagesMarked(shown, accItem)
+      }
       if (withAnswers) {
         let text = ''
         const out = await runWithOrg(org, () => ans.answerNeverNotFound({
@@ -75,6 +103,15 @@ async function main() {
         if (item.expected_behaviour === 'clarify') row.clarified = sc.isClarification(text)
         if (item.type === 'numeric' || item.type === 'text') row.overAbstained = sc.isAbstention(text)
         row.cited = ans.answerReferences(text, out.retrieval?.passages ?? [], 'bylaws').length
+        if (accItem && out.retrieval) {
+          const shown = out.retrieval.passages.slice(0, ans.passagesInContext(out.retrieval.passages))
+          row.accAnsweredFromLatest = acc.answeredFromLatest(text, shown, accItem)
+          row.accFiguresNotInCited = acc.figuresNotInCitedPassages(text, shown, item.question)
+          row.accDocumentAndDate = acc.statesDocumentAndDate(text, shown)
+          row.accOlderOnlyIfAskedOrMarked = acc.olderShownOnlyIfAskedOrMarked(text, shown, accItem)
+        } else if (accItem) {
+          row.accAnsweredFromLatest = false // not found: the latest document did not answer
+        }
       }
     } catch (e) {
       row.error = e instanceof Error ? e.message.slice(0, 200) : 'failed'
@@ -110,6 +147,24 @@ async function main() {
     }
   })
 
+  // The client's acceptance table (brief section 4): targets 100%, zero, every, every.
+  const accRows = rows.filter((r) => r.acceptance)
+  const share = (key: string) => {
+    const rs = accRows.filter((r) => key in r)
+    return rs.length ? `${rs.filter((r) => r[key] === true).length}/${rs.length}` : '-'
+  }
+  const extraFigures = accRows.reduce((n, r) => n + (Array.isArray(r.accFiguresNotInCited) ? (r.accFiguresNotInCited as unknown[]).length : 0), 0)
+  const acceptance = accRows.length ? [
+    '', `## Acceptance: answers from the latest document (${accRows.length} items; ${templateSlots} template slots not filled)`, '',
+    '| Check | Target | Result |', '|---|---|---|',
+    `| First passage given to the model is from the latest document | 100% | ${share('accFirstPassageLatest')} |`,
+    `| Answer taken from the latest document, figure correct | 100% | ${share('accAnsweredFromLatest')} |`,
+    `| Figures not present in any cited passage | zero | ${withAnswers ? extraFigures : '- (run with --answers)'} |`,
+    `| Document name and date stated in the answer | every answer | ${share('accDocumentAndDate')} |`,
+    `| Older version shown only when asked, or marked Superseded (passages) | every case | ${share('accOlderPassagesMarked')} |`,
+    `| Older version shown only when asked, or marked Superseded (answer) | every case | ${share('accOlderOnlyIfAskedOrMarked')} |`,
+  ] : []
+
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const outDir = path.join('eval', 'reports')
   fs.mkdirSync(outDir, { recursive: true })
@@ -120,6 +175,7 @@ async function main() {
     `# Gold-set run ${meta.at}`, '', `Split ${splitWanted}; answers ${withAnswers ? 'on' : 'off'}; ${rows.length} items; ${meta.embedder} on ${meta.collection}.`, '',
     '| Slice | n | Recall@10 | MRR | Numeric correct | Fatal | Abstain | Over-abstain | Gated |', '|---|---|---|---|---|---|---|---|---|',
     ...report.map((s) => `| ${s.slice} | ${s.n} | ${pct(s.recallAt10)} | ${s.mrr?.toFixed(3) ?? '-'} | ${pct(s.numericCorrect)} | ${s.numericFatal ?? '-'} | ${pct(s.abstention)} | ${pct(s.overAbstention)} | ${s.gated ? 'yes' : 'reported only'} |`),
+    ...acceptance,
   ].join('\n')
   fs.writeFileSync(path.join(outDir, `${stamp}.md`), md + '\n')
   console.log(md)

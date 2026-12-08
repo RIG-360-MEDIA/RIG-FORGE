@@ -26,6 +26,7 @@ const EXEMPT = new Map<string, string>([
   [join(NAS, 'bylaws', 'search', 'route.ts'), 'bylaws library is firm-wide (public regulations)'],
   [join(NAS, 'bylaws', 'central', 'route.ts'), 'bylaws library is firm-wide (public regulations)'],
   [join(NAS, 'bylaws', 'states', 'route.ts'), 'bylaws library is firm-wide (public regulations)'],
+  [join(NAS, 'bylaws', 'documents', 'route.ts'), 'bylaws library is firm-wide (public regulations): newest-first document list'],
   [join(NAS, 'bylaws', 'reindex', 'route.ts'), 'admin-only index maintenance'],
 ])
 
