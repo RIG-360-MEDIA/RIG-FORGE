@@ -18,7 +18,8 @@ BOX="${BOX:-trijya-3@100.99.155.88}"
 KEY="${SSH_KEY:-$HOME/.ssh/trijya7_embed}"
 SHA="$(git rev-parse --short=12 "$REF")"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-FILES="connector.py rag_embed.py nas_indexer.py krutidev.py qdrant_policy.py id_documents.py id_content.py"
+FILES="connector.py rag_embed.py nas_indexer.py krutidev.py qdrant_policy.py id_documents.py id_content.py docx_clean.py file_rescue.py dedupe.py deletes.py bylaws_job.py ops_routes.py run-bylaws-job.sh"
+TESTS="test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -i "$KEY" "$BOX")
 
 if [ "${FORCE:-0}" != "1" ]; then
@@ -28,20 +29,16 @@ if [ "${FORCE:-0}" != "1" ]; then
 fi
 
 echo "connector-deploy: shipping $SHA"
-git -c core.autocrlf=false archive "$REF" scripts/nas-connector | "${SSH[@]}" "rm -rf ~/forge-stage && mkdir -p ~/forge-stage && tar -x -C ~/forge-stage"
+git -c core.autocrlf=false archive "$REF" scripts/nas-connector scripts/ops | "${SSH[@]}" "rm -rf ~/forge-stage && mkdir -p ~/forge-stage && tar -x -C ~/forge-stage"
 
-"${SSH[@]}" bash -s -- "$SHA" "$STAMP" "$FILES" <<'REMOTE'
+"${SSH[@]}" bash -s -- "$SHA" "$STAMP" "$FILES" "$TESTS" <<'REMOTE'
 set -euo pipefail
-SHA="$1"; STAMP="$2"; FILES="$3"
+SHA="$1"; STAMP="$2"; FILES="$3"; TESTS="$4"
 S=~/forge-stage/scripts/nas-connector
 cd "$S"
 PY=~/nas-connector/.venv/bin/python
-$PY test_qdrant_policy.py > /dev/null 2>&1 || { echo "tests failed: qdrant policy"; exit 1; }
-$PY test_id_documents.py > /dev/null 2>&1 || { echo "tests failed: id documents"; exit 1; }
-$PY test_id_content.py > /dev/null 2>&1 || { echo "tests failed: id content"; exit 1; }
-$PY test_chunk_text.py > /dev/null 2>&1 || { echo "tests failed: chunk text"; exit 1; }
-$PY test_rag_embed_queue.py > /dev/null 2>&1 || { echo "tests failed: embed queue"; exit 1; }
-for f in $FILES; do $PY -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f"; done
+for t in $TESTS; do $PY "$t" > /dev/null 2>&1 || { echo "tests failed: $t"; exit 1; }; done
+for f in $FILES; do case "$f" in *.py) $PY -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f";; esac; done
 cd ~/nas-connector
 for f in $FILES; do [ -f "$f" ] && cp -p "$f" "$f.bak-$STAMP"; done
 for f in $FILES; do
@@ -49,6 +46,16 @@ for f in $FILES; do
 done
 echo "$SHA" > DEPLOYED_SHA
 (cd "$S" && sha256sum $FILES) > MANIFEST.sha256
+# Ops scripts (backups, drills, checks) from the same commit (gap F8).
+mkdir -p ~/forge-ops/scripts/ops
+cp ~/forge-stage/scripts/ops/* ~/forge-ops/scripts/ops/
+echo "$SHA" > ~/forge-ops/DEPLOYED_SHA
+# Cron lines this commit's jobs need (added once; existing lines untouched).
+add_cron() { crontab -l 2>/dev/null | grep -qF "$2" || { crontab -l 2>/dev/null; echo "$1"; } | crontab -; }
+add_cron "*/5 * * * * \$HOME/nas-connector/run-bylaws-job.sh" "run-bylaws-job.sh"
+add_cron "* * * * * bash \$HOME/forge-ops/scripts/ops/gpu-monitor.sh > /dev/null 2>&1" "gpu-monitor.sh"
+add_cron "30 21 * * * cd \$HOME/nas-connector && .venv/bin/python \$HOME/forge-ops/scripts/ops/nas-deletes-check.py --orphans --apply >> \$HOME/forge-ops/deletes-check.log 2>&1" "nas-deletes-check.py"
+add_cron "0 22 * * 0 cd \$HOME/nas-connector && .venv/bin/python \$HOME/forge-ops/scripts/ops/nas-failure-report.py >> \$HOME/forge-ops/failure-report.log 2>&1" "nas-failure-report.py"
 PID="$(pgrep -f 'uvicorn connector:app' | head -1 || true)"
 [ -n "$PID" ] && kill "$PID"
 for i in $(seq 1 30); do
