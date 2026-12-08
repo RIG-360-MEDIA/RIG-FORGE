@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 
 CATASTROPHIC_CONF = 40.0
+GOOD_CONF = 85.0
 MAX_LINE_REPEATS = 3
 OCR_CONFIG = "--oem 1 --psm 3"
 
@@ -139,6 +140,8 @@ def ocr_image(img, lang: str, cmd: str) -> OcrResult:
         conf, text = _read(image, lang, cmd)
         if conf > best[0]:
             best = (conf, text, name)
+        if name == "plain" and conf >= GOOD_CONF:
+            break  # a clean scan: the cleaned variant rarely beats it, and costs as much again
     text, cut = cap_repeats(best[1])
     text, fixed = fix_digit_lookalikes(text)
     return OcrResult(text=text, confidence=round(best[0], 1), variant=best[2], repeats_cut=cut, digits_fixed=fixed)

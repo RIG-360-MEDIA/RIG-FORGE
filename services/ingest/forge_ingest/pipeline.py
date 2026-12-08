@@ -138,6 +138,19 @@ def _lines_in(page_data, box) -> int:
     return len(pdf.lines_of(inside))
 
 
+def ocr_lang_for(settings, languages: list, pages: list) -> str:
+    """English-only OCR (about half the time of hin+eng) for a document the
+    registry says is English only and whose text layer has no Devanagari and
+    no legacy Hindi font; otherwise the full setting (hin+eng)."""
+    if languages != ["en"] or "+" not in settings.ocr_lang:
+        return settings.ocr_lang
+    if any(triage._DEVA.search(p.text or "") for p in pages):
+        return settings.ocr_lang
+    if any(s.font and triage.LEGACY_FONT.search(s.font) for p in pages for s in p.spans):
+        return settings.ocr_lang
+    return "eng"
+
+
 def process_pdf(settings, path: str, audit: dict) -> list:
     t = audit["timings"]
     t0 = time.time()
@@ -175,6 +188,8 @@ def process_pdf(settings, path: str, audit: dict) -> list:
         convert_pages = [i for i, r in routes.items() if r == triage.CONVERT]
         sample = set(convert_pages[::CONVERT_OCR_SAMPLE_EVERY]) if CONVERT_OCR_SAMPLE_EVERY > 0 else set()
         todo = sorted(i for i, r in routes.items() if r == triage.OCR or i in sample)
+        lang = ocr_lang_for(settings, audit.get("languages") or [], pages)
+        audit["ocr_lang"] = lang
         results = {}
         # pdfium is not thread-safe: render here, OCR (a tesseract process per
         # page, one thread each) in a small pool.
@@ -182,7 +197,7 @@ def process_pdf(settings, path: str, audit: dict) -> list:
             for k in range(0, len(todo), OCR_WORKERS * 2):
                 batch = todo[k:k + OCR_WORKERS * 2]
                 imgs = {i: pdf.render_gray(doc, i, settings.ocr_dpi) for i in batch}
-                futs = {i: pool.submit(ocr.ocr_image, imgs[i], settings.ocr_lang, settings.tesseract_cmd) for i in batch}
+                futs = {i: pool.submit(ocr.ocr_image, imgs[i], lang, settings.tesseract_cmd) for i in batch}
                 results.update({i: f.result() for i, f in futs.items()})
         for i in todo:
             res = results[i]
@@ -332,7 +347,7 @@ def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str) -> l
 
 def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, audit_file, dry: bool = False) -> dict:
     server, path = meta["server"], meta["path"]
-    audit = {"server": server, "path": path, "docId": meta.get("id"), "collection": collection,
+    audit = {"server": server, "path": path, "docId": meta.get("id"), "collection": collection, "languages": meta.get("languages") or [],
              "parserVersion": PARSER_VERSION, "chunker": C.CHUNKER_VERSION, "timings": {}, "status": "started"}
     t_all = time.time()
     tmp = None
