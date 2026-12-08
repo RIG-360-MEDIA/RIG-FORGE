@@ -192,18 +192,25 @@ def lines_of(spans: list) -> list:
 def _shim_dict(spans: list) -> dict:
     blocks_lines = []
     for line in lines_of(spans):
-        out, prev = [], None
+        # Spaces come from positions only: pdfium appends a space to a lone
+        # vowel-sign glyph ("s " in Kruti), which split words ("ऐ से"). The gap
+        # is measured from the right edge of everything so far on the line
+        # (vowel signs sit over their consonant), against the line's tallest glyph.
+        out, right, h = [], None, 0.0
         for s in line:
-            text = s.text
-            if prev is not None and s.x0 - prev.x1 > 0.2 * min(s.height, prev.height) and not text.startswith(" ") and not prev.text.endswith(" "):
+            text = s.text.strip()
+            if not text:
+                continue
+            h = max(h, s.height)
+            if right is not None and s.x0 - right > 0.25 * h:
                 text = " " + text
+            right = s.x1 if right is None else max(right, s.x1)
             # Some PDFs draw one glyph per text object: merge a font's run on a
             # line into one span, so the Kruti detector sees words.
             if out and out[-1]["font"] == s.font:
                 out[-1]["text"] += text
             else:
                 out.append({"font": s.font, "text": text})
-            prev = s
         blocks_lines.append({"spans": out})
     return {"blocks": [{"type": 0, "lines": blocks_lines}]}
 
