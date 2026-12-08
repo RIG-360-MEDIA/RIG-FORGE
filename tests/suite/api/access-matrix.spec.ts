@@ -22,6 +22,7 @@ const PUBLIC: Record<string, number[]> = {
   'GET /api/branding': [200],
   'POST /api/csp-report': [204],
   'GET /api/health': [200],
+  'GET /api/version': [200],
   'GET /api/nas/shared': [400],
   'GET /api/socket': [200],
   'POST /api/whatsapp/incoming': [401, 503],

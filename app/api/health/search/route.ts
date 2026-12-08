@@ -30,6 +30,9 @@ export async function GET(request: NextRequest) {
 
   const problems = ragConfigProblems()
   report.config = problems.length ? problems : 'ok'
+  // Not secret; lets the owner confirm production matches the index (F3).
+  report.embedder = { model: process.env.HF_EMBEDDING_MODEL ?? null, dims: process.env.HF_EMBEDDING_DIM ?? null }
+  report.collections = { bylaws: BYLAWS_COLLECTION, nas: COLLECTION }
   if (problems.length) failures.push('config')
   if (!isQdrantConfigured()) failures.push('qdrant not configured')
 
