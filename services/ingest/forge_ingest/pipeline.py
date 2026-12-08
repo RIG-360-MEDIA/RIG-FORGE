@@ -151,6 +151,66 @@ def ocr_lang_for(settings, languages: list, pages: list) -> str:
     return "eng"
 
 
+def triage_pages(pages: list) -> tuple:
+    """Route every page (E2). Returns (Kruti fonts, {page: route},
+    {page: text for KEEP/CONVERT pages}, page records for the audit)."""
+    fonts_named = {s.font for p in pages for s in p.spans if s.font and triage.LEGACY_FONT.search(s.font)}
+    kfonts = convert.legacy_fonts_for(pages, fonts_named, convert.kruti_fonts(pages))
+    routes, texts, page_rec = {}, {}, []
+    for p in pages:
+        m = triage.page_metrics(p, kfonts)
+        route, why = triage.decide(m)
+        rec = {"p": p.index + 1, "r": route, "why": why, "m": {k: v for k, v in m.as_dict().items() if k != "legacy_fonts"}}
+        if m.legacy_fonts:
+            rec["fonts"] = list(m.legacy_fonts)[:4]
+        if route == triage.CONVERT:
+            text = convert.page_text(p, kfonts)
+            ok, why2 = triage.converted_ok(text)
+            rec["convert_check"] = why2
+            if not ok:
+                route, rec["r"], rec["why"] = triage.OCR, triage.OCR, why2
+            else:
+                texts[p.index] = text
+        elif route == triage.KEEP:
+            texts[p.index] = p.text
+        routes[p.index] = route
+        page_rec.append(rec)
+    return kfonts, routes, texts, page_rec
+
+
+def triage_file(settings, meta: dict, audit_file) -> dict:
+    """Triage only (no OCR, layout or writes): the page routes of one file,
+    for a whole-corpus page-quality survey that runs in minutes."""
+    rec = {"server": meta["server"], "path": meta["path"], "docId": meta.get("id"), "mode": "triage-only"}
+    tmp = None
+    try:
+        if is_identity_document(meta["path"]):
+            rec.update(status="skipped", reason="identity document by name")
+            return rec
+        tmp, sha, size, mime = fetch(settings, meta["server"], meta["path"], os.path.join(settings.work_dir, "tmp"))
+        rec.update(sha256=sha, size=size, mime=mime)
+        if mime != "application/pdf":
+            rec.update(status="not_pdf")
+            return rec
+        doc = pdf.open_pdf(tmp)
+        try:
+            pages = [pdf.read_page(doc, i) for i in range(len(doc))]
+        finally:
+            doc.close()
+        kfonts, routes, _, page_rec = triage_pages(pages)
+        rec.update(status="done", page_count=len(pages), pages=page_rec, kruti_fonts=sorted(kfonts))
+        return rec
+    except Exception as e:
+        rec.update(status="failed", error=f"{type(e).__name__}: {str(e)[:300]}")
+        return rec
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
+        if audit_file is not None:
+            audit_file.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            audit_file.flush()
+
+
 def process_pdf(settings, path: str, audit: dict) -> list:
     t = audit["timings"]
     t0 = time.time()
@@ -158,27 +218,7 @@ def process_pdf(settings, path: str, audit: dict) -> list:
     try:
         n = len(doc)
         pages = [pdf.read_page(doc, i) for i in range(n)]
-        fonts_named = {s.font for p in pages for s in p.spans if s.font and triage.LEGACY_FONT.search(s.font)}
-        kfonts = convert.legacy_fonts_for(pages, fonts_named, convert.kruti_fonts(pages))
-        routes, texts, page_rec = {}, {}, []
-        for p in pages:
-            m = triage.page_metrics(p, kfonts)
-            route, why = triage.decide(m)
-            rec = {"p": p.index + 1, "r": route, "why": why, "m": {k: v for k, v in m.as_dict().items() if k != "legacy_fonts"}}
-            if m.legacy_fonts:
-                rec["fonts"] = list(m.legacy_fonts)[:4]
-            if route == triage.CONVERT:
-                text = convert.page_text(p, kfonts)
-                ok, why2 = triage.converted_ok(text)
-                rec["convert_check"] = why2
-                if not ok:
-                    route, rec["r"], rec["why"] = triage.OCR, triage.OCR, why2
-                else:
-                    texts[p.index] = text
-            elif route == triage.KEEP:
-                texts[p.index] = p.text
-            routes[p.index] = route
-            page_rec.append(rec)
+        kfonts, routes, texts, page_rec = triage_pages(pages)
         t["triage"] = round(time.time() - t0, 2)
         log(f"  triage {n} pages in {t['triage']}s: {dict(Counter(routes.values()))}")
 

@@ -86,6 +86,22 @@ def cmd_triage(a, s: Settings):
                       "routes": [[k[0], k[1], v] for k, v in routes.most_common()]}, ensure_ascii=False))
 
 
+def cmd_survey(a, s: Settings):
+    """Triage-only pass over a manifest: page routes for every file, written
+    to work/<corpus>-survey.jsonl (deduplicated by SHA-256 in the report)."""
+    manifest = json.load(open(a.manifest, encoding="utf-8"))
+    path = os.path.join(s.work_dir, f"{manifest['corpus']}-survey.jsonl")
+    seen = set()
+    if os.path.exists(path):
+        seen = {(r["server"], r["path"]) for r in map(json.loads, open(path, encoding="utf-8")) if r.get("status") == "done"}
+    with open(path, "a", encoding="utf-8") as out:
+        for k, meta in enumerate(manifest["documents"], 1):
+            if (meta["server"], meta["path"]) in seen:
+                continue
+            r = pipeline.triage_file(s, meta, out)
+            pipeline.log(f"[{k}/{len(manifest['documents'])}] {r['status']} {meta['path']} pages={r.get('page_count')}")
+
+
 def cmd_summary(a, s: Settings):
     work = _work(s, a.collection)
     state = pipeline.State(os.path.join(work, "state.db"))
@@ -115,6 +131,8 @@ def main(argv=None):
     r.add_argument("--dry", action="store_true")
     r.add_argument("--redo", action="store_true")
     r.add_argument("--shard", default="0/1", help="k/n: this process takes documents i with i %% n == k")
+    sv = sub.add_parser("survey")
+    sv.add_argument("--manifest", required=True)
     tg = sub.add_parser("triage")
     tg.add_argument("--server", required=True)
     tg.add_argument("--path", required=True)
@@ -143,6 +161,8 @@ def main(argv=None):
     s = Settings()
     if a.cmd == "run":
         return cmd_run(a, s)
+    if a.cmd == "survey":
+        return cmd_survey(a, s)
     if a.cmd == "triage":
         return cmd_triage(a, s)
     if a.cmd == "summary":
