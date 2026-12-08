@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 
 import { registryPayloads, type RegistryRow } from '../../lib/registry/payload'
 import {
-  asksForHistory, copyPaths, newestFirstInFamily, olderVersionPaths, searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
+  asksForHistory, copyPaths, newestFirstInFamily, olderVersionPaths, registryStateScope, samePlace, searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, withSourceLines,
 } from '../../lib/rag/versions'
 import { requireDevCollection, requireSandboxUrl } from '../../scripts/lib/sandbox-guard'
 import { toSandboxSql } from '../../scripts/sandbox-apply-sql'
@@ -168,4 +168,48 @@ test('copies: a copy is left out of the search only when its original is in scop
     })
   }
   assert.deepEqual(seen, [['/b/comp.pdf', '/b/go.pdf'], ['/b/comp.pdf', '/b/go.pdf']])
+})
+
+test('a family text of unproven force (unknown / draft) dated before the edition in force is an older version', () => {
+  const rows = [
+    row('comp', { familyId: 'uk', status: 'amended', year: 2019 }),
+    row('draft2017', { familyId: 'uk', status: 'unknown', year: 2017 }),
+    row('draftNew', { familyId: 'uk', status: 'draft', year: 2024 }),
+    row('undated', { familyId: 'uk', status: 'unknown' }),
+    row('goUnknown', { familyId: 'uk', status: 'unknown', amendsId: 'comp', year: 2018 }),
+    row('lone', { status: 'unknown', year: 2001 }),
+  ]
+  const p = registryPayloads(rows)
+  assert.equal(p.get('draft2017')?.superseded, true)
+  assert.equal(p.get('draft2017')?.supersededByName, 'comp.pdf')
+  assert.equal(p.get('draft2017')?.status, 'unknown') // the registry status is not rewritten
+  assert.equal(p.get('draftNew')?.superseded, false) // later than the edition in force: not "older"
+  assert.equal(p.get('undated')?.superseded, false) // no date: nothing to compare
+  assert.equal(p.get('goUnknown')?.superseded, false) // an amendment is not an edition
+  assert.equal(p.get('lone')?.superseded, false) // no family
+  assert.equal(p.get('comp')?.superseded, false)
+})
+
+test('registry places: state, national, model and city narrow a state search; unknown documents stay', () => {
+  const rows = [
+    row('ukBylaws', { jurisdictionState: 'Uttarakhand', docType: 'bylaw' }),
+    row('ddnZoning', { jurisdictionState: 'Uttarakhand', jurisdictionCity: 'Dehradun', docType: 'zoning_regulation' }),
+    row('ntlGo', { jurisdictionState: 'Uttarakhand', jurisdictionCity: 'Nainital', docType: 'government_order' }),
+    row('mbbl', { jurisdictionState: null, docType: 'model_regulation' }),
+    row('nbcCopy', { jurisdictionState: null, docType: 'national_code' }),
+    row('upInUkFolder', { jurisdictionState: 'Uttar Pradesh', docType: 'bylaw' }),
+    row('noPlace', { jurisdictionState: null, docType: 'other' }),
+    row('gnida', { jurisdictionState: 'Uttar Pradesh', jurisdictionCity: 'Greater Noida', docType: 'bylaw' }),
+  ]
+  const p = registryPayloads(rows)
+  const idx = versionIndexFrom(rows.map((r) => ({ path: r.path, fileName: r.fileName, ...p.get(r.id) })))
+  const all = [...rows.map((r) => r.path), '/b/not-in-registry.pdf']
+  const names = (xs: string[]) => xs.map((x) => x.replace(/^\/b\/|\.pdf$/g, ''))
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand')), ['ukBylaws', 'ddnZoning', 'ntlGo', 'noPlace', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'Dehradun')), ['ukBylaws', 'ddnZoning', 'noPlace', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttarakhand', 'MDDA')), ['ukBylaws', 'ddnZoning', 'noPlace', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Lucknow')), ['upInUkFolder', 'noPlace', 'not-in-registry'])
+  assert.deepEqual(names(registryStateScope(idx, all, 'Uttar Pradesh', 'Noida')), ['upInUkFolder', 'noPlace', 'gnida', 'not-in-registry'])
+  assert.deepEqual(registryStateScope(new Map(), all, 'Uttarakhand'), all)
+  assert.ok(samePlace('Greater Noida', 'YEIDA') && samePlace('Dehradun', 'mdda') && !samePlace('Lucknow', 'Greater Noida') && !samePlace('Nainital', 'Dehradun'))
 })

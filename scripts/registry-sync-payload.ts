@@ -62,7 +62,7 @@ async function main() {
 
   const rows = await runWithOrg(org, () => prisma.ragDocument.findMany({
     where: { organizationId: org, collection: 'bylaws', reviewStatus: includeProposed ? { in: ['approved', 'proposed'] } : 'approved' },
-    select: { id: true, server: true, path: true, fileName: true, status: true, familyId: true, supersedesId: true, amendsId: true, effectiveFrom: true, year: true, dateSource: true, reviewStatus: true, evidence: true },
+    select: { id: true, server: true, path: true, fileName: true, status: true, familyId: true, supersedesId: true, amendsId: true, effectiveFrom: true, year: true, dateSource: true, reviewStatus: true, evidence: true, jurisdictionState: true, jurisdictionCity: true, docType: true },
   }))
   if (rollback) {
     if (dry) { console.log(JSON.stringify({ dry, rollback, collection, keys: REGISTRY_PAYLOAD_KEYS }, null, 2)); await prisma.$disconnect(); return }

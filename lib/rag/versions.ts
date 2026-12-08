@@ -37,6 +37,9 @@ export interface DocVersion {
   latestInFamily: boolean
   /** A same-content copy: the docId of the copy that stands for the document. */
   copyOf: string | null
+  jurisdictionState: string | null
+  jurisdictionCity: string | null
+  docType: string | null
 }
 
 /** Registry facts about each document, by path. Empty: no registry fields in the index. */
@@ -82,6 +85,9 @@ export function versionIndexFrom(payloads: Array<Record<string, unknown>>): Vers
       amendedByNames: Array.isArray(p.amendedByNames) ? p.amendedByNames.filter((x): x is string => typeof x === 'string') : [],
       latestInFamily: p.latestInFamily === true,
       copyOf: str(p.copyOf),
+      jurisdictionState: str(p.jurisdictionState),
+      jurisdictionCity: str(p.jurisdictionCity),
+      docType: str(p.docType),
     })
   }
   return out
@@ -135,6 +141,43 @@ export function copyPaths(index: VersionIndex, paths: string[]): Set<string> {
     const c = index.get(p)?.copyOf
     return !!c && ids.has(c)
   }))
+}
+
+/** Other names of an authority's area: a question naming the authority names its city, and back. */
+const PLACE_ALIASES: Record<string, string[]> = {
+  mdda: ['dehradun', 'mussoorie'], lda: ['lucknow'], hrda: ['haridwar', 'roorkee'], kda: ['kanpur'], gda: ['ghaziabad'],
+  yeida: ['greater noida', 'yamuna expressway'], gnida: ['greater noida'], noida: ['noida', 'greater noida'],
+}
+const placeKeys = (name: string): string[] => {
+  const n = name.trim().toLowerCase()
+  return [n, ...(PLACE_ALIASES[n] ?? [])]
+}
+/** Two place names that may be the same area (one contains the other, or an authority and its city). Unsure = same. */
+export function samePlace(a: string, b: string): boolean {
+  const ka = placeKeys(a), kb = placeKeys(b)
+  return ka.some((x) => kb.some((y) => x === y || x.includes(y) || y.includes(x)))
+}
+
+/**
+ * A state's search, narrowed by what the registry says about each document
+ * (the folder decides the state otherwise, lib/rag/regions.ts): out go a
+ * document the review placed in another state, a national code or model
+ * regulation filed in the state's folder, and, when the question names a
+ * city or authority, a document that applies to a different city (Greater
+ * Noida's regulations for a Lucknow plot). Documents the registry does not
+ * know, or knows without a place, stay. It only ever narrows.
+ */
+export function registryStateScope(index: VersionIndex, paths: string[], state: string, city?: string): string[] {
+  if (!index.size) return paths
+  return paths.filter((p) => {
+    const v = index.get(p)
+    if (!v) return true
+    if (v.docType === 'model_regulation') return false
+    if (v.jurisdictionState && v.jurisdictionState !== state) return false
+    if (!v.jurisdictionState && v.docType === 'national_code') return false
+    if (city && v.jurisdictionCity && !samePlace(v.jurisdictionCity, city)) return false
+    return true
+  })
 }
 
 const dateKey = (v: DocVersion | undefined) => v?.effectiveFrom ?? (v?.year ? `${v.year}-01-01` : '')
