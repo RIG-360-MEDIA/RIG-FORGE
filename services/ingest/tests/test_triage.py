@@ -1,0 +1,66 @@
+from forge_ingest import triage
+from forge_ingest.pdf import PageData, Span
+from forge_ingest.vendor import krutidev
+
+ENGLISH = ("The minimum front setback for a residential plot of area above 150 sqm and up to 300 sqm shall be "
+           "3 metres and the rear setback shall be 1.5 metres as given in the table below for all buildings.")
+HINDI = "भवन की अधिकतम ऊंचाई सड़क की चौड़ाई के अनुसार होगी तथा भूखंड के क्षेत्रफल के आधार पर सेटबैक निर्धारित किए जाएंगे और यह नियम लागू होगा।"
+KRUTI = "600 rd 7-5 lsV cSd dk fu/kkZj.k fd;k tk;sxk rFkk Hkou dh mQapkbZ lM+d dh pkSM+kbZ ds vuqlkj gksxh vkSj ;g fu;e ykxw gksxk"
+# Broken Unicode: vowel signs typed before consonants
+BROKEN = "ि कतन े ा भवन ि नयम ी कत ु ी सड़क ि लए ू ि नम ा ण े ि कया ि जस े ा ि द ि नयम ि वकास े ि हत"
+
+
+def _page(text, font="Arial", image_coverage=0.0, invisible=False):
+    spans = [Span(w, font, i * 30.0, 700, i * 30.0 + 25, 712, invisible) for i, w in enumerate(text.split())]
+    return PageData(0, 595, 842, text, spans, image_coverage)
+
+
+def route(page, kfonts=frozenset()):
+    return triage.decide(triage.page_metrics(page, set(kfonts)))[0]
+
+
+def test_clean_english_is_kept():
+    assert route(_page(ENGLISH)) == triage.KEEP
+
+
+def test_clean_hindi_is_kept():
+    assert route(_page(HINDI, "Mangal")) == triage.KEEP
+
+
+def test_kruti_font_name_routes_to_convert():
+    assert route(_page(KRUTI, "KrutiDev010")) == triage.CONVERT
+
+
+def test_kruti_by_words_routes_to_convert():
+    assert route(_page(KRUTI, "F3"), {"F3"}) == triage.CONVERT
+
+
+def test_unknown_garbage_goes_to_ocr_not_keep():
+    assert route(_page(KRUTI, "F3")) == triage.OCR
+
+
+def test_broken_unicode_goes_to_ocr():
+    assert route(_page(BROKEN, "Mangal")) == triage.OCR
+
+
+def test_scan_without_text_goes_to_ocr_and_blank_page_is_empty():
+    assert route(_page("", image_coverage=0.95)) == triage.OCR
+    assert route(_page("")) == triage.EMPTY
+
+
+def test_scan_with_invisible_layer_is_reocrd():
+    assert route(_page(ENGLISH, image_coverage=0.9, invisible=True)) == triage.OCR
+
+
+def test_converted_kruti_passes_recheck():
+    ok, why = triage.converted_ok(krutidev.to_unicode(KRUTI))
+    assert ok, why
+    bad, _ = triage.converted_ok(KRUTI)
+    assert not bad
+
+
+def test_legacy_font_names():
+    for name in ("KrutiDev010", "Kruti Dev 010", "DevLys010", "Chanakya", "Walkman-Chanakya905", "Shree-Dev-0714"):
+        assert triage.LEGACY_FONT.search(name), name
+    for name in ("Arial", "Mangal", "TimesNewRomanPSMT", "NotoSansDevanagari"):
+        assert not triage.LEGACY_FONT.search(name), name

@@ -1,0 +1,152 @@
+"""Page-quality report (gap E2 "page-quality report per file"; plan G3
+validation) and the OCR sanity check (CER on pages whose text is known)."""
+from __future__ import annotations
+
+import csv
+import json
+import os
+import random
+import statistics as st
+from collections import Counter
+
+from . import ocr, pdf, pipeline
+from .config import Settings
+
+ROUTES = ("keep", "convert", "ocr", "ocr_failed", "empty", "id_page", "office")
+
+
+def _records(s: Settings, collection: str) -> list:
+    path = os.path.join(s.work_dir, collection, "audit.jsonl")
+    last = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            last[(r["server"], r["path"])] = r
+    return list(last.values())
+
+
+def _q(vals: list, p: float):
+    if not vals:
+        return None
+    vals = sorted(vals)
+    return vals[min(len(vals) - 1, int(p * len(vals)))]
+
+
+def summarise(recs: list) -> dict:
+    status = Counter(r["status"] for r in recs)
+    routes, reasons = Counter(), Counter()
+    with_text, garbage = 0, 0
+    ocr_conf, ocr_cat, repeats, conv_cer = [], 0, 0, []
+    tables_found = tables_multi = 0
+    failing = []
+    chunks = Counter()
+    timing = Counter()
+    for r in recs:
+        for k, v in (r.get("chunks") or {}).items():
+            chunks[k] += v
+        for k, v in (r.get("timings") or {}).items():
+            timing[k] += v
+        for p in r.get("pages") or []:
+            routes[p["r"]] += 1
+            reasons[(p["r"], p["why"].split(":")[0].split("(")[0].strip())] += 1
+            m = p.get("m") or {}
+            if m.get("chars", 0) >= 20:
+                with_text += 1
+                if p["r"] != "keep":
+                    garbage += 1
+            o = p.get("ocr")
+            if o:
+                ocr_conf.append(o["conf"])
+                ocr_cat += 1 if o.get("catastrophic") else 0
+                repeats += o.get("repeats_cut", 0)
+            if "convert_vs_ocr_cer" in p:
+                conv_cer.append(p["convert_vs_ocr_cer"])
+        for t in r.get("tables") or []:
+            tables_found += 1
+            tables_multi += 1 if t["pieces"] > 1 else 0
+            if t["issues"]:
+                failing.append({"server": r["server"], "path": r["path"], **t})
+    pages = sum(routes.values())
+    return {
+        "files": dict(status), "pages": pages, "routes": dict(routes),
+        "route_share": {k: round(v / max(1, pages), 4) for k, v in routes.items()},
+        "top_reasons": [{"route": k[0], "reason": k[1], "pages": v} for k, v in reasons.most_common(15)],
+        "garbage_text_layer_rate": round(garbage / max(1, with_text), 4),
+        "unreadable_after_pipeline_rate": round(routes.get("ocr_failed", 0) / max(1, pages), 4),
+        "ocr": {"pages": len(ocr_conf), "conf_median": _q(ocr_conf, 0.5), "conf_p10": _q(ocr_conf, 0.1),
+                "catastrophic": ocr_cat, "repeat_lines_cut": repeats},
+        "convert_vs_ocr_cer": {"sampled": len(conv_cer), "median": _q(conv_cer, 0.5), "p90": _q(conv_cer, 0.9)},
+        "tables": {"found": tables_found, "multi_page_stitched": tables_multi, "failed_validation": len(failing)},
+        "chunks": dict(chunks), "seconds": {k: round(v) for k, v in timing.items()},
+        "failing_tables": failing,
+        "failed_files": [{"path": r["path"], "error": r.get("error")} for r in recs if r["status"] == "failed"],
+    }
+
+
+def write(s: Settings, collection: str, out: str) -> int:
+    os.makedirs(out, exist_ok=True)
+    recs = _records(s, collection)
+    summ = summarise(recs)
+    failing = summ.pop("failing_tables")
+    with open(os.path.join(out, "page-quality.json"), "w", encoding="utf-8") as f:
+        json.dump({"collection": collection, **summ}, f, indent=1, ensure_ascii=False)
+    with open(os.path.join(out, "tables-review.json"), "w", encoding="utf-8") as f:
+        json.dump(failing, f, indent=1, ensure_ascii=False)
+    with open(os.path.join(out, "per-file.csv"), "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["server", "path", "status", "pages", *ROUTES, "tables", "tables_failed", "chunks", "seconds", "error"])
+        for r in sorted(recs, key=lambda r: r["path"]):
+            rc = Counter(p["r"] for p in r.get("pages") or [])
+            tabs = r.get("tables") or []
+            w.writerow([r["server"], r["path"], r["status"], r.get("page_count"), *[rc.get(k, 0) for k in ROUTES],
+                        len(tabs), sum(1 for t in tabs if t["issues"]), sum((r.get("chunks") or {}).values()),
+                        (r.get("timings") or {}).get("total"), r.get("error", "")])
+    print(json.dumps({k: summ[k] for k in ("files", "pages", "route_share", "garbage_text_layer_rate", "tables", "chunks")}, ensure_ascii=False))
+    return 0
+
+
+def ocr_check(s: Settings, collection: str, n: int, out: str) -> int:
+    """CER of Tesseract (hin+eng, the production settings) against pages whose
+    text layer passed triage, rendered and OCR'd: half Hindi-dominant, half
+    English. Reading-order differences inflate CER, so word recall (share of
+    the text layer's words found in the OCR) is reported as well."""
+    recs = [r for r in _records(s, collection) if r["status"] == "done" and r.get("mime") == "application/pdf"]
+    hindi, english = [], []
+    for r in recs:
+        for p in r.get("pages") or []:
+            m = p.get("m") or {}
+            if p["r"] != "keep" or m.get("chars", 0) < 300 or m.get("dict_hit", 0) < 0.4:
+                continue
+            (hindi if m.get("deva_share", 0) >= 0.6 else english if m.get("deva_share", 0) < 0.05 else []).append((r, p["p"]))
+    rnd = random.Random(20261208)
+    pick = rnd.sample(hindi, min(len(hindi), n // 2)) + rnd.sample(english, min(len(english), n - min(len(hindi), n // 2)))
+    rows = []
+    for r, page_no in pick:
+        tmp, *_ = pipeline.fetch(s, r["server"], r["path"], os.path.join(s.work_dir, "tmp"))
+        try:
+            doc = pdf.open_pdf(tmp)
+            try:
+                ref = pdf.read_page(doc, page_no - 1).text
+                res = ocr.ocr_image(pdf.render_gray(doc, page_no - 1, s.ocr_dpi), s.ocr_lang, s.tesseract_cmd)
+            finally:
+                doc.close()
+        finally:
+            os.unlink(tmp)
+        ref_words = set(ref.split())
+        recall = len(ref_words & set(res.text.split())) / max(1, len(ref_words))
+        rows.append({"path": r["path"], "page": page_no, "script": "hi" if (r, page_no) in hindi else "en",
+                     "cer": round(ocr.cer(ref, res.text), 4), "word_recall": round(recall, 4), "conf": res.confidence})
+    out_rows = {}
+    for script in ("hi", "en"):
+        sub = [x for x in rows if x["script"] == script]
+        if sub:
+            cers = [x["cer"] for x in sub]
+            out_rows[script] = {"pages": len(sub), "cer_median": round(st.median(cers), 4), "cer_p90": _q(cers, 0.9),
+                                "catastrophic_cer_over_0.3": sum(1 for c in cers if c > 0.3),
+                                "word_recall_median": round(st.median(x["word_recall"] for x in sub), 4)}
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "ocr-check.json"), "w", encoding="utf-8") as f:
+        json.dump({"engine": f"tesseract {s.ocr_lang} @ {s.ocr_dpi} dpi (best of plain/clean)", "summary": out_rows, "pages": rows},
+                  f, indent=1, ensure_ascii=False)
+    print(json.dumps(out_rows))
+    return 0

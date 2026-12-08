@@ -3,7 +3,7 @@
   python -m forge_ingest run --manifest m.json --corpus bylaws --day 20261208 [--limit N] [--match TEXT] [--dry]
   python -m forge_ingest summary --collection C
   python -m forge_ingest report --collection C --out DIR [--manifest m.json]
-  python -m forge_ingest ocr-check --manifest m.json --pages 40 --out DIR
+  python -m forge_ingest ocr-check --collection C --pages 40 --out DIR
   python -m forge_ingest gate --collection C --baseline trijya_bylaws_e5 --cases cases.json --out DIR
   python -m forge_ingest promote --collection C --alias bylaws_live --gate DIR/gate-C.json
   python -m forge_ingest rollback --alias bylaws_live
@@ -89,7 +89,7 @@ def main(argv=None):
     rp.add_argument("--collection", required=True)
     rp.add_argument("--out", required=True)
     oc = sub.add_parser("ocr-check")
-    oc.add_argument("--manifest", required=True)
+    oc.add_argument("--collection", required=True)
     oc.add_argument("--pages", type=int, default=40)
     oc.add_argument("--out", required=True)
     g = sub.add_parser("gate")
@@ -101,6 +101,7 @@ def main(argv=None):
     pr.add_argument("--collection", required=True)
     pr.add_argument("--alias", required=True)
     pr.add_argument("--gate", required=True)
+    pr.add_argument("--no-snapshot", action="store_true")
     rb = sub.add_parser("rollback")
     rb.add_argument("--alias", required=True)
     a = p.parse_args(argv)
@@ -114,12 +115,12 @@ def main(argv=None):
         return report.write(s, a.collection, a.out)
     if a.cmd == "ocr-check":
         from . import report
-        return report.ocr_check(s, a.manifest, a.pages, a.out)
+        return report.ocr_check(s, a.collection, a.pages, a.out)
     from . import promote
     if a.cmd == "gate":
         return promote.gate(s, a.collection, a.baseline, a.cases, a.out)
     if a.cmd == "promote":
-        return promote.promote(s, a.collection, a.alias, a.gate)
+        return promote.promote(s, a.collection, a.alias, a.gate, snapshot=not a.no_snapshot)
     if a.cmd == "rollback":
         return promote.rollback(s, a.alias)
 
