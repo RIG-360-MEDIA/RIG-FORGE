@@ -3,7 +3,7 @@ import math
 
 from forge_ingest.pdf import PageData, Span
 from forge_ingest.rules_extract import (TableIn, band_literal, classify, extract, parse_band, parse_value,
-                                        single_table_only, use_of, use_of_label)
+                                        single_table_only, table_claims, use_of, use_of_label)
 from forge_ingest.rules_verify import printed_lines, verify
 
 HEADER = [["Sl No.", "Use/activity", "Minimum Plot Size (m 2 )", "Maximum FAR", "Maximum Ground Coverage (Percent)", "Maximum Height (m)"]]
@@ -114,3 +114,19 @@ def test_verify_reads_the_printed_row():
     bad = _page(["a) Plotted 50 1.80 70 15.0"])
     assert not verify(c, {158: bad}).ok
     assert verify(c, {158: PageData(157, 600, 842, "", [], 1.0)}).reason == "no_text_layer"
+
+
+def test_a_table_whose_rows_fail_still_blocks_another_table():
+    # UP prints residential FAR twice (built-up and new areas); if one table's
+    # rows cannot be read, the other's rows must not answer alone.
+    header = [["Use", "Road width (m)", "Base FAR"]]
+    ok = table([["Residential", "9 to 12", "1.50"]], header=header, caption="FAR in new areas", tid="t1")
+    broken = table([["Residential 2", "9 to 12 1.75", ""], ["Residential", "12 to 18", "1.75 (see note)"]],
+                   header=header, caption="FAR in built-up areas", tid="t2")
+    cands, _ = extract(ok)
+    assert cands and extract(broken)[0] == []
+    claims = {}
+    for t in (ok, broken):
+        for key in table_claims(t):
+            claims.setdefault(key, set()).add(t.table_id)
+    assert [flag for _, flag, _ in single_table_only(cands, claims)] == [False]

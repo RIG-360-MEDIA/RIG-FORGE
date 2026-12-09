@@ -23,7 +23,7 @@ from collections import Counter
 from dataclasses import asdict
 
 from . import pdf as P
-from .rules_extract import EXTRACTOR_VERSION, TableIn, band_literal, extract, single_table_only
+from .rules_extract import EXTRACTOR_VERSION, TableIn, band_literal, extract, single_table_only, table_claims
 from .rules_verify import VERIFIER_VERSION, Verdict, verify
 
 
@@ -89,7 +89,7 @@ def merge_continuations(tables: list) -> list:
     return out
 
 
-def tables_from_pdf(path: str, document_id: str) -> list:
+def tables_from_pdf(path: str, document_id: str, file_name: str = "") -> list:
     """Run the pipeline's triage + layout + stitching on a PDF (no OCR)."""
     from . import chunk as C
     from . import layout as L
@@ -117,7 +117,7 @@ def tables_from_pdf(path: str, document_id: str) -> list:
             continue
         n += 1
         header, body = C._header_for(b.table)
-        out.append(TableIn(document_id, os.path.basename(path), b.table.page_start, b.table.page_end,
+        out.append(TableIn(document_id, file_name or os.path.basename(path), b.table.page_start, b.table.page_end,
                            b.table.caption, list(headings), header, body, f"t{n}", list(b.table.issues)))
     return out
 
@@ -139,13 +139,15 @@ def run(tables: list, pdf_path: str, out_path: str) -> dict:
     stats = Counter()
     try:
         with open(out_path, "w", encoding="utf-8") as f:
-            cands = []
+            cands, claims = [], {}
             for t in tables:
                 got, skips = extract(t)
                 cands.extend(got)
+                for key in table_claims(t):
+                    claims.setdefault(key, set()).add(t.table_id)
                 for k, n in skips.items():
                     stats["skip:" + k] += n
-            for c, single, why in single_table_only(cands):
+            for c, single, why in single_table_only(cands, claims):
                 stats["candidates"] += 1
                 if single:
                     for pg in range(c.page_start, c.page_end + 1):
@@ -189,10 +191,14 @@ def main(argv=None):
     d = sub.add_parser("dump")
     d.add_argument("--dump", required=True)
     f = sub.add_parser("pdf")
-    for a in (q, d, f):
+    f.add_argument("--save-tables", default="", help="also write the tables (JSON lines) to re-run without layout")
+    t = sub.add_parser("tables")
+    t.add_argument("--tables", required=True)
+    f.add_argument("--file-name", default="", help="the registry file name (the local copy may be renamed)")
+    for a in (q, d, f, t):
         a.add_argument("--pdf", required=True)
         a.add_argument("--out", required=True)
-        a.add_argument("--doc-id", required=a is not d)
+        a.add_argument("--doc-id", required=a not in (d, t))
     a = p.parse_args(argv)
     if a.cmd == "qdrant":
         tables = tables_from_chunks(scroll_chunks(a.collection, a.doc_id), a.doc_id)
@@ -201,8 +207,15 @@ def main(argv=None):
             chunks = [json.loads(line) for line in fh if line.strip()]
         doc_id = a.doc_id or next((c.get("docId") for c in chunks if c.get("docId")), "")
         tables = tables_from_chunks(chunks, doc_id)
+    elif a.cmd == "tables":
+        with open(a.tables, encoding="utf-8") as fh:
+            tables = [TableIn(**json.loads(line)) for line in fh if line.strip()]
     else:
-        tables = tables_from_pdf(a.pdf, a.doc_id)
+        tables = tables_from_pdf(a.pdf, a.doc_id, a.file_name)
+        if a.save_tables:
+            with open(a.save_tables, "w", encoding="utf-8") as fh:
+                for tb in tables:
+                    fh.write(json.dumps(asdict(tb), ensure_ascii=False) + "\n")
     stats = run(tables, a.pdf, a.out)
     print(json.dumps(stats, sort_keys=True), file=sys.stderr)
 
