@@ -211,6 +211,13 @@ class TestCheck(Base):
         r = self.check()  # retried on the next check
         self.assertEqual((len(r.items), r.download_failures), (1, []))
 
+    def test_tls_context_never_trusts_partial_chains(self):
+        import ssl
+        ctx = W.tls_context(False)
+        self.assertFalse(ctx.verify_flags & getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0))
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
     def test_unreachable_robots_disallows(self):
         http = W.Http(self.settings, sleep=self.sleeps.append)
         http.robots[self.site.base] = "unreachable: URLError: timed out"

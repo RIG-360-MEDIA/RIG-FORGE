@@ -211,6 +211,28 @@ def tls_context(legacy: bool, learned: Path | None = None) -> ssl.SSLContext:
     return ctx
 
 
+def decode_pem(pem: str) -> dict:
+    """A PEM certificate's fields (CPython's own decoder, no extra package)."""
+    tmp = Path(os.environ.get("TMPDIR", "/tmp")) / f"forge-watch-{uuid.uuid4().hex}.pem"
+    try:
+        tmp.write_text(pem)
+        return ssl._ssl._test_decode_cert(str(tmp))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def pem_issuer_urls(pem: str) -> list[str]:
+    """The "CA Issuers" URLs of a PEM certificate."""
+    return [u for u in decode_pem(pem).get("caIssuers", ()) if u.startswith(("http://", "https://"))]
+
+
+def is_self_signed(pem: str) -> bool:
+    """A root (subject = issuer). Anything in the verify store is a trust anchor,
+    so a root is never learned: only the system's own roots end a chain."""
+    d = decode_pem(pem)
+    return d.get("subject") == d.get("issuer")
+
+
 def aia_issuer_urls(host: str, port: int = 443, legacy: bool = False) -> list[str]:
     """The "CA Issuers" URLs (RFC 5280 4.2.2.1) in the server's own certificate, read without verifying it."""
     ctx = ssl.create_default_context()
@@ -268,22 +290,38 @@ class Http:
             log(f"  {host}: could not read its certificate for AIA: {type(e).__name__}")
             return False
         added = False
-        for url in urls[:2]:
-            try:
-                with urllib.request.build_opener().open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
-                    data = r.read(MAX_CA_BYTES + 1)
-                if len(data) > MAX_CA_BYTES:
+        existing = self.learned.read_text() if self.learned.exists() else ""
+        todo, seen = list(urls[:2]), set()
+        # Up to 3 levels: an intermediate whose issuer is itself cross-signed by a
+        # trusted root (Let's Encrypt YR1 -> ISRG Root YR -> ISRG Root X1).
+        for _level in range(3):
+            nxt: list[str] = []
+            for url in todo:
+                if url in seen:
                     continue
-                pem = data.decode("ascii") if data.startswith(b"-----BEGIN") else ssl.DER_cert_to_PEM_cert(data)
-                existing = self.learned.read_text() if self.learned.exists() else ""
-                if pem.strip() not in existing:
-                    self.learned.parent.mkdir(parents=True, exist_ok=True)
-                    with self.learned.open("a") as f:
-                        f.write(f"# for {host}, from {url} ({iso(now_utc())})\n{pem.strip()}\n")
-                    log(f"  {host}: learned its intermediate certificate from {url}")
-                added = True
-            except (OSError, ValueError, UnicodeDecodeError) as e:
-                log(f"  {host}: AIA fetch failed: {type(e).__name__}")
+                seen.add(url)
+                try:
+                    with urllib.request.build_opener().open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
+                        data = r.read(MAX_CA_BYTES + 1)
+                    if len(data) > MAX_CA_BYTES:
+                        continue
+                    pem = data.decode("ascii") if data.startswith(b"-----BEGIN") else ssl.DER_cert_to_PEM_cert(data)
+                    if is_self_signed(pem):
+                        log(f"  {host}: {url} is a root certificate: not learned (only system roots are trusted)")
+                        continue
+                    if pem.strip() not in existing:
+                        self.learned.parent.mkdir(parents=True, exist_ok=True)
+                        with self.learned.open("a") as f:
+                            f.write(f"# for {host}, from {url} ({iso(now_utc())})\n{pem.strip()}\n")
+                        existing += pem.strip()
+                        log(f"  {host}: learned an intermediate certificate from {url}")
+                    added = True
+                    nxt += pem_issuer_urls(pem)[:2]
+                except (OSError, ValueError, UnicodeDecodeError) as e:
+                    log(f"  {host}: AIA fetch failed: {type(e).__name__}")
+            todo = nxt
+            if not todo:
+                break
         if added:
             self._build()
         return added
