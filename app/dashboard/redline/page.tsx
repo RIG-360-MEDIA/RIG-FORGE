@@ -139,8 +139,8 @@ function Redline() {
                 {s.kind === 'changed' && (
                   <p className="border-l-2 border-status-warning pl-2 text-text-primary">
                     {s.parts.map((p, j) => p.op === 'eq' ? <span key={j}>{p.text}</span>
-                      : p.op === 'del' ? <del key={j} className="text-status-danger decoration-1">{p.text}</del>
-                        : <ins key={j} className="text-status-success no-underline bg-status-success/10">{p.text}</ins>)}
+                      : p.op === 'del' ? <del key={j} className="text-status-danger decoration-1 px-0.5">{p.text}</del>
+                        : <ins key={j} className="text-status-success no-underline bg-status-success/10 px-0.5">{p.text}</ins>)}
                   </p>
                 )}
                 {s.kind === 'removed' && (
