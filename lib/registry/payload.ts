@@ -72,6 +72,9 @@ export const REGISTRY_PAYLOAD_INDEXES: Record<string, 'keyword' | 'bool' | 'inte
   docId: 'keyword', familyId: 'keyword', status: 'keyword', superseded: 'bool', dateSource: 'keyword', effectiveFrom: 'keyword', year: 'integer', latestInFamily: 'bool', copyOf: 'keyword', jurisdictionState: 'keyword', jurisdictionCity: 'keyword', docType: 'keyword',
 }
 
+/** Statuses that never make a document a family's edition in force. */
+const NOT_IN_FORCE = new Set(['superseded', 'draft', 'withdrawn', 'model'])
+
 const iso = (d: Date | string | null): string | null => (d === null ? null : typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10))
 const sortKey = (r: RegistryRow) => iso(r.effectiveFrom) ?? (r.year ? `${r.year}-01-01` : '')
 
@@ -130,10 +133,10 @@ export function registryPayloads(rows: RegistryRow[]): Map<string, RegistryPaylo
     if (!(amendedBy.get(target) ?? []).includes(name)) amendedBy.set(target, [...(amendedBy.get(target) ?? []), name])
   }
   // A family's edition in force: the newest dated member that is not superseded,
-  // draft or withdrawn, and is not itself an amendment.
+  // draft, withdrawn or a model text (not law by itself), and is not itself an amendment.
   const latestOf = new Map<string, RegistryRow | null>()
   for (const [fam, members] of byFamily) {
-    const inForce = members.filter((m) => !m.amendsId && !['superseded', 'draft', 'withdrawn'].includes(m.status) && sortKey(m))
+    const inForce = members.filter((m) => !m.amendsId && !NOT_IN_FORCE.has(m.status) && sortKey(m))
     latestOf.set(fam, inForce.sort((a, b) => sortKey(b).localeCompare(sortKey(a)))[0] ?? null)
   }
   const out = new Map<string, RegistryPayload>()
