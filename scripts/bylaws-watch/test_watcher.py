@@ -260,6 +260,15 @@ class TestMonitor(unittest.TestCase):
         self.assertEqual(keys, ["watcher"])
         self.assertEqual([k for k, _ in W.problems_of({}, [], self.at)], ["watcher"])
 
+    def test_problems_from_the_shipped_status_alone(self):
+        fresh = W.iso(self.at - timedelta(hours=2))
+        status = {"lastRun": fresh, "sources": {
+            "uk-a": {"state": "Uttarakhand", "ok": True, "okAt": fresh, "failures": 0, "links": 0, "maxLinks": 12},
+            "hr-a": {"state": "Haryana", "ok": False, "okAt": fresh, "failures": 2, "error": "HTTP 503"},
+        }}
+        keys = sorted(k for k, _ in W.problems_of(status, None, self.at))
+        self.assertEqual(keys, ["broken:hr-a", "broken:uk-a"])
+
     def test_alerts_new_repeat_recover(self):
         p = [("overdue:Delhi", "Delhi: no good check")]
         self.assertEqual(W.decide_alerts(self.db, p, self.at), ["Delhi: no good check"])

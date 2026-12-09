@@ -86,6 +86,11 @@ class Settings:
     extract_pages: int = field(default_factory=lambda: int(os.environ.get("FORGE_WATCH_EXTRACT_PAGES", "4")))
     recheck_per_source: int = field(default_factory=lambda: int(os.environ.get("FORGE_WATCH_RECHECK", "15")))
     allow_private: bool = field(default_factory=lambda: os.environ.get("FORGE_WATCH_ALLOW_PRIVATE") == "1")  # tests only
+    # t3 ships status.json to t8 after each check (same path and key as scripts/ops/box_report.py);
+    # the monitor on t8 reads it from there (FORGE_WATCH_STATUS_IN).
+    ship_host: str = field(default_factory=lambda: os.environ.get("FORGE_WATCH_SHIP_HOST", ""))
+    ship_key: str = field(default_factory=lambda: os.path.expanduser(os.environ.get("FORGE_WATCH_SHIP_KEY", "~/.ssh/to_trijya8")))
+    status_in: str = field(default_factory=lambda: os.path.expanduser(os.environ.get("FORGE_WATCH_STATUS_IN", "")))
 
     @property
     def db(self) -> Path:
@@ -638,14 +643,32 @@ def write_status(settings: Settings, results: list[CheckResult], at: str) -> Non
     sources = prev.get("sources", {})
     for r in results:
         s = sources.get(r.source.id, {})
-        s.update({"state": r.source.state, "checkedAt": at, "ok": r.ok, "error": r.error, "links": r.links, "new": len(r.items)})
+        s.update({"state": r.source.state, "checkedAt": at, "ok": r.ok, "error": r.error, "new": len(r.items)})
         if r.ok:
-            s["okAt"] = at
+            s.update({"okAt": at, "failures": 0, "links": r.links, "maxLinks": max(s.get("maxLinks") or 0, r.links or 0)})
+        else:
+            s["failures"] = (s.get("failures") or 0) + 1
         sources[r.source.id] = s
     out = {"lastRun": at, "sources": sources}
     tmp = settings.status.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(settings.status)
+
+
+def ship_status(settings: Settings) -> bool:
+    """Copy status.json to the monitor box (t8:~/forge-ops/from-t3/bylaws-watch.json). Best effort."""
+    if not settings.ship_host:
+        return False
+    script = "mkdir -p ~/forge-ops/from-t3 && cat > ~/forge-ops/from-t3/bylaws-watch.json.tmp && mv ~/forge-ops/from-t3/bylaws-watch.json.tmp ~/forge-ops/from-t3/bylaws-watch.json"
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-i", settings.ship_key, settings.ship_host, script],
+                           input=settings.status.read_bytes(), capture_output=True, timeout=120)
+        if r.returncode != 0:
+            log(f"status ship failed: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f"status ship failed: {type(e).__name__}")
+        return False
 
 
 def cmd_check(settings: Settings, args, http: Http | None = None, app: App | None = None) -> int:
@@ -672,6 +695,7 @@ def _check_all(settings: Settings, args, sources: list[Source], db: sqlite3.Conn
     if args.dry:
         return 0
     write_status(settings, results, at)
+    ship_status(settings)
     try:
         c, i = flush(db, app)
         log(f"sent {c} check reports and {i} files to Forge")
@@ -756,9 +780,9 @@ def problems_of(status: dict, checks: list[dict] | None, at: datetime) -> list[t
     last_run = _parse(status.get("lastRun"))
     if not last_run or at - last_run > timedelta(hours=OVERDUE_HOURS):
         out.append(("watcher", f"the watcher has not run since {last_run.strftime('%d %b %H:%M UTC') if last_run else 'ever'}"))
-    rows = checks if checks is not None else [
-        {"sourceId": k, "state": v.get("state", ""), "lastOkAt": v.get("okAt"), "consecutiveFailures": 0 if v.get("ok") else 1,
-         "lastError": v.get("error"), "linkCount": v.get("links"), "maxLinkCount": None}
+    rows = checks if checks else [
+        {"sourceId": k, "state": v.get("state", ""), "lastOkAt": v.get("okAt"), "consecutiveFailures": v.get("failures") or 0,
+         "lastError": v.get("error"), "linkCount": v.get("links"), "maxLinkCount": v.get("maxLinks")}
         for k, v in status.get("sources", {}).items()
     ]
     by_state: dict[str, datetime | None] = {}
@@ -825,7 +849,7 @@ def send_telegram(settings: Settings, text: str, opener=None) -> bool:
 def cmd_monitor(settings: Settings, args, app: App | None = None) -> int:
     at = now_utc()
     try:
-        status = json.loads(settings.status.read_text(encoding="utf-8"))
+        status = json.loads(Path(settings.status_in or settings.status).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         status = {}
     checks = None

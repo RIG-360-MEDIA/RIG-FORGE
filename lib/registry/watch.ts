@@ -187,7 +187,7 @@ export function proposeFromWatch(item: WatchItem, candidates: RegistryCandidate[
   }
   // A file the source re-published with new bytes is a new version of itself.
   const own = p.notificationNo ? normaliseNumber(asciiDigits(p.notificationNo)) : null
-  const inState = candidates.filter((c) => c.status !== 'draft' && c.status !== 'withdrawn' && (!jurisdictionState || c.jurisdictionState === jurisdictionState))
+  const inState = candidates.filter((c) => c.status !== 'draft' && c.status !== 'withdrawn' && c.status !== 'model' && (!jurisdictionState || c.jurisdictionState === jurisdictionState))
 
   // Rule 1: a cited number that is an approved row's own number.
   for (const c of p.cited) {
