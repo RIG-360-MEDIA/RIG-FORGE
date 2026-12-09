@@ -12,7 +12,7 @@ import { findShelfAnswer } from '@/lib/shelf/store'
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const caller = await authenticateActive(request)
   if (!caller) return errorResponse('Authentication required', 401)
-  const limited = rateLimitResponse(caller.userId, 'rag-search')
+  const limited = await rateLimitResponse(caller.userId, 'rag-search')
   if (limited) return limited
   const p = new URL(request.url).searchParams
   const q = (p.get('q') ?? '').trim()
