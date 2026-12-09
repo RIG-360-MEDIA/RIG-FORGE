@@ -31,6 +31,7 @@ import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
+import { largestFitting } from '../llm/token-budget'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -1088,13 +1089,16 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
  * checked answer is streamed. If the check gets no reply, the draft is shown.
  */
 async function streamFromPassages(
-  r: RagRetrieval,
+  retrieval: RagRetrieval,
   question: string,
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   orgName: string,
   emit: (delta: string) => void,
   onStatus?: (status: string) => void,
 ): Promise<{ text: string; meta: StreamMetadata | null } | null> {
+  // RC5: the brain's context is 12,288 tokens and an over-long prompt is
+  // refused, so the lowest-ranked passages go until the prompt fits.
+  const r = fitRetrieval(retrieval, (x) => buildAnswerMessages(x, question, history, orgName), ANSWER_MAX_OUTPUT_TOKENS, 3)
   const messages = buildAnswerMessages(r, question, history, orgName)
   const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS }
   if (r.source !== 'bylaws') return gatedStream(messages, settings, emit)
@@ -1119,8 +1123,11 @@ async function streamFromPassages(
   onStatus?.('Cross-checking the answer against the latest bylaws…')
   // The checked answer is read in full before anything is shown: its figures
   // are verified in code first (finalBylawsAnswer).
+  // The check sees the draft too: its passages are cut to fit, but never
+  // below the highest passage the draft cites ([n] keeps its meaning).
+  const rv = fitRetrieval(r, (x) => buildVerifyMessages(x, question, cleanDraft, orgName, issues), ANSWER_MAX_OUTPUT_TOKENS, highestCitation(cleanDraft))
   const checked = await gatedStream(
-    buildVerifyMessages(r, question, cleanDraft, orgName, issues),
+    buildVerifyMessages(rv, question, cleanDraft, orgName, issues),
     { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
     () => {},
   )
@@ -1159,6 +1166,25 @@ async function streamFromPassages(
 export function keepsAnyFigure(answer: string, r: RagRetrieval, question: string): boolean {
   const { removed, verified } = verifyAnswerNumbers({ answer, passages: shownPassages(r), question })
   return verified > 0 || removed.length === 0
+}
+
+/**
+ * The retrieval with only its first n passages, n as large as fits the
+ * brain's context (lib/llm/token-budget.ts); passages keep their numbers.
+ */
+export function fitRetrieval(r: RagRetrieval, build: (x: RagRetrieval) => ModelMessage[], maxOutputTokens: number, minKeep: number): RagRetrieval {
+  const shown = passagesInContext(r.passages)
+  const cut = (n: number): RagRetrieval => (n >= r.passages.length ? r : { ...r, passages: r.passages.slice(0, n) })
+  const n = largestFitting(shown, Math.min(shown, Math.max(1, minKeep)), (k) => build(cut(k)), maxOutputTokens)
+  if (n < shown) console.warn(`[rag] prompt cut to fit the brain: ${n} of ${shown} passages`)
+  return n < shown ? cut(n) : r
+}
+
+/** The highest [n] an answer cites (0 when none). */
+export function highestCitation(text: string): number {
+  let max = 0
+  for (const m of text.matchAll(/\[(\d{1,3})\]/g)) max = Math.max(max, Number(m[1]))
+  return max
 }
 
 /** The passages the model was shown ([n] is the n-th). */
