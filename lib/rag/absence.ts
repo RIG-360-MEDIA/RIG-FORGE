@@ -14,12 +14,18 @@
  * negative in content ("a basement is not counted in FAR").
  */
 
-const DOC = String.raw`(?:(?:the\s+)?(?:\d{4}\s+)?(?:edition|version|document|bye-?\s?laws?|bylaws?|byelaws|regulations?|code|nbc|table|annex(?:ure)?|schedule|notification|amendment|g\.?\s?o\.?|order|rules?)(?:\s+(?:of|from|dated)\s+\d{4})?|it|they)`
+const DOC = String.raw`(?:(?:the\s+)?(?:\d{4}\s+)?(?:edition|version|document|bye-?\s?laws?|bylaws?|byelaws|regulations?|code|nbc|table|annex(?:ure)?|schedule|notification|amendment|g\.?\s?o\.?|order|rules?)(?:\s+(?:of|from|dated)\s+\d{4})?)`
 const LACK_VERB = String.raw`(?:does|do|did)\s*n[o']t\s+(?:contain|include|specify|provide|give|list|mention|have|prescribe|state|cover|define|carry|set)`
 const NOT_GIVEN = String.raw`(?:is|are|was|were)\s+not\s+(?:specified|given|mentioned|listed|provided|prescribed|stated|covered|defined|included)\s+(?:in|by|anywhere\s+in)\s+${DOC}`
 
+// "It" / "they" are often the regulated thing, not a document: "It does not
+// include the stilt floor in FAR" is a rule (red team 9 Dec). With them, only
+// verbs a document does count.
+const IT_LACK = String.raw`\b(?:it|they)\s+(?:does|do|did)\s*n[o']t\s+(?:specify|mention|list|prescribe|state|define|give)\b`
+
 const ABSENCE = [
   new RegExp(String.raw`\b${DOC}\s+${LACK_VERB}\b`, 'i'),
+  new RegExp(IT_LACK, 'i'),
   new RegExp(String.raw`\b${DOC}\s+(?:has|have|had|contains?|gives?|lists?)\s+no\s+(?:such\s+)?(?:row|clause|provision|entry|rule|requirement|figure|limit|value|table|mention|separate)`, 'i'),
   new RegExp(String.raw`\bno\s+such\s+(?:row|clause|provision|entry|rule|requirement|table)\b`, 'i'),
   new RegExp(String.raw`\b${NOT_GIVEN}`, 'i'),
@@ -31,6 +37,9 @@ const ABSENCE = [
 const ABOUT_PASSAGES = /\b(?:passages?|excerpts?|extracts?|pages?\s+(?:shown|searched|provided))\b|अंश/i
 
 export const ABSENCE_REPLACEMENT = 'The passages searched do not show this; the document itself may still have it, so open it to check.'
+/** In a table cell: short, so the table keeps its shape. */
+export const ABSENCE_CELL = 'Not in the passages searched'
+export const ABSENCE_CELL_HI = 'खोजे गए अंशों में नहीं'
 export const ABSENCE_REPLACEMENT_HI = 'खोजे गए अंशों में यह नहीं दिखा; दस्तावेज़ में यह फिर भी हो सकता है, इसलिए उसे खोलकर देखें।'
 
 /** Sentences (or list items) of `text`, keeping their separators. */
@@ -52,6 +61,14 @@ export function withoutAbsenceClaims(text: string): { text: string; replaced: nu
   let replaced = 0
   const out = text.split(/(\n)/).map((line) => {
     if (line === '\n') return line
+    // A table row: each cell on its own, the pipes kept (red team 9 Dec).
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      return line.split('|').map((cell) => {
+        if (!cell.trim() || !isAbsenceClaim(cell)) return cell
+        replaced++
+        return ` ${/\p{Script=Devanagari}/u.test(cell) ? ABSENCE_CELL_HI : ABSENCE_CELL} `
+      }).join('|')
+    }
     const lead = /^\s*(?:[-*]\s+|\d+[.)]\s+)?/.exec(line)![0]
     const parts = pieces(line.slice(lead.length))
     const kept = parts.map((s) => {

@@ -35,3 +35,21 @@ test('withoutAbsenceClaims replaces only the claim, keeps the rest and list mark
   assert.ok(!/no such row|do not specify/.test(out.text))
   assert.deepEqual(absenceClaims('Fine [1]. The code does not mention it.'), ['The code does not mention it.'])
 })
+
+// Red team 9 Dec (MINOR): rules that are negative in content, and tables.
+test('a negative rule with "it" or "they" as subject is not an absence claim', () => {
+  for (const s of ['It does not include the stilt floor in FAR [1].', 'They do not have to provide a second staircase below 15 m [2].', 'It does not cover the mumty and lift room [1].'])
+    assert.equal(isAbsenceClaim(s), false, s)
+  assert.equal(isAbsenceClaim('The 2008 edition does not specify a setback for this plot size.'), true)
+})
+
+test('absence claims in a table cell are replaced in the cell; the table keeps its columns', () => {
+  const table = '| Document | FAR |\n|---|---|\n| Bye-laws 2008 | The 2008 edition has no such row |\n| Bye-laws 2025 | 1.75 [1] |'
+  const { text, replaced } = withoutAbsenceClaims(table)
+  assert.equal(replaced, 1)
+  const lines = text.split('\n')
+  assert.equal(lines.length, 4)
+  for (const l of lines) assert.equal((l.match(/\|/g) ?? []).length, 3, l)
+  assert.match(lines[2]!, /\| Bye-laws 2008 \| Not in the passages searched \|/)
+  assert.equal(lines[3], '| Bye-laws 2025 | 1.75 [1] |')
+})
