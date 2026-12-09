@@ -2,6 +2,8 @@
 
   python adjudicate.py pack   --testset DIR --out DIR
   python adjudicate.py accept --testset DIR --adj DIR --out accepted.jsonl
+  python adjudicate.py pack-ids --testset DIR --ids ids.json --out DIR    (a re-check round)
+  python adjudicate.py apply --adj DIR --gold accepted/gold.jsonl --variants accepted/variants.jsonl
 
 pack: every item where the writer's gold and blind label A disagree (for a
 batch with a label B on A's disagreements, B decides: writer + B agreeing is a
@@ -180,6 +182,77 @@ def cmd_accept(a) -> int:
     return 0
 
 
+def cmd_pack_ids(a) -> int:
+    """Pack named items (id list: [[batch, side, id], ...]) writer vs that side's blind label.
+
+    Used for the 9 Dec re-check: text items the old comparator counted as
+    agreed on a shared figure, a leading yes/no or a substring."""
+    os.makedirs(a.out, exist_ok=True)
+    wanted = json.load(open(a.ids, encoding="utf-8"))
+    files = {k: open(os.path.join(a.out, f"{k}.jsonl"), "w", encoding="utf-8") for k in ("items", "labels-A", "labels-B", "key")}
+    n, seen = 0, set()
+    for b, side, i in wanted:
+        if i in seen:
+            continue
+        gold = {g["id"]: g for g in jl(os.path.join(a.testset, "checked", f"{b}.jsonl"))}
+        task = {t["id"]: t for t in jl(os.path.join(a.testset, "labels", f"{b}-task-pages.jsonl"))}
+        lab = {r["id"]: r["label"] for r in jl(os.path.join(a.testset, "labels", f"{b}-compare-{side}.jsonl"))}
+        if i not in gold or i not in task or i not in lab:
+            continue
+        seen.add(i)
+        w, blind = blinded(writer_label(gold[i])), blinded({**lab[i], "id": i})
+        wa = writer_is_a(i)
+        files["items"].write(json.dumps(task[i], ensure_ascii=False) + "\n")
+        files["labels-A"].write(json.dumps(w if wa else blind, ensure_ascii=False) + "\n")
+        files["labels-B"].write(json.dumps(blind if wa else w, ensure_ascii=False) + "\n")
+        files["key"].write(json.dumps({"id": i, "batch": b, "writer": "A" if wa else "B"}) + "\n")
+        n += 1
+    for f in files.values():
+        f.close()
+    print(json.dumps({"packed": n}))
+    return 0
+
+
+def apply_decisions(gold: list[dict], variants: list[dict], key: dict, adj: dict, blind: dict) -> tuple[list[dict], list[dict], dict]:
+    """The accepted gold and variants with re-check decisions applied. Variants follow their base item."""
+    counts = {"kept": 0, "rewritten": 0, "dropped": 0}
+    out, changed = [], {}
+    for g in gold:
+        if g["id"] not in key:
+            out.append(g)
+            continue
+        how, item = decide(g["id"], g, key, adj, blind)
+        counts[how] += 1
+        changed[g["id"]] = item
+        if item:
+            out.append(item)
+    vout = []
+    for v in variants:
+        base = v.get("base_id") or v["id"].split("--")[0]
+        if base not in changed:
+            vout.append(v)
+        elif changed[base] is not None:
+            nb = changed[base]
+            vout.append({**v, "expected": nb.get("expected"), "expected_behaviour": nb.get("expected_behaviour"), "gold_source": nb.get("gold_source")})
+    counts["variants_dropped"] = len(variants) - len(vout)
+    return out, vout, counts
+
+
+def cmd_apply(a) -> int:
+    key = {r["id"]: r for r in jl(os.path.join(a.adj, "key.jsonl"))}
+    adj = {r["id"]: r for r in jl(os.path.join(a.adj, "adjudicated.jsonl"))}
+    lab_a = {r["id"]: r for r in jl(os.path.join(a.adj, "labels-A.jsonl"))}
+    lab_b = {r["id"]: r for r in jl(os.path.join(a.adj, "labels-B.jsonl"))}
+    blind = {i: (lab_b[i] if k["writer"] == "A" else lab_a[i]) for i, k in key.items()}
+    gold, variants = jl(a.gold), jl(a.variants)
+    g2, v2, counts = apply_decisions(gold, variants, key, adj, blind)
+    for path, rows in ((a.gold, g2), (a.variants, v2)):
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    print(json.dumps({**counts, "gold": len(g2), "variants": len(v2)}))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -190,8 +263,16 @@ def main() -> int:
     c.add_argument("--testset", required=True)
     c.add_argument("--adj", required=True)
     c.add_argument("--out", required=True)
+    q = sub.add_parser("pack-ids")
+    q.add_argument("--testset", required=True)
+    q.add_argument("--ids", required=True)
+    q.add_argument("--out", required=True)
+    r = sub.add_parser("apply")
+    r.add_argument("--adj", required=True)
+    r.add_argument("--gold", required=True)
+    r.add_argument("--variants", required=True)
     a = ap.parse_args()
-    return cmd_pack(a) if a.cmd == "pack" else cmd_accept(a)
+    return {"pack": cmd_pack, "accept": cmd_accept, "pack-ids": cmd_pack_ids, "apply": cmd_apply}[a.cmd](a)
 
 
 if __name__ == "__main__":

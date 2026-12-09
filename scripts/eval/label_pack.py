@@ -49,10 +49,14 @@ def same(gold: dict, lab: dict) -> bool:
     lv = str(lab.get("value") or "")
     a, b = gv.strip().lower(), lv.strip().lower()
     yn = lambda s: (re.match(r"^(yes|no|हाँ|नहीं)\b", s) or [None])[0]
-    if yn(a) or yn(b):
+    kind = gold.get("type") or ""
+    # Yes/no decides only a yes/no item, and figures only a numeric one: text
+    # answers "Not permitted within 10 km" and "Permitted beyond 10 km" share
+    # the figure and mean the opposite (red team 9 Dec).
+    if kind == "boolean" and (yn(a) or yn(b)):
         return yn(a) == yn(b)
     gn, ln = nums(gv), nums(lv)
-    if gn and ln:
+    if kind == "numeric" and gn and ln:
         return set(gn) == set(ln) or set(ln) <= set(gn) or set(gn) <= set(ln)
     # Text: only the same words agree. A substring or the same first word made
     # "not permitted" agree with "permitted" (red team 9 Dec); every other
