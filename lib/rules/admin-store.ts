@@ -13,6 +13,7 @@ import { prisma } from '@/lib/db'
 import { getOrgId } from '@/lib/tenant-context'
 
 import { validateRule, type RuleInput } from './review'
+import { rulesFirstStates } from './scope'
 
 /** What these queries need of the client or a transaction. */
 type Tx = Pick<typeof prisma, '$queryRawUnsafe' | '$executeRawUnsafe'>
@@ -89,9 +90,12 @@ export async function documentsWithRules(q: string | null): Promise<unknown[]> {
       WHERE d."organizationId" = $1 AND d."collection" = 'bylaws'
         AND ($2::text IS NULL OR d."fileName" ILIKE '%' || $2 || '%' OR d."jurisdictionState" ILIKE '%' || $2 || '%')
       GROUP BY d."id"
-      ORDER BY count(r."id") DESC, d."jurisdictionState" NULLS FIRST, d."fileName"
+      ORDER BY array_position($3::text[], lower(d."jurisdictionState")) NULLS LAST,
+               count(r."id") DESC, d."jurisdictionState" NULLS FIRST, d."fileName"
       LIMIT 200`,
     getOrgId(), q && q.trim() ? q.trim().slice(0, 100) : null,
+    // Decision D-6: the first rules states head the queue.
+    rulesFirstStates().map((st) => st.toLowerCase()),
   )
 }
 

@@ -25,7 +25,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!token) return errorResponse('Authentication required', 401)
     const rlClaims = await verifyActiveToken(token)
     if (!rlClaims) return errorResponse('Invalid or expired session', 401)
-    const limited = rateLimitResponse(rlClaims.userId, 'rag-search')
+    const limited = await rateLimitResponse(rlClaims.userId, 'rag-search')
     if (limited) return limited
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
     if (!isRagIndexingEnabled()) return errorResponse('Content search is not configured for this deployment', 503)

@@ -88,7 +88,7 @@ EMBED_BATCH = 64
 UPSERT_BATCH = 256
 
 # Text formats only. Images and drawings carry no indexable text.
-EXTS = {"pdf", "docx", "xlsx", "xls", "txt", "csv", "tsv", "md", "rtf"}
+EXTS = {"pdf", "doc", "docx", "xlsx", "xls", "txt", "csv", "tsv", "md", "rtf"}
 # The bylaws folder belongs to the bylaws pipeline (its own collection),
 # matched like lib/nas/bylaws-crawl.ts isBylawsPath: "utility data/By_Laws" at
 # the share root (optionally under "Trijya Projects"). The rest of "utility

@@ -14,7 +14,7 @@ import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const caller = await authenticateActive(request)
   if (!caller) return errorResponse('Authentication required', 401)
-  const limited = rateLimitResponse(caller.userId, 'rag-feedback')
+  const limited = await rateLimitResponse(caller.userId, 'rag-feedback')
   if (limited) return limited
 
   let body: unknown

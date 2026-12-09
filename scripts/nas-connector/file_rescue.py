@@ -255,9 +255,22 @@ def _decode(b):
         return b.decode("cp1252", errors="replace")
 
 
+# Where scripts/ops/install-libreoffice.sh puts LibreOffice (no sudo needed).
+DEFAULT_SOFFICE = "~/opt/libreoffice/current/program/soffice"
+
+
 def soffice():
-    """Path of LibreOffice's soffice, or None. Not installed on TRIJYA-3 (Dec
-    2026); installing it needs the box owner (a system package)."""
+    """Path of LibreOffice's soffice, or None. Looked up in this order: the
+    NAS_INDEXER_SOFFICE setting, the folder install-libreoffice.sh uses, then
+    the PATH. An explicit setting that points nowhere is an error to see, not a
+    reason to fall back silently."""
+    explicit = os.environ.get("NAS_INDEXER_SOFFICE")
+    if explicit:
+        path = os.path.expanduser(explicit)
+        return path if os.access(path, os.X_OK) else None
+    default = os.path.expanduser(DEFAULT_SOFFICE)
+    if os.access(default, os.X_OK):
+        return default
     return shutil.which("soffice") or shutil.which("libreoffice")
 
 
@@ -266,7 +279,7 @@ def soffice_convert(b, src_ext, to, timeout=180):
     when LibreOffice is not installed."""
     exe = soffice()
     if not exe:
-        raise Skip(f"old .{src_ext} binary file: needs LibreOffice to convert (not installed on this box)")
+        raise Skip(f"old .{src_ext} binary file: needs LibreOffice to convert (not found on this box: run scripts/ops/install-libreoffice.sh)")
     with tempfile.TemporaryDirectory(prefix="rescue-") as d:
         src = os.path.join(d, f"in.{src_ext}")
         with open(src, "wb") as f:

@@ -33,7 +33,7 @@ function loadEnv(file: string): Record<string, string> {
 }
 const fileEnv = loadEnv(opt('--env') ?? '.env')
 const URL_ = (process.env.QDRANT_URL ?? fileEnv.QDRANT_URL ?? '').replace(/\/$/, '')
-const KEY = process.env.QDRANT_API_KEY ?? fileEnv.QDRANT_API_KEY ?? ''
+const KEY = process.env.QDRANT_WRITE_API_KEY ?? fileEnv.QDRANT_WRITE_API_KEY ?? process.env.QDRANT_API_KEY ?? fileEnv.QDRANT_API_KEY ?? '' // writes: gap A15
 if (!URL_) { console.error('QDRANT_URL is not set (environment or .env)'); process.exit(1) }
 
 async function qdrant(path: string, body?: unknown): Promise<any> {

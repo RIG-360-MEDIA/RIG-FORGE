@@ -13,7 +13,14 @@
  *     allowed by EVERY applying restricting policy (nested restrictions
  *     intersect, as a share ACL and an NTFS ACL do on Windows).
  *   - No applying restriction: company-wide, as today.
+ *   - Identity and financial papers (lib/privacy/sensitive.ts: Aadhaar, PAN,
+ *     passport, ITR, Form 16, salary slips, bank statements...), by file or
+ *     folder name, anywhere on the NAS: admins, and the owner of the personal
+ *     folder they sit in (the closest restricting policy names the caller by
+ *     id). Everyone else is refused, with or without folder policies (A4/D-8).
  */
+import { isIdentityDocument } from '@/lib/privacy/sensitive'
+
 
 export interface FolderPolicy {
   id: string
@@ -45,7 +52,13 @@ function inRoles(who: Principal, roles: readonly string[]): boolean {
 
 export type AccessDecision =
   | { allowed: true; restrictedBy: string[] }
-  | { allowed: false; policyId: string; reason: 'denied' | 'not_in_allow_list' }
+  | { allowed: false; policyId: string; reason: 'denied' | 'not_in_allow_list' | 'identity_document' }
+
+export const ADMIN_ROLE_NAMES: readonly string[] = ['SUPER_ADMIN', 'ADMIN']
+
+export function isAdminPrincipal(who: Principal): boolean {
+  return ADMIN_ROLE_NAMES.includes(who.role)
+}
 
 /** '/A//b/' and '\\A\\b' become '/a/b'; root is '/'. */
 export function normalizePath(path: string): string {
@@ -83,6 +96,10 @@ export function decideAccess(policies: readonly FolderPolicy[], who: Principal, 
     if (!p.allowUserIds.includes(who.userId) && !inRoles(who, p.allowRoles)) {
       return { allowed: false, policyId: p.id, reason: 'not_in_allow_list' }
     }
+  }
+  if (!isAdminPrincipal(who) && isIdentityDocument(path)) {
+    const closest = [...restricting].sort((a, b) => normalizePath(b.pathPrefix).length - normalizePath(a.pathPrefix).length)[0]
+    if (!closest?.allowUserIds.includes(who.userId)) return { allowed: false, policyId: closest?.id ?? '', reason: 'identity_document' }
   }
   return { allowed: true, restrictedBy: restricting.map((p) => p.id) }
 }
