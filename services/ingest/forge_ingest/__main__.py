@@ -54,6 +54,11 @@ def cmd_run(a, s: Settings):
             prev = state.get(meta["server"], meta["path"])
             if prev and prev[1] in ("done", "skipped", "duplicate") and not a.dry and not a.redo:
                 continue
+            # A near duplicate stays skipped while the copy it points at is read.
+            if prev and prev[1] == "near_duplicate" and not a.dry and not a.redo:
+                ref = state.db.execute("SELECT error FROM files WHERE server=? AND path=?", (meta["server"], meta["path"])).fetchone()
+                if state.fingerprints.canonical_done(ref[0] if ref else ""):
+                    continue
             res = pipeline.run_file(s, meta, collection, qd, emb, state, audit, dry=a.dry)
             pipeline.log(f"[{k}/{len(docs)}] {res['status']} {meta['path']} pages={res.get('page_count')} "
                          f"chunks={res.get('chunks')} t={res['timings'].get('total')}s {res.get('error', '')}")
