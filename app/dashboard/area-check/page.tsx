@@ -59,7 +59,7 @@ function AreaCheck() {
               ? 'No totals, sq m / sq ft pairs or FAR and coverage figures found to check in this file.'
               : <>
                   <b>{report.checked - report.wrong - report.unreconciled}</b> numbers check out
-                  {report.wrong > 0 ? <>, <b className="text-status-danger">{report.wrong} are wrong</b> (the right value is beside each)</> : ', none are wrong'}
+                  {report.wrong > 0 ? <>, <b className="text-status-danger">{report.wrong} do not match their own arithmetic</b> (the computed value is beside each; a sq ft column may also hold a different quantity, so check the cell)</> : ', none disagree with their arithmetic'}
                   {report.unreconciled > 0 ? <>; {report.unreconciled} totals could not be traced to the rows above them (dotted), so check those by hand</> : ''}.
                 </>}
           </p>
@@ -72,7 +72,7 @@ function AreaCheck() {
                 <h2 className="font-mono text-[10px] uppercase tracking-widest text-text-muted">Sheet: {s.name} · {s.checks.length} checked{wrong.length ? ` · ${wrong.length} wrong` : ''}</h2>
                 {wrong.length > 0 && (
                   <ul className="text-xs space-y-0.5">
-                    {wrong.map((c, i) => <li key={i}><span className="text-text-primary">{c.label}</span>: says {fmt(c.stated)}, should be <b>{fmt(c.computed)}</b> ({c.how})</li>)}
+                    {wrong.map((c, i) => <li key={i}><span className="text-text-primary">{c.label}</span>: says {fmt(c.stated)}, computes to <b>{fmt(c.computed)}</b> ({c.how})</li>)}
                   </ul>
                 )}
                 <div className="overflow-x-auto border border-border-default rounded-card">
