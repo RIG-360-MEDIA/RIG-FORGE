@@ -213,4 +213,9 @@ async function registryCopies(orgId: string, runWithOrg: typeof import('../lib/t
   }
 }
 
+// A long run must not die on one stray rejection (9 Dec: exit 1, no message,
+// after 56 of 710 rows). Logged with its stack, so the cause can be fixed.
+process.on('unhandledRejection', (e) => {
+  console.error('[eval-run] unhandled rejection (run continues):', e instanceof Error ? e.stack?.slice(0, 1200) : e)
+})
 main().catch((e) => { console.error(e instanceof Error ? e.message.slice(0, 300) : e); process.exit(1) })

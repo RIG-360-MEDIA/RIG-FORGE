@@ -183,6 +183,16 @@ export async function startStream(
   return { success: false, reason: 'all_attempts_exhausted' }
 }
 
+/** The result promises of a streamText call that reject together when the stream fails. */
+const RESULT_PROMISES = ['usage', 'totalUsage', 'steps', 'finishReason', 'text', 'response', 'content', 'toolCalls', 'toolResults', 'providerMetadata', 'warnings', 'request'] as const
+
+function observeResultPromises(result: object): void {
+  for (const k of RESULT_PROMISES) {
+    const p: unknown = (result as Record<string, unknown>)[k]
+    if (p && typeof (p as Promise<unknown>).then === 'function') (p as Promise<unknown>).then(undefined, () => {})
+  }
+}
+
 /**
  * Drain a successful stream, collecting tool calls and tokens. Caller
  * is expected to write text chunks to the wire as they come in via the
@@ -192,6 +202,11 @@ export async function consumeStream(
   start: Extract<StreamStart, { success: true }>,
   onText: (delta: string) => void,
 ): Promise<StreamMetadata> {
+  // When a stream fails, the AI SDK rejects every result promise. Those this
+  // function does not reach (it throws at the first) would be unhandled, and
+  // Node exits on an unhandled rejection (the 9 Dec baseline eval died so,
+  // with no message). Observe them all up front; the awaits below still throw.
+  observeResultPromises(start.result)
   // Drain the text stream first; tools and usage settle after. The outcome
   // feeds the provider's circuit breaker (gap F14).
   let produced = false
