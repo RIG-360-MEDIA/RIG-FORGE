@@ -69,7 +69,7 @@ function AreaCheck() {
             const wrong = s.checks.filter((c) => c.status === 'wrong')
             return (
               <section key={s.name} className="space-y-2">
-                <h2 className="font-mono text-[10px] uppercase tracking-widest text-text-muted">Sheet: {s.name} · {s.checks.length} checked{wrong.length ? ` · ${wrong.length} wrong` : ''}</h2>
+                <h2 className="font-mono text-[10px] uppercase tracking-widest text-text-muted">Sheet: {s.name} · {s.checks.length} checked{wrong.length ? ` · ${wrong.length} not matching` : ''}</h2>
                 {wrong.length > 0 && (
                   <ul className="text-xs space-y-0.5">
                     {wrong.map((c, i) => <li key={i}><span className="text-text-primary">{c.label}</span>: says {fmt(c.stated)}, computes to <b>{fmt(c.computed)}</b> ({c.how})</li>)}
