@@ -14,7 +14,7 @@
  * default "trijya".
  */
 
-export const ORG_FEATURES = ['payments', 'proposals', 'taskPlanning'] as const
+export const ORG_FEATURES = ['payments', 'proposals', 'taskPlanning', 'approvals'] as const
 export type OrgFeature = (typeof ORG_FEATURES)[number]
 
 function architectureOrgs(): string[] {
@@ -43,6 +43,7 @@ export function orgHasFeature(organizationId: string | null | undefined, feature
  */
 export function featureForApiPath(pathname: string, method: string): OrgFeature | null {
   if (/^\/api\/projects\/[^/]+\/payments(\/|$)/.test(pathname)) return 'payments'
+  if (/^\/api\/projects\/[^/]+\/approvals(\/|$)/.test(pathname)) return 'approvals'
   if (pathname === '/api/proposals' || pathname.startsWith('/api/proposals/') || pathname === '/api/proposal-settings') return 'proposals'
   if (pathname === '/api/task-templates' || pathname.startsWith('/api/task-templates/')) return 'taskPlanning'
   if (/^\/api\/projects\/[^/]+\/apply-template$/.test(pathname)) return 'taskPlanning'
