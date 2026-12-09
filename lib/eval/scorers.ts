@@ -69,16 +69,21 @@ export function withoutCitations(text: string): string {
   return text.replace(/\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]/g, ' ')
 }
 
-export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit; numbers?: number[] }): { verdict: NumericVerdict; figures: Figure[] } {
+/** A required gold figure, or alternatives any one of which counts (a FAR printed "225" meaning 2.25). */
+export type GoldNumber = number | number[]
+
+export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit; numbers?: GoldNumber[] }): { verdict: NumericVerdict; figures: Figure[] } {
   // Explicit gold figures win (red team 9 Dec: "Clause 4.2: 6 m" was read as
   // 4.2, and "4.5 / 3 / 1.5 / 1.5" checked only 4.5): every one must be stated.
-  const targets = gold.numbers?.length ? gold.numbers.filter((n) => Number.isFinite(n)) : [goldFigure(gold.value)].filter((n): n is number => n !== null)
+  const targets: number[][] = gold.numbers?.length
+    ? gold.numbers.map((n) => (Array.isArray(n) ? n : [n]).filter((x) => Number.isFinite(x))).filter((alts) => alts.length > 0)
+    : [goldFigure(gold.value)].filter((n): n is number => n !== null).map((n) => [n])
   const figures = extractFigures(withoutCitations(answer))
   if (!targets.length) return { verdict: 'missing', figures }
-  const fits = targets.map((t) => figures.some((f) => sameNumber(f.value, t) && unitFits(f.unit, gold.unit)))
+  const fits = targets.map((alts) => alts.some((t) => figures.some((f) => sameNumber(f.value, t) && unitFits(f.unit, gold.unit))))
   if (fits.every(Boolean)) return { verdict: 'correct', figures }
   if (fits.some(Boolean)) return { verdict: 'partial', figures }
-  const target = targets[0]!
+  const target = targets[0]![0]!
   if (figures.some((f) => sameNumber(f.value, target))) return { verdict: 'fatal_wrong_unit', figures }
   // A figure of the same kind that is not the gold value.
   const sameKind = figures.filter((f) => unitFits(f.unit, gold.unit) && !(gold.unit === 'ratio' && f.value > 20))

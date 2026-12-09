@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { goldFigure, isAbstention, isClarification, scoreNumeric, type GoldUnit } from '../lib/eval/scorers'
+import { goldFigure, isAbstention, isClarification, scoreNumeric, type GoldNumber, type GoldUnit } from '../lib/eval/scorers'
 
 const argv = process.argv.slice(2)
 const opt = (name: string, dflt = '') => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1]! : dflt)
@@ -23,7 +23,7 @@ export interface Item {
   type: string
   category?: string
   /** numbers: the figures a correct answer must state (scripts/eval/gold_numbers), when the worded value holds more than one. */
-  expected?: { value?: string; unit?: string; numbers?: number[] }
+  expected?: { value?: string; unit?: string; numbers?: GoldNumber[] }
   expected_behaviour?: string
 }
 type Outcome = 'correct' | 'abstained' | 'wrong' | 'unscored' | 'error'

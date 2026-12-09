@@ -54,7 +54,11 @@ def same(gold: dict, lab: dict) -> bool:
     gn, ln = nums(gv), nums(lv)
     if gn and ln:
         return set(gn) == set(ln) or set(ln) <= set(gn) or set(gn) <= set(ln)
-    return bool(a and b) and (a in b or b in a or a.split()[0] == b.split()[0])
+    # Text: only the same words agree. A substring or the same first word made
+    # "not permitted" agree with "permitted" (red team 9 Dec); every other
+    # text pair goes to the adjudicator.
+    norm = lambda s: " ".join(re.findall(r"[\w.%]+", s))
+    return bool(a and b) and norm(a) == norm(b)
 
 
 def cmd_pack(a) -> int:

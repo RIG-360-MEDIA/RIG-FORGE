@@ -59,6 +59,19 @@ def writer_label(g: dict) -> dict:
     }
 
 
+# Only what both labels carry, in the same form (red team 9 Dec: the writer's
+# label was always "high" with empty notes, so the adjudicator could tell it).
+BLIND_FIELDS = ("id", "behaviour", "value", "unit", "file", "page", "quote")
+
+
+def blinded(label: dict) -> dict:
+    """A label with only the fields both sources fill the same way."""
+    out = {k: label.get(k) for k in BLIND_FIELDS}
+    out["value"] = "" if out["value"] is None else str(out["value"]).strip()
+    out["unit"] = out["unit"] or ""
+    return out
+
+
 def writer_is_a(item_id: str) -> bool:
     return hashlib.sha256(item_id.encode("utf-8")).digest()[0] % 2 == 0
 
@@ -95,6 +108,7 @@ def cmd_pack(a) -> int:
             blind = {**blind, "id": i}
             wa = writer_is_a(i)
             files["items"].write(json.dumps(task[i], ensure_ascii=False) + "\n")
+            w, blind = blinded(w), blinded(blind)
             files["labels-A"].write(json.dumps(w if wa else blind, ensure_ascii=False) + "\n")
             files["labels-B"].write(json.dumps(blind if wa else w, ensure_ascii=False) + "\n")
             files["key"].write(json.dumps({"id": i, "batch": b, "writer": "A" if wa else "B"}) + "\n")

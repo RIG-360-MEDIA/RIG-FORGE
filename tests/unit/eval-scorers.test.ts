@@ -75,3 +75,9 @@ test('several gold figures: all stated is correct, some is partial', () => {
   assert.equal(scoreNumeric('Front 4.5 m, rear 3 m, sides 1.5 m [1].', gold).verdict, 'correct')
   assert.equal(scoreNumeric('Front 4.5 m, rear 6 m [1].', gold).verdict, 'partial')
 })
+
+test('a gold figure may list alternatives (printed 225, meant 2.25)', () => {
+  const gold = { value: '225 vs 275', unit: 'ratio' as const, numbers: [[2.25, 225], [2.75, 275]] }
+  assert.equal(scoreNumeric('2013: FAR 2.25; 2018: FAR 2.75 [1][2].', gold).verdict, 'correct')
+  assert.equal(scoreNumeric('2013: 225; 2018: 275 [1][2].', gold).verdict, 'correct')
+})

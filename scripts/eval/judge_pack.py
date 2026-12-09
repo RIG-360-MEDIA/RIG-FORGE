@@ -26,10 +26,48 @@ import sys
 ABSTAIN = re.compile(r"could not find this|not (?:found|given|stated|covered) in (?:the )?(?:documents|bylaws)|search is unavailable|"
                      r"do not answer bylaw questions from general knowledge|मुझे यह .* में नहीं मिला|उपलब्ध नहीं", re.I)
 FIGURE = re.compile(r"\d")
+# What the answering code writes in place of an absence claim (lib/rag/absence.ts).
+# Only the new code writes it, so it would tell the judge the run: removed.
+NEUTRAL = [
+    re.compile(r"\s*The passages searched do not show this; the document itself may still have it, so open it to check\."),
+    re.compile(r"\s*खोजे गए अंशों में यह नहीं दिखा; दस्तावेज़ में यह फिर भी हो सकता है, इसलिए उसे खोलकर देखें।"),
+    re.compile(r"(?<=\|) Not in the passages searched (?=\|)"),
+    re.compile(r"(?<=\|) खोजे गए अंशों में नहीं (?=\|)"),
+]
+CITATION = re.compile(r"\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]")
+NUMBER = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d+))?(?![\d])")
 
 
 def jl(path: str) -> list[dict]:
     return [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+
+
+def neutral(answer: str) -> str:
+    """The answer without text only one run's code writes (blinding)."""
+    for pat in NEUTRAL:
+        answer = pat.sub(lambda m: "  " if m.group(0).startswith(" Not") or m.group(0).startswith(" खोजे") else "", answer)
+    return answer.strip()
+
+
+def _numbers(text: str) -> set[float]:
+    text = CITATION.sub(" ", text)
+    return {float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else "")) for m in NUMBER.finditer(text)}
+
+
+def code_scored(item: dict, answer: str) -> bool:
+    """Numeric items whose every gold figure the answer states: the code scores them correct.
+    The rest (no gold figure stated) go to the judge, who says wrong or abstained."""
+    if item.get("type") != "numeric":
+        return False
+    exp = item.get("expected") or {}
+    first = NUMBER.search(CITATION.sub(" ", str(exp.get("value") or "")))
+    want = exp.get("numbers") or ([float(first.group(1).replace(",", "") + ("." + first.group(2) if first.group(2) else ""))] if first else [])
+    if not want:
+        return False
+    got = _numbers(answer)
+    close = lambda g, w: abs(g - float(w)) <= 1e-6 * max(1, abs(float(w)))
+    # An entry may be a list of alternatives, any one of which counts.
+    return all(any(close(g, w) for g in got for w in (alts if isinstance(alts, list) else [alts])) for alts in want)
 
 
 def needs_judge(item: dict) -> bool:
@@ -49,14 +87,17 @@ def cmd_pack(a) -> int:
         for r in jl(path):
             g = gold.get(r["id"])
             ans = r.get("answer")
-            if not g or not isinstance(ans, str) or not ans.strip() or ABSTAIN.search(ans) or not needs_judge(g):
+            if not g or not isinstance(ans, str) or not ans.strip() or ABSTAIN.search(ans):
+                continue
+            # Numeric answers without every gold figure go too: the judge says wrong or abstained.
+            if not needs_judge(g) and (g.get("type") != "numeric" or code_scored(g, ans)):
                 continue
             exp = g.get("expected") or {}
             key = hashlib.sha256(f"{run}:{r['id']}".encode()).hexdigest()[:12]
             out.append(({"key": key, "question": g["question"],
                          "gold_answer": exp.get("answer") or exp.get("value"),
                          "gold_quotes": [e.get("quote") for e in g.get("evidence") or [] if e.get("quote")][:4],
-                         "answer": ans[:4000]},
+                         "answer": neutral(ans)[:4000]},
                         {"key": key, "id": r["id"], "run": run}))
     random.Random(20261209).shuffle(out)
     os.makedirs(a.out, exist_ok=True)
