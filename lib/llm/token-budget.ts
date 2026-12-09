@@ -6,9 +6,13 @@
  * an over-long prompt means no answer. Document answers therefore drop their
  * lowest-ranked passages until the prompt plus the output budget fits.
  *
- * The estimate is the connector's (scripts/nas-connector/brain_core.py): by
- * character class, measured on bylaws text with the served model (English
- * 3.6-4.2 characters per token, Hindi 2.1-2.3), rounded to over-estimate.
+ * The estimate is the connector's (scripts/nas-connector/brain_core.py),
+ * calibrated on 488 texts measured with the served model (9 Dec 2026): 480
+ * bylaws passages plus extreme tables. The model splits every ASCII digit
+ * into one token and every Devanagari digit into two, and spends tokens on
+ * gaps between table columns (a table runs at about 1.2 characters per token,
+ * prose at 5), so the estimate weighs character classes separately; it never
+ * under-counted a measured text.
  */
 import type { ModelMessage } from 'ai'
 
@@ -17,17 +21,27 @@ export const BRAIN_CONTEXT_TOKENS = Number(process.env.BRAIN_LLM_CONTEXT_TOKENS 
 export const BRAIN_MAX_OUTPUT_TOKENS = Number(process.env.BRAIN_LLM_MAX_OUTPUT_TOKENS ?? 2_500)
 const CTX_MARGIN = 64
 const MESSAGE_OVERHEAD = 8
-const ASCII_PER_TOKEN = 3.0
-const OTHER_PER_TOKEN = 1.8
+/** Weights: ASCII digit, Devanagari digit, other ASCII symbol, whitespace run, extra whitespace, ASCII letter, other. */
+const OVER = [1.0, 2.0, 0.8, 1.0, 0.7, 1 / 4.5, 1 / 2.0] as const
 
 export function estimateTokens(text: string): number {
-  let ascii = 0
-  let other = 0
+  const f = [0, 0, 0, 0, 0, 0, 0]
+  let prevWs = false
   for (const ch of text) {
-    if (ch.charCodeAt(0) < 128) ascii++
-    else other++
+    if (/\s/u.test(ch)) {
+      f[prevWs ? 4 : 3]!++
+      prevWs = true
+      continue
+    }
+    prevWs = false
+    const c = ch.codePointAt(0)!
+    if (c >= 48 && c <= 57) f[0]!++
+    else if (c >= 0x966 && c <= 0x96f) f[1]!++
+    else if (c < 128 && /[A-Za-z]/.test(ch)) f[5]!++
+    else if (c < 128) f[2]!++
+    else f[6]!++
   }
-  return Math.floor(ascii / ASCII_PER_TOKEN + other / OTHER_PER_TOKEN)
+  return Math.floor(f.reduce((n, x, i) => n + x * OVER[i]!, 0)) + 1
 }
 
 function contentText(m: ModelMessage): string {

@@ -49,12 +49,17 @@ QUEUE_WAIT_S = float(os.environ.get("BRAIN_QUEUE_WAIT_S", "90"))
 TIMEOUT_S = float(os.environ.get("BRAIN_TIMEOUT_S", "240"))
 MAX_BODY = 1_500_000
 
-# Token estimates by character class (measured on bylaws passages with the
-# served model, 9 Dec 2026: English 3.6-4.2 characters per token, Hindi
-# 2.1-2.3). OVER is a safe upper bound for the budget check, UNDER a safe lower
-# bound for spotting a cut.
-ASCII_PER_TOKEN_OVER, OTHER_PER_TOKEN_OVER = 3.0, 1.8
-ASCII_PER_TOKEN_UNDER, OTHER_PER_TOKEN_UNDER = 6.5, 3.5
+# Token estimates from character classes, calibrated on 488 texts measured
+# with the served model (9 Dec 2026): 480 bylaws passages plus extreme tables.
+# The model splits every ASCII digit into one token and every Devanagari digit
+# into two, and spends tokens on gaps between table columns: a table runs at
+# about 1.2 characters per token, an all-Devanagari-digit text at 0.5, prose
+# at 5. Weights per class (ASCII digit, Devanagari digit, other ASCII symbol,
+# whitespace run, extra whitespace in a run, ASCII letter, other character).
+# OVER never under-counted a text (worst 0.9998 of the estimate, median 0.64
+# on passages); UNDER never over-counted (worst 0.87).
+OVER = (1.0, 2.0, 0.8, 1.0, 0.7, 1 / 4.5, 1 / 2.0)
+UNDER = (0.9, 1.8, 0.1, 0.2, 0.0, 1 / 8.0, 1 / 3.5)
 MESSAGE_OVERHEAD = 8          # role and template tokens per message
 CTX_MARGIN = 64
 
@@ -101,11 +106,36 @@ def to_ollama(body: dict) -> tuple[dict, int]:
     return req, predict
 
 
-def char_counts(req: dict) -> tuple[int, int]:
-    """(ASCII characters, other characters) over all messages."""
-    text = "".join(m["content"] for m in req["messages"])
-    ascii_n = sum(1 for ch in text if ord(ch) < 128)
-    return ascii_n, len(text) - ascii_n
+def features(text: str) -> tuple[int, int, int, int, int, int, int]:
+    """(ASCII digits, Devanagari digits, other ASCII symbols, whitespace runs,
+    extra whitespace characters in runs, ASCII letters, other characters)."""
+    ad = dd = p = w = sx = l = o = 0
+    prev_ws = False
+    for ch in text:
+        if ch.isspace():
+            if prev_ws:
+                sx += 1
+            else:
+                w += 1
+            prev_ws = True
+            continue
+        prev_ws = False
+        c = ord(ch)
+        if 48 <= c <= 57:
+            ad += 1
+        elif 0x966 <= c <= 0x96F:
+            dd += 1
+        elif c < 128 and ch.isalpha():
+            l += 1
+        elif c < 128:
+            p += 1
+        else:
+            o += 1
+    return ad, dd, p, w, sx, l, o
+
+
+def _weighted(req: dict, weights: tuple) -> float:
+    return sum(sum(wt * n for wt, n in zip(weights, features(m["content"]))) for m in req["messages"])
 
 
 def prompt_bytes(req: dict) -> int:
@@ -113,13 +143,11 @@ def prompt_bytes(req: dict) -> int:
 
 
 def estimate_over(req: dict) -> int:
-    a, o = char_counts(req)
-    return int(a / ASCII_PER_TOKEN_OVER + o / OTHER_PER_TOKEN_OVER) + MESSAGE_OVERHEAD * len(req["messages"])
+    return int(_weighted(req, OVER)) + 1 + MESSAGE_OVERHEAD * len(req["messages"])
 
 
 def estimate_under(req: dict) -> int:
-    a, o = char_counts(req)
-    return int(a / ASCII_PER_TOKEN_UNDER + o / OTHER_PER_TOKEN_UNDER)
+    return int(_weighted(req, UNDER))
 
 
 def fits(req: dict, predict: int) -> bool:

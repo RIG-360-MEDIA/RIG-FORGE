@@ -14,11 +14,17 @@ test('estimates over-count English and Hindi against measured ratios', () => {
   assert.ok(estimateTokens(hi) >= [...hi].filter((c) => c.charCodeAt(0) >= 128).length / 2.2)
 })
 
+test('number tables are counted safely (every digit and column gap is a token)', () => {
+  // Measured 9 Dec with the served model: 3,960 characters, 3,311 tokens.
+  const table = 'Up to 150   65   1.75   3.0   1.5\n150-300   60   2.00   3.0   2.0\n'.repeat(60)
+  assert.ok(estimateTokens(table) >= 3_311)
+})
+
 test('the output budget counts against the context', () => {
-  const msgs = [{ role: 'user' as const, content: 'x'.repeat(27_000) }]   // ~9,000 tokens
+  const msgs = [{ role: 'user' as const, content: 'x'.repeat(36_000) }]   // ~9,000 tokens by the estimate
   assert.equal(fitsBrain(msgs, 1_000), true)
   assert.equal(fitsBrain(msgs, 4_000), true)                              // capped at the brain's 2,500
-  assert.equal(fitsBrain([{ role: 'user' as const, content: 'x'.repeat(30_000) }], 2_500), false)
+  assert.equal(fitsBrain([{ role: 'user' as const, content: 'x'.repeat(45_000) }], 2_500), false)
 })
 
 test('largestFitting keeps as many passages as fit, never fewer than asked', () => {

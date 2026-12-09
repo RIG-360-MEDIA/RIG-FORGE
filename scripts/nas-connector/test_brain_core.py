@@ -81,7 +81,7 @@ class Truncation(unittest.TestCase):
         self.assertEqual(seen, [])
 
     def test_budget_counts_the_output(self):
-        text = "x" * 29300                                       # ~9,770 tokens by the safe estimate
+        text = "x" * 45000                                       # ~10,000 tokens by the safe estimate
         self.assertTrue(core.fits(core.to_ollama({"messages": [{"role": "user", "content": text}], "max_tokens": 1000})[0], 1000))
         self.assertFalse(core.fits(core.to_ollama({"messages": [{"role": "user", "content": text}], "max_tokens": 2500})[0], 2500))
 
@@ -100,9 +100,18 @@ class Truncation(unittest.TestCase):
         self.assertEqual(core.stats["truncated"] >= 1, True)
 
     def test_half_context_signature(self):
-        req, _ = core.to_ollama({"messages": [{"role": "user", "content": "y" * 20000}]})
+        req, _ = core.to_ollama({"messages": [{"role": "user", "content": "y" * 27000}]})
         self.assertTrue(core.was_cut(req, 12288 // 2 + 2))
         self.assertFalse(core.was_cut(req, 12288 // 2 + 900))
+
+    def test_tables_are_counted_safely(self):
+        # Measured 9 Dec: this table text is 3,960 characters and 3,311 tokens
+        # (every digit and column gap is a token); a per-character rate said 1,320.
+        table = "Up to 150   65   1.75   3.0   1.5\n150-300   60   2.00   3.0   2.0\n" * 60
+        req, _ = core.to_ollama({"messages": [{"role": "user", "content": table}]})
+        self.assertGreaterEqual(core.estimate_over(req), 3311)
+        self.assertLessEqual(core.estimate_under(req), 3311)
+        self.assertFalse(core.was_cut(req, 3311 + 12))
 
     def test_missing_count_is_not_trusted(self):
         req, _ = core.to_ollama({"messages": [{"role": "user", "content": "short"}]})
