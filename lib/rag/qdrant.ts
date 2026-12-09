@@ -18,7 +18,7 @@ import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embedd
 import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
 import { checkIndexVersion } from './index-version'
 import { asRescuedHits, newRescueContext, rerankFirst, rerankRescue, rescuedOnly, rescuePool, type RescueContext } from './rescue'
-import { dedupePassages } from './dedupe'
+import { dedupePassages, defaultCopyPreference, type CopyPreference } from './dedupe'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
@@ -486,6 +486,8 @@ export async function searchChunks(
   minScore: number = MIN_SCORE,
   /** Only passages of these documents (see SearchScope). */
   paths?: string[],
+  /** Which of two equally scored copies of a passage is kept (lib/rag/dedupe.ts). */
+  prefer: CopyPreference<ChunkSearchHit> = defaultCopyPreference,
 ): Promise<ChunkSearchHit[]> {
   // No documents in scope: nothing to find. Never sent as an empty match-any.
   if (paths && paths.length === 0) return []
@@ -506,7 +508,7 @@ export async function searchChunks(
     const p = guardPayload(r.payload as unknown as ChunkPayload)
     if (p) out.push({ ...p, score: r.score })
   }
-  return dedupePassages(out, limit)
+  return dedupePassages(out, limit, prefer)
 }
 
 /** How many more hits a search reads than it returns, before copies are merged (RC9). */
@@ -833,10 +835,15 @@ async function searchConstrainedInner(
     return { hits: await searchChunksHybrid(organizationId, vector, queryText, limit, collection, scope, rescue), constraints, allMatched: true }
   }
   const floor = MIN_SCORE - CONSTRAINED_POOL_MARGIN
+  // Of two equally scored copies of a passage (RC9), the chosen state's own
+  // document, then one in force, then the newer one is kept.
+  const own = (h: ChunkSearchHit) => Number(!!scope?.preferred.has(h.path))
+  const year = (h: ChunkSearchHit) => years?.get(h.path) ?? 0
+  const prefer: CopyPreference<ChunkSearchHit> = (a, b) => own(a) - own(b) || defaultCopyPreference(a, b) || year(a) - year(b)
   // Hybrid path (RAG_HYBRID=1): cross-language and keyword candidates join the
   // pool; the row matching below stays the relevance test. null = off or down.
   const [first, hybrid] = await Promise.all([
-    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths),
+    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, prefer),
     searchWithRagCore(organizationId, queryText, HYBRID_POOL, collection, scope?.paths),
   ])
   let pool = first
@@ -867,7 +874,7 @@ async function searchConstrainedInner(
   // the first search already was this one.
   if (scope?.preferred.size && scope.preferred.size < scope.paths.length) {
     try {
-      merge(await searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, [...scope.preferred]))
+      merge(await searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, [...scope.preferred], prefer))
     } catch (e) {
       console.warn('[rag] state re-search failed:', (e as Error).message)
     }
@@ -878,7 +885,7 @@ async function searchConstrainedInner(
   // भूखण्ड 500 वर्गमीटर एफ0ए0आर0") and merge, keeping each passage's better score.
   try {
     const other = /\p{Script=Devanagari}/u.test(queryText) ? describeConstraints(constraints) : describeConstraintsHindi(constraints)
-    if (other) merge(await searchChunks(organizationId, await embedQuery(other), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths))
+    if (other) merge(await searchChunks(organizationId, await embedQuery(other), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, prefer))
   } catch (e) {
     console.warn('[rag] other-language re-search failed:', (e as Error).message)
   }
@@ -893,7 +900,7 @@ async function searchConstrainedInner(
   if (topicSets.length > 1) {
     await Promise.all(topicSets.flatMap((sub) => [describeConstraints(sub), describeConstraintsHindi(sub)]).filter(Boolean).map(async (text) => {
       try {
-        merge(await searchChunks(organizationId, await embedQuery(text), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths))
+        merge(await searchChunks(organizationId, await embedQuery(text), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, prefer))
       } catch (e) {
         console.warn('[rag] per-topic re-search failed:', (e as Error).message)
       }

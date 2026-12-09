@@ -7,36 +7,110 @@
  * same passage from 25 of them in its top 30, and the clause that answered
  * (NBC 9.5.2: slaughter houses 10 km from an aerodrome) was not in the top 60.
  * The new build reads a near-duplicate document once (services/ingest
- * near_dup.py); this keeps the search right on any index: passages with the
- * same words are one candidate, the best-scored copy.
+ * near_dup.py); this keeps the search right on any index: copies of one
+ * passage are one candidate.
  *
- * Fingerprint: the passage's words without its first and last three (a copy
- * cut a few characters earlier or later starts and ends with a partial
- * word), plus every figure, as a sorted set. Copies match; different
- * clauses, and rows with other figures, do not.
+ * Copies (red team 9 Dec, MAJOR 3): the words IN ORDER. The first version
+ * compared an unordered word set, so a row with its values swapped ("front
+ * 3 m, rear 6 m" / "front 6 m, rear 3 m"), a negation, or two use labels
+ * swapped counted as one passage. Now the shorter passage, without its first
+ * and last EDGE words (a copy cut a few characters earlier or later starts
+ * and ends with a partial word), must appear word for word, in order, in
+ * the longer one, the two may differ in length by at most 2 x EDGE words,
+ * and every figure inside the longer one must be in the shorter one.
+ *
+ * Which copy is kept: the best-scored. Copies within COPY_SCORE_TIE of it
+ * are equally good matches, and then the caller's preference decides (the
+ * chosen state's own document, one in force over a model or draft, the
+ * newer one), in the best copy's place in the order.
  */
 import { createHash } from 'crypto'
+import { documentPriority } from './query-match'
+import { documentYear } from './years'
 
 const EDGE = 3
+/** Below this many words, copies must match word for word (no edge allowance). */
+const SHORT = 2 * EDGE + 8
+/** Words per anchor shingle used to find copy candidates. */
+const K = 4
+/** Copies whose scores differ by at most this are equally good matches. */
+export const COPY_SCORE_TIE = 0.02
 
+function words(text: string): string[] {
+  return text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+(?:\.\d+)?/gu) ?? []
+}
+const hasDigit = (w: string) => /\d/.test(w)
+const inner = (w: string[]) => (w.length > SHORT ? w.slice(EDGE, w.length - EDGE) : w)
+const joined = (w: string[]) => ` ${w.join(' ')} `
+
+/** The passage's words in order, hashed: equal only for the same words in the same order. */
 export function passageFingerprint(text: string): string {
-  const words = text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+(?:\.\d+)?/gu) ?? []
-  const core = words.length > 2 * EDGE + 8 ? words.slice(EDGE, words.length - EDGE) : [...words]
-  // Every figure counts, wherever it is: "FAR 1.75 ..." and "FAR 2.25 ..." differ.
-  for (const w of words) if (/\d/.test(w)) core.push(w)
-  return createHash('sha1').update([...new Set(core)].sort().join(' ')).digest('hex')
+  return createHash('sha1').update(words(text).join(' ')).digest('hex')
 }
 
-/** One hit per fingerprint (the first, i.e. the best-scored when sorted), at most `limit`. */
-export function dedupePassages<T extends { text: string }>(hits: T[], limit = Infinity): T[] {
-  const seen = new Set<string>()
-  const out: T[] = []
-  for (const h of hits) {
-    const f = passageFingerprint(h.text)
-    if (seen.has(f)) continue
-    seen.add(f)
-    out.push(h)
-    if (out.length >= limit) break
+/** Is one passage a copy of the other (see the file comment)? */
+export function isCopy(a: string, b: string): boolean {
+  return copyOf(words(a), words(b))
+}
+
+function copyOf(wa: string[], wb: string[]): boolean {
+  const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa]
+  if (s.length <= SHORT || l.length <= SHORT) return s.length === l.length && s.join(' ') === l.join(' ')
+  if (l.length - s.length > 2 * EDGE) return false
+  if (!joined(l).includes(joined(inner(s)))) return false
+  const sFigures = new Set(s.filter(hasDigit))
+  return inner(l).filter(hasDigit).every((w) => sFigures.has(w))
+}
+
+/** > 0 when `a` is the better copy to keep. */
+export type CopyPreference<T> = (a: T, b: T) => number
+
+/** In force over model, guide or draft documents (documentPriority), then the newer by its name's year. */
+export function defaultCopyPreference<T extends { fileName?: string; path?: string }>(a: T, b: T): number {
+  const prio = (h: T) => (h.fileName ? documentPriority(h.fileName) : 0)
+  const year = (h: T) => (h.path ? documentYear(h.path) ?? 0 : 0)
+  return prio(a) - prio(b) || year(a) - year(b)
+}
+
+/**
+ * One hit per passage, copies merged, in the order given (best first), at
+ * most `limit`. Of copies with scores within COPY_SCORE_TIE of the best
+ * one, the `prefer`red is kept.
+ */
+export function dedupePassages<T extends { text: string; score?: number }>(hits: T[], limit = Infinity, prefer?: CopyPreference<T>): T[] {
+  const kept: Array<{ hit: T; words: string[]; best: number }> = []
+  const exact = new Map<string, number>() // short passages: word sequence -> kept index
+  const shingles = new Map<string, Set<number>>() // every K-shingle of a kept passage
+  const anchors = new Map<string, Set<number>>() // the first K-shingle of a kept passage's inner words
+  const add = (m: Map<string, Set<number>>, k: string, i: number) => (m.get(k) ?? m.set(k, new Set()).get(k)!).add(i)
+  const shingleList = (w: string[]) => w.slice(0, Math.max(0, w.length - K + 1)).map((_, i) => w.slice(i, i + K).join(' '))
+
+  for (const hit of hits) {
+    const w = words(hit.text)
+    let match = -1
+    if (w.length <= SHORT) {
+      match = exact.get(w.join(' ')) ?? -1
+    } else {
+      const candidates = new Set<number>()
+      for (const i of shingles.get(inner(w).slice(0, K).join(' ')) ?? []) candidates.add(i)
+      for (const sh of shingleList(w)) for (const i of anchors.get(sh) ?? []) candidates.add(i)
+      for (const i of [...candidates].sort((x, y) => x - y)) {
+        if (copyOf(w, kept[i]!.words)) { match = i; break }
+      }
+    }
+    if (match >= 0) {
+      const k = kept[match]!
+      const tie = hit.score === undefined || Math.abs(k.best - hit.score) <= COPY_SCORE_TIE
+      if (prefer && tie && prefer(hit, k.hit) > 0) k.hit = hit
+      continue
+    }
+    const i = kept.length
+    kept.push({ hit, words: w, best: hit.score ?? 0 })
+    if (w.length <= SHORT) exact.set(w.join(' '), i)
+    else {
+      for (const sh of shingleList(w)) add(shingles, sh, i)
+      add(anchors, inner(w).slice(0, K).join(' '), i)
+    }
   }
-  return out
+  return kept.slice(0, limit).map((k) => k.hit)
 }

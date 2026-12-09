@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { analyzeQuery } from '../../lib/rag/query-match'
+import { analyzeQuery, withoutFalseFriends } from '../../lib/rag/query-match'
 import { checkRequirements, clarifyingQuestion, isNumericBylawQuestion, stateNotIndexedMessage } from '../../lib/rag/requirements'
 
 const check = (q: string, state: string | null = null) => checkRequirements(q, analyzeQuery(q), state)
@@ -97,4 +97,25 @@ test('analyzeQuery: a slaughter house, ware house or pump house is not a residen
   for (const q of ['How far from an airport must a slaughter house be kept?', 'Setback for a ware house on 1000 sq m', 'Height of a pump house'])
     assert.ok(!analyzeQuery(q).uses.includes('residential'), q)
   assert.ok(analyzeQuery('Setback for a house on 200 sq m').uses.includes('residential'))
+})
+
+// Red team 9 Dec (MAJOR 4): FAR itself must survive the distance blanking.
+test('analyzeQuery: FAR questions that contain "as far", "far from", "this far" or "how far" keep FAR', () => {
+  for (const q of [
+    'Is a basement counted as FAR?',
+    'FAR from the 2025 MDDA bye-laws for a 300 sq m residential plot',
+    'Can the FAR go up from 1.5 to 2 with TDR?',
+    'Increase the FAR from 1.5 to 2: is it allowed?',
+    'Does this FAR include the basement?',
+    'How FAR is calculated for a stilt floor?',
+  ]) assert.ok(analyzeQuery(q).topics.includes('far'), q)
+})
+
+test('analyzeQuery: distances stay distances', () => {
+  for (const q of ['How far should a petrol pump be from a school?', 'Slaughter house: far away from the aerodrome?', 'How far apart must two exits be?', 'far from the boundary wall'])
+    assert.ok(!analyzeQuery(q).topics.includes('far'), q)
+})
+
+test('analyzeQuery: blanking "far from" keeps the place word (a road stays a road)', () => {
+  assert.equal(withoutFalseFriends('far from the road'), ' '.repeat(9) + 'the road')
 })
