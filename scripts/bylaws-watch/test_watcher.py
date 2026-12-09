@@ -154,7 +154,7 @@ class TestCheck(Base):
         r = self.check()
         got = sorted(x.url.rsplit("/", 1)[-1] for x in W.extract_links(self.site.pages["/notices"][2], self.source.url, self.source))
         self.assertEqual(got, ["a.pdf", "h.pdf"])
-        self.assertEqual(r.links, 2)
+        self.assertEqual(r.links, 5)  # health counts every own-host document link, before the word filters
 
     def test_generic_link_words_take_the_row_words(self):
         html = (b"<table><tr><td>17/06/2026</td><td>Uttarakhand Building Bye-laws (Amendment) 2026</td><td><a href='/u/1.pdf'>View (2 MB)</a></td></tr>"
@@ -165,7 +165,7 @@ class TestCheck(Base):
 
     def test_unreachable_robots_disallows(self):
         http = W.Http(self.settings, sleep=self.sleeps.append)
-        http.robots[self.site.base] = "unreachable"
+        http.robots[self.site.base] = "unreachable: URLError: timed out"
         with self.assertRaises(PermissionError):
             http.allowed(self.site.base + "/notices", 0.01)
 

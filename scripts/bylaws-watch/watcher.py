@@ -39,6 +39,7 @@ import os
 import re
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import time
@@ -136,6 +137,9 @@ class Source:
     max_new: int = 10
     enabled: bool = True
     notes: str = ""
+    # Servers without RFC 5746 secure renegotiation (OpenSSL 3 refuses them): allow legacy renegotiation for this source only.
+    tls_legacy: bool = False
+    timeout_s: float = 45.0
 
     def allowed_host(self, url: str) -> bool:
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
@@ -155,6 +159,7 @@ def load_sources(path: Path) -> list[Source]:
             hosts=tuple(h.lower() for h in raw.get("hosts", [])), include=raw.get("include"), exclude=raw.get("exclude"),
             link_pattern=raw.get("link_pattern"), delay_s=float(raw.get("delay_s", 5)), max_new=int(raw.get("max_new", 10)),
             enabled=bool(raw.get("enabled", True)), notes=raw.get("notes", ""),
+            tls_legacy=bool(raw.get("tls_legacy", False)), timeout_s=float(raw.get("timeout_s", 45)),
         )
         if not SOURCE_ID.match(s.id):
             raise ValueError(f"bad source id {s.id!r}")
@@ -173,12 +178,28 @@ def load_sources(path: Path) -> list[Source]:
 # ---------------------------------------------------------------- http
 
 
+CA_EXTRA = HERE / "ca-extra.pem"
+
+
+def tls_context(legacy: bool) -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if CA_EXTRA.exists():
+        ctx.load_verify_locations(str(CA_EXTRA))
+    if legacy:
+        ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+    return ctx
+
+
 class Http:
     """Polite fetching: robots.txt, one host at a time with a delay, caps."""
 
     def __init__(self, settings: Settings, opener=None, sleep=time.sleep, clock=time.monotonic):
         self.s = settings
-        self.opener = opener or urllib.request.build_opener()
+        # Certificate checks stay on. ca-extra.pem adds intermediates that some
+        # government servers fail to send (each chains to a root the system
+        # already trusts, so trust is not widened); see the file's comments.
+        self.opener = opener or urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context(False)))
+        self.legacy_opener = opener or urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context(True)))
         self.sleep = sleep
         self.clock = clock
         self.last: dict[str, float] = {}
@@ -205,37 +226,37 @@ class Http:
                 self.sleep(delay - gap)
         self.last[host] = self.clock()
 
-    def allowed(self, url: str, delay: float) -> bool:
+    def allowed(self, url: str, delay: float, legacy: bool = False) -> bool:
         parts = urllib.parse.urlsplit(url)
         base = f"{parts.scheme}://{parts.netloc}"
         if base not in self.robots:
             rp = urllib.robotparser.RobotFileParser()
             try:
-                status, _h, body = self._get(base + "/robots.txt", delay, max_bytes=512 * 1024, check_robots=False)
+                status, _h, body = self._get(base + "/robots.txt", delay, max_bytes=512 * 1024, check_robots=False, legacy=legacy)
                 if status >= 400:
                     rp = None  # RFC 9309 2.3.1.3: an unavailable robots.txt (4xx) allows everything
                 else:
                     rp.parse(body.decode("utf-8", "replace").splitlines())
             except urllib.error.HTTPError as e:
                 rp = None if 400 <= e.code < 500 else "unreachable"  # 5xx: assume disallowed (RFC 9309 2.3.1.4)
-            except (urllib.error.URLError, TimeoutError, OSError):
-                rp = "unreachable"
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                rp = f"unreachable: {type(e).__name__}: {str(e)[:120]}"
             self.robots[base] = rp  # type: ignore[assignment]
         rp = self.robots[base]
         if rp is None:
             return True
-        if rp == "unreachable":
-            raise PermissionError(f"robots.txt of {base} unreachable: treated as disallowing everything (RFC 9309 2.3.1.4)")
+        if isinstance(rp, str):
+            raise PermissionError(f"robots.txt of {base} {rp}; treated as disallowing everything (RFC 9309 2.3.1.4)")
         return rp.can_fetch(USER_AGENT, url)  # type: ignore[union-attr]
 
-    def _get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, check_robots: bool = True, timeout: float = 45):
-        if check_robots and not self.allowed(url, delay):
+    def _get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, check_robots: bool = True, timeout: float = 45, legacy: bool = False):
+        if check_robots and not self.allowed(url, delay, legacy):
             raise PermissionError(f"robots.txt disallows {url}")
         self._safe_host(url)
         self._wait(urllib.parse.urlsplit(url).netloc, delay)
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*", **(headers or {})})
         try:
-            with self.opener.open(req, timeout=timeout) as resp:
+            with (self.legacy_opener if legacy else self.opener).open(req, timeout=timeout) as resp:
                 final = resp.geturl()
                 if final != url and check_robots:
                     self._safe_host(final)
@@ -248,8 +269,8 @@ class Http:
                 return 304, dict(e.headers or {}), b""
             raise
 
-    def get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None):
-        return self._get(url, delay, max_bytes, headers)
+    def get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, legacy: bool = False, timeout: float = 45):
+        return self._get(url, delay, max_bytes, headers, legacy=legacy, timeout=timeout)
 
 
 # ---------------------------------------------------------------- links
@@ -327,8 +348,10 @@ def is_document(url: str, source: Source) -> bool:
     return bool(source.link_pattern and re.search(source.link_pattern, url, re.I))
 
 
-def extract_links(body: bytes, base_url: str, source: Source) -> list[Link]:
-    """Document links on a listing page, deduplicated, own hosts only, filtered."""
+def extract_links(body: bytes, base_url: str, source: Source, stats: dict | None = None) -> list[Link]:
+    """Document links on a listing page, deduplicated, own hosts only, filtered.
+    stats["raw"]: document links before the word filters (the page's health: 0 after
+    links were seen before means the page changed, not that nothing relevant was posted)."""
     if source.kind == "rss":
         pairs = _rss_links(body)
     else:
@@ -337,10 +360,12 @@ def extract_links(body: bytes, base_url: str, source: Source) -> list[Link]:
         p.close()
         pairs = p.links
     out: dict[str, Link] = {}
+    raw: set[str] = set()
     for href, words in pairs:
         url = _clean_url(base_url, href)
         if not url or not source.allowed_host(url) or not is_document(url, source):
             continue
+        raw.add(url)
         hay = f"{words} {urllib.parse.unquote(url)}"
         if source.include and not re.search(source.include, hay, re.I):
             continue
@@ -348,6 +373,8 @@ def extract_links(body: bytes, base_url: str, source: Source) -> list[Link]:
             continue
         if url not in out or len(words) > len(out[url].words):
             out[url] = Link(url, words)
+    if stats is not None:
+        stats["raw"] = len(raw)
     return list(out.values())
 
 
@@ -465,7 +492,7 @@ def _item(source: Source, link: Link, sha: str, foundAt: str, text: str, previou
 
 
 def fetch_document(http: Http, settings: Settings, source: Source, url: str, headers: dict | None = None):
-    status, h, body = http.get(url, source.delay_s, MAX_PDF_BYTES, headers)
+    status, h, body = http.get(url, source.delay_s, MAX_PDF_BYTES, headers, legacy=source.tls_legacy, timeout=max(source.timeout_s, 120))
     if status == 304:
         return None, h
     sha, path = store_quarantine(settings, body)
@@ -477,8 +504,15 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
     row = db.execute("SELECT * FROM sources WHERE id=?", (source.id,)).fetchone()
     baseline = row is None or row["last_ok"] is None
     try:
-        status, _h, body = http.get(source.url, source.delay_s, MAX_LISTING_BYTES)
-        links = extract_links(body, source.url, source)
+        try:
+            status, _h, body = http.get(source.url, source.delay_s, MAX_LISTING_BYTES, legacy=source.tls_legacy, timeout=source.timeout_s)
+        except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
+            if isinstance(e, urllib.error.HTTPError):
+                raise
+            log(f"{source.id}: {type(e).__name__}, one retry")  # slow government servers: one retry, then a failed check
+            status, _h, body = http.get(source.url, source.delay_s, MAX_LISTING_BYTES, legacy=source.tls_legacy, timeout=source.timeout_s)
+        stats: dict = {}
+        links = extract_links(body, source.url, source, stats)
     except Exception as e:  # recorded as a failed check, never fatal to the run
         err = f"{type(e).__name__}: {str(e)[:250]}"
         log(f"{source.id}: listing failed: {err}")
@@ -494,7 +528,7 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
     items: list[dict] = []
     known = {r["url"]: r for r in db.execute("SELECT * FROM seen WHERE source=?", (source.id,))}
     new_links = [l for l in links if l.url not in known]
-    log(f"{source.id}: {len(links)} document links, {len(new_links)} new{' (baseline: recorded, not queued)' if baseline else ''}")
+    log(f"{source.id}: {stats['raw']} document links, {len(links)} relevant, {len(new_links)} new{' (baseline: recorded, not queued)' if baseline else ''}")
     if not dry:
         for l in links:
             if l.url in known:
@@ -524,10 +558,10 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
             "INSERT INTO sources(id, first_check, last_check, last_ok, failures, last_error, links, max_links) VALUES(?,?,?,?,0,NULL,?,?) "
             "ON CONFLICT(id) DO UPDATE SET last_check=excluded.last_check, last_ok=excluded.last_ok, failures=0, last_error=NULL, "
             "links=excluded.links, max_links=MAX(COALESCE(max_links,0), excluded.links)",
-            (source.id, at, at, at, len(links), len(links)),
+            (source.id, at, at, at, stats["raw"], stats["raw"]),
         )
         db.commit()
-    return CheckResult(source, True, None, len(links), items)
+    return CheckResult(source, True, None, stats["raw"], items)
 
 
 def _take(db, http, settings, source, link: Link, previous: str | None, at: str, extract) -> list[dict]:

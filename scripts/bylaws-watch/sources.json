@@ -12,8 +12,9 @@
     "cdnbbsr.s3waas.gov.in"
    ],
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
-   "notes": "Housing dept G.O.s and bye-law amendments are published here (no own Awas Vibhag site). Static WP (S3WaaS), direct PDFs, dated rows. Verified 2026-12-09.",
-   "delay_s": 5
+   "notes": "Housing dept G.O.s and bye-law amendments are published here (no own Awas Vibhag site). Static WP (S3WaaS), direct PDFs, dated rows. Verified 2026-12-09. TLS handshake slow from t3 (timed out at 45 s once; robots.txt took 13 s): 90 s timeout.",
+   "delay_s": 5,
+   "timeout_s": 90
   },
   {
    "id": "uk-tcp-documents",
@@ -54,7 +55,7 @@
    "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code|आवास|विकास प्राधिकरण|development authority|housing|नियोजन|planning",
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
    "delay_s": 10,
-   "notes": "UP extraordinary gazette, first page = latest. Slow (~30 s). Not building-specific: filtered by words."
+   "notes": "UP extraordinary gazette, first page = latest. Slow (~30 s). Not building-specific: filtered by words. Only the first page (10 latest items) is visible without a postback: a busy day can push an item off it before the daily check."
   },
   {
    "id": "up-lda-home",
@@ -93,8 +94,9 @@
    "url": "https://www.upavp.in/",
    "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code",
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
-   "notes": "UP Awas Vikas Parishad home news. Verified 2026-12-09.",
-   "delay_s": 5
+   "notes": "UP Awas Vikas Parishad home news. Verified 2026-12-09. Disabled: its root (emSign Root CA - G1) is not in t3's trust store; adding a root was not done. UP has 3 other working sources.",
+   "delay_s": 5,
+   "enabled": false
   },
   {
    "id": "up-gnida",
@@ -142,9 +144,9 @@
    "id": "dl-dda-gazette",
    "state": "Delhi",
    "authority": "DDA",
-   "url": "https://www.dda.gov.in/gazette-notifications",
+   "url": "https://dda.gov.in/gazette-notifications",
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
-   "notes": "DDA gazette notifications (MPD / building regulations changes). robots.txt answers 403 = unavailable (4xx) = allowed (RFC 9309 2.3.1.3). Rows not date-sorted: the link-set diff does not care.",
+   "notes": "DDA gazette notifications (MPD / building regulations changes). robots.txt answers 403 = unavailable (4xx) = allowed (RFC 9309 2.3.1.3). Rows not date-sorted: the link-set diff does not care. Use dda.gov.in: the certificate does not cover www.dda.gov.in (hostname mismatch from t3); the server omits its intermediate (in ca-extra.pem).",
    "delay_s": 5
   },
   {
@@ -172,8 +174,9 @@
    "authority": "T&CP MP",
    "url": "https://mptownplan.gov.in/Default.aspx",
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
-   "notes": "T&CP news block, 123 PDFs (NewsPDF/*.pdf), Hindi link words. Verified 2026-12-09.",
-   "delay_s": 5
+   "notes": "T&CP news block, 123 PDFs (NewsPDF/*.pdf), Hindi link words. Verified 2026-12-09. Server lacks RFC 5746 secure renegotiation (OpenSSL 3 refuses): tls_legacy; intermediate GlobalSign GCC R46 DV in ca-extra.pem.",
+   "delay_s": 5,
+   "tls_legacy": true
   },
   {
    "id": "mp-uadd-home",
@@ -245,8 +248,9 @@
     "pdapatiala.in"
    ],
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
-   "notes": "Act & rules PDFs; robots allows all.",
-   "delay_s": 5
+   "notes": "Act & rules PDFs; robots allows all. Server lacks RFC 5746 secure renegotiation: tls_legacy; intermediate Sectigo DV R36 in ca-extra.pem.",
+   "delay_s": 5,
+   "tls_legacy": true
   },
   {
    "id": "in-egazette",
