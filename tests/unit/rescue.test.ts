@@ -1,7 +1,7 @@
 // RC3 (9 Dec 2026): passages the query patterns drop are kept when the reranker finds them relevant.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rerankRescue, selectRescued } from '../../lib/rag/rescue'
+import { rerankFirst, rerankRescue, selectRescued } from '../../lib/rag/rescue'
 
 const P = (id: string, text = id) => ({ id, text })
 
@@ -30,4 +30,12 @@ test('rerankRescue rescues nothing when the reranker fails or is switched off', 
   } finally {
     delete process.env.RAG_RESCUE
   }
+})
+
+test('rerankFirst puts the relevant passages first, then the old order of the rest', async () => {
+  const core = { rerank: async (_q: string, ps: string[]) => ps.map((p) => (p === 'clause' ? 0.9 : p === 'table' ? 0.6 : 0.05)) }
+  const out = await rerankFirst('q', [P('noise'), P('table'), P('other'), P('clause')], (h) => h.id, (rest) => rest, core)
+  assert.deepEqual(out.map((x) => x.id), ['clause', 'table', 'noise', 'other'])
+  const down = { rerank: async () => { throw new Error('down') } }
+  assert.deepEqual((await rerankFirst('q', [P('b'), P('a')], (h) => h.id, (rest) => [...rest].reverse(), down)).map((x) => x.id), ['a', 'b'])
 })

@@ -17,7 +17,8 @@ import { cleanPassage } from './chunk'
 import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
 import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
 import { checkIndexVersion } from './index-version'
-import { rerankRescue } from './rescue'
+import { rerankFirst, rerankRescue } from './rescue'
+import { dedupePassages } from './dedupe'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
@@ -488,9 +489,11 @@ export async function searchChunks(
 ): Promise<ChunkSearchHit[]> {
   // No documents in scope: nothing to find. Never sent as an empty match-any.
   if (paths && paths.length === 0) return []
+  // RC9: the same passage in many documents (36 copies of the BIS model
+  // regulations) counts once, so over-fetch and keep the best copy of each.
   const res = await withCollection(collection, () => getClient().search(collection, {
     vector,
-    limit,
+    limit: Math.min(limit * DUP_OVERFETCH, MAX_FETCH),
     filter: { must: [
       { key: 'organizationId', match: { value: organizationId } },
       ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
@@ -503,8 +506,12 @@ export async function searchChunks(
     const p = guardPayload(r.payload as unknown as ChunkPayload)
     if (p) out.push({ ...p, score: r.score })
   }
-  return out
+  return dedupePassages(out, limit)
 }
+
+/** How many more hits a search reads than it returns, before copies are merged (RC9). */
+const DUP_OVERFETCH = Number(process.env.RAG_DUP_OVERFETCH ?? 3)
+const MAX_FETCH = 600
 
 export interface HybridChunkSearchHit extends ChunkSearchHit {
   matchType: 'vector' | 'hybrid'
@@ -616,7 +623,8 @@ export async function searchChunksHybrid(
   const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
   if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
   const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
-  return rerankInScope(candidates, queryText, limit, scope)
+  const ordered = await rerankFirst(queryText, candidates, (h) => passageKey(h.server, h.path, h.chunkIndex), (others) => rerankInScope(others, queryText, others.length, scope))
+  return ordered.slice(0, limit).map((h) => ({ ...h, matchType: ('matchType' in h ? h.matchType : 'vector') as 'vector' | 'hybrid' }))
 }
 
 // ── Hybrid path (lib/rag/hybrid.ts, RAG_HYBRID=1) ─────────────────────────────

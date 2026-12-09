@@ -62,3 +62,23 @@ export async function rerankRescue<T extends { text: string }>(
     return []
   }
 }
+
+/**
+ * The unconstrained search's order (RC3): a question the patterns read no
+ * topic or use in (an aerodrome distance, a travel distance) was ordered by
+ * vector score and keywords only, and the clause that answers it fell out of
+ * the top 8. The passages the reranker finds relevant go first, best first;
+ * `rest` orders the others as before.
+ */
+export async function rerankFirst<T extends { text: string }>(
+  query: string,
+  candidates: T[],
+  keyOf: (h: T) => string,
+  rest: (others: T[]) => T[],
+  core: Pick<RagCore, 'rerank'> = httpRagCore,
+): Promise<T[]> {
+  const relevant = await rerankRescue(query, candidates, keyOf, new Set(), core)
+  if (!relevant.length) return rest(candidates)
+  const first = new Set(relevant.map(keyOf))
+  return [...relevant.map(({ rerankScore: _r, ...h }) => h as unknown as T), ...rest(candidates.filter((h) => !first.has(keyOf(h))))]
+}
