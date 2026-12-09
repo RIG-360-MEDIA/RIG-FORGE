@@ -145,3 +145,37 @@ test('gold items: supersedes -> current + history; amends -> amended-by; appende
   assert.equal(first.length, 2)
   assert.equal(newLines(first.join('\n') + '\n', sup).length, 0)
 })
+
+test('real case (tcpharyana, 9 Dec 2026): a compiled edition "with amendments upto" supersedes the 2017 code; registry authority name adopted', () => {
+  const text = 'THE HARYANA BUILDING CODE, 2017\nAlongwith amendments upto 13.08.2026\nHaryana Government\nOriginal published on 30.06.2016\n1st Revision: 06.01.2017\n...\nvide memo no. Misc-2339-ULB(Loose)/2026/7/24/2026-2TCP dated 13.08.2026'
+  const p = proposeFromWatch(item({
+    sourceId: 'hr-tcp-home', state: 'Haryana', authority: 'DTCP Haryana', fileName: 'hbc2017_upto_13082026.pdf',
+    anchorText: 'Haryana Building Code-2017 with amendments upto 13.08.2026 13/08/2026', text,
+  }), [
+    cand('hbc2017', { fileName: 'The_Haryana_Building_Code_2017.pdf', jurisdictionState: 'Haryana', authority: 'Town and Country Planning Department, Government of Haryana', notificationNo: 'Misc-138-A-Loose/7/5/2006-2TCP', effectiveFrom: '2017-03-07', year: 2017 }),
+    cand('ahp', { fileName: 'Notification_AFFORDABLE_HOUSING_POLICY_2013.pdf', jurisdictionState: 'Haryana', authority: 'Town and Country Planning Department, Government of Haryana', docType: 'other', effectiveFrom: '2013-08-19' }),
+  ])
+  assert.equal(p.docType, 'bylaw')
+  assert.match(p.evidence.docType!, /compiled edition/)
+  assert.equal(p.effectiveFrom, '2026-08-13')
+  assert.deepEqual([p.link?.kind, p.link?.targetId, p.link?.rule], ['supersedes', 'hbc2017', 'family'])
+  assert.match(p.link!.evidence, /authority read as the registry's/)
+})
+
+test('authority alias is not adopted when two authorities have that name (UP: LDA and GDA bylaws)', () => {
+  const p = proposeFromWatch(item({ state: 'Uttar Pradesh', authority: 'Housing Dept UP', fileName: 'Building Bye-laws 2026.pdf', anchorText: 'Building Bye-laws 2026', text: 'Building Bye-laws\nNotification dated 1 March 2026' }), [
+    cand('lda', { jurisdictionState: 'Uttar Pradesh', authority: 'LDA', fileName: 'Building Bye-laws 2016.pdf', effectiveFrom: '2016-01-01' }),
+    cand('gda', { jurisdictionState: 'Uttar Pradesh', authority: 'GDA', fileName: 'Building Bye-laws 2018.pdf', effectiveFrom: '2018-01-01' }),
+  ])
+  assert.equal(p.link, null)
+})
+
+test('gold names keep the title date and drop the listing date repeated after it', async () => {
+  const { goldItemsFor } = await import('../../lib/registry/watch-gold')
+  const base = { jurisdictionState: 'Haryana', authority: null, docType: 'bylaw', year: 2026, notificationNo: null }
+  const [cur] = goldItemsFor(
+    { ...base, id: 'n1234567x', fileName: 'hbc.pdf', title: 'Haryana Building Code-2017 with amendments upto 13.08.2026 13/08/2026', effectiveFrom: '2026-08-13' },
+    { ...base, id: 'o', fileName: 'The_Haryana_Building_Code_2017.pdf', title: null, effectiveFrom: '2017-03-07', year: 2017 }, 'supersedes', '2026-12-09')
+  assert.equal(cur!.expected.value, 'Haryana Building Code-2017 with amendments upto 13.08.2026')
+  assert.equal(cur!.question, 'Which edition of The Haryana Building Code 2017 applies in Haryana now?')
+})

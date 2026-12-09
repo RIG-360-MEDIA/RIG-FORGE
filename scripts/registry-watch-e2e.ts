@@ -3,7 +3,7 @@
  * against the SANDBOX database (schema dev_perm only), in an isolated test
  * organisation so the real registry (org trijya) is never written.
  *
- *   npx tsx scripts/registry-watch-e2e.ts --env .env.local --item item.json --target <registry id> [--org watch-e2e] [--out DIR] [--cleanup]
+ *   npx tsx scripts/registry-watch-e2e.ts --env .env.local --item item.json --target <registry id> [--org watch-e2e] [--out DIR] [--reset] [--cleanup]
  *
  *   item.json   one item as the box watcher sends it (watcher.py outbox row: url, sha256, text, ...)
  *   --target    the approved trijya row the file should amend / supersede; copied (read-only) into the test org
@@ -15,11 +15,10 @@
  *   4. the older version is now superseded / amended, with a history row
  *   5. approvedToPromote: the NAS folder it would be copied to (nothing is uploaded)
  *   6. gold items for the new-vs-old pair (written to --out, not the real test set)
- * --cleanup deletes the test org's rows afterwards.
+ * --cleanup deletes the test org's registry rows afterwards (history rows are append-only and stay).
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
 
 import { loadEnvFile, requireSandboxUrl } from './lib/sandbox-guard'
 
@@ -46,6 +45,11 @@ async function main() {
 
   const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null)
   await runWithOrg(org, async () => {
+    if (argv.includes('--reset')) {
+      // A re-run: the test org's registry rows from a previous run go first (explicit org filter).
+      const n = await prisma.ragDocument.deleteMany({ where: { organizationId: org } })
+      console.log(`0. reset: ${n.count} registry rows of test org ${org} removed (history rows are append-only and stay)`)
+    }
     // 1. The older version, as an approved row of the test org.
     const copyId = `e2e-${targetId}`
     await prisma.ragDocument.deleteMany({ where: { id: copyId, organizationId: org } })
@@ -93,10 +97,9 @@ async function main() {
     }
     if (argv.includes('--cleanup')) {
       // Explicit org filter on every delete (never rely on the auto-scope for a delete).
-      const ids = (await prisma.ragDocument.findMany({ where: { organizationId: org }, select: { id: true } })).map((r) => r.id)
-      await prisma.ragDocumentHistory.deleteMany({ where: { organizationId: org, documentId: { in: ids } } })
-      const n = await prisma.ragDocument.deleteMany({ where: { organizationId: org, id: { in: ids } } })
-      console.log(`cleanup: ${n.count} test-org rows deleted (run ${randomUUID().slice(0, 8)})`)
+      // RagDocumentHistory is append-only (a database guard): history rows stay, as the audit of this run.
+      const n = await prisma.ragDocument.deleteMany({ where: { organizationId: org } })
+      console.log(`cleanup: ${n.count} test-org registry rows deleted; their history rows stay (append-only)`)
     }
   })
   await prisma.$disconnect()

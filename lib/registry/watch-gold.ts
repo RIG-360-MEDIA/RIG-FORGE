@@ -48,9 +48,17 @@ const KIND: Record<string, string> = {
   amendment: 'amendment', government_order: 'government order', circular: 'circular', gazette: 'gazette notification', act: 'act',
 }
 
-const name = (d: GoldDoc) => (d.title && d.title.length <= 120 ? d.title : d.fileName.replace(/\.pdf$/i, ''))
+const TRAILING_DATE = /\s+\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s*$/
+const ANY_DATE = /\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/
+
+/** The document's name: its title, else its file name. A listing's own date
+ * after a title that already has one ("... upto 13.08.2026 13/08/2026") is dropped. */
+const name = (d: GoldDoc) => {
+  const raw = (d.title && d.title.length <= 120 ? d.title : d.fileName.replace(/\.pdf$/i, '').replace(/_/g, ' ')).trim()
+  const cut = raw.replace(TRAILING_DATE, '')
+  return cut !== raw && ANY_DATE.test(cut) ? cut.trim() : raw
+}
 const when = (d: GoldDoc) => (d.effectiveFrom ? formatDate(d.effectiveFrom) : d.year ? String(d.year) : 'an undated issue')
-const subject = (d: GoldDoc) => `${d.authority ? `${d.authority} ` : ''}${KIND[d.docType] ?? 'document'}`
 
 /** The items one approval adds. `today`: YYYY-MM-DD. */
 export function goldItemsFor(next: GoldDoc, old: GoldDoc, link: 'supersedes' | 'amends', today: string): GoldItem[] {
@@ -67,14 +75,14 @@ export function goldItemsFor(next: GoldDoc, old: GoldDoc, link: 'supersedes' | '
     return [
       {
         ...base, id: `${key}-current`, difficulty: { level: 2, features: ['older_version_conflict', 'new_version'] },
-        question: `Which ${subject(old)} are in force in ${state} now?`,
+        question: `Which edition of ${name(old)} applies in ${state} now?`,
         case: { state, parameter: 'current_version' },
         expected: { value: name(next), unit: 'text', answer: `${name(next)} (${when(next)}), which supersedes ${name(old)} (${when(old)}).` },
         source: src(next, 'notified'), older_source: older, asks_history: false,
       },
       {
         ...base, id: `${key}-history`, difficulty: { level: 3, features: ['older_version', 'history'] },
-        question: `Before ${name(next)} (${when(next)}), which ${subject(old)} applied in ${state}?`,
+        question: `Before ${name(next)} (${when(next)}), which edition of the ${KIND[old.docType] ?? 'document'} applied in ${state}?`,
         case: { state, parameter: 'previous_version' },
         expected: { value: name(old), unit: 'text', answer: `${name(old)} (${when(old)}); it was superseded by ${name(next)}.` },
         source: src(old, 'superseded'), older_source: older, asks_history: true,

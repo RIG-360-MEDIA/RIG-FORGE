@@ -20,7 +20,7 @@
  *   3. Two candidates and nothing to choose, or none: no link; a person picks.
  */
 import { documentDate } from './dates'
-import { type FamilyInput, proposeFamilies } from './families'
+import { type FamilyInput, nameKey, proposeFamilies } from './families'
 import { type RegistryProposal, proposeRegistryEntry } from './propose'
 
 /** What the box sends for one quarantined file. */
@@ -93,7 +93,7 @@ function identifying(n: string): boolean {
   return n.length >= 5 && /\d/.test(n) && /[/-]/.test(n)
 }
 
-const CITED = /(?:notification|g\.?\s?o\.?|government\s+order|order|no\.|संख्या|सं0|शासनादेश|अधिसूचना)\s*(?:no\.?|संख्या|सं0?)?\s*[:\-–]?\s*([0-9०-९][0-9०-९A-Za-zऀ-ॿ/().\-–\s]{3,60}?)(?=\s*(?:,|dated|dt\.?|दिनांक|दि0|$|\n))/gimu
+const CITED = /(?:notification|g\.?\s?o\.?|government\s+order|order|no\.|संख्या|सं0|शासनादेश|अधिसूचना)\s*(?:no\.?|संख्या|सं0?)?\s*[:\-–]?\s*((?:[A-Za-z]{1,8}[-./]?\s?)?[0-9०-९][0-9०-९A-Za-zऀ-ॿ/().\-–\s]{3,60}?)(?=\s*(?:,|dated|dt\.?|दिनांक|दि0|$|\n))/gimu
 
 /** The link word closest to the cited number (a page often has both words, for different orders). */
 function nearestKind(around: string, at: number, len: number): LinkKind | null {
@@ -144,9 +144,37 @@ function numberMatches(cited: string, stored: string | null): boolean {
   return identifying(s) && (s === cited || s.includes(cited) || cited.includes(s))
 }
 
-function familyLink(p: WatchProposal, path: string, candidates: RegistryCandidate[]): { link: WatchLink | null; reason: string | null } {
+/** "with amendments upto 13.08.2026", "as amended up to 2023", "incorporating amendments till ...": a compiled edition. */
+const COMPILED = /(?:along\s*with|alongwith|with|incorporating)\s+(?:all\s+)?amendments?\s+(?:up\s*to|upto|till)\b[^\n]{0,20}|as\s+amended(?:\s+(?:up\s*to|upto|till)\b[^\n]{0,20})?|संशोधित\s+(?:दिनांक\s+)?तक/i
+const CODE_WORDS = /bye?[\s_-]*laws?|building\s*(?:code|rules|regulations)|development\s*(?:control\s*)?regulations|उपविधि|भवन\s*निर्माण/i
+
+/** The words that name the document for family matching: the listing's words (minus the compiled-edition phrase and dates) when they say more than the URL's file name. */
+function familyName(item: WatchItem): string {
+  const words = item.anchorText.replace(COMPILED, ' ').replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, ' ').replace(/\s+/g, ' ').trim()
+  return /[\p{L}]{3,}.*[\p{L}]{3,}/u.test(words) ? `${words}.pdf` : item.fileName
+}
+
+function familyLink(p: WatchProposal, path: string, candidates: RegistryCandidate[], name: string): { link: WatchLink | null; reason: string | null } {
+  const first = familyLinkAs(p, path, candidates, name, p.authority)
+  if (first.link) return first
+  // The source names its authority one way ("DTCP Haryana"), the registry
+  // another ("Town and Country Planning Department, Government of Haryana").
+  // Retry with the registry's name only when exactly one authority in the
+  // state has a document of this name and kind: two or more is ambiguous.
+  const key = nameKey(name, null).join(' ')
+  const kind = (c: { docType: string }) => (c.docType === p.docType ? 'same' : 'other')
+  const authorities = [...new Set(candidates
+    .filter((c) => c.jurisdictionState === p.jurisdictionState && kind(c) === 'same' && c.authority && c.authority !== p.authority && nameKey(c.fileName, c.authority).join(' ') === nameKey(name, c.authority).join(' '))
+    .map((c) => c.authority!))]
+  if (authorities.length !== 1 || !key) return first
+  const second = familyLinkAs(p, path, candidates, name, authorities[0]!)
+  if (second.link) second.link.evidence = `${second.link.evidence}; authority read as the registry's "${authorities[0]}" (source says "${p.authority ?? 'none'}", the only authority with this name in ${p.jurisdictionState})`
+  return second.link ? second : first
+}
+
+function familyLinkAs(p: WatchProposal, path: string, candidates: RegistryCandidate[], name: string, authority: string | null): { link: WatchLink | null; reason: string | null } {
   const self: FamilyInput = {
-    id: '__new__', path, fileName: p.fileName, jurisdictionState: p.jurisdictionState, authority: p.authority,
+    id: '__new__', path, fileName: name, jurisdictionState: p.jurisdictionState, authority,
     docType: p.docType, status: p.status === 'unknown' ? 'notified' : p.status, effectiveFrom: p.effectiveFrom, year: p.year,
     dateSource: p.dateSource, head: '',
   }
@@ -179,6 +207,12 @@ export function proposeFromWatch(item: WatchItem, candidates: RegistryCandidate[
   if (!base.authority && item.authority) evidence.authority = `source ${item.sourceId} is ${item.authority}'s`
   if (item.previousSha256) evidence.changed = `same URL as before, new content (was sha256 ${item.previousSha256.slice(0, 12)}…)`
 
+  // A compiled edition ("with amendments upto ...") is an edition of the code, not an amendment.
+  const head = `${item.anchorText}\n${page.slice(0, 1500)}`
+  if (COMPILED.test(head) && CODE_WORDS.test(head) && (base.docType === 'amendment' || base.docType === 'other' || base.docType === 'gazette')) {
+    base.docType = 'bylaw'
+    evidence.docType = `compiled edition ("${(head.match(COMPILED)?.[0] ?? '').trim().slice(0, 60)}"): an edition of the code, not an amendment`
+  }
   const p: WatchProposal = {
     ...base, jurisdictionState, authority, evidence, path,
     year: d.year ?? base.year,
@@ -200,7 +234,7 @@ export function proposeFromWatch(item: WatchItem, candidates: RegistryCandidate[
     }
   }
   // Rule 2: the family rules.
-  const fam = familyLink(p, path, inState)
+  const fam = familyLink(p, path, inState, familyName(item))
   p.link = fam.link
   p.noLinkReason = fam.link ? null : fam.reason
   return p
