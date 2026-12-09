@@ -52,10 +52,10 @@
    "state": "Uttar Pradesh",
    "authority": "Govt Press UP",
    "url": "https://dpsup.up.gov.in/en/gazette?Gazettelistslug=en-extra-ordinary-gazette",
-   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code|आवास|विकास प्राधिकरण|development authority|housing|नियोजन|planning",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|development authority|विकास प्राधिकरण|आवास|housing|town\\s*(?:and|&)\\s*country|town planning|नगर\\s*(?:एवं ग्राम\\s*)?नियोजन|master\\s*plan|महायोजना|zoning|zonal|setback|floor area|\\bfar\\b|ubbl|unified building|real estate|township|टाउनशिप",
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
    "delay_s": 10,
-   "notes": "UP extraordinary gazette, first page = latest. Slow (~30 s). Not building-specific: filtered by words. Only the first page (10 latest items) is visible without a postback: a busy day can push an item off it before the daily check."
+   "notes": "UP extraordinary gazette, first page = latest. Slow (~30 s). Not building-specific: filtered by words. Only the first page (10 latest items) is visible without a postback: a busy day can push an item off it before the daily check. General-purpose listing: only building / planning words match (not \"rules\" or \"notification\" alone)."
   },
   {
    "id": "up-lda-home",
@@ -154,9 +154,9 @@
    "state": "Delhi",
    "authority": "GNCTD",
    "url": "https://delhi.gov.in/notice-board/archive-notifications",
-   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|amend|amdt|संशोधन|g\\.?\\s?o\\.?\\b|government order|शासनादेश|notification|अधिसूचना|regulation|zoning|zonal|master\\s*plan|महायोजना|policy|नीति|rules|नियम|setback|far\\b|parking|code|ubbl|unified|urban development|dda",
+   "include": "bye-?\\s*laws?|byelaw|building|भवन|उपविधि|development authority|विकास प्राधिकरण|आवास|housing|town\\s*(?:and|&)\\s*country|town planning|नगर\\s*(?:एवं ग्राम\\s*)?नियोजन|master\\s*plan|महायोजना|zoning|zonal|setback|floor area|\\bfar\\b|ubbl|unified building|real estate|township|टाउनशिप",
    "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
-   "notes": "All Delhi govt notifications: filtered by words.",
+   "notes": "All Delhi govt notifications: filtered by words. General-purpose listing: only building / planning words match (not \"rules\" or \"notification\" alone).",
    "delay_s": 5
   },
   {

@@ -313,6 +313,15 @@ class TestSources(unittest.TestCase):
             self.assertTrue(s.url.startswith("https://") or s.url.startswith("http://"), s.id)
             self.assertGreaterEqual(s.delay_s, 3, f"{s.id}: be polite")
 
+    def test_general_listings_match_building_words_only(self):
+        src = {s.id: s for s in W.load_sources(W.HERE / "sources.json")}["up-dpsup-extraordinary"]
+        html = ("<table>" + "".join(f"<tr><td>{t}</td><td><a href='/g/{i}.pdf'>View</a></td></tr>" for i, t in enumerate([
+            "Uttar Pradesh Goods and Services Tax (Amendment) Ordinance, 2026", "Uttar Pradesh Industrial Relations Rules, 2026",
+            "In partial modification of Notification No. 5-4(1)/78, the name of the district", "Uttar Pradesh Building Construction and Development Bye-laws (Amendment) 2026",
+            "लखनऊ विकास प्राधिकरण महायोजना 2031 में संशोधन"])) + "</table>").encode()
+        got = [l.url.rsplit("/", 1)[-1] for l in W.extract_links(html, "https://dpsup.up.gov.in/en/gazette", src)]
+        self.assertEqual(got, ["3.pdf", "4.pdf"])
+
     def test_bad_sources_are_refused(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "s.json"
