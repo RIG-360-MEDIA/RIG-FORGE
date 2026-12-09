@@ -96,3 +96,24 @@ def test_ocr_reads_rendered_text():
 def test_digit_lookalikes():
     text, n = ocr.fix_digit_lookalikes("upto S00 | 20i7 | 50i-750 | Side | is | 500 | Sl | 4i5i")
     assert text == "upto 500 | 2017 | 501-750 | Side | is | 500 | Sl | 4i5i" and n == 3
+
+
+def test_d3_bulk_gpu_only_at_night():
+    from datetime import datetime
+    day = datetime(2026, 12, 9, 14, 30, tzinfo=store.IST)
+    night = datetime(2026, 12, 9, 23, 0, tzinfo=store.IST)
+    early = datetime(2026, 12, 10, 6, 59, tzinfo=store.IST)
+    assert not store.bulk_gpu_allowed(True, day)
+    assert store.bulk_gpu_allowed(True, night)
+    assert store.bulk_gpu_allowed(True, early)
+    assert store.bulk_gpu_allowed(False, day)  # owner-approved day run
+    assert store.seconds_to_night(day) == 7 * 3600 + 30 * 60
+    assert store.seconds_to_night(night) == 0
+
+
+def test_d3_default_is_night_only(monkeypatch):
+    from forge_ingest.config import Settings
+    monkeypatch.delenv("FORGE_INGEST_GPU_NIGHT_ONLY", raising=False)
+    assert Settings().gpu_night_only is True
+    monkeypatch.setenv("FORGE_INGEST_GPU_NIGHT_ONLY", "0")
+    assert Settings().gpu_night_only is False

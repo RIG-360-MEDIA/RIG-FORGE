@@ -133,6 +133,20 @@ def is_night(now: datetime | None = None) -> bool:
     return h >= 22 or h < 7
 
 
+def bulk_gpu_allowed(night_only: bool, now: datetime | None = None) -> bool:
+    """Decision D-3: may bulk embedding use the shared GPU now?"""
+    return not night_only or is_night(now)
+
+
+def seconds_to_night(now: datetime | None = None) -> int:
+    """Seconds until 22:00 IST (0 at night)."""
+    t = (now or datetime.now(IST)).astimezone(IST)
+    if is_night(t):
+        return 0
+    start = t.replace(hour=22, minute=0, second=0, microsecond=0)
+    return int((start - t).total_seconds())
+
+
 class Embedder:
     """multilingual-e5-large through the connector, "passage: " prefix. Small
     batches by day, larger at night; waits while the shared GPU is busy or the
@@ -160,7 +174,18 @@ class Embedder:
             time.sleep(1)
         return min(lows)
 
+    def _wait_for_night(self):
+        """D-3: by day, bulk embedding waits for the night window."""
+        if bulk_gpu_allowed(getattr(self.s, "gpu_night_only", False)):
+            return
+        wait = seconds_to_night()
+        self.log(f"  D-3: bulk GPU work waits for night (22:00 IST), {wait // 60} min")
+        while not bulk_gpu_allowed(self.s.gpu_night_only):
+            time.sleep(min(300, max(30, seconds_to_night())))
+        self.waited_s += wait
+
     def _wait_for_room(self):
+        self._wait_for_night()
         if time.time() - self._checked < 30:
             return
         self._checked = time.time()

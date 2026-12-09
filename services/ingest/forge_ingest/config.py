@@ -23,6 +23,10 @@ class Settings:
     embed_batch_night: int = field(default_factory=lambda: int(_env("FORGE_INGEST_EMBED_BATCH_NIGHT", "32")))
     # Pause embedding while the shared GPU is this busy (ROBIN, searches).
     gpu_busy_pct: int = field(default_factory=lambda: int(_env("FORGE_INGEST_GPU_BUSY_PCT", "60")))
+    # Decision D-3 (docs/DECISIONS.md): bulk GPU embedding only at night (IST
+    # 22:00-07:00); by day the GPU is ROBIN's and live search's. Parsing and
+    # OCR (CPU) go on by day. Set 0 only for a run the owner allows by day.
+    gpu_night_only: bool = field(default_factory=lambda: _env("FORGE_INGEST_GPU_NIGHT_ONLY", "1") != "0")
     work_dir: str = field(default_factory=lambda: os.path.expanduser(_env("FORGE_INGEST_WORK", "~/forge-ingest/work")))
     # deploy/tesseract1.sh runs ~/ocr/bin/tesseract on one thread (OCR pages run in a pool).
     tesseract_cmd: str = field(default_factory=lambda: os.path.expanduser(_env("FORGE_INGEST_TESSERACT", "~/forge-ingest/current/deploy/tesseract1.sh")))
