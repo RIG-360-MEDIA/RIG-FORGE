@@ -31,7 +31,13 @@ write_status() { # ok stamp bytes error
 fail() { echo "[$(date -Is)] OFFBOX FAILED: $1" >&2; write_status false "${STAMP:-}" 0 "$1"; exit 1; }
 
 [ -f "$BACKUP_DIR/status.json" ] || fail "no status.json in $BACKUP_DIR"
-read -r OK STAMP < <(python3 - "$BACKUP_DIR/status.json" <<'PY'
+# Freeze status.json once: a manual backup during this run rewrites it, and
+# the folder, the checksums and backup-status.json must all describe the same
+# backup (9 Dec 2026: a 07:21 manual backup made a good copy fail its check).
+FROZEN="$(mktemp)"
+trap 'rm -f "$FROZEN"' EXIT
+cp "$BACKUP_DIR/status.json" "$FROZEN"
+read -r OK STAMP < <(python3 - "$FROZEN" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
 snaps = s.get("snapshots") or []
@@ -45,11 +51,11 @@ PY
 echo "[$(date -Is)] copying $STAMP to $HOST:$RDIR"
 "${SSH[@]}" "$HOST" "mkdir -p '$RDIR/$STAMP'" || fail "cannot reach $HOST"
 rsync -a --partial --timeout=900 -e "${SSH[*]}" "$BACKUP_DIR/$STAMP/" "$HOST:$RDIR/$STAMP/" || fail "rsync failed"
-rsync -a --timeout=120 -e "${SSH[*]}" "$BACKUP_DIR/status.json" "$HOST:$RDIR/$STAMP/backup-status.json" || fail "status copy failed"
+rsync -a --timeout=120 -e "${SSH[*]}" "$FROZEN" "$HOST:$RDIR/$STAMP/backup-status.json" || fail "status copy failed"
 
 # Verify on t8: every snapshot's SHA-256 must equal the one recorded at backup.
 expect="$(python3 -c 'import json,sys
-for x in json.load(open(sys.argv[1]))["snapshots"]: print(x["sha256"] + "  " + x["file"].split("/",1)[1])' "$BACKUP_DIR/status.json")"
+for x in json.load(open(sys.argv[1]))["snapshots"]: print(x["sha256"] + "  " + x["file"].split("/",1)[1])' "$FROZEN")"
 printf '%s\n' "$expect" | "${SSH[@]}" "$HOST" "cd '$RDIR/$STAMP' && sha256sum -c --quiet -" || fail "checksum mismatch on $HOST"
 bytes="$("${SSH[@]}" "$HOST" "du -sb '$RDIR/$STAMP' | cut -f1")" || bytes=0
 
