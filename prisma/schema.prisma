@@ -1359,3 +1359,45 @@ model RateLimitCounter {
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
+
+/// Statutory approvals and NOCs of a project (sanction, fire, AAI, environment,
+/// completion, occupancy ...), with dates and validity. lib/approvals/rules.ts.
+/// Table: prisma/manual/2026-12-09-project-approvals.sql.
+model ProjectApproval {
+  id             String    @id @default(cuid())
+  organizationId String    @default("rig360") // tenancy anchor (auto-scoped, see lib/db.ts)
+  projectId      String
+  kind           String
+  title          String?
+  authority      String?
+  referenceNo    String?
+  status         String    @default("not_started")
+  appliedOn      DateTime? @db.Date
+  decidedOn      DateTime? @db.Date
+  validUntil     DateTime? @db.Date
+  nextActionOn   DateTime? @db.Date
+  note           String?
+  lastReminder   String?
+  createdBy      String
+  updatedBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, projectId], map: "ProjectApproval_org_project_idx")
+  @@index([status, validUntil], map: "ProjectApproval_status_validUntil_idx")
+}
+
+/// Every change to an approval: status, dates, the authority's queries, notes.
+model ProjectApprovalEvent {
+  id             String   @id @default(cuid())
+  organizationId String   @default("rig360")
+  approvalId     String
+  projectId      String
+  userId         String
+  status         String
+  change         Json
+  note           String?
+  createdAt      DateTime @default(now())
+
+  @@index([approvalId, createdAt], map: "ProjectApprovalEvent_approval_idx")
+}
