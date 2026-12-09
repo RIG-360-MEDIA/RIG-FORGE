@@ -41,6 +41,9 @@ importers:
       cookie:
         specifier: 0.6.0
         version: 0.6.0
+      diff:
+        specifier: ^8.0.4
+        version: 8.0.4
       google-auth-library:
         specifier: ^10.6.2
         version: 10.6.2
@@ -908,6 +911,10 @@ packages:
 
   didyoumean@1.2.2:
     resolution: {integrity: sha512-gxtyfqMg7GKyhQmb056K7M3xszy/myH8w+B4RT+QXBQsvAOdc3XymqDDPHx1BgPgsdAA5SIifona89YtRATDzw==}
+
+  diff@8.0.4:
+    resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
+    engines: {node: '>=0.3.1'}
 
   dingbat-to-unicode@1.0.2:
     resolution: {integrity: sha512-R0bRerYzy/EZP6QzD3Hkl6JjUDA1Mnn+pd928w0nWjPzihnbAR6dcjGJGiRyznj5E4S1duEKzWrTqw02DPcdzg==}
@@ -2669,6 +2676,8 @@ snapshots:
   dfa@2.0.0: {}
 
   didyoumean@1.2.2: {}
+
+  diff@8.0.4: {}
 
   dingbat-to-unicode@1.0.2: {}
 

@@ -71,6 +71,9 @@ export default function BylawsDocumentList({ state, area }: { state?: string; ar
               <span className="rounded border border-border-default px-1 text-[10px] uppercase tracking-wide" title={`Amended by ${d.amendedBy.join(', ')}`}>Amended</span>
             )}
             {d.latest && <span className="text-[10px] uppercase tracking-wide text-emerald-700">Latest</span>}
+            {(d.superseded || d.latest || d.amendedBy.length > 0) && (
+              <a href={`/dashboard/redline?path=${encodeURIComponent(d.path)}`} className="text-[10px] uppercase tracking-wide text-text-secondary underline hover:text-text-primary">Compare versions</a>
+            )}
           </li>
         ))}
       </ul>

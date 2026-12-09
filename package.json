@@ -38,6 +38,7 @@
     "ai": "^6.0.191",
     "bcryptjs": "2.4.3",
     "cookie": "0.6.0",
+    "diff": "^8.0.4",
     "google-auth-library": "^10.6.2",
     "googleapis": "^172.0.0",
     "jsonwebtoken": "9.0.2",
