@@ -496,14 +496,46 @@ def extract(table: TableIn) -> tuple:
     return out, skips
 
 
-def single_table_only(cands: list) -> list:
+def table_claims(table: TableIn) -> set:
+    """Every (parameter, use, terrain) a table gives values for, read
+    leniently and including rows (or whole tables) the extractor skips: a
+    table whose rows could not be read still says the rule is not one
+    table's alone (UP prints FAR for built-up and new areas in two tables)."""
+    cols = classify(table)
+    params = [c for c in cols if c.role == "param"]
+    if not params:
+        return set()
+    labels = [c for c in cols if c.role in ("serial", "use", "label")]
+    ctx = " ".join([table.caption, *table.context])
+    terrain = "hills" if re.search(r"hill|पर्वतीय|पहाड़ी", low(ctx)) else None
+    base = set(uses_in(table.caption)) | set(uses_in(" ".join(table.context[-2:])))
+    out, section = set(), set()
+    for row in table.rows:
+        row = list(row) + [""] * (len(cols) - len(row))
+        label = " ".join(norm(row[c.index]) for c in labels)
+        if not any(norm(row[c.index]) for c in params):
+            if label.strip():
+                section = set(uses_in(label))
+            continue
+        for use in set(uses_in(label)) | section | base:
+            for c in params:
+                if norm(row[c.index]):
+                    for p in (["setback_side1", "setback_side2"] if c.parameter == "setback_side" else [c.parameter]):
+                        out.add((p, use, terrain))
+    return out
+
+
+def single_table_only(cands: list, claims: dict | None = None) -> list:
     """(candidate, ok, reason) for a document's candidates. When two tables of
     one document both give a parameter for a use (a general table and one for
-    hill areas or special developments), which applies depends on context the
-    row does not carry: none of them answers."""
-    tables: dict = {}
+    hill areas, built-up and new areas), which applies depends on context the
+    row does not carry: none of them answers. claims: {(parameter, use,
+    terrain): {table ids}} from table_claims over ALL the document's tables."""
+    tables: dict = {k: set(v) for k, v in (claims or {}).items()}
     for c in cands:
-        key = (c.parameter, c.use_type, c.conditions.get("terrain"))
-        tables.setdefault(key, set()).add(c.table_id)
-    return [(c, len(tables[(c.parameter, c.use_type, c.conditions.get("terrain"))]) == 1,
-             "" if len(tables[(c.parameter, c.use_type, c.conditions.get("terrain"))]) == 1 else "several_tables") for c in cands]
+        tables.setdefault((c.parameter, c.use_type, c.conditions.get("terrain")), set()).add(c.table_id)
+    out = []
+    for c in cands:
+        n = len(tables[(c.parameter, c.use_type, c.conditions.get("terrain"))])
+        out.append((c, n == 1, "" if n == 1 else "several_tables"))
+    return out

@@ -58,5 +58,6 @@ export function candidateToRow(c: Candidate): RuleRow {
     valueText: c.parameter === 'parking' ? c.value_text : null, unitSi: c.unit_si,
     page: c.verified_page ?? c.page_start, originalText: c.original_text, effectiveFrom: null, effectiveTo: null,
     subUse: c.sub_use || null, tableLabel: c.table_label || null, printed: c.parameter === 'parking' ? null : c.value_text,
+    columnLabel: c.parameter === 'parking' ? null : c.unit_printed || null,
   }
 }

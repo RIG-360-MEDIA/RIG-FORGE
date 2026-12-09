@@ -79,7 +79,7 @@ export function ruleAnswerText(rows: RuleRow[]): string {
   const where = [r0.tableLabel, r0.subUse ? `row "${r0.subUse}"` : null].filter(Boolean).join(', ')
   const conds = [bandText(r0.plotArea, 'sq m plot'), bandText(r0.roadWidth, 'm road'), r0.terrain ? `${r0.terrain} areas` : '']
     .filter(Boolean).join(', ')
-  const lines = rows.map((r) => `- ${LABEL[r.parameter]}: **${valueOf(r)}**`)
+  const lines = rows.map((r) => `- ${r.columnLabel?.trim() || LABEL[r.parameter]}: **${valueOf(r)}**`)
   return [
     `As per **${r0.documentName}**${where ? ` (${where})` : ''}, page ${r0.page}, for ${r0.useType.replace('_', ' ')} use${conds ? ` (${conds})` : ''}:`,
     ...lines,

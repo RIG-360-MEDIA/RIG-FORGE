@@ -43,6 +43,8 @@ export interface RuleRow {
   tableLabel?: string | null
   /** The value as printed ("1.80"), when it differs from the number. */
   printed?: string | null
+  /** The column header the value sits under ("Base FAR"). */
+  columnLabel?: string | null
 }
 
 export interface RuleQuery {
