@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (!token) return errorResponse('Authentication required', 401)
   const rlClaims = await verifyActiveToken(token)
   if (!rlClaims) return errorResponse('Invalid or expired session', 401)
-  const limited = rateLimitResponse(rlClaims.userId, 'nas-file')
+  const limited = await rateLimitResponse(rlClaims.userId, 'nas-file')
   if (limited) return limited
   if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
 
