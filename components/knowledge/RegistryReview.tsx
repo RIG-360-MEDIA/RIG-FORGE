@@ -33,7 +33,7 @@ interface ListData {
 }
 
 const TYPES = ['bylaw', 'master_plan', 'zoning_regulation', 'national_code', 'model_regulation', 'amendment', 'government_order', 'circular', 'gazette', 'act', 'bill', 'guidance', 'other']
-const STATUSES = ['draft', 'notified', 'amended', 'superseded', 'withdrawn', 'unknown']
+const STATUSES = ['draft', 'notified', 'amended', 'superseded', 'withdrawn', 'model', 'unknown']
 
 /** Registry review (plan S1.4.3): filter, open, edit, accept, reject, bulk accept. */
 export default function RegistryReview() {

@@ -22,7 +22,7 @@ const FIELDS: FieldDef[] = [
   { key: 'jurisdictionCity', label: 'City', kind: 'text' },
   { key: 'authority', label: 'Authority', kind: 'text' },
   { key: 'docType', label: 'Type', kind: 'select', options: ['bylaw', 'master_plan', 'zoning_regulation', 'national_code', 'model_regulation', 'amendment', 'government_order', 'circular', 'gazette', 'act', 'bill', 'guidance', 'other'] },
-  { key: 'status', label: 'Status', kind: 'select', options: ['draft', 'notified', 'amended', 'superseded', 'withdrawn', 'unknown'] },
+  { key: 'status', label: 'Status', kind: 'select', options: ['draft', 'notified', 'amended', 'superseded', 'withdrawn', 'model', 'unknown'] },
   { key: 'notificationNo', label: 'Notification no.', kind: 'text' },
   { key: 'gazetteDate', label: 'Gazette date', kind: 'date' },
   { key: 'effectiveFrom', label: 'Effective from', kind: 'date' },
