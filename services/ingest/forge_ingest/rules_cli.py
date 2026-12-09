@@ -100,7 +100,9 @@ def tables_from_pdf(path: str, document_id: str, file_name: str = "") -> list:
     PL.OCR_WORKERS = 1
     audit = {"timings": {}, "languages": ["en"]}
     real_ocr = PL.ocr.ocr_image
-    PL.ocr.ocr_image = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no OCR in rules runs"))
+    # No OCR here: a scanned page gives an empty, failed result and is dropped
+    # (its rows could not be checked against a text layer anyway).
+    PL.ocr.ocr_image = lambda *a, **k: PL.ocr.OcrResult("", 0.0, "skipped-in-rules-run", 0)
     try:
         blocks = PL.process_pdf(s, path, audit)
     finally:
