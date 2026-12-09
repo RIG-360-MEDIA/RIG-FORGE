@@ -33,6 +33,16 @@ SCAN_IMAGE_SHARE = 0.7
 LEGACY_SHARE = 0.05
 DEP_START_MAX = 0.05
 DICT_HIT_MIN = 0.15
+# A Latin-script page of real English hits the dictionary on 0.9+ of its words
+# (27,000 kept pages, 9 Dec 2026: 99.7% at 0.5 or more). The NBC 2016 VOL1 /
+# VOL 2 font cipher ("GB !JURGLI_GHIJK*JY*NPTIOK") scored 0.15-0.3 and was kept.
+DICT_HIT_MIN_LATIN = 0.5
+# Share of the page's characters that are symbols prose and tables rarely use
+# (!"#$&'*+<=>?@[\]^`{}~). Clean bylaws (Maharashtra DCR, NEC 2023): under 5% on
+# 99.5% of pages; the NBC cipher: 5% or more on 97%, including 53 pages whose
+# all-caps garbage passed the dictionary test at 0.8+.
+NOISE_SHARE_MAX = 0.06
+_NOISE = re.compile("[" + re.escape("!\"#$&'*+<=>?@[]^`{}~" + chr(92)) + "]")
 MIN_WORDS_FOR_DICT = 12
 
 # Fallback dictionary when wordfreq is not installed: the commonest English and
@@ -81,6 +91,7 @@ class PageMetrics:
     image_coverage: float
     invisible_share: float
     legacy_fonts: tuple
+    noise_share: float = 0.0
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -112,6 +123,7 @@ def text_stats(text: str) -> dict:
         "dep_start_rate": dep / max(1, len(deva_words)),
         "dict_hit": hits / max(1, len(dict_words)),
         "words": len(dict_words),
+        "noise_share": len(_NOISE.findall(nonsp)) / max(1, len(nonsp)),
     }
 
 
@@ -127,6 +139,7 @@ def page_metrics(page, kruti_fonts: set) -> PageMetrics:
         chars=st["chars"], letters=st["letters"], deva_share=round(st["deva_share"], 4),
         dep_start_rate=round(st["dep_start_rate"], 4), legacy_share=round(legacy_chars / span_chars, 4),
         kruti_share=round(kruti_chars / span_chars, 4), dict_hit=round(st["dict_hit"], 4), words=st["words"],
+        noise_share=round(st["noise_share"], 4),
         image_coverage=round(page.image_coverage, 4), invisible_share=round(invisible / span_chars, 4),
         legacy_fonts=tuple(sorted(legacy)),
     )
@@ -144,8 +157,12 @@ def decide(m: PageMetrics) -> tuple:
         return CONVERT, "legacy font: " + (", ".join(m.legacy_fonts[:3]) or "Kruti Dev by its words")
     if m.deva_share >= 0.2 and m.dep_start_rate > DEP_START_MAX:
         return OCR, f"broken Unicode Devanagari ({m.dep_start_rate:.0%} of words start with a vowel sign)"
+    if m.noise_share >= NOISE_SHARE_MAX and m.chars >= 200:
+        return OCR, f"text layer is a font cipher or noise ({m.noise_share:.0%} stray symbols)"
     if m.words >= MIN_WORDS_FOR_DICT and m.dict_hit < DICT_HIT_MIN:
         return OCR, f"text layer is not language ({m.dict_hit:.0%} dictionary hits)"
+    if m.words >= MIN_WORDS_FOR_DICT and m.deva_share < 0.2 and m.dict_hit < DICT_HIT_MIN_LATIN:
+        return OCR, f"Latin text layer is not language ({m.dict_hit:.0%} dictionary hits)"
     return KEEP, "clean text layer"
 
 
