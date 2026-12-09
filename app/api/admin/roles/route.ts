@@ -5,6 +5,7 @@ import { isAdminRole } from '@/lib/auth'
 import { authenticateActive, authenticateCapable } from '@/lib/authz'
 import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 import { areValidCapabilities, can } from '@/lib/permissions'
+import { recordAdminAction } from '@/lib/audit/admin-audit'
 
 /**
  * GET /api/admin/roles — list this org's custom roles (any admin may view).
@@ -69,6 +70,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       data: { name: trimmed, baseRole: base, permissions: permissions as string[], isExternal: isExternal === true },
       select: { id: true, name: true, baseRole: true, permissions: true, isExternal: true },
     })
+    await recordAdminAction({ actorId: payload.userId, action: 'role.create', targetType: 'role', targetId: role.id, summary: `Role "${role.name}" created (base ${role.baseRole})`, after: { name: role.name, baseRole: role.baseRole, permissions: role.permissions, isExternal: role.isExternal } })
     return successResponse(role, 201)
   } catch (error) {
     console.error('[POST /api/admin/roles]', error)
