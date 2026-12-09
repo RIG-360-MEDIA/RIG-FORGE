@@ -38,7 +38,7 @@ total = len(docs)
 settled = 0
 if os.path.exists(sys.argv[2]):
     c = sqlite3.connect(sys.argv[2])
-    settled = c.execute("select count(*) from files where status in ('done','failed','skipped','duplicate')").fetchone()[0]
+    settled = c.execute("select count(*) from files where status in ('done','failed','skipped','duplicate','near_duplicate')").fetchone()[0]
 print(total, settled)
 PY
 )
