@@ -30,7 +30,9 @@ const withAnswers = argv.includes('--answers')
 /** Items answered at once (the brain serves 2 Forge calls at a time). */
 const concurrency = Math.max(1, Number(opt('concurrency', '1')))
 /** Only these ids (comma-separated), or the first N items. */
-const onlyIds = opt('only', '') ? new Set(opt('only', '').split(',').map((s) => s.trim()).filter(Boolean)) : null
+// --only-file: ids in a file (commas or new lines); a long --only list is over the Windows command-line limit.
+const onlyText = opt('only-file', '') ? fs.readFileSync(opt('only-file', ''), 'utf8') : opt('only', '')
+const onlyIds = onlyText ? new Set(onlyText.split(/[,\r\n]+/).map((s) => s.trim()).filter(Boolean)) : null
 const limitItems = Number(opt('limit', '0'))
 /** A rows file of an interrupted run: its items are not run again. */
 const resumeFile = opt('resume', '')
