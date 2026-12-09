@@ -25,8 +25,12 @@ export type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number]
 /** Where a date came from (same list as RagDocument_dateSource_valid). */
 export const DATE_SOURCES = ['title_page', 'gazette_ref', 'file_name_estimated', 'folder_estimated', 'manual'] as const
 
-/** 'amended' exists only with the versions SQL (it widens RagDocument_status_valid). */
-export const VERSIONED_STATUSES = ['amended'] as const
+/**
+ * Statuses that exist only with the later SQL (each widens RagDocument_status_valid):
+ * 'amended' (2026-12-08-rag-registry-versions.sql) and 'model', a model text
+ * not law by itself, such as BIS SP 73:2023 (2026-12-09-rag-registry-model-status.sql).
+ */
+export const VERSIONED_STATUSES = ['amended', 'model'] as const
 
 type Kind = 'text' | 'longtext' | 'date' | 'year' | 'docType' | 'status' | 'id' | 'languages' | 'dateSource'
 
@@ -201,7 +205,7 @@ export function parseFilters(q: URLSearchParams): ListFilters {
   return {
     state: state ? state.slice(0, 100) : undefined,
     docType: pick(q.get('docType'), DOC_TYPES),
-    status: pick(q.get('status'), DOC_STATUSES),
+    status: pick(q.get('status'), [...DOC_STATUSES, ...VERSIONED_STATUSES]),
     reviewStatus: pick(q.get('reviewStatus'), REVIEW_STATUSES),
     missingDate: q.get('missingDate') === '1',
     q: text ? text.slice(0, 200) : undefined,
