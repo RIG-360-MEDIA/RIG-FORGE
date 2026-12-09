@@ -754,7 +754,14 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
         return CheckResult(source, False, err, None, [])
 
     items: list[dict] = []
-    known = {r["url"]: r for r in db.execute("SELECT * FROM seen WHERE source=?", (source.id,))}
+    # Known to ANY source: two listings of one department often link the same
+    # files (tcpharyana home and What's New), and a URL is recorded once.
+    urls = [l.url for l in links]
+    known: dict[str, sqlite3.Row] = {}
+    for i in range(0, len(urls), 500):
+        chunk = urls[i:i + 500]
+        for r in db.execute(f"SELECT * FROM seen WHERE url IN ({','.join('?' * len(chunk))})", chunk):
+            known[r["url"]] = r
     new_links = [l for l in links if l.url not in known]
     log(f"{source.id}: {stats['raw']} document links, {len(links)} relevant, {len(new_links)} new{' (baseline: recorded, not queued)' if baseline else ''}")
     if not dry:

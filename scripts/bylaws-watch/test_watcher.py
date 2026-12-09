@@ -155,6 +155,18 @@ class TestCheck(Base):
         # Queued once: the next check does not queue it again.
         self.assertEqual(self.check().items, [])
 
+    def test_a_file_linked_by_two_sources_is_not_new_to_the_second(self):
+        self.site.listing([("/a.pdf", "Bye-laws notification")])
+        self.check()  # baseline of the first source
+        other = W.Source(id="uk-other", state="Uttarakhand", authority=None, url=self.site.base + "/news", delay_s=0.01)
+        self.site.pages["/news"] = (200, {}, b"<a href='/x.pdf'>Bye-laws circular</a>")
+        W.check_source(self.db, self.http, self.settings, other, extract=self.extract)  # baseline of the second
+        self.site.pages["/news"] = (200, {}, b"<a href='/x.pdf'>Bye-laws circular</a><a href='/a.pdf'>Bye-laws notification</a>")
+        self.site.pages["/a.pdf"] = (200, {}, PDF_A)
+        r = W.check_source(self.db, self.http, self.settings, other, extract=self.extract)
+        self.assertEqual(r.items, [])
+        self.assertNotIn("/a.pdf", [h[0] for h in self.site.hits])
+
     def test_filters_and_foreign_hosts(self):
         self.site.listing([
             ("/a.pdf", "Bye-laws notification"), ("/t.pdf", "Tender for bye-laws printing"), ("/r.pdf", "Recruitment notification"),
