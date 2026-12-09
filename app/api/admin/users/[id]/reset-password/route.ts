@@ -7,6 +7,7 @@ import { authenticateCapable } from '@/lib/authz'
 import { can } from '@/lib/permissions'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { encryptSecret } from '@/lib/secret-box'
+import { recordAdminAction } from '@/lib/audit/admin-audit'
 
 function generateSecurePassword(): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -78,6 +79,7 @@ export async function POST(
       },
     })
 
+    await recordAdminAction({ actorId: caller.userId, action: 'user.password_reset', targetType: 'user', targetId, summary: `${target.name}: password reset to a temporary one` })
     return successResponse({ temporaryPassword: newTempPassword })
   } catch (error) {
     console.error('[POST /api/admin/users/[id]/reset-password]', error)

@@ -1359,3 +1359,23 @@ model RateLimitCounter {
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
+
+/// Admin audit log (feature 12). Append-only: a trigger refuses UPDATE and
+/// DELETE (prisma/manual/2026-12-09-admin-audit.sql). Written by
+/// lib/audit/admin-audit.ts; secrets are redacted before writing.
+model AdminAuditLog {
+  id             String   @id @default(cuid())
+  organizationId String   @default("rig360") // tenancy anchor (auto-scoped, see lib/db.ts)
+  actorId        String
+  action         String
+  targetType     String
+  targetId       String?
+  summary        String
+  before         Json?
+  after          Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt], map: "AdminAuditLog_org_createdAt_idx")
+  @@index([targetId], map: "AdminAuditLog_targetId_idx")
+  @@index([actorId, createdAt], map: "AdminAuditLog_actor_idx")
+}
