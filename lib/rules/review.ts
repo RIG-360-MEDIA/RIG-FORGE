@@ -11,7 +11,7 @@
 import type { RuleParameter } from './find-rule'
 
 export const PARAMETERS: readonly RuleParameter[] = [
-  'far', 'ground_coverage', 'setback_front', 'setback_rear', 'setback_side1', 'setback_side2', 'height', 'floors', 'parking', 'other',
+  'far', 'far_max', 'ground_coverage', 'setback_front', 'setback_rear', 'setback_side1', 'setback_side2', 'height', 'floors', 'parking', 'other',
 ]
 export const UNITS_SI = ['ratio', 'percent', 'm', 'count', 'storeys', 'none'] as const
 export const TERRAINS = ['plains', 'hills'] as const
@@ -107,7 +107,7 @@ export function validateRule(input: Record<string, unknown>): { ok: true; value:
   if (value !== null && (!Number.isFinite(value) || value < 0)) return { ok: false, error: 'value must be a number, 0 or more' }
   const valueText = text(input.valueText, 500)
   if (value === null && !valueText) return { ok: false, error: 'Give a value, or the text of the rule when it is not one number' }
-  if (value !== null && parameter === 'far' && value > 20) return { ok: false, error: 'FAR above 20 is not plausible; check the table' }
+  if (value !== null && (parameter === 'far' || parameter === 'far_max') && value > 20) return { ok: false, error: 'FAR above 20 is not plausible; check the table' }
   if (value !== null && parameter === 'ground_coverage' && value > 100) return { ok: false, error: 'Ground coverage above 100% is not possible' }
   const unitSi = input.unitSi as RuleInput['unitSi']
   if (!(UNITS_SI as readonly string[]).includes(unitSi)) return { ok: false, error: `unit must be one of ${UNITS_SI.join(', ')}` }

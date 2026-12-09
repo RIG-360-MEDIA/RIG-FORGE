@@ -38,6 +38,7 @@ interface RawRule {
   tableLabel: string | null
   printedValue: string | null
   unitPrinted: string | null
+  areaType: string | null
 }
 
 function band(isNull: boolean, lo: string | null, hi: string | null, loInc: boolean | null, hiInc: boolean | null): Band | null {
@@ -55,7 +56,7 @@ export async function loadRules(organizationId: string, state: string, parameter
             lower(r."roadWidthRange")::text AS rw_lo, upper(r."roadWidthRange")::text AS rw_hi,
             lower_inc(r."roadWidthRange") AS rw_lo_inc, upper_inc(r."roadWidthRange") AS rw_hi_inc, r."roadWidthRange" IS NULL AS rw_null,
             r."value"::text AS value, r."valueText", r."unitSi", r."page", r."originalText", r."effectiveFrom", r."effectiveTo",
-            r."subUse", r."tableLabel", r."printedValue", r."unitPrinted"
+            r."subUse", r."tableLabel", r."printedValue", r."unitPrinted", r."conditions"->>'area' AS "areaType"
        FROM "Rule" r
        JOIN "RagDocument" d ON d."id" = r."documentId"
       WHERE r."organizationId" = $1 AND r."reviewStatus" IN ('approved', 'verified') AND r."parameter" = $3
@@ -71,5 +72,6 @@ export async function loadRules(organizationId: string, state: string, parameter
     effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo),
     subUse: r.subUse, tableLabel: r.tableLabel, printed: r.printedValue,
     columnLabel: r.parameter === 'parking' ? null : r.unitPrinted,
+    areaType: r.areaType === 'built_up' || r.areaType === 'non_built_up' ? r.areaType : null,
   }))
 }

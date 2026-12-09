@@ -37,7 +37,7 @@ test('D1: plain lookups get a plan; comparisons, history and arithmetic do not',
 test('D1: setbacks: one side, or all four', () => {
   assert.deepEqual(plan('Front setback for a 300 sq m residential plot')?.parameters, ['setback_front'])
   assert.deepEqual(plan('Setbacks for a 300 sq m residential plot')?.parameters, ['setback_front', 'setback_rear', 'setback_side1', 'setback_side2'])
-  assert.deepEqual(plan('Maximum FAR and ground coverage for a residential plot of 250 sq m')?.parameters, ['far', 'ground_coverage'])
+  assert.deepEqual(plan('Maximum FAR and ground coverage for a residential plot of 250 sq m')?.parameters, ['far_max', 'ground_coverage'])
 })
 
 test('D1: the row whose band holds the plot answers, cited to its page', () => {
@@ -79,4 +79,28 @@ test('D1: all four setbacks must resolve from one document', () => {
   assert.equal(answerFromRows(by(rows.slice(0, 3)), plan('Setbacks for a 200 sq m residential plot')!).kind, 'none')
   const mixed = [...rows.slice(0, 3), sb('setback_side2', 1.5, 'other')]
   assert.equal(answerFromRows(by(mixed), plan('Setbacks for a 200 sq m residential plot')!).kind, 'none')
+})
+
+test('D1: base and maximum FAR are separate lookups', () => {
+  assert.deepEqual(plan('Base FAR for group housing on a 30 m road in a non-built-up area')?.parameters, ['far'])
+  assert.deepEqual(plan('Base FAR and max FAR for group housing on a 30 m road in a non-built-up area')?.parameters, ['far', 'far_max'])
+  // a document with base and maximum FAR: "maximum" never reads the base column
+  const rows = [row({ parameter: 'far', value: 1.5, columnLabel: 'Base FAR' })]
+  assert.equal(answerFromRows(by(rows), plan('Maximum FAR for a residential plot')!).kind, 'none')
+})
+
+test('D1: built-up and non-built-up rows answer only a question naming that area', () => {
+  const p = plan('Group housing in a non-built-up area on a 30 m road: base FAR?')!
+  assert.equal(p.areaType, 'non_built_up')
+  assert.equal(plan('Hotel in a built-up area on a 20 m road under LDA: base FAR?')?.areaType, 'built_up')
+  assert.equal(plan('How much built-up area can I build on a 300 sq m residential plot?'), null) // a quantity, not a place
+  const rows = [
+    row({ useType: 'group_housing', roadWidth: band(24, 45, false, true), value: 1.5, areaType: 'built_up' }),
+    row({ useType: 'group_housing', roadWidth: band(24, 45, false, true), value: 2.5, areaType: 'non_built_up' }),
+  ]
+  const a = answerFromRows(by(rows), p)
+  assert.ok(a.kind === 'answer' && a.rows[0]!.value === 2.5 && a.text.includes('non-built-up areas'))
+  // no area named: rows that split by area do not answer
+  assert.equal(answerFromRows(by(rows), plan('Group housing on a 30 m road: base FAR?')!).kind, 'none')
+  assert.equal(answerFromRows(by(rows.slice(0, 1)), plan('Group housing on a 30 m road: base FAR?')!).kind, 'none')
 })

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 EXTRACTOR_VERSION = "rules-extract v1"
@@ -184,12 +185,13 @@ def classify(table: TableIn) -> list:
             col.role = "other_key"  # height bands: the lookup has no height input yet
         elif _OTHER_KEY.search(t) and banded:
             col.role = "other_key"
+        elif _PARKING.search(t):
+            # before FAR: "Parking per 100 m2 of permissible FAR area" is parking
+            col.role, col.parameter, col.unit_si = "param", "parking", "count"
         elif _FAR.search(t):
             col.role, col.parameter, col.unit_si = ("ignore", "", "") if _FAR_OTHER.search(t) else ("param", "far", "ratio")
         elif _COVER.search(t):
             col.role, col.parameter, col.unit_si = "param", "ground_coverage", "percent"
-        elif _PARKING.search(t):
-            col.role, col.parameter, col.unit_si = "param", "parking", "count"
         elif _HEIGHT.search(t) and not _HEIGHT_NOT.search(t):
             if _STOREYS.search(t) and not _METRES.search(t):
                 col.role = "ignore"
@@ -212,6 +214,24 @@ def classify(table: TableIn) -> list:
     for col in cols:
         if col.role == "param":
             seen.setdefault(col.parameter, []).append(col)
+    # Base and maximum FAR side by side (UP 2025): two parameters, not two
+    # readings of one.
+    far = seen.get("far", [])
+    if len(far) == 2:
+        base = [c for c in far if re.search(r"\bbas(?:e|ic)\b", low(c.header))]
+        top = [c for c in far if re.search(r"\bmax", low(c.header))]
+        if len(base) == 1 and len(top) == 1 and base[0] is not top[0]:
+            top[0].parameter = "far_max"
+            seen["far"], seen["far_max"] = base, top
+    # A table that prints a base FAR (even in a merged header cell): its
+    # "Max. FAR" column is the maximum, never the plain FAR.
+    all_headers = low(" ".join(header_text(table.header, c) for c in range(ncols)))
+    if re.search(r"\bbas(?:e|ic)\s+f\.?\s?a\.?\s?r|\bbfar\b", all_headers):
+        for col in list(seen.get("far", [])):
+            if re.search(r"\bmax", low(col.header)) and not re.search(r"\bbas(?:e|ic)\b", low(col.header)):
+                col.parameter = "far_max"
+                seen["far"].remove(col)
+                seen.setdefault("far_max", []).append(col)
     for p, cs in seen.items():
         if len(cs) > 1 and not (p == "setback_side" and len(cs) == 2):
             for col in cs:
@@ -224,13 +244,13 @@ def classify(table: TableIn) -> list:
 
 # ── bands ────────────────────────────────────────────────────────────────────
 
-_UNITS_IN_BAND = re.compile(r"(sq\.?\s*m(?:t|tr|eter|etre)?s?\.?|sqm|m\s*2|m²|square\s+met(?:er|re)s?|hect(?:are)?s?|\bha\b|sq\.?\s*ft\.?|sq\.?\s*yds?\.?|mtrs?\.?|met(?:er|re)s?|\bm\b\.?|वर्ग\s*मी(?:टर)?\.?|मी(?:टर)?\.?|meter)")
+_UNITS_IN_BAND = re.compile(r"(sq\.?\s*m(?:t|tr|eter|etre)?s?\.?|sqm|m\s*2|m²|square\s+met(?:er|re)s?|hect(?:are)?s?|\bha\b|sq\.?\s*ft\.?|sq\.?\s*yds?\.?|mtrs?\.?|met(?:er|re)s?|(?<![a-z])m\b\.?|वर्ग\s*मी(?:टर)?\.?|मी(?:टर)?\.?|meter)")
 
 
 def parse_band(cell: str):
     """A range cell -> (lo, hi, lo_inclusive, hi_inclusive), hi = inf when
     open, or None. Only whole-cell forms; anything else is not a band."""
-    s = low(cell)
+    s = low(cell).replace("–", "-").replace("—", "-").replace("=>", ">=").replace("=<", "<=")
     s = re.sub(r"\(.*?\)", " ", s)
     s = _UNITS_IN_BAND.sub(" ", s)
     s = re.sub(r"\s+", " ", s).strip(" .:;,")
@@ -243,6 +263,7 @@ def parse_band(cell: str):
         (rf"^(?:above|more\s+than|over|exceeding|>)\s*{n}(?:\s*(?:and\s+above|&\s*above))?$", lambda m: (f(m[1]), math.inf, False, False)),
         (rf"^{n}\s*से\s+अधिक$", lambda m: (f(m[1]), math.inf, False, False)),
         (rf"^(?:>=|≥)\s*{n}$", lambda m: (f(m[1]), math.inf, True, False)),
+        (rf"^(?:>=|≥)\s*{n}\s*(?:to|-)\s*{n}$", lambda m: (f(m[1]), f(m[2]), True, True)),
         (rf"^{n}\s*(?:and\s+above|&\s*above|or\s+more|and\s+more|\+|एवं\s+अधिक|और\s+अधिक)$", lambda m: (f(m[1]), math.inf, True, False)),
         (rf"^{n}\s*and\s+above\s+but\s+(?:below|less\s+than)\s*{n}$", lambda m: (f(m[1]), f(m[2]), True, False)),
         (rf"^(?:above|more\s+than|over|exceeding|>)\s*{n}\s*(?:to|-|upto|up\s+to|and\s+up\s*to|but\s+not\s+exceeding|and\s+not\s+exceeding)\s*{n}$",
@@ -302,7 +323,7 @@ def parse_value(cell: str, parameter: str):
         return None
     v = float(m[1].replace(",", ""))
     unit = (m[2] or "").strip()
-    if parameter == "far" and (unit or not 0 < v <= 20):
+    if parameter in ("far", "far_max") and (unit or not 0 < v <= 20):
         return None
     if parameter == "ground_coverage":
         if unit and unit not in ("%", "percent", "प्रतिशत"):
@@ -364,6 +385,31 @@ def use_of_label(label: str) -> str | None:
     return use_of(" ".join(norm(label).split()[:4]))
 
 
+_NON_BUILT = re.compile(r"non[\s-]*built(?:[\s-]*up)?|new\s+areas?|undeveloped\s+areas?")
+_BUILT = re.compile(r"built[\s-]*up|\(built\)|developed\s+areas?")
+
+
+def area_of(text: str) -> str | None:
+    """'built_up' or 'non_built_up' when a text names one of the two (UP prints
+    separate FAR rows for built-up and new areas), None when it names both or
+    neither."""
+    t = low(text)
+    non = bool(_NON_BUILT.search(t))
+    built = bool(_BUILT.search(_NON_BUILT.sub(" ", t)))
+    if non == built:
+        return None
+    return "non_built_up" if non else "built_up"
+
+
+def row_area(label: str, table_area: str | None) -> str | None:
+    """A row's area: its own label first; a label naming both areas covers
+    both, whatever the caption says."""
+    own = area_of(label)
+    if own or re.search(r"built", low(label)):
+        return own
+    return table_area
+
+
 # ── rows ─────────────────────────────────────────────────────────────────────
 
 _COLNUM = re.compile(r"^\(\s*\d{1,2}\s*\)$|^\d{1,2}$")
@@ -419,6 +465,7 @@ def extract(table: TableIn) -> tuple:
     clause = " > ".join(norm(h) for h in table.context[-2:])
     terrain = "hills" if re.search(r"\bhill|पर्वतीय|पहाड़ी", low(" ".join([table.caption, *table.context]))) else None
 
+    table_area = area_of(" ".join([table.caption, *table.context[-2:]]))
     section, last_label = "", ""
     out = []
     for i, row in enumerate(table.rows):
@@ -472,6 +519,7 @@ def extract(table: TableIn) -> tuple:
             road = scale_band(band, road_cols[0].factor)
         text = verbalise(table.header, row)
         sub_use = label if label and label != section else ""
+        area = row_area(label, table_area)
         for c in params:
             cell = param_cells[c.index]
             if not cell or cell in ("-", "--", "—"):
@@ -491,51 +539,99 @@ def extract(table: TableIn) -> tuple:
                     unit_printed=unit_printed or (c.header[:40] if c.unit_si != "count" else ""), unit_si=c.unit_si,
                     original_text=text,
                     conditions={**cond, **({"eachSide": True} if c.parameter == "setback_side" else {}),
-                                **({"section": section} if section else {}), **({"terrain": terrain} if terrain else {})},
+                                **({"section": section} if section else {}), **({"terrain": terrain} if terrain else {}),
+                                **({"area": area} if area else {})},
                 ))
     return out, skips
 
 
 def table_claims(table: TableIn) -> set:
+    """See claim_rows: the keys alone."""
+    return set(claim_rows(table))
+
+
+def family(parameter: str) -> str:
+    """Base and maximum FAR (and FSI) are one family for the several-tables
+    guard: a table printing only a basic FSI still says another table's
+    maximum is not the whole story."""
+    return "far" if parameter in ("far", "far_max") else parameter
+
+
+def claim_uses(text: str) -> set:
+    """Uses a text names, as one_use reads them: "Residential - Group
+    Housing" is group housing, not also plain residential."""
+    found = set(uses_in(text))
+    return found - {"residential"} if "group_housing" in found else found
+
+
+_SERIAL_TOKEN = re.compile(r"^\(?(?:[ivxlc]{1,6}|\d{1,3}|[a-z])\)?[.)]?$", re.I)
+
+
+def claim_rows(table: TableIn) -> Counter:
     """Every (parameter, use, terrain) a table gives values for, read
     leniently and including rows (or whole tables) the extractor skips: a
     table whose rows could not be read still says the rule is not one
     table's alone (UP prints FAR for built-up and new areas in two tables)."""
     cols = classify(table)
-    params = [c for c in cols if c.role == "param"]
+    # A FAR pair the extractor cannot tell apart still claims; premium,
+    # purchasable or TDR columns (parameter "") are not the FAR rule.
+    params = [(c.index, family(c.parameter)) for c in cols if c.role == "param" or (c.role == "ignore" and c.parameter == "far")]
     if not params:
-        return set()
+        return Counter()
     labels = [c for c in cols if c.role in ("serial", "use", "label")]
     ctx = " ".join([table.caption, *table.context])
-    terrain = "hills" if re.search(r"hill|पर्वतीय|पहाड़ी", low(ctx)) else None
-    base = set(uses_in(table.caption)) | set(uses_in(" ".join(table.context[-2:])))
-    out, section = set(), set()
+    terrain = "hills" if re.search(r"\bhill|पर्वतीय|पहाड़ी", low(ctx)) else None
+    table_area = area_of(" ".join([table.caption, *table.context[-2:]]))
+    base = claim_uses(table.caption) | claim_uses(" ".join(table.context[-2:]))
+    out, section, last = Counter(), set(), ""
     for row in table.rows:
         row = list(row) + [""] * (len(cols) - len(row))
-        label = " ".join(norm(row[c.index]) for c in labels)
-        if not any(norm(row[c.index]) for c in params):
+        label = " ".join(norm(row[c.index]) for c in labels).strip() or last
+        last = label
+        if not any(norm(row[i]) for i, _ in params):
             if label.strip():
-                section = set(uses_in(label))
+                section = claim_uses(label)
             continue
-        for use in set(uses_in(label)) | section | base:
-            for c in params:
-                if norm(row[c.index]):
-                    for p in (["setback_side1", "setback_side2"] if c.parameter == "setback_side" else [c.parameter]):
-                        out.add((p, use, terrain))
+        area = row_area(label, table_area)
+        keys = set()
+        # The row's use from the head of its label, as extract() reads it: a
+        # long label listing many activities does not claim them all.
+        head = " ".join([w for w in label.split() if not _SERIAL_TOKEN.match(w)][:4])
+        for use in claim_uses(head) | section | base:
+            for i, param in params:
+                cell = norm(row[i])
+                if re.search(r"\d", cell) and not (param == "far" and re.search(r"%|percent", low(cell))):
+                    for p in (["setback_side1", "setback_side2"] if param == "setback_side" else [param]):
+                        keys.add((p, use, terrain, area))
+        out.update(keys)
     return out
 
 
-def single_table_only(cands: list, claims: dict | None = None) -> list:
+def single_table_only(cands: list, claims: dict | None = None, rows_claimed: dict | None = None) -> list:
     """(candidate, ok, reason) for a document's candidates. When two tables of
     one document both give a parameter for a use (a general table and one for
     hill areas, built-up and new areas), which applies depends on context the
     row does not carry: none of them answers. claims: {(parameter, use,
-    terrain): {table ids}} from table_claims over ALL the document's tables."""
+    terrain, area): {table ids}} from table_claims over ALL the document's tables."""
     tables: dict = {k: set(v) for k, v in (claims or {}).items()}
+    key_of = lambda c: (family(c.parameter), c.use_type, c.conditions.get("terrain"), c.conditions.get("area"))  # noqa: E731
+    got = Counter((c.table_id, key_of(c)) for c in {(c.table_id, c.row_index, key_of(c)): c for c in cands}.values())
+
+    def complete(table_id: str, keys: list) -> bool:
+        # Every row the table gives for these keys became a candidate: then
+        # nothing is missing, and which row applies is settled at answer time
+        # (bands, sub-use, the same value), as it is inside one table.
+        return rows_claimed is not None and all(got[(table_id, k)] >= rows_claimed.get((table_id, k), 0) for k in keys)
+
     for c in cands:
-        tables.setdefault((c.parameter, c.use_type, c.conditions.get("terrain")), set()).add(c.table_id)
+        tables.setdefault(key_of(c), set()).add(c.table_id)
     out = []
     for c in cands:
-        n = len(tables[(c.parameter, c.use_type, c.conditions.get("terrain"))])
-        out.append((c, n == 1, "" if n == 1 else "several_tables"))
+        p, u, t, a = key_of(c)
+        # A row for built-up areas is not contradicted by another table's row
+        # for new areas; a row (or table) naming no area covers both.
+        keys = [k for k in tables if k[:3] == (p, u, t) and (a is None or k[3] is None or k[3] == a)]
+        ids = set().union(*[tables[k] for k in keys])
+        ok = len(ids) == 1 or all(complete(i, keys) for i in ids)
+        out.append((c, ok, "" if ok else "several_tables"))
     return out

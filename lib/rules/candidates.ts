@@ -59,5 +59,6 @@ export function candidateToRow(c: Candidate): RuleRow {
     page: c.verified_page ?? c.page_start, originalText: c.original_text, effectiveFrom: null, effectiveTo: null,
     subUse: c.sub_use || null, tableLabel: c.table_label || null, printed: c.parameter === 'parking' ? null : c.value_text,
     columnLabel: c.parameter === 'parking' ? null : c.unit_printed || null,
+    areaType: c.conditions?.area === 'built_up' ? 'built_up' : c.conditions?.area === 'non_built_up' ? 'non_built_up' : null,
   }
 }
