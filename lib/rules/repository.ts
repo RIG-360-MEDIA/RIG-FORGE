@@ -56,7 +56,7 @@ export async function loadRules(organizationId: string, state: string, parameter
             lower(r."roadWidthRange")::text AS rw_lo, upper(r."roadWidthRange")::text AS rw_hi,
             lower_inc(r."roadWidthRange") AS rw_lo_inc, upper_inc(r."roadWidthRange") AS rw_hi_inc, r."roadWidthRange" IS NULL AS rw_null,
             r."value"::text AS value, r."valueText", r."unitSi", r."page", r."originalText", r."effectiveFrom", r."effectiveTo",
-            r."subUse", r."tableLabel", r."printedValue", r."unitPrinted", r."conditions"->>'area' AS "areaType"
+            r."subUse", r."tableLabel", r."printedValue", r."unitPrinted", r."otherConditions"->>'area' AS "areaType"
        FROM "Rule" r
        JOIN "RagDocument" d ON d."id" = r."documentId"
       WHERE r."organizationId" = $1 AND r."reviewStatus" IN ('approved', 'verified') AND r."parameter" = $3

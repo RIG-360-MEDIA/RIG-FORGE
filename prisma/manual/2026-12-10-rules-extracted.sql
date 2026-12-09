@@ -7,7 +7,7 @@
 -- immutable under Rule_guard). Both 'approved' and 'verified' rows answer,
 -- only from documents in force (lib/rules/repository.ts).
 --
--- An extracted row's conditions JSON may carry "area": built_up |
+-- An extracted row's otherConditions JSON may carry "area": built_up |
 -- non_built_up (UP prints separate FAR rows for built-up and new areas). Such a
 -- row answers only a question that names that area. Rule_guard's overlap check
 -- does not read conditions, so approving both rows of such a pair needs that
