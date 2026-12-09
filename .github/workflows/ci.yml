@@ -3,6 +3,8 @@ name: CI
 # The merge gate for main. Branch protection requires every job below; a PR
 # cannot merge while one fails. What each job proves:
 #   check       types, unit tests, offline RAG regressions, connector tests
+#   services    ingest pipeline tests (pytest, incl. a real Tesseract OCR read)
+#               and rag-core tests (unittest); a skipped test fails the job
 #   build       the production build (Render skips type checks while building)
 #   migrations  every prisma/manual SQL file applies on a fresh Postgres, in
 #               ORDER.txt order, and applies again without error (re-runnable)
@@ -57,6 +59,42 @@ jobs:
       - name: Connector and indexer tests
         working-directory: scripts/nas-connector
         run: for t in test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py; do python "$t" || exit 1; done
+
+  services:
+    # The Python services that run on the office box. Only what their tests
+    # import is installed (no torch, docling or GPU libraries: the tests load
+    # no models). Tesseract is installed for real so the OCR test runs; a
+    # skipped test fails the job (we fix or fund a test, we never skip it).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Tesseract (Hindi + English) for the OCR test
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin fonts-dejavu-core
+          mkdir -p "$HOME/ocr/bin"
+          ln -sf "$(command -v tesseract)" "$HOME/ocr/bin/tesseract"
+
+      - name: Install test dependencies (versions as in services/ingest/requirements.lock)
+        run: |
+          pip install pytest==9.2.0 pypdfium2==5.15.2 regex==2026.12.6 wordfreq==3.1.1 pytesseract==0.3.13 pillow==13.0.0
+          pip install 'snowballstemmer>=2.2' 'numpy>=1.26'
+
+      - name: Ingest pipeline tests
+        working-directory: services/ingest
+        run: |
+          python -m pytest -q -rs tests | tee "$RUNNER_TEMP/ingest.txt"
+          if grep -q '^SKIPPED' "$RUNNER_TEMP/ingest.txt"; then echo "a skipped test is a failure" >&2; exit 1; fi
+
+      - name: rag-core tests
+        working-directory: services/rag-core
+        run: python -m unittest discover -s tests -v
 
   build:
     # Placeholder settings only: nothing connects to a real service.
