@@ -1,9 +1,18 @@
 name: Search monitor
 
-# Hourly deep check of bylaws and document search (gap F9). Calls
-# /api/health/search, which embeds a question, reads both collections and
-# runs one search. A failed run makes GitHub e-mail the repository owner.
-# Uses the same CRON_SECRET secret and APP_URL variable as forgie-crons.yml.
+# Deep check of search, answer providers and search recall (gap F9).
+#
+# The primary monitor is the box cron on t8 (scripts/ops/forge_monitor.py,
+# every 15 min, Telegram alerts). This workflow is the backup and the
+# on-demand check: GitHub runs scheduled workflows on a best-effort basis and
+# ran this repository's every-10-minutes job only every 5 to 10 hours in
+# December 2026, so do not rely on the schedule. Run it by hand
+# (Actions > Search monitor > Run workflow) to check production now.
+#
+# Calls /api/health/search (also self-tests the question log, gap G3),
+# /api/health/providers and, on a manual run only (the box runs it daily),
+# /api/health/recall. A failed run e-mails the repository owner.
+# Uses the CRON_SECRET secret and the APP_URL variable (see forgie-crons.yml).
 
 on:
   schedule:
@@ -13,12 +22,12 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
     steps:
       - name: Deep search health
-        env:
-          APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then echo "APP_URL or CRON_SECRET secret missing" >&2; exit 1; fi
           # Render's free plan can be asleep: one wake-up try first.
@@ -26,3 +35,17 @@ jobs:
           code=$(curl -s -o body.json -w '%{http_code}' --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/health/search")
           cat body.json; echo
           if [ "$code" != "200" ]; then echo "Search health failed: HTTP $code" >&2; exit 1; fi
+      - name: Answer providers
+        if: always()
+        run: |
+          code=$(curl -s -o providers.json -w '%{http_code}' --max-time 120 -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/health/providers")
+          cat providers.json; echo
+          if [ "$code" = "404" ]; then echo "providers check not deployed yet"; exit 0; fi
+          if [ "$code" != "200" ]; then echo "No answer provider can answer: HTTP $code" >&2; exit 1; fi
+      - name: Search recall
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          code=$(curl -s -o recall.json -w '%{http_code}' --max-time 300 -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/health/recall")
+          cat recall.json; echo
+          if [ "$code" = "404" ]; then echo "recall check not deployed yet"; exit 0; fi
+          if [ "$code" != "200" ]; then echo "Search recall below threshold: HTTP $code" >&2; exit 1; fi
