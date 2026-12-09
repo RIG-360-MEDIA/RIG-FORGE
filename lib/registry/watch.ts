@@ -157,9 +157,9 @@ const HI_EN: Record<string, string> = {
 const NAME_STOP = new Set(['the', 'of', 'and', 'in', 'to', 'for', 'a', 'an', 'up', 'mp', 'uk', 'state', 'government', 'govt', 'gazette', 'notification', 'amendment', 'amended',
   'madhya', 'pradesh', 'uttar', 'uttarakhand', 'haryana', 'delhi', 'maharashtra', 'मध्यप्रदेश', 'मध्य', 'प्रदेश', 'उत्तर', 'उत्तराखण्ड', 'उत्तराखंड', 'हरियाणा', 'दिल्ली', 'में', 'की', 'के', 'का', 'एवं', 'तथा', 'और'])
 const NAMED_AMENDS = [
-  /([\p{L}\p{M}\s(),.-]{4,80}?)[,\s]+(\d{4})\s*(?:\(\s*\p{L}*\s*\))?\s*(?:में|मे)\s*(?:संशोधन|संशोधित)/u,
-  /amendments?\s+(?:to|in|of)\s+(?:the\s+)?([\p{L}\s(),.-]{4,80}?)[,\s]+(\d{4})/iu,
-  /([\p{L}\s(),.-]{4,80}?)\s*\(\s*(?:\w+\s+)?amendment\s*\)\s*(?:rules|regulations|bye-?laws)?[,\s]+(\d{4})/iu,
+  /([\p{L}\p{M}\s(),.-]{4,80}?)[,\s-]+(\d{4})\s*(?:\(\s*\p{L}*\s*\))?\s*(?:में|मे)\s*(?:संशोधन|संशोधित)/u,
+  /amendments?\s+(?:to|in|of)\s+(?:the\s+)?([\p{L}\s(),.-]{4,80}?)[,\s-]+(\d{4})/iu,
+  /([\p{L}\s(),.-]{4,80}?)\s*\(\s*(?:\w+\s+)?amendment\s*\)\s*(?:rules|regulations|bye-?laws)?[,\s-]+(\d{4})/iu,
 ]
 
 const STATE_WORDS = /(?:मध्य\s*प्रदेश|उत्तर\s*प्रदेश|उत्तराखण्ड|उत्तराखंड|हरियाणा|दिल्ली|महाराष्ट्र|madhya\s+pradesh|uttar\s+pradesh|uttarakhand|haryana|delhi|maharashtra)/giu

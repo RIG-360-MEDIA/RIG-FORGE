@@ -218,3 +218,11 @@ test('named instrument: English wording; two different instruments of that name 
   ])
   assert.notEqual(two.link?.rule, 'named_instrument')
 })
+
+test('real case (tcpharyana): "Amendment in Haryana Building Code-2017" (hyphenated year) amends the 2017 code', () => {
+  const p = proposeFromWatch(item({
+    sourceId: 'hr-tcp-home', state: 'Haryana', authority: 'DTCP Haryana', fileName: 'Amdt_13082026.pdf',
+    anchorText: '58 Amendment in Haryana Building Code-2017 13/08/2026 View', text: 'HARYANA GOVERNMENT\nTOWN AND COUNTRY PLANNING DEPARTMENT\nNotification\nThe 13th August, 2026',
+  }), [cand('hbc2017', { fileName: 'The_Haryana_Building_Code_2017.pdf', title: 'The Haryana Building Code, 2017', jurisdictionState: 'Haryana', authority: 'Town and Country Planning Department, Government of Haryana', notificationNo: 'Misc-138-A-Loose/7/5/2006-2TCP', effectiveFrom: '2017-03-07', year: 2017 })])
+  assert.deepEqual([p.link?.kind, p.link?.targetId, p.link?.rule], ['amends', 'hbc2017', 'named_instrument'])
+})
