@@ -61,8 +61,18 @@ export function splitChange(change: unknown): { before: unknown; after: unknown 
   if (change && typeof change === 'object' && !Array.isArray(change)) {
     const c = change as Record<string, unknown>
     if ('before' in c || 'after' in c) return { before: c.before ?? null, after: c.after ?? null }
-    // { field: { from, to } } form
     const entries = Object.entries(c)
+    // { field: [old, new] } form (rule history, e.g. reviewStatus: ["approved", "superseded"]);
+    // other fields are kept as they are on the new side.
+    if (entries.some(([, v]) => Array.isArray(v) && v.length === 2)) {
+      const before: Record<string, unknown> = {}
+      const after: Record<string, unknown> = {}
+      for (const [k, v] of entries) {
+        if (Array.isArray(v) && v.length === 2) { before[k] = v[0]; after[k] = v[1] } else after[k] = v
+      }
+      return { before, after }
+    }
+    // { field: { from, to } } form
     if (entries.length && entries.every(([, v]) => v && typeof v === 'object' && ('from' in (v as object) || 'to' in (v as object)))) {
       const before: Record<string, unknown> = {}
       const after: Record<string, unknown> = {}

@@ -24,6 +24,8 @@ test('splitChange understands before/after and from/to shapes', () => {
   assert.deepEqual(splitChange({ status: { from: 'proposed', to: 'approved' } }), { before: { status: 'proposed' }, after: { status: 'approved' } })
   assert.deepEqual(splitChange({ note: 'x' }), { before: null, after: { note: 'x' } })
   assert.deepEqual(splitChange(null), { before: null, after: null })
+  // Rule history stores [old, new] pairs (seen on the sandbox, 9 Dec).
+  assert.deepEqual(splitChange({ reviewStatus: ['approved', 'superseded'], by: 'u1' }), { before: { reviewStatus: 'approved' }, after: { reviewStatus: 'superseded', by: 'u1' } })
 })
 
 const ev = (id: string, at: string, source: AuditEvent['source'] = 'admin'): AuditEvent => ({ id, source, at, actorId: null, actorName: null, action: 'a', targetId: null, summary: '', before: null, after: null })
