@@ -60,7 +60,7 @@ jobs:
 
       - name: Eval tooling tests
         working-directory: scripts/eval
-        run: for t in test_verify_gold.py test_judge_pack.py; do python "$t" || exit 1; done
+        run: for t in test_verify_gold.py test_judge_pack.py test_label_pack.py; do python "$t" || exit 1; done
 
   build:
     # Placeholder settings only: nothing connects to a real service.
