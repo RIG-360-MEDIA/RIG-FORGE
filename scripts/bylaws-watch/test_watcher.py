@@ -32,6 +32,8 @@ class Site:
     def __init__(self):
         self.pages: dict[str, tuple[int, dict, bytes]] = {}
         self.hits: list[tuple[str, dict]] = []
+        self.posts: list[tuple[str, dict, str]] = []
+        self.post_reply = b""
         site = self
 
         class H(BaseHTTPRequestHandler):
@@ -45,6 +47,13 @@ class Site:
                     self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(body)
+
+            def do_POST(self):  # noqa: N802
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+                site.posts.append((self.path, dict(self.headers), body))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(site.post_reply)
 
             def log_message(self, *a):
                 pass
@@ -163,6 +172,19 @@ class TestCheck(Base):
         self.assertEqual([l.url.rsplit("/", 1)[-1] for l in links], ["1.pdf"])
         self.assertIn("Building Bye-laws (Amendment) 2026", links[0].words)
 
+    def test_robots_redirect_loop_counts_as_unavailable_and_5xx_as_disallowed(self):
+        self.site.pages["/robots.txt"] = (302, {"Location": "/robots.txt"}, b"")
+        self.assertTrue(W.Http(self.settings, sleep=self.sleeps.append).allowed(self.site.base + "/notices", 0.01))
+        self.site.pages["/robots.txt"] = (503, {}, b"busy")
+        with self.assertRaises(PermissionError):
+            W.Http(self.settings, sleep=self.sleeps.append).allowed(self.site.base + "/notices", 0.01)
+
+    def test_generic_link_words(self):
+        for w in ("View", "Download (2 MB)", "pdf of 171 KB file", "Click here", "देखें", ""):
+            self.assertTrue(W.generic_words(w), w)
+        for w in ("Bye-laws 2026", "Amendment pdf", "भूमि विकास नियम"):
+            self.assertFalse(W.generic_words(w), w)
+
     def test_unreachable_robots_disallows(self):
         http = W.Http(self.settings, sleep=self.sleeps.append)
         http.robots[self.site.base] = "unreachable: URLError: timed out"
@@ -216,6 +238,58 @@ class TestCheck(Base):
         http = W.Http(W.Settings(home=Path(self.tmp.name), allow_private=False))
         with self.assertRaises(urllib.error.URLError):
             http._safe_host("http://127.0.0.1/x")
+
+
+class TestForm(Base):
+    def form_source(self, **over):
+        form = {"post": self.site.base + "/ajax/0", "fields": {"page": "0", "cat_id": "", "department_id": "35", "year": "{year}"},
+                "copy": {"ci_csrf_token": "sysToken"}, "headers": {"X-Requested-With": "XMLHttpRequest"}}
+        form.update(over)
+        return W.Source(id="mp-gazette-udh", state="Madhya Pradesh", authority="Govt Press MP", url=self.site.base + "/gazette", kind="form", form=form, delay_s=0.01)
+
+    def test_form_posts_fields_with_copied_token_and_cookie_and_reads_links(self):
+        self.site.pages["/gazette"] = (200, {"Set-Cookie": "ci_session=abc; Path=/"}, b"<form><input type='hidden' id='sysToken' value='tok123'></form>")
+        self.site.post_reply = ("<table><tr><td>169</td><td>29-06-2026</td><td>नगरीय विकास एवं आवास विभाग मध्यप्रदेश भूमि विकास (संशोधन) नियम</td>"
+                                "<td><a href='/uploads/gazette/Extra_2026-06-29-169.pdf'>pdf</a></td></tr></table>").encode()
+        src = self.form_source()
+        r = W.check_source(self.db, self.http, self.settings, src, extract=self.extract)
+        self.assertTrue(r.ok, r.error)
+        self.assertEqual(r.links, 1)
+        path, headers, body = self.site.posts[0]
+        self.assertEqual(path, "/ajax/0")
+        self.assertIn("ci_csrf_token=tok123", body)
+        self.assertIn("department_id=35", body)
+        self.assertIn(f"year={W._ist_now().year}", body)
+        self.assertIn("ci_session=abc", headers.get("Cookie", ""))
+        self.assertEqual(headers.get("X-Requested-With"), "XMLHttpRequest")
+        # Rows say only "pdf": the row's words name the document.
+        link = W.extract_links(self.site.post_reply, src.form["post"], src)[0]
+        self.assertIn("भूमि विकास (संशोधन)", link.words)
+
+    def test_form_variants_cover_last_year_in_january(self):
+        jan = datetime(2027, 1, 10, tzinfo=timezone.utc)
+        self.assertEqual([v["year"] for v in W.form_variants({"year": "{year}", "x": "1"}, jan)], ["2027", "2026"])
+        self.assertEqual([v["year"] for v in W.form_variants({"year": "{year}"}, datetime(2026, 12, 9, tzinfo=timezone.utc))], ["2026"])
+        self.assertEqual(len(W.form_variants({"cat": "15"}, jan)), 1)
+
+    def test_form_robots_applies_to_the_post_url(self):
+        self.site.pages["/robots.txt"] = (200, {}, b"User-agent: *\nDisallow: /ajax\n")
+        self.site.pages["/gazette"] = (200, {}, b"<p>form</p>")
+        r = W.check_source(self.db, self.http, self.settings, self.form_source(), extract=self.extract)
+        self.assertFalse(r.ok)
+        self.assertIn("robots.txt disallows", r.error)
+        self.assertEqual(self.site.posts, [])
+
+    def test_form_config_is_validated(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.json"
+            for form in ({"fields": {}}, {"post": "https://evil.example/x", "fields": {}}, {"post": "https://a.gov.in/x"}):
+                p.write_text(json.dumps({"sources": [{"id": "mp-x", "url": "https://a.gov.in/g", "kind": "form", "form": form}]}))
+                with self.assertRaises(ValueError):
+                    W.load_sources(p)
+            p.write_text(json.dumps({"sources": [{"id": "mp-x", "url": "https://a.gov.in/g", "kind": "xml"}]}))
+            with self.assertRaises(ValueError):
+                W.load_sources(p)
 
 
 class TestReports(Base):

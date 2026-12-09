@@ -258,7 +258,7 @@
    "authority": "Govt of India",
    "url": "https://egazette.gov.in/",
    "enabled": false,
-   "notes": "ASP.NET search with viewstate/session: needs a POST search (follow-up).",
+   "notes": "ASP.NET search with session and viewstate; its certificate chain is incomplete (learned by AIA). Not automated: a follow-up needs its search flow checked for a CAPTCHA first.",
    "delay_s": 5
   },
   {
@@ -288,6 +288,40 @@
    "enabled": false,
    "notes": "JS-rendered; needs a headless browser.",
    "delay_s": 5
+  },
+  {
+   "id": "mp-gazette-udh",
+   "state": "Madhya Pradesh",
+   "authority": "Govt Press MP (Urban Development & Housing dept)",
+   "url": "https://govtpress.mp.gov.in/gazette",
+   "kind": "form",
+   "form": {
+    "post": "https://govtpress.mp.gov.in/Gazette/ajaxPaginationData/0",
+    "fields": {
+     "page": "0",
+     "sTitle": "",
+     "ci_csrf_token": "",
+     "cat_id": "",
+     "department_id": "35",
+     "year": "{year}"
+    },
+    "headers": {
+     "X-Requested-With": "XMLHttpRequest"
+    }
+   },
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting|भरती|recruitment",
+   "delay_s": 5,
+   "notes": "MP gazette, every category, department 35 = नगरीय विकास एवं आवास विभाग (Bhumi Vikas Rules amendments, township rules), this year (and last year in January). The page loads its list by an AJAX POST (CodeIgniter, no CAPTCHA, empty CSRF token as the page itself sends). One reply holds the whole year for one department (14 rows in 2026, no pager seen): if a year ever passes about 15 rows, check for pagination. Verified from t3 2026-12-09."
+  },
+  {
+   "id": "mh-gr-portal",
+   "state": "Maharashtra",
+   "authority": "Govt of Maharashtra (GR portal)",
+   "url": "https://gr.maharashtra.gov.in/1145/Government-Resolutions",
+   "include": "udcpr|नगर\\s*विकास|नगररचना|नगर\\s*रचना|विकास\\s*नियंत्रण|प्रोत्साहन\\s*नियमावली|बांधकाम\\s*परवानगी|building|bye-?\\s*laws?|development\\s*control|town\\s*planning|urban\\s*development",
+   "exclude": "tender|e-?tender|recruit|भर्ती|result|advertis|विज्ञापन|vacanc|interview|auction|नीलामी|allotment|draw of lots|walk-?in|rti\\b|salary|transfer|posting",
+   "delay_s": 5,
+   "notes": "Landing page lists the latest GRs of all departments (12 PDFs on 2026-12-09); filtered to urban-development / planning words (not \"बांधकाम\" alone: that is the PWD) (UD dept GRs on UDCPR appear here). The search form has a CAPTCHA and is never used."
   }
  ]
 }

@@ -32,6 +32,7 @@ Rules (each from an established practice; see README.md):
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import hashlib
 import ipaddress
 import json
@@ -140,6 +141,9 @@ class Source:
     # Servers without RFC 5746 secure renegotiation (OpenSSL 3 refuses them): allow legacy renegotiation for this source only.
     tls_legacy: bool = False
     timeout_s: float = 45.0
+    # kind "form": a listing that only appears after a form POST (no CAPTCHA:
+    # a source behind a CAPTCHA is never automated). See fetch_form.
+    form: dict | None = None
 
     def allowed_host(self, url: str) -> bool:
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
@@ -160,7 +164,16 @@ def load_sources(path: Path) -> list[Source]:
             link_pattern=raw.get("link_pattern"), delay_s=float(raw.get("delay_s", 5)), max_new=int(raw.get("max_new", 10)),
             enabled=bool(raw.get("enabled", True)), notes=raw.get("notes", ""),
             tls_legacy=bool(raw.get("tls_legacy", False)), timeout_s=float(raw.get("timeout_s", 45)),
+            form=raw.get("form"),
         )
+        if s.kind not in ("html", "rss", "form"):
+            raise ValueError(f"{s.id}: unknown kind {s.kind}")
+        if s.kind == "form":
+            f = s.form or {}
+            if not isinstance(f.get("fields"), dict) or urllib.parse.urlsplit(str(f.get("post", ""))).scheme not in ("http", "https"):
+                raise ValueError(f"{s.id}: a form source needs form.post (http(s) URL) and form.fields")
+            if not s.allowed_host(f["post"]):
+                raise ValueError(f"{s.id}: form.post must be on the source's own hosts")
         if not SOURCE_ID.match(s.id):
             raise ValueError(f"bad source id {s.id!r}")
         if urllib.parse.urlsplit(s.url).scheme not in ("http", "https"):
@@ -179,15 +192,40 @@ def load_sources(path: Path) -> list[Source]:
 
 
 CA_EXTRA = HERE / "ca-extra.pem"
+MAX_CA_BYTES = 64 * 1024
 
 
-def tls_context(legacy: bool) -> ssl.SSLContext:
+def tls_context(legacy: bool, learned: Path | None = None) -> ssl.SSLContext:
+    """Certificate checks on. Extra intermediates (pinned in ca-extra.pem, or
+    learned from a server's AIA URL) can only complete a chain to a root the
+    system already trusts: partial-chain trust is switched off explicitly
+    (Python 3.13 turns it on by default)."""
     ctx = ssl.create_default_context()
-    if CA_EXTRA.exists():
-        ctx.load_verify_locations(str(CA_EXTRA))
+    ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+    for extra in (CA_EXTRA, learned):
+        if extra and extra.exists() and extra.stat().st_size:
+            ctx.load_verify_locations(str(extra))
     if legacy:
         ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
     return ctx
+
+
+def aia_issuer_urls(host: str, port: int = 443, legacy: bool = False) -> list[str]:
+    """The "CA Issuers" URLs (RFC 5280 4.2.2.1) in the server's own certificate, read without verifying it."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    if legacy:
+        ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+    with socket.create_connection((host, port), timeout=30) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
+        der = tls.getpeercert(binary_form=True)
+    tmp = Path(os.environ.get("TMPDIR", "/tmp")) / f"forge-watch-{uuid.uuid4().hex}.pem"
+    try:
+        tmp.write_text(ssl.DER_cert_to_PEM_cert(der))
+        decoded = ssl._ssl._test_decode_cert(str(tmp))  # CPython's own certificate decoder (no extra package)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return [u for u in decoded.get("caIssuers", ()) if u.startswith(("http://", "https://"))]
 
 
 class Http:
@@ -198,12 +236,55 @@ class Http:
         # Certificate checks stay on. ca-extra.pem adds intermediates that some
         # government servers fail to send (each chains to a root the system
         # already trusts, so trust is not widened); see the file's comments.
-        self.opener = opener or urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context(False)))
-        self.legacy_opener = opener or urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context(True)))
+        self.fixed_opener = opener
+        self.learned = settings.home / "ca-learned.pem"  # intermediates learned from AIA URLs
+        self.tried_aia: set[str] = set()
         self.sleep = sleep
         self.clock = clock
         self.last: dict[str, float] = {}
         self.robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._build()
+
+    def _build(self) -> None:
+        o = self.fixed_opener
+        if not hasattr(self, "cookies"):
+            self.cookies = http.cookiejar.CookieJar()  # one run's session cookies (form sources); never saved
+        jar = urllib.request.HTTPCookieProcessor(self.cookies)
+        self.opener = o or urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context(False, self.learned)), jar)
+        self.legacy_opener = o or urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context(True, self.learned)), jar)
+
+    def learn_intermediate(self, host: str, legacy: bool) -> bool:
+        """A server that does not send its intermediate certificate: fetch it
+        from the URL its own certificate names (what browsers do) and keep it.
+        Once per host per run."""
+        if host in self.tried_aia or self.fixed_opener:
+            return False
+        self.tried_aia.add(host)
+        try:
+            urls = aia_issuer_urls(host, legacy=legacy)
+        except (OSError, ssl.SSLError, ValueError) as e:
+            log(f"  {host}: could not read its certificate for AIA: {type(e).__name__}")
+            return False
+        added = False
+        for url in urls[:2]:
+            try:
+                with urllib.request.build_opener().open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=30) as r:
+                    data = r.read(MAX_CA_BYTES + 1)
+                if len(data) > MAX_CA_BYTES:
+                    continue
+                pem = data.decode("ascii") if data.startswith(b"-----BEGIN") else ssl.DER_cert_to_PEM_cert(data)
+                existing = self.learned.read_text() if self.learned.exists() else ""
+                if pem.strip() not in existing:
+                    self.learned.parent.mkdir(parents=True, exist_ok=True)
+                    with self.learned.open("a") as f:
+                        f.write(f"# for {host}, from {url} ({iso(now_utc())})\n{pem.strip()}\n")
+                    log(f"  {host}: learned its intermediate certificate from {url}")
+                added = True
+            except (OSError, ValueError, UnicodeDecodeError) as e:
+                log(f"  {host}: AIA fetch failed: {type(e).__name__}")
+        if added:
+            self._build()
+        return added
 
     def _safe_host(self, url: str) -> None:
         if self.s.allow_private:
@@ -238,7 +319,10 @@ class Http:
                 else:
                     rp.parse(body.decode("utf-8", "replace").splitlines())
             except urllib.error.HTTPError as e:
-                rp = None if 400 <= e.code < 500 else "unreachable"  # 5xx: assume disallowed (RFC 9309 2.3.1.4)
+                # 4xx: unavailable, everything allowed (RFC 9309 2.3.1.3). A redirect loop
+                # (more than five redirects, urllib gives up with the 3xx) is also
+                # "unavailable" (2.3.1.2). 5xx: unreachable, assume disallowed (2.3.1.4).
+                rp = None if 300 <= e.code < 500 else f"unreachable: HTTP {e.code}"
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 rp = f"unreachable: {type(e).__name__}: {str(e)[:120]}"
             self.robots[base] = rp  # type: ignore[assignment]
@@ -249,12 +333,21 @@ class Http:
             raise PermissionError(f"robots.txt of {base} {rp}; treated as disallowing everything (RFC 9309 2.3.1.4)")
         return rp.can_fetch(USER_AGENT, url)  # type: ignore[union-attr]
 
-    def _get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, check_robots: bool = True, timeout: float = 45, legacy: bool = False):
+    def _get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, check_robots: bool = True, timeout: float = 45, legacy: bool = False, data: bytes | None = None):
         if check_robots and not self.allowed(url, delay, legacy):
             raise PermissionError(f"robots.txt disallows {url}")
         self._safe_host(url)
         self._wait(urllib.parse.urlsplit(url).netloc, delay)
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*", **(headers or {})})
+        req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, "Accept": "*/*", **(headers or {})})
+        try:
+            return self._open(req, url, max_bytes, timeout, legacy, check_robots)
+        except urllib.error.URLError as e:
+            host = urllib.parse.urlsplit(url).hostname or ""
+            if isinstance(getattr(e, "reason", None), ssl.SSLCertVerificationError) and getattr(e.reason, "verify_code", 0) in (2, 20, 21) and self.learn_intermediate(host, legacy):
+                return self._open(req, url, max_bytes, timeout, legacy, check_robots)
+            raise
+
+    def _open(self, req, url: str, max_bytes: int, timeout: float, legacy: bool, check_robots: bool):
         try:
             with (self.legacy_opener if legacy else self.opener).open(req, timeout=timeout) as resp:
                 final = resp.geturl()
@@ -272,11 +365,72 @@ class Http:
     def get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, legacy: bool = False, timeout: float = 45):
         return self._get(url, delay, max_bytes, headers, legacy=legacy, timeout=timeout)
 
+    def post(self, url: str, fields: dict, delay: float, max_bytes: int, headers: dict | None = None, legacy: bool = False, timeout: float = 45):
+        data = urllib.parse.urlencode(fields).encode("utf-8")
+        h = {"Content-Type": "application/x-www-form-urlencoded", **(headers or {})}
+        return self._get(url, delay, max_bytes, h, legacy=legacy, timeout=timeout, data=data)
+
+
+def _ist_now() -> datetime:
+    return now_utc() + timedelta(hours=5, minutes=30)
+
+
+def form_variants(fields: dict, at: datetime | None = None) -> list[dict]:
+    """The POSTs for one form source. "{year}" is this year (IST); a field set
+    with "{year}" is also sent for last year in January, so a December item is
+    not missed at the turn of the year."""
+    at = at or _ist_now()
+    def fill(year: int) -> dict:
+        return {k: str(v).replace("{year}", str(year)) for k, v in fields.items()}
+    out = [fill(at.year)]
+    if at.month == 1 and any("{year}" in str(v) for v in fields.values()):
+        out.append(fill(at.year - 1))
+    return out
+
+
+class _Inputs(HTMLParser):
+    """name/id -> value of every <input> (ASP.NET __VIEWSTATE, CSRF tokens). Data only."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.values: dict[str, str] = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "input":
+            a = dict(attrs)
+            for key in (a.get("name"), a.get("id")):
+                if key:
+                    self.values[key] = a.get("value") or ""
+
+
+def fetch_form(http: Http, source: Source) -> bytes:
+    """GET the source's page (session cookies, hidden fields to copy), then
+    POST its form once per variant; the result pages are joined for link
+    extraction. form = {"post": url, "fields": {...}, "copy": {"param": "input name or id"}, "headers": {...}}."""
+    f = source.form or {}
+    _st, _h, page = http.get(source.url, source.delay_s, MAX_LISTING_BYTES, legacy=source.tls_legacy, timeout=source.timeout_s)
+    inputs = _Inputs()
+    inputs.feed(page.decode("utf-8", "replace"))
+    copied = {param: inputs.values.get(name, "") for param, name in (f.get("copy") or {}).items()}
+    bodies = []
+    for fields in form_variants(f["fields"]):
+        _st, _h, body = http.post(f["post"], {**fields, **copied}, source.delay_s, MAX_LISTING_BYTES,
+                                  headers=f.get("headers"), legacy=source.tls_legacy, timeout=source.timeout_s)
+        bodies.append(body)
+    return b"\n".join(bodies)
+
 
 # ---------------------------------------------------------------- links
 
 
-GENERIC_WORDS = re.compile(r"^\W*(?:(?:view|download|click here|here|pdf|open|read more|details?|देखें|डाउनलोड)\W*)*(?:\d+(?:\.\d+)?\s*[kmg]b\W*)?$", re.I)
+GENERIC_TOKENS = {"view", "download", "click", "here", "pdf", "open", "read", "more", "details", "detail", "file", "of", "size",
+                  "kb", "mb", "gb", "link", "देखें", "डाउनलोड", "फ़ाइल", "फाइल", "पीडीएफ"}
+
+
+def generic_words(words: str) -> bool:
+    """Link words that say nothing about the document ("View", "Download (2 MB)", "pdf of 171 KB file")."""
+    tokens = [t for t in re.split(r"[\s()\[\]{},.:;!?'\"/|\\_-]+", words.lower()) if t and not re.fullmatch(r"[\d.]+(?:kb|mb|gb)?", t)]
+    return all(t in GENERIC_TOKENS for t in tokens)
 ROW_TAGS = {"tr", "li", "p", "div", "article", "dd", "dt"}
 
 
@@ -315,7 +469,7 @@ class _Links(HTMLParser):
             words = " ".join(" ".join(self._words).split())
             if self._title and self._title not in words:
                 words = f"{words} {self._title}".strip()
-            if GENERIC_WORDS.match(words):
+            if generic_words(words):
                 context = " ".join(" ".join(self._row).split())[-250:]
                 words = f"{context} {words}".strip()
             self.links.append((self._href, words[:300]))
@@ -504,15 +658,21 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
     row = db.execute("SELECT * FROM sources WHERE id=?", (source.id,)).fetchone()
     baseline = row is None or row["last_ok"] is None
     try:
+        def listing() -> bytes:
+            if source.kind == "form":
+                return fetch_form(http, source)
+            return http.get(source.url, source.delay_s, MAX_LISTING_BYTES, legacy=source.tls_legacy, timeout=source.timeout_s)[2]
+
         try:
-            status, _h, body = http.get(source.url, source.delay_s, MAX_LISTING_BYTES, legacy=source.tls_legacy, timeout=source.timeout_s)
+            body = listing()
         except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
             if isinstance(e, urllib.error.HTTPError):
                 raise
             log(f"{source.id}: {type(e).__name__}, one retry")  # slow government servers: one retry, then a failed check
-            status, _h, body = http.get(source.url, source.delay_s, MAX_LISTING_BYTES, legacy=source.tls_legacy, timeout=source.timeout_s)
+            body = listing()
         stats: dict = {}
-        links = extract_links(body, source.url, source, stats)
+        base = (source.form or {}).get("post", source.url) if source.kind == "form" else source.url
+        links = extract_links(body, base, source, stats)
     except Exception as e:  # recorded as a failed check, never fatal to the run
         err = f"{type(e).__name__}: {str(e)[:250]}"
         log(f"{source.id}: listing failed: {err}")
