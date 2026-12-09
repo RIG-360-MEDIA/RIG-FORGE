@@ -22,6 +22,8 @@
  * BERT"; BGE M3 reranker, Chen et al. 2024), where patterns match surface words.
  */
 import { httpRagCore, type RagCore } from './hybrid'
+import { documentPriority, type QueryConstraints } from './query-match'
+import type { ChunkSearchHit, ConstrainedSearchHit, ConstrainedSearchResult } from './qdrant'
 
 /** How many of the pool's best passages the reranker reads (CPU: ~5 s for 20). */
 export const RESCUE_TOP = Number(process.env.RAG_RESCUE_TOP ?? 20)
@@ -41,9 +43,51 @@ export function selectRescued<T>(passages: T[], scores: Array<number | null>, mi
     .map((x) => ({ ...x.p, rerankScore: x.s }))
 }
 
+/** One question's reranker budget (red team 9 Dec: up to 4 rescues of 15 s each). */
+export interface RescueContext {
+  /** Epoch ms: no rerank starts after it, and one running is given only the time left. */
+  deadline: number
+  /** Reranker scores already known for this question, by passage key: from the
+   * hybrid search, or an earlier pass (the older-edition search). */
+  scores: Map<string, number | null>
+}
+
+/** Total reranker time one question may spend on rescue (all passes together). */
+export const RESCUE_BUDGET_MS = Number(process.env.RAG_RESCUE_BUDGET_MS ?? 12000)
+/** After a reranker failure or timeout, rescue is skipped for this long. */
+const RESCUE_PAUSE_MS = Number(process.env.RAG_RESCUE_PAUSE_MS ?? 60000)
+/** A rerank is not started with less time than this left. */
+const MIN_RERANK_MS = 500
+let pausedUntil = 0
+
+export function newRescueContext(now = Date.now()): RescueContext {
+  return { deadline: now + RESCUE_BUDGET_MS, scores: new Map() }
+}
+
+/** Tests only. */
+export function _resetRescuePause(): void {
+  pausedUntil = 0
+}
+
+/** What a rescue must never bring back (red team 9 Dec, MAJOR 1). */
+export interface RescueExclusions {
+  /** Every passage a row or section of the patterns matched, shown or filtered out on purpose
+   * (a row of another use's table, a duplicate row): the patterns already decided on it. */
+  matched: Set<string>
+  /** The chosen state's documents in force give the row: model documents stay hidden. */
+  hideModels: boolean
+}
+
+/** The pool passages a rescue may read, best first. */
+export function rescuePool<T extends { fileName: string }>(pool: T[], keyOf: (h: T) => string, ex: RescueExclusions): T[] {
+  return pool.filter((h) => !ex.matched.has(keyOf(h)) && !(ex.hideModels && documentPriority(h.fileName) <= 1))
+}
+
 /**
  * Rescue from `pool` (sorted best first by the search), leaving out the keys
- * in `taken`. Never throws: a reranker failure rescues nothing.
+ * in `taken`. Scores known in `ctx` are reused; only the others are sent to
+ * the reranker, within the question's deadline. Never throws: a reranker
+ * failure rescues nothing, and pauses rescue for a minute.
  */
 export async function rerankRescue<T extends { text: string }>(
   query: string,
@@ -51,16 +95,24 @@ export async function rerankRescue<T extends { text: string }>(
   keyOf: (h: T) => string,
   taken: Set<string> = new Set(),
   core: Pick<RagCore, 'rerank'> = httpRagCore,
+  ctx: RescueContext = newRescueContext(),
 ): Promise<Array<T & { rerankScore: number }>> {
   if (!rescueEnabled()) return []
   const top = pool.filter((h) => !taken.has(keyOf(h))).slice(0, RESCUE_TOP)
   if (!top.length) return []
-  try {
-    return selectRescued(top, await core.rerank(query, top.map((h) => h.text)))
-  } catch (e) {
-    console.warn('[rag] reranker rescue unavailable:', (e as Error).message.slice(0, 160))
-    return []
+  const unknown = top.filter((h) => !ctx.scores.has(keyOf(h)))
+  const left = ctx.deadline - Date.now()
+  if (unknown.length && Date.now() >= pausedUntil && left >= MIN_RERANK_MS) {
+    try {
+      const scores = await core.rerank(query, unknown.map((h) => h.text), left)
+      unknown.forEach((h, i) => ctx.scores.set(keyOf(h), scores[i] ?? null))
+    } catch (e) {
+      pausedUntil = Date.now() + RESCUE_PAUSE_MS
+      console.warn('[rag] reranker rescue unavailable, paused:', (e as Error).message.slice(0, 160))
+    }
   }
+  const known = top.filter((h) => ctx.scores.has(keyOf(h)))
+  return selectRescued(known, known.map((h) => ctx.scores.get(keyOf(h)) ?? null))
 }
 
 /**
@@ -76,9 +128,25 @@ export async function rerankFirst<T extends { text: string }>(
   keyOf: (h: T) => string,
   rest: (others: T[]) => T[],
   core: Pick<RagCore, 'rerank'> = httpRagCore,
+  ctx: RescueContext = newRescueContext(),
 ): Promise<T[]> {
-  const relevant = await rerankRescue(query, candidates, keyOf, new Set(), core)
+  const relevant = await rerankRescue(query, candidates, keyOf, new Set(), core, ctx)
   if (!relevant.length) return rest(candidates)
   const first = new Set(relevant.map(keyOf))
   return [...relevant.map(({ rerankScore: _r, ...h }) => h as unknown as T), ...rest(candidates.filter((h) => !first.has(keyOf(h))))]
+}
+
+/** Rescued passages as hits: marked, so an answer citing one is always cross-checked. */
+export function asRescuedHits(rescued: Array<ChunkSearchHit & { rerankScore: number }>): ConstrainedSearchHit[] {
+  return rescued.map(({ rerankScore: _r, ...h }) => ({ ...h, matchType: 'hybrid' as const, rescued: true }))
+}
+
+/**
+ * No row met the patterns, but the reranker found relevant passages (red
+ * team 9 Dec, BLOCKER). Not a full match: older editions are still searched
+ * (versions.ts), the answer prompt treats them as the closest passages, and
+ * every draft citing them is cross-checked.
+ */
+export function rescuedOnly(rescued: Array<ChunkSearchHit & { rerankScore: number }>, constraints: QueryConstraints, limit: number): ConstrainedSearchResult {
+  return { hits: asRescuedHits(rescued.slice(0, limit)), constraints, allMatched: false, rescued: true }
 }

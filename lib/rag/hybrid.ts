@@ -56,7 +56,8 @@ export function resetRagCorePause(): void {
 export interface RagCore {
   sparse(texts: string[]): Promise<SparseVector[]>
   xlit(text: string, k: number): Promise<string[]>
-  rerank(query: string, passages: string[]): Promise<Array<number | null>>
+  /** `timeoutMs`: at most this long (never above RAG_CORE_RERANK_TIMEOUT_MS). */
+  rerank(query: string, passages: string[], timeoutMs?: number): Promise<Array<number | null>>
 }
 
 export interface SparseVector {
@@ -104,8 +105,9 @@ export const httpRagCore: RagCore = {
     const r = await post<{ candidates?: unknown }>('/v1/xlit', { text, k }, TIMEOUT.xlit)
     return Array.isArray(r.candidates) ? r.candidates.filter((c): c is string => typeof c === 'string') : []
   },
-  async rerank(query, passages) {
-    const r = await post<{ scores?: Array<{ score: number } | null> }>('/v1/rerank', { query, passages }, TIMEOUT.rerank, false)
+  async rerank(query, passages, timeoutMs) {
+    const ms = Math.max(1, Math.min(TIMEOUT.rerank, timeoutMs ?? TIMEOUT.rerank))
+    const r = await post<{ scores?: Array<{ score: number } | null> }>('/v1/rerank', { query, passages }, ms, false)
     if (!Array.isArray(r.scores) || r.scores.length !== passages.length) throw new RagCoreUnavailableError('/v1/rerank: bad response')
     return r.scores.map((s) => (s && typeof s.score === 'number' ? s.score : null))
   },
