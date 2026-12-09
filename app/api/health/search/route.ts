@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
 import { isCronAuthorized } from '@/lib/cron'
+import { healthLimitResponse } from '@/lib/ops/health-limit'
 import { errorResponse } from '@/lib/api-helpers'
 import { ragConfigProblems } from '@/lib/rag/config'
 import { embedQuery } from '@/lib/rag/embeddings'
@@ -25,6 +26,8 @@ const MIN_POINTS: Record<string, number> = { bylaws: 50_000, nas: 300_000 }
 
 export async function GET(request: NextRequest) {
   if (!isCronAuthorized(request)) return errorResponse('Authentication required', 401)
+  const limited = healthLimitResponse('search')
+  if (limited) return limited
 
   const report: Record<string, unknown> = { ok: false, at: new Date().toISOString() }
   const failures: string[] = []

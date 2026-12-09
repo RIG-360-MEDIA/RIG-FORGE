@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 
 import { errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
+import { healthLimitResponse } from '@/lib/ops/health-limit'
 import { accessHeaders } from '@/lib/nas/client'
 import { providerHealth } from '@/lib/ops/provider-health'
 
@@ -16,6 +17,8 @@ export const dynamic = 'force-dynamic'
 // (scripts/ops/forge_monitor.py). Never returns key values.
 export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!isCronAuthorized(request)) return errorResponse('Authentication required', 401)
+  const limited = healthLimitResponse('providers')
+  if (limited) return limited
   const health = await providerHealth(process.env, accessHeaders())
   return NextResponse.json(
     { at: new Date().toISOString(), ...health },

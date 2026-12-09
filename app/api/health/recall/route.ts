@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 
 import { errorResponse } from '@/lib/api-helpers'
 import { isCronAuthorized } from '@/lib/cron'
+import { healthLimitResponse } from '@/lib/ops/health-limit'
 import { RECALL_PROBES, type ProbeResult, rankOf, recallSummary } from '@/lib/ops/recall-check'
 import { retrieve } from '@/lib/rag/answer'
 import { runWithOrg } from '@/lib/tenant-context'
@@ -17,6 +18,8 @@ export const dynamic = 'force-dynamic'
 // probes find their source document. Polled daily by the box monitor.
 export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!isCronAuthorized(request)) return errorResponse('Authentication required', 401)
+  const limited = healthLimitResponse('recall')
+  if (limited) return limited
   const org = process.env.NAS_ORG_ID?.trim() || 'trijya'
   const t0 = Date.now()
   const results: ProbeResult[] = []

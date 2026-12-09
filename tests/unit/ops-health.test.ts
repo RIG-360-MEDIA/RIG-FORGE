@@ -95,3 +95,22 @@ test('recall: one miss is tolerated, two fail', () => {
   assert.equal(recallSummary(twoMiss).ok, false)
   assert.equal(RECALL_MIN_HITS, RECALL_PROBES.length - 1)
 })
+
+test('health checks: at most HEALTH_CALLS_PER_MINUTE a minute per check, then allowed again', async () => {
+  const { HEALTH_CALLS_PER_MINUTE, takeHealthCall } = await import('../../lib/ops/health-limit')
+  const t = 1_000_000
+  for (let i = 0; i < HEALTH_CALLS_PER_MINUTE; i++) assert.equal(takeHealthCall('t-check', t + i), true)
+  assert.equal(takeHealthCall('t-check', t + 10), false)
+  assert.equal(takeHealthCall('other-check', t + 10), true)
+  assert.equal(takeHealthCall('t-check', t + 61_000), true)
+})
+
+test('every health route checks the cron secret before anything else, then the limit', async () => {
+  const { readFileSync } = await import('node:fs')
+  for (const r of ['search', 'providers', 'recall']) {
+    const src = readFileSync(`app/api/health/${r}/route.ts`, 'utf8')
+    const auth = src.indexOf("if (!isCronAuthorized(request)) return errorResponse('Authentication required', 401)")
+    const limit = src.indexOf(`healthLimitResponse('${r}')`)
+    assert.ok(auth > 0 && limit > auth, r)
+  }
+})
