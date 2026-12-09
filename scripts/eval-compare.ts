@@ -65,6 +65,59 @@ export function mcnemar(b: number, c: number): number {
   return Math.min(1, 2 * p)
 }
 
+interface Frac { k: number; n: number }
+export interface Targets {
+  /** Numeric answers (not abstained) stating a figure no cited passage prints. Target <= 0.5%. */
+  invented: Frac
+  /** Version items correct. Target >= 90%. */
+  version: Frac
+  /** Abstain and clarify items handled right. Target >= 85%. */
+  abstainClarify: Frac
+  /** Answerable items abstained. Target <= 10%. */
+  falseAbstain: Frac
+  /** A written answer (no error, not empty). Target >= 98%. */
+  written: Frac
+  /** Per variant kind: its base (English) items correct vs the variants correct, over pairs in the run. */
+  language: Record<string, { base: Frac; variant: Frac }>
+}
+
+const variantKind = (id: string) => (id.includes('--') ? id.slice(id.lastIndexOf('--') + 2) : null)
+
+/** The diagnosis targets over one run (items without a row are left out). */
+export function targetMetrics(items: Map<string, Item & { language?: string }>, rows: Map<string, Row>, outcomes: Map<string, string>): Targets {
+  const f = (): Frac => ({ k: 0, n: 0 })
+  const t: Targets = { invented: f(), version: f(), abstainClarify: f(), falseAbstain: f(), written: f(), language: {} }
+  for (const [id, row] of rows) {
+    const it = items.get(id)
+    const o = outcomes.get(id)
+    if (!it || !o) continue
+    const written = !row.error && typeof row.answer === 'string' && !!row.answer.trim()
+    t.written.n++
+    if (written) t.written.k++
+    const kind = variantKind(id)
+    if (kind) {
+      const base = id.slice(0, id.lastIndexOf('--'))
+      const bo = outcomes.get(base)
+      if (bo) {
+        const slot = (t.language[kind] ??= { base: f(), variant: f() })
+        slot.base.n++; slot.variant.n++
+        if (bo === 'correct') slot.base.k++
+        if (o === 'correct') slot.variant.k++
+      }
+      continue
+    }
+    const beh = it.expected_behaviour ?? (it.type === 'abstain' ? 'abstain' : it.type === 'clarify' ? 'clarify' : 'answer')
+    if (it.category === 'version') { t.version.n++; if (o === 'correct') t.version.k++ }
+    if (beh === 'abstain' || beh === 'clarify') { t.abstainClarify.n++; if (o === 'correct') t.abstainClarify.k++ }
+    if (beh === 'answer') { t.falseAbstain.n++; if (o === 'abstained') t.falseAbstain.k++ }
+    if (it.type === 'numeric' && written && o !== 'abstained') {
+      t.invented.n++
+      if (Array.isArray(row.figuresNotInCited) && row.figuresNotInCited.length) t.invented.k++
+    }
+  }
+  return t
+}
+
 function loadItems(dir: string): Map<string, Item> {
   const out = new Map<string, Item>()
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) for (const it of jl<Item>(path.join(dir, f))) out.set(it.id, it)
@@ -79,10 +132,15 @@ function main() {
     const m = new Map<string, { outcome: Outcome; category: string }>()
     for (const r of jl<Row>(file)) {
       const it = items.get(r.id)
-      if (it) m.set(r.id, { outcome: outcome(it, r, judge.get(`${run}:${r.id}`)), category: it.category ?? '-' })
+      // The first row of an id counts (an interrupted run resumed twice wrote some twice).
+      if (it && !m.has(r.id)) {
+        m.set(r.id, { outcome: outcome(it, r, judge.get(`${run}:${r.id}`)), category: it.category ?? '-' })
+        rowsOf.get(run)!.set(r.id, r)
+      }
     }
     return m
   }
+  const rowsOf = new Map<string, Map<string, Row>>([['a', new Map()], ['b', new Map()]])
   const A = score(opt('a'), 'a')
   const B = opt('b') ? score(opt('b'), 'b') : null
   const cats = ['all', ...new Set([...A.values()].map((x) => x.category))].sort()
@@ -111,6 +169,28 @@ function main() {
       }
       md.push(`| ${cat} | ${fmt(line(A, cat, ids))} | ${fmt(line(B, cat, ids))} | ${bBetter} | ${aBetter} | ${mcnemar(bBetter, aBetter).toFixed(4)} |`)
     }
+  }
+  // The diagnosis targets, over the items both runs have (or all of A's).
+  const pct = (x: { k: number; n: number }) => (x.n ? `${((100 * x.k) / x.n).toFixed(1)}% (${x.k}/${x.n})` : '-')
+  const common = B ? new Set([...A.keys()].filter((id) => B.has(id))) : new Set(A.keys())
+  const tOf = (run: string, m: Map<string, { outcome: Outcome }>) => {
+    const rows = new Map([...rowsOf.get(run)!].filter(([id]) => common.has(id)))
+    return targetMetrics(items, rows, new Map([...m].map(([id, x]) => [id, x.outcome])))
+  }
+  const runs: Array<[string, Targets]> = [['A', tOf('a', A)], ...(B ? [['B', tOf('b', B)] as [string, Targets]] : [])]
+  md.push('', '| Target | Goal | ' + runs.map(([r]) => r).join(' | ') + ' |', '|---|---|' + runs.map(() => '---|').join(''))
+  const row = (name: string, goal: string, get: (t: Targets) => { k: number; n: number }) => md.push(`| ${name} | ${goal} | ${runs.map(([, t]) => pct(get(t))).join(' | ')} |`)
+  row('Invented figures (numeric answers)', '<= 0.5%', (t) => t.invented)
+  row('Version items correct', '>= 90%', (t) => t.version)
+  row('Abstain / clarify correct', '>= 85%', (t) => t.abstainClarify)
+  row('False abstain (answerable)', '<= 10%', (t) => t.falseAbstain)
+  row('Written answer', '>= 98%', (t) => t.written)
+  const kinds = [...new Set(runs.flatMap(([, t]) => Object.keys(t.language)))].sort()
+  for (const k of kinds) {
+    md.push(`| Language ${k}: base vs variant correct | gap <= 5 pts | ${runs.map(([, t]) => {
+      const x = t.language[k]
+      return x ? `${pct(x.base)} vs ${pct(x.variant)}` : '-'
+    }).join(' | ')} |`)
   }
   const text = md.join('\n')
   if (opt('out')) fs.writeFileSync(opt('out'), text + '\n')
