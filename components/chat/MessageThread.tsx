@@ -716,10 +716,6 @@ export default function MessageThread({
                                 rel="noopener noreferrer"
                                 className="mt-1 block rounded-lg overflow-hidden border border-border-default bg-surface-raised text-text-primary max-w-[280px]"
                               >
-                                {m.linkPreview.image && (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img src={m.linkPreview.image} alt="" className="w-full h-32 object-cover" />
-                                )}
                                 <div className="p-2">
                                   {m.linkPreview.title && <p className="text-xs font-medium truncate">{m.linkPreview.title}</p>}
                                   {m.linkPreview.description && <p className="text-[11px] text-text-secondary line-clamp-2">{m.linkPreview.description}</p>}

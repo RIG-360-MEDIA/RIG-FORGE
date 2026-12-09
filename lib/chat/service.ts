@@ -355,12 +355,10 @@ async function fetchOgPreview(url: string) {
     }
     const title = og('title') ?? html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim()
     const description = og('description')
-    let image = og('image')
-    if (image?.startsWith('/')) {
-      try { image = new URL(url).origin + image } catch { /* ignore */ }
-    }
-    if (!title && !description && !image) return null
-    return { url, title, description, image }
+    // No og:image: the page's picture would load from the linked site, which
+    // the enforced img-src CSP blocks (gap A7). Title and description only.
+    if (!title && !description) return null
+    return { url, title, description }
   } catch {
     return null
   }
