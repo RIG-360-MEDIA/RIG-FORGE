@@ -57,7 +57,21 @@ function copyOf(wa: string[], wb: string[]): boolean {
   const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa]
   if (s.length <= SHORT || l.length <= SHORT) return s.length === l.length && s.join(' ') === l.join(' ')
   if (l.length - s.length > 2 * EDGE) return false
-  if (!joined(l).includes(joined(inner(s)))) return false
+  const at = joined(l).indexOf(joined(inner(s)))
+  if (at < 0) return false
+  // Align the two: s[i] is l[i + shift]. Every figure of s must be the same
+  // word in l, except a word cut at an edge (s's first word may be the end of
+  // its counterpart, its last the start), or one beyond l's end. Figures at
+  // the edges count too (independent review 9 Dec: "... side 0" / "... side 2").
+  const shift = joined(l).slice(0, at).split(' ').filter(Boolean).length - EDGE
+  for (let i = 0; i < s.length; i++) {
+    if (!hasDigit(s[i]!)) continue
+    const other = l[i + shift]
+    if (other === undefined || other === s[i]) continue
+    if (i === 0 && other.endsWith(s[i]!)) continue
+    if (i === s.length - 1 && other.startsWith(s[i]!)) continue
+    return false
+  }
   const sFigures = new Set(s.filter(hasDigit))
   return inner(l).filter(hasDigit).every((w) => sFigures.has(w))
 }

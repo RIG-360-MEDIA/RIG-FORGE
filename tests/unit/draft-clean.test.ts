@@ -6,7 +6,10 @@ import { draftIsClean, finalBylawsAnswer, type RagPassage, type RagRetrieval } f
 const passage = (n: number, text: string): RagPassage => ({ server: 'WD', path: `/Bylaws/doc${n}.pdf`, fileName: `doc${n}.pdf`, chunkIndex: n, score: 0.9, text })
 const r: RagRetrieval = {
   source: 'bylaws', query: 'far for 150 sq m', requirement: null, allMatched: true,
-  passages: [passage(1, 'Table 4. Plot up to 150 sq m: FAR 1.75, ground coverage 65%.'), passage(2, 'Front setback 3.0 m for plots up to 150 sq m.')],
+  passages: [
+    { ...passage(1, 'Table 4. Plot up to 150 sq m: FAR 1.75, ground coverage 65%.'), matchedRow: 'Plot up to 150 sq m: FAR 1.75, ground coverage 65%' },
+    { ...passage(2, 'Front setback 3.0 m for plots up to 150 sq m.'), matchedRow: 'Front setback 3.0 m for plots up to 150 sq m' },
+  ],
 }
 const Q = 'FAR and coverage for a 150 sq m plot?'
 
@@ -57,4 +60,17 @@ test('figures not in the cited passage are named to the check', () => {
   const msgs = buildVerifyMessages(r, Q, 'The FAR is 2.25 [1].', 'Org', [], [], review.unverified)
   const sys = String(msgs[0]!.content)
   assert.match(sys, /not printed in the passage the draft cites: 2\.25/)
+})
+
+// Independent review 9 Dec (MAJOR 1): every figure printed somewhere in the
+// cited passage is not enough; a wrong row of the right table passed.
+test('a draft is final only when its figures are in the row the search matched to the question', () => {
+  const table = 'Plot 100-300 sq m: FAR 1.5, ground coverage 60%. Plot 300-500 sq m: FAR 2.0, ground coverage 50%.'
+  const q = 'FAR and coverage for a 400 sq m plot?'
+  const rowR: RagRetrieval = { ...r, requirement: 'FAR for a 400 sq m plot', passages: [{ ...passage(1, table), matchedRow: 'Plot 300-500 sq m: FAR 2.0, ground coverage 50%' }] }
+  assert.equal(draftIsClean('For a 400 sq m plot the FAR is **1.5** and coverage **60%** [1].', rowR, q), false)
+  assert.ok(reviewDraft('FAR **1.5**, coverage **60%** [1].', rowR, q).reasons.includes('figure not in the matched row'))
+  assert.equal(draftIsClean('For a 400 sq m plot the FAR is **2.0** and coverage **50%** [1].', rowR, q), true)
+  // No matched row to vouch for the figures (a prose passage): checked.
+  assert.ok(reviewDraft('The FAR is **1.5** [1].', { ...rowR, passages: [passage(1, table)] }, q).reasons.includes('cites a passage with no matched row'))
 })

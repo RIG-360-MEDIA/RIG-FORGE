@@ -15,7 +15,12 @@
  */
 
 const DOC = String.raw`(?:(?:the\s+)?(?:\d{4}\s+)?(?:edition|version|document|bye-?\s?laws?|bylaws?|byelaws|regulations?|code|nbc|table|annex(?:ure)?|schedule|notification|amendment|g\.?\s?o\.?|order|rules?)(?:\s+(?:of|from|dated)\s+\d{4})?)`
-const LACK_VERB = String.raw`(?:does|do|did)\s*n[o']t\s+(?:contain|include|specify|provide|give|list|mention|have|prescribe|state|cover|define|carry|set)`
+// Verbs only a document does lack with ("does not specify ..."), and verbs a
+// rule also uses ("the code does not include projections up to 0.75 m" is a
+// rule): those count only with a lacking object ("such a row", "any figure").
+// Independent review 9 Dec.
+const LACK_OBJECT = String.raw`(?:(?:any|such|a|an|the|this|that)\s+){0,2}(?:separate\s+|specific\s+|such\s+)?(?:row|clause|provision|entry|rule|requirement|figure|limit|value|table|mention|norm|standard)s?\b`
+const LACK_VERB = String.raw`(?:does|do|did)\s*n[o']t\s+(?:(?:specify|provide|give|list|mention|prescribe|state|define)\b|(?:contain|include|have|cover|carry|set)\s+${LACK_OBJECT})`
 const NOT_GIVEN = String.raw`(?:is|are|was|were)\s+not\s+(?:specified|given|mentioned|listed|provided|prescribed|stated|covered|defined|included)\s+(?:in|by|anywhere\s+in)\s+${DOC}`
 
 // "It" / "they" are often the regulated thing, not a document: "It does not
@@ -42,9 +47,9 @@ export const ABSENCE_CELL = 'Not in the passages searched'
 export const ABSENCE_CELL_HI = 'खोजे गए अंशों में नहीं'
 export const ABSENCE_REPLACEMENT_HI = 'खोजे गए अंशों में यह नहीं दिखा; दस्तावेज़ में यह फिर भी हो सकता है, इसलिए उसे खोलकर देखें।'
 
-/** Sentences (or list items) of `text`, keeping their separators. */
+/** Sentences, clauses after ";" (only the absence clause of a mixed sentence goes), or list items. */
 function pieces(text: string): string[] {
-  return text.split(/(?<=[.!?।])\s+|(?=\n)/u)
+  return text.split(/(?<=[.!?।;])\s+|(?=\n)/u)
 }
 
 export function isAbsenceClaim(sentence: string): boolean {

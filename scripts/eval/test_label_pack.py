@@ -61,5 +61,22 @@ class Apply(unittest.TestCase):
         self.assertEqual(counts, {"kept": 0, "rewritten": 1, "dropped": 1, "variants_dropped": 1})
 
 
+
+class Review(unittest.TestCase):
+    """Independent review 9 Dec: a rewritten gold drops the writer's figures; an unknown verdict is dropped."""
+
+    def test_rewrite_drops_writer_numbers(self):
+        from adjudicate import rewrite
+        g = {"id": "x", "type": "numeric", "expected": {"value": "2", "numbers": [2], "unit": "ratio"}}
+        out = rewrite(g, {"behaviour": "answer", "value": "1.75", "file": "a.pdf", "page": 1, "quote": "FAR 1.75"})
+        self.assertNotIn("numbers", out["expected"])
+        self.assertEqual(out["expected"]["value"], "1.75")
+
+    def test_unknown_final_is_dropped(self):
+        from adjudicate import decide
+        how, item = decide("x", {"id": "x"}, {"x": {"writer": "A"}}, {"x": {"final": "NEITHER"}}, {"x": {}})
+        self.assertEqual((how, item), ("dropped", None))
+
+
 if __name__ == "__main__":
     unittest.main()

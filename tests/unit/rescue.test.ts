@@ -105,3 +105,23 @@ test('a rescue-only result is never a full match: older editions are still searc
   assert.equal(r.hits[0]!.rescued, true)
   assert.ok(!('rerankScore' in r.hits[0]!))
 })
+
+// Independent review 9 Dec (MAJOR 5, MINOR 9).
+test('rerankFirst puts the state\'s own and in-force passages ahead among the relevant ones', async () => {
+  _resetRescuePause()
+  const core = { rerank: async (_q: string, ps: string[]) => ps.map((p) => (p === 'nbc' ? 0.95 : p === 'state' ? 0.6 : 0.01)) }
+  const out = await rerankFirst('q', [P('nbc'), P('noise'), P('state')], (h) => h.id, (rest) => rest, core, newRescueContext(), (h) => (h.id === 'state' ? 1 : 0))
+  assert.deepEqual(out.map((x) => x.id), ['state', 'nbc', 'noise'])
+})
+
+test('a rerank timeout caused only by the question\'s short budget, or a 4xx, does not pause rescue', async () => {
+  _resetRescuePause()
+  let calls = 0
+  const slow = { rerank: async () => { calls++; throw new Error('/v1/rerank: The operation was aborted due to timeout') } }
+  await rerankRescue('q', [P('a')], (h) => h.id, new Set(), slow, { deadline: Date.now() + 1000, scores: new Map() })
+  const bad = { rerank: async () => { calls++; throw new Error('/v1/rerank: HTTP 422 bad input') } }
+  await rerankRescue('q', [P('b')], (h) => h.id, new Set(), bad, newRescueContext())
+  const ok = { rerank: async (_q: string, ps: string[]) => { calls++; return ps.map(() => 0.9) } }
+  assert.equal((await rerankRescue('q', [P('c')], (h) => h.id, new Set(), ok, newRescueContext())).length, 1)
+  assert.equal(calls, 3)
+})

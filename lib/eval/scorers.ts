@@ -80,7 +80,10 @@ export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUn
     : [goldFigure(gold.value)].filter((n): n is number => n !== null).map((n) => [n])
   const figures = extractFigures(withoutCitations(answer))
   if (!targets.length) return { verdict: 'missing', figures }
-  const fits = targets.map((alts) => alts.some((t) => figures.some((f) => sameNumber(f.value, t) && unitFits(f.unit, gold.unit))))
+  // Several gold figures often mix units (FAR and coverage %): one gold unit
+  // cannot fit them all, so each is matched by value (independent review 9 Dec).
+  const unitOk = (f: Figure) => targets.length > 1 || unitFits(f.unit, gold.unit)
+  const fits = targets.map((alts) => alts.some((t) => figures.some((f) => sameNumber(f.value, t) && unitOk(f))))
   if (fits.every(Boolean)) return { verdict: 'correct', figures }
   if (fits.some(Boolean)) return { verdict: 'partial', figures }
   const target = targets[0]![0]!

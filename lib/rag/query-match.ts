@@ -203,11 +203,18 @@ export const withoutRateAreas = (s: string): string => s.replace(RATE_AREA, (m) 
 // Red team 9 Dec: only the distance senses. "counted as FAR", "this FAR",
 // "FAR from the 2025 bye-laws" and "FAR from 1.5 to 2" are FAR.
 const PLACE = String.raw`(?:airports?|aerodromes?|airfields?|runways?|roads?|streets?|highways?|railways?|rail|tracks?|rivers?|nala|nallah|drains?|canals?|lakes?|ponds?|sea|coast|shore|boundar(?:y|ies)|walls?|plot\s+lines?|buildings?|structures?|schools?|colleges?|hospitals?|temples?|monuments?|heritage|forests?|factor(?:y|ies)|industr(?:y|ies)|petrol|pumps?|fuel|gas|transformers?|power|lines?|towers?|cremation|burial|habitations?|settlements?|cit(?:y|ies)|towns?|villages?|exits?|stair(?:case|way)?s?|fire|sources?|cent(?:er|re)s?|reference\s+points?|nearest|edges?|sites?)`
-const DISTANCE_CUE = String.raw`(?=[^.?!।]{0,80}(?<![\p{L}\p{M}])(?:from|away|apart|off|distance|travel|km|kms|kilomet(?:er|re)s?|met(?:er|re)s?|exits?)(?![\p{L}\p{M}]))`
+// "how far" is a distance only when a place, "away", "apart" or "distance"
+// follows ("how far should a pump be from a school"): "How FAR is computed
+// from the plot area" is FAR (independent review 9 Dec).
+const DISTANCE_CUE = String.raw`(?=[^.?!।]{0,80}?(?<![\p{L}\p{M}])(?:from\s+(?:(?:the|a|an|any|its|their|this|that)\s+)?${PLACE}|away|apart|distance)(?![\p{L}\p{M}]))`
 const DISTANCE_FAR = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:how\s+far${DISTANCE_CUE}|as\s+far\s+as|so\s+far|too\s+far|far\s+(?:away|off|apart)|far\s+from(?=\s+(?:(?:the|a|an|any|its|their|this|that)\s+)?${PLACE}(?![\p{L}\p{M}])))(?![\p{L}\p{M}])`, 'giu')
-const NON_DWELLING_HOUSE = /(?<![\p{L}\p{M}])(?:slaughter|ware|pump|power|green|cold\s*storage|godown|boat|light|club|guard|engine|switch|store|meter|transformer)\s*-?\s*house(?![\p{L}\p{M}])/giu
+const NON_DWELLING_HOUSE = /(?<![\p{L}\p{M}])(?:slaughter|pump|power|green|cold\s*storage|godown|boat|light|club|guard|engine|switch|store|meter|transformer)\s*-?\s*house(?![\p{L}\p{M}])/giu
+/** "ware house" is the industrial use "warehouse", not a residential house (same length kept). */
+const WARE_HOUSE = /(?<![\p{L}\p{M}])ware(?:\s*-\s*|\s+)house(?![\p{L}\p{M}])/giu
 export const withoutFalseFriends = (f: string): string =>
-  f.replace(DISTANCE_FAR, (m) => ' '.repeat(m.length)).replace(NON_DWELLING_HOUSE, (m) => ' '.repeat(m.length))
+  f.replace(DISTANCE_FAR, (m) => ' '.repeat(m.length))
+    .replace(WARE_HOUSE, (m) => 'warehouse'.padEnd(m.length, ' '))
+    .replace(NON_DWELLING_HOUSE, (m) => ' '.repeat(m.length))
 
 export function analyzeQuery(query: string): QueryConstraints {
   query = withoutRateAreas(query.normalize('NFC'))

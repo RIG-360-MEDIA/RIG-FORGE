@@ -119,3 +119,12 @@ test('analyzeQuery: distances stay distances', () => {
 test('analyzeQuery: blanking "far from" keeps the place word (a road stays a road)', () => {
   assert.equal(withoutFalseFriends('far from the road'), ' '.repeat(9) + 'the road')
 })
+
+// Independent review 9 Dec (MAJOR 2, 3).
+test('analyzeQuery: "How FAR is computed from the plot area" keeps FAR; a warehouse stays industrial', () => {
+  assert.ok(analyzeQuery('How FAR is computed from the plot area for a 300 sq m residential plot?').topics.includes('far'))
+  assert.ok(analyzeQuery('How FAR is calculated within 500 metres of the metro?').topics.includes('far'))
+  assert.deepEqual(analyzeQuery('Setback for a warehouse on a 1000 sq m plot').uses, ['industrial'])
+  assert.deepEqual(analyzeQuery('Setback for a ware house on a 1000 sq m plot').uses, ['industrial'])
+  assert.ok(!analyzeQuery('Setback for a ware house on a 1000 sq m plot').uses.includes('residential'))
+})

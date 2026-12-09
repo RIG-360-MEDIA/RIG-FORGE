@@ -28,3 +28,8 @@ test('outcome: a numeric answer without the gold figure is wrong (or what the ju
   const explicit = { id: 'e', type: 'numeric', expected: { value: 'Clause 4.2: 6 m', unit: 'm', numbers: [6] } }
   assert.equal(outcome(explicit, { id: 'e', answer: 'Front setback 6 m [1].' }), 'correct')
 })
+
+test('outcome: the judge may find a numeric answer correct when code finds no gold figure ("three metres")', () => {
+  const num = { id: 'n', type: 'numeric', expected: { value: '3', unit: 'm' } }
+  assert.equal(outcome(num, { id: 'n', answer: 'The rear setback is three metres [1].' }, 'correct'), 'correct')
+})

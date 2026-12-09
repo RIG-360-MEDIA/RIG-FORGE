@@ -53,3 +53,13 @@ test('absence claims in a table cell are replaced in the cell; the table keeps i
   assert.match(lines[2]!, /\| Bye-laws 2008 \| Not in the passages searched \|/)
   assert.equal(lines[3], '| Bye-laws 2025 | 1.75 [1] |')
 })
+
+// Independent review 9 Dec (MINOR 7).
+test('a document-subject rule ("does not include projections") is kept; only the absence clause of a mixed sentence goes', () => {
+  assert.equal(isAbsenceClaim('The setback as per the code does not include projections up to 0.75 m [2].'), false)
+  assert.equal(isAbsenceClaim('The 2008 edition does not include such a row.'), true)
+  assert.equal(isAbsenceClaim('The table does not contain any figure for 400 sq m.'), true)
+  const { text } = withoutAbsenceClaims('The 2008 edition does not specify FAR; the 2016 edition gives 2.0 [1].')
+  assert.match(text, /the 2016 edition gives 2\.0 \[1\]/)
+  assert.ok(!/does not specify/.test(text))
+})

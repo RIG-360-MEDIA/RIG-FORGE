@@ -123,7 +123,8 @@ def cmd_pack(a) -> int:
 
 def rewrite(g: dict, lab: dict) -> dict:
     """The gold item with its expected answer taken from the adjudicated label."""
-    exp = {k: v for k, v in (g.get("expected") or {}).items() if k not in ("value", "answer")}
+    # The writer's required figures go with the writer's answer (independent review 9 Dec).
+    exp = {k: v for k, v in (g.get("expected") or {}).items() if k not in ("value", "answer", "numbers")}
     beh = lab.get("behaviour") or "answer"
     if beh == "answer":
         exp["value" if g.get("type") == "numeric" else "answer"] = lab.get("value")
@@ -142,7 +143,7 @@ def decide(i: str, g: dict, key: dict, adj: dict, blind: dict) -> tuple[str, dic
     if not k or not d:
         return "dropped", None
     final = str(d.get("final") or d.get("decision") or "").strip().upper()
-    if final in ("UNCLEAR", ""):
+    if final not in ("A", "B"):
         return "dropped", None
     if final == k["writer"] or d.get("same_meaning") is True:
         # Same answer in other words: the writer's fuller gold stands.

@@ -75,3 +75,11 @@ test('fetchDistinct reads one page when there are no copies, more pages only to 
   await fetchDistinct(page(copies.map(() => distinct[0]!)), 10, 30, (h) => dedupePassages(h))
   assert.deepEqual(pages, [[0, 10], [10, 10], [20, 10]]) // never past maxFetch
 })
+
+// Independent review 9 Dec (MINOR 8): figures in the first or last words were never compared.
+test('passages differing only in a figure at an edge are not copies; a cut partial figure still is', () => {
+  const body = 'for residential plots in the plains the setbacks shall be front 3 m rear 3 m and side'
+  assert.equal(isCopy(`${body} 0`, `${body} 2`), false)
+  assert.equal(isCopy(`FAR 2.0 ${body}`, `FAR 1.5 ${body}`), false)
+  assert.equal(isCopy(`FAR 1.75 ${body} 1.5`, `.75 ${body} 1`), true) // cut inside "1.75" and "1.5"
+})

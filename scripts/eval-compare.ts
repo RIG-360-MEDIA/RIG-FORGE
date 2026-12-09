@@ -44,9 +44,9 @@ export function outcome(item: Item, row: Row, judged?: string): Outcome {
     if (v === 'correct') return 'correct'
     if (v !== 'missing') return 'wrong'
     // No gold figure in an answer that did not abstain in so many words
-    // (red team 9 Dec: these left the denominator): the judge says whether
-    // it abstained; otherwise it is wrong.
-    if (goldFigure(item.expected.value) !== null || !!item.expected.numbers?.length) return judged === 'abstained' || judged === 'wrong' ? judged : 'wrong'
+    // (red team 9 Dec: these left the denominator): the judge's verdict
+    // (a figure in words, an abstention in other words); without one, wrong.
+    if (goldFigure(item.expected.value) !== null || !!item.expected.numbers?.length) return judged === 'correct' || judged === 'abstained' || judged === 'wrong' ? judged : 'wrong'
   }
   return judged === 'correct' || judged === 'wrong' || judged === 'abstained' ? judged : 'unscored'
 }

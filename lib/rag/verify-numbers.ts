@@ -252,3 +252,21 @@ function capitalise(s: string, lead: string): string {
 export function unverifiedFigures(input: VerifyInput): UnverifiedFigure[] {
   return checkNumbers(input).removed
 }
+
+/** The figures an answer states (citations, clause numbers and years left out), less those the question gives. */
+export function statedFigures(answer: string, question: string): number[] {
+  const given = questionValues(question)
+  const text = answer.replace(/[[【]\d{1,2}[\]】]/g, ' ').replace(LABEL_DIGITS, (m) => ' '.repeat(m.length))
+  return figuresIn(text, { skipNonFigures: true, skipYears: true }).map((f) => f.value).filter((v) => !given.some((g) => same(g, v)))
+}
+
+/** Every number of the row the search matched in a passage (its text and its read values). */
+export function matchedRowValues(p: { matchedRow?: string; values?: string }): number[] {
+  const text = `${p.matchedRow ?? ''}\n${p.values ?? ''}`.replace(LABEL_DIGITS, (m) => ' '.repeat(m.length))
+  return figuresIn(text, { skipNonFigures: false, skipYears: false }).map((f) => f.value)
+}
+
+/** a and b are the same figure. */
+export function sameFigure(a: number, b: number): boolean {
+  return same(a, b)
+}

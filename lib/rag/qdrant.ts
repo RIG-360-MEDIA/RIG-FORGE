@@ -632,7 +632,9 @@ export async function searchChunksHybrid(
   const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
   if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
   const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
-  const ordered = await rerankFirst(queryText, candidates, (h) => passageKey(h.server, h.path, h.chunkIndex), (others) => rerankInScope(others, queryText, others.length, scope), undefined, rescue)
+  const ordered = await rerankFirst(queryText, candidates, (h) => passageKey(h.server, h.path, h.chunkIndex), (others) => rerankInScope(others, queryText, others.length, scope), undefined, rescue,
+    // The chosen state's own passages, then documents in force, before others the reranker finds relevant.
+    (h) => (scope?.preferred.has(h.path) ? 2 : 0) + (documentPriority(h.fileName) > 1 ? 1 : 0))
   return ordered.slice(0, limit).map((h) => ({ ...h, matchType: ('matchType' in h ? h.matchType : 'vector') as 'vector' | 'hybrid' }))
 }
 

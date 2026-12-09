@@ -59,6 +59,8 @@ const RESCUE_PAUSE_MS = Number(process.env.RAG_RESCUE_PAUSE_MS ?? 60000)
 /** A rerank is not started with less time than this left. */
 const MIN_RERANK_MS = 500
 let pausedUntil = 0
+/** A healthy rerank of RESCUE_TOP passages takes about 5 s on CPU: a timeout with less time given was the budget's doing. */
+const HEALTHY_RERANK_MS = 6000
 
 export function newRescueContext(now = Date.now()): RescueContext {
   return { deadline: now + RESCUE_BUDGET_MS, scores: new Map() }
@@ -107,8 +109,13 @@ export async function rerankRescue<T extends { text: string }>(
       const scores = await core.rerank(query, unknown.map((h) => h.text), left)
       unknown.forEach((h, i) => ctx.scores.set(keyOf(h), scores[i] ?? null))
     } catch (e) {
-      pausedUntil = Date.now() + RESCUE_PAUSE_MS
-      console.warn('[rag] reranker rescue unavailable, paused:', (e as Error).message.slice(0, 160))
+      const msg = (e as Error).message
+      // Pause only when rag-core itself is in trouble: not for a 4xx (this
+      // request's fault), and not for a timeout the question's own short
+      // budget caused (independent review 9 Dec).
+      const budgetTimeout = left < HEALTHY_RERANK_MS && /timeout|abort/i.test(msg)
+      if (!/HTTP 4\d\d/.test(msg) && !budgetTimeout) pausedUntil = Date.now() + RESCUE_PAUSE_MS
+      console.warn('[rag] reranker rescue unavailable:', msg.slice(0, 160))
     }
   }
   const known = top.filter((h) => ctx.scores.has(keyOf(h)))
@@ -129,11 +136,14 @@ export async function rerankFirst<T extends { text: string }>(
   rest: (others: T[]) => T[],
   core: Pick<RagCore, 'rerank'> = httpRagCore,
   ctx: RescueContext = newRescueContext(),
+  /** Among the relevant ones, higher goes first (the chosen state's own, in force); ties keep the reranker's order. */
+  boost: (h: T) => number = () => 0,
 ): Promise<T[]> {
   const relevant = await rerankRescue(query, candidates, keyOf, new Set(), core, ctx)
   if (!relevant.length) return rest(candidates)
   const first = new Set(relevant.map(keyOf))
-  return [...relevant.map(({ rerankScore: _r, ...h }) => h as unknown as T), ...rest(candidates.filter((h) => !first.has(keyOf(h))))]
+  const ordered = relevant.map((h, i) => ({ h, i, b: boost(h) })).sort((a, b) => b.b - a.b || a.i - b.i).map(({ h }) => h)
+  return [...ordered.map(({ rerankScore: _r, ...h }) => h as unknown as T), ...rest(candidates.filter((h) => !first.has(keyOf(h))))]
 }
 
 /** Rescued passages as hits: marked, so an answer citing one is always cross-checked. */

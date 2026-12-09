@@ -81,3 +81,9 @@ test('a gold figure may list alternatives (printed 225, meant 2.25)', () => {
   assert.equal(scoreNumeric('2013: FAR 2.25; 2018: FAR 2.75 [1][2].', gold).verdict, 'correct')
   assert.equal(scoreNumeric('2013: 225; 2018: 275 [1][2].', gold).verdict, 'correct')
 })
+
+test('several gold figures of different units: each is matched by value (one unit cannot fit them all)', () => {
+  assert.equal(scoreNumeric('FAR is 2.0 and coverage 60% [1].', { value: 'FAR 2.0, coverage 60%', unit: 'ratio', numbers: [2, 60] }).verdict, 'correct')
+  // A single gold figure keeps its unit check.
+  assert.equal(scoreNumeric('Front setback 6% [1].', { value: '6 m', unit: 'm', numbers: [6] }).verdict, 'fatal_wrong_unit')
+})

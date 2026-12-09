@@ -32,7 +32,7 @@ import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
-import { verifyAnswerNumbers } from './verify-numbers'
+import { matchedRowValues, sameFigure, statedFigures, verifyAnswerNumbers } from './verify-numbers'
 import { largestFitting } from '../llm/token-budget'
 
 export type RagSource = 'bylaws' | 'nas'
@@ -1270,7 +1270,8 @@ export function citesRescued(draft: string, r: RagRetrieval): boolean {
  * document lacks anything; and every passage it cites matched the question's
  * patterns (not rescued) in a document in force and current (not superseded,
  * not a model, guide or draft), so the check's latest-version, scope and
- * model-document rules have nothing to change.
+ * model-document rules have nothing to change; and every figure is in the
+ * row the search matched to the question's case (not another row of the table).
  */
 export function reviewDraft(draft: string, r: RagRetrieval, question: string): DraftReview {
   const reasons: string[] = []
@@ -1284,6 +1285,14 @@ export function reviewDraft(draft: string, r: RagRetrieval, question: string): D
   const { removed, verified } = verifyAnswerNumbers({ answer: draft, passages: shownPassages(r), question })
   if (removed.length) reasons.push('figure not in its cited passage')
   else if (verified === 0) reasons.push('states no figure')
+  // A figure printed in the cited passage may still be from another row of
+  // the table (independent review 9 Dec). Only the row the search matched to
+  // the question's case vouches for it; otherwise the check reads the rows.
+  if (cited.length && cited.some((p) => !p.matchedRow && !p.values)) reasons.push('cites a passage with no matched row')
+  else if (cited.length) {
+    const row = cited.flatMap(matchedRowValues)
+    if (statedFigures(draft, question).some((v) => !row.some((x) => sameFigure(x, v)))) reasons.push('figure not in the matched row')
+  }
   return { clean: reasons.length === 0, reasons, unverified: [...new Set(removed.map((x) => x.figure))] }
 }
 
