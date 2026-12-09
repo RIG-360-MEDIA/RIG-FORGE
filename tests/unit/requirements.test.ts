@@ -82,3 +82,19 @@ test('D7: a state with no bylaws is named, with the states that have them', () =
   assert.match(en, /Uttar Pradesh, Uttarakhand/)
   assert.match(stateNotIndexedMessage('केरल में एफ.ए.आर.', 'Kerala', []), /केरल|Kerala/)
 })
+
+// 9 Dec 2026 baseline (710 items): questions misread by the query analyser,
+// whose topic and use then filtered out every passage that answers them.
+test('analyzeQuery: "how far" / "far from" is a distance, not FAR', () => {
+  assert.deepEqual(analyzeQuery('How far from an airport must a slaughter house be kept as per the National Building Code?').topics, [])
+  assert.deepEqual(analyzeQuery('Fully sprinklered office building: how far can the travel distance to an exit go?').topics, [])
+  assert.ok(!analyzeQuery('Keep it as far as possible from the road').topics.includes('far'))
+  assert.deepEqual(analyzeQuery('What is the far for a 200 sq m residential plot?').topics, ['far'])
+  assert.deepEqual(analyzeQuery('FAR and ground coverage for 300 sqm').topics.sort(), ['coverage', 'far'])
+})
+
+test('analyzeQuery: a slaughter house, ware house or pump house is not a residential use', () => {
+  for (const q of ['How far from an airport must a slaughter house be kept?', 'Setback for a ware house on 1000 sq m', 'Height of a pump house'])
+    assert.ok(!analyzeQuery(q).uses.includes('residential'), q)
+  assert.ok(analyzeQuery('Setback for a house on 200 sq m').uses.includes('residential'))
+})

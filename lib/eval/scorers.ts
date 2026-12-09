@@ -57,9 +57,19 @@ function unitFits(found: Figure['unit'], gold: GoldUnit): boolean {
 
 export type NumericVerdict = 'correct' | 'fatal_wrong_value' | 'fatal_wrong_unit' | 'missing'
 
+/** The first figure of a gold value, or null when it has none. */
+export function goldFigure(value: string): number | null {
+  const first = extractFigures(value)[0]
+  return first ? first.value : null
+}
+
 export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit }): { verdict: NumericVerdict; figures: Figure[] } {
-  const target = Number(normaliseDigits(gold.value).replace(/,/g, ''))
+  // The gold's first figure: a gold value may carry its unit or words
+  // ("25 m2 area or fraction thereof", "10 seats", "2h"). Without a figure
+  // the item cannot be scored as a number.
+  const target = goldFigure(gold.value)
   const figures = extractFigures(answer)
+  if (target === null) return { verdict: 'missing', figures }
   if (figures.some((f) => sameNumber(f.value, target) && unitFits(f.unit, gold.unit))) return { verdict: 'correct', figures }
   if (figures.some((f) => sameNumber(f.value, target))) return { verdict: 'fatal_wrong_unit', figures }
   // A figure of the same kind that is not the gold value.

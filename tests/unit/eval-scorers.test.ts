@@ -40,3 +40,20 @@ test('retrieval metrics and Wilson interval', () => {
   assert.ok(w.low > 0.82 && w.low < 0.84 && w.high > 0.94 && w.high < 0.95, JSON.stringify(w))
   assert.deepEqual(wilson(0, 0), { p: 0, low: 0, high: 0 })
 })
+
+// 9 Dec 2026 baseline: gold values carry their unit or a word after the
+// figure ("25 m2 area or fraction thereof", "10 seats", "2h", "6.0 Mts.").
+// The target is the gold's first figure; "m2" is a unit, not the number 2.
+test('scoreNumeric reads the gold figure out of a worded gold value', () => {
+  assert.equal(scoreNumeric('1 car space per **25 m²** of floor area [1].', { value: '25 m2 area or fraction thereof', unit: 'sqm' }).verdict, 'correct')
+  assert.equal(scoreNumeric('One car space for every 10 seats [2].', { value: '10 seats', unit: 'count' }).verdict, 'correct')
+  assert.equal(scoreNumeric('The door needs a **2 hours** rating [4].', { value: '2h', unit: 'none' }).verdict, 'correct')
+  assert.equal(scoreNumeric('Front setback 6.0 m [1].', { value: '6.0 Mts.', unit: 'm' }).verdict, 'correct')
+  assert.equal(scoreNumeric('One space per 25 beds [1].', { value: '25 beds (Public)', unit: 'count' }).verdict, 'correct')
+  assert.equal(scoreNumeric('Divide by 50 [1].', { value: '60', unit: 'none' }).verdict, 'fatal_wrong_value')
+  assert.equal(scoreNumeric('Occupant load 3.6 m² per person [3].', { value: '6.00', unit: 'sqm' }).verdict, 'fatal_wrong_value')
+})
+
+test('scoreNumeric with a gold value that has no figure is missing, never wrong', () => {
+  assert.equal(scoreNumeric('FAR 1.5 [1].', { value: 'Annexes J and K prevail', unit: 'none' }).verdict, 'missing')
+})

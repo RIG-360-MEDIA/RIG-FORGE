@@ -43,12 +43,17 @@ def same(gold: dict, lab: dict) -> bool:
         return False
     if gb != "answer":
         return True
-    gv = str((gold.get("expected") or {}).get("value") or "")
+    exp = gold.get("expected") or {}
+    # Text and yes/no items carry their answer in expected.answer.
+    gv = str(exp.get("value") or exp.get("answer") or "")
     lv = str(lab.get("value") or "")
+    a, b = gv.strip().lower(), lv.strip().lower()
+    yn = lambda s: (re.match(r"^(yes|no|हाँ|नहीं)\b", s) or [None])[0]
+    if yn(a) or yn(b):
+        return yn(a) == yn(b)
     gn, ln = nums(gv), nums(lv)
     if gn and ln:
         return set(gn) == set(ln) or set(ln) <= set(gn) or set(gn) <= set(ln)
-    a, b = gv.strip().lower(), lv.strip().lower()
     return bool(a and b) and (a in b or b in a or a.split()[0] == b.split()[0])
 
 
@@ -90,7 +95,7 @@ def cmd_compare(a) -> int:
                 continue
             ok = same(g, lab)
             counts["agree" if ok else "disagree"] += 1
-            out.write(json.dumps({"id": i, "agree": ok, "gold": {"behaviour": g.get("expected_behaviour") or "answer", "value": (g.get("expected") or {}).get("value"),
+            out.write(json.dumps({"id": i, "agree": ok, "gold": {"behaviour": g.get("expected_behaviour") or "answer", "value": (g.get("expected") or {}).get("value") or (g.get("expected") or {}).get("answer"),
                                   "file": (g.get("source") or {}).get("file"), "page": (g.get("source") or {}).get("page")},
                                   "label": lab}, ensure_ascii=False) + "\n")
         for i, g in gold.items():

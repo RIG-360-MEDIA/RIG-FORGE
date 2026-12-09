@@ -17,6 +17,7 @@ import { cleanPassage } from './chunk'
 import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
 import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
 import { checkIndexVersion } from './index-version'
+import { rerankRescue } from './rescue'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
@@ -710,6 +711,8 @@ export interface ConstrainedSearchResult {
    * the closest passages by meaning, and the caller must say so. With
    * several topics: false when a topic got no row (see missingTopics). */
   allMatched: boolean
+  /** RC3: no row met the patterns; the hits are the passages the reranker found relevant. */
+  rescued?: boolean
   /** A question with several topics: those no row was found for (the hits answer the others). */
   missingTopics?: QueryConstraints['topics']
   /** Gap C8 (hybrid path only): why nothing is returned for this language,
@@ -955,12 +958,25 @@ async function searchConstrainedInner(
       }
     }
     const missing = topicSets.length > 1 ? constraints.topics.filter((_, i) => perTopic[i]!.length === 0) : []
+    // RC3: passages the patterns dropped but the reranker finds relevant
+    // (a prose clause beside the matched table rows) go after the rows.
+    const keyOf = (h: ChunkSearchHit) => passageKey(h.server, h.path, h.chunkIndex)
+    const rescued = merged.length < max ? (await rerankRescue(queryText, pool, keyOf, taken)).slice(0, max - merged.length) : []
     return {
-      hits: merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
+      hits: [
+        ...merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
+        ...rescued.map(({ rerankScore: _r, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
+      ],
       constraints,
       allMatched: missing.length === 0,
       ...(missing.length ? { missingTopics: missing } : {}),
     }
+  }
+  // RC3: no row met the patterns, but the reranker finds passages that
+  // answer the question: those are the answer's passages, not "closest".
+  const rescued = await rerankRescue(queryText, pool, (h) => passageKey(h.server, h.path, h.chunkIndex))
+  if (rescued.length) {
+    return { hits: rescued.slice(0, limit).map(({ rerankScore: _r, ...h }) => ({ ...h, matchType: 'hybrid' as const })), constraints, allMatched: true, rescued: true }
   }
   // Nothing meets every part: return the closest passages by meaning (still
   // above the normal floor), flagged so the caller says so instead of

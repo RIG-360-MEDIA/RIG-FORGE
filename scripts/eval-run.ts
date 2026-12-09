@@ -154,6 +154,8 @@ async function main() {
           first: r, second: ans.widerRetrieval(r), question: item.question, history: [], orgName: 'Forge', emit: (d) => { text += d },
         }))
         text = out.text || text
+        // Which model wrote the shown answer (brain, or a cloud fallback).
+        row.provider = out.meta?.provider ?? null
         // Kept in the report (not the .md) so a failing check can be read against the answer and its passages.
         row.answer = text
         row.answerFrom = out.retrieval?.passages.slice(0, ans.passagesInContext(out.retrieval.passages)).map((p) => p.fileName) ?? []

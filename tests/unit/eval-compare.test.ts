@@ -1,0 +1,22 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mcnemar, outcome } from '../../scripts/eval-compare'
+
+test('mcnemar exact two-sided p', () => {
+  assert.equal(mcnemar(0, 0), 1)
+  assert.ok(Math.abs(mcnemar(0, 5) - 0.0625) < 1e-9)
+  assert.ok(Math.abs(mcnemar(1, 9) - 22 / 1024) < 1e-9)
+  assert.equal(mcnemar(5, 5), 1)
+})
+
+test('outcome: rescored numeric, abstain items, judged text, errors', () => {
+  const num = { id: 'n', type: 'numeric', expected: { value: '25 m2 area', unit: 'sqm' } }
+  assert.equal(outcome(num, { id: 'n', answer: 'One car space per 25 m² [1].' }), 'correct')
+  assert.equal(outcome(num, { id: 'n', answer: 'I could not find this in the bylaws.' }), 'abstained')
+  assert.equal(outcome(num, { id: 'n', error: 'timeout' }), 'error')
+  const ab = { id: 'a', type: 'abstain', expected_behaviour: 'abstain' }
+  assert.equal(outcome(ab, { id: 'a', answer: 'FAR is 2.0 [1].' }), 'wrong')
+  const txt = { id: 't', type: 'text' }
+  assert.equal(outcome(txt, { id: 't', answer: 'Annex J applies [1].' }), 'unscored')
+  assert.equal(outcome(txt, { id: 't', answer: 'Annex J applies [1].' }, 'correct'), 'correct')
+})

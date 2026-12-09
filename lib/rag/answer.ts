@@ -13,6 +13,7 @@
  * instructions to answer from them only, citing each one. The source list is
  * built from the passages, not by the model, so links are always real.
  */
+import { absenceClaims, withoutAbsenceClaims } from './absence'
 import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { ModelMessage } from 'ai'
 
@@ -1032,8 +1033,8 @@ async function gatedStream(
 }
 
 /**
- * The cross-check of a bylaws answer before it is shown: a second model call
- * (another provider when one is available) that reads the draft against the
+ * The cross-check of a bylaws answer with a problem the code found: a second
+ * call to the same preferred model, at temperature 0, that reads the draft against the
  * passages and corrects it. It checks that every figure is printed in the
  * passage it cites, that the latest document was used (a later G.O. or
  * edition over an older one), and that the scope was kept (only the chosen
@@ -1041,7 +1042,7 @@ async function gatedStream(
  * certain a newer version of the bylaws than any here has been issued, and
  * never changes a figure for that. Output: the final answer only.
  */
-export function buildVerifyMessages(r: RagRetrieval, question: string, draft: string, orgName: string, issues: string[] = []): ModelMessage[] {
+export function buildVerifyMessages(r: RagRetrieval, question: string, draft: string, orgName: string, issues: string[] = [], absences: string[] = []): ModelMessage[] {
   const latest = Math.max(0, ...r.passages.map((p) => p.year ?? 0))
   const scope = r.state
     ? `Only ${r.state}'s own documents were searched: the answer must use only them, never the NBC, a model regulation or another state.`
@@ -1063,6 +1064,8 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
     `7. If the question asks several things (FAR, setbacks, coverage), keep every part the passages support and remove only the unsupported parts. Reply with exactly ${NO_ANSWER} and nothing else only when no passage supports any part of the answer.`,
     `8. Sanity, even for a figure the passage prints: ground coverage is never above 100%, FAR is a small ratio (about 0.5 to 5, never above ${MAX_FAR}), a setback is a few metres. A figure outside these was read from the wrong column (often the end of the plot-size range, e.g. "200 से 500" gives 500, or the coverage taken for the FAR). Read the row again in the passage text, column by column, and correct it, the worked example and the By year table too; if it cannot be read with certainty, remove the figure and say it should be read from the table [n].`,
     issues.length ? `The draft states figures that cannot be right: ${issues.join('; ')}. Correct every one of them as in 8.` : '',
+    '9. The passages are excerpts: never say a document, edition or table lacks something ("has no such row", "does not specify"). Say only that the passages shown do not give it, and answer from what they do give.',
+    absences.length ? `The draft claims documents lack something: ${absences.map((a) => `"${a.slice(0, 160)}"`).join('; ')}. Rewrite each as in 9.` : '',
     'Keep the draft\'s structure, bold headings, language and [n] citations. When nothing is wrong, return the draft unchanged.',
     'Output only the final answer: no preamble, no list of changes, and no mention of a draft, a check, passages, searches or AI.',
     '',
@@ -1112,6 +1115,11 @@ async function streamFromPassages(
   // cross-check, which answers the parts the passages give ("compare the 2011
   // and the current setback" was refused whole because the 2011 row was not
   // found, though the current one was). Otherwise it is final.
+  const show = (text: string, meta: StreamMetadata | null) => {
+    const final = finalBylawsAnswer(text, r, question)
+    emit(final)
+    return { text: final, meta }
+  }
   const draftRefused = draftText.startsWith(NO_ANSWER)
   if (draftRefused && !(r.allMatched && r.passages.length)) return null
   const cleanDraft = draftRefused ? NO_ANSWER : draftText.replace(NO_ANSWER, '').trim()
@@ -1120,22 +1128,27 @@ async function streamFromPassages(
   // check, and any that still reach the answer are held back line by line.
   const issues = draftRefused ? [] : impossibleFigures(cleanDraft)
   if (issues.length) console.warn('[rag] draft states impossible figures:', issues.join('; '))
+  const absences = draftRefused ? [] : absenceClaims(cleanDraft)
+  // A clean draft is final: no second model call, so the answer does not
+  // depend on which cloud key had quota left (RC1), and the brain is not
+  // asked twice for every answer.
+  if (!draftRefused && draftIsClean(cleanDraft, r, question)) return show(cleanDraft, draft.meta)
   onStatus?.('Cross-checking the answer against the latest bylaws…')
   // The checked answer is read in full before anything is shown: its figures
   // are verified in code first (finalBylawsAnswer).
   // The check sees the draft too: its passages are cut to fit, but never
   // below the highest passage the draft cites ([n] keeps its meaning).
-  const rv = fitRetrieval(r, (x) => buildVerifyMessages(x, question, cleanDraft, orgName, issues), ANSWER_MAX_OUTPUT_TOKENS, highestCitation(cleanDraft))
+  // The check is the same preferred model (the brain), at temperature 0,
+  // given the problems the code found (Chain-of-Verification, Dhuliawala et
+  // al. 2023; CRITIC, Gou et al. 2024: a check with external feedback). It
+  // no longer goes to another provider: in the 9 Dec baseline that sent most
+  // answers to a rate-limited cloud model, which rewrote the brain's figures.
+  const rv = fitRetrieval(r, (x) => buildVerifyMessages(x, question, cleanDraft, orgName, issues, absences), ANSWER_MAX_OUTPUT_TOKENS, highestCitation(cleanDraft))
   const checked = await gatedStream(
-    buildVerifyMessages(rv, question, cleanDraft, orgName, issues),
-    { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
+    buildVerifyMessages(rv, question, cleanDraft, orgName, issues, absences),
+    { ...settings, temperature: 0 },
     () => {},
   )
-  const show = (text: string, meta: StreamMetadata | null) => {
-    const final = finalBylawsAnswer(text, r, question)
-    emit(final)
-    return { text: final, meta }
-  }
   if (checked === null) {
     // Gap D3: the check found no support, but a draft whose every figure is
     // in the passage it cites is a correct draft: keep it, never discard it.
@@ -1204,7 +1217,10 @@ export function finalBylawsAnswer(text: string, r: RagRetrieval, question: strin
   guard.end()
   const shown = shownPassages(r)
   const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
-  return withSourceLines(verified, shown, question)
+  // RC4: a claim that a document lacks something is never shown as fact.
+  const { text: honest, replaced } = withoutAbsenceClaims(verified)
+  if (replaced) console.warn(`[rag] ${replaced} absence claim(s) replaced in the answer`)
+  return withSourceLines(honest, shown, question)
 }
 
 /** Gap D3: the draft cites a passage, states at least one figure, and every figure is in a passage it cites. */
@@ -1213,6 +1229,17 @@ export function draftVerifies(draft: string, r: RagRetrieval, question: string):
   if (!citedPassages(draft, r.passages).length || impossibleFigures(draft).length) return false
   const { removed, verified } = verifyAnswerNumbers({ answer: draft, passages: shown, question })
   return removed.length === 0 && verified > 0
+}
+
+/**
+ * RC1/RC4 (9 Dec 2026): a draft the code finds nothing wrong with is final.
+ * It cites a passage, states no impossible figure, every figure it states is
+ * in a passage it cites, and it claims no document lacks anything. Only a
+ * draft with a problem the code can name goes to the cross-check.
+ */
+export function draftIsClean(draft: string, r: RagRetrieval, question: string): boolean {
+  if (!citedPassages(draft, r.passages).length || impossibleFigures(draft).length || absenceClaims(draft).length) return false
+  return verifyAnswerNumbers({ answer: draft, passages: shownPassages(r), question }).removed.length === 0
 }
 
 export interface DocumentAnswer {

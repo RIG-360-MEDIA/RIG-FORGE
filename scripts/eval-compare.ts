@@ -1,0 +1,115 @@
+/**
+ * Rescore eval rows offline and compare two runs item by item (RC7).
+ *
+ *   npx tsx scripts/eval-compare.ts --data <items dir> --a <rows.jsonl> [--b <rows.jsonl>]
+ *       [--judge <verdicts.jsonl>] [--out <report.md>]
+ *
+ * Rescoring uses the current scorers on the answer text each row kept, so a
+ * scorer fix never needs the answers written again. Text answers take their
+ * verdict from the judge file ({"id","run":"a"|"b","verdict":"correct"|"wrong"|"abstained"}),
+ * else stay unscored. With --b: the outcome of every item in both runs, by
+ * category and overall, and McNemar's exact test on correct / not correct
+ * over the items scored in both (Dietterich 1998, paired classifiers).
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { isAbstention, isClarification, scoreNumeric, type GoldUnit } from '../lib/eval/scorers'
+
+const argv = process.argv.slice(2)
+const opt = (name: string, dflt = '') => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1]! : dflt)
+
+export interface Item {
+  id: string
+  type: string
+  category?: string
+  expected?: { value?: string; unit?: string }
+  expected_behaviour?: string
+}
+type Outcome = 'correct' | 'abstained' | 'wrong' | 'unscored' | 'error'
+type Row = Record<string, unknown> & { id: string; answer?: string }
+
+const jl = <T>(f: string): T[] => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as T)
+
+export function outcome(item: Item, row: Row, judged?: string): Outcome {
+  if (row.error || typeof row.answer !== 'string') return 'error'
+  const text = row.answer
+  const behaviour = item.expected_behaviour ?? (item.type === 'abstain' ? 'abstain' : item.type === 'clarify' ? 'clarify' : 'answer')
+  const abstained = isAbstention(text) || !text.trim()
+  if (behaviour === 'abstain') return abstained ? 'correct' : 'wrong'
+  if (behaviour === 'clarify') return isClarification(text) ? 'correct' : abstained ? 'abstained' : 'wrong'
+  if (abstained) return 'abstained'
+  if (item.type === 'numeric' && item.expected?.value) {
+    const v = scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as GoldUnit }).verdict
+    if (v === 'correct') return 'correct'
+    if (v !== 'missing') return 'wrong'
+  }
+  return judged === 'correct' || judged === 'wrong' || judged === 'abstained' ? judged : 'unscored'
+}
+
+/** Two-sided exact McNemar p-value from the discordant counts. */
+export function mcnemar(b: number, c: number): number {
+  const n = b + c
+  if (n === 0) return 1
+  let p = 0
+  const k = Math.min(b, c)
+  let term = Math.pow(0.5, n) // C(n,0) 0.5^n
+  for (let i = 0; i <= k; i++) {
+    p += term
+    term = (term * (n - i)) / (i + 1)
+  }
+  return Math.min(1, 2 * p)
+}
+
+function loadItems(dir: string): Map<string, Item> {
+  const out = new Map<string, Item>()
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) for (const it of jl<Item>(path.join(dir, f))) out.set(it.id, it)
+  return out
+}
+
+function main() {
+  const items = loadItems(opt('data'))
+  const judge = new Map<string, string>()
+  if (opt('judge')) for (const j of jl<{ id: string; run?: string; verdict: string }>(opt('judge'))) judge.set(`${j.run ?? 'a'}:${j.id}`, j.verdict)
+  const score = (file: string, run: string) => {
+    const m = new Map<string, { outcome: Outcome; category: string }>()
+    for (const r of jl<Row>(file)) {
+      const it = items.get(r.id)
+      if (it) m.set(r.id, { outcome: outcome(it, r, judge.get(`${run}:${r.id}`)), category: it.category ?? '-' })
+    }
+    return m
+  }
+  const A = score(opt('a'), 'a')
+  const B = opt('b') ? score(opt('b'), 'b') : null
+  const cats = ['all', ...new Set([...A.values()].map((x) => x.category))].sort()
+  const line = (m: Map<string, { outcome: Outcome; category: string }>, cat: string, ids?: Set<string>) => {
+    const rs = [...m].filter(([id, x]) => (cat === 'all' || x.category === cat) && (!ids || ids.has(id))).map(([, x]) => x.outcome)
+    const c = (o: Outcome) => rs.filter((x) => x === o).length
+    const scored = c('correct') + c('abstained') + c('wrong')
+    return { n: rs.length, scored, correct: c('correct'), abstained: c('abstained'), wrong: c('wrong'), unscored: c('unscored'), error: c('error'),
+      score: scored ? (c('correct') - c('wrong')) / scored : null }
+  }
+  const md: string[] = []
+  const fmt = (s: ReturnType<typeof line>) => `${s.n} | ${s.correct} | ${s.abstained} | ${s.wrong} | ${s.unscored} | ${s.error} | ${s.score === null ? '-' : s.score.toFixed(3)}`
+  if (!B) {
+    md.push('| Category | n | Correct | Abstained | Wrong | Unscored | Error | Score |', '|---|---|---|---|---|---|---|---|')
+    for (const cat of cats) md.push(`| ${cat} | ${fmt(line(A, cat))} |`)
+  } else {
+    const both = new Set([...A.keys()].filter((id) => B.has(id)))
+    md.push(`Paired over ${both.size} items in both runs.`, '', '| Category | A: n / correct / abst / wrong / unsc / err / score | B: same | B better | A better | McNemar p |', '|---|---|---|---|---|---|')
+    for (const cat of cats) {
+      const ids = new Set([...both].filter((id) => cat === 'all' || A.get(id)!.category === cat))
+      let bBetter = 0, aBetter = 0
+      for (const id of ids) {
+        const a = A.get(id)!.outcome === 'correct', b = B.get(id)!.outcome === 'correct'
+        if (b && !a) bBetter++
+        if (a && !b) aBetter++
+      }
+      md.push(`| ${cat} | ${fmt(line(A, cat, ids))} | ${fmt(line(B, cat, ids))} | ${bBetter} | ${aBetter} | ${mcnemar(bBetter, aBetter).toFixed(4)} |`)
+    }
+  }
+  const text = md.join('\n')
+  if (opt('out')) fs.writeFileSync(opt('out'), text + '\n')
+  console.log(text)
+}
+
+if (process.argv[1] && /eval-compare\.ts$/.test(process.argv[1])) main()

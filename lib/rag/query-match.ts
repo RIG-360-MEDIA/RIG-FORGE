@@ -193,6 +193,18 @@ const HINDI_SUBUSE: Record<string, string[]> = {
 const RATE_AREA = new RegExp(String.raw`(?:\bper|\bevery|\beach|\bfor\s+each|प्रति|/|@)\s*(?:${NUMQ.replace('(', '(?:')}\s*)?(?:${AREA_UNITS.map((u) => u.re).join('|')})(?![\p{L}\p{M}])`, 'giu')
 export const withoutRateAreas = (s: string): string => s.replace(RATE_AREA, (m) => ' '.repeat(m.length))
 
+/**
+ * Words that look like a topic or a use but are not one (9 Dec 2026 baseline):
+ * "how far from an airport" is a distance, not FAR, and a "slaughter house"
+ * or "pump house" is not a residential house. Read as such, they set a topic
+ * or use that no passage answering the question has, and every one was
+ * filtered out. Blanked (same length) before topics and uses are read.
+ */
+const DISTANCE_FAR = /(?<![\p{L}\p{M}])(?:(?:how|as|so|too|that|this)\s+far|far\s+(?:from|away|off|apart))(?![\p{L}\p{M}])/giu
+const NON_DWELLING_HOUSE = /(?<![\p{L}\p{M}])(?:slaughter|ware|pump|power|green|cold\s*storage|godown|boat|light|club|guard|engine|switch|store|meter|transformer)\s*-?\s*house(?![\p{L}\p{M}])/giu
+export const withoutFalseFriends = (f: string): string =>
+  f.replace(DISTANCE_FAR, (m) => ' '.repeat(m.length)).replace(NON_DWELLING_HOUSE, (m) => ' '.repeat(m.length))
+
 export function analyzeQuery(query: string): QueryConstraints {
   query = withoutRateAreas(query.normalize('NFC'))
   let f = fold(query)
@@ -250,6 +262,7 @@ export function analyzeQuery(query: string): QueryConstraints {
       break
     }
   }
+  f = withoutFalseFriends(f)
   let topics = TOPIC_KEYS.filter((k) => topicRes[k].some((re) => re.test(f)))
   // The word that introduced a value is not a topic of its own: "a building
   // of height 40 m" asks about the 40 m row, not about height rules.
