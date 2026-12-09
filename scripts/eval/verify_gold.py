@@ -5,6 +5,8 @@ and every expected figure must be in its quote.
 
 For each item, writes `code_check` = one of:
   verified        every quote found on its page (text layer) and the figure is in a quote
+  quotes_ok_derived  quotes found; the answer is worked out from them (a calculation,
+                  yes/no, comparison or sentence): the blind labellers check it
   scan            the page has no usable text layer (survey route ocr/convert/empty):
                   the quote cannot be checked by code; the blind labellers decide
   quote_missing   a quote is not on its page (the item is rejected)
@@ -86,6 +88,15 @@ def value_in(value: str, quotes: list[str]) -> bool:
     return bool(nums) and all(float(n) in qnums for n in nums)
 
 
+DERIVED_CATEGORIES = {"numeric_compute", "comparison", "multi_hop", "text_rule"}
+
+
+def derived(it: dict) -> bool:
+    """The expected answer is worked out from the quotes, not printed in one."""
+    exp = it.get("expected") or {}
+    return bool(exp.get("computed")) or it.get("type") in ("text", "boolean") or it.get("category") in DERIVED_CATEGORIES
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--items", required=True)
@@ -153,8 +164,15 @@ def main() -> int:
                     detail.append(f"p{e.get('page')}: quote not on page")
             exp = (it.get("expected") or {}).get("value")
             if result in ("verified", "scan") and behaviour == "answer" and exp and not value_in(exp, quotes):
-                result = "value_missing"
-                detail.append(f"value {exp!r} not in quotes")
+                if derived(it):
+                    # A calculation, a yes/no, a comparison or a sentence: the
+                    # quotes hold the inputs, not the answer; the blind
+                    # labellers check the working.
+                    result = "quotes_ok_derived" if result == "verified" else "scan"
+                    detail.append("answer derived from the quotes")
+                else:
+                    result = "value_missing"
+                    detail.append(f"value {exp!r} not in quotes")
             it["code_check"] = result
             if detail:
                 it["code_check_detail"] = detail
