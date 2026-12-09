@@ -16,7 +16,7 @@ NOT_USABLE = """## Checked and not usable on 9 Dec 2026
 
 - **No DNS or a timeout** (laptop): mdda.org.in, hrda.uk.gov.in, awas.uk.gov.in, shasanadesh.uk.gov.in, housing.up.nic.in, niyojan.up.gov.in, upgazette.up.gov.in, egazette.delhi.gov.in, hsvp.gov.in, urban.mp.gov.in, govtpressmp.nic.in. Karnataka, Bihar, Odisha and Assam department hosts were not verified.
 - **CAPTCHA, so never automated:** egazetteharyana.gov.in search and gr.maharashtra.gov.in search (its landing page is watched instead).
-- **Search with session or viewstate, not built yet:** egazette.gov.in and egazzete.mahaonline.gov.in (no CAPTCHA seen on the search page; a follow-up must confirm the whole flow first).
+- **Search works but documents open by postback, not built yet:** egazzete.mahaonline.gov.in. A 30-day search for the central division returned 101 results, but each document is another ASP.NET postback (0 PDF links); this needs a per-document postback download. egazette.gov.in shows its error page even with a session; the follow-up must work out its flow. No CAPTCHA was seen on either.
 - **Other failures:** gazettes.uk.gov.in returns HTTP 500. indiacode.nic.in shows a 'Site Migration' stub. mohua.gov.in is rendered by JavaScript. bis.gov.in NBC pages answer 403. Noida and Greater Noida were empty or unreachable.
 - **Broken feeds:** the Maharashtra UD RSS feed and the UHUDA category feed return HTTP 500.
 - **Weak or no PDF links:** Kerala, Telangana, Himachal (tcp.hp.gov.in returns 403) and Tamil Nadu (CMDA only, mostly recruitment).
