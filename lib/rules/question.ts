@@ -7,7 +7,7 @@
  */
 import type { QueryConstraints, UseKey } from '@/lib/rag/query-match'
 
-import type { RuleParameter } from './find-rule'
+import type { AreaType, RuleParameter } from './find-rule'
 
 export interface RuleLookupPlan {
   parameters: RuleParameter[]
@@ -17,6 +17,8 @@ export interface RuleLookupPlan {
   plotAreaSqm: number | null
   roadWidthM: number | null
   terrain: 'plains' | 'hills' | null
+  /** Built-up (old) or non-built-up (new) area, when the question names one (UP 2025). */
+  areaType: AreaType | null
 }
 
 const B = String.raw`(?<![\p{L}\p{M}\p{N}])`
@@ -37,13 +39,22 @@ const REAR = words(['rear', 'back', 'पीछे', 'पृष्ठ'])
 const SIDE = words(['sides?', 'side setbacks?', 'पार्श्व', 'बगल', 'साइड'])
 const HILLS = words(['hills?', 'hilly', 'hill areas?', 'hill towns?', 'hill stations?', 'पर्वतीय', 'पहाड़ी', 'पहाड़'])
 const PLAINS = words(['plains?', 'plain areas?', 'मैदानी'])
+// "in a built-up area" is where the plot is, not a quantity ("how much
+// built-up area"): it is read as the area type and kept out of NOT_A_LOOKUP.
+const NON_BUILT = /(?<![\p{L}\p{M}])non[\s-]*built(?:[\s-]*up)?(?:\s+(?:areas?|zones?|parts?))?(?![\p{L}\p{M}])/giu
+const BUILT_PLACE = /(?<![\p{L}\p{M}])(?:in|within|for)\s+(?:an?|the)\s+built[\s-]*up\s+(?:areas?|zones?|parts?)(?![\p{L}\p{M}])/giu
+const BASE_FAR = words(['base', 'basic'])
+const MAX_FAR = words(['max\.?', 'maximum'])
 
 const TOPIC_PARAMETER: Record<string, RuleParameter> = { far: 'far', coverage: 'ground_coverage', height: 'height', parking: 'parking' }
 const LOOKUP_TOPICS = new Set(['far', 'coverage', 'height', 'parking', 'setback'])
 
 export function ruleLookupPlan(question: string, c: QueryConstraints): RuleLookupPlan | null {
   const q = question.normalize('NFC')
-  if (NOT_A_LOOKUP.test(q)) return null
+  const nonBuilt = q.search(NON_BUILT) >= 0
+  const built = q.search(BUILT_PLACE) >= 0
+  if (nonBuilt && built) return null
+  if (NOT_A_LOOKUP.test(q.replace(NON_BUILT, ' ').replace(BUILT_PLACE, ' '))) return null
   // One or more of FAR, coverage, height, setbacks ("maximum FAR, coverage
   // and height"): each must resolve from one row set. Parking stands alone.
   if (!c.topics.length || c.topics.some((t) => !LOOKUP_TOPICS.has(t))) return null
@@ -55,6 +66,12 @@ export function ruleLookupPlan(question: string, c: QueryConstraints): RuleLooku
   if (c.topics.includes('parking') && (c.area !== null || c.road !== null)) return null
   const parameters: RuleParameter[] = []
   for (const topic of c.topics) {
+    if (topic === 'far') {
+      // UP 2025 prints a base and a maximum FAR: "max FAR" is not the base.
+      const base = BASE_FAR.test(q), max = MAX_FAR.test(q)
+      parameters.push(...(max && base ? ['far', 'far_max'] : max ? ['far_max'] : ['far']) as RuleParameter[])
+      continue
+    }
     if (topic !== 'setback') {
       parameters.push(TOPIC_PARAMETER[topic]!)
       continue
@@ -72,5 +89,6 @@ export function ruleLookupPlan(question: string, c: QueryConstraints): RuleLooku
     plotAreaSqm: c.area,
     roadWidthM: c.road,
     terrain: hills ? 'hills' : plains ? 'plains' : null,
+    areaType: nonBuilt ? 'non_built_up' : built ? 'built_up' : null,
   }
 }

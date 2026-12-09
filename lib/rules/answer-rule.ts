@@ -14,7 +14,7 @@ export type RuleAnswerResult =
   | { kind: 'none'; reason: string }
 
 const LABEL: Record<RuleParameter, string> = {
-  far: 'FAR', ground_coverage: 'Ground coverage', setback_front: 'Front setback', setback_rear: 'Rear setback',
+  far: 'FAR', far_max: 'Maximum FAR', ground_coverage: 'Ground coverage', setback_front: 'Front setback', setback_rear: 'Rear setback',
   setback_side1: 'Side setback (side 1)', setback_side2: 'Side setback (side 2)', height: 'Building height',
   floors: 'Floors', parking: 'Parking', other: 'Value',
 }
@@ -48,24 +48,32 @@ function oneValue(rows: RuleRow[]): RuleRow | null {
   return vals.size === 1 ? rows[0]! : null
 }
 
+/**
+ * The rows for one parameter. "Maximum FAR" where no document prints a base
+ * and a maximum FAR for the use is the plain FAR column (never a base FAR).
+ */
+function rowsFor(rowsByParameter: Map<RuleParameter, RuleRow[]>, parameter: RuleParameter, useType: string): RuleRow[] {
+  const own = rowsByParameter.get(parameter) ?? []
+  if (parameter !== 'far_max' || own.some((r) => r.useType === useType)) return own
+  return (rowsByParameter.get('far') ?? []).filter((r) => r.useType === useType && !/\bbas(?:e|ic)\b/i.test(r.columnLabel ?? ''))
+}
+
 export function answerFromRows(rowsByParameter: Map<RuleParameter, RuleRow[]>, plan: RuleLookupPlan, date?: string): RuleAnswerResult {
   const found: RuleRow[] = []
   for (const parameter of plan.parameters) {
     // A question about hill areas is answered only by rows marked for hills:
     // an unmarked (general) table is the plains rule.
-    const all = rowsByParameter.get(parameter) ?? []
-    const rows = plan.terrain === 'hills' ? all.filter((r) => r.terrain === 'hills') : all
-    const a = findRule(rows, { parameter, useType: plan.useType, plotAreaSqm: plan.plotAreaSqm, roadWidthM: plan.roadWidthM, terrain: plan.terrain, date })
-    if (a.kind === 'rule') {
-      found.push(a.row)
+    const all = rowsFor(rowsByParameter, parameter, plan.useType)
+    // A row for built-up (or non-built-up) areas answers only a question
+    // that names that area; a row naming no area covers both.
+    const rows = (plan.terrain === 'hills' ? all.filter((r) => r.terrain === 'hills') : all)
+      .filter((r) => !r.areaType || !plan.areaType || r.areaType === plan.areaType)
+    const a = findRule(rows, { parameter: rows[0]?.parameter ?? parameter, useType: plan.useType, plotAreaSqm: plan.plotAreaSqm, roadWidthM: plan.roadWidthM, terrain: plan.terrain, date })
+    const row = a.kind === 'rule' ? a.row : a.kind === 'conflict' ? oneValue(bySubUse(a.rows, plan.useWords)) : null
+    if (row && row.areaType && !plan.areaType) return { kind: 'none', reason: `${parameter}: the row is for ${row.areaType} areas only; the question names no area` }
+    if (row) {
+      found.push(row)
       continue
-    }
-    if (a.kind === 'conflict') {
-      const one = oneValue(bySubUse(a.rows, plan.useWords))
-      if (one) {
-        found.push(one)
-        continue
-      }
     }
     return { kind: 'none', reason: `${parameter}: ${a.kind}${a.kind === 'no_rule' ? ` (${a.reason})` : ''}` }
   }
@@ -77,7 +85,8 @@ export function answerFromRows(rowsByParameter: Map<RuleParameter, RuleRow[]>, p
 export function ruleAnswerText(rows: RuleRow[]): string {
   const r0 = rows[0]!
   const where = [r0.tableLabel, r0.subUse ? `row "${r0.subUse}"` : null].filter(Boolean).join(', ')
-  const conds = [bandText(r0.plotArea, 'sq m plot'), bandText(r0.roadWidth, 'm road'), r0.terrain ? `${r0.terrain} areas` : '']
+  const conds = [bandText(r0.plotArea, 'sq m plot'), bandText(r0.roadWidth, 'm road'), r0.terrain ? `${r0.terrain} areas` : '',
+    r0.areaType ? `${r0.areaType === 'built_up' ? 'built-up' : 'non-built-up'} areas` : '']
     .filter(Boolean).join(', ')
   const lines = rows.map((r) => `- ${r.columnLabel?.trim() || LABEL[r.parameter]}: **${valueOf(r)}**`)
   return [

@@ -10,7 +10,7 @@
  */
 
 export type RuleParameter =
-  | 'far' | 'ground_coverage' | 'setback_front' | 'setback_rear' | 'setback_side1' | 'setback_side2'
+  | 'far' | 'far_max' | 'ground_coverage' | 'setback_front' | 'setback_rear' | 'setback_side1' | 'setback_side2'
   | 'height' | 'floors' | 'parking' | 'other'
 
 /** A numeric band. lower/upper null = unbounded on that side. */
@@ -45,7 +45,11 @@ export interface RuleRow {
   printed?: string | null
   /** The column header the value sits under ("Base FAR"). */
   columnLabel?: string | null
+  /** The row is for built-up (old) or non-built-up (new) areas only (UP 2025). */
+  areaType?: AreaType | null
 }
+
+export type AreaType = 'built_up' | 'non_built_up'
 
 export interface RuleQuery {
   parameter: RuleParameter

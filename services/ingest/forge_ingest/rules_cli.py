@@ -23,8 +23,8 @@ from collections import Counter
 from dataclasses import asdict
 
 from . import pdf as P
-from .rules_extract import EXTRACTOR_VERSION, TableIn, band_literal, extract, single_table_only, table_claims
-from .rules_verify import VERIFIER_VERSION, Verdict, verify
+from .rules_extract import EXTRACTOR_VERSION, TableIn, band_literal, claim_rows, extract, single_table_only
+from .rules_verify import verify_merged, VERIFIER_VERSION, Verdict, verify
 
 
 def parse_markdown(text: str) -> tuple:
@@ -141,21 +141,27 @@ def run(tables: list, pdf_path: str, out_path: str) -> dict:
     stats = Counter()
     try:
         with open(out_path, "w", encoding="utf-8") as f:
-            cands, claims = [], {}
+            cands, claims, rows_claimed = [], {}, {}
             for t in tables:
                 got, skips = extract(t)
                 cands.extend(got)
-                for key in table_claims(t):
+                for key, n in claim_rows(t).items():
                     claims.setdefault(key, set()).add(t.table_id)
+                    rows_claimed[(t.table_id, key)] = n
                 for k, n in skips.items():
                     stats["skip:" + k] += n
-            for c, single, why in single_table_only(cands, claims):
+            labels: dict = {}
+            for c in cands:
+                labels.setdefault(c.table_id, []).append(c.sub_use)
+            for c, single, why in single_table_only(cands, claims, rows_claimed):
                 stats["candidates"] += 1
                 if single:
                     for pg in range(c.page_start, c.page_end + 1):
                         if pg not in pages and 0 < pg <= len(doc):
                             pages[pg] = P.read_page(doc, pg - 1)
                     v = verify(c, pages)
+                    if not v.ok and v.reason == "row_not_on_page":
+                        v = verify_merged(c, pages, labels.get(c.table_id, []))
                 else:
                     v = Verdict(False, why)
                 stats["verified" if v.ok else "unverified:" + v.reason] += 1

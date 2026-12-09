@@ -7,6 +7,12 @@
 -- immutable under Rule_guard). Both 'approved' and 'verified' rows answer,
 -- only from documents in force (lib/rules/repository.ts).
 --
+-- An extracted row's conditions JSON may carry "area": built_up |
+-- non_built_up (UP prints separate FAR rows for built-up and new areas). Such a
+-- row answers only a question that names that area. Rule_guard's overlap check
+-- does not read conditions, so approving both rows of such a pair needs that
+-- check extended first; verified rows are not checked by it.
+--
 -- The new columns record where a row came from and what the registry said
 -- about its document when it was loaded, so a later registry change can be
 -- spotted (docStatus / docVersion differ from the document's now).
@@ -42,6 +48,26 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Rule_source_valid' AND conrelid = 'public."Rule"'::regclass) THEN
     ALTER TABLE public."Rule" ADD CONSTRAINT "Rule_source_valid" CHECK ("source" IN ('manual', 'extractor'));
+  END IF;
+  -- far_max: the maximum FAR printed beside a base FAR (UP 2025 prints both).
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Rule_parameter_valid' AND conrelid = 'public."Rule"'::regclass
+             AND pg_get_constraintdef(oid) NOT LIKE '%far_max%') THEN
+    ALTER TABLE public."Rule" DROP CONSTRAINT "Rule_parameter_valid";
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Rule_parameter_valid' AND conrelid = 'public."Rule"'::regclass) THEN
+    ALTER TABLE public."Rule" ADD CONSTRAINT "Rule_parameter_valid" CHECK ("parameter" IN
+      ('far', 'far_max', 'ground_coverage', 'setback_front', 'setback_rear', 'setback_side1', 'setback_side2', 'height', 'floors', 'parking', 'other'));
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Rule_sane_values' AND conrelid = 'public."Rule"'::regclass
+             AND pg_get_constraintdef(oid) NOT LIKE '%far_max%') THEN
+    ALTER TABLE public."Rule" DROP CONSTRAINT "Rule_sane_values";
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Rule_sane_values' AND conrelid = 'public."Rule"'::regclass) THEN
+    ALTER TABLE public."Rule" ADD CONSTRAINT "Rule_sane_values" CHECK (
+      "value" IS NULL OR "value" >= 0 AND (
+        ("parameter" IN ('far', 'far_max') AND "value" <= 20) OR
+        ("parameter" = 'ground_coverage' AND "value" <= 100) OR
+        ("parameter" NOT IN ('far', 'far_max', 'ground_coverage'))));
   END IF;
   -- A machine-verified row must say how it was verified.
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Rule_verified_has_check' AND conrelid = 'public."Rule"'::regclass) THEN

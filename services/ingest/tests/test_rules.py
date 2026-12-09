@@ -3,7 +3,7 @@ import math
 
 from forge_ingest.pdf import PageData, Span
 from forge_ingest.rules_extract import (TableIn, band_literal, classify, extract, parse_band, parse_value,
-                                        single_table_only, table_claims, use_of, use_of_label)
+                                        single_table_only, table_claims, use_of, use_of_label, area_of, claim_rows)
 from forge_ingest.rules_verify import printed_lines, verify
 
 HEADER = [["Sl No.", "Use/activity", "Minimum Plot Size (m 2 )", "Maximum FAR", "Maximum Ground Coverage (Percent)", "Maximum Height (m)"]]
@@ -73,9 +73,31 @@ def test_extract_table_24():
 
 
 def test_two_far_columns_are_ambiguous():
-    header = [["Road width", "Basic FAR", "Maximum FAR"]]
+    header = [["Road width", "FAR (residential)", "FAR (commercial)"]]
     t = table([["9 to 12", "1.1", "1.5"]], header=header, caption="Residential FAR")
     assert all(c.role != "param" for c in classify(t))
+
+
+def test_base_and_max_far_are_two_parameters():
+    header = [["Road width", "Basic FAR", "Maximum FAR"]]
+    t = table([["9 to 12", "1.1", "1.5"]], header=header, caption="Residential FAR")
+    assert [c.parameter for c in classify(t) if c.role == "param"] == ["far", "far_max"]
+    # a merged "Road Width (m) Base FAR" header: the lone "Max. FAR" is the maximum
+    merged = table([["Marriage Hall (Built up)", ">18 - 24m", "2.0", "4.0"], ["Marriage Hall (Built up)", ">24 - 45m", "2.0", "7.0"]],
+                   header=[["Use Types", "Road Width (m) Base FAR", "", "Max. FAR"]], caption="Public Amenities")
+    assert [c.parameter for c in classify(merged) if c.role == "param"] == ["far_max"]
+
+
+def test_built_up_and_new_areas_are_conditions():
+    assert area_of("Group Housing (Built up)") == "built_up"
+    assert area_of("Other Commercial (Non- Built)") == "non_built_up"
+    assert area_of("Plotted (Built-up/Non-Built-up)") is None
+    header = [["Use Types", "Road Width (m)", "Base FAR", "Max. FAR"]]
+    rows = [["Group Housing (Built up)", "9 – 12m", "1.5", "2.0"], ["Group Housing (Non Built up)", "9 – 12m", "2.5", "3.0"]]
+    cands, _ = extract(table(rows, header=header, caption="Group Housing"))
+    assert {(c.parameter, c.conditions.get("area"), c.value) for c in cands} == {
+        ("far", "built_up", 1.5), ("far_max", "built_up", 2.0), ("far", "non_built_up", 2.5), ("far_max", "non_built_up", 3.0)}
+    assert all(c.road_width == (9.0, 12.0, True, True) for c in cands)
 
 
 def test_room_heights_are_not_building_heights():
@@ -117,12 +139,12 @@ def test_verify_reads_the_printed_row():
 
 
 def test_a_table_whose_rows_fail_still_blocks_another_table():
-    # UP prints residential FAR twice (built-up and new areas); if one table's
-    # rows cannot be read, the other's rows must not answer alone.
+    # Residential FAR printed in two tables; if one table's rows cannot be
+    # read, the other's rows must not answer alone.
     header = [["Use", "Road width (m)", "Base FAR"]]
-    ok = table([["Residential", "9 to 12", "1.50"]], header=header, caption="FAR in new areas", tid="t1")
+    ok = table([["Residential", "9 to 12", "1.50"]], header=header, caption="FAR", tid="t1")
     broken = table([["Residential 2", "9 to 12 1.75", ""], ["Residential", "12 to 18", "1.75 (see note)"]],
-                   header=header, caption="FAR in built-up areas", tid="t2")
+                   header=header, caption="FAR", tid="t2")
     cands, _ = extract(ok)
     assert cands and extract(broken)[0] == []
     claims = {}
@@ -130,3 +152,21 @@ def test_a_table_whose_rows_fail_still_blocks_another_table():
         for key in table_claims(t):
             claims.setdefault(key, set()).add(t.table_id)
     assert [flag for _, flag, _ in single_table_only(cands, claims)] == [False]
+
+
+def test_tables_for_different_areas_or_fully_read_do_not_block():
+    header = [["Use", "Road width (m)", "Base FAR"]]
+    new = table([["Residential", "9 to 12", "1.50"]], header=header, caption="FAR in new areas", tid="t1")
+    old = table([["Residential", "9 to 12", "1.75"]], header=header, caption="FAR in built-up areas", tid="t2")
+    plain = table([["Residential", "9 to 12", "1.50"]], header=header, caption="FAR", tid="t3")
+    def flags(tables):
+        cands, claims, rows = [], {}, {}
+        for t in tables:
+            cands += extract(t)[0]
+            for key, n in claim_rows(t).items():
+                claims.setdefault(key, set()).add(t.table_id)
+                rows[(t.table_id, key)] = n
+        return [ok for _, ok, _ in single_table_only(cands, claims, rows)]
+    assert flags([new, old]) == [True, True]
+    # every row of both tables read: which applies is settled at answer time
+    assert flags([new, plain]) == [True, True]

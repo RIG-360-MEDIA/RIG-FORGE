@@ -26,7 +26,9 @@ export async function rulesFirstAnswer(opts: {
   if (!plan) return { kind: 'none', reason: 'not a single lookup' }
   const byParameter = new Map<RuleParameter, RuleRow[]>()
   try {
-    for (const p of new Set(plan.parameters)) byParameter.set(p, await loadRules(opts.organizationId, opts.state, p))
+    // "Maximum FAR" may fall back to the plain FAR column (answer-rule rowsFor).
+    const wanted = new Set<RuleParameter>([...plan.parameters, ...(plan.parameters.includes('far_max') ? ['far' as const] : [])])
+    for (const p of wanted) byParameter.set(p, await loadRules(opts.organizationId, opts.state, p))
   } catch (err) {
     // The rules tables missing or unreachable must never block an answer.
     return { kind: 'none', reason: `rules unavailable: ${err instanceof Error ? err.message.slice(0, 120) : 'error'}` }
