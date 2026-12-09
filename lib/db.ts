@@ -24,7 +24,7 @@ const TENANT_MODELS = new Set<string>([
   'BylawsReindexRun', 'NasReindexRun', 'TaskCategory', 'TaskTemplate', 'TaskTemplateItem',
   'PaymentPlan', 'PaymentFeeChange', 'PaymentPhase', 'PaymentReceipt', 'PaymentAllocation', 'PaymentAuditLog', 'ProposalSettings', 'Proposal',
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
-  'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory',
+  'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory', 'DrawingSheet', 'DrawingRevision', 'Transmittal', 'TransmittalItem',
 ])
 
 /**
