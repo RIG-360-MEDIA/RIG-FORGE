@@ -24,7 +24,9 @@ import type { LanguageModel } from 'ai'
 
 import { providerBreakers } from './circuit-breaker'
 
-export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
+export type ProviderName = 'openai' | 'brain' | 'local' | 'groq' | 'gemini' | 'cerebras'
+
+const PROVIDER_NAMES: readonly ProviderName[] = ['openai', 'brain', 'local', 'groq', 'gemini', 'cerebras']
 
 const COOLDOWN_MS = 60_000  // mark a key cool for 60s after a 429
 
@@ -39,6 +41,10 @@ interface ProviderPool {
   cursor: number  // round-robin pointer
   model: string
   buildModel: (apiKey: string, modelName: string) => LanguageModel
+  /** How long a key rests after a failure; COOLDOWN_MS when unset. */
+  cooldownMs?: number
+  /** Per-call time limit; the caller's default when unset. */
+  timeoutMs?: number
 }
 
 // ─── Env parsing ─────────────────────────────────────────────────────────────
@@ -106,6 +112,40 @@ function initPools(): Map<ProviderName, ProviderPool> {
     })
   }
 
+  // ── Brain: the 27B on TRIJYA-7 for document answers (RC1, 9 Dec 2026) ──
+  // Reached through the connector's /brain route (Cloudflare Access, like
+  // every connector call), which forwards to Collect's shared Ollama, caps
+  // Forge's concurrency and refuses any prompt the server would truncate.
+  // On by default wherever the connector is configured; BRAIN_LLM_ENABLED=false
+  // turns it off. It serves answers only (no tools): it is never in the
+  // general order unless ASSISTANT_PROVIDER_ORDER names it, and callers ask
+  // for it with `prefer`.
+  const brainBaseURL = brainBaseUrl()
+  if (brainBaseURL) {
+    const cfAccessId = process.env.CF_ACCESS_CLIENT_ID?.trim()
+    const cfAccessSecret = process.env.CF_ACCESS_CLIENT_SECRET?.trim()
+    const brainFetch: typeof fetch = (input, init) => {
+      const headers = new Headers(init?.headers)
+      if (cfAccessId && cfAccessSecret) {
+        headers.set('CF-Access-Client-Id', cfAccessId)
+        headers.set('CF-Access-Client-Secret', cfAccessSecret)
+      }
+      return fetch(input, { ...init, headers })
+    }
+    map.set('brain', {
+      name: 'brain',
+      keys: [{ key: 'brain', cooldownUntil: 0 }],
+      cursor: 0,
+      model: process.env.BRAIN_LLM_MODEL?.trim() || 'qwen3.8:27b',
+      // A busy or briefly unreachable box should not take it out for a minute.
+      cooldownMs: Number(process.env.BRAIN_LLM_COOLDOWN_MS ?? 5_000),
+      // Queue wait on the shared server (up to 90 s) plus a long answer.
+      timeoutMs: Number(process.env.BRAIN_LLM_TIMEOUT_MS ?? 200_000),
+      buildModel: (apiKey, modelName) =>
+        createOpenAICompatible({ name: 'brain', apiKey, baseURL: brainBaseURL, fetch: brainFetch })(modelName),
+    })
+  }
+
   // ── OpenAI ── the official provider, not the OpenAI-compatible one: it
   // knows which models are reasoning models (gpt-5 family) and drops the
   // settings they reject, such as temperature, instead of failing the call.
@@ -162,6 +202,15 @@ function initPools(): Map<ProviderName, ProviderPool> {
   return map
 }
 
+/** The brain's OpenAI-compatible base URL, or null when it is off. */
+export function brainBaseUrl(env: Record<string, string | undefined> = process.env): string | null {
+  if (env.BRAIN_LLM_ENABLED?.trim().toLowerCase() === 'false') return null
+  const explicit = env.BRAIN_LLM_BASE_URL?.trim()
+  if (explicit) return explicit.replace(/\/$/, '')
+  const nas = env.TRIJYA_NAS_BASE_URL?.trim()
+  return nas ? `${nas.replace(/\/$/, '')}/brain/v1` : null
+}
+
 function getPools(): Map<ProviderName, ProviderPool> {
   if (!pools) pools = initPools()
   return pools
@@ -181,7 +230,7 @@ export function getProviderOrder(): ProviderName[] {
   return raw
     .split(',')
     .map((s) => s.trim().toLowerCase())
-    .filter((s): s is ProviderName => s === 'openai' || s === 'local' || s === 'groq' || s === 'gemini' || s === 'cerebras')
+    .filter((s): s is ProviderName => (PROVIDER_NAMES as readonly string[]).includes(s))
 }
 
 // Pick the next available key in a pool. Returns null if all are cooling down.
@@ -200,7 +249,12 @@ function pickKey(pool: ProviderPool): KeyState | null {
 
 function markKeyRateLimited(pool: ProviderPool, key: string): void {
   const k = pool.keys.find((x) => x.key === key)
-  if (k) k.cooldownUntil = Date.now() + COOLDOWN_MS
+  if (k) k.cooldownUntil = Date.now() + (pool.cooldownMs ?? COOLDOWN_MS)
+}
+
+/** Per-call time limit for a provider (the brain queues on a shared GPU). */
+export function providerTimeoutMs(provider: ProviderName, fallbackMs: number): number {
+  return getPools().get(provider)?.timeoutMs ?? fallbackMs
 }
 
 // ─── Pick a model for the next request ───────────────────────────────────────
@@ -215,8 +269,17 @@ export interface SelectedModel {
   apiKey: string
 }
 
-export function selectNextModel(opts?: { deprioritize?: ProviderName[]; exclude?: ProviderName[] }): SelectedModel | null {
+export interface SelectOptions {
+  /** Tried first, in this order, even when the general order leaves them out. */
+  prefer?: ProviderName[]
+  deprioritize?: ProviderName[]
+  exclude?: ProviderName[]
+}
+
+/** The order one call tries providers in (prefer, general order, deprioritised last). */
+export function providerOrderFor(opts?: SelectOptions): ProviderName[] {
   let order = getProviderOrder()
+  if (opts?.prefer?.length) order = [...opts.prefer, ...order.filter((p) => !opts.prefer!.includes(p))]
   // Leave some providers out entirely, e.g. the small local model for answers
   // about regulations, where a wrong figure is worse than no written answer.
   if (opts?.exclude?.length) {
@@ -231,6 +294,11 @@ export function selectNextModel(opts?: { deprioritize?: ProviderName[]; exclude?
     const demote = new Set(opts.deprioritize)
     order = [...order.filter((p) => !demote.has(p)), ...order.filter((p) => demote.has(p))]
   }
+  return order
+}
+
+export function selectNextModel(opts?: SelectOptions): SelectedModel | null {
+  const order = providerOrderFor(opts)
   const map = getPools()
 
   for (const providerName of order) {
@@ -270,7 +338,7 @@ export function reportRateLimit(provider: ProviderName, apiKey: string): void {
 export function reportProviderExhausted(provider: ProviderName): void {
   const pool = getPools().get(provider)
   if (!pool) return
-  const until = Date.now() + COOLDOWN_MS
+  const until = Date.now() + (pool.cooldownMs ?? COOLDOWN_MS)
   for (const k of pool.keys) k.cooldownUntil = until
 }
 

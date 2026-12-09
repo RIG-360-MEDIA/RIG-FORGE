@@ -1309,7 +1309,7 @@ async function main() {
     // The small local model does not write regulation answers unless asked to.
     const keepLocal = process.env.RAG_ANSWER_LOCAL_FIRST
     delete process.env.RAG_ANSWER_LOCAL_FIRST
-    check('document answers leave out the local model by default', JSON.stringify(ans.answerProviders()) === '{"exclude":["local"]}')
+    check('document answers leave out the local model and prefer the brain by default', JSON.stringify(ans.answerProviders()) === '{"exclude":["local"],"prefer":["brain"]}')
     process.env.RAG_ANSWER_LOCAL_FIRST = 'true'
     check('RAG_ANSWER_LOCAL_FIRST=true allows it', !ans.answerProviders().exclude)
     if (keepLocal === undefined) delete process.env.RAG_ANSWER_LOCAL_FIRST; else process.env.RAG_ANSWER_LOCAL_FIRST = keepLocal

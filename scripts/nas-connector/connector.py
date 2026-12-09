@@ -1195,3 +1195,8 @@ def search(
 from ops_routes import router as _ops_router  # noqa: E402
 
 app.include_router(_ops_router)
+
+# The 27B on TRIJYA-7 for document answers (RC1, RC5): see brain_core.py.
+from brain_routes import router as _brain_router  # noqa: E402
+
+app.include_router(_brain_router)

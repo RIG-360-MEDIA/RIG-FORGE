@@ -29,6 +29,7 @@ import {
 import {
   isAssistantEnabled,
   selectNextModel,
+  providerTimeoutMs,
   reportRateLimit,
   reportProviderExhausted,
   type ProviderName,
@@ -93,6 +94,8 @@ export interface StreamOptions {
   // read-integration tools (nas_search, gh_list, …) need. Chat + simple
   // proposals leave this empty so the fast local model stays first.
   deprioritize?: ProviderName[]
+  // Providers to try first (the brain for document answers).
+  prefer?: ProviderName[]
   // Providers not to use at all for this call.
   exclude?: ProviderName[]
   // Defaults suit chat. Answers written from retrieved documents pass a low
@@ -125,8 +128,8 @@ export async function startStream(
 
   for (let attempt = 0; attempt < MAX_FALLBACK_ATTEMPTS; attempt++) {
     const selection = selectNextModel(
-      options.deprioritize?.length || options.exclude?.length
-        ? { deprioritize: options.deprioritize, exclude: options.exclude }
+      options.prefer?.length || options.deprioritize?.length || options.exclude?.length
+        ? { prefer: options.prefer, deprioritize: options.deprioritize, exclude: options.exclude }
         : undefined,
     )
     if (!selection) {
@@ -140,7 +143,7 @@ export async function startStream(
         messages: convo,
         temperature: options.temperature ?? 0.85,
         maxOutputTokens: options.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
-        abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(providerTimeoutMs(selection.provider, REQUEST_TIMEOUT_MS)),
         ...(options.tools && {
           tools: options.tools,
           stopWhen: stepCountIs(MAX_TOOL_STEPS),

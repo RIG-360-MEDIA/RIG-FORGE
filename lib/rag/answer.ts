@@ -402,15 +402,17 @@ const CONTEXT_CHARS = 12_000
 export const ANSWER_MAX_OUTPUT_TOKENS = Number(process.env.RAG_ANSWER_MAX_OUTPUT_TOKENS ?? 4000)
 
 /**
- * Which models may write a document answer. By default the cloud models
- * only: the small local model (qwen2.5 3B) misreads tables ("a >12 - 24 m
- * road" became "12 - 24 m from the road"), and a wrong figure about a
- * regulation is worse than none; with no cloud model available the
- * matching passages are shown instead. RAG_ANSWER_LOCAL_FIRST=true keeps
- * document text on the local model (docs/RAG_CHANGES_OCT_2026.md, issue 3).
+ * Which models may write a document answer. The brain (the 27B on TRIJYA-7,
+ * RC1, 9 Dec 2026) first: private, no quota, one model every time, so answers
+ * do not change with whichever cloud key had quota left. The cloud models
+ * stay as fallback. The small local model (qwen2.5 3B) never writes one: it
+ * misreads tables ("a >12 - 24 m road" became "12 - 24 m from the road"),
+ * and a wrong figure about a regulation is worse than none; with no model
+ * available the matching passages are shown instead. RAG_ANSWER_LOCAL_FIRST=true
+ * keeps document text on the local model (docs/RAG_CHANGES_OCT_2026.md, issue 3).
  */
-export function answerProviders(): { exclude?: ProviderName[] } {
-  return process.env.RAG_ANSWER_LOCAL_FIRST === 'true' ? {} : { exclude: ['local'] }
+export function answerProviders(): { exclude?: ProviderName[]; prefer?: ProviderName[] } {
+  return process.env.RAG_ANSWER_LOCAL_FIRST === 'true' ? {} : { exclude: ['local'], prefer: ['brain'] }
 }
 
 /** What kind of document a passage is from, for the model (see documentPriority). */

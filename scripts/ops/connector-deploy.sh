@@ -18,8 +18,8 @@ BOX="${BOX:-trijya-3@100.99.155.88}"
 KEY="${SSH_KEY:-$HOME/.ssh/trijya7_embed}"
 SHA="$(git rev-parse --short=12 "$REF")"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-FILES="connector.py rag_embed.py nas_indexer.py krutidev.py qdrant_policy.py id_documents.py id_content.py docx_clean.py file_rescue.py dedupe.py deletes.py bylaws_job.py ops_routes.py run-bylaws-job.sh"
-TESTS="test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py"
+FILES="connector.py rag_embed.py nas_indexer.py krutidev.py qdrant_policy.py id_documents.py id_content.py docx_clean.py file_rescue.py dedupe.py deletes.py bylaws_job.py ops_routes.py brain_core.py brain_routes.py run-bylaws-job.sh"
+TESTS="test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py test_brain_core.py"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -i "$KEY" "$BOX")
 
 if [ "${FORCE:-0}" != "1" ]; then
