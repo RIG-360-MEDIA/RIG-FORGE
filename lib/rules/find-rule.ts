@@ -37,6 +37,12 @@ export interface RuleRow {
   originalText: string
   effectiveFrom: string | null // YYYY-MM-DD
   effectiveTo: string | null
+  /** The row's own label when it names a sub-use ("Hospital", "Plotted"). */
+  subUse?: string | null
+  /** The table as printed ("Table 24 Development Controls for Different Uses"). */
+  tableLabel?: string | null
+  /** The value as printed ("1.80"), when it differs from the number. */
+  printed?: string | null
 }
 
 export interface RuleQuery {

@@ -21,4 +21,5 @@
 2026-12-09-nas-folder-policy.sql
 2026-12-09-rag-registry-model-status.sql
 2026-12-09-rate-limit.sql
+2026-12-10-rules-extracted.sql
 !2026-12-08-redact-tool-results.sql
