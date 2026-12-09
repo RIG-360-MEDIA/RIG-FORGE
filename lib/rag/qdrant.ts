@@ -18,7 +18,7 @@ import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embedd
 import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
 import { checkIndexVersion } from './index-version'
 import { asRescuedHits, newRescueContext, rerankFirst, rerankRescue, rescuedOnly, rescuePool, type RescueContext } from './rescue'
-import { dedupePassages, defaultCopyPreference, type CopyPreference } from './dedupe'
+import { dedupePassages, defaultCopyPreference, fetchDistinct, type CopyPreference } from './dedupe'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
@@ -492,23 +492,28 @@ export async function searchChunks(
   // No documents in scope: nothing to find. Never sent as an empty match-any.
   if (paths && paths.length === 0) return []
   // RC9: the same passage in many documents (36 copies of the BIS model
-  // regulations) counts once, so over-fetch and keep the best copy of each.
-  const res = await withCollection(collection, () => getClient().search(collection, {
-    vector,
-    limit: Math.min(limit * DUP_OVERFETCH, MAX_FETCH),
-    filter: { must: [
-      { key: 'organizationId', match: { value: organizationId } },
-      ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
-    ] },
-    with_payload: true,
-    score_threshold: minScore,
-  }))
-  const out: ChunkSearchHit[] = []
-  for (const r of res) {
-    const p = guardPayload(r.payload as unknown as ChunkPayload)
-    if (p) out.push({ ...p, score: r.score })
+  // regulations) counts once: further pages are read only while copies
+  // leave fewer than `limit` distinct passages (lib/rag/dedupe.ts).
+  const page = async (offset: number, n: number): Promise<{ hits: ChunkSearchHit[]; read: number }> => {
+    const res = await withCollection(collection, () => getClient().search(collection, {
+      vector,
+      limit: n,
+      offset,
+      filter: { must: [
+        { key: 'organizationId', match: { value: organizationId } },
+        ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
+      ] },
+      with_payload: true,
+      score_threshold: minScore,
+    }))
+    const out: ChunkSearchHit[] = []
+    for (const r of res) {
+      const p = guardPayload(r.payload as unknown as ChunkPayload)
+      if (p) out.push({ ...p, score: r.score })
+    }
+    return { hits: out, read: res.length }
   }
-  return dedupePassages(out, limit, prefer)
+  return fetchDistinct(page, limit, Math.min(limit * DUP_OVERFETCH, MAX_FETCH), (hits) => dedupePassages(hits, Infinity, prefer))
 }
 
 /** How many more hits a search reads than it returns, before copies are merged (RC9). */

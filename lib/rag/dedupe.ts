@@ -114,3 +114,31 @@ export function dedupePassages<T extends { text: string; score?: number }>(hits:
   }
   return kept.slice(0, limit).map((k) => k.hit)
 }
+
+/**
+ * Up to `limit` distinct hits, reading pages of `limit` from `page(offset, n)`
+ * (best first) until enough are distinct, a page comes back short (the
+ * end), or `maxFetch` hits have been read. On an index without copies this
+ * is one request; the old fixed 3x over-fetch read 600 payloads for every
+ * 200-hit pool search (~0.9 s each, red team 9 Dec).
+ */
+export async function fetchDistinct<T>(
+  /** One page from `offset`: the hits kept and how many results were read (some may be dropped). */
+  page: (offset: number, n: number) => Promise<{ hits: T[]; read: number }>,
+  limit: number,
+  maxFetch: number,
+  dedupe: (hits: T[]) => T[],
+): Promise<T[]> {
+  const all: T[] = []
+  let read = 0
+  let distinct: T[] = []
+  while (read < maxFetch) {
+    const n = Math.min(limit, maxFetch - read)
+    const got = await page(read, n)
+    read += got.read
+    all.push(...got.hits)
+    distinct = dedupe(all)
+    if (distinct.length >= limit || got.read < n) break
+  }
+  return distinct.slice(0, limit)
+}

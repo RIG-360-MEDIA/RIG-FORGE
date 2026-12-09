@@ -53,3 +53,25 @@ test('between copies with the same score, the preferred, in-force, newer documen
   const far = [{ ...hits[0]!, score: 0.95 }, hits[2]!]
   assert.deepEqual(dedupePassages(far, Infinity, defaultCopyPreference).map((h) => h.id), ['model'])
 })
+
+// Red team 9 Dec (MINOR over-fetch): fetch more only when copies were removed.
+import { fetchDistinct } from '../../lib/rag/dedupe'
+
+test('fetchDistinct reads one page when there are no copies, more pages only to replace copies', async () => {
+  const distinct = Array.from({ length: 50 }, (_, i) => ({ text: `clause ${i} ${'word '.repeat(i % 7)}unique text number ${i}` }))
+  let pages: Array<[number, number]> = []
+  const page = (all: Array<{ text: string }>) => async (offset: number, n: number) => { pages.push([offset, n]); const hits = all.slice(offset, offset + n); return { hits, read: hits.length } }
+  assert.equal((await fetchDistinct(page(distinct), 10, 30, (h) => dedupePassages(h))).length, 10)
+  assert.deepEqual(pages, [[0, 10]])
+  pages = []
+  const copies = distinct.flatMap((h) => [h, { ...h }])
+  const got = await fetchDistinct(page(copies), 10, 30, (h) => dedupePassages(h))
+  assert.equal(got.length, 10)
+  assert.deepEqual(pages, [[0, 10], [10, 10]])
+  pages = []
+  assert.equal((await fetchDistinct(page(distinct.slice(0, 4)), 10, 30, (h) => dedupePassages(h))).length, 4)
+  assert.deepEqual(pages, [[0, 10]]) // a short page means the end: no second request
+  pages = []
+  await fetchDistinct(page(copies.map(() => distinct[0]!)), 10, 30, (h) => dedupePassages(h))
+  assert.deepEqual(pages, [[0, 10], [10, 10], [20, 10]]) // never past maxFetch
+})
