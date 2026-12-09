@@ -31,14 +31,18 @@ export const BROKEN_AFTER = 2
 const IST_MS = 5.5 * 3600 * 1000
 const istDay = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10)
 
-/** The latest good check of any source of the state (national sources: state ''). */
+/**
+ * When the whole state was last checked: the OLDEST last good check among its
+ * sources, so one healthy source never hides a broken one. A source that has
+ * never had a good check is left out (the monitor alerts on it); none at all: null.
+ */
 export function stateCheckedAt(checks: SourceCheck[], state: string): Date | null {
-  let best: Date | null = null
+  let oldest: Date | null = null
   for (const c of checks) {
     if (c.state !== state || !c.lastOkAt) continue
-    if (!best || c.lastOkAt > best) best = c.lastOkAt
+    if (!oldest || c.lastOkAt < oldest) oldest = c.lastOkAt
   }
-  return best
+  return oldest
 }
 
 /** The line an answer ends with. */
@@ -71,7 +75,8 @@ export function problems(checks: SourceCheck[], now = new Date(), overdueHours =
   const out: Problem[] = []
   const states = [...new Set(checks.map((c) => c.state))].sort()
   for (const state of states) {
-    const at = stateCheckedAt(checks, state)
+    // Overdue: no source of the state checked recently (a single broken source is "broken" below).
+    const at = checks.filter((c) => c.state === state && c.lastOkAt).reduce<Date | null>((best, c) => (!best || c.lastOkAt! > best ? c.lastOkAt : best), null)
     const hours = at ? (now.getTime() - at.getTime()) / 3_600_000 : null
     if (hours === null || hours > overdueHours) out.push({ kind: 'overdue', state, lastOkAt: at, hours: hours === null ? null : Math.round(hours) })
   }

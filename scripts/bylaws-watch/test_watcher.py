@@ -435,6 +435,7 @@ class TestPromote(Base):
         rc = W.cmd_promote(self.settings, type("A", (), {"dry": False})(), app=app, opener=Opener())
         self.assertEqual(rc, 0)
         self.assertIn("/upload?server=Seagate+Download", sent[0].full_url)
+        self.assertIn(f'filename="{sha[:8]}-a.pdf"'.encode(), sent[0].data)
         self.assertIn(PDF_A, sent[0].data)
         self.assertEqual(app.calls[-1][0:2], ("PATCH", "/api/cron/bylaws-watch"))
         self.assertEqual(app.calls[-1][2]["path"], "/utility data/bye laws/27 uttarakhand/official-updates/a.pdf")

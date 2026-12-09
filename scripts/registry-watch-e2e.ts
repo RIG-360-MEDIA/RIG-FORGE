@@ -80,9 +80,22 @@ async function main() {
       console.log(`4. older version ${linked}: status ${src.status} -> ${after!.status}${after!.effectiveTo ? `, effectiveTo ${iso(after!.effectiveTo)}` : ''}; history: "${hist[0]?.reason}"`)
     } else console.log('4. no link proposed: the older version is unchanged (a person sets Supersedes / Amends)')
 
-    // 5. Where promotion would copy it (nothing is uploaded here).
+    // 5. Where promotion would copy it, then the registry side of a promotion
+    // (nothing is uploaded: the NAS is not touched in this check).
     const promote = await store.approvedToPromote()
     console.log(`5. to promote: ${promote.map((p) => `${p.id} -> ${p.target ? `${p.target.server}:${p.target.folder}` : 'no NAS folder known'}`).join('; ')}`)
+    const t = promote.find((x) => x.id === row!.id)?.target
+    if (t) {
+      const nasPath = `${t.folder}/${item.sha256.slice(0, 8)}-${item.fileName}`
+      const outside = await store.markPromoted(row!.id, t.server, `/elsewhere/${item.fileName}`)
+      const done = await store.markPromoted(row!.id, t.server, nasPath)
+      const again = await store.markPromoted(row!.id, t.server, nasPath)
+      const { whereFor } = await import('../lib/registry/admin-store')
+      const watched = await prisma.ragDocument.findMany({ where: whereFor({ watched: true }), select: { id: true, server: true } })
+      console.log(`   promotion: outside folder -> ${outside.ok ? 'ACCEPTED (bug)' : outside.status}; into folder -> ${done.ok ? 'ok' : done.status}; again -> ${again.ok ? 'ok' : again.status}`)
+      console.log(`   "Found by watcher" filter after promotion: ${watched.map((w) => `${w.id} on ${w.server}`).join(', ') || 'nothing (bug)'}`)
+      if (outside.ok || !done.ok || watched.length !== 1 || watched[0]!.id !== row!.id) throw new Error('promotion or filter check failed')
+    }
 
     // 6. Gold items.
     if (linked) {

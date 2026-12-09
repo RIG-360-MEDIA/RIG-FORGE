@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto'
 import { type Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/db'
+import { getOrgId } from '@/lib/tenant-context'
 import { maskSensitive } from '@/lib/privacy/sensitive'
 
 import { type SourceCheck, stateCheckedAt } from './freshness'
@@ -77,18 +78,28 @@ export function parseItem(raw: unknown): WatchItem | null {
   }
 }
 
-/** Record the box's checks: failures counted, the best link count kept. */
-export async function recordChecks(reports: CheckReport[]): Promise<number> {
+/**
+ * Record the box's checks: failures counted, the best link count kept. The
+ * box's clock is not trusted: a time in the future is clamped to now, and the
+ * last good check never moves backwards (an out-of-order batch).
+ */
+export async function recordChecks(reports: CheckReport[], now = new Date()): Promise<number> {
   let n = 0
   for (const r of reports) {
-    const at = new Date(r.checkedAt)
+    const sent = new Date(r.checkedAt)
+    const at = sent > now ? now : sent
     const prev = await prisma.bylawsSourceCheck.findFirst({ where: { sourceId: r.sourceId } })
+    const lastOk = prev?.lastOkAt && prev.lastOkAt > at ? prev.lastOkAt : at
     const data = r.ok
-      ? { lastCheckedAt: at, lastOkAt: at, consecutiveFailures: 0, lastError: null, linkCount: r.linkCount, maxLinkCount: Math.max(prev?.maxLinkCount ?? 0, r.linkCount ?? 0), newItems: r.newItems }
+      ? { lastCheckedAt: at, lastOkAt: lastOk, consecutiveFailures: 0, lastError: null, linkCount: r.linkCount, maxLinkCount: Math.max(prev?.maxLinkCount ?? 0, r.linkCount ?? 0), newItems: r.newItems }
       : { lastCheckedAt: at, consecutiveFailures: (prev?.consecutiveFailures ?? 0) + 1, lastError: r.error, newItems: 0 }
     const meta = { state: r.state, authority: r.authority, listingUrl: r.listingUrl }
-    if (prev) await prisma.bylawsSourceCheck.update({ where: { id: prev.id }, data: { ...meta, ...data } })
-    else await prisma.bylawsSourceCheck.create({ data: { id: randomUUID(), sourceId: r.sourceId, ...meta, ...data } as Prisma.BylawsSourceCheckUncheckedCreateInput })
+    // Upsert on (org, sourceId): two reports for one source at once cannot collide on the unique key.
+    await prisma.bylawsSourceCheck.upsert({
+      where: { organizationId_sourceId: { organizationId: getOrgId(), sourceId: r.sourceId } },
+      update: { ...meta, ...data },
+      create: { id: randomUUID(), sourceId: r.sourceId, ...meta, ...data } as Prisma.BylawsSourceCheckUncheckedCreateInput,
+    })
     n++
   }
   return n
@@ -127,15 +138,20 @@ async function candidatesFor(state: string): Promise<RegistryCandidate[]> {
 
 export type QueueOutcome =
   | { sha256: string; queued: true; id: string; link: WatchProposal['link'] }
-  | { sha256: string; queued: false; reason: 'in_library' | 'already_queued' }
+  | { sha256: string; queued: false; reason: 'in_library' | 'already_queued' | 'rejected' }
 
 /** Turn quarantined files into registry proposals for review. */
 export async function queueItems(items: WatchItem[]): Promise<QueueOutcome[]> {
   const out: QueueOutcome[] = []
   const byState = new Map<string, RegistryCandidate[]>()
   for (const item of items) {
-    const inLibrary = await prisma.ragDocument.findFirst({ where: { collection: COLLECTION, sha256: item.sha256 }, select: { id: true, server: true } })
-    if (inLibrary) { out.push({ sha256: item.sha256, queued: false, reason: inLibrary.server === WATCH_SERVER ? 'already_queued' : 'in_library' }); continue }
+    const inLibrary = await prisma.ragDocument.findFirst({ where: { collection: COLLECTION, sha256: item.sha256 }, select: { id: true, server: true, reviewStatus: true } })
+    if (inLibrary) {
+      // A person rejected these exact bytes: not proposed again (and the box is told why).
+      const reason = inLibrary.reviewStatus === 'rejected' ? 'rejected' : inLibrary.server === WATCH_SERVER ? 'already_queued' : 'in_library'
+      out.push({ sha256: item.sha256, queued: false, reason })
+      continue
+    }
     if (!byState.has(item.state)) byState.set(item.state, await candidatesFor(item.state))
     const masked = { ...item, text: maskSensitive(item.text).text, anchorText: maskSensitive(item.anchorText).text }
     const p = proposeFromWatch(masked, byState.get(item.state)!)
@@ -149,17 +165,27 @@ export async function queueItems(items: WatchItem[]): Promise<QueueOutcome[]> {
         titlePage: masked.text.slice(0, 1500),
       },
     }
-    await prisma.ragDocument.create({
-      data: {
-        id, collection: COLLECTION, server: WATCH_SERVER, path: p.path, fileName: p.fileName, sha256: item.sha256, title: p.title,
-        jurisdictionState: p.jurisdictionState, authority: p.authority, docType: p.docType, status: p.status,
-        notificationNo: p.notificationNo, gazetteDate: p.gazetteDate ? new Date(`${p.gazetteDate}T00:00:00Z`) : null,
-        effectiveFrom: p.effectiveFrom ? new Date(`${p.effectiveFrom}T00:00:00Z`) : null, year: p.year, dateSource: p.dateSource,
-        supersedesId: p.link?.kind === 'supersedes' ? p.link.targetId : null, amendsId: p.link?.kind === 'amends' ? p.link.targetId : null,
-        sourceUrl: item.url, downloadedAt: new Date(item.foundAt), publishedOn: item.listedDate ? new Date(`${item.listedDate}T00:00:00Z`) : null, languages: p.languages, evidence: evidence as Prisma.InputJsonValue,
-        reviewStatus: 'proposed',
-      } as Prisma.RagDocumentUncheckedCreateInput,
-    })
+    const effectiveFrom = p.effectiveFrom ? new Date(`${p.effectiveFrom}T00:00:00Z`) : null
+    const base = {
+      id, collection: COLLECTION, server: WATCH_SERVER, path: p.path, fileName: p.fileName, sha256: item.sha256, title: p.title,
+      jurisdictionState: p.jurisdictionState, authority: p.authority, docType: p.docType, status: p.status,
+      notificationNo: p.notificationNo, gazetteDate: p.gazetteDate ? new Date(`${p.gazetteDate}T00:00:00Z`) : null,
+      supersedesId: p.link?.kind === 'supersedes' ? p.link.targetId : null, downloadedAt: new Date(item.foundAt),
+      languages: p.languages, evidence: evidence as Prisma.InputJsonValue, reviewStatus: 'proposed',
+    }
+    // Columns of the versions SQL (2026-12-08-rag-registry-versions.sql). Where they
+    // are missing, the row is still created and their values stay in the evidence;
+    // a date needs its dateSource (RagDocument_date_has_source), so it waits too.
+    const versioned = {
+      effectiveFrom, year: p.year, dateSource: p.dateSource, amendsId: p.link?.kind === 'amends' ? p.link.targetId : null,
+      sourceUrl: item.url, publishedOn: item.listedDate ? new Date(`${item.listedDate}T00:00:00Z`) : null,
+    }
+    try {
+      await prisma.ragDocument.create({ data: { ...base, ...versioned } as Prisma.RagDocumentUncheckedCreateInput })
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'P2022') throw e
+      await prisma.ragDocument.create({ data: { ...base, evidence: { ...evidence, versionsColumnsMissing: { effectiveFrom: p.effectiveFrom, year: p.year, dateSource: p.dateSource, amendsId: versioned.amendsId, sourceUrl: item.url, publishedOn: item.listedDate ?? null } } as Prisma.InputJsonValue } as Prisma.RagDocumentUncheckedCreateInput })
+    }
     await prisma.ragDocumentHistory.create({
       data: { id: randomUUID(), documentId: id, changedBy: 'watcher', change: { created: [null, { docType: p.docType, status: p.status, effectiveFrom: p.effectiveFrom, link: p.link }] } as Prisma.InputJsonValue, reason: `found on ${item.sourceId}: machine proposal for review` },
     })
@@ -182,11 +208,16 @@ export async function applyApprovedWatchLink(tx: Tx, row: { id: string; server: 
   const targetId = row.supersedesId ?? row.amendsId ?? null
   if (!targetId) return null
   const kind = row.supersedesId ? 'superseded' : 'amended'
-  const target = await tx.ragDocument.findFirst({ where: { id: targetId }, select: { id: true, status: true, version: true, effectiveTo: true } })
+  // Only an approved document other than itself is changed (a proposal or a
+  // rejected row is not the edition in force).
+  if (targetId === row.id) return null
+  const target = await tx.ragDocument.findFirst({ where: { id: targetId, reviewStatus: 'approved' }, select: { id: true, status: true, version: true, effectiveFrom: true, effectiveTo: true } })
   if (!target) return null
   const newStatus = kind === 'superseded' ? 'superseded' : versioned ? 'amended' : target.status
   // An amended edition stays in force; a superseded one ends the day before the new one starts.
-  const endDay = kind === 'superseded' && row.effectiveFrom && !target.effectiveTo ? new Date(row.effectiveFrom.getTime() - 86_400_000) : null
+  const dayBefore = kind === 'superseded' && row.effectiveFrom && !target.effectiveTo ? new Date(row.effectiveFrom.getTime() - 86_400_000) : null
+  // Never an end before the older edition's own start (a misdated proposal).
+  const endDay = dayBefore && (!target.effectiveFrom || dayBefore >= target.effectiveFrom) ? dayBefore : null
   const change: Record<string, [unknown, unknown]> = {}
   if (newStatus !== target.status) change.status = [target.status, newStatus]
   if (endDay) change.effectiveTo = [null, iso(endDay)]
@@ -215,20 +246,42 @@ export async function nasTargetFor(state: string): Promise<{ server: string; fol
 /** Approved watcher rows still waiting to be copied to the NAS. */
 export async function approvedToPromote(): Promise<Array<{ id: string; sha256: string | null; fileName: string; state: string | null; target: { server: string; folder: string } | null }>> {
   const rows = await prisma.ragDocument.findMany({ where: { collection: COLLECTION, server: WATCH_SERVER, reviewStatus: 'approved' }, select: { id: true, sha256: true, fileName: true, jurisdictionState: true } })
+  const targets = new Map<string, Awaited<ReturnType<typeof nasTargetFor>>>()
   const out = []
-  for (const r of rows) out.push({ id: r.id, sha256: r.sha256, fileName: r.fileName, state: r.jurisdictionState, target: await nasTargetFor(r.jurisdictionState ?? '') })
+  for (const r of rows.slice(0, 200)) {
+    const state = r.jurisdictionState ?? ''
+    if (!targets.has(state)) targets.set(state, await nasTargetFor(state))
+    out.push({ id: r.id, sha256: r.sha256, fileName: r.fileName, state: r.jurisdictionState, target: targets.get(state) ?? null })
+  }
   return out
 }
 
-/** The box copied the file to the NAS: the row now names that file, so indexing finds it approved. */
-export async function markPromoted(id: string, server: string, path: string): Promise<boolean> {
-  if (!server || server === WATCH_SERVER || !path.startsWith('/') || path.length > 1000 || path.includes('..')) return false
+export type PromoteOutcome = { ok: true } | { ok: false; status: 400 | 404 | 409; error: string }
+
+/**
+ * The box copied the file to the NAS: the row now names that file, so indexing
+ * finds it approved. The path must be inside the state's official-updates
+ * folder (nasTargetFor); a path another registry row already names is refused
+ * (409), never overwritten, so one file is never indexed twice.
+ */
+export async function markPromoted(id: string, server: string, path: string): Promise<PromoteOutcome> {
+  if (!server || server === WATCH_SERVER || !path.startsWith('/') || path.length > 1000 || path.includes('..') || path.includes('\\')) {
+    return { ok: false, status: 400, error: 'not a NAS path' }
+  }
+  const row = await prisma.ragDocument.findFirst({ where: { id, server: WATCH_SERVER, reviewStatus: 'approved' }, select: { jurisdictionState: true } })
+  if (!row) return { ok: false, status: 404, error: 'No approved watcher row with that id' }
+  const target = await nasTargetFor(row.jurisdictionState ?? '')
+  if (!target || target.server !== server || !path.startsWith(`${target.folder}/`) || path.slice(target.folder.length + 1).includes('/')) {
+    return { ok: false, status: 400, error: `the file must be directly in ${target ? `${target.server}:${target.folder}` : "the state's official-updates folder"}` }
+  }
   return prisma.$transaction(async (tx) => {
-    const row = await tx.ragDocument.findFirst({ where: { id, server: WATCH_SERVER, reviewStatus: 'approved' }, select: { id: true, path: true, evidence: true } })
-    if (!row) return false
-    const evidence = { ...((row.evidence as Record<string, unknown> | null) ?? {}), promoted: { at: new Date().toISOString(), from: row.path } }
+    const taken = await tx.ragDocument.findFirst({ where: { collection: COLLECTION, server, path }, select: { id: true } })
+    if (taken) return { ok: false as const, status: 409 as const, error: `another registry row (${taken.id}) already names that file` }
+    const cur = await tx.ragDocument.findFirst({ where: { id, server: WATCH_SERVER, reviewStatus: 'approved' }, select: { id: true, path: true, evidence: true } })
+    if (!cur) return { ok: false as const, status: 404 as const, error: 'No approved watcher row with that id' }
+    const evidence = { ...((cur.evidence as Record<string, unknown> | null) ?? {}), promoted: { at: new Date().toISOString(), from: cur.path } }
     await tx.ragDocument.update({ where: { id }, data: { server, path, fileName: path.split('/').pop()!, evidence: evidence as Prisma.InputJsonValue, version: { increment: 1 } } })
-    await tx.ragDocumentHistory.create({ data: { id: randomUUID(), documentId: id, changedBy: 'watcher', change: { server: [WATCH_SERVER, server], path: [row.path, path] } as Prisma.InputJsonValue, reason: 'approved file copied from quarantine to the NAS for indexing' } })
-    return true
+    await tx.ragDocumentHistory.create({ data: { id: randomUUID(), documentId: id, changedBy: 'watcher', change: { server: [WATCH_SERVER, server], path: [cur.path, path] } as Prisma.InputJsonValue, reason: 'approved file copied from quarantine to the NAS for indexing' } })
+    return { ok: true as const }
   })
 }

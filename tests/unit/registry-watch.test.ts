@@ -110,13 +110,14 @@ const check = (sourceId: string, state: string, over: Partial<SourceCheck> = {})
   sourceId, state, lastCheckedAt: null, lastOkAt: null, consecutiveFailures: 0, lastError: null, linkCount: 10, maxLinkCount: 10, ...over,
 })
 
-test('freshness line: the state\'s latest good check, IST day; never borrowed; Hindi', () => {
+test('freshness line: the OLDEST good check of the state\'s sources (one healthy source never hides a broken one), IST day; never borrowed; Hindi', () => {
   const checks = [
     check('uk-a', 'Uttarakhand', { lastOkAt: new Date('2026-12-08T20:00:00Z') }), // 9 Dec IST
     check('uk-b', 'Uttarakhand', { lastOkAt: new Date('2026-12-01T05:00:00Z') }),
     check('hr-a', 'Haryana', { lastOkAt: new Date('2026-12-09T05:00:00Z') }),
   ]
-  assert.equal(freshnessLine('Uttarakhand', stateCheckedAt(checks, 'Uttarakhand')), 'Library last checked for Uttarakhand on 09 Dec 2026.')
+  assert.equal(freshnessLine('Uttarakhand', stateCheckedAt(checks, 'Uttarakhand')), 'Library last checked for Uttarakhand on 01 Dec 2026.')
+  assert.equal(freshnessLine('Uttarakhand', stateCheckedAt(checks.slice(0, 1), 'Uttarakhand')), 'Library last checked for Uttarakhand on 09 Dec 2026.')
   assert.equal(freshnessLine('Delhi', stateCheckedAt(checks, 'Delhi')), "Library not yet checked against Delhi's official sources.")
   assert.match(freshnessLine('Haryana', stateCheckedAt(checks, 'Haryana'), true)!, /अंतिम जाँच: 09 दिसंबर 2026/)
   assert.equal(freshnessLine(null, new Date()), null)

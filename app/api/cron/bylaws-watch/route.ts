@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
       return successResponse({ recorded, queued })
     })
   } catch (e) {
-    if (missingTable(e)) return errorResponse('The source-check table is not in this database yet (prisma/manual/2026-12-09-bylaws-source-checks.sql)', 503)
+    if (missingTable(e)) return errorResponse('A table or column is not in this database yet (prisma/manual/2026-12-09-bylaws-source-checks.sql, 2026-12-08-rag-registry-versions.sql)', 503)
     console.error('[POST /api/cron/bylaws-watch]', e instanceof Error ? e.message.slice(0, 300) : e)
     return errorResponse('Could not record the watch report', 500)
   }
@@ -75,8 +75,8 @@ export async function PATCH(request: NextRequest) {
   const { id, server, path } = (body ?? {}) as { id?: unknown; server?: unknown; path?: unknown }
   if (typeof id !== 'string' || typeof server !== 'string' || typeof path !== 'string') return errorResponse('id, server and path are required', 400)
   try {
-    const ok = await runWithOrg(nasOrgId(), () => markPromoted(id, server, path))
-    return ok ? successResponse({ promoted: id }) : errorResponse('No approved watcher row with that id, or the NAS path is not valid', 404)
+    const res = await runWithOrg(nasOrgId(), () => markPromoted(id, server, path))
+    return res.ok ? successResponse({ promoted: id }) : errorResponse(res.error, res.status)
   } catch (e) {
     console.error('[PATCH /api/cron/bylaws-watch]', e instanceof Error ? e.message.slice(0, 300) : e)
     return errorResponse('Could not record the promotion', 500)
