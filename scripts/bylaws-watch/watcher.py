@@ -60,6 +60,7 @@ USER_AGENT = "RIG-Forge-bylaws-watch/1.0 (+official-source change check; contact
 MAX_LISTING_BYTES = 4 * 1024 * 1024
 MAX_PDF_BYTES = 60 * 1024 * 1024
 OVERDUE_HOURS = 36  # same as lib/registry/freshness.ts
+ROBOTS_UNREACHABLE_DAYS = 30  # RFC 9309 2.3.1.4: robots.txt unreachable this long may be treated as unavailable
 BROKEN_AFTER = 2  # same as lib/registry/freshness.ts
 RENOTIFY_HOURS = 12
 
@@ -231,8 +232,9 @@ def aia_issuer_urls(host: str, port: int = 443, legacy: bool = False) -> list[st
 class Http:
     """Polite fetching: robots.txt, one host at a time with a delay, caps."""
 
-    def __init__(self, settings: Settings, opener=None, sleep=time.sleep, clock=time.monotonic):
+    def __init__(self, settings: Settings, opener=None, sleep=time.sleep, clock=time.monotonic, db: sqlite3.Connection | None = None):
         self.s = settings
+        self.db = db  # remembers since when a host's robots.txt is unreachable (RFC 9309 2.3.1.4)
         # Certificate checks stay on. ca-extra.pem adds intermediates that some
         # government servers fail to send (each chains to a root the system
         # already trusts, so trust is not widened); see the file's comments.
@@ -325,6 +327,7 @@ class Http:
                 rp = None if 300 <= e.code < 500 else f"unreachable: HTTP {e.code}"
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 rp = f"unreachable: {type(e).__name__}: {str(e)[:120]}"
+            rp = self._robots_memory(base, rp)
             self.robots[base] = rp  # type: ignore[assignment]
         rp = self.robots[base]
         if rp is None:
@@ -332,6 +335,29 @@ class Http:
         if isinstance(rp, str):
             raise PermissionError(f"robots.txt of {base} {rp}; treated as disallowing everything (RFC 9309 2.3.1.4)")
         return rp.can_fetch(USER_AGENT, url)  # type: ignore[union-attr]
+
+    def _robots_memory(self, base: str, rp):
+        """RFC 9309 2.3.1.4: an unreachable robots.txt means complete disallow;
+        unreachable for a reasonably long time (its example: 30 days) it MAY be
+        treated as unavailable (allowed). The first failure is remembered;
+        any answer clears it."""
+        if self.db is None:
+            return rp
+        now = iso(now_utc())
+        if not isinstance(rp, str):
+            self.db.execute("DELETE FROM robots_errors WHERE base=?", (base,))
+            self.db.commit()
+            return rp
+        row = self.db.execute("SELECT since FROM robots_errors WHERE base=?", (base,)).fetchone()
+        since = row["since"] if row else now
+        self.db.execute("INSERT INTO robots_errors(base, since, last, error) VALUES(?,?,?,?) ON CONFLICT(base) DO UPDATE SET last=excluded.last, error=excluded.error",
+                        (base, since, now, rp[:200]))
+        self.db.commit()
+        started = _parse(since)
+        if started and now_utc() - started >= timedelta(days=ROBOTS_UNREACHABLE_DAYS):
+            log(f"  {base}: robots.txt unreachable since {since[:10]} (over {ROBOTS_UNREACHABLE_DAYS} days): treated as unavailable (RFC 9309 2.3.1.4)")
+            return None
+        return f"{rp} (since {since[:10]}; allowed after {ROBOTS_UNREACHABLE_DAYS} days unreachable)"
 
     def _get(self, url: str, delay: float, max_bytes: int, headers: dict | None = None, check_robots: bool = True, timeout: float = 45, legacy: bool = False, data: bytes | None = None):
         if check_robots and not self.allowed(url, delay, legacy):
@@ -569,6 +595,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE TABLE IF NOT EXISTS checks_outbox (id TEXT PRIMARY KEY, report TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS alerts (key TEXT PRIMARY KEY, since TEXT NOT NULL, last_sent TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS robots_errors (base TEXT PRIMARY KEY, since TEXT NOT NULL, last TEXT NOT NULL, error TEXT);
 """
 
 
@@ -635,6 +662,7 @@ class CheckResult:
     error: str | None
     links: int | None
     items: list[dict]
+    download_failures: list[str] = field(default_factory=list)
 
 
 def _item(source: Source, link: Link, sha: str, foundAt: str, text: str, previous: str | None) -> dict:
@@ -703,6 +731,10 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
     if not baseline and not dry:
         for l in new_links[: source.max_new]:
             items += _take(db, http, settings, source, l, None, at, extract)
+        # New links that failed before (robots, 5xx, not a PDF) are tried again on later checks.
+        for r in db.execute("SELECT * FROM seen WHERE source=? AND baseline=0 AND sha256 IS NULL AND error IS NOT NULL ORDER BY last_fetch LIMIT ?", (source.id, source.max_new)).fetchall():
+            if r["url"] in {l.url for l in links} and r["url"] not in {l.url for l in new_links}:
+                items += _take(db, http, settings, source, Link(r["url"], r["words"] or ""), None, at, extract)
         # Rolling re-check of known files for changed bytes (oldest-checked first).
         old = db.execute(
             "SELECT * FROM seen WHERE source=? AND baseline=0 AND sha256 IS NOT NULL ORDER BY COALESCE(last_fetch,'') LIMIT ?",
@@ -721,7 +753,9 @@ def check_source(db: sqlite3.Connection, http: Http, settings: Settings, source:
             (source.id, at, at, at, stats["raw"], stats["raw"]),
         )
         db.commit()
-    return CheckResult(source, True, None, stats["raw"], items)
+    failures = [f"{r['url']}: {r['error']}" for r in db.execute(
+        "SELECT url, error FROM seen WHERE source=? AND baseline=0 AND sha256 IS NULL AND error IS NOT NULL", (source.id,))] if not dry else []
+    return CheckResult(source, True, None, stats["raw"], items, failures)
 
 
 def _take(db, http, settings, source, link: Link, previous: str | None, at: str, extract) -> list[dict]:
@@ -837,7 +871,8 @@ def write_status(settings: Settings, results: list[CheckResult], at: str) -> Non
     sources = prev.get("sources", {})
     for r in results:
         s = sources.get(r.source.id, {})
-        s.update({"state": r.source.state, "checkedAt": at, "ok": r.ok, "error": r.error, "new": len(r.items)})
+        s.update({"state": r.source.state, "checkedAt": at, "ok": r.ok, "error": r.error, "new": len(r.items),
+                  "downloadFailures": len(r.download_failures), "downloadError": (r.download_failures[0][:200] if r.download_failures else None)})
         if r.ok:
             s.update({"okAt": at, "failures": 0, "links": r.links, "maxLinks": max(s.get("maxLinks") or 0, r.links or 0)})
         else:
@@ -872,7 +907,7 @@ def cmd_check(settings: Settings, args, http: Http | None = None, app: App | Non
         return 2
     db = open_db(settings.db)
     try:
-        return _check_all(settings, args, sources, db, http or Http(settings), app or App(settings))
+        return _check_all(settings, args, sources, db, http or Http(settings, db=db), app or App(settings))
     finally:
         db.close()
 
@@ -908,7 +943,7 @@ def cmd_queue(settings: Settings, args, http: Http | None = None, app: App | Non
         log("the URL is not on this source's own hosts")
         return 2
     db = open_db(settings.db)
-    http = http or Http(settings)
+    http = http or Http(settings, db=db)
     at = iso(now_utc())
     db.execute("INSERT OR IGNORE INTO seen(url, source, words, first_seen, last_seen) VALUES(?,?,?,?,?)", (url, source.id, args.words or "", at, at))
     db.commit()
@@ -965,7 +1000,7 @@ def cmd_backlog(settings: Settings, args, http: Http | None = None, app: App | N
     if not args.queue:
         log(f"{len(items)} baseline links dated on or after {args.since} (list only; --queue N to queue the first N)")
         return 0
-    http = http or Http(settings)
+    http = http or Http(settings, db=db)
     at = iso(now_utc())
     queued = 0
     for r in items[: args.queue]:
@@ -1053,6 +1088,10 @@ def problems_of(status: dict, checks: list[dict] | None, at: datetime) -> list[t
             out.append((f"broken:{c['sourceId']}", f"source {c['sourceId']} broken: {fails} failed checks in a row ({(c.get('lastError') or '')[:150]})"))
         elif c.get("linkCount") == 0 and (c.get("maxLinkCount") or 0) > 0:
             out.append((f"broken:{c['sourceId']}", f"source {c['sourceId']}: no document links any more (was {c['maxLinkCount']}); the page changed"))
+    # New documents found but not downloadable (robots, server errors): from the shipped status.
+    for sid, v in status.get("sources", {}).items():
+        if (v.get("downloadFailures") or 0) > 0:
+            out.append((f"downloads:{sid}", f"source {sid}: {v['downloadFailures']} new document(s) not downloaded ({(v.get('downloadError') or '')[:150]})"))
     return out
 
 

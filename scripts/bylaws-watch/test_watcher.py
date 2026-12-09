@@ -185,6 +185,31 @@ class TestCheck(Base):
         for w in ("Bye-laws 2026", "Amendment pdf", "भूमि विकास नियम"):
             self.assertFalse(W.generic_words(w), w)
 
+    def test_robots_unreachable_for_30_days_counts_as_unavailable(self):
+        self.site.pages["/robots.txt"] = (504, {}, b"gateway timeout")
+        http = W.Http(self.settings, sleep=self.sleeps.append, db=self.db)
+        with self.assertRaises(PermissionError):
+            http.allowed(self.site.base + "/doc.pdf", 0.01)
+        old = W.iso(W.now_utc() - timedelta(days=31))
+        self.db.execute("UPDATE robots_errors SET since=?", (old,))
+        self.db.commit()
+        self.assertTrue(W.Http(self.settings, sleep=self.sleeps.append, db=self.db).allowed(self.site.base + "/doc.pdf", 0.01))
+        # Any answer clears the memory.
+        self.site.pages["/robots.txt"] = (404, {}, b"")
+        W.Http(self.settings, sleep=self.sleeps.append, db=self.db).allowed(self.site.base + "/doc.pdf", 0.01)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM robots_errors").fetchone()[0], 0)
+
+    def test_new_document_refused_by_robots_is_retried_and_reported(self):
+        self.site.listing([("/a.pdf", "Bye-laws notification")])
+        self.check()
+        self.site.listing([("/a.pdf", "Bye-laws notification"), ("/b.pdf", "Bye-laws amendment")])
+        self.site.pages["/b.pdf"] = (503, {}, b"busy")
+        r = self.check()
+        self.assertEqual((r.items, len(r.download_failures)), ([], 1))
+        self.site.pages["/b.pdf"] = (200, {}, PDF_B)
+        r = self.check()  # retried on the next check
+        self.assertEqual((len(r.items), r.download_failures), (1, []))
+
     def test_unreachable_robots_disallows(self):
         http = W.Http(self.settings, sleep=self.sleeps.append)
         http.robots[self.site.base] = "unreachable: URLError: timed out"
@@ -359,6 +384,8 @@ class TestMonitor(unittest.TestCase):
         }}
         keys = sorted(k for k, _ in W.problems_of(status, None, self.at))
         self.assertEqual(keys, ["broken:hr-a", "broken:uk-a"])
+        status["sources"]["uk-a"]["downloadFailures"] = 2
+        self.assertIn("downloads:uk-a", [k for k, _ in W.problems_of(status, None, self.at)])
 
     def test_alerts_new_repeat_recover(self):
         p = [("overdue:Delhi", "Delhi: no good check")]
