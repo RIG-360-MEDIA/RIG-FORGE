@@ -179,3 +179,14 @@ test('gold names keep the title date and drop the listing date repeated after it
   assert.equal(cur!.expected.value, 'Haryana Building Code-2017 with amendments upto 13.08.2026')
   assert.equal(cur!.question, 'Which edition of The Haryana Building Code 2017 applies in Haryana now?')
 })
+
+test('review list filter "Found by watcher" (watched=1): quarantined or promoted watcher rows, combined with search', async () => {
+  const { parseFilters } = await import('../../lib/registry/review')
+  const { whereFor } = await import('../../lib/registry/admin-store')
+  const f = parseFilters(new URLSearchParams('watched=1&q=haryana'))
+  assert.equal(f.watched, true)
+  const w = whereFor(f) as { AND?: Array<{ OR: Array<Record<string, unknown>> }>; OR?: unknown[] }
+  assert.deepEqual(w.AND![0]!.OR[0], { server: 'watch' })
+  assert.ok(w.OR, 'the text search keeps its own OR')
+  assert.equal(parseFilters(new URLSearchParams('watched=yes')).watched, false)
+})

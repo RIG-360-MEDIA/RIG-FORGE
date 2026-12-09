@@ -51,6 +51,8 @@ export function whereFor(f: ListFilters): Prisma.RagDocumentWhereInput {
   if (f.status) where.status = f.status
   if (f.reviewStatus) where.reviewStatus = f.reviewStatus
   if (f.missingDate) { where.gazetteDate = null; where.effectiveFrom = null }
+  // Watcher rows: still in quarantine (server "watch"), or promoted to the NAS (evidence.watch kept).
+  if (f.watched) where.AND = [{ OR: [{ server: 'watch' }, { evidence: { path: ['watch', 'sourceId'], not: Prisma.AnyNull } }] }]
   if (f.q) where.OR = [{ fileName: { contains: f.q, mode: 'insensitive' } }, { path: { contains: f.q, mode: 'insensitive' } }, { title: { contains: f.q, mode: 'insensitive' } }]
   return where
 }

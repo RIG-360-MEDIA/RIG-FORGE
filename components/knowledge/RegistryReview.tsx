@@ -37,7 +37,7 @@ const STATUSES = ['draft', 'notified', 'amended', 'superseded', 'withdrawn', 'mo
 
 /** Registry review (plan S1.4.3): filter, open, edit, accept, reject, bulk accept. */
 export default function RegistryReview() {
-  const [filters, setFilters] = useState({ state: '', docType: '', status: '', reviewStatus: 'proposed', missingDate: false, q: '' })
+  const [filters, setFilters] = useState({ state: '', docType: '', status: '', reviewStatus: 'proposed', missingDate: false, watched: false, q: '' })
   const [page, setPage] = useState(1)
   const [data, setData] = useState<ListData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -107,6 +107,9 @@ export default function RegistryReview() {
           <input aria-label="Search" className={inputCls} placeholder="File, path or title" value={filters.q} onChange={(e) => set('q', e.target.value)} />
           <label className="flex items-center gap-2 text-xs text-text-secondary">
             <input type="checkbox" checked={filters.missingDate} onChange={(e) => set('missingDate', e.target.checked)} /> Missing date
+          </label>
+          <label className="flex items-center gap-2 text-xs text-text-secondary" title="New or changed files the source watcher found on official sites">
+            <input type="checkbox" checked={filters.watched} onChange={(e) => set('watched', e.target.checked)} /> Found by watcher
           </label>
         </div>
 
