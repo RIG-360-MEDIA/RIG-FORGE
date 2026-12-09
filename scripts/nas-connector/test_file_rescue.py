@@ -4,8 +4,10 @@ that gave up on TRIJYA-3 (8 Dec 2026)."""
 import io
 import os
 import sys
+import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import file_rescue as fr  # noqa: E402
@@ -75,11 +77,30 @@ class Readers(unittest.TestCase):
         self.assertEqual(fr.rtf_text(b"{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0 Setback\\par 3 m\\'b2}"), "Setback\n3 m²")
 
     def test_soffice_missing_is_a_skip(self):
-        if fr.soffice():
-            self.skipTest("LibreOffice is installed here")
-        with self.assertRaises(fr.Skip) as cm:
-            fr.soffice_convert(OLE, "doc", "docx")
+        # An explicit setting that points nowhere gives None (no silent fallback),
+        # so this holds whether or not LibreOffice is installed here.
+        with mock.patch.dict(os.environ, {"NAS_INDEXER_SOFFICE": "/nonexistent/soffice"}):
+            self.assertIsNone(fr.soffice())
+            with self.assertRaises(fr.Skip) as cm:
+                fr.soffice_convert(OLE, "doc", "docx")
         self.assertIn("LibreOffice", str(cm.exception))
+
+    def test_soffice_setting_wins_over_default_and_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "soffice")
+            open(exe, "w").write("#!/bin/sh")
+            os.chmod(exe, 0o755)
+            with mock.patch.dict(os.environ, {"NAS_INDEXER_SOFFICE": exe}):
+                self.assertEqual(fr.soffice(), exe)
+
+    def test_soffice_default_install_folder_is_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "soffice")
+            open(exe, "w").write("#!/bin/sh")
+            os.chmod(exe, 0o755)
+            env = {k: v for k, v in os.environ.items() if k != "NAS_INDEXER_SOFFICE"}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(fr, "DEFAULT_SOFFICE", exe):
+                self.assertEqual(fr.soffice(), exe)
 
 
 class Pdf(unittest.TestCase):

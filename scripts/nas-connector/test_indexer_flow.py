@@ -226,6 +226,11 @@ class Flow(unittest.TestCase):
         self.assertIn("password", st[3])
         self.assertEqual(self.q.count("WD", "/enc.pdf"), 0)
 
+    def test_old_word_files_are_walked(self):
+        # Gap E5: .doc files are queued (they are read via LibreOffice).
+        self.assertIn("doc", ni.EXTS)
+        self.assertIn("xls", ni.EXTS)
+
     def test_oversize_non_pdf_skipped_with_reason(self):
         self.add("WD", "/huge.xlsx", TEXT_A, size=400 * 1048576)
         self.assertIn("skipped", self.index("WD", "/huge.xlsx", size=400 * 1048576))
