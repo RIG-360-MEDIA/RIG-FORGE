@@ -55,7 +55,8 @@ function unitFits(found: Figure['unit'], gold: GoldUnit): boolean {
   return false
 }
 
-export type NumericVerdict = 'correct' | 'fatal_wrong_value' | 'fatal_wrong_unit' | 'missing'
+/** partial: some, not all, of several required gold figures. */
+export type NumericVerdict = 'correct' | 'partial' | 'fatal_wrong_value' | 'fatal_wrong_unit' | 'missing'
 
 /** The first figure of a gold value, or null when it has none. */
 export function goldFigure(value: string): number | null {
@@ -63,14 +64,21 @@ export function goldFigure(value: string): number | null {
   return first ? first.value : null
 }
 
-export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit }): { verdict: NumericVerdict; figures: Figure[] } {
-  // The gold's first figure: a gold value may carry its unit or words
-  // ("25 m2 area or fraction thereof", "10 seats", "2h"). Without a figure
-  // the item cannot be scored as a number.
-  const target = goldFigure(gold.value)
-  const figures = extractFigures(answer)
-  if (target === null) return { verdict: 'missing', figures }
-  if (figures.some((f) => sameNumber(f.value, target) && unitFits(f.unit, gold.unit))) return { verdict: 'correct', figures }
+/** Citation markers ("[2]", "[1, 3]", "[n][m]") are not figures (red team 9 Dec: "1.75 [2]" scored as 2). */
+export function withoutCitations(text: string): string {
+  return text.replace(/\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]/g, ' ')
+}
+
+export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit; numbers?: number[] }): { verdict: NumericVerdict; figures: Figure[] } {
+  // Explicit gold figures win (red team 9 Dec: "Clause 4.2: 6 m" was read as
+  // 4.2, and "4.5 / 3 / 1.5 / 1.5" checked only 4.5): every one must be stated.
+  const targets = gold.numbers?.length ? gold.numbers.filter((n) => Number.isFinite(n)) : [goldFigure(gold.value)].filter((n): n is number => n !== null)
+  const figures = extractFigures(withoutCitations(answer))
+  if (!targets.length) return { verdict: 'missing', figures }
+  const fits = targets.map((t) => figures.some((f) => sameNumber(f.value, t) && unitFits(f.unit, gold.unit)))
+  if (fits.every(Boolean)) return { verdict: 'correct', figures }
+  if (fits.some(Boolean)) return { verdict: 'partial', figures }
+  const target = targets[0]!
   if (figures.some((f) => sameNumber(f.value, target))) return { verdict: 'fatal_wrong_unit', figures }
   // A figure of the same kind that is not the gold value.
   const sameKind = figures.filter((f) => unitFits(f.unit, gold.unit) && !(gold.unit === 'ratio' && f.value > 20))

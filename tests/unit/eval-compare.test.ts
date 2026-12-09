@@ -20,3 +20,11 @@ test('outcome: rescored numeric, abstain items, judged text, errors', () => {
   assert.equal(outcome(txt, { id: 't', answer: 'Annex J applies [1].' }), 'unscored')
   assert.equal(outcome(txt, { id: 't', answer: 'Annex J applies [1].' }, 'correct'), 'correct')
 })
+
+test('outcome: a numeric answer without the gold figure is wrong (or what the judge says), never left out', () => {
+  const num = { id: 'n', type: 'numeric', expected: { value: '6', unit: 'm' } }
+  assert.equal(outcome(num, { id: 'n', answer: 'The setback is as per Table 5 [1].' }), 'wrong')
+  assert.equal(outcome(num, { id: 'n', answer: 'The passages shown do not give the setback for this plot.' }, 'abstained'), 'abstained')
+  const explicit = { id: 'e', type: 'numeric', expected: { value: 'Clause 4.2: 6 m', unit: 'm', numbers: [6] } }
+  assert.equal(outcome(explicit, { id: 'e', answer: 'Front setback 6 m [1].' }), 'correct')
+})

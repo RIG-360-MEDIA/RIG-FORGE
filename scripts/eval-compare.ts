@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { isAbstention, isClarification, scoreNumeric, type GoldUnit } from '../lib/eval/scorers'
+import { goldFigure, isAbstention, isClarification, scoreNumeric, type GoldUnit } from '../lib/eval/scorers'
 
 const argv = process.argv.slice(2)
 const opt = (name: string, dflt = '') => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1]! : dflt)
@@ -22,7 +22,8 @@ export interface Item {
   id: string
   type: string
   category?: string
-  expected?: { value?: string; unit?: string }
+  /** numbers: the figures a correct answer must state (scripts/eval/gold_numbers), when the worded value holds more than one. */
+  expected?: { value?: string; unit?: string; numbers?: number[] }
   expected_behaviour?: string
 }
 type Outcome = 'correct' | 'abstained' | 'wrong' | 'unscored' | 'error'
@@ -39,9 +40,13 @@ export function outcome(item: Item, row: Row, judged?: string): Outcome {
   if (behaviour === 'clarify') return isClarification(text) ? 'correct' : abstained ? 'abstained' : 'wrong'
   if (abstained) return 'abstained'
   if (item.type === 'numeric' && item.expected?.value) {
-    const v = scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as GoldUnit }).verdict
+    const v = scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as GoldUnit, numbers: item.expected.numbers }).verdict
     if (v === 'correct') return 'correct'
     if (v !== 'missing') return 'wrong'
+    // No gold figure in an answer that did not abstain in so many words
+    // (red team 9 Dec: these left the denominator): the judge says whether
+    // it abstained; otherwise it is wrong.
+    if (goldFigure(item.expected.value) !== null || !!item.expected.numbers?.length) return judged === 'abstained' || judged === 'wrong' ? judged : 'wrong'
   }
   return judged === 'correct' || judged === 'wrong' || judged === 'abstained' ? judged : 'unscored'
 }

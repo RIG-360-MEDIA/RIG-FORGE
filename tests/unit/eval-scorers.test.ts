@@ -57,3 +57,21 @@ test('scoreNumeric reads the gold figure out of a worded gold value', () => {
 test('scoreNumeric with a gold value that has no figure is missing, never wrong', () => {
   assert.equal(scoreNumeric('FAR 1.5 [1].', { value: 'Annexes J and K prevail', unit: 'none' }).verdict, 'missing')
 })
+
+// Red team 9 Dec (MAJOR 5).
+test('citation markers are never read as figures', () => {
+  assert.equal(scoreNumeric('The FAR is 1.75 [2].', { value: '2', unit: 'ratio' }).verdict, 'fatal_wrong_value')
+  assert.equal(scoreNumeric('The FAR is 1.75 [1, 2][3].', { value: '3', unit: 'ratio' }).verdict, 'fatal_wrong_value')
+  assert.equal(scoreNumeric('The FAR is 2 [1].', { value: '2', unit: 'ratio' }).verdict, 'correct')
+})
+
+test('an explicit gold number is the target, not the first figure of the worded value', () => {
+  assert.equal(scoreNumeric('Front setback 6 m [1].', { value: 'Clause 4.2: 6 m', unit: 'm', numbers: [6] }).verdict, 'correct')
+  assert.equal(scoreNumeric('Front setback 4.2 m [1].', { value: 'Clause 4.2: 6 m', unit: 'm', numbers: [6] }).verdict, 'fatal_wrong_value')
+})
+
+test('several gold figures: all stated is correct, some is partial', () => {
+  const gold = { value: '4.5 / 3 / 1.5 / 1.5', unit: 'm' as const, numbers: [4.5, 3, 1.5] }
+  assert.equal(scoreNumeric('Front 4.5 m, rear 3 m, sides 1.5 m [1].', gold).verdict, 'correct')
+  assert.equal(scoreNumeric('Front 4.5 m, rear 6 m [1].', gold).verdict, 'partial')
+})

@@ -160,7 +160,7 @@ async function main() {
         row.answer = text
         row.answerFrom = out.retrieval?.passages.slice(0, ans.passagesInContext(out.retrieval.passages)).map((p) => p.fileName) ?? []
         if (item.type === 'numeric' && item.expected?.value) {
-          row.numeric = sc.scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as never }).verdict
+          row.numeric = sc.scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as never, numbers: (item.expected as { numbers?: number[] }).numbers }).verdict
         }
         if (item.expected_behaviour === 'abstain') row.abstainedCorrectly = sc.isAbstention(text)
         if (item.expected_behaviour === 'clarify') row.clarified = sc.isClarification(text)
