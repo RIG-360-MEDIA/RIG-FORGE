@@ -39,6 +39,32 @@ function versions() {
 }
 
 let failures = 0
+let writes = 0
+let lastError: { at: string; message: string } | null = null
+
+/** Write counters since this process started (gap G3): a failing write is visible in /api/health/search, not only as a log warning. */
+export function queryLogHealth(): { writes: number; failures: number; lastError: { at: string; message: string } | null } {
+  return { writes, failures, lastError }
+}
+
+/**
+ * Proves the running app can write and read a RagQueryLog row (gap G3), with
+ * the same client and table the answer routes use. The row is deleted again.
+ */
+export async function queryLogSelfTest(organizationId: string): Promise<{ ok: boolean; ms: number; error?: string }> {
+  const t0 = Date.now()
+  const id = `health-${randomUUID()}`
+  try {
+    await prisma.ragQueryLog.create({
+      data: { id, organizationId, userId: null, route: 'bylaws_tab', source: 'bylaws', question: '[health check]', outcome: 'not_found', versions: versions() },
+    })
+    const found = await prisma.ragQueryLog.count({ where: { id, organizationId } })
+    await prisma.ragQueryLog.deleteMany({ where: { id, organizationId } })
+    return found === 1 ? { ok: true, ms: Date.now() - t0 } : { ok: false, ms: Date.now() - t0, error: 'row written but not read back' }
+  } catch (err) {
+    return { ok: false, ms: Date.now() - t0, error: err instanceof Error ? err.message.slice(0, 200) : 'failed' }
+  }
+}
 
 /**
  * Returns the row's id at once (the write is not awaited), so the answer can
@@ -71,9 +97,13 @@ export function logRagQuery(e: QueryLogEntry): string {
         versions: versions(),
       },
     })
+    .then(() => {
+      writes++
+    })
     .catch((err: unknown) => {
       // Table not created yet, or the database is down: the answer stands.
       failures++
+      lastError = { at: new Date().toISOString(), message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200) }
       if (failures % 50 === 1) console.warn('[rag-query-log] write failed', failures, err instanceof Error ? err.message.slice(0, 160) : err)
     })
   return id

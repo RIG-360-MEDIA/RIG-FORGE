@@ -5,6 +5,7 @@ import { errorResponse } from '@/lib/api-helpers'
 import { ragConfigProblems } from '@/lib/rag/config'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { BYLAWS_COLLECTION, COLLECTION, collectionStatus, isQdrantConfigured, searchChunks } from '@/lib/rag/qdrant'
+import { queryLogHealth, queryLogSelfTest } from '@/lib/rag/query-log'
 import { runWithOrg } from '@/lib/tenant-context'
 
 export const dynamic = 'force-dynamic'
@@ -62,6 +63,12 @@ export async function GET(request: NextRequest) {
       failures.push('search: failed')
     }
   }
+
+  // Gap G3: the question log must be writable, and writes must not be failing.
+  const qlOrg = process.env.NAS_ORG_ID?.trim() || 'trijya'
+  const selfTest = await queryLogSelfTest(qlOrg)
+  report.queryLog = { selfTest, ...queryLogHealth() }
+  if (!selfTest.ok) failures.push('query log: write failed')
 
   report.ok = failures.length === 0
   if (failures.length) report.failures = failures

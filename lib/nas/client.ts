@@ -24,7 +24,7 @@ export function isNasEnabled(): boolean {
   return !!BASE && getOrgId() === NAS_ORG_ID
 }
 
-function accessHeaders(): Record<string, string> {
+export function accessHeaders(): Record<string, string> {
   const id = process.env.CF_ACCESS_CLIENT_ID?.trim()
   const secret = process.env.CF_ACCESS_CLIENT_SECRET?.trim()
   return id && secret

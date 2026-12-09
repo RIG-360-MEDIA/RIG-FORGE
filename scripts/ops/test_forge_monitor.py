@@ -1,0 +1,125 @@
+"""Tests for forge_monitor.py (gaps F1, F9). Stdlib only: python3 test_forge_monitor.py"""
+import hashlib
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import forge_monitor as m  # noqa: E402
+
+AT = datetime(2026, 12, 9, 10, 5, tzinfo=timezone.utc)
+
+
+def iso(hours_ago: float) -> str:
+    return (AT - timedelta(hours=hours_ago)).isoformat()
+
+
+class JobChecks(unittest.TestCase):
+    def test_fresh_ok_job_passes(self):
+        self.assertTrue(m.check_job("backup", {"ok": True, "lastSuccess": iso(10)}, 26, AT, "b", "lastSuccess").ok)
+
+    def test_stale_job_fails_even_if_ok(self):
+        r = m.check_job("backup", {"ok": True, "lastSuccess": iso(30)}, 26, AT, "b", "lastSuccess")
+        self.assertFalse(r.ok)
+        self.assertIn("stale", r.msg)
+
+    def test_failed_job_reports_its_error(self):
+        r = m.check_job("offbox", {"ok": False, "at": iso(1), "error": "checksum mismatch"}, 26, AT, "off-box")
+        self.assertFalse(r.ok)
+        self.assertIn("checksum mismatch", r.msg)
+
+    def test_missing_status_fails(self):
+        self.assertFalse(m.check_job("pg", None, 26, AT, "db").ok)
+
+    def test_failed_backup_uses_at_when_no_last_success(self):
+        r = m.check_job("backup", {"ok": True, "at": iso(1)}, 26, AT, "b", "lastSuccess")
+        self.assertTrue(r.ok)
+
+
+class BoxChecks(unittest.TestCase):
+    def test_heartbeat(self):
+        self.assertTrue(m.check_heartbeat({"at": iso(0.25)}, AT).ok)
+        self.assertFalse(m.check_heartbeat({"at": iso(1)}, AT).ok)
+        self.assertFalse(m.check_heartbeat(None, AT).ok)
+
+    def test_disk_thresholds(self):
+        self.assertTrue(m.disk_result("d", "t3", 89, 113).ok)
+        self.assertFalse(m.disk_result("d", "t3", 94, 60).ok)
+        low = m.disk_result("d", "t3", 80, 10)
+        self.assertFalse(low.ok)
+        self.assertEqual(low.severity, "crit")
+
+    def test_services_and_brain(self):
+        rs = m.check_services({"services": {"connector": True, "qdrant": False}, "brain": {"configured": True, "ok": False, "code": 502}})
+        self.assertEqual([(r.key, r.ok) for r in rs], [("t3_services", False), ("brain", False), ("drift_t3_ops", False)])
+        self.assertIn("qdrant", rs[0].msg)
+
+    def test_local_drift(self):
+        with tempfile.TemporaryDirectory() as d:
+            ops = Path(d)
+            (ops / "scripts" / "ops").mkdir(parents=True)
+            f = ops / "scripts" / "ops" / "a.sh"
+            f.write_text("echo hi\n")
+            (ops / "OPS_MANIFEST.sha256").write_text(hashlib.sha256(f.read_bytes()).hexdigest() + "  a.sh\n")
+            self.assertTrue(m.check_local_drift(ops).ok)
+            f.write_text("echo edited\n")
+            self.assertFalse(m.check_local_drift(ops).ok)
+
+
+class AppChecks(unittest.TestCase):
+    def test_search_and_query_log(self):
+        rs = m.search_results(200, {"queryLog": {"selfTest": {"ok": True}, "failures": 0}})
+        self.assertEqual([(r.key, r.ok) for r in rs], [("search", True), ("query_log", True)])
+        bad = m.search_results(503, {"failures": ["query log: write failed"], "queryLog": {"selfTest": {"ok": False, "error": "relation missing"}, "failures": 3, "lastError": {"at": datetime.now(timezone.utc).isoformat(), "message": "x"}}})
+        self.assertEqual([(r.key, r.ok) for r in bad], [("search", False), ("query_log", False)])
+
+    def test_unreachable_app(self):
+        rs = m.search_results(0, {"error": "URLError"})
+        self.assertFalse(rs[0].ok)
+
+    def test_providers_not_deployed_is_skipped(self):
+        self.assertEqual(m.provider_results(404, {}), [])
+        rs = m.provider_results(200, {"usable": ["brain"], "warnings": ["groq key 2: HTTP 401"]})
+        self.assertEqual([(r.key, r.ok) for r in rs], [("providers", True), ("provider_keys", False)])
+
+    def test_recall(self):
+        self.assertFalse(m.recall_result(503, {"hits": 3, "of": 6, "missed": ["a"]})[0].ok)
+
+
+class Alerting(unittest.TestCase):
+    def test_alert_on_new_failure_then_quiet_then_realert_then_recover(self):
+        fail = [m.Result("backup", False, "backup stale")]
+        msgs, st = m.decide(fail, {}, AT)
+        self.assertEqual(len(msgs), 1)
+        msgs, st = m.decide(fail, st, AT + timedelta(minutes=15))
+        self.assertEqual(msgs, [])
+        msgs, st = m.decide(fail, st, AT + timedelta(hours=6, minutes=1))
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("failing since", msgs[0])
+        msgs, st = m.decide([m.Result("backup", True, "backup ok")], st, AT + timedelta(hours=7))
+        self.assertEqual(msgs, ["✅ recovered: backup ok"])
+
+    def test_ok_from_start_is_silent(self):
+        msgs, _ = m.decide([m.Result("x", True, "fine")], {}, AT)
+        self.assertEqual(msgs, [])
+
+    def test_warnings_realert_daily(self):
+        w = [m.Result("k", False, "key bad", "warn")]
+        _, st = m.decide(w, {}, AT)
+        msgs, st = m.decide(w, st, AT + timedelta(hours=7))
+        self.assertEqual(msgs, [])
+        msgs, _ = m.decide(w, st, AT + timedelta(hours=25))
+        self.assertEqual(len(msgs), 1)
+
+    def test_digest_once_a_day_at_the_hour(self):
+        at = AT.replace(hour=m.DIGEST_HOUR_UTC)
+        st = {"checks": {"a": {"ok": True, "msg": "a"}, "b": {"ok": False, "msg": "b broke"}}}
+        self.assertIn("1/2 ok", m.digest(st, at))
+        self.assertIsNone(m.digest({**st, "lastDigest": at.isoformat()}, at))
+        self.assertIsNone(m.digest(st, AT.replace(hour=(m.DIGEST_HOUR_UTC + 1) % 24)))
+
+
+if __name__ == "__main__":
+    unittest.main()
