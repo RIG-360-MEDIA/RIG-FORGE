@@ -60,6 +60,10 @@ jobs:
         working-directory: scripts/nas-connector
         run: for t in test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py; do python "$t" || exit 1; done
 
+      - name: Bylaws source watcher tests (local HTTP server, no network)
+        working-directory: scripts/bylaws-watch
+        run: python test_watcher.py
+
   services:
     # The Python services that run on the office box. Only what their tests
     # import is installed (no torch, docling or GPU libraries: the tests load

@@ -1318,6 +1318,29 @@ model RagFeedback {
   @@index([queryLogId], map: "RagFeedback_queryLogId_idx")
 }
 
+/// One official source the bylaws watcher checks (lib/registry/freshness.ts). Created by
+/// prisma/manual/2026-12-09-bylaws-source-checks.sql.
+model BylawsSourceCheck {
+  id                  String    @id @default(cuid())
+  organizationId      String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  sourceId            String
+  state               String    @default("")
+  authority           String?
+  listingUrl          String
+  lastCheckedAt       DateTime?
+  lastOkAt            DateTime?
+  consecutiveFailures Int       @default(0)
+  lastError           String?
+  linkCount           Int?
+  maxLinkCount        Int?
+  newItems            Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@unique([organizationId, sourceId], map: "BylawsSourceCheck_org_source_key")
+  @@index([organizationId, state], map: "BylawsSourceCheck_org_state_idx")
+}
+
 /// Admin folder access policies for the NAS (gap A4, decision D-8). Created by
 /// prisma/manual/2026-12-09-nas-folder-policy.sql (unique on org + server + lower(prefix) lives there).
 model NasFolderPolicy {

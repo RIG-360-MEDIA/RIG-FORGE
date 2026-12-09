@@ -47,6 +47,8 @@ import { tryNasFastLane, tryNasReadIntent } from '@/lib/nas/fastlane'
 import { folderAccessFor } from '@/lib/nas/folder-access'
 import { tryPeopleFastLane } from '@/lib/people/fastlane'
 import { isNasEnabled } from '@/lib/nas/client'
+import { freshnessLine } from '@/lib/registry/freshness'
+import { lastCheckedFor } from '@/lib/registry/watch-store'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { isRagIndexingEnabled } from '@/lib/rag/index-nas-file'
 import {
@@ -228,6 +230,18 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         }
         if (docs) {
           const answered = await streamDocumentAnswer(docs, (d) => write(controller, { type: 'text', delta: d }))
+          // Freshness (bylaws watcher): when this state's official sources were
+          // last checked. Only for a written bylaws answer about one state.
+          const freshState = docs.retrieval.source === 'bylaws' && answered.outcome === 'answered' ? docs.retrieval.state ?? null : null
+          if (freshState) {
+            const fresh = await lastCheckedFor(freshState).catch(() => ({ table: false, at: null }))
+            const line = fresh.table ? freshnessLine(freshState, fresh.at, /\p{Script=Devanagari}/u.test(args.content)) : null
+            if (line) {
+              const delta = `\n\n_${line}_`
+              write(controller, { type: 'text', delta })
+              answered.text += delta
+            }
+          }
           const queryLogId = logRagQuery({
             organizationId: getOrgId(), userId: args.user.id, route: 'chat_docs', source: docs.retrieval.source,
             question: args.content, outcome: answered.outcome, retrieval: answered.retrieval, cited: answered.cited,
