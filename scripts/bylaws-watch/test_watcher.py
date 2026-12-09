@@ -336,6 +336,11 @@ class TestBacklog(Base):
 
 
 class TestReports(Base):
+    def test_old_outbox_items_get_a_listed_date(self):
+        old = {"anchorText": "58 Amendment in Haryana Building Code-2017 13/08/2026 View", "url": "https://x.gov.in/Amdt_13082026.pdf"}
+        self.assertEqual(W.with_listed_date(old)["listedDate"], "2026-08-13")
+        self.assertIsNone(W.with_listed_date({"listedDate": None, "url": "https://x/2026-01-01.pdf"})["listedDate"])
+
     def test_reports_kept_when_forge_is_down_then_sent(self):
         self.site.listing([("/a.pdf", "Bye-laws")])
         args = type("A", (), {"source": None, "dry": False})()

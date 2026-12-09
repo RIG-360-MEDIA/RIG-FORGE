@@ -837,6 +837,13 @@ def report_of(r: CheckResult, at: str) -> dict:
     }
 
 
+def with_listed_date(item: dict) -> dict:
+    """Items queued before listedDate existed get it from their link words and URL."""
+    if "listedDate" not in item:
+        item = {**item, "listedDate": latest_date(f"{item.get('anchorText', '')} {urllib.parse.unquote(item.get('url', ''))}")}
+    return item
+
+
 def flush(db: sqlite3.Connection, app: App) -> tuple[int, int]:
     """Send unsent check reports and queued files (50 per call). Kept for the next run when the app does not answer."""
     if not app.configured:
@@ -848,7 +855,7 @@ def flush(db: sqlite3.Connection, app: App) -> tuple[int, int]:
     first = True
     while first or pending:
         batch, pending = pending[:50], pending[50:]
-        body = {"checks": [json.loads(c["report"]) for c in checks] if first else [], "items": [json.loads(b["item"]) for b in batch]}
+        body = {"checks": [json.loads(c["report"]) for c in checks] if first else [], "items": [with_listed_date(json.loads(b["item"])) for b in batch]}
         res = app.call("POST", "/api/cron/bylaws-watch", body)
         if not res.get("success"):
             raise RuntimeError(f"app refused the report: {str(res.get('error'))[:200]}")
