@@ -22,6 +22,10 @@ import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPr
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined // "" (local/no-auth) must not become a real header
+// Gap A15: QDRANT_API_KEY may be Qdrant's read-only key; writes (indexing,
+// pruning, collection and payload-index setup) then use QDRANT_WRITE_API_KEY.
+// Unset: one key for both, as before.
+const QDRANT_WRITE_API_KEY = process.env.QDRANT_WRITE_API_KEY?.trim() || QDRANT_API_KEY
 export const COLLECTION = process.env.QDRANT_COLLECTION?.trim() || 'nas_documents'
 export const BYLAWS_COLLECTION = process.env.QDRANT_BYLAWS_COLLECTION?.trim() || 'trijya_bylaws'
 
@@ -30,9 +34,23 @@ export function isQdrantConfigured(): boolean {
 }
 
 let client: QdrantClient | null = null
+let writeClient: QdrantClient | null = null
+
+/** For searches and reads (may hold the read-only key). */
 function getClient(): QdrantClient {
+  client ??= makeClient(QDRANT_API_KEY)
+  return client
+}
+
+/** For writes only (gap A15). */
+function getWriteClient(): QdrantClient {
+  writeClient ??= QDRANT_WRITE_API_KEY === QDRANT_API_KEY ? getClient() : makeClient(QDRANT_WRITE_API_KEY)
+  return writeClient
+}
+
+function makeClient(apiKey: string | undefined): QdrantClient {
   if (!QDRANT_URL) throw new Error('QDRANT_URL is not configured')
-  if (!client) {
+  {
     // The client defaults to :6333 whenever the URL string has no explicit
     // port — wrong for Qdrant Cloud, whose cluster URLs serve HTTPS on the
     // implicit 443 and have no port in them. Passing `port: null` here
@@ -50,14 +68,13 @@ function getClient(): QdrantClient {
     const headers = u.host === nasHost && cfId && cfSecret
       ? { 'CF-Access-Client-Id': cfId, 'CF-Access-Client-Secret': cfSecret }
       : undefined
-    client = new QdrantClient({
-      url: `${u.protocol}//${u.host}`, apiKey: QDRANT_API_KEY, port, prefix, headers,
+    return new QdrantClient({
+      url: `${u.protocol}//${u.host}`, apiKey, port, prefix, headers,
       // The version handshake is one more round trip on every cold start, and
       // its only effect is a console warning.
       checkCompatibility: false,
     })
   }
-  return client
 }
 
 /**
@@ -103,7 +120,7 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       const { exists } = await c.collectionExists(collection)
       if (!exists) {
         if (!mayCreate(collection)) throw new SearchIndexUnavailableError(collection, 'it does not exist')
-        await c.createCollection(collection, {
+        await getWriteClient().createCollection(collection, {
           vectors: { size: EMBEDDING_DIM, distance: 'Cosine' },
         })
       } else {
@@ -128,11 +145,12 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       // chunkIndex range index is also what makes pruneStaleChunks efficient.
       // Idempotent: creating an index that already exists is harmless, so this
       // also upgrades collections created before these were added.
+      const w = getWriteClient()
       await Promise.all([
-        c.createPayloadIndex(collection, { field_name: 'organizationId', field_schema: 'keyword', wait: true }),
-        c.createPayloadIndex(collection, { field_name: 'server', field_schema: 'keyword', wait: true }),
-        c.createPayloadIndex(collection, { field_name: 'path', field_schema: 'keyword', wait: true }),
-        c.createPayloadIndex(collection, { field_name: 'chunkIndex', field_schema: 'integer', wait: true }),
+        w.createPayloadIndex(collection, { field_name: 'organizationId', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(collection, { field_name: 'server', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(collection, { field_name: 'path', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(collection, { field_name: 'chunkIndex', field_schema: 'integer', wait: true }),
       ].map((p) => p.catch(() => {})))
     })().catch((e) => {
       collectionReady.delete(collection) // allow retry on next call
@@ -209,7 +227,7 @@ export async function upsertChunks(
   // batch fails, re-indexing the file simply overwrites what was written.
   for (let i = 0; i < chunks.length; i += UPSERT_BATCH) {
     const batch = chunks.slice(i, i + UPSERT_BATCH)
-    await withCollection(collection, () => getClient().upsert(collection, {
+    await withCollection(collection, () => getWriteClient().upsert(collection, {
       wait: true,
       points: batch.map((chunk) => ({
         id: pointId(chunk.organizationId, chunk.server, chunk.path, chunk.chunkIndex),
@@ -245,7 +263,7 @@ export async function pruneStaleChunks(
   keepCount: number,
   collection: string = COLLECTION,
 ): Promise<void> {
-  await withCollection(collection, () => getClient().delete(collection, {
+  await withCollection(collection, () => getWriteClient().delete(collection, {
     wait: true,
     filter: {
       must: [

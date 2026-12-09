@@ -22,7 +22,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (!token) return errorResponse('Authentication required', 401)
     const claims = await verifyActiveToken(token)
     if (!claims) return errorResponse('Invalid or expired session', 401)
-    const limited = rateLimitResponse(claims.userId, 'rag-search')
+    const limited = await rateLimitResponse(claims.userId, 'rag-search')
     if (limited) return limited
     if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)

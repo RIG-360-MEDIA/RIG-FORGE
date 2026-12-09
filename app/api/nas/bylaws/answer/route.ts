@@ -36,7 +36,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!token) return errorResponse('Authentication required', 401)
   const rlClaims = await verifyActiveToken(token)
   if (!rlClaims) return errorResponse('Invalid or expired session', 401)
-  const limited = rateLimitResponse(rlClaims.userId, 'rag-answer')
+  const limited = await rateLimitResponse(rlClaims.userId, 'rag-answer')
   if (limited) return limited
   if (!isNasEnabled()) return errorResponse('Bylaws search is not available', 403)
   if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws search is not configured for this deployment', 503)

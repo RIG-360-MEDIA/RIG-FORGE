@@ -4,8 +4,9 @@
  * by server + path. tests/unit/folder-access-guards.test.ts makes sure the
  * routes do.
  *
- * - No NasFolderPolicy table (SQL not applied) or no active policy: today's
- *   behaviour, every file company-wide, and no extra database read per user.
+ * - No NasFolderPolicy table (SQL not applied) or no active policy: every
+ *   folder company-wide, but identity papers still only for admins (one
+ *   cached user read).
  * - Policies are cached per company for 60 s; the user's live role for 30 s.
  * - The policy read fails for another reason: the last good copy is used;
  *   with none, access fails closed (FolderAccessUnavailableError -> 503).
@@ -16,7 +17,7 @@ import { errorResponse } from '@/lib/api-helpers'
 import { prisma } from '@/lib/db'
 import { getOrgId } from '@/lib/tenant-context'
 
-import { decideAccess, type AccessDecision, type FolderPolicy, type Principal } from './folder-policy'
+import { decideAccess, isAdminPrincipal, type AccessDecision, type FolderPolicy, type Principal } from './folder-policy'
 
 const POLICY_TTL_MS = 60_000
 const USER_TTL_MS = 30_000
@@ -93,7 +94,7 @@ const OPEN: FolderAccess = {
 }
 
 export function accessFrom(policies: readonly FolderPolicy[], who: Principal | null): FolderAccess {
-  if (policies.length === 0) return OPEN
+  if (policies.length === 0 && who && isAdminPrincipal(who)) return OPEN
   const decide = (server: string, path: string): AccessDecision =>
     who ? decideAccess(policies, who, server, path) : { allowed: false, policyId: '', reason: 'denied' }
   return {
@@ -107,7 +108,6 @@ export function accessFrom(policies: readonly FolderPolicy[], who: Principal | n
 /** The caller's view of the NAS under the current company's policies. */
 export async function folderAccessFor(userId: string): Promise<FolderAccess> {
   const policies = await loadFolderPolicies()
-  if (policies.length === 0) return OPEN
   return accessFrom(policies, await principalOf(userId))
 }
 

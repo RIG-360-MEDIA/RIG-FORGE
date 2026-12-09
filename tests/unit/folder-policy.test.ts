@@ -22,9 +22,16 @@ test('paths: case-insensitive, whole folder names, slashes normalised', () => {
 
 test('no policy: company-wide, as today', () => {
   assert.equal(decideAccess([], emp, 'WD', '/HR/x.pdf').allowed, true)
-  const open = accessFrom([], null)
+  // An admin with no policies: the open view.
+  const open = accessFrom([], { userId: 'a', role: 'ADMIN' })
   assert.equal(open.restricted, false)
   assert.equal(open.canRead('WD', '/anything'), true)
+  // An employee with no policies: every folder, but no identity papers (A4).
+  const empView = accessFrom([], emp)
+  assert.equal(empView.canRead('WD', '/HR/x.pdf'), true)
+  assert.equal(empView.canRead('WD', '/HR/aadhaar.pdf'), false)
+  // An unknown or deactivated caller: nothing.
+  assert.equal(accessFrom([], null).canRead('WD', '/anything'), false)
 })
 
 test('allow list restricts the folder and everything under it, only there', () => {

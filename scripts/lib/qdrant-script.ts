@@ -13,7 +13,8 @@ export function scriptQdrant(): QdrantClient {
   const cfId = process.env.CF_ACCESS_CLIENT_ID, cfSecret = process.env.CF_ACCESS_CLIENT_SECRET
   return new QdrantClient({
     url: `${u.protocol}//${u.host}`,
-    apiKey: process.env.QDRANT_API_KEY?.trim() || undefined,
+    // Ops scripts write (payload sync, pruning): the write key when set (gap A15).
+    apiKey: process.env.QDRANT_WRITE_API_KEY?.trim() || process.env.QDRANT_API_KEY?.trim() || undefined,
     port: u.port ? undefined : null,
     prefix: u.pathname.replace(/\/+$/, '') || undefined,
     headers: u.host === nasHost && cfId && cfSecret ? { 'CF-Access-Client-Id': cfId, 'CF-Access-Client-Secret': cfSecret } : undefined,

@@ -114,6 +114,8 @@ jobs:
         run: node scripts/ops/apply-manual-sql.mjs --url-env DATABASE_URL --twice --include-data-changes
       - name: Schema and SQL agree (Prisma sees no drift)
         run: pnpm exec prisma db push --skip-generate --accept-data-loss
+      - name: Integration tests against this database
+        run: node --import tsx --test "tests/integration/**/*.test.ts"
 
   security:
     runs-on: ubuntu-latest
