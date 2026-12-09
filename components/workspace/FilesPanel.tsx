@@ -402,6 +402,9 @@ export default function FilesPanel() {
                   <EntryIcon e={{ isDir: false, name: m.fileName }} />
                   <span className="text-text-primary truncate">{m.fileName}</span>
                 </a>
+                {/\.(xlsx?|xlsm|csv|ods)$/i.test(m.path) && (
+                  <a href={`/dashboard/area-check?server=${encodeURIComponent(m.server)}&path=${encodeURIComponent(m.path)}`} className="text-[10px] uppercase tracking-wide text-text-secondary underline hover:text-text-primary">Check the arithmetic</a>
+                )}
                 <button onClick={() => { setContent(null); goto(parentOf(m.path), m.server) }}
                   className="shrink-0 text-xs text-text-secondary hover:text-text-primary" title="Open the folder this file is in">
                   Open folder
