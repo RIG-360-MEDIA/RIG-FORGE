@@ -102,3 +102,26 @@ def test_space_before_vowel_sign_removed_after_conversion():
     from forge_ingest import convert
 
     assert convert._tidy("हेत \u0941 अपेक्षाए \u0902 के लिए") == "हेतु अपेक्षाएं के लिए"
+
+
+# 9 Dec 2026: NBC 2016 VOL1/VOL 2 text layers are a font cipher ("GB !JURGLI_GHIJK*JY*NPTIOK")
+# that passed as "keep" (dictionary hits 0.15-0.3, some all-caps garbage even 0.8+).
+NBC_CIPHER = ("GB !JURGLI_GHIJK*JY*NPTIOK*XUIPY*IK*QJKTMLHGHIJK ZIHS*HSP*JZKPU] XB +IHP*TMUWP^*GKN*TJIL*IKWPTHIOGHIJK] "
+              "QB -UP\GUGHIJK* JY* GLHPUKGHIWP* QJKQP\H* NPTIOKT: SIOSLIOSHIKO*XJHS*H !22).\"#\"<\"=#(Z\ !22).\";+?)\"#\"<\"=#(Z\\")
+
+
+def test_font_cipher_text_layer_goes_to_ocr():
+    page = _page(NBC_CIPHER)
+    m = triage.page_metrics(page, set())
+    assert m.noise_share >= triage.NOISE_SHARE_MAX
+    assert route(page) == triage.OCR
+
+
+def test_clean_table_page_with_some_symbols_is_kept():
+    table = ENGLISH + " Sl No. (1) Type of Building (2) Fire Extinguisher (3) R R 10 m and above but not exceeding 15 m [Note 2] 50% / 1.5 m"
+    assert route(_page(table)) == triage.KEEP
+
+
+def test_latin_page_with_few_dictionary_words_goes_to_ocr():
+    junk = " ".join(["Qwvx Zrrp Kjtt Plmn Brrq Vcxz Hjkq Wvtz Nmbx Lkjh Gfds Poiu the of and shall be for with building plot"] * 3)
+    assert route(_page(junk)) == triage.OCR
