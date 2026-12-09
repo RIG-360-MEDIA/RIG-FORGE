@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""RIG Forge monitor and alerts (gaps F1, F8, F9, G3). Runs on t8 every 15 min.
+
+Reads what the boxes report and what production answers, and sends a
+Telegram message when a check starts failing, every few hours while it keeps
+failing, and when it recovers. A daily digest says the monitor is alive (no
+digest = the monitor or t8 is down).
+
+Checks
+  t3 heartbeat     box.json from t3 (box_report.py, every 15 min) not older than 40 min
+  disk             t3 (WSL root, Windows C:) and t8: alert at >= 93 % used or < 40 GB free
+  backup           t3 nightly Qdrant backup ok and < 26 h old
+  offbox           off-box copy on t8 ok, checksums verified, < 26 h old
+  pg backup        database dump on t8 ok and < 26 h old
+  drills           Qdrant restore drill (local < 35 d, off-box < 35 d), database drill < 8 d
+  drift            t3 connector files match the deploy (drift-check.sh), < 26 h old; t8 ops scripts match theirs
+  brain / t7       the brain answers on t3 (it runs on t7); t7 reachable on the tailnet
+  search           production /api/health/search, hourly (also proves the question log can be written)
+  providers        production /api/health/providers, hourly: some provider can answer; every key valid
+  recall           production /api/health/recall, daily: known questions find their documents
+
+Alert channel: the RIG Telegram bot already used by ROBIN on this box
+(~/.config/robin-alerts/telegram.env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID);
+messages start with "[RIG Forge]". Production checks need ~/forge-ops/monitor.env
+(APP_URL, CRON_SECRET), mode 600.
+
+Usage: forge_monitor.py [--dry-run] [--test-alert] [--force-app]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import socket
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HOME = Path.home()
+OPS = Path(os.environ.get("FORGE_OPS_DIR", HOME / "forge-ops"))
+FROM_T3 = OPS / "from-t3"
+STATE = OPS / "monitor-state.json"
+STATUS = OPS / "monitor-status.json"
+ALERTS_ENV = Path(os.environ.get("FORGE_ALERTS_ENV", HOME / ".config" / "robin-alerts" / "telegram.env"))
+MONITOR_ENV = OPS / "monitor.env"
+T7_ADDR = (os.environ.get("T7_HOST", "100.72.225.89"), int(os.environ.get("T7_PORT", "22")))
+
+DISK_MAX_PCT = 93.0
+DISK_MIN_FREE_GB = 40.0
+DAILY_H = 26
+REALERT_H = {"crit": 6, "warn": 24}
+DIGEST_HOUR_UTC = 23  # 04:30 IST, after the nightly jobs
+RECALL_HOUR_UTC = 23
+PREFIX = "[RIG Forge]"
+
+
+@dataclass(frozen=True)
+class Result:
+    key: str
+    ok: bool
+    msg: str
+    severity: str = "crit"
+
+
+# ── helpers ────────────────────────────────────────────────────────────────
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_time(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        t = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def read_env(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        for line in path.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def age_text(t: datetime | None, at: datetime) -> str:
+    if t is None:
+        return "never"
+    h = (at - t).total_seconds() / 3600
+    return f"{h:.1f} h" if h < 48 else f"{h / 24:.1f} d"
+
+
+# ── checks on files ────────────────────────────────────────────────────────
+
+def check_job(key: str, data: dict | None, max_age_h: float, at: datetime, label: str, time_field: str = "at") -> Result:
+    """A nightly/periodic job's status file: ok and fresh."""
+    if data is None:
+        return Result(key, False, f"{label}: no status file")
+    t = parse_time(data.get(time_field)) or parse_time(data.get("at"))
+    fresh = t is not None and at - t <= timedelta(hours=max_age_h)
+    if not data.get("ok"):
+        return Result(key, False, f"{label} FAILED ({age_text(t, at)} ago): {str(data.get('error') or data.get('changed') or '')[:160]}")
+    if not fresh:
+        return Result(key, False, f"{label} is stale: last success {age_text(t, at)} ago (limit {max_age_h:g} h)")
+    return Result(key, True, f"{label} ok, {age_text(t, at)} ago")
+
+
+def check_heartbeat(box: dict | None, at: datetime, max_min: float = 40) -> Result:
+    t = parse_time((box or {}).get("at"))
+    if t is None or at - t > timedelta(minutes=max_min):
+        return Result("t3_heartbeat", False, f"t3 has not reported for {age_text(t, at)}: t3 down, rebooting, or cut off from t8")
+    return Result("t3_heartbeat", True, "t3 reporting")
+
+
+def disk_result(key: str, label: str, used_pct: float | None, free_gb: float | None) -> Result:
+    if used_pct is None or free_gb is None:
+        return Result(key, False, f"{label}: disk unknown", "warn")
+    bad = used_pct >= DISK_MAX_PCT or free_gb < DISK_MIN_FREE_GB
+    return Result(key, not bad, f"{label} {used_pct:.0f}% used, {free_gb:.0f} GB free", "crit" if free_gb < 15 else "warn")
+
+
+def check_disks(box: dict | None) -> list[Result]:
+    out = []
+    for name, d in ((box or {}).get("disks") or {}).items():
+        out.append(disk_result(f"disk_t3_{name}", f"t3 {name}", d.get("usedPct"), d.get("freeGb")))
+    try:
+        u = shutil.disk_usage(HOME)
+        out.append(disk_result("disk_t8_root", "t8 root", u.used * 100 / u.total, u.free / 1e9))
+    except OSError:
+        out.append(Result("disk_t8_root", False, "t8 root: disk unknown", "warn"))
+    return out
+
+
+def check_services(box: dict | None) -> list[Result]:
+    if not box:
+        return []
+    out = []
+    down = [k for k, v in (box.get("services") or {}).items() if not v]
+    out.append(Result("t3_services", not down, f"t3 services down: {', '.join(down)}" if down else "t3 services up"))
+    b = box.get("brain") or {}
+    if b.get("configured"):
+        out.append(Result("brain", bool(b.get("ok")), "brain ok" if b.get("ok") else f"brain not answering on t3 (HTTP {b.get('code')}): t7 or the 27B model is down"))
+    drift = box.get("opsDrift")
+    if drift is None:
+        out.append(Result("drift_t3_ops", False, "t3 ops scripts: no OPS_MANIFEST.sha256 (deploy with ops-box-deploy.sh)", "warn"))
+    else:
+        out.append(Result("drift_t3_ops", not drift, f"t3 ops scripts differ from the deploy: {', '.join(drift)}" if drift else "t3 ops scripts match the deploy", "warn"))
+    return out
+
+
+def check_t7(addr: tuple[str, int] = T7_ADDR) -> Result:
+    try:
+        with socket.create_connection(addr, timeout=6):
+            return Result("t7_reachable", True, "t7 reachable")
+    except OSError as e:
+        return Result("t7_reachable", False, f"t7 unreachable on the tailnet ({addr[0]}): {e.__class__.__name__}")
+
+
+def check_local_drift(ops_dir: Path = OPS) -> Result:
+    manifest = ops_dir / "OPS_MANIFEST.sha256"
+    if not manifest.is_file():
+        return Result("drift_t8", False, "t8 ops scripts: no OPS_MANIFEST.sha256 (deploy with ops-box-deploy.sh)", "warn")
+    changed = []
+    for line in manifest.read_text().splitlines():
+        want, _, name = line.partition("  ")
+        f = ops_dir / "scripts" / "ops" / name.strip()
+        got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "missing"
+        if got != want.strip():
+            changed.append(name.strip())
+    return Result("drift_t8", not changed, f"t8 ops scripts differ from the deploy: {', '.join(changed)}" if changed else "t8 ops scripts match the deploy", "warn")
+
+
+# ── checks on production ───────────────────────────────────────────────────
+
+def app_get(app_url: str, secret: str, path: str, timeout: float = 150) -> tuple[int, dict]:
+    req = urllib.request.Request(f"{app_url.rstrip('/')}{path}", headers={"x-cron-secret": secret, "user-agent": "forge-monitor"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except ValueError:
+            return e.code, {}
+    except Exception as e:  # noqa: BLE001 - network failure is a result
+        return 0, {"error": e.__class__.__name__}
+
+
+def search_results(code: int, body: dict) -> list[Result]:
+    if code == 0:
+        return [Result("search", False, f"production unreachable ({body.get('error')})")]
+    out = [Result("search", code == 200, "search ok" if code == 200 else f"search health HTTP {code}: {', '.join(body.get('failures') or [])[:200]}")]
+    ql = body.get("queryLog")
+    if isinstance(ql, dict):
+        st = ql.get("selfTest") or {}
+        recent = parse_time((ql.get("lastError") or {}).get("at"))
+        recent_fail = ql.get("failures", 0) > 0 and recent is not None and now() - recent < timedelta(hours=2)
+        ok = bool(st.get("ok")) and not recent_fail
+        msg = "question log writable" if ok else f"question log writes failing: self-test {st.get('error') or 'ok'}; {ql.get('failures')} failed writes, last: {(ql.get('lastError') or {}).get('message', '')[:120]}"
+        out.append(Result("query_log", ok, msg))
+    return out
+
+
+def provider_results(code: int, body: dict) -> list[Result]:
+    if code in (0, 404):
+        return []  # unreachable is reported by "search"; 404 = not deployed yet
+    usable = body.get("usable") or []
+    out = [Result("providers", code == 200, f"answer providers usable: {', '.join(usable)}" if code == 200 else "NO answer provider can answer (brain and every cloud key failed)")]
+    warnings = body.get("warnings") or []
+    out.append(Result("provider_keys", not warnings, "; ".join(warnings)[:300] if warnings else "every configured key valid", "warn"))
+    return out
+
+
+def recall_result(code: int, body: dict) -> list[Result]:
+    if code in (0, 404):
+        return []
+    hits, of = body.get("hits"), body.get("of")
+    msg = f"search recall {hits}/{of}" + (f", missed: {', '.join(body.get('missed') or [])}" if body.get("missed") else "")
+    return [Result("recall", code == 200, msg)]
+
+
+# ── state and alerts ───────────────────────────────────────────────────────
+
+def decide(results: list[Result], state: dict, at: datetime) -> tuple[list[str], dict]:
+    """Alert messages for this run and the new state (pure)."""
+    checks = dict(state.get("checks") or {})
+    messages: list[str] = []
+    for r in results:
+        prev = checks.get(r.key)
+        entry = {"ok": r.ok, "msg": r.msg, "severity": r.severity, "since": at.isoformat(), "lastAlert": None}
+        if prev and prev.get("ok") == r.ok:
+            entry["since"] = prev.get("since", entry["since"])
+            entry["lastAlert"] = prev.get("lastAlert")
+        if not r.ok:
+            last = parse_time(entry["lastAlert"])
+            if prev is None or prev.get("ok") or last is None or at - last >= timedelta(hours=REALERT_H.get(r.severity, 6)):
+                repeat = bool(prev and not prev.get("ok"))
+                messages.append(f"{'🔴' if r.severity == 'crit' else '🟠'} {r.msg}" + (f" (failing since {age_text(parse_time(entry['since']), at)} ago)" if repeat else ""))
+                entry["lastAlert"] = at.isoformat()
+        elif prev is not None and not prev.get("ok"):
+            messages.append(f"✅ recovered: {r.msg}")
+        checks[r.key] = entry
+    return messages, {**state, "checks": checks}
+
+
+def digest(state: dict, at: datetime) -> str | None:
+    if at.hour != DIGEST_HOUR_UTC or state.get("lastDigest", "")[:10] == at.date().isoformat():
+        return None
+    checks = state.get("checks") or {}
+    failing = [c["msg"] for c in checks.values() if not c.get("ok")]
+    head = f"daily check: {len(checks) - len(failing)}/{len(checks)} ok"
+    return head + ("\nfailing:\n- " + "\n- ".join(failing) if failing else "")
+
+
+def send_telegram(text: str, env: dict[str, str]) -> bool:
+    token, chat = env.get("TELEGRAM_BOT_TOKEN"), env.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return False
+    data = urllib.parse.urlencode({"chat_id": chat, "text": f"{PREFIX} {text}"[:4000], "disable_web_page_preview": "true"}).encode()
+    try:
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=data, timeout=20) as r:
+            return json.loads(r.read()).get("ok") is True
+    except Exception:  # noqa: BLE001 - kept in the outbox and retried
+        return False
+
+
+# ── main ───────────────────────────────────────────────────────────────────
+
+def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
+    box = read_json(FROM_T3 / "box.json")
+    results = [check_heartbeat(box, at), *check_disks(box), *check_services(box), check_t7(), check_local_drift()]
+    results.append(check_job("backup", read_json(FROM_T3 / "status.json"), DAILY_H, at, "t3 Qdrant backup", "lastSuccess"))
+    results.append(check_job("offbox", read_json(FROM_T3 / "offbox-status.json"), DAILY_H, at, "off-box copy to t8"))
+    results.append(check_job("pg_backup", read_json(OPS / "pg-status.json"), DAILY_H, at, "database dump", "lastSuccess"))
+    results.append(check_job("drill_local", read_json(FROM_T3 / "drill.json"), 35 * 24, at, "Qdrant restore drill (t3 copy)"))
+    results.append(check_job("drill_offbox", read_json(FROM_T3 / "offbox-drill.json"), 35 * 24, at, "Qdrant restore drill (off-box copy)"))
+    results.append(check_job("drill_pg", read_json(OPS / "pg-drill.json"), 8 * 24, at, "database restore drill"))
+    results.append(check_job("drift_t3", read_json(FROM_T3 / "drift.json"), DAILY_H, at, "t3 connector drift check"))
+
+    env = read_env(MONITOR_ENV)
+    app, secret = env.get("APP_URL", "https://rig-forge.onrender.com"), env.get("CRON_SECRET", "")
+    checks = state.get("checks") or {}
+    failing = lambda *keys: any(k in checks and not checks[k].get("ok") for k in keys)  # noqa: E731
+    if not secret:
+        results.append(Result("monitor_config", False, f"no CRON_SECRET in {MONITOR_ENV}: production checks off", "warn"))
+        return results
+    if force_app or at.minute < 15 or failing("search", "query_log"):
+        results += search_results(*app_get(app, secret, "/api/health/search"))
+    if force_app or at.minute < 15 or failing("providers", "provider_keys"):
+        results += provider_results(*app_get(app, secret, "/api/health/providers"))
+    if force_app or (at.hour == RECALL_HOUR_UTC and at.minute < 15) or failing("recall"):
+        results += recall_result(*app_get(app, secret, "/api/health/recall", timeout=300))
+    return results
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="print, do not send or save state")
+    ap.add_argument("--test-alert", action="store_true", help="send one test message and exit")
+    ap.add_argument("--force-app", action="store_true", help="run the production checks now")
+    args = ap.parse_args()
+    alerts_env = read_env(ALERTS_ENV)
+    at = now()
+    if args.test_alert:
+        ok = send_telegram(f"test alert from the Forge monitor on {socket.gethostname()} at {at.isoformat(timespec='seconds')}", alerts_env)
+        print("sent" if ok else "NOT sent")
+        return 0 if ok else 1
+
+    state = read_json(STATE) or {}
+    results = gather(at, state, args.force_app)
+    messages, state = decide(results, state, at)
+    d = digest(state, at)
+    if d:
+        messages.append(d)
+        state["lastDigest"] = at.isoformat()
+    outbox = (state.get("outbox") or []) + messages
+    if args.dry_run:
+        print("\n".join(outbox) or "(no alerts)")
+        print(json.dumps([r.__dict__ for r in results], indent=1))
+        return 0
+    if outbox:
+        text = "\n".join(outbox)
+        state["outbox"] = [] if send_telegram(text, alerts_env) else outbox[-20:]
+    OPS.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state, indent=1))
+    STATUS.write_text(json.dumps({"at": at.isoformat(), "ok": all(r.ok for r in results), "results": [r.__dict__ for r in results]}, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

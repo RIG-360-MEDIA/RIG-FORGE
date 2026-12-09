@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Nightly dump of the production database's app schema (gap F1). Runs on t8,
+# off the box that holds the search index, so one dead disk cannot take both.
+#
+# pg_dump (custom format) of schema "public" (all Forge tables: users, chats,
+# the document registry, rules, the question log, feedback, the index version
+# and collection records). Records each table's row count at dump time
+# (counts.json) so a restore can be checked exactly (pg-restore-drill.sh).
+# Keeps PG_KEEP_DAYS days. Writes ~/forge-ops/pg-status.json for the monitor.
+#
+# The connection string lives only in ~/forge-ops/pg.env (mode 600):
+#   PG_URL=postgresql://...:5432/postgres     (the session pooler, not 6543)
+#
+# Usage: pg-backup.sh               (cron: 30 22 * * *, 04:00 IST)
+set -uo pipefail
+
+ENV_FILE="${PG_ENV_FILE:-$HOME/forge-ops/pg.env}"
+PGBIN="${PGBIN:-/usr/lib/postgresql/18/bin}"
+ROOT="${PG_BACKUP_DIR:-$HOME/forge-backups/pg}"
+KEEP="${PG_KEEP_DAYS:-14}"
+SCHEMA="${PG_SCHEMA:-public}"
+OUT="$HOME/forge-ops/pg-status.json"
+STAMP="$(date -u +%Y%m%d-%H%M%S)"
+DEST="$ROOT/$STAMP"
+
+fail() {
+  printf '{"ok":false,"at":"%s","stamp":"%s","error":"%s"}\n' "$(date -Is)" "$STAMP" "$1" > "$OUT"
+  rm -rf "$DEST"
+  echo "[$(date -Is)] PG BACKUP FAILED: $1" >&2
+  exit 1
+}
+
+[ -f "$ENV_FILE" ] || fail "no $ENV_FILE"
+[ "$(stat -c %a "$ENV_FILE")" = "600" ] || fail "$ENV_FILE must be mode 600"
+PG_URL="$(sed -n 's/^PG_URL=//p' "$ENV_FILE" | tr -d '\r"')"
+[ -n "$PG_URL" ] || fail "PG_URL missing in $ENV_FILE"
+export PGCONNECT_TIMEOUT=30
+mkdir -p "$DEST" && chmod 700 "$ROOT" "$DEST"
+
+# Row counts first: rows written during the dump can only add to them, so the
+# drill checks restored >= counted (and == for tables nobody writes at night).
+"$PGBIN/psql" "$PG_URL" -XAtq -v ON_ERROR_STOP=1 -c "
+  select coalesce(json_object_agg(t, n), '{}') from (
+    select c.relname as t, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I.%I', '$SCHEMA', c.relname), false, true, '')))[1]::text::bigint as n
+    from pg_class c join pg_namespace s on s.oid = c.relnamespace
+    where s.nspname = '$SCHEMA' and c.relkind in ('r','p')) x" > "$DEST/counts.json" 2> "$DEST/counts.err" \
+  || fail "row count query failed: $(head -c 160 "$DEST/counts.err" | tr '\n"' '  ')"
+rm -f "$DEST/counts.err"
+
+t0=$(date +%s)
+"$PGBIN/pg_dump" "$PG_URL" -Fc -Z 6 -n "$SCHEMA" --no-owner --no-acl -f "$DEST/forge-$SCHEMA.dump" 2> "$DEST/dump.err" \
+  || fail "pg_dump failed: $(head -c 160 "$DEST/dump.err" | tr '\n"' '  ')"
+secs=$(( $(date +%s) - t0 ))
+rm -f "$DEST/dump.err"
+"$PGBIN/pg_restore" -l "$DEST/forge-$SCHEMA.dump" > /dev/null || fail "dump unreadable (pg_restore -l)"
+sha="$(sha256sum "$DEST/forge-$SCHEMA.dump" | cut -d' ' -f1)"
+echo "$sha  forge-$SCHEMA.dump" > "$DEST/SHA256SUMS"
+bytes="$(stat -c %s "$DEST/forge-$SCHEMA.dump")"
+tables="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$DEST/counts.json")"
+rows="$(python3 -c 'import json,sys; print(sum(json.load(open(sys.argv[1])).values()))' "$DEST/counts.json")"
+
+printf '{"ok":true,"at":"%s","lastSuccess":"%s","stamp":"%s","file":"%s/forge-%s.dump","bytes":%s,"sha256":"%s","tables":%s,"rows":%s,"seconds":%s}\n' \
+  "$(date -Is)" "$(date -Is)" "$STAMP" "$STAMP" "$SCHEMA" "$bytes" "$sha" "$tables" "$rows" "$secs" > "$OUT"
+
+find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime "+$KEEP" ! -name "$STAMP" -exec rm -rf {} + 2>/dev/null || true
+echo "[$(date -Is)] pg backup ok: $DEST ($bytes bytes, $tables tables, $rows rows, ${secs}s)"

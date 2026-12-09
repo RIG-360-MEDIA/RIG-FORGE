@@ -1,0 +1,51 @@
+# Backups, restore and monitoring (gaps F1, F8, F9, G3)
+
+## What runs where (UTC; IST = UTC + 5:30)
+
+| Box | When | Job | Result file |
+|---|---|---|---|
+| t3 | 20:45 daily | `qdrant-backup.sh`: snapshots of both collections + `aliases.json` to `C:\forge-backups\qdrant` (7 days) | `/mnt/c/forge-backups/qdrant/status.json` |
+| t3 | 21:00 daily | `drift-check.sh`: connector files match the deploy | `~/forge-ops/drift.json` |
+| t3 | 21:20 daily | `offbox-sync.sh`: newest backup copied to t8, SHA-256 checked on t8 (7 days kept there) | `~/forge-ops/offbox-status.json` |
+| t3 | 1st, 21:30 | `qdrant-restore-drill.sh`: restore the local copy into `dev_restore_drill` | `drill.json` |
+| t3 | 15th, 21:30 | `offbox-restore-drill.sh`: restore the **t8** copy into `dev_restore_drill` | `~/forge-ops/offbox-drill.json` |
+| t3 | every 15 min | `box_report.py`: disks, services, brain, ops-script drift; ships all result files to t8 | `~/forge-ops/box.json` |
+| t8 | 22:30 daily | `pg-backup.sh`: `pg_dump` of schema `public` + row counts (14 days) | `~/forge-ops/pg-status.json` |
+| t8 | Sun 23:30 | `pg-restore-drill.sh`: restore into a throwaway local Postgres 18, every table's rows checked | `~/forge-ops/pg-drill.json` |
+| t8 | every 15 min (:02) | `forge_monitor.py`: all checks, Telegram alerts | `~/forge-ops/monitor-status.json` |
+
+Deploy the ops scripts only from git: `scripts/ops/ops-box-deploy.sh <ref>` (from this
+PC: `T8=trijya-8`, the SSH alias). It never touches the connector or the indexer.
+
+Secrets on t8 (mode 600, never in git): `~/forge-ops/pg.env` (`PG_URL`, the session pooler on
+port 5432), `~/forge-ops/monitor.env` (`APP_URL`, `CRON_SECRET`, the same as Render's).
+Alerts use the RIG Telegram bot already on t8: `~/.config/robin-alerts/telegram.env`.
+
+## Alerts
+
+A check alerts when it starts failing, again every 6 h (24 h for warnings) while it keeps
+failing, and once when it recovers. Messages start with `[RIG Forge]`. A daily digest at
+23:00 UTC (04:30 IST) lists any failing checks; **no digest means the monitor or t8 is down.**
+
+Test the channel: `python3 ~/forge-ops/scripts/ops/forge_monitor.py --test-alert` (on t8).
+See everything now without sending: `forge_monitor.py --dry-run --force-app`.
+
+The GitHub workflow `Search monitor` is the backup and the on-demand check (GitHub runs
+schedules late or not at all; run it by hand from the Actions tab).
+
+## Restore the search index from t8 (t3's disk lost)
+
+1. On the new or repaired box, start Qdrant, then copy the newest folder back:
+   `rsync -a trijya-8@100.95.0.11:forge-backups/qdrant/<stamp>/ ~/qdrant/snapshots/restore/`
+2. Check it: `cd ~/qdrant/snapshots/restore && sha256sum -c` against `backup-status.json`.
+3. For each collection: `PUT /collections/<name>/snapshots/recover` with
+   `{"location":"file:///home/<user>/qdrant/snapshots/restore/<file>.snapshot"}`.
+4. Recreate the aliases listed in `aliases.json` (`POST /collections/aliases`).
+5. Check point counts against `backup-status.json` and run `/api/health/search`.
+
+## Restore the database from a dump
+
+Dumps: `t8:~/forge-backups/pg/<stamp>/forge-public.dump` (+ `counts.json`, `SHA256SUMS`).
+Try it on a scratch database first (`pg-restore-drill.sh` does exactly that). Then into the
+target: `pg_restore --no-owner --no-acl --clean --if-exists -n public -d "$TARGET_URL" forge-public.dump`.
+Production restores need the owner's OK and a fresh dump of the current state first.
