@@ -14,14 +14,22 @@
 -- Additive. Apply after 2026-12-09-rule-history.sql. Sandbox first, then
 -- production with the owner's OK. Safe to run twice.
 
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "source" TEXT NOT NULL DEFAULT 'manual';   -- manual | extractor
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "subUse" TEXT;                              -- the row's own label ("Plotted", "Hospital")
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "tableLabel" TEXT;                          -- "Table 24 Development Controls for Different Uses"
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "clause" TEXT;                              -- headings above the table
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "printedValue" TEXT;                        -- the value as printed ("1.80")
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "verification" JSONB;                       -- {method, page, lines, extractor, verifier}
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "docStatus" TEXT;                           -- RagDocument.status when loaded
-ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "docVersion" INTEGER;                       -- RagDocument.version when loaded
+-- manual | extractor
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "source" TEXT NOT NULL DEFAULT 'manual';
+-- the row's own label ("Plotted", "Hospital")
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "subUse" TEXT;
+-- "Table 24 Development Controls for Different Uses"
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "tableLabel" TEXT;
+-- headings above the table
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "clause" TEXT;
+-- the value as printed ("1.80")
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "printedValue" TEXT;
+-- {method, page, lines, extractor, verifier}
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "verification" JSONB;
+-- RagDocument.status when loaded
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "docStatus" TEXT;
+-- RagDocument.version when loaded
+ALTER TABLE public."Rule" ADD COLUMN IF NOT EXISTS "docVersion" INTEGER;
 
 DO $$
 BEGIN
