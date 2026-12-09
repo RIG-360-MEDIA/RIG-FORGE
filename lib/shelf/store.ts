@@ -8,6 +8,7 @@
  * once, with no cron to wait for.
  */
 import { prisma } from '@/lib/db'
+import { withoutOrgScope } from '@/lib/tenant-context'
 import { embedQuery, isEmbeddingConfigured } from '@/lib/rag/embeddings'
 
 import {
@@ -30,6 +31,14 @@ export interface ServedShelfAnswer {
   score: number
   /** exact: this question, served as the approved answer. related: a close question; the UI shows it as a link with its own question. */
   kind: 'exact' | 'related'
+}
+
+/** How long the shelf waits for a question embedding before matching on wording only. */
+export const EMBED_WAIT_MS = 2000
+
+/** The promise's value, or null if it takes longer than ms. */
+export function withTimeout<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
+  return Promise.race([p, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms).unref?.())])
 }
 
 function embedModel(): string {
@@ -72,33 +81,41 @@ async function markStale(id: string, reasons: StaleReason[], names: Map<string, 
  */
 export async function findShelfAnswer(question: string, scope: ShelfScope): Promise<ServedShelfAnswer | null> {
   try {
-    const entries = await prisma.approvedAnswer.findMany({
-      where: { status: 'active' },
-      select: { id: true, question: true, aliases: true, state: true, embedding: true, embedModel: true },
-      take: 2000,
-    })
+    // One read of the whole active shelf (small); no second read per match.
+    const entries = await prisma.approvedAnswer.findMany({ where: { status: 'active' }, take: 2000 })
+    const byId = new Map(entries.map((e) => [e.id, e]))
     if (entries.length === 0) return null
-    const vector = await tryEmbed(question)
     const model = embedModel()
     const candidates = entries.map((e) => ({ ...e, embedding: e.embedModel === model ? e.embedding : null }))
     const thresholds = thresholdsFromEnv()
+    // An exact match needs no embedding: try it first. Only a related-question
+    // search embeds the question, and gives up after EMBED_WAIT_MS (a cold
+    // embedding call took 3-20 s in testing; the card must not lag the answer).
+    const exactFirst = bestMatch(question, scope, candidates, null, thresholds)
+    const vector = exactFirst?.kind === 'exact' ? null : await withTimeout(tryEmbed(question), EMBED_WAIT_MS)
     // Check freshness on the best match; a stale one is set aside and the next best tried.
     const tried = new Set<string>()
     for (let i = 0; i < 3; i++) {
       const m = bestMatch(question, scope, candidates.filter((c) => !tried.has(c.id)), vector, thresholds)
       if (!m) return null
       tried.add(m.id)
-      const row = await prisma.approvedAnswer.findFirst({ where: { id: m.id, status: 'active' } })
+      const row = byId.get(m.id)
       if (!row) continue
       const snap = snapshotOf(row.docSnapshot)
-      const docs = await currentDocs(snap.map((s) => s.id))
+      const [docs, approver] = await Promise.all([
+        currentDocs(snap.map((s) => s.id)),
+        withoutOrgScope(() => prisma.user.findFirst({ where: { id: row.approvedBy }, select: { name: true } })),
+      ])
       const reasons = staleReasons(snap, [...docs.values()], row.reviewBy)
       if (reasons.length) {
         await markStale(row.id, reasons, new Map(snap.map((s) => [s.id, docs.get(s.id)?.fileName ?? s.id])))
         continue
       }
-      if (m.kind === 'exact') await prisma.approvedAnswer.update({ where: { id: row.id }, data: { servedCount: { increment: 1 }, lastServedAt: new Date() } })
-      const approver = await prisma.user.findFirst({ where: { id: row.approvedBy }, select: { name: true } })
+      // Counted in the background; the answer does not wait for the write.
+      if (m.kind === 'exact') {
+        prisma.approvedAnswer.update({ where: { id: row.id }, data: { servedCount: { increment: 1 }, lastServedAt: new Date() } })
+          .catch((err: Error) => console.warn('[shelf] served count not saved:', err.message))
+      }
       const cites = (Array.isArray(row.citations) ? row.citations : []) as unknown as ShelfCitation[]
       return {
         id: row.id,
