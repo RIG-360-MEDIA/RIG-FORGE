@@ -212,7 +212,7 @@ function WatchPanel({ watch, inQuarantine }: { watch: WatchEvidence; inQuarantin
       </p>
       {watch.listingUrl && <p className="text-text-muted break-all">Listed on {watch.listingUrl}</p>}
       {watch.link
-        ? <p className="text-text-primary">Proposed: this {watch.link.kind} document {watch.link.targetId} ({watch.link.rule === 'cited_number' ? 'cites its number' : 'same name and authority, later date'}). Accepting marks it {watch.link.kind === 'supersedes' ? 'superseded' : 'amended'}. <span className="text-text-muted">{watch.link.evidence}</span></p>
+        ? <p className="text-text-primary">Proposed: this {watch.link.kind} document {watch.link.targetId} ({watch.link.rule === 'cited_number' ? 'cites its number' : watch.link.rule === 'named_instrument' ? 'names it as amended' : 'same name and authority, later date'}). Accepting marks it {watch.link.kind === 'supersedes' ? 'superseded' : 'amended'}. <span className="text-text-muted">{watch.link.evidence}</span></p>
         : <p className="text-text-muted">No link proposed: {watch.noLinkReason ?? 'none found'}. Set Supersedes / Amends below if it replaces a document.</p>}
       {watch.titlePage && (
         <details>

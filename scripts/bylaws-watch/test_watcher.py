@@ -292,6 +292,23 @@ class TestForm(Base):
                 W.load_sources(p)
 
 
+class TestBacklog(Base):
+    def test_latest_date_forms(self):
+        self.assertEqual(W.latest_date("Order dtd 02122026.pdf"), "2026-12-02")
+        self.assertEqual(W.latest_date("HBC amendments upto 13.08.2026 13/08/2026"), "2026-08-13")
+        self.assertEqual(W.latest_date("/uploads/gazette/2026-06-29-Ex_169.pdf"), "2026-06-29")
+        self.assertEqual(W.latest_date("C_202611251251192771.pdf"), "2026-11-25")
+        self.assertIsNone(W.latest_date("Bye-laws.pdf page 12"))
+        self.assertIsNone(W.latest_date("ref 99/99/2026"))
+
+    def test_backlog_lists_recent_baseline_links_only(self):
+        self.site.listing([("/a-2019.pdf", "Bye-laws notification 12.03.2019"), ("/b.pdf", "Bye-laws (Amendment) dated 29-06-2026"), ("/c.pdf", "Bye-laws amendment")])
+        self.check()  # baseline
+        got = [r["url"].rsplit("/", 1)[-1] for r in W.backlog_items(self.db, "2026-01-01")]
+        self.assertEqual(got, ["b.pdf"])
+        self.assertEqual(W.backlog_items(self.db, "2026-07-01"), [])
+
+
 class TestReports(Base):
     def test_reports_kept_when_forge_is_down_then_sent(self):
         self.site.listing([("/a.pdf", "Bye-laws")])

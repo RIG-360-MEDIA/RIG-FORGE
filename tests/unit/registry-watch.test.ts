@@ -190,3 +190,31 @@ test('review list filter "Found by watcher" (watched=1): quarantined or promoted
   assert.ok(w.OR, 'the text search keeps its own OR')
   assert.equal(parseFilters(new URLSearchParams('watched=yes')).watched, false)
 })
+
+test('real case (MP gazette, 9 Dec 2026): "भूमि विकास नियम, 2012 में संशोधन" amends the Bhumi Vikas Rules 2012; its two copies count once', () => {
+  const mp = (id: string, over: Partial<RegistryCandidate>) => cand(id, { jurisdictionState: 'Madhya Pradesh', authority: 'Housing and Environment Department, Government of Madhya Pradesh', ...over })
+  const rows = [
+    mp('bvr-hi', { fileName: 'BVR.pdf', title: 'Madhya Pradesh Bhumi Vikas Rules, 2012 (Hindi original, gazette extraordinary)', notificationNo: 'F-3-131-2012-32', effectiveFrom: '2012-06-01', year: 2012 }),
+    mp('bvr-en', { fileName: '2012-06-01-258-English.pdf', title: 'Madhya Pradesh Bhumi Vikas Rules, 2012 (English translation published in the gazette)', notificationNo: 'F-3-131-2012-32', effectiveFrom: '2012-06-01', year: 2012, authority: 'Government of Madhya Pradesh' }),
+    mp('bvr-1984', { fileName: 'Building_Bye_Laws.pdf', title: 'Madhya Pradesh Bhumi Vikas Rules, 1984 (with amendments)', effectiveFrom: null, year: null, status: 'unknown' }),
+  ]
+  const p = proposeFromWatch(item({
+    sourceId: 'mp-gazette-udh', state: 'Madhya Pradesh', authority: 'Govt Press MP (Urban Development & Housing dept)', fileName: '2026-06-29-Ex_169.pdf',
+    anchorText: '26 असाधारण राजपत्र 169 29-06-2026 असाधारण नगरीय विकास एवं आवास विभाग मध्यप्रदेश भूमि विकास नियम, 2012 में संशोधन pdf of 614 KB file',
+    text: 'मध्यप्रदेश राजपत्र (असाधारण) प्राधिकार से प्रकाशित भोपाल, सोमवार, दिनांक 29 जून 2026',
+  }), rows)
+  assert.deepEqual([p.link?.kind, p.link?.targetId, p.link?.rule], ['amends', 'bvr-en' < 'bvr-hi' ? 'bvr-en' : 'bvr-hi', 'named_instrument'])
+  assert.match(p.link!.evidence, /2 copies of it/)
+  assert.equal(p.docType, 'amendment')
+})
+
+test('named instrument: English wording; two different instruments of that name and year -> no link', async () => {
+  const { namedInstrument } = await import('../../lib/registry/watch')
+  assert.deepEqual(namedInstrument('Notification: Amendment to the Uttarakhand Building Construction and Development Bye-laws, 2011')?.year, 2011)
+  assert.equal(namedInstrument('Annual report 2026'), null)
+  const two = proposeFromWatch(item({ anchorText: 'उत्तराखण्ड भवन निर्माण एवं विकास उपविधि, 2011 में संशोधन', fileName: 'x.pdf' }), [
+    cand('a', { title: 'Uttarakhand Building Construction and Development Bylaws 2011', notificationNo: '1/2011', year: 2011 }),
+    cand('b', { title: 'Building Construction and Development Bylaws 2011 (MDDA area)', notificationNo: '2/2011', year: 2011 }),
+  ])
+  assert.notEqual(two.link?.rule, 'named_instrument')
+})

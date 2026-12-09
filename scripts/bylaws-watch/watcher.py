@@ -921,6 +921,66 @@ def cmd_queue(settings: Settings, args, http: Http | None = None, app: App | Non
     return 0 if items else 1
 
 
+# ---------------------------------------------------------------- backlog
+
+_DMY = re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](20\d{2})(?!\d)")
+_YMD = re.compile(r"(?<!\d)(20\d{2})[./-](\d{1,2})[./-](\d{1,2})(?!\d)")
+_STAMP = re.compile(r"(?<!\d)(20\d{2})(\d{2})(\d{2})\d{0,12}(?!\d)")  # upload stamps: 202611251251192771
+_DDMMYYYY = re.compile(r"(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)")  # Amdt_13082026
+
+
+def latest_date(text: str) -> str | None:
+    """The latest plausible date (YYYY-MM-DD) in a link's words and URL, or None."""
+    found = []
+    for rx, order in ((_DMY, "dmy"), (_YMD, "ymd"), (_STAMP, "ymd"), (_DDMMYYYY, "dmy")):
+        for m in rx.finditer(text):
+            a, b, c = (int(x) for x in m.groups()[:3])
+            y, mo, d = (c, b, a) if order == "dmy" else (a, b, c)
+            if 2000 <= y <= 2100 and 1 <= mo <= 12 and 1 <= d <= 31:
+                found.append(f"{y:04d}-{mo:02d}-{d:02d}")
+    return max(found) if found else None
+
+
+def backlog_items(db: sqlite3.Connection, since: str, source: str | None = None) -> list[sqlite3.Row]:
+    """Baseline links (recorded, never queued) dated on or after `since`: documents
+    published before the watcher started that the library may still lack."""
+    rows = db.execute(
+        "SELECT * FROM seen WHERE baseline=1 AND sha256 IS NULL" + (" AND source=?" if source else "") + " ORDER BY source, url",
+        (source,) if source else (),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = latest_date(f"{r['words'] or ''} {urllib.parse.unquote(r['url'])}")
+        if d and d >= since:
+            out.append(r)
+    return out
+
+
+def cmd_backlog(settings: Settings, args, http: Http | None = None, app: App | None = None) -> int:
+    db = open_db(settings.db)
+    sources = {s.id: s for s in load_sources(settings.sources)}
+    items = backlog_items(db, args.since, args.source)
+    for r in items:
+        print(f"{r['source']}\t{latest_date((r['words'] or '') + ' ' + urllib.parse.unquote(r['url']))}\t{r['url']}\t{(r['words'] or '')[:120]}")
+    if not args.queue:
+        log(f"{len(items)} baseline links dated on or after {args.since} (list only; --queue N to queue the first N)")
+        return 0
+    http = http or Http(settings)
+    at = iso(now_utc())
+    queued = 0
+    for r in items[: args.queue]:
+        src = sources.get(r["source"])
+        if not src or not src.enabled:
+            continue
+        queued += len(_take(db, http, settings, src, Link(r["url"], r["words"] or ""), None, at, extract_text))
+    try:
+        flush(db, app or App(settings))
+    except Exception as e:
+        log(f"could not reach Forge ({type(e).__name__}): kept for the next run")
+    log(f"queued {queued} of {min(len(items), args.queue)} backlog links")
+    return 0
+
+
 # ---------------------------------------------------------------- promote
 
 
@@ -1096,6 +1156,10 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--source", required=True)
     q.add_argument("--url", required=True)
     q.add_argument("--words", default="")
+    b = sub.add_parser("backlog")
+    b.add_argument("--since", required=True, help="YYYY-MM-DD")
+    b.add_argument("--source")
+    b.add_argument("--queue", type=int, default=0)
     p = sub.add_parser("promote")
     p.add_argument("--dry", action="store_true")
     m = sub.add_parser("monitor")
@@ -1105,7 +1169,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     s = Settings()
     s.home.mkdir(parents=True, exist_ok=True)
-    return {"check": cmd_check, "queue": cmd_queue, "promote": cmd_promote, "monitor": cmd_monitor, "status": cmd_status}[args.cmd](s, args)
+    return {"check": cmd_check, "queue": cmd_queue, "backlog": cmd_backlog, "promote": cmd_promote, "monitor": cmd_monitor, "status": cmd_status}[args.cmd](s, args)
 
 
 if __name__ == "__main__":

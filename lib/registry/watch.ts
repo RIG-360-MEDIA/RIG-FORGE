@@ -63,7 +63,7 @@ export type LinkKind = 'supersedes' | 'amends'
 export interface WatchLink {
   kind: LinkKind
   targetId: string
-  rule: 'cited_number' | 'family'
+  rule: 'cited_number' | 'named_instrument' | 'family'
   evidence: string
 }
 
@@ -142,6 +142,76 @@ function numberMatches(cited: string, stored: string | null): boolean {
   if (!stored) return false
   const s = normaliseNumber(asciiDigits(stored))
   return identifying(s) && (s === cited || s.includes(cited) || cited.includes(s))
+}
+
+/**
+ * Instrument words in Hindi and their English forms in registry titles, so
+ * "मध्यप्रदेश भूमि विकास नियम, 2012 में संशोधन" finds "Madhya Pradesh Bhumi
+ * Vikas Rules, 2012". A fixed list: an unknown word is kept as it is.
+ */
+const HI_EN: Record<string, string> = {
+  'भूमि': 'bhumi', 'विकास': 'vikas', 'नियम': 'rules', 'नियमावली': 'rules', 'उपविधि': 'bylaws', 'उपविधियां': 'bylaws', 'उपविधियाँ': 'bylaws',
+  'भवन': 'building', 'निर्माण': 'construction', 'अधिनियम': 'act', 'महायोजना': 'master', 'क्षेत्रीय': 'zonal', 'विनियम': 'regulations',
+  'विनियमन': 'regulations', 'संहिता': 'code', 'टाउनशिप': 'township', 'एकीकृत': 'integrated', 'नगर': 'nagar', 'ग्राम': 'gram', 'निवेश': 'nivesh',
+}
+const NAME_STOP = new Set(['the', 'of', 'and', 'in', 'to', 'for', 'a', 'an', 'up', 'mp', 'uk', 'state', 'government', 'govt', 'gazette', 'notification', 'amendment', 'amended',
+  'madhya', 'pradesh', 'uttar', 'uttarakhand', 'haryana', 'delhi', 'maharashtra', 'मध्यप्रदेश', 'मध्य', 'प्रदेश', 'उत्तर', 'उत्तराखण्ड', 'उत्तराखंड', 'हरियाणा', 'दिल्ली', 'में', 'की', 'के', 'का', 'एवं', 'तथा', 'और'])
+const NAMED_AMENDS = [
+  /([\p{L}\p{M}\s(),.-]{4,80}?)[,\s]+(\d{4})\s*(?:\(\s*\p{L}*\s*\))?\s*(?:में|मे)\s*(?:संशोधन|संशोधित)/u,
+  /amendments?\s+(?:to|in|of)\s+(?:the\s+)?([\p{L}\s(),.-]{4,80}?)[,\s]+(\d{4})/iu,
+  /([\p{L}\s(),.-]{4,80}?)\s*\(\s*(?:\w+\s+)?amendment\s*\)\s*(?:rules|regulations|bye-?laws)?[,\s]+(\d{4})/iu,
+]
+
+const STATE_WORDS = /(?:मध्य\s*प्रदेश|उत्तर\s*प्रदेश|उत्तराखण्ड|उत्तराखंड|हरियाणा|दिल्ली|महाराष्ट्र|madhya\s+pradesh|uttar\s+pradesh|uttarakhand|haryana|delhi|maharashtra)/giu
+
+/** The instrument's own name: what follows the last state name ("... विभाग मध्यप्रदेश भूमि विकास नियम"), else its last five words. */
+function instrumentName(captured: string): string {
+  let last = -1
+  for (const m of captured.matchAll(STATE_WORDS)) last = (m.index ?? 0) + m[0].length
+  const tail = last >= 0 ? captured.slice(last) : captured
+  return tail.trim().split(/\s+/).slice(-5).join(' ')
+}
+
+/** Words that name an instrument, in their English form. */
+function instrumentWords(name: string): string[] {
+  return [...new Set(name.toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}]+/u)
+    .map((w) => HI_EN[w] ?? w.replace(/^bye?laws?$/, 'bylaws').replace(/^rule$/, 'rules'))
+    .filter((w) => w.length > 1 && !NAME_STOP.has(w)))]
+}
+
+/** "<name>, <year> में संशोधन" / "Amendment to the <name>, <year>": the instrument it amends. */
+export function namedInstrument(text: string): { words: string[]; year: number; quote: string } | null {
+  const head = text.slice(0, 4000)
+  for (const re of NAMED_AMENDS) {
+    const m = re.exec(head)
+    if (!m) continue
+    const words = instrumentWords(instrumentName(m[1]!))
+    const year = Number(m[2])
+    if (words.length >= 2 && year >= 1950 && year <= 2100) return { words, year, quote: m[0].replace(/\s+/g, ' ').trim().slice(0, 200) }
+  }
+  return null
+}
+
+/**
+ * Rule 1b: the instrument named as amended. Same state, same year, every name
+ * word in the registry title or file name. Rows that are copies of one
+ * instrument (same notification number) count once; different instruments
+ * are ambiguous (no link).
+ */
+function namedLink(p: WatchProposal, text: string, inState: RegistryCandidate[]): WatchLink | null {
+  const named = namedInstrument(text)
+  if (!named) return null
+  const hits = inState.filter((c) => {
+    const y = c.year ?? (c.effectiveFrom ? Number(c.effectiveFrom.slice(0, 4)) : null)
+    if (y !== named.year) return false
+    const have = new Set(instrumentWords(`${c.title ?? ''} ${c.fileName.replace(/\.[a-z]+$/i, '')}`))
+    return named.words.every((w) => have.has(w))
+  })
+  const instruments = new Set(hits.map((h) => (h.notificationNo ? normaliseNumber(h.notificationNo) : h.id)))
+  if (hits.length === 0 || instruments.size !== 1) return null
+  const target = [...hits].sort((a, b) => (a.status === 'notified' ? 0 : 1) - (b.status === 'notified' ? 0 : 1) || a.id.localeCompare(b.id))[0]!
+  const copies = hits.length > 1 ? `; ${hits.length} copies of it in the registry (same number ${target.notificationNo}), linked to ${target.fileName}` : ''
+  return { kind: 'amends', targetId: target.id, rule: 'named_instrument', evidence: `names ${target.title ?? target.fileName} as amended: "${named.quote}"${copies}` }
 }
 
 /** "with amendments upto 13.08.2026", "as amended up to 2023", "incorporating amendments till ...": a compiled edition. */
@@ -232,6 +302,13 @@ export function proposeFromWatch(item: WatchItem, candidates: RegistryCandidate[
       p.link = { kind, targetId: hits[0]!.id, rule: 'cited_number', evidence: `cites ${hits[0]!.notificationNo} (${hits[0]!.fileName})${c.kind ? '' : '; no link word near it, kind from the document type'}: "${c.quote}"` }
       return p
     }
+  }
+  // Rule 1b: the instrument it says it amends, by name and year.
+  const named = namedLink(p, `${item.anchorText}\n${page}`, inState)
+  if (named) {
+    if (p.docType === 'other' || p.docType === 'gazette') p.docType = 'amendment'
+    p.link = named
+    return p
   }
   // Rule 2: the family rules.
   const fam = familyLink(p, path, inState, familyName(item))
