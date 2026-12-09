@@ -33,6 +33,7 @@ def answerable(it: dict) -> bool:
 
 def nums(s: str) -> list[float]:
     s = (s or "").translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    s = re.sub(r"(?<=\d),(?=\d{2,3}\b)", "", s)   # 2,400 and 1,00,000 are one number
     return [float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)]
 
 

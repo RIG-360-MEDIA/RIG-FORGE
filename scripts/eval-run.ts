@@ -128,7 +128,9 @@ async function main() {
       category: item.category ?? null, difficulty: item.difficulty?.level ?? null, behaviour: item.expected_behaviour ?? null }
     const t0 = Date.now()
     try {
-      const scope = item.case?.state ? { state: item.case.state } : { area: item.case?.area ?? 'all-states' as const }
+      // A comparison across states ("Bihar / Jharkhand") searches every state's bylaws.
+      const oneState = item.case?.state && !item.case.state.includes('/') ? item.case.state : null
+      const scope = oneState ? { state: oneState } : { area: item.case?.area ?? 'all-states' as const }
       const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, 8, scope))
       if (item.source?.file) row.rank = sc.firstHitRank(r.passages.map((p) => p.fileName), item.source.file)
       const accItem = item.older_source && item.source?.file
