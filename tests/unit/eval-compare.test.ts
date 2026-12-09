@@ -33,3 +33,10 @@ test('outcome: the judge may find a numeric answer correct when code finds no go
   const num = { id: 'n', type: 'numeric', expected: { value: '3', unit: 'm' } }
   assert.equal(outcome(num, { id: 'n', answer: 'The rear setback is three metres [1].' }, 'correct'), 'correct')
 })
+
+test('outcome: a clarify item answered with the cases and the deciding fact is what the judge says', () => {
+  const cl = { id: 'c', type: 'clarify', expected_behaviour: 'clarify' }
+  assert.equal(outcome(cl, { id: 'c', answer: 'Which state is the plot in?' }), 'correct')
+  assert.equal(outcome(cl, { id: 'c', answer: 'It depends on the occupancy: 22.5 m to 45 m [6].' }, 'correct'), 'correct')
+  assert.equal(outcome(cl, { id: 'c', answer: 'The distance is 30 m [6].' }), 'wrong')
+})

@@ -26,6 +26,8 @@ import sys
 ABSTAIN = re.compile(r"could not find this|not (?:found|given|stated|covered) in (?:the )?(?:documents|bylaws)|search is unavailable|"
                      r"do not answer bylaw questions from general knowledge|मुझे यह .* में नहीं मिला|उपलब्ध नहीं", re.I)
 FIGURE = re.compile(r"\d")
+# lib/eval/scorers.ts isClarification
+CLARIFY = re.compile(r"\?\s*$|which (?:state|city|authority)|please (?:tell|share|give) (?:me )?(?:the )?(?:plot|state|city|use)|कौन सा|कृपया .* बताएं", re.I | re.M)
 # What the answering code writes in place of an absence claim (lib/rag/absence.ts).
 # Only the new code writes it, so it would tell the judge the run: removed.
 NEUTRAL = [
@@ -72,8 +74,10 @@ def code_scored(item: dict, answer: str) -> bool:
 
 def needs_judge(item: dict) -> bool:
     beh = item.get("expected_behaviour") or "answer"
-    if beh in ("abstain", "clarify"):
+    if beh == "abstain":
         return False                     # scored in code
+    if beh == "clarify":
+        return True                      # packed only when the code finds no question back (cmd_pack)
     if item.get("type") == "numeric":
         return not FIGURE.search(str((item.get("expected") or {}).get("value") or ""))
     return True                          # text, boolean, trap
@@ -92,6 +96,8 @@ def cmd_pack(a) -> int:
             # Numeric answers without every gold figure go too: the judge says wrong or abstained.
             if not needs_judge(g) and (g.get("type") != "numeric" or code_scored(g, ans)):
                 continue
+            if (g.get("expected_behaviour") == "clarify") and CLARIFY.search(ans.strip()):
+                continue                 # asks back: scored correct in code
             exp = g.get("expected") or {}
             key = hashlib.sha256(f"{run}:{r['id']}".encode()).hexdigest()[:12]
             out.append(({"key": key, "question": g["question"],

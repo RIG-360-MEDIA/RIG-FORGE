@@ -37,7 +37,9 @@ export function outcome(item: Item, row: Row, judged?: string): Outcome {
   const behaviour = item.expected_behaviour ?? (item.type === 'abstain' ? 'abstain' : item.type === 'clarify' ? 'clarify' : 'answer')
   const abstained = isAbstention(text) || !text.trim()
   if (behaviour === 'abstain') return abstained ? 'correct' : 'wrong'
-  if (behaviour === 'clarify') return isClarification(text) ? 'correct' : abstained ? 'abstained' : 'wrong'
+  // An answer that sets out the cases and names the missing fact without a
+  // closing question is a clarification too: the judge decides those.
+  if (behaviour === 'clarify') return isClarification(text) ? 'correct' : abstained ? 'abstained' : judged === 'correct' || judged === 'wrong' || judged === 'abstained' ? judged : 'wrong'
   if (abstained) return 'abstained'
   if (item.type === 'numeric' && item.expected?.value) {
     const v = scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as GoldUnit, numbers: item.expected.numbers }).verdict

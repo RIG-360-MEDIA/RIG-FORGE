@@ -14,7 +14,7 @@ class Judge(unittest.TestCase):
         self.assertTrue(needs_judge({"type": "numeric", "expected": {"value": "walls too"}}))
         self.assertFalse(needs_judge({"type": "numeric", "expected": {"value": "2.4"}}))
         self.assertFalse(needs_judge({"type": "abstain", "expected_behaviour": "abstain"}))
-        self.assertFalse(needs_judge({"type": "clarify", "expected_behaviour": "clarify"}))
+        self.assertTrue(needs_judge({"type": "clarify", "expected_behaviour": "clarify"}))
 
     def test_abstention(self):
         self.assertTrue(ABSTAIN.search("I could not find this in the bylaws and codes in the firm's library."))
