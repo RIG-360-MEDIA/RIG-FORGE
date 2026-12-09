@@ -105,6 +105,10 @@ def tables_from_pdf(path: str, document_id: str) -> list:
         blocks = PL.process_pdf(s, path, audit)
     finally:
         PL.ocr.ocr_image = real_ocr
+    fails = audit.get("layout_failures") or []
+    if fails:
+        # The pipeline falls back to plain text when layout fails: no tables.
+        print(json.dumps({"layout_failures": len(fails), "first": fails[0]}), file=sys.stderr)
     out, headings, n = [], [], 0
     for b in blocks:
         if b.kind == L.HEADING:
