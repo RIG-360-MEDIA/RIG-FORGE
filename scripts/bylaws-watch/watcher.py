@@ -670,6 +670,8 @@ def _item(source: Source, link: Link, sha: str, foundAt: str, text: str, previou
         "sourceId": source.id, "state": source.state, "authority": source.authority, "url": link.url, "listingUrl": source.url,
         "anchorText": link.words, "sha256": sha, "fileName": safe_name(link.url), "foundAt": foundAt, "text": text[:20000],
         "previousSha256": previous,
+        # The date the listing shows for it (row words or URL): when it was published there. Data, for the reviewer.
+        "listedDate": latest_date(f"{link.words} {urllib.parse.unquote(link.url)}"),
     }
 
 

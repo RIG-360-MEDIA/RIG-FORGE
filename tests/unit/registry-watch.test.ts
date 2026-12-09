@@ -80,6 +80,13 @@ test('page text is data: an instruction in it changes nothing but the quoted evi
   assert.equal(p.link?.targetId, 'old')
 })
 
+test('the listing date is kept as evidence, with the title-page date beside it', () => {
+  const p = proposeFromWatch(item({ listedDate: '2026-02-10', text: 'Notification dated 5 September 2025' }), [])
+  assert.match(p.evidence.listedOn!, /listing shows 2026-02-10 \(the title page gives 2025-09-05/)
+  assert.equal(parseItem({ ...item(), listedDate: '2026-13-45' })!.listedDate, null)
+  assert.equal(parseItem({ ...item(), listedDate: '2026-02-10' })!.listedDate, '2026-02-10')
+})
+
 test('a re-published file records the old hash', () => {
   const p = proposeFromWatch(item({ previousSha256: 'b'.repeat(64) }), [])
   assert.match(p.evidence.changed!, /same URL as before, new content/)

@@ -151,6 +151,7 @@ class TestCheck(Base):
         self.assertTrue(q.exists() and q.read_bytes() == PDF_B)
         self.assertEqual(self.extracted, [q])
         self.assertIn("supersession", item["text"])
+        self.assertIsNone(item["listedDate"])  # no date in "Bye-laws (Amendment) 2026" or its URL
         # Queued once: the next check does not queue it again.
         self.assertEqual(self.check().items, [])
 

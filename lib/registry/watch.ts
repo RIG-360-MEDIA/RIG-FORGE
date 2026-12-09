@@ -41,6 +41,8 @@ export interface WatchItem {
   text: string
   /** Set when the same URL was seen before with a different hash. */
   previousSha256?: string | null
+  /** YYYY-MM-DD the listing shows for it (its row or URL): when it was published there. */
+  listedDate?: string | null
 }
 
 /** An approved registry row a new document may amend or supersede. */
@@ -275,6 +277,7 @@ export function proposeFromWatch(item: WatchItem, candidates: RegistryCandidate[
   if (item.state) evidence.jurisdictionState = `official source of ${item.state} (${item.sourceId})`
   const authority = base.authority ?? item.authority
   if (!base.authority && item.authority) evidence.authority = `source ${item.sourceId} is ${item.authority}'s`
+  if (item.listedDate) evidence.listedOn = `the listing shows ${item.listedDate}${d.effectiveFrom && d.effectiveFrom !== item.listedDate ? ` (the title page gives ${d.effectiveFrom}: check which is the date in force)` : ''}`
   if (item.previousSha256) evidence.changed = `same URL as before, new content (was sha256 ${item.previousSha256.slice(0, 12)}…)`
 
   // A compiled edition ("with amendments upto ...") is an edition of the code, not an amendment.

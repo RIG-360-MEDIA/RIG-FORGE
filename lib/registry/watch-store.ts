@@ -73,6 +73,7 @@ export function parseItem(raw: unknown): WatchItem | null {
     sourceId: r.sourceId, state: r.state, authority: text(r.authority, 100), url: r.url, listingUrl: r.listingUrl,
     anchorText: text(r.anchorText, 500) ?? '', sha256: r.sha256, fileName: r.fileName.slice(0, 200), foundAt: r.foundAt,
     text: text(r.text, MAX_TEXT) ?? '', previousSha256: typeof r.previousSha256 === 'string' && SHA.test(r.previousSha256) ? r.previousSha256 : null,
+    listedDate: typeof r.listedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.listedDate) && !Number.isNaN(Date.parse(r.listedDate)) ? r.listedDate : null,
   }
 }
 
@@ -155,7 +156,7 @@ export async function queueItems(items: WatchItem[]): Promise<QueueOutcome[]> {
         notificationNo: p.notificationNo, gazetteDate: p.gazetteDate ? new Date(`${p.gazetteDate}T00:00:00Z`) : null,
         effectiveFrom: p.effectiveFrom ? new Date(`${p.effectiveFrom}T00:00:00Z`) : null, year: p.year, dateSource: p.dateSource,
         supersedesId: p.link?.kind === 'supersedes' ? p.link.targetId : null, amendsId: p.link?.kind === 'amends' ? p.link.targetId : null,
-        sourceUrl: item.url, downloadedAt: new Date(item.foundAt), languages: p.languages, evidence: evidence as Prisma.InputJsonValue,
+        sourceUrl: item.url, downloadedAt: new Date(item.foundAt), publishedOn: item.listedDate ? new Date(`${item.listedDate}T00:00:00Z`) : null, languages: p.languages, evidence: evidence as Prisma.InputJsonValue,
         reviewStatus: 'proposed',
       } as Prisma.RagDocumentUncheckedCreateInput,
     })
