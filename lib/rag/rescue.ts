@@ -24,6 +24,7 @@
 import { httpRagCore, type RagCore } from './hybrid'
 import { documentPriority, type QueryConstraints } from './query-match'
 import type { ChunkSearchHit, ConstrainedSearchHit, ConstrainedSearchResult } from './qdrant'
+import { trace } from './trace'
 
 /** How many of the pool's best passages the reranker reads (CPU: ~5 s for 20). */
 export const RESCUE_TOP = Number(process.env.RAG_RESCUE_TOP ?? 20)
@@ -99,11 +100,14 @@ export async function rerankRescue<T extends { text: string }>(
   core: Pick<RagCore, 'rerank'> = httpRagCore,
   ctx: RescueContext = newRescueContext(),
 ): Promise<Array<T & { rerankScore: number }>> {
-  if (!rescueEnabled()) return []
+  if (!rescueEnabled()) { trace('rescue', { enabled: false }); return [] }
   const top = pool.filter((h) => !taken.has(keyOf(h))).slice(0, RESCUE_TOP)
-  if (!top.length) return []
+  if (!top.length) { trace('rescue', { enabled: true, top: 0 }); return [] }
+  let failure: string | null = null
+  const pausedAtStart = Date.now() < pausedUntil
   const unknown = top.filter((h) => !ctx.scores.has(keyOf(h)))
   const left = ctx.deadline - Date.now()
+  const attempted = !!(unknown.length && Date.now() >= pausedUntil && left >= MIN_RERANK_MS)
   if (unknown.length && Date.now() >= pausedUntil && left >= MIN_RERANK_MS) {
     try {
       const scores = await core.rerank(query, unknown.map((h) => h.text), left)
@@ -116,10 +120,13 @@ export async function rerankRescue<T extends { text: string }>(
       const budgetTimeout = left < HEALTHY_RERANK_MS && /timeout|abort/i.test(msg)
       if (!/HTTP 4\d\d/.test(msg) && !budgetTimeout) pausedUntil = Date.now() + RESCUE_PAUSE_MS
       console.warn('[rag] reranker rescue unavailable:', msg.slice(0, 160))
+      failure = msg.slice(0, 160)
     }
   }
   const known = top.filter((h) => ctx.scores.has(keyOf(h)))
-  return selectRescued(known, known.map((h) => ctx.scores.get(keyOf(h)) ?? null))
+  const picked = selectRescued(known, known.map((h) => ctx.scores.get(keyOf(h)) ?? null))
+  trace('rescue', { enabled: true, top: top.map((h) => ({ ...h, rerank: ctx.scores.get(keyOf(h)) ?? null })), unknown: unknown.length, pausedAtStart, attempted, leftMs: left, failure, picked: picked.length })
+  return picked
 }
 
 /**

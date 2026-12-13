@@ -21,6 +21,7 @@ import { asRescuedHits, newRescueContext, rerankFirst, rerankRescue, rescuedOnly
 import { dedupePassages, defaultCopyPreference, fetchDistinct, type CopyPreference } from './dedupe'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
+import { trace } from './trace'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined // "" (local/no-auth) must not become a real header
@@ -32,7 +33,7 @@ export function isQdrantConfigured(): boolean {
 }
 
 let client: QdrantClient | null = null
-function getClient(): QdrantClient {
+export function getClient(): QdrantClient {
   if (!QDRANT_URL) throw new Error('QDRANT_URL is not configured')
   if (!client) {
     // The client defaults to :6333 whenever the URL string has no explicit
@@ -511,9 +512,12 @@ export async function searchChunks(
       const p = guardPayload(r.payload as unknown as ChunkPayload)
       if (p) out.push({ ...p, score: r.score })
     }
+    trace('search.page', { limit, offset, n, minScore, scoped: !!paths, scopeSize: paths?.length ?? null, hits: out })
     return { hits: out, read: res.length }
   }
-  return fetchDistinct(page, limit, Math.min(limit * DUP_OVERFETCH, MAX_FETCH), (hits) => dedupePassages(hits, Infinity, prefer))
+  const distinct = await fetchDistinct(page, limit, Math.min(limit * DUP_OVERFETCH, MAX_FETCH), (hits) => dedupePassages(hits, Infinity, prefer))
+  trace('search.distinct', { limit, minScore, scoped: !!paths, hits: distinct })
+  return distinct
 }
 
 /** How many more hits a search reads than it returns, before copies are merged (RC9). */
@@ -632,9 +636,11 @@ export async function searchChunksHybrid(
   const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
   if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
   const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
+  trace('unconstrained.candidates', { hits: candidates, minScore: MIN_SCORE })
   const ordered = await rerankFirst(queryText, candidates, (h) => passageKey(h.server, h.path, h.chunkIndex), (others) => rerankInScope(others, queryText, others.length, scope), undefined, rescue,
     // The chosen state's own passages, then documents in force, before others the reranker finds relevant.
     (h) => (scope?.preferred.has(h.path) ? 2 : 0) + (documentPriority(h.fileName) > 1 ? 1 : 0))
+  trace('unconstrained.ordered', { hits: ordered.slice(0, limit) })
   return ordered.slice(0, limit).map((h) => ({ ...h, matchType: ('matchType' in h ? h.matchType : 'vector') as 'vector' | 'hybrid' }))
 }
 
@@ -838,6 +844,7 @@ async function searchConstrainedInner(
   rescue: RescueContext,
 ): Promise<ConstrainedSearchResult> {
   const constraints = analyzeQuery(queryText)
+  trace('constrained.constraints', { constraints, constrained: isConstrained(constraints), scopeSize: scope?.paths.length ?? null, preferred: scope?.preferred.size ?? null })
   if (!isConstrained(constraints)) {
     return { hits: await searchChunksHybrid(organizationId, vector, queryText, limit, collection, scope, rescue), constraints, allMatched: true }
   }
@@ -913,7 +920,9 @@ async function searchConstrainedInner(
       }
     }))
   }
+  trace('constrained.pool', { hits: pool, floor })
   const candidates = pool.filter((h) => mightMatch(h.text, constraints))
+  trace('constrained.candidates', { hits: candidates })
   const around = await neighbourPassages(organizationId, candidates, collection)
   // Every passage the patterns matched, kept or filtered out on purpose, and
   // whether model documents were hidden: a rescue never brings them back.
@@ -939,6 +948,7 @@ async function searchConstrainedInner(
       matchedKeys.add(passageKey(shown.server, shown.path, shown.chunkIndex))
       passing.push({ ...hit, ...shown, score: hit.score, order: rank(m), tieBreak: m.tieBreak ?? 0, useScore: m.useScore, quality: m.quality, matchedRow: m.row, section: m.section, values: m.values })
     }
+    trace('constrained.passing', { topics: c.topics, hits: passing })
     if (passing.length === 0) return []
     // The best kind of match first (the asked use, then an exact table row,
     // then a residential table when no use was asked), then meaning +
@@ -972,14 +982,17 @@ async function searchConstrainedInner(
     // question on a 1200 sq m plot was answered from the ropeway row.
     const useRow = c.uses.length > 0 && ranked.some((h) => h.quality === 3 && h.useScore === 2)
     if (stateAnswers) hideModels = true
-    return ranked.filter((h) => {
-      if (stateAnswers && documentPriority(h.fileName) <= 1) return false
-      if (useRow && h.quality === 3 && h.useScore < 2) return false
+    const dropped: Array<{ hit: Passing; why: string }> = []
+    const kept = ranked.filter((h) => {
+      if (stateAnswers && documentPriority(h.fileName) <= 1) { dropped.push({ hit: h, why: 'model-hidden' }); return false }
+      if (useRow && h.quality === 3 && h.useScore < 2) { dropped.push({ hit: h, why: 'other-use-row' }); return false }
       const key = h.matchedRow ? `${h.fileName}\u0000${h.matchedRow.replace(/\s+/g, ' ').toLowerCase()}` : `${h.path}\u0000${h.chunkIndex}`
-      if (seen.has(key)) return false
+      if (seen.has(key)) { dropped.push({ hit: h, why: 'same-row' }); return false }
       seen.add(key)
       return true
     })
+    trace('constrained.filtered', { topics: c.topics, ranked, hits: kept, dropped: dropped.map((d) => ({ ...d.hit, why: d.why })), stateAnswers, useRow })
+    return kept
   }
 
   const perTopic = topicSets.map(matchesFor)
@@ -1007,6 +1020,7 @@ async function searchConstrainedInner(
     const keyOf = (h: ChunkSearchHit) => passageKey(h.server, h.path, h.chunkIndex)
     const eligible = rescuePool(pool, keyOf, { matched: matchedKeys, hideModels })
     const rescued = merged.length < max ? (await rerankRescue(queryText, eligible, keyOf, taken, undefined, rescue)).slice(0, max - merged.length) : []
+    trace('constrained.merged', { hits: merged, max, rescued, missing })
     return {
       hits: [
         ...merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
@@ -1021,6 +1035,7 @@ async function searchConstrainedInner(
   // RC3: no row met the patterns, but the reranker finds passages relevant:
   // they come first, flagged as the closest passages (never a full match).
   const rescued = await rerankRescue(queryText, pool, (h) => passageKey(h.server, h.path, h.chunkIndex), undefined, undefined, rescue)
+  trace('constrained.noRow', { rescued })
   if (rescued.length) return rescuedOnly(rescued, constraints, limit)
   // Nothing meets every part: return the closest passages by meaning (still
   // above the normal floor), flagged so the caller says so instead of
@@ -1028,6 +1043,7 @@ async function searchConstrainedInner(
   const closest = hybrid
     ? hybrid.slice(0, limit).map((h) => ({ ...h, matchType: 'hybrid' as const }))
     : rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
+  trace('constrained.closest', { hits: closest })
   return { hits: closest, constraints, allMatched: false }
 }
 
