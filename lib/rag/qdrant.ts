@@ -506,6 +506,8 @@ export async function searchChunks(
       ] },
       with_payload: true,
       score_threshold: minScore,
+      // Diagnosis counterfactual only (never set in production): exact kNN instead of HNSW.
+      ...(process.env.DIAG_QDRANT_EXACT === '1' ? { params: { exact: true } } : {}),
     }))
     const out: ChunkSearchHit[] = []
     for (const r of res) {

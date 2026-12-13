@@ -22,6 +22,7 @@ for (const line of fs.readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
 }
 if (opt('collection', '')) process.env.QDRANT_BYLAWS_COLLECTION = opt('collection', '')
 const COLL = process.env.QDRANT_BYLAWS_COLLECTION!
+const EXACT = process.env.DIAG_QDRANT_EXACT === '1'
 const withAnswers = argv.includes('--answers')
 const concurrency = Math.min(2, Math.max(1, Number(opt('concurrency', '1'))))
 const outFile = opt('out', '')
@@ -107,7 +108,7 @@ function pathsSummary(paths: string[] | null, g: Gold) {
   const out: Record<string, unknown> = { stage }
   for (const [k, v] of Object.entries(data)) {
     if (Array.isArray(v) && v.length && typeof v[0] === 'object' && v[0] && ('chunkIndex' in v[0] || 'text' in v[0])) out[k] = summarise(v as Hit[], st.gold)
-    else if (k === 'paths' || k === 'preferred') out[k] = pathsSummary(v as string[] | null, st.gold)
+    else if ((k === 'paths' || k === 'preferred') && (Array.isArray(v) || v === null)) out[k] = pathsSummary(v as string[] | null, st.gold)
     else if (typeof v === 'string') out[k] = v.length > 4000 ? v.slice(0, 4000) + '…' : v
     else out[k] = v
   }
@@ -208,7 +209,7 @@ async function main() {
     const t0 = Date.now()
     const { g, fileInfo, picks, ids: goldIds } = await goldFor(item)
     const row: Record<string, unknown> = {
-      id: item.id, collection: COLL, type: item.type, category: item.category ?? null, difficulty: item.difficulty?.level ?? null,
+      id: item.id, collection: COLL, exact: EXACT, type: item.type, category: item.category ?? null, difficulty: item.difficulty?.level ?? null,
       language: item.language, state: item.case?.state ?? null, area: item.case?.area ?? null, behaviour: item.expected_behaviour ?? null,
       variantOf: item.variant_of ?? null, variant: item.variant ?? null, question: item.question,
       gold: { method: g.method, files: fileInfo, picks, goldFileIndexed: fileInfo.some((f) => f.chunks > 0) },
@@ -229,7 +230,7 @@ async function main() {
         }
         // Raw dense top-100: no threshold, no scope, no dedupe.
         const vector = await embedQuery(item.question)
-        const raw = await client.search(COLL, { vector, limit: 100, filter: { must: [orgFilter] }, with_payload: ['path', 'fileName', 'chunkIndex', 'text'] }) as Array<{ id: string | number; score: number; payload: Record<string, unknown> }>
+        const raw = await client.search(COLL, { vector, limit: 100, filter: { must: [orgFilter] }, with_payload: ['path', 'fileName', 'chunkIndex', 'text'], ...(EXACT ? { params: { exact: true } } : {}) }) as Array<{ id: string | number; score: number; payload: Record<string, unknown> }>
         const rawHits = raw.map((r) => ({ id: String(r.id), score: r.score, path: String(r.payload.path), fileName: String(r.payload.fileName), chunkIndex: Number(r.payload.chunkIndex), text: String(r.payload.text ?? '') }))
         const top8 = rawHits.slice(0, 8)
         const distinct8 = dedupePassages(top8, Infinity)
@@ -244,7 +245,7 @@ async function main() {
         if (goldIds.length) {
           const gs = await client.search(COLL, { vector, limit: goldIds.length, filter: { must: [orgFilter, { has_id: goldIds }] }, with_payload: false }) as Array<{ id: string | number; score: number }>
           const best = Math.max(...gs.map((x) => x.score))
-          const above = await client.search(COLL, { vector, limit: 600, filter: { must: [orgFilter] }, score_threshold: best, with_payload: false }) as unknown[]
+          const above = await client.search(COLL, { vector, limit: 600, filter: { must: [orgFilter] }, score_threshold: best, with_payload: false, ...(EXACT ? { params: { exact: true } } : {}) }) as unknown[]
           row.goldScores = { scores: gs.map((x) => Number(x.score.toFixed(4))), best: Number(best.toFixed(4)), rankInCollection: above.length >= 600 ? '>600' : above.length || 1 }
         }
         // The best chunk of the gold FILE (any chunk) and its rank.
@@ -253,7 +254,7 @@ async function main() {
           if (fnames.length) {
             const bf = await client.search(COLL, { vector, limit: 1, filter: { must: [orgFilter, { key: 'fileName', match: { any: fnames } }] }, with_payload: ['fileName', 'chunkIndex'] }) as Array<{ score: number }>
             if (bf[0]) {
-              const above = await client.search(COLL, { vector, limit: 600, filter: { must: [orgFilter] }, score_threshold: bf[0].score, with_payload: false }) as unknown[]
+              const above = await client.search(COLL, { vector, limit: 600, filter: { must: [orgFilter] }, score_threshold: bf[0].score, with_payload: false, ...(EXACT ? { params: { exact: true } } : {}) }) as unknown[]
               row.goldFileBest = { score: Number(bf[0].score.toFixed(4)), rankInCollection: above.length >= 600 ? '>600' : above.length || 1 }
             }
           }
