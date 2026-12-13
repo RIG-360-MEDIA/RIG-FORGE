@@ -9,11 +9,14 @@ for f in ['gold.jsonl', 'variants.jsonl']:
             x = json.loads(l); items[x['id']] = x
 att = [json.loads(l) for l in open(os.path.join(D, 'attribution-dev-gold.jsonl'), encoding='utf8')]
 tr = {}
-for l in open(os.path.join(D, 'runs', 'dev-gold-answers.jsonl'), encoding='utf8'):
-    r = json.loads(l); tr.setdefault(r['id'], r)
+for fn in ['dev-gold-answers.jsonl', 'dev-gold-retrieval-approx-rest.jsonl']:
+    fp = os.path.join(D, 'runs', fn)
+    if os.path.exists(fp):
+        for l in open(fp, encoding='utf8'):
+            r = json.loads(l); tr.setdefault(r['id'], r)
 by = collections.defaultdict(list)
 for a in att:
-    if a['judged'] in ('wrong', 'abstained') and 'rerun disposition differs' not in a['stage']:
+    if a['judged'] in ('wrong', 'abstained') and 'rerun disposition differs' not in a['stage'] and a['id'] in tr:
         by[a['stage']].append(a)
 out = []
 for stage, lst in sorted(by.items(), key=lambda kv: -len(kv[1])):

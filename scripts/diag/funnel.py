@@ -20,11 +20,11 @@ OUT = json.load(open(os.path.join(D, 'outcomes-20261209.json'), encoding='utf8')
 
 
 def rows(name):
-    f = os.path.join(RUNS, name)
-    if not os.path.exists(f):
-        return []
+    import glob
+    files = sorted(glob.glob(os.path.join(RUNS, name[:-6] + '*.jsonl')))
+    files = [f for f in files if os.path.basename(f) == name or os.path.basename(f)[len(name) - 6] == '-' and len(os.path.basename(f)) == len(name) + 2]
     seen, out = set(), []
-    for line in open(f, encoding='utf8'):
+    for line in (l for f in files for l in open(f, encoding='utf8')):
         if line.strip():
             r = json.loads(line)
             if r['id'] not in seen:
@@ -212,6 +212,23 @@ def main():
                          'goldMethod': r['gold']['method'], 'rawGoldRank': (r.get('rawDense') or {}).get('goldRank'),
                          'goldBest': (r.get('goldScores') or {}).get('best'), 'firstGoldRank': (r.get('first') or {}).get('goldRank'),
                          'provider': r.get('provider')})
+    traced = {a['id'] for a in att_rows}
+    for r in rows('dev-gold-retrieval-approx-rest.jsonl'):
+        if r['id'] in traced:
+            continue
+        o = OUT.get(r['id'], {})
+        ra = retrieval_only(r)
+        st = ra['stage']
+        beh = r.get('behaviour') or 'answer'
+        if beh == 'abstain':
+            st = 'G2 answered an unanswerable question (path not traced: brain outage)'
+        elif st.startswith('R ') or ' / R ' in st:
+            st = st.replace('R reached final passages', 'R? gold retrieved') + ' -- generation not traced (brain outage)'
+        att_rows.append({'id': r['id'], 'judged': o.get('bOutcome'), 'aJudged': o.get('aOutcome'), 'rerun': None, 'stage': st, 'level': ra['level'],
+                         'category': r.get('category'), 'difficulty': r.get('difficulty'), 'language': r.get('language'), 'state': r.get('state'),
+                         'type': r.get('type'), 'behaviour': r.get('behaviour'), 'path': None, 'goldMethod': r['gold']['method'],
+                         'rawGoldRank': (r.get('rawDense') or {}).get('goldRank'), 'goldBest': (r.get('goldScores') or {}).get('best'),
+                         'firstGoldRank': (r.get('first') or {}).get('goldRank'), 'provider': None, 'tracedAnswers': False})
     with open(os.path.join(D, 'attribution-dev-gold.jsonl'), 'w', encoding='utf8') as f:
         for a in att_rows:
             f.write(json.dumps(a, ensure_ascii=False) + '\n')
@@ -221,7 +238,8 @@ def main():
     md += extras(gold)
     # Retrieval-only runs
     for name, label in [('dev-variants-retrieval.jsonl', 'dev_trijya_bylaws_e5, 358 variants, retrieval only'),
-                        ('struct-all-retrieval.jsonl', 'bylaws__e5__struct__20261208, all 657, retrieval only')]:
+                        ('struct-all-retrieval.jsonl', 'bylaws__e5__struct__20261208, all 657, retrieval only'),
+                        ('dev-gold-retrieval-exact.jsonl', 'dev_trijya_bylaws_e5, 299 sample, retrieval only, EXACT kNN counterfactual (DIAG_QDRANT_EXACT=1)')]:
         rs = rows(name)
         if not rs:
             continue
@@ -233,6 +251,23 @@ def main():
         md += scores_and_crowding(rs, label)
     if gold:
         md += retrieval_tables([retrieval_only(r) for r in gold], 'dev_trijya_bylaws_e5, 299 sample, retrieval stages only (same traces)')
+    ex = {r['id']: retrieval_only(r) for r in rows('dev-gold-retrieval-exact.jsonl')}
+    if gold and ex:
+        ap = {r['id']: retrieval_only(r) for r in gold}
+        def first(r):
+            g = r['gold']
+            lvl = 'passage' if g['method'] in ('quote', 'page') else 'file'
+            gs = r.get('goldScores') or {}
+            raw = r.get('rawDense') or {}
+            sc = max([x for x in [gs.get('best'), raw.get('goldScore')] if x is not None], default=None)
+            return retrieval_stage(segments(r['events']).get(1, []), lvl, sc) is None
+        fa = {r['id']: first(r) for r in gold if r['gold']['method'] != 'no-evidence'}
+        fe = {r['id']: first(r) for r in rows('dev-gold-retrieval-exact.jsonl') if r['gold']['method'] != 'no-evidence'}
+        pair = collections.Counter((fa[i], fe[i]) for i in fa if i in fe)
+        md += ['## HNSW (approximate) vs exact kNN, dev 299, gold reaches the final passages of the FIRST (k=8) search', '',
+               'approx yes / exact yes %d; approx no / exact yes %d; approx yes / exact no %d; both no %d.' % (pair[(True, True)], pair[(False, True)], pair[(True, False)], pair[(False, False)]), '']
+        rk = [(ap[i].get('rawGoldRank'), ex[i].get('rawGoldRank')) for i in ap if i in ex and ap[i]['level'] == 'passage']
+        md += ['Raw top-100 gold presence: approx %d, exact %d of %d located.' % (sum(1 for a, _ in rk if a), sum(1 for _, b in rk if b), len(rk)), '']
     open(os.path.join(D, 'funnel-tables.md'), 'w', encoding='utf8').write('\n'.join(md) + '\n')
     print(len(att_rows))
 
@@ -414,6 +449,9 @@ def extras(rs):
         md += ['Answer prompts: %d; estimated tokens median %d, 90th pct %d, max %d; passages dropped by the token fit in %d prompts, by the 12,000-char cut in %d.' % (len(toks), toks[len(toks) // 2], toks[int(len(toks) * 0.9)], toks[-1], cut, shown_cut), '']
     drafts = [e for r in rs for e in r['events'] if e['stage'] == 'answer.draft']
     md += ['Drafts: %d; empty (no provider) %d; NOT_IN_DOCUMENTS %d.' % (len(drafts), sum(1 for e in drafts if not e.get('text')), sum(1 for e in drafts if str(e.get('text', '')).startswith('NOT_IN_DOCUMENTS'))), '']
+    dprov = collections.Counter(((e.get('meta') or {}).get('provider') if e.get('text') else 'none') for r in rs for e in r['events'] if e['stage'] == 'answer.draft')
+    cprov = collections.Counter(((e.get('meta') or {}).get('provider') if e.get('result') == 'text' else e.get('result')) for r in rs for e in r['events'] if e['stage'] == 'answer.checkResult')
+    md += ['Draft written by: ' + '; '.join('%s %d' % kv for kv in dprov.most_common()) + '. Check result/provider: ' + '; '.join('%s %d' % kv for kv in cprov.most_common()) + '. (A non-brain draft means the brain refused or failed: the logs show "prompt too long for the brain context (9906 + 2500 > 12288)" although fitRetrieval estimated it fits, then Groq "Invalid API Key".)', '']
     reasons = collections.Counter(x for r in rs for e in r['events'] if e['stage'] == 'answer.review' and e.get('reasons') for x in e['reasons'])
     md += ['Reasons a draft went to the check: ' + '; '.join('%s %d' % kv for kv in reasons.most_common()) + '.', '']
     paths = collections.Counter()
