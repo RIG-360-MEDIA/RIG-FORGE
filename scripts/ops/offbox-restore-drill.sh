@@ -9,6 +9,7 @@
 # collection.
 #
 # Usage: offbox-restore-drill.sh [collection]   (default trijya_bylaws_e5)
+# Encrypted copies (.snapshot.age) need RESTORE_AGE_DECRYPT (see backup-age.sh).
 # Cron:  30 21 15 * *   (the 15th, 03:00 IST; the local drill runs on the 1st)
 set -uo pipefail
 
@@ -30,7 +31,7 @@ fail() {
 
 stamp="$("${SSH[@]}" "$HOST" "ls -1d $RDIR/20* 2>/dev/null | sort | tail -1 | xargs -r basename")" || fail "cannot reach $HOST"
 [ -n "$stamp" ] || fail "no off-box copies on $HOST"
-snap="$("${SSH[@]}" "$HOST" "ls -1 $RDIR/$stamp/ | grep '^$SOURCE-.*\.snapshot$' | head -1")"
+snap="$("${SSH[@]}" "$HOST" "ls -1 $RDIR/$stamp/ | grep -E '^$SOURCE-.*\.snapshot(\.age)?$' | head -1")"
 [ -n "$snap" ] || fail "no $SOURCE snapshot in off-box copy $stamp"
 
 rm -rf "$WORK" && mkdir -p "$WORK/$stamp"

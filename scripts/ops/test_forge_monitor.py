@@ -121,5 +121,41 @@ class Alerting(unittest.TestCase):
         self.assertIsNone(m.digest(st, AT.replace(hour=(m.DIGEST_HOUR_UTC + 1) % 24)))
 
 
+class AlertFiles(unittest.TestCase):
+    """Alert files from the measurement jobs (plan D-13; ST0.11.01 HOW c)."""
+
+    def write(self, d: Path, name: str, body: dict) -> None:
+        import json
+        (d / f"{name}.json").write_text(json.dumps(body))
+
+    def test_ok_failing_stale_and_unreadable_files(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            self.write(d, "AL-11", {"id": "AL-11", "ok": True, "severity": "warn", "msg": "no drop", "at": iso(2), "maxAgeH": 50})
+            self.write(d, "AL-24", {"id": "AL-24", "ok": False, "severity": "crit", "msg": "wrong-serve 1", "at": iso(1), "maxAgeH": 26})
+            self.write(d, "AL-28", {"id": "AL-28", "ok": True, "severity": "crit", "msg": "clean", "at": iso(30), "maxAgeH": 26})
+            (d / "AL-12.json").write_text("{half")
+            r = {x.key: x for x in m.check_alert_files(d, AT)}
+            self.assertTrue(r["alert_AL-11"].ok)
+            self.assertFalse(r["alert_AL-24"].ok)
+            self.assertEqual(r["alert_AL-24"].severity, "crit")
+            self.assertIn("wrong-serve 1", r["alert_AL-24"].msg)
+            self.assertFalse(r["alert_AL-28"].ok, "a stale ok file is a job that stopped reporting")
+            self.assertIn("has not reported", r["alert_AL-28"].msg)
+            self.assertFalse(r["alert_AL-12"].ok)
+
+    def test_missing_dir_is_no_results(self):
+        self.assertEqual(m.check_alert_files(Path("/nonexistent/forge-alerts"), AT), [])
+
+    def test_failing_file_alerts_once_then_recovers(self):
+        bad = [m.Result("alert_AL-24", False, "AL-24 wrong-serve", "crit")]
+        msgs, st = m.decide(bad, {}, AT)
+        self.assertEqual(len(msgs), 1)
+        msgs, st = m.decide(bad, st, AT + timedelta(minutes=15))
+        self.assertEqual(msgs, [])
+        msgs, _ = m.decide([m.Result("alert_AL-24", True, "AL-24 clean", "crit")], st, AT + timedelta(minutes=30))
+        self.assertIn("recovered", msgs[0])
+
+
 if __name__ == "__main__":
     unittest.main()
