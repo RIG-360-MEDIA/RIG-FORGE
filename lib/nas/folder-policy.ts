@@ -39,6 +39,9 @@ export interface Principal {
   role: string
   /** The user's custom role, matched by policy entries 'custom:<id>'. */
   customRoleId?: string | null
+  /** The user's company. The NAS search refuses a principal whose company is
+   *  not the one searched, and drops points of any other company (RT-B-05). */
+  organizationId?: string
 }
 
 /** Policy role entries: a base role, or 'custom:<CustomRole id>'. */

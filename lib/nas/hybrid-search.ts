@@ -4,11 +4,17 @@
  * boosts, with the folder-policy filter inside both searches and a post-check.
  *
  * Access is never weaker than today's:
- *   - no principal, or no filter, or any search error -> no results (fail closed);
+ *   - no principal, a principal of another company, no filter, or any search
+ *     or permission-read error -> no results (fail closed);
+ *   - the user and the policies are read fresh for every query
+ *     (searchNasForUser + search-access.ts), so revocation is immediate (RT-B-06);
  *   - both channels use the SAME acl filter (acl-filter.ts);
- *   - every hit is re-checked with decideAccess (identity-document rule
- *     included); a hit that fails is dropped and counted as a filter leak,
- *     which callers log as an alert (it means the index and policies disagree);
+ *   - every hit is re-checked: company equal to the caller's (RT-B-05), the
+ *     whole filter (must + must_not), its folder keys consistent with its own
+ *     server and path (missing or stale folder data, RT-B-07), and
+ *     decideAccess (identity-document rule included); a hit that fails is
+ *     dropped and counted as a filter leak, which callers log as an alert (it
+ *     means the index and policies disagree);
  *   - copies listed on a merged point are shown only where the user may read.
  * Ranking: RRF (k = 60, Cormack et al. 2009), then the reranker scores
  * "title | doc type | project | page | text" (ST6.06.06); boosts are small and
@@ -18,8 +24,9 @@
  * Behind NAS_RETRIEVAL_V2 (default off). Search, rerank and embedding are
  * injected, so this module has no network code of its own.
  */
-import { filterAllows, nasAclFilter, ACL_FIELD, type QdrantFilter } from './acl-filter'
+import { filterAllows, folderKeys, nasAclFilter, ACL_FIELD, type QdrantFilter } from './acl-filter'
 import { decideAccess, type FolderPolicy, type Principal } from './folder-policy'
+import { readNasSearchAccess, type NasAccessRepo } from './search-access'
 
 export const RRF_K = 60
 
@@ -115,6 +122,40 @@ export function boost(p: NasPayload, intent: NasIntent, latest: boolean): number
   return b
 }
 
+/**
+ * A point's folder data is usable only when it names its server and path and
+ * its acl_folders hold every folder key of that server and path. A point
+ * without keys, or keyed to an old path after a NAS move or rename, is
+ * dropped (RT-B-07). Merged copy clusters carry more keys (each copy's), never
+ * fewer, so they pass.
+ */
+export function folderDataConsistent(p: NasPayload): boolean {
+  if (typeof p.server !== 'string' || !p.server.trim() || typeof p.path !== 'string' || !p.path.trim()) return false
+  const keys = p[ACL_FIELD]
+  if (!Array.isArray(keys) || keys.length === 0) return false
+  const have = new Set(keys)
+  return folderKeys(p.server, p.path).every((k) => have.has(k))
+}
+
+/**
+ * The entry point for a signed-in user's NAS search: reads the user and the
+ * policies fresh (no cache) and searches. A failed permission read returns
+ * nothing (fail closed, no stale copy).
+ */
+export async function searchNasForUser(
+  deps: NasSearchDeps,
+  repo: NasAccessRepo,
+  args: { organizationId: string; userId: string; query: string; limit?: number; intent?: NasIntent },
+): Promise<NasSearchResult> {
+  let access
+  try {
+    access = await readNasSearchAccess(repo, args.userId, args.organizationId)
+  } catch (e) {
+    return { hits: [], filterLeaks: 0, refused: `permissions could not be read: ${(e as Error).message.slice(0, 200)}` }
+  }
+  return searchNas(deps, { organizationId: args.organizationId, query: args.query, policies: access.policies, principal: access.principal, limit: args.limit, intent: args.intent })
+}
+
 export async function searchNas(
   deps: NasSearchDeps,
   args: { organizationId: string; query: string; policies: readonly FolderPolicy[]; principal: Principal | null; limit?: number; intent?: NasIntent },
@@ -123,6 +164,7 @@ export async function searchNas(
   const filter = nasAclFilter(args.organizationId, args.policies, args.principal)
   if (!filter || !args.principal) return { hits: [], filterLeaks: 0, refused: 'no principal' }
   const who = args.principal
+  if (who.organizationId !== args.organizationId) return { hits: [], filterLeaks: 0, refused: 'principal of another company' }
   let dense: ChannelHit[]
   let sparse: ChannelHit[]
   try {
@@ -132,7 +174,9 @@ export async function searchNas(
   }
   let leaks = 0
   const allowed = (h: ChannelHit) => {
-    const ok = filterAllows(filter, h.payload[ACL_FIELD] as string[] | undefined)
+    const ok = h.payload.organizationId === args.organizationId
+      && folderDataConsistent(h.payload)
+      && filterAllows(filter, h.payload)
       && decideAccess(args.policies, who, h.payload.server, h.payload.path).allowed
     if (!ok) leaks++
     return ok

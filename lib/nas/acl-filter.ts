@@ -11,8 +11,9 @@
  *   must_not: acl_folders is empty      (a point without keys is never returned)
  *   must_not: acl_folders any [denied]  (exactly decideAccess, folder by folder)
  * Keys say WHERE a file is, not who may read it, so a policy edit applies at the
- * next query with no re-index, and a revoked user loses access as soon as the
- * policy cache (lib/nas/folder-access.ts) refreshes.
+ * next query with no re-index. The NAS search reads the user and the policies
+ * fresh on every query (lib/nas/search-access.ts, RT-B-06), so a revocation
+ * applies to the very next query.
  *
  * Identity documents are kept out of the index at build time (quarantine) and
  * are refused again by the post-check in hybrid-search.ts (decideAccess).
@@ -82,11 +83,24 @@ export function nasAclFilter(organizationId: string, policies: readonly FolderPo
   }
 }
 
-/** What the filter lets through for one point's keys (used by tests and the post-check). */
-export function filterAllows(filter: QdrantFilter | null, pointKeys: readonly string[] | undefined): boolean {
-  if (!filter || !pointKeys || pointKeys.length === 0) return false
-  for (const c of filter.must_not) {
-    if ('key' in c && 'any' in c.match && c.match.any.some((k) => pointKeys.includes(k))) return false
+/** Does one Qdrant condition hold for a payload (Qdrant semantics: a match on a list field holds if any element matches; is_empty holds for missing, null or []). */
+function conditionHolds(c: QdrantCondition, payload: Readonly<Record<string, unknown>>): boolean {
+  if ('is_empty' in c) {
+    const v = payload[c.is_empty.key]
+    return v === undefined || v === null || (Array.isArray(v) && v.length === 0)
   }
-  return true
+  const v = payload[c.key]
+  const values: unknown[] = Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]
+  return 'value' in c.match ? values.includes(c.match.value) : c.match.any.some((k) => values.includes(k))
+}
+
+/**
+ * What the filter lets through for one point payload, evaluated exactly as
+ * Qdrant does: every `must` holds (the company clause included, RT-B-05) and no
+ * `must_not` holds. Used by the tests and by the post-check in hybrid-search.ts.
+ * Fails closed: no filter, no payload, or a filter without a company clause.
+ */
+export function filterAllows(filter: QdrantFilter | null, payload: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  if (!filter || !payload || filter.must.length === 0) return false
+  return filter.must.every((c) => conditionHolds(c, payload)) && !filter.must_not.some((c) => conditionHolds(c, payload))
 }
