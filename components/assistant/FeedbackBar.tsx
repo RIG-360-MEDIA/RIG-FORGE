@@ -1,11 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+// P5 UI (#52); imported here, above the icons, so #44's reason-list change below merges cleanly (RT-B-11).
+import { P5_REASONS } from '@/lib/ui/p5/feedback-reasons'
+import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 
 import { reasonOptions } from '@/lib/feedback/reasons'
-import { P5_REASONS } from '@/lib/ui/p5/feedback-reasons'
-import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 
 // The plan's reasons (ST0.12.02) only with NEXT_PUBLIC_FEEDBACK_REASONS_V2=1
 // (inlined at build); otherwise today's five. Same list as the server's.
