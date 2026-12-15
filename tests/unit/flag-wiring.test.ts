@@ -17,12 +17,14 @@ import { retrievalV2Enabled, contextV2Enabled, v2Settings } from '../../lib/rag/
 import * as p5 from '../../lib/rag/answer-v2/flags'
 import { answerProviders } from '../../lib/rag/answer'
 import { getRouterConfig, resetRouterConfig } from '../../lib/llm/router-config'
+import { crossCheckPreference, crossCheckSameProviderOn } from '../../lib/rag/crosscheck-provider'
+import { localLlmTimeoutMs, requestTimeoutMs } from '../../lib/llm/timeouts'
 
 type Env = Record<string, string | undefined>
 
 /** B1 (S1.08 bundle) and B2 (answers) switches; each must be a quality flag. */
 const B1_SWITCHES = ['RAG_RETRIEVAL_V2', 'RAG_RERANK_GATE', 'RAG_CONTEXT_V2', 'RAG_ABSENCE_REWRITE'] as const
-const B2_SWITCHES = ['LLM_ROUTER_V2', 'RAG_ANSWER_LOCAL_FIRST', 'RAG_VERIFY_V2', 'RAG_ANSWER_MODES', 'RAG_CALCULATOR', 'RAG_CLARIFY_V2'] as const
+const B2_SWITCHES = ['LLM_ROUTER_V2', 'RAG_ANSWER_LOCAL_FIRST', 'RAG_CROSSCHECK_SAME_PROVIDER', 'RAG_VERIFY_V2', 'RAG_ANSWER_MODES', 'RAG_CALCULATOR', 'RAG_CLARIFY_V2'] as const
 const SWITCHES = [...B1_SWITCHES, ...B2_SWITCHES] as const
 type Switch = (typeof SWITCHES)[number]
 
@@ -49,6 +51,7 @@ function reader(name: Switch, env: Env): boolean {
     case 'RAG_CALCULATOR': return p5.calculatorOn(env)
     case 'RAG_CLARIFY_V2': return p5.clarifyV2On(env)
     case 'RAG_ANSWER_LOCAL_FIRST': return !(answerProviders(env).exclude ?? []).includes('local')
+    case 'RAG_CROSSCHECK_SAME_PROVIDER': return crossCheckSameProviderOn(undefined, env)
     case 'LLM_ROUTER_V2': return withProcessEnv(env, () => { resetRouterConfig(); return getRouterConfig().routerV2 })
   }
 }
@@ -221,4 +224,50 @@ test("each switch's readBy file reads it through runtimeFlag()/runtimeSwitch() (
     assert.ok(src.includes(`'${name}'`), `${def.readBy} must name ${name}`)
     assert.match(src, /runtime(?:Flag|Switch)\(|currentOverrides\(/, `${def.readBy} must read ${name} through runtimeFlag()/runtimeSwitch()`)
   }
+})
+
+// ── B2 judge items (evidence/B2/prs.md flag registry note, PR #74 / #75) ────
+
+test('RAG_CROSSCHECK_SAME_PROVIDER: a mistyped value fails closed to off (today\'s cross-check), never throws in the answer path', () => {
+  for (const v of ['yes', 'on', '2']) {
+    assert.equal(crossCheckSameProviderOn(undefined, { RAG_CROSSCHECK_SAME_PROVIDER: v }), false, v)
+    assert.equal(crossCheckSameProviderOn(v), false, v)
+    assert.doesNotThrow(() => crossCheckPreference('local', v))
+    assert.deepEqual(crossCheckPreference('local', v), { deprioritize: ['local'] }, `${v}: off = draft provider to the back`)
+  }
+})
+
+test('RAG_CROSSCHECK_SAME_PROVIDER: the kill-switch reaches it in the answer path (B0 and a single-flag override)', async () => {
+  const env: Env = { FORGE_KILL_SWITCH: '1', RAG_CROSSCHECK_SAME_PROVIDER: '1' }
+  const savedEnv = process.env.RAG_CROSSCHECK_SAME_PROVIDER
+  const savedKs = process.env.FORGE_KILL_SWITCH
+  process.env.RAG_CROSSCHECK_SAME_PROVIDER = '1'
+  process.env.FORGE_KILL_SWITCH = '1'
+  try {
+    await withOverrides({})
+    assert.equal(crossCheckSameProviderOn(undefined, env), true)
+    // answer.ts calls crossCheckPreference(draft.meta?.provider) with no raw value: the runtime read.
+    assert.deepEqual(crossCheckPreference('local'), { deprioritize: ['openai', 'groq', 'gemini', 'cerebras'] })
+    await withOverrides({ RAG_CROSSCHECK_SAME_PROVIDER: '0' })
+    assert.equal(crossCheckSameProviderOn(undefined, env), false)
+    assert.deepEqual(crossCheckPreference('local'), { deprioritize: ['local'] })
+  } finally {
+    overrides.setProcessOverrideCache(null as unknown as OverrideCache)
+    if (savedEnv === undefined) delete process.env.RAG_CROSSCHECK_SAME_PROVIDER; else process.env.RAG_CROSSCHECK_SAME_PROVIDER = savedEnv
+    if (savedKs === undefined) delete process.env.FORGE_KILL_SWITCH; else process.env.FORGE_KILL_SWITCH = savedKs
+  }
+})
+
+test('B2 27B timeouts are 120000 in config/flags.json and are what the LLM calls use', () => {
+  assert.equal(FLAG_DEFINITIONS.LOCAL_LLM_TIMEOUT_MS?.default, 120000)
+  assert.equal(FLAG_DEFINITIONS.ASSISTANT_REQUEST_TIMEOUT_MS?.default, 120000)
+  assert.equal(localLlmTimeoutMs({}), 120000)
+  assert.equal(requestTimeoutMs({}), 120000)
+  // An env value still wins (Render), and garbage falls back to the flags.json value.
+  assert.equal(requestTimeoutMs({ ASSISTANT_REQUEST_TIMEOUT_MS: '45000' }), 45000)
+  assert.equal(localLlmTimeoutMs({ LOCAL_LLM_TIMEOUT_MS: 'abc' }), 120000)
+})
+
+test('ANSWER_PROVIDER_ORDER: whenUnset describes router v2 off and on (PR #74)', () => {
+  assert.equal(FLAG_DEFINITIONS.ANSWER_PROVIDER_ORDER?.whenUnset, 'v2 off: ASSISTANT_PROVIDER_ORDER; v2 on: local first, then ASSISTANT_PROVIDER_ORDER')
 })

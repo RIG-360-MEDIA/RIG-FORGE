@@ -14,11 +14,12 @@ import path from 'node:path'
 import { crossCheckPreference, crossCheckSameProviderOn } from '../../lib/rag/crosscheck-provider'
 import { buildRouterConfig, PROVIDER_NAMES, setRouterConfig } from '../../lib/llm/router-config'
 
-test('B2b: off by default; the one flag grammar (1/true on; unset/""/0/false off; anything else refused)', () => {
+test('B2b: off by default; the one flag grammar (1/true on; unset/""/0/false off; anything else off, fail closed)', () => {
   assert.equal(crossCheckSameProviderOn(undefined), false)
   for (const v of ['', '0', 'false', 'FALSE']) assert.equal(crossCheckSameProviderOn(v), false, v)
   for (const v of ['1', 'true', ' TRUE ']) assert.equal(crossCheckSameProviderOn(v), true, v)
-  for (const v of ['yes', 'on', '2']) assert.throws(() => crossCheckSameProviderOn(v), /RAG_CROSSCHECK_SAME_PROVIDER/, v)
+  // Judge (S1.08 flag wiring): a value outside the grammar fails CLOSED to off, so a typo never breaks a bylaws answer.
+  for (const v of ['yes', 'on', '2']) assert.equal(crossCheckSameProviderOn(v), false, v)
 })
 
 test('B2b: off = today: the draft\'s provider goes to the back of the order for the cross-check', () => {
