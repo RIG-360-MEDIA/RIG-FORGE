@@ -32,10 +32,10 @@ import {
 } from './provider'
 import { getRouterConfig, type EgressPolicy, type ProviderName, type RouterConfig } from './router-config'
 import type { StreamMetadata } from './stream'
+import { requestTimeoutMs } from './timeouts'
 
 const MAX_ATTEMPTS = 8
 const MAX_OUTPUT_TOKENS = Number(process.env.ASSISTANT_MAX_OUTPUT_TOKENS ?? 800)
-const REQUEST_TIMEOUT_MS = Number(process.env.ASSISTANT_REQUEST_TIMEOUT_MS ?? 45_000)
 const TOO_LARGE = /request too large|tokens per minute|context length|too many tokens|\b413\b/i
 
 export interface RouteOptions {
@@ -123,7 +123,7 @@ async function runAttempt(
       messages: convo,
       temperature: options.temperature ?? 0.85,
       maxOutputTokens: options.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
-      abortSignal: AbortSignal.any([firstToken.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+      abortSignal: AbortSignal.any([firstToken.signal, AbortSignal.timeout(requestTimeoutMs())]),
       // Errors are read from the stream below and logged once per attempt.
       onError: () => {},
     })

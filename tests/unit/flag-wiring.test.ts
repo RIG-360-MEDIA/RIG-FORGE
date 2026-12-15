@@ -118,8 +118,8 @@ test('kill-switch: each switch can be turned off on its own; the others stay on'
       await withOverrides({ [name]: String(FLAG_DEFINITIONS[name]?.offValue ?? '0') })
       for (const other of SWITCHES) {
         if (other === 'LLM_ROUTER_V2') continue
-        // retrieval v2 off also switches context v2 off by design (contextV2 applies on the v2 path only).
-        const expected = other === name ? false : true
+        // Each reader is independent; contextV2Enabled() (v2 path only) is checked below.
+        const expected: boolean = other !== name
         assert.equal(reader(other, env), expected, `override ${name} off: ${other} should be ${expected ? 'on' : 'off'}`)
       }
       assert.equal(contextV2Enabled(env), name !== 'RAG_RETRIEVAL_V2' && name !== 'RAG_CONTEXT_V2')
@@ -213,12 +213,12 @@ test('no file in app/ or lib/ reads a B1/B2 flag from the environment directly (
   assert.deepEqual(offenders, [])
 })
 
-test("each switch's readBy file reads it through runtimeFlag()/runtimeSwitch()", () => {
+test("each switch's readBy file reads it through runtimeFlag()/runtimeSwitch() (or the router's override-aware loader)", () => {
   for (const name of SWITCHES) {
     const def = FLAG_DEFINITIONS[name]
     assert.ok(def, name)
     const src = readFileSync(def.readBy, 'utf8')
     assert.ok(src.includes(`'${name}'`), `${def.readBy} must name ${name}`)
-    assert.match(src, /runtime(?:Flag|Switch)\(/, `${def.readBy} must read ${name} through runtimeFlag()/runtimeSwitch()`)
+    assert.match(src, /runtime(?:Flag|Switch)\(|currentOverrides\(/, `${def.readBy} must read ${name} through runtimeFlag()/runtimeSwitch()`)
   }
 })

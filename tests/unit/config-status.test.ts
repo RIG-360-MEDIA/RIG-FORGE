@@ -307,7 +307,10 @@ test('every flags.json default equals the fallback in the code that reads it', (
   for (const [name, def] of Object.entries(FLAG_DEFINITIONS)) {
     const src = readFileSync(def.readBy, 'utf8')
     // A quality flag read through runtimeFlag() (kill-switch, ST0.02.06) takes the flags.json default by construction.
-    if (def.quality && !src.includes(`process.env.${name}`) && src.includes(`runtimeFlag('${name}'`)) continue
+    // Same for any flag read through runtimeFlag()/runtimeSwitch() by name (S1.08: B1 settings, B2 timeouts),
+    // or a P5/router switch read through an override-aware loader that names it.
+    if (!src.includes(`process.env.${name}`) && (src.includes(`runtimeFlag('${name}'`) || src.includes(`runtimeSwitch('${name}'`))) continue
+    if (def.quality && !src.includes(`process.env.${name}`) && src.includes(`'${name}'`) && /runtimeSwitch\(|currentOverrides\(/.test(src)) continue
     if (!src.includes(`process.env.${name}`) && LOADER_IMPORT.test(src) && /\bresolveFlags\(/.test(src)) {
       assert.ok(src.includes(`'${name}'`), `${name} is not named by ${def.readBy}, which reads flags through the loader`)
       continue

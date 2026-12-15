@@ -20,6 +20,7 @@
  */
 import { FLAG_DEFINITIONS, parseSwitch, resolveFlags, type FlagDefinition, type FlagSource, type FlagValue } from '../config/flags'
 import UNCLASSED_CALL_SITES from './unclassed-call-sites.json'
+import { currentOverrides } from '../config/overrides'
 
 export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
 export const PROVIDER_NAMES: readonly ProviderName[] = ['openai', 'local', 'groq', 'gemini', 'cerebras']
@@ -281,20 +282,45 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
   }
 }
 
-let cached: RouterConfig | null = null
+let cached: { key: string; config: RouterConfig } | null = null
+let pinned: RouterConfig | null = null
 
-/** The process-wide config, read once (start-up semantics of D-21). */
+/** The kill-switch overrides that touch the router's flags (sorted, so equal sets give equal keys). */
+function routerOverrides(): Record<string, string> {
+  const all = currentOverrides()
+  return Object.fromEntries(ROUTER_FLAG_NAMES.filter((n) => n in all).sort().map((n) => [n, all[n]]))
+}
+
+/**
+ * The process-wide config: read from flags.json and env once (start-up
+ * semantics of D-21), and rebuilt when the kill-switch overrides of a router
+ * flag change (LLM_ROUTER_V2 is a quality flag: the B0 preset turns it off
+ * with no restart). If a new override set cannot be built, the last good
+ * config stays and the error is logged; the kill-switch only accepts judged
+ * sets and the B0 preset, which always build.
+ */
 export function getRouterConfig(): RouterConfig {
-  if (!cached) cached = buildRouterConfig(process.env)
-  return cached
+  if (pinned) return pinned
+  const overrides = routerOverrides()
+  const key = JSON.stringify(overrides)
+  if (cached && cached.key === key) return cached.config
+  try {
+    cached = { key, config: buildRouterConfig(process.env, { overrides }) }
+  } catch (e) {
+    if (!cached) throw e
+    console.error('[router-config] kill-switch override set could not be applied; keeping the last config:', e instanceof Error ? e.message : e)
+  }
+  return cached!.config
 }
 
 /** Tests only: forget the cached config so the next call re-reads file and env. */
 export function resetRouterConfig(): void {
   cached = null
+  pinned = null
 }
 
 /** Tests only: use this config (null: re-read on the next call). */
 export function setRouterConfig(cfg: RouterConfig | null): void {
-  cached = cfg
+  pinned = cfg
+  if (cfg === null) cached = null
 }

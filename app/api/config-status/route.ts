@@ -7,6 +7,7 @@ import { configStatusAccess } from '@/lib/config/access'
 import { deployHashFields } from '@/lib/config/deploy-fields'
 import { cachedDataHash, computeDataHash, type ReadQuery } from '@/lib/config/data-hash'
 import { overrideCache } from '@/lib/config/override-store'
+import { runtimeFlagReads } from '@/lib/config/overrides'
 import { fetchJson, lastSeenStore } from '@/lib/config/remote'
 import { buildConfigStatus, type JudgedPair } from '@/lib/config/status'
 import { prisma } from '@/lib/db'
@@ -51,7 +52,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         builtFrom: process.env.FORGE_CODE_TREE_COMMIT || null,
       },
     })
-    const res = NextResponse.json({ data: status, error: null, ...deployHashFields(status) })
+    // S1.08: what THIS process's answer path last read for each flag and from where
+    // (override / env / flags.json): shows in production that answers see the kill-switch.
+    const res = NextResponse.json({ data: { ...status, flagReads: runtimeFlagReads() }, error: null, ...deployHashFields(status) })
     res.headers.set('Cache-Control', 'no-store')
     return res
   } catch (error) {
