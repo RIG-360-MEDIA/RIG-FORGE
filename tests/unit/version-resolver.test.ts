@@ -105,3 +105,12 @@ test('index view: an as-of question makes the edition in force then the current 
   // The input is not changed.
   assert.equal(index.get('/a/2016.pdf')!.superseded, false)
 })
+
+test('RAG_VERSION_RESOLVER off (default): the answer path gets the index it had, same object', async () => {
+  const { registryQueryView, resolverEnabled } = await import('../../lib/registry/query-view')
+  delete process.env.RAG_VERSION_RESOLVER
+  delete process.env.REGISTRY_APPROVAL_V2
+  assert.equal(resolverEnabled(), false)
+  const index: VersionIndex = new Map([['/a/2016.pdf', v('/a/2016.pdf', 'uk2016')]])
+  assert.equal(await registryQueryView(index, 'What was the FAR as on 12 March 2015?'), index)
+})
