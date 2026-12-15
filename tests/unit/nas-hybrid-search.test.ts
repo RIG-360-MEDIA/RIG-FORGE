@@ -13,10 +13,10 @@ import {
 const POLICIES: FolderPolicy[] = [{
   id: 'hr', server: null, pathPrefix: '/HR', allowRoles: ['ADMIN'], allowUserIds: [], denyRoles: [], denyUserIds: [], isActive: true,
 }]
-const EMP: Principal = { userId: 'u1', role: 'EMPLOYEE' }
+const EMP: Principal = { userId: 'u1', role: 'EMPLOYEE', organizationId: 'trijya' }
 
 function hit(id: string, path: string, extra: Partial<NasPayload> = {}, server = 'nas1'): ChannelHit {
-  return { id, score: 1, payload: { server, path, text: `text of ${id}`, acl_folders: folderKeys(server, path), ...extra } }
+  return { id, score: 1, payload: { organizationId: 'trijya', server, path, text: `text of ${id}`, acl_folders: folderKeys(server, path), ...extra } }
 }
 
 function deps(dense: ChannelHit[], sparse: ChannelHit[], over: Partial<NasSearchDeps> = {}) {

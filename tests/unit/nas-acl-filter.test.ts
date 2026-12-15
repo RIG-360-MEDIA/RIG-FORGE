@@ -15,6 +15,9 @@ const FOLDER_KEY_CASES: [string, string, string[]][] = [
   ['nas1', '/A//b/./c.pdf', ['*|/', '*|/a', '*|/a/b', '*|/a/b/c.pdf', 'nas1|/', 'nas1|/a', 'nas1|/a/b', 'nas1|/a/b/c.pdf']],
 ]
 
+/** A point payload as the projection writes it (organizationId + acl_folders). */
+const pt = (server: string, path: string, organizationId = 'trijya') => ({ organizationId, acl_folders: folderKeys(server, path) })
+
 const P = (id: string, server: string | null, pathPrefix: string, o: Partial<FolderPolicy> = {}): FolderPolicy => ({
   id, server, pathPrefix, allowRoles: [], allowUserIds: [], denyRoles: [], denyUserIds: [], isActive: true, ...o,
 })
@@ -53,7 +56,7 @@ test('the in-search filter decides exactly as decideAccess for every person and 
   for (const who of PEOPLE) {
     const filter = nasAclFilter('trijya', POLICIES, who)
     for (const [server, path] of FILES) {
-      assert.equal(filterAllows(filter, folderKeys(server, path)), decideAccess(POLICIES, who, server, path).allowed,
+      assert.equal(filterAllows(filter, pt(server, path)), decideAccess(POLICIES, who, server, path).allowed,
         `${who.userId} ${server}:${path}`)
     }
   }
@@ -67,7 +70,7 @@ test('same on the seeded Trijya default policies', () => {
   for (const who of people) {
     const filter = nasAclFilter('trijya', policies, who)
     for (const [server, path] of paths) {
-      assert.equal(filterAllows(filter, folderKeys(server, path)), decideAccess(policies, who, server, path).allowed, `${who.userId} ${path}`)
+      assert.equal(filterAllows(filter, pt(server, path)), decideAccess(policies, who, server, path).allowed, `${who.userId} ${path}`)
     }
   }
 })
@@ -77,13 +80,23 @@ test('fails closed: no principal, no org, or a point without keys', () => {
   assert.equal(nasAclFilter('', POLICIES, PEOPLE[0]!), null)
   const f = nasAclFilter('trijya', [], PEOPLE[0]!)!
   assert.deepEqual(f.must_not[0], { is_empty: { key: 'acl_folders' } })
-  assert.equal(filterAllows(f, []), false)
-  assert.equal(filterAllows(f, undefined), false)
-  assert.equal(filterAllows(null, ['*|/']), false)
+  assert.equal(filterAllows(f, { organizationId: 'trijya', acl_folders: [] }), false)
+  assert.equal(filterAllows(f, { organizationId: 'trijya' }), false)
+  assert.equal(filterAllows(null, pt('nas1', '/a.pdf')), false)
 })
 
 test('filter shape: org scope plus one deny clause', () => {
   const f = nasAclFilter('trijya', POLICIES, PEOPLE[0]!)!
   assert.deepEqual(f.must, [{ key: 'organizationId', match: { value: 'trijya' } }])
   assert.deepEqual(f.must_not[1], { key: 'acl_folders', match: { any: ['*|/hr', 'nas1|/accounts', 'nas1|/accounts/2024'] } })
+})
+
+// RT-B-05: the JS stand-in for the Qdrant filter must evaluate `must` (company
+// scope), not only `must_not`, so the post-check catches another company's point.
+test('RT-B-05: filterAllows evaluates the company clause (must), and fails closed without one', () => {
+  const f = nasAclFilter('trijya', POLICIES, PEOPLE[4]!)!
+  assert.equal(filterAllows(f, pt('nas1', '/Library/e.pdf')), true, 'own company, open folder')
+  assert.equal(filterAllows(f, pt('nas1', '/Library/e.pdf', 'other-co')), false, 'another company')
+  assert.equal(filterAllows(f, { acl_folders: folderKeys('nas1', '/Library/e.pdf') }), false, 'point without organizationId')
+  assert.equal(filterAllows({ must: [], must_not: f.must_not }, pt('nas1', '/Library/e.pdf')), false, 'a filter with no company clause allows nothing')
 })
