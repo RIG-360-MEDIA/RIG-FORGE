@@ -196,7 +196,7 @@ test('[T5] the B0 preset is always allowed: no pairs listed, code hash unknown, 
   assert.deepEqual(await w.cache.get(w.clock.now()), expected)
   // The real flags file: the B1 and B2 quality switches (S1.08, B2 F-4) all go to their off value.
   assert.deepEqual(b0Preset(FLAG_DEFINITIONS), {
-    LLM_ROUTER_V2: '0', RAG_ABSENCE_REWRITE: '0', RAG_ANSWER_LOCAL_FIRST: 'false', RAG_ANSWER_MODES: '0', RAG_CALCULATOR: '0',
+    LLM_ROUTER_V2: '0', RAG_ABSENCE_REWRITE: '0', RAG_ANSWER_LOCAL_FIRST: 'false', RAG_ANSWER_MODES: '0', RAG_CALCULATOR: '0', RAG_CROSSCHECK_SAME_PROVIDER: '0',
     RAG_CLARIFY_V2: '0', RAG_CONTEXT_V2: '0', RAG_RERANK_GATE: '0', RAG_RETRIEVAL_V2: '0', RAG_VERIFY_V2: '0',
   })
 })
