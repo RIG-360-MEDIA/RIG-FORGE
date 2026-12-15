@@ -29,14 +29,16 @@ import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, st
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
-import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
-import { verifyAnswerNumbers } from './verify-numbers'
-import { answerModesOn } from './answer-v2/flags'
-import { currentAnswerHooks } from './answer-precedence'
-import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
+// Retrieval v2 (#47). Kept above the versions/verify imports so the trace hooks (#33) merge cleanly (RT-B-10).
 import { withoutAbsenceClaims } from './v2/absence'
 import { shortSystemHead } from './v2/prompts/answer-v2'
 import { contextV2Enabled, retrievalV2Enabled } from './v2/settings'
+// Answer v2 (#45) and the one precedence for both (RT-B-10); above the versions/verify imports for the same reason.
+import { answerModesOn } from './answer-v2/flags'
+import { currentAnswerHooks } from './answer-precedence'
+import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
+import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -1190,17 +1192,17 @@ const shownPassages = (r: RagRetrieval) => r.passages.slice(0, passagesInContext
  */
 export function finalBylawsAnswer(text: string, r: RagRetrieval, question: string): string {
   const guard = figureGuard(() => {})
-  guard.push(text)
-  guard.end()
-  const shown = shownPassages(r)
-  // One precedence (lib/rag/answer-precedence.ts): every stage that is on runs, in this order.
+  // One precedence (lib/rag/answer-precedence.ts), every stage that is on: the absence rewrite (PR-C,
+  // RAG_RETRIEVAL_V2 + RAG_ABSENCE_REWRITE) on the draft, then the figure check (P5 v2 or v1), then
+  // source lines. The v1 lines below stay as on main so the trace hooks (#33) merge cleanly (RT-B-10).
   const { final } = currentAnswerHooks()
-  const raw = guard.finish()
+  guard.push(final.includes('absence-rewrite') ? withoutAbsenceClaims(text).text : text)
+  guard.end()
   // P5 (plan S5.06, S5.08, S5.09): citations, calculator and verifier v2 instead of the v1 figure check.
-  const checked = final.includes('p5-final') ? finalAnswerV2(raw, shown, question) : verifyAnswerNumbers({ answer: raw, passages: shown, question }).text
-  // PR-C (lib/rag/v2/absence.ts): only with RAG_RETRIEVAL_V2 and RAG_ABSENCE_REWRITE on.
-  const honest = final.includes('absence-rewrite') ? withoutAbsenceClaims(checked).text : checked
-  return withSourceLines(honest, shown, question)
+  if (final.includes('p5-final')) { const shownV2 = shownPassages(r); return withSourceLines(finalAnswerV2(guard.finish(), shownV2, question), shownV2, question) }
+  const shown = shownPassages(r)
+  const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
+  return withSourceLines(verified, shown, question)
 }
 
 /** Gap D3: the draft cites a passage, states at least one figure, and every figure is in a passage it cites. */

@@ -5,11 +5,15 @@
  * switched off silently: stages that compose all run; where only one can win,
  * the loser is listed in `conflicts`, logged once, and shown by config-status.
  *
- *   Final answer (finalBylawsAnswer), in this order, every stage that is on:
- *     1. figure check: P5 finalAnswerV2 (RAG_ANSWER_MODES / RAG_CALCULATOR /
+ *   Final answer (finalBylawsAnswer), in this order, every stage that is on
+ *   (`final` lists the stages that run):
+ *     1. absence rewrite on the draft (RAG_RETRIEVAL_V2 + RAG_ABSENCE_REWRITE)
+ *     2. figure check: P5 finalAnswerV2 (RAG_ANSWER_MODES / RAG_CALCULATOR /
  *        RAG_VERIFY_V2) instead of the v1 verifyAnswerNumbers
- *     2. absence rewrite (RAG_RETRIEVAL_V2 + RAG_ABSENCE_REWRITE)
  *     3. source lines (always)
+ *   The #33 trace event 'answer.final' sits on the v1 figure check; when #33
+ *   and #45 are both merged, add the same event to the P5 branch
+ *   (docs/quality/MERGE-ORDER.md).
  *   System prompt (buildAnswerMessages), one of:
  *     RAG_ANSWER_MODES mode prompt > E7 short head (RAG_CONTEXT_V2 +
  *     RAG_PROMPT_VARIANT=short) > classic. Passages follow context v2 in all.
@@ -22,6 +26,7 @@ import { absenceRewriteEnabled, contextV2Enabled, retrievalV2Enabled, v2Settings
 
 type Env = Record<string, string | undefined>
 
+/** The final-answer stages that run (a set; the order is fixed above). */
 export type FinalStage = 'verify-v1' | 'p5-final' | 'absence-rewrite'
 
 export interface AnswerHooks {
