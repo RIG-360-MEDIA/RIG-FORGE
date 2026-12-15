@@ -3,7 +3,7 @@
 Red team 1 (15 Dec 2026, `builds-redteam-1.md`): RT-B-01, RT-B-02, RT-B-10, RT-B-11.
 Checked on 15 Dec 2026 by merging every PR head in the order below, in memory
 (`git merge-tree`, no refs changed): every step merges cleanly except #37 (see
-step 10). The merged schema passes `prisma validate`; the merged tree passes
+step 10) and #56 (step 7). The merged schema passes `prisma validate`; the merged tree passes
 `tests/unit/merge-guards.test.ts`.
 
 ## The rule: expand, then deploy
@@ -46,14 +46,15 @@ database does not have fails at once.
 | #49 | `!2026-12-15-rag-approved-reset.sql` | `revert/2026-12-15-rag-approved-reset.revert.sql` | apply SQL (OWN-08); `!` = owner OK |
 | #39 | `2026-12-15-page-quality.sql` (the one owner of `page_quality`) | drop the table | apply SQL (OWN-08) |
 | #32 | `2026-12-10-rules-extracted.sql` | - | apply SQL (OWN-08) |
+| #55 | `2026-12-15-flag-override.sql` | - | apply SQL (OWN-08) |
 | all others | none | - | - |
 
 ## Merge order
 
 0. This PR (guards + this file + `.gitattributes`).
-1. **#28 -> #34 -> #38 -> #46** (eval tooling; no runtime effect).
-2. **#30 -> #31** (config-status; `config/flags.json` with `flagGrammar`).
-3. **#29** (deploy gate). Rollback with the DB down: `FORCE=1`, see
+1. **#28 -> #34 -> #38 -> #46**, and **#28 -> #53** (eval tooling and harnesses; no runtime effect).
+2. **#30 -> #31 -> #55** (config-status with `flagGrammar`; kill-switch, SQL above).
+3. **#29** (deploy gate), then **#54 -> #57** (nightly runner, P7 ops). Rollback with the DB down: `FORCE=1`, see
    `docs/runbooks/deploy-and-rollback.md`.
 4. **#33 -> #42 -> #44** (trace, eval traffic, feedback reasons).
 5. **#35** (hybrid collection builder).
@@ -62,8 +63,10 @@ database does not have fails at once.
    with every flag on). After #33 and #45 are both in, add the #33
    `trace('answer.final', ...)` event to the P5 branch of `finalBylawsAnswer`
    (it sits on the v1 branch only).
-7. **#36 -> #41 -> #43 -> #49 -> #50 -> #51** (registry v2 stack; actual bases:
-   #41, #49, #51 on #36; #43 on #41; #50 on #49).
+7. **#36 -> #41 -> #43 -> #56 -> #49 -> #50 -> #51** (registry v2 stack; actual
+   bases: #41, #49, #51 on #36; #43 on #41; #56 on #43; #50 on #49). #56 needs
+   a hand merge in `lib/rag/qdrant.ts` once #35 and #47 are in (each pair alone
+   merges cleanly; the three together touch the same search code).
 8. **#39 -> #48** (OCR re-read, NAS structure). #39 and #43 carry the same
    `services/ingest/forge_ingest/near_dup.py` (identical file: no conflict).
 9. **#32** (rules-first). **#18 is the same diff: close it, never merge it.**
@@ -72,6 +75,7 @@ database does not have fails at once.
     the nested `flags` map through the one grammar (RT-B-09, #37 side).
 11. **#40** (brain host).
 
+#58 (`integration/2026-12-15`) is a test integration branch: never merge it.
 Older feature PRs (#21, #22, #23, #26, #27) are outside this program.
 
 ## Merging parallel PRs by hand
@@ -84,6 +88,7 @@ Older feature PRs (#21, #22, #23, #26, #27) are outside this program.
   2026-12-15-page-quality.sql
   2026-12-10-rules-extracted.sql
   !2026-12-08-redact-tool-results.sql
+  2026-12-15-flag-override.sql
   2026-12-15-forge-build-lock.sql
   2026-12-15-rag-query-log-eval.sql
   2026-12-15-rag-trace.sql
@@ -96,6 +101,8 @@ Older feature PRs (#21, #22, #23, #26, #27) are outside this program.
   (`rag-approved-reset` must stay after the registry v2 files.)
 - `lib/db.ts` `TENANT_MODELS`: #36, #39 and #42 each add their models on a
   line of their own; keep all.
+- `prisma/schema.prisma`: new models sit at different places (#29 at the end,
+  #39 before `RateLimitCounter`, #55 after `NasFolderPolicy`) so they merge.
 - CI catches a bad resolution (`tests/unit/merge-guards.test.ts`): ORDER.txt
   lists every file once, a data-changing file keeps its `!`, each table is
   created by one file, every model with `organizationId` is in
