@@ -19,6 +19,7 @@ import { addJudgedPair } from '../../scripts/ops/judged-pairs.mjs'
 // Three quality flags as they would stand after window W4: all on in flags.json.
 // C1 = only W2's flag on; W3 = W2 + W3 on; W4 = all on; B0 = all off.
 const DEFS: Record<string, FlagDefinition> = parseFlagsFile({
+  flagGrammar: { on: ['1', 'true'], off: ['', '0', 'false'] },
   flags: {
     ...Object.fromEntries(Object.entries(FLAG_DEFINITIONS).map(([k, v]) => [k, { ...v }])),
     RAG_RETRIEVAL_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/retrieve.ts' },
