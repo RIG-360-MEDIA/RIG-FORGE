@@ -3,9 +3,9 @@
 //   node scripts/ops/check-revert-sql.mjs --url-env DATABASE_URL [--dir prisma/manual]
 //        [--include-data-changes]
 //
-// Run on a SCRATCH database where every forward file of <dir>/ORDER.txt is already
-// applied (CI migrations job, after apply-manual-sql.mjs). Local hosts only.
-// For each <dir>/revert/*.sql and <dir>/down/*.sql, in name order:
+// Run on a SCRATCH database (local hosts only). It first applies every forward file
+// of <dir>/ORDER.txt once (they are re-runnable; CI proves that), then for each
+// <dir>/revert/*.sql and <dir>/down/*.sql, in name order:
 //   0. schema fingerprint S0 (columns, constraints, indexes, functions, triggers,
 //      enum types of schema public);
 //   1. run the undo script (one transaction) -> must succeed and change the schema;
@@ -85,6 +85,7 @@ const firstLine = (e) => (e instanceof Error ? e.message.split('\n').filter(Bool
 let failed = 0
 try {
   if (!undo.length) console.log('check-revert-sql: no undo scripts in revert/ or down/ (nothing to check)')
+  else { for (const f of forward) await runFile(f); console.log(`check-revert-sql: ${forward.length} forward file(s) applied first`) }
   for (const rel of undo) {
     const s0 = await fingerprint()
     try { await runFile(rel) } catch (e) { console.log(`${path.basename(rel)}: run 1 FAILED: ${firstLine(e)}`); failed++; continue }
