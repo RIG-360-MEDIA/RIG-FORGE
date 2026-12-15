@@ -125,10 +125,34 @@ test('unauthenticated request is refused (401) by the real route; non-admin 403;
   assert.equal(configStatusAccess({ userId: 'ev', role: 'MEMBER' }, { EVAL_ACCOUNT_USER_ID: '' }).ok, false)
 })
 
+test('a CRON_SECRET bearer is refused (401 alone, 403 with a member session); admin and the eval account still allowed', async () => {
+  // Driver decision 2026-12-15 (judge-groupA-2 #31): I-09 / ST0.02.05 allow an
+  // admin session or the eval account only; no shared-secret caller.
+  const { GET } = await import('../../app/api/config-status/route')
+  const secret = ['cron', planted(14)].join('-')
+  const saved = process.env.CRON_SECRET
+  process.env.CRON_SECRET = secret
+  try {
+    const res = await GET(new NextRequest('http://localhost/api/config-status', { headers: { 'x-cron-secret': secret } }))
+    assert.equal(res.status, 401)
+    assert.equal((await res.json()).data, null)
+  } finally {
+    if (saved === undefined) delete process.env.CRON_SECRET
+    else process.env.CRON_SECRET = saved
+  }
+  const env = { CRON_SECRET: secret, EVAL_ACCOUNT_USER_ID: 'ev' }
+  assert.deepEqual(configStatusAccess(null, env), { ok: false, status: 401, message: 'Authentication required' })
+  assert.deepEqual(configStatusAccess({ userId: 'u1', role: 'MEMBER' }, env), { ok: false, status: 403, message: 'Admin access required' })
+  assert.deepEqual(configStatusAccess({ userId: 'u1', role: 'ADMIN' }, env), { ok: true, as: 'admin' })
+  assert.deepEqual(configStatusAccess({ userId: 'ev', role: 'MEMBER' }, env), { ok: true, as: 'eval' })
+  assert.doesNotMatch(readFileSync('lib/config/access.ts', 'utf8'), /env\.CRON_SECRET|timingSafeEqual/)
+  assert.doesNotMatch(readFileSync('app/api/config-status/route.ts', 'utf8'), /headers\.get\(.x-cron-secret.\)/)
+})
+
 test('the route checks access before anything else', () => {
   const src = readFileSync('app/api/config-status/route.ts', 'utf8')
   const body = src.slice(src.indexOf('export async function GET('))
-  assert.match(body, /^export async function GET\(request: NextRequest\): Promise<NextResponse> \{\r?\n\s*const access = configStatusAccess\(await authenticateActive\(request\), process\.env, request\.headers\.get\(.x-cron-secret.\)\)\r?\n\s*if \(!access\.ok\) return errorResponse/)
+  assert.match(body, /^export async function GET\(request: NextRequest\): Promise<NextResponse> \{\r?\n\s*const access = configStatusAccess\(await authenticateActive\(request\)\)\r?\n\s*if \(!access\.ok\) return errorResponse/)
 })
 
 // ── config_hash ──────────────────────────────────────────────────────────────
