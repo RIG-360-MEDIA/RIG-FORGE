@@ -27,6 +27,8 @@ import { clarifyV2On } from './answer-v2/flags'
 import { clarifyV2Plan } from '@/lib/assistant/clarify-v2/plan'
 import { saysDontKnow } from '@/lib/assistant/clarify-v2/policy'
 import { wantsAllCases } from './answer-v2/answer-modes'
+import { planBylawsV2, type PlanV2Context } from './v2/understand-v2'
+import { retrievalV2Enabled } from './v2/settings'
 
 /** What the conversation has resolved so far, stored with each document turn. */
 export interface ConversationFilters {
@@ -154,6 +156,8 @@ export interface PlanInput {
   /** Clarify v2 (RAG_CLARIFY_V2): the user-and-conversation scope key and this turn's id. */
   clarifyScope?: string
   turnId?: string
+  /** Retrieval v2 only (tests inject these): registry states and the D-18 probe. */
+  v2?: Pick<PlanV2Context, 'registryStates' | 'probeStates'>
 }
 
 /** How this message is answered from the documents, if at all. */
@@ -175,6 +179,8 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
   }
 
   // ── Bylaws: place, conversation state, requirement check ───────────────
+  // Plan S1.06: on retrieval v2 the place is soft and only missing slots are asked (lib/rag/v2/understand-v2.ts).
+  if (retrievalV2Enabled()) return planBylawsV2({ content, previous, available, source, merged, continuing, questionFor: questionForAnswer, ...input.v2 })
   const here = placesIn(content)
   const named = here.states.length === 1 ? here.states[0] : undefined
   const city = named ? here.matches.find((m) => m.city)?.city : undefined
