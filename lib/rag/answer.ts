@@ -37,7 +37,7 @@ import { contextV2Enabled, retrievalV2Enabled } from './v2/settings'
 // Answer v2 (#45) and the one precedence for both (RT-B-10); above the versions/verify imports for the same reason.
 import { answerModesOn } from './answer-v2/flags'
 import { currentAnswerHooks } from './answer-precedence'
-import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
+import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues, type FinalFigureCheck } from './answer-v2/integration'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
 import { trace } from './trace'
@@ -1222,7 +1222,14 @@ export function finalBylawsAnswer(text: string, r: RagRetrieval, question: strin
   guard.push(final.includes('absence-rewrite') ? withoutAbsenceClaims(text).text : text)
   guard.end()
   // P5 (plan S5.06, S5.08, S5.09): citations, calculator and verifier v2 instead of the v1 figure check.
-  if (final.includes('p5-final')) { const shownV2 = shownPassages(r); return withSourceLines(finalAnswerV2(guard.finish(), shownV2, question), shownV2, question) }
+  if (final.includes('p5-final')) {
+    const shownV2 = shownPassages(r)
+    let checked: FinalFigureCheck = { removed: [], verifiedCount: 0, flagged: 0 }
+    const v2Text = finalAnswerV2(guard.finish(), shownV2, question, (c) => { checked = c })
+    // The #33 trace event on the P5 branch too (docs/quality/MERGE-ORDER.md step 6).
+    trace('answer.final', () => ({ removed: checked.removed, verifiedCount: checked.verifiedCount, flagged: checked.flagged, path: 'p5' }))
+    return withSourceLines(v2Text, shownV2, question)
+  }
   const shown = shownPassages(r)
   const checkedNumbers = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
   trace('answer.final', () => ({ removed: checkedNumbers.removed, verifiedCount: checkedNumbers.verified }))

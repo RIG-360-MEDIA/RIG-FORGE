@@ -97,7 +97,10 @@ export function p5FinalOn(): boolean {
  * (calculator), figures checked by row, flagged not deleted (verify v2; else
  * the v1 check, with calculator outputs allowed).
  */
-export function finalAnswerV2(text: string, shown: RagPassage[], question: string): string {
+/** What the figure check did, for the #33 'answer.final' trace event (v2 labels flagged figures, it removes none). */
+export interface FinalFigureCheck { removed: unknown[]; verifiedCount: number; flagged: number }
+
+export function finalAnswerV2(text: string, shown: RagPassage[], question: string, onChecked?: (c: FinalFigureCheck) => void): string {
   const hindi = /\p{Script=Devanagari}/u.test(question)
   let out = text
   if (answerModesOn()) out = validateCitations(stripNoAnswerToken(out), shown.length).text
@@ -108,8 +111,14 @@ export function finalAnswerV2(text: string, shown: RagPassage[], question: strin
     out = calc.text
     calcOutputs = calc.results.map((r) => r.value)
   }
-  if (verifyV2On()) return verifyV2Safe({ answer: out, passages: shown, question, calcOutputs }).text
-  return verifyAnswerNumbers({ answer: out, passages: shown, question, ruleValues: calcOutputs }).text
+  if (verifyV2On()) {
+    const v2 = verifyV2Safe({ answer: out, passages: shown, question, calcOutputs })
+    onChecked?.({ removed: [], verifiedCount: v2.unverified ? 0 : v2.figures.length - v2.flags.length, flagged: v2.flags.length })
+    return v2.text
+  }
+  const v1 = verifyAnswerNumbers({ answer: out, passages: shown, question, ruleValues: calcOutputs })
+  onChecked?.({ removed: v1.removed, verifiedCount: v1.verified, flagged: 0 })
+  return v1.text
 }
 
 /** RAG_VERIFY_V2: the flags of a draft, as reasons for the one repair pass (the cross-check). */
