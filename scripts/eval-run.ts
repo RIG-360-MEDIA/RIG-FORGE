@@ -246,7 +246,8 @@ async function main() {
     `| Older version shown only when asked, or marked Superseded (answer) | every case | ${share('accOlderOnlyIfAskedOrMarked')} |`,
   ] : []
 
-  const meta = { at: new Date().toISOString(), split: splitWanted, answers: withAnswers, items: rows.length, embedder: process.env.HF_EMBEDDING_MODEL, collection: process.env.QDRANT_BYLAWS_COLLECTION }
+  const { METRICS_VERSION } = await import('../lib/eval/metrics-version')
+  const meta = { at: new Date().toISOString(), metrics_version: METRICS_VERSION, split: splitWanted, answers: withAnswers, items: rows.length, embedder: process.env.HF_EMBEDDING_MODEL, collection: process.env.QDRANT_BYLAWS_COLLECTION }
   fs.writeFileSync(path.join(outDir, `${stamp}.json`), JSON.stringify({ meta, report, rows }, null, 2))
   const pct = (w: { p: number; low: number; high: number } | null) => (w ? `${(w.p * 100).toFixed(1)}% [${(w.low * 100).toFixed(1)}-${(w.high * 100).toFixed(1)}]` : '-')
   const md = [

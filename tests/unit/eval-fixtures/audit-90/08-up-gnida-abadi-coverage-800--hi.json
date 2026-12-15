@@ -1,0 +1,65 @@
+{
+ "n": "8",
+ "id": "up-gnida-abadi-coverage-800--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-gnida-abadi-coverage-800--hi",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "hi",
+  "question": "ग्रेटर नोएडा के गाँव की आबादी में 800 वर्ग मीटर का भूखंड: अधिकतम भू-आच्छादन कितना है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "70%",
+   "unit": "percent",
+   "band": "501-1000 square metre",
+   "answer": "70% (GNIDA Building Regulation 2010, reg. 27.2(a))."
+  },
+  "variant_of": "up-gnida-abadi-coverage-800",
+  "source": {
+   "file": "blawsengpart3.pdf",
+   "page": 13,
+   "printed_page": "141 (Gazette)",
+   "clause": "27.2 (a)",
+   "status": "amended",
+   "date": "2011-01-01",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "blawsengpart3.pdf",
+    "page": 13,
+    "quote": "501-1000 square metre 70%",
+    "kind": "table_row",
+    "header": "Plot Size | Maximum permissible ground coverage"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** blawsengpart3.pdf, दिनांक 01 जनवरी 2011 — लाइब्रेरी में नवीनतम संस्करण [6]\n\n**उत्तर**\nउत्तर प्रदेश की 2011 की बिल्डिंग बाय-लॉ (विनियम 27.2) के अनुसार, गाँव की आबादी (Village Abadi) में 800 वर्ग मीटर के भूखंड के लिए अधिकतम अनुमत भू-आच्छादन (Ground Coverage) 10% है [6]।\n\n**विवरण**\n- लागू पंक्ति: भूखंड का आकार 501-1000 वर्ग मीटर, जिसमें 800 वर्ग मीटर शामिल है [6]।\n- अधिकतम अनुमत भू-आच्छादन: 10% [6]।\n- यह प्रावधान विशेष रूप से \"गाँव की आबादी\" (Village Abadi) के निर्माण के लिए है, जहाँ भू-स्वामित्व और क्षेत्रफल प्राधिकरण के भूमि विभाग द्वारा निर्धारित किया जाता है [6]।\n\n**गणना का उदाहरण**\n- 800 वर्ग मीटर × 10% = 80 वर्ग मीटर [6]।\n- अतः, इस भूखंड पर अधिकतम 80 वर्ग मीटर क्षेत्र में निर्माण किया जा सकता है।\n\n**संबंधित नियम**\n- साइड सेटबैक: 500 वर्ग मीटर से अधिक आकार के सभी भूखंडों (कोने वाले भूखंडों सहित) के दोनों पक्षों पर साइड सेटबैक लागू होगा [6]।\n- रियर सेटबैक: 501-1000 वर्ग मीटर के भूखंड के लिए रियर सेटबैक 3.0 मीटर है [6]।\n- कोने वाले भूखंड के लिए रियर सेटबैक: 3.0 मीटर [6]।",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "br2010secam.pdf",
+   "br2010secam.pdf",
+   "br2010secam.pdf",
+   "blawsengpart3.pdf",
+   "upavp building_byelaws_2008.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "10% vs gold 70%"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "W"
+ },
+ "defects": []
+}

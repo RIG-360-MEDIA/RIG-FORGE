@@ -1,0 +1,59 @@
+{
+ "n": "74",
+ "id": "sou-kl-two-staircases-five-floors--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-two-staircases-five-floors--hi",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi",
+  "question": "क्या केरल की नगरपालिका में पाँच मंज़िला इमारत को दूसरी सीढ़ी की ज़रूरत होती है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "Yes. A building with more than four floors including basement or sunken floors needs at least two staircases, one of which may be an external stairway (rule 39(1))."
+  },
+  "variant_of": "sou-kl-two-staircases-five-floors",
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 39,
+   "clause": "r.39(1)",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 39,
+    "quote": "Any building having more than four floors including basement or sunken floors, shall have at least two staircases",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** kmbr_rule.pdf, वर्ष 1999 — लाइब्रेरी में नवीनतम संस्करण [4]\n\n**उत्तर**\nहाँ, केरल की नगरपालिका में पाँच मंज़िला इमारत को कम से कम दो सीढ़ियों की ज़रूरत होती है [4]।\n\n**विवरण**\n- नियम 39(1) के अनुसार, जिस भी इमारत में चार मंज़िलों से अधिक मंज़िलें हों (जिसमें बेसमेंट या सनकेन फ्लोर शामिल हैं), उसे कम से कम दो सीढ़ियों की आवश्यकता होती है [4]।\n- चूँकि पाँच मंज़िलें चार मंज़िलों से अधिक हैं, इसलिए यह नियम लागू होता है [4]।\n- इनमें से एक सीढ़ी बाहरी सीढ़ी (external stairway) हो सकती है [4]।\n\n**संबंधित नियम**\n- यदि दूसरी सीढ़ी को बाहरी सीढ़ी के रूप में प्रदान किया जाता है और वह आग से बचाव की सीढ़ी (fire escape staircase) की शर्तों का पालन करती है, तो एक अलग आग से बचाव की सीढ़ी की आवश्यकता नहीं होती [4]।\n- बाहरी सीढ़ी वह होती है जो सभी मंज़िलों पर सार्वजनिक या सामान्य क्षेत्रों से जुड़ी हो, सीधे ज़मीन तक जाती हो, और कम से कम दो पक्ष बाहरी दीवार के साथ लगे हों (जो खुले हों या टूटने योग्य कांच वाले हों) [4]।\n- सीढ़ी की न्यूनतम चौड़ाई 1.20 मीटर से कम नहीं होनी चाहिए [4]।\n- तलवी (tread) की न्यूनतम चौड़ाई 30 सेमी होनी चाहिए [4]।\n- उठान (riser) की ऊँचाई 15 सेमी से अधिक नहीं होनी चाहिए [4]।\n- हैंडरेल की ऊँचाई 90 सेमी से कम नहीं होनी चाहिए [2]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "yes, two staircases"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": []
+}

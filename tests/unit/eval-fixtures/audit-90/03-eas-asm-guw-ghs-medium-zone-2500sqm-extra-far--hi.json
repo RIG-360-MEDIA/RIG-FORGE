@@ -1,0 +1,86 @@
+{
+ "n": "3",
+ "id": "eas-asm-guw-ghs-medium-zone-2500sqm-extra-far--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-asm-guw-ghs-medium-zone-2500sqm-extra-far--hi",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "hi",
+  "question": "गुवाहाटी, मध्यम घनत्व (medium intensity) ज़ोन: 12 मीटर सड़क पर 2500 वर्ग मीटर के भूखंड पर ग्रुप हाउसिंग। यदि मैं EWS/LIG ब्लॉक बनाऊँ तो एफएआर (FAR) की कितनी रेंज तक पहुँच सकता हूँ?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "220 to 250",
+   "unit": "ratio",
+   "computed": true,
+   "answer": "Table for plot above 1338 to 6690 sq m, road above 8 to 15 m, medium zone: maximum FAR 200 (H 225 is high zone). Clause 86 allows 10% to 25% additional FAR beyond the maximum for GHS with EWS/LIG on plots of 2000 sq m or more: 220 to 250 (2.20 to 2.50).",
+   "numbers": [
+    [
+     2.2,
+     220
+    ],
+    [
+     2.5,
+     250
+    ]
+   ]
+  },
+  "variant_of": "eas-asm-guw-ghs-medium-zone-2500sqm-extra-far",
+  "source": {
+   "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "page": 21,
+   "printed_page": "21",
+   "clause": "26(1)(a) and 86",
+   "status": "notified",
+   "date": "20 February 2014 (Assam Gazette Extraordinary No. 37)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+    "page": 21,
+    "quote": "150 Above 8 m to 15 m 50 150 G+4 45 175 G+8 40 M- 200 H- 225",
+    "kind": "table_row",
+    "header": "FOR HIGH AND MEDIUM INTENSITY ZONE: Plot Size above 1338 sq.m. to 6690 sq.m. column; M- Medium Intensity Zone, H- High Intensity Zone",
+    "read": "text_layer"
+   },
+   {
+    "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+    "page": 52,
+    "quote": "The authority shall allow a minimum of 10% to a maximum of 25 % additional FAR beyond the maximum permissible FAR",
+    "kind": "sentence",
+    "read": "text_layer"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf, वर्ष 2014 — लाइब्रेरी में नवीनतम संस्करण [3]\n\n**उत्तर**\nगुवाहाटी में मध्यम घनत्व (Medium Intensity) ज़ोन में, 12 मीटर चौड़ी सड़क और 2,500 वर्ग मीटर के भूखंड के लिए, यदि आप EWS/LIG इकाइयों के लिए अलग ब्लॉक बनाते हैं, तो आपको अधिकतम अनुमत FAR (Maximum Permissible FAR) से 10% से 25% तक अतिरिक्त FAR (Additional FAR) मिल सकता है [3][4]।\n\n**विवरण**\n- **अतिरिक्त FAR की सीमा:** EWS/LIG इकाइयों के लिए अलग ब्लॉक बनाने पर, अधिकतम अनुमत FAR से 10% से 25% तक अतिरिक्त FAR की अनुमति है [3][4]।\n- **न्यूनतम भूखंड क्षेत्र:** इस अतिरिक्त FAR के लिए भूखंड का न्यूनतम क्षेत्रफल 2,000 वर्ग मीटर होना चाहिए, जो आपके 2,500 वर्ग मीटर के भूखंड को पूरा करता है [3][4]।\n\n**By year**\n| Document | Year | Figures | Status |\n| :--- | :--- | :--- | :--- |\n| Assam Urban Affordable Housing & Habitat Policy | 2015 | 10% to 25% additional FAR [4] | Latest: applies |\n| Guwahati Building Construction Byelaws | 2014 | 10% to 25% additional FAR [3] | Older document |\n\n**गणना का उदाहरण**\n- **कुल संभावित FAR रेंज:**\n    - न्यूनतम: आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n    - अधिकतम: आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n\n**शर्तें और अपवाद**\n- EWS/LIG इकाइयों को अन्य HIG या LIG इकाइयों के साथ मिलाकर नहीं, बल्कि अलग ब्लॉक में अलग प्रवेश द्वार के साथ बनाया जाना चाहिए [3][4]।\n- EWS इकाइयों का प्लिंथ क्षेत्र 31 वर्ग मीटर से 34 वर्ग मीटर और LIG इकाइयों का प्लिंथ क्षेत्र 42 वर्ग मीटर से 48 वर्ग मीटर के बीच होना चाहिए [3]।\n- 15 मीटर ऊंचाई तक के भवनों के लिए लिफ्ट अनिवार्य नहीं है, लेकिन हर 16 निवास इकाइयों या उसके हिस्से के लिए एक सीढ़ी होनी चाहिए [5]।\n\n**संबंधित नियम**\n- **ऊंचाई:** मध्यम घनत्व ज़ोन में, 12 मीटर की सड़क के लिए, 2,500 वर्ग मीटर के भूखंड पर अधिकतम ऊंचाई G+4 (Ground + 4) है [1]।\n- **कवरेज (Coverage):** इस श्रेणी के लिए अधिकतम कवरेज 50% है [1]।\n\n_Some figures were left out because the table row could not be read reliably; check them in the cited table before relying on this answer._",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "Assam_Notified_Urban_Areas _Other_than_Guwahati_ Building_Rules_2014.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "tbp AssamUrbanAffordableHousingandHabitatPolicy.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "tbp Building Byelaws-2006.pdf",
+   "tbp AssamUrbanAffordableHousingandHabitatPolicy.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "only additional 10-25%, no base FAR range"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "P"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

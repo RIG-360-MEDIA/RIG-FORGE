@@ -1,0 +1,78 @@
+{
+ "n": "20",
+ "id": "up-cmp-podium-up-vs-gnida",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-cmp-podium-up-vs-gnida",
+  "type": "numeric",
+  "category": "comparison",
+  "language": "en",
+  "question": "Podium parking: minimum plot and road width under the UP 2025 development authority bye-laws vs the Greater Noida regulations?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "UP DA 2025: 1500 sq m, 12 m road; GNIDA 2010: 10000 sq m, 18 m road",
+   "unit": "sqm / m",
+   "answer": "UP Byelaws 2025 (3.3.4.9): plot at least 1500 sq m on a 12 m road. GNIDA Building Regulation 2010 (Chapter IX, 3): plot at least 10,000 sq m, road at least 18 m.",
+   "numbers": [
+    1500,
+    12,
+    10000,
+    18
+   ]
+  },
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 73,
+   "printed_page": "72",
+   "clause": "3.3.4.9"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 73,
+    "quote": "(i) The minimum area of the plot shall be 1500 square meters. (ii) The minimum width of the road shall be 12 meters.",
+    "kind": "sentence"
+   },
+   {
+    "file": "blawsengpart4.pdf",
+    "page": 2,
+    "quote": "(i) Minimum plot area = 10000 sqmtrs. (ii) Minimum width of the road = 18mtrs.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [1]\n\n**The answer**\nUnder the Uttar Pradesh Building Bye-laws (dated 03 Jul 2025), the minimum plot area for podium parking is 1,500 square meters and the minimum road width is 12 meters [1][4]. The provided passages do not contain any regulations from Greater Noida, so a comparison with Greater Noida regulations cannot be made from these documents.\n\n**Details**\n- **Minimum plot area:** 1,500 square meters [1][4].\n- **Minimum road width:** 12 meters [1][4].\n- **Document:** Uttar Pradesh Building Bye-laws, dated 03 Jul 2025 [1][4].\n\n**Conditions and exceptions**\n- The construction of a ramp for podium parking is not permissible under the setback [1][4].\n- The area of parks and open areas/green areas should not be reduced due to podium construction [1][4].\n- Recreational open space may be permitted on the podium up to 50 percent in built-up areas [1].\n- Driver restrooms, stores, sanitary blocks, and similar services are allowed within the maximum limit of 10 percent of the permissible land cover in podium parking [1][4].\n- The podium must be designed to take the load of a fire engine, if required [1].\n- Fire safety requirements must be ensured [1][4].\n- The height of the podium shall be at least 2.4 meters from the floor to the soffit of the beam [1].\n\n**Related rules**\n- Podium parking is permissible for parking purposes in group housing buildings, subject to the provisions of paragraph 3.3.4.9 [2][3].\n- Stilt floors are also permissible for parking in group housing buildings, subject to paragraph 3.3.4.8 [2][3].",
+  "numeric": "partial",
+  "outcome": "wrong",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "Clarification on Bldg Bye-Laws.pdf",
+   "BuildingBye-LawsAmended2016.pdf",
+   "BuildingBye-LawsAmended2016.pdf",
+   "BuildingBye-LawsAmended2016.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "UP right, Greater Noida missing"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "partial",
+  "verdict": "P"
+ },
+ "defects": [
+  "G5",
+  "S1",
+  "S10"
+ ]
+}

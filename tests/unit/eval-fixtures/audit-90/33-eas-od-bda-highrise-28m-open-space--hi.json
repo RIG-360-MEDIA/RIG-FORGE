@@ -1,0 +1,65 @@
+{
+ "n": "33",
+ "id": "eas-od-bda-highrise-28m-open-space--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-od-bda-highrise-28m-open-space--hi",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "hi",
+  "question": "BDA क्षेत्र में 28 मीटर ऊँची हाई-राइज़ इमारत के चारों ओर कितनी खुली जगह छोड़नी होगी?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "10",
+   "unit": "m",
+   "band": "More than 27 & up to 30",
+   "answer": "10 m on all sides (Table 6); at least 7.5 m width must stay unbuilt and take fire-engine load."
+  },
+  "variant_of": "eas-od-bda-highrise-28m-open-space",
+  "source": {
+   "file": "Notice20190301_114914.pdf",
+   "page": 48,
+   "printed_page": "48",
+   "clause": "Table 6",
+   "status": "notified",
+   "date": "26 May 2018 (Odisha Gazette Extraordinary No. 811; No.15190-Planning(R&L)-120/2016-BDA)",
+   "same_content": [
+    "Regulations_Bhubaneswar Development Authority Planning and Building Standards Regulations-2018.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "Notice20190301_114914.pdf",
+    "page": 48,
+    "quote": "More than 27 & up to 30 10",
+    "kind": "table_row",
+    "header": "Height of the Building (in meters) | Exterior open spaces to be left out on all sides (in meters)",
+    "read": "text_layer"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** Notice20190301_114914.pdf, दिनांक 26 मई 2018 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**The answer**\nThe provided documents do not specify the open space requirements for a 28-meter high-rise building in the BDA area.\n\n**Details**\n- Passage [1] provides open space requirements for \"other occupancies in non-high rise category,\" specifically for Institutional, Assembly, and Storage buildings, but it does not provide figures for high-rise buildings [1].\n- Passage [2] provides a table for \"OPEN SPACE REQUIREMENT FOR INSTITUTIONAL BUILDINGS... UPTO 16 METRES OF HEIGHT,\" which does not cover a 28-meter building [2].\n- Neither passage contains data for high-rise buildings or the specific BDA area regulations for such heights.",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "Notice20190301_114914.pdf",
+   "Regulations_TAMA Development Authority - Planning and Building Standards Regulations - Part I.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not in passages"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

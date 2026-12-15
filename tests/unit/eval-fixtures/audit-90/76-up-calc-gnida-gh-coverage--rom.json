@@ -1,0 +1,60 @@
+{
+ "n": "76",
+ "id": "up-calc-gnida-gh-coverage--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-calc-gnida-gh-coverage--rom",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "hi-Latn",
+  "question": "Greater Noida me 20,000 sq m ka group housing plot: sq m me maximum ground coverage kitna hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "7000",
+   "unit": "sqm",
+   "computed": true,
+   "inputs": {
+    "plot_sqm": 20000,
+    "coverage": 0.35
+   },
+   "result": 7000,
+   "answer": "35% for plots up to 40,000 sq m -> 20,000 x 0.35 = 7,000 sq m (GNIDA reg. 24.2 as substituted by the 2013 Second Amendment; same 35% in the 2010 text)."
+  },
+  "variant_of": "up-calc-gnida-gh-coverage",
+  "source": {
+   "file": "br2010secam.pdf",
+   "page": 1,
+   "printed_page": "2724 (Gazette)",
+   "clause": "reg. 24.2 (दो)(क) (as substituted 2013)",
+   "status": "notified",
+   "date": "2013-11-23",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "br2010secam.pdf",
+    "page": 1,
+    "quote": "(क) भू-आच्छादन 40000 वर्ग मी0 तक 35%",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** blawsengpart1.pdf, dated 20 Dec 2010 — amended by not639.pdf, bbl4am21318.pdf, br2010firstam.pdf, br2010secam.pdf [1]\n\n**The answer**\nFor a group housing plot of 20,000 sq m in Uttar Pradesh, the maximum ground coverage is 35 percent [1].\n\n**Details**\n- **Applicable row:** The plot size of 20,000 sq m falls within the category \"up to 40000 sqmtrs\" [1].\n- **Ground coverage:** 35 percent for plots up to 40,000 sq m [1].\n- **Floor Area Ratio (FAR):** 2.75 [1].\n- **Height:** No limit, provided clearance from the Airport Authority is taken for buildings above 30 meters [1].\n- **Minimum Plot Area:** 2,000 square meters [1].\n\n**Worked example**\n- Maximum ground coverage: 20,000 sq m × 35% = 7,000 sq m [1].\n\n**Related rules**\n- **Chajja (projection):** Maximum width of 0.75 metre at lintel or roof level is permitted on setbacks; no other construction is allowed beyond the building envelope [1].\n- **Density:** As mentioned in the sector Layout Plan or decided by the Authority, with a family size of 4.5 [1].\n\n**By year**\n| Document | Year | Figures | Status |\n| :--- | :--- | :--- | :--- |\n| Uttar Pradesh bylaws (blawsengpart1.pdf) | 2010 (dated 20 Dec 2010) | Ground coverage: 35% (up to 40,000 sq m); FAR: 2.75 | Latest: applies (amended, but no conflicting figure for this specific case in the provided amendment passages) [1] |\n| Uttar Pradesh bylaws (uttarpradesh bylaws.pdf) | 2025 (dated 03 Jul 2025) | FAR for EWS/LIG group housing: same as para 4.2.8 (not specified in passage); Ground coverage: \"maximum ... permissible\" (no specific % given in passage) | Older document (passage does not provide a specific percentage for general group housing, only references for EWS/LIG) [2] |\n\n*Note: The 2010 bylaws [1] provide a specific percentage (35%) for the plot size in question. The 2025 bylaws passage [2] discusses EWS/LIG specific provisions and does not provide a distinct general ground coverage percentage for a standard 20,000 sq m group housing plot in the text provided, nor does it explicitly override the 35% figure with a different number for this specific case in the excerpt. Therefore, the 2010 figure remains the specific value cited for this calculation.*",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "blawsengpart1.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

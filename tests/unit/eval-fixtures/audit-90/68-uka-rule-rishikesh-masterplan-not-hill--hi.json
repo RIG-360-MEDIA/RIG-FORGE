@@ -1,0 +1,60 @@
+{
+ "n": "68",
+ "id": "uka-rule-rishikesh-masterplan-not-hill--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-rule-rishikesh-masterplan-not-hill--hi",
+  "type": "boolean",
+  "category": "text_rule",
+  "language": "hi",
+  "question": "क्या टिहरी जनपद का ऋषिकेश मास्टर प्लान क्षेत्र के भीतर वाला भाग उपविधि के अंतर्गत पहाड़ी क्षेत्र माना जाता है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "no",
+   "unit": "boolean",
+   "answer": "No. Definition 2.3(1) lists Tehri district as hill area except the Rishikesh master plan area (amended by G.O. 2013 of 08.12.2015)"
+  },
+  "variant_of": "uka-rule-rishikesh-masterplan-not-hill",
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 7,
+   "printed_page": "7",
+   "clause": "2.3(1)",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 7,
+    "quote": "पिथौरागढ़, अल्मोड़ा, बागेश्वर, चमोली, उत्तरकाशी, टिहरी *(ऋषिकेश महायोजना क्षेत्र को छोड़कर) तथा रूद्रप्रयाग जनपदों के अन्तर्गत आने वाला सम्पूर्ण क्षेत्र",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** G.O FOR GANGA RIVER BASIN.pdf, वर्ष 2017 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**उत्तर**\nदिए गए दस्तावेज़ों में टिहरी जनपद के ऋषिकेश मास्टर प्लान क्षेत्र के भीतर वाले भाग को विशेष रूप से \"पहाड़ी क्षेत्र\" (Hills) के रूप में वर्गीकृत करने का कोई प्रावधान नहीं मिलता है [1][2][3][4]।\n\n**विवरण**\n- दस्तावेज़ [1] (2017) में पर्वतीय क्षेत्रों के लिए ऋषिकेश से गंगा नदी के किनारे 100 मीटर तक के क्षेत्र को \"प्रतिबंधित जोन\" (Restricted Zone) के रूप में निर्धारित किया गया है, लेकिन यह टिहरी जनपद के लिए नहीं है [1]।\n- दस्तावेज़ [2] (2016) और [4] (2019) में दून घाटी और मसूरी-देहरादून विकास प्राधिकरण की सीमाओं का वर्णन किया गया है, जिसमें टिहरी जनपद के कुछ हिस्से (जैसे अगलाड़ नदी के पास) शामिल हैं, लेकिन इनमें \"पहाड़ी क्षेत्र\" की परिभाषा या वर्गीकरण नहीं दिया गया है [2][4]।\n- दस्तावेज़ [3] (2019) में \"Areas, Hills (पर्वतीय क्षेत्र)\" की परिभाषा दी गई है, जिसमें पिथौरागढ़, अल्मोड़ा, चमोली, उत्तरकाशी और रुद्रप्रयाग जनपदों के अंतर्गत आने वाले क्षेत्रों का उल्लेख है, लेकिन टिहरी जनपद या ऋषिकेश मास्टर प्लान क्षेत्र का स्पष्ट उल्लेख नहीं है [3]।\n\n**संबंधित नियम**\n- दस्तावेज़ [3] में फुटहिल क्षेत्रों के लिए अधिकतम भवन ऊँचाई 21 मीटर निर्धारित की गई है, लेकिन यह टिहरी जनपद के ऋषिकेश क्षेत्र पर लागू होने का कोई स्पष्ट उल्लेख नहीं करता है [3]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "G.O FOR GANGA RIVER BASIN.pdf",
+   "Areas_Included_or_Excluded_from_Doon_Valley_Development_Authority.pdf",
+   "NEW BYLAWS 2019.pdf",
+   "Areas_Included_in_Mussoorie_Dehradun_Development_Authority.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no provision found"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": []
+}

@@ -1,0 +1,53 @@
+{
+ "n": "26",
+ "id": "wes-mah-30m-on-10m-road--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-mah-30m-on-10m-road--hi",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi",
+  "question": "क्या मैं महाराष्ट्र में 10 मीटर सड़क पर स्थित भूखंड पर 30 मीटर ऊँचा आवासीय ब्लॉक बना सकता हूँ?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "No. A building above 24 m needs a road of at least 12 m; up to 24 m is allowed on roads less than 12 m."
+  },
+  "variant_of": "wes-mah-30m-on-10m-road",
+  "source": {
+   "page": 148,
+   "printed_page": "132",
+   "clause": "6.10.1(ii)",
+   "status": "notified",
+   "date": "as updated to 2022-01-30",
+   "same_content": [],
+   "file": "UDCPR Updated 30.01.22 (1).pdf"
+  },
+  "evidence": [
+   {
+    "file": "UDCPR Updated 30.01.22 (1).pdf",
+    "page": 148,
+    "quote": "The building height upto 24 m. shall be allowed on roads less than 12 m. For a building having height more than 24 m., the minimum road width shall be 12m.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** Uniform_byelaws_DCR.pdf, दिनांक 27 फ़रवरी 2018 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**उत्तर**\nमहाराष्ट्र के 2018 के एकसमान निर्माण नियमों (Uniform Byelaws) के अनुसार, 10 मीटर चौड़ी सड़क के साथ लगते भूखंड पर 30 मीटर ऊँचा आवासीय ब्लॉक बनाने के लिए न्यूनतम सामने की खुली जगह (front open space) की आवश्यकता 3.00 मीटर है [1]।\n\n**विवरण**\n- **लागू पंक्ति:** सड़क की चौड़ाई \"12 मीटर तक\" (Upto 12 m) श्रेणी में आती है, जिसमें 10 मीटर की सड़क शामिल है [1]।\n- **न्यूनतम सामने की खुली जगह:** 3.00 मीटर [1]।\n- **ऊँचाई की शर्त:** चूँकि प्रश्न में दी गई ऊँचाई 30 मीटर है, जो 36 मीटर से कम है, इसलिए 36 मीटर से ऊपर की ऊँचाइयों के लिए दी गई विशेष शर्तें (जैसे 9.00 मीटर, 12.00 मीटर आदि) लागू नहीं होतीं [1]।\n\n**संबंधित नियम**\n- यदि भवन की ऊँचाई 36 मीटर से अधिक होती, तो सामने की किनारी (front margin) निम्नलिखित होती:\n  - 36 मीटर से अधिक और 50 मीटर तक: 9.00 मीटर [1]।\n  - 50 मीटर से अधिक और 70 मीटर तक: 12.00 मीटर [1]।\n  - आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n  - 100 मीटर से अधिक: 16.00 मीटर [1]।\n- आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n- 24 मीटर से अधिक चौड़ी सड़क के लिए न्यूनतम सामने की खुली जगह 6.00 मीटर है [1]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Uniform_byelaws_DCR.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "says buildable with 3 m front space; gold no"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

@@ -1,0 +1,83 @@
+{
+ "n": "32",
+ "id": "eas-asm-guw-ghs-medium-zone-2500sqm-extra-far--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-asm-guw-ghs-medium-zone-2500sqm-extra-far--typo",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "en",
+  "question": "guwahati, medium intensity zone: grp housing on a 2500 sqm plot on a 12 m road. if i build an ews/lig block, wat range of far can i reach?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "220 to 250",
+   "unit": "ratio",
+   "computed": true,
+   "answer": "Table for plot above 1338 to 6690 sq m, road above 8 to 15 m, medium zone: maximum FAR 200 (H 225 is high zone). Clause 86 allows 10% to 25% additional FAR beyond the maximum for GHS with EWS/LIG on plots of 2000 sq m or more: 220 to 250 (2.20 to 2.50).",
+   "numbers": [
+    [
+     2.2,
+     220
+    ],
+    [
+     2.5,
+     250
+    ]
+   ]
+  },
+  "variant_of": "eas-asm-guw-ghs-medium-zone-2500sqm-extra-far",
+  "source": {
+   "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "page": 21,
+   "printed_page": "21",
+   "clause": "26(1)(a) and 86",
+   "status": "notified",
+   "date": "20 February 2014 (Assam Gazette Extraordinary No. 37)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+    "page": 21,
+    "quote": "150 Above 8 m to 15 m 50 150 G+4 45 175 G+8 40 M- 200 H- 225",
+    "kind": "table_row",
+    "header": "FOR HIGH AND MEDIUM INTENSITY ZONE: Plot Size above 1338 sq.m. to 6690 sq.m. column; M- Medium Intensity Zone, H- High Intensity Zone",
+    "read": "text_layer"
+   },
+   {
+    "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+    "page": 52,
+    "quote": "The authority shall allow a minimum of 10% to a maximum of 25 % additional FAR beyond the maximum permissible FAR",
+    "kind": "sentence",
+    "read": "text_layer"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf, year 2014 — latest version in the library [6]\n\n**The answer**\n\n**Details**\n- **Applicable Case:** figure not found in the cited document.\n- **EWS/LIG Incentive:** The bylaws allow a minimum of 10% to a maximum of 25% additional FAR beyond the maximum permissible FAR for every Group Housing/apartment building where EWS/LIG housing is earmarked, provided the plot area is at least 2,000 sq m [6].\n\n**Worked example**\n\n**Conditions and exceptions**\n- The additional FAR is applicable only if the EWS/LIG units are constructed in a separate block with separate access and are not mixed with other HIG or LIG units [6].\n- The plot area must be a minimum of 2,000 sq m to qualify for this incentive [6].\n- EWS units must have a plinth area between 31 sq m and 34 sq m, and LIG units must have a plinth area between 42 sq m and 48 sq m [6].\n- Servant quarters constructed shall be reckoned towards EWS housing requirements [6].\n\n**Related rules**\n- **Ground Coverage:** For the \"Plot Size above 1338 sq.m. to 6690 sq.m.\" category in High and Medium Intensity Zones, the maximum coverage is 60% [4].\n- **Height:** The maximum height for this category is G+2 (Ground + 2 floors) [4].\n\n_Some figures were left out because the table row could not be read reliably; check them in the cited table before relying on this answer._",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "Assam_Notified_Urban_Areas _Other_than_Guwahati_ Building_Rules_2014.pdf",
+   "tbp Building Byelaws-2006.pdf",
+   "Assam_Notified_Urban_Areas _Other_than_Guwahati_ Building_Rules_2014.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "tbp Building Byelaws-2006.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "base FAR not found; gives only 10-25% increment"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "P"
+ },
+ "defects": [
+  "S1"
+ ]
+}

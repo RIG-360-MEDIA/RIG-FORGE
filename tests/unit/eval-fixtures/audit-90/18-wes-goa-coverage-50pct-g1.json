@@ -1,0 +1,67 @@
+{
+ "n": "18",
+ "id": "wes-goa-coverage-50pct-g1",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-goa-coverage-50pct-g1",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "en",
+  "question": "Goa S-1 zone, 400 sq m plot, house of ground plus one upper floor only. What is the largest ground coverage I can claim?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "200",
+   "unit": "sqm",
+   "computed": true,
+   "answer": "Coverage is 40% in S-1 but may be relaxed to 50% if only ground and one upper floor are built: 400 x 50% = 200 sq m."
+  },
+  "source": {
+   "page": 81,
+   "printed_page": "67",
+   "clause": "6A.4 Table-VIII Note 5",
+   "status": "notified",
+   "date": "as amended to 2018-09-25",
+   "same_content": [],
+   "file": "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf"
+  },
+  "evidence": [
+   {
+    "file": "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+    "page": 81,
+    "quote": "In zones where the coverage is specified as 40%, the same may be relaxed to 50% if the construction is restricted to ground and one upper floor only.",
+    "kind": "note"
+   },
+   {
+    "file": "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+    "page": 80,
+    "quote": "S-1/R-1 6.00 m 40% 100 3.00 m 15.00 m",
+    "kind": "table_row",
+    "header": "ZONE | Min. width of road | Max. perm. Coverage | Max. perm. F.A.R. | Min. front setback | Max. perm. height"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf, year 2018 — latest version in the library [1]\n\n**The answer**\nThe provided passages do not contain the specific ground coverage percentage or Floor Area Ratio (FAR) for a residential house in Zone S1 on a 400 sq m plot [1][2].\n\n**Details**\n- Passage [1] lists conditions for specific uses in Zones S1, S2, S3, S4, C1, C2, C3, and C4, such as Nursing Homes, Hospitals, Bus terminals, and Service workshops, but it does not provide coverage figures for standard residential housing [1].\n- Passage [2] defines \"Covered area\" and lists exclusions (such as balconies, porches, and swimming pools) but does not state the maximum permissible ground coverage percentage for a residential plot [2].\n- The passages do not specify the applicable row for a 400 sq m residential plot in Zone S1 [1][2].\n\n**Related rules**\n- The definition of \"Covered area\" excludes areas of balconies and cantilever floor projections if they are at a minimum clear height of 2.25 meters from the ground level [2].\n- Unstoried porch areas are excluded from the covered area if limited to 25% of the total covered area [2].\n- Uncovered swimming pools are excluded if the plot area is more than 2000 sq m, or if the plot is less than 2000 sq m and the pool area does not exceed 10% of the plot area [2].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not in passages"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

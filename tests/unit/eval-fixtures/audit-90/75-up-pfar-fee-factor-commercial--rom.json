@@ -1,0 +1,71 @@
+{
+ "n": "75",
+ "id": "up-pfar-fee-factor-commercial--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-pfar-fee-factor-commercial--rom",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "hi-Latn",
+  "question": "UP development authority me commercial plot ke liye purchasable FAR fee: C = Le x Rc x P me normal aur premium purchasable FAR ke liye kaunsa factor P lagta hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "0.50 (PFAR); 1.0 (PPFAR)",
+   "unit": "factor",
+   "answer": "P = 0.50 for purchasable and 1.0 for premium purchasable FAR, in C = Le x Rc x P where Le = FP / base FAR and Rc = DM circle rate (or Authority/Parishad residential rate, whichever is higher) (9.2.5).",
+   "numbers": [
+    0.5,
+    1
+   ]
+  },
+  "variant_of": "up-pfar-fee-factor-commercial",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 112,
+   "printed_page": "111",
+   "clause": "9.2.5"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 111,
+    "quote": "C = Le x Rc x P",
+    "kind": "sentence"
+   },
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 112,
+    "quote": "1 Commercial 0.50 1.0",
+    "kind": "table_row",
+    "header": "Sl. | Land Use Category | Factor Coefficient (P) Purchasable FAR | Factor Coefficient (P) Premium Purchasable FAR"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [4]\n\n**The answer**\nUnder the Uttar Pradesh bylaws (dated 03 Jul 2025), for a commercial plot, the Factor Coefficient (P) for Purchasable FAR is **0.50** and for Premium Purchasable FAR is **1.0** [4].\n\n**Details**\n- **Land Use Category:** Commercial [4].\n- **Purchasable FAR Factor Coefficient (P):** 0.50 [4].\n- **Premium Purchasable FAR Factor Coefficient (P):** 1.0 [4].\n- **Formula:** The charge is calculated as $C = L_e \\times R_c \\times P$, where $L_e$ is the additional floor area availed, $R_c$ is the current rate of land, and $P$ is the factor coefficient [4].\n\n**Conditions and exceptions**\n- The current rate of land ($R_c$) refers to the circle rate determined by the District Magistrate; if not available, it is the higher of the current residential rate determined by the Authority or Awas Vikas Parishad [4].\n- These coefficients apply specifically to the computation of fees for additional floor area based on Purchasable and Premium Purchasable FAR as per Chapter-9 [4].",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "bbl4am21318.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

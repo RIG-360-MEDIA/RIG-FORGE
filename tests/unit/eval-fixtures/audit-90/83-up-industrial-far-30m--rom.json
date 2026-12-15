@@ -1,0 +1,60 @@
+{
+ "n": "83",
+ "id": "up-industrial-far-30m--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-industrial-far-30m--rom",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "hi-Latn",
+  "question": "UP development authority area me 30 m road par industrial building: base FAR aur max FAR kitna hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "2.5 / 8.75",
+   "unit": "ratio",
+   "band": ">24 - 45 m",
+   "answer": "Base FAR 2.5, maximum FAR 8.75 (3.2.2.7, Industrial row 1).",
+   "numbers": [
+    2.5,
+    8.75
+   ]
+  },
+  "variant_of": "up-industrial-far-30m",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 53,
+   "printed_page": "52",
+   "clause": "3.2.2.7 Industrial row 1"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 53,
+    "quote": "1 Industrial Buildings Max. coverage after ensuring setbacks Up to 12m 1.5 1.5 >12 - 24 m 2.5 5.0 >24 - 45 m 2.5 8.75",
+    "kind": "table_row",
+    "header": "Sl. | Use Types | Ground Coverage (%) | Road width (m) | Base FAR | Max. FAR"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [1]\n\n**The answer**\nUnder the Uttar Pradesh bylaws (dated 03 Jul 2025), for an Industrial Building on a 30 m road, the Base FAR is 2.5 and the Max. FAR is 8.75 [1].\n\n**Details**\n- Applicable row: Road width >24 - 45 m, which covers the 30 m road width specified [1].\n- Base FAR: 2.5 [1].\n- Max. FAR: 8.75 [1].\n- Ground Coverage (%): \"Max. coverage after ensuring setbacks\" [1].\n\n**Conditions and exceptions**\n- The Maximum Permissible FAR (MFAR) is calculated as per the provisions of purchasable FAR in Chapter-9 [1].\n- According to the computation rules in Chapter 9, for a road width of 24 – 45 m, the Maximum Permissible FAR (MFAR) is 350% of the Base FAR (B1) [2].\n- Figure not found in the cited document. Therefore, the Max. FAR of 8.75 from the specific use table in Chapter 3 applies [1][2].\n\n**Related rules**\n- Ground Coverage: Must ensure setbacks; the specific percentage is not fixed in the row but defined as \"Max. coverage after ensuring setbacks\" [1].",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

@@ -1,0 +1,64 @@
+{
+ "n": "79",
+ "id": "nor-rj-ver-ews-reservation--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-rj-ver-ews-reservation--hi",
+  "type": "numeric",
+  "category": "version",
+  "language": "hi",
+  "question": "राजस्थान अफोर्डेबल हाउसिंग पॉलिसी के अंतर्गत फ्लैटेड परियोजना में निजी डेवलपर को EWS/LIG के लिए कितना आरक्षित करना होगा?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "7.5% of proposed residential FAR area",
+   "unit": "percent",
+   "answer": "Chief Minister's Jan Awas Yojana-2015: for private developers in flatted construction, 7.5% of proposed residential FAR area is reserved for EWS/LIG units. The Affordable Housing Policy 2009 (replaced) had private developers reserve 15% of dwelling units."
+  },
+  "variant_of": "nor-rj-ver-ews-reservation",
+  "source": {
+   "file": "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "doc_id": "cmxeos9vj001obg3w34sx654j",
+   "page": 15,
+   "printed_page": "table in chapter on models",
+   "clause": "Land distribution for EWS/LIG, para 2(iii)",
+   "status": "unknown",
+   "date": null,
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+    "doc_id": "cmxeos9vj001obg3w34sx654j",
+    "page": 15,
+    "quote": "(iii) For Private Developers a) Flatted construction - 7.5% of proposed residential FAR area shall be reserved for EWS/LIG units.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** Chief_Minister's_Jan_Awas_Yojana-2015.pdf, वर्ष 2015 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**उत्तर**\nराजस्थान के मुख्यमंत्री जन आवास योजना-2015 (वर्ष 2015) के तहत, निजी डेवलपर द्वारा की जाने वाली फ्लैटेड निर्माण (flatted construction) परियोजनाओं में, प्रस्तावित आवासीय FAR क्षेत्रफल का 7.5% EWS/LIG इकाइयों के लिए आरक्षित किया जाना अनिवार्य है [1]।\n\n**विवरण**\n- **लागू प्रावधान:** प्रावधान 4C (सरकारी भूमि पर निजी डेवलपर द्वारा संयुक्त विकास समझौते के माध्यम से किफायती आवास) और प्रावधान 3A (पूरी निजी भूमि पर फ्लैटेड विकास) दोनों में निजी डेवलपरों के लिए यह नियम लागू होता है [1][2]।\n- **आरक्षण की मात्रा:** फ्लैटेड निर्माण के लिए प्रस्तावित आवासीय FAR क्षेत्रफल का 7.5% [1]।\n- **न्यूनतम क्षेत्रफल:** प्रावधान 3A के तहत, फ्लैटेड विकास (G+3 से ऊपर) के लिए न्यूनतम क्षेत्रफल 1 हेक्टेयर निर्धारित है [2]।\n- **भूमि आवंटन:** प्रावधान 3A के तहत, 100% भूमि EWS/LIG श्रेणी के लिए होती है [2]।\n\n**संबंधित नियम**\n- **ग्राउंड कवरेज:** EWS/LIG घटक के लिए ग्राउंड कवरेज 50% तक (Up to 50%) निर्धारित है [2][4]।\n- **साइड और रियर सेटबैक:**\n  - 15 मीटर तक की इमारत ऊंचाई के लिए न्यूनतम 3 मीटर [2][4]।\n  - 15 मीटर से अधिक की इमारत ऊंचाई के लिए न्यूनतम 6 मीटर [2][4]।\n- **पार्किंग:** EWS इकाइयों के लिए 1 टू-व्हीलर और LIG इकाइयों के लिए 2 टू-व्हीलर पार्किंग आवश्यक है [2]।\n- **बिक्री मूल्य:** फ्लैट्स के लिए EWS और LIG दोनों इकाइयों के लिए बिक्री मूल्य Rs. आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document). आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n- **स्प्लिट लोकेशन:** यदि डेवलपर मुख्य परियोजना की सीमाओं के भीतर EWS/LIG इकाइयां नहीं बना सकता, तो उसे मुख्य परियोजना की भवन योजनाओं के अनुमोदन के समय स्प्लिट लोकेशन पर EWS/LIG आवास इकाइयों का प्रस्ताव जमा करना होगा [6]।",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "Model Rajasthan Building By Law-2013.pdf",
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf",
+   "Chief_Minister's_Jan_Awas_Yojana-2015.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": [
+  "G3"
+ ]
+}

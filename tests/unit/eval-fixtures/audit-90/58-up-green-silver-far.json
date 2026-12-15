@@ -1,0 +1,49 @@
+{
+ "n": "58",
+ "id": "up-green-silver-far",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-green-silver-far",
+  "type": "numeric",
+  "category": "version",
+  "language": "en",
+  "question": "An IGBC Silver rated office in Lucknow — how much bonus FAR?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "3%",
+   "unit": "percent of availed FAR",
+   "answer": "3% additional FAR on availed FAR, free of cost (UP Byelaws 2025, 9.3(a)). Under the 2016 amendment Silver earned nothing; only Gold / GRIHA 4-star got 5%."
+  },
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 112,
+   "printed_page": "111",
+   "clause": "9.3 (a)"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 112,
+    "quote": "a) GRIHA Three star/ IGBC Silver / LEED silver or equivalent rating – 3% additional FAR on availed FAR.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the Uttar Pradesh bylaws in the firm's library.\n\nSearched for: \"An IGBC Silver rated office in Lucknow — how much bonus FAR?\" (needs FAR (commercial)).\n\nClosest documents: uttarpradesh bylaws.pdf, upavp building_byelaws_2008.pdf. Open them to check.\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "numeric": "missing",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

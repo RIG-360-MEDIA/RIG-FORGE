@@ -1,0 +1,69 @@
+{
+ "n": "23",
+ "id": "sou-ts-banjara-hills-max-height--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-ts-banjara-hills-max-height--rom",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "hi-Latn",
+  "question": "Banjara Hills me ghar: maximum kitni height allowed hai, aur 10 m se upar ke liye kitni chaudi road chahiye?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "15m (Including Stilt floor)",
+   "unit": "m",
+   "answer": "15 m including stilt for individual residential buildings; a building above 10 m needs a plot abutting a road at least 12 m wide (Special Regulations for Banjara Hills and Jubilee Hills)."
+  },
+  "variant_of": "sou-ts-banjara-hills-max-height",
+  "source": {
+   "file": "G.O.Ms_.No_.168Dt.07-4-2012-AP-Building-Rules.pdf",
+   "page": 7,
+   "clause": "r.3(j) Table I",
+   "status": "notified",
+   "date": "07.04.2012 (G.O.Ms.No.168)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "G.O.Ms_.No_.168Dt.07-4-2012-AP-Building-Rules.pdf",
+    "page": 7,
+    "quote": "Individual Residential Buildings/ Apartment Complexes 15m (Including Stilt floor)",
+    "kind": "table_row",
+    "header": "Type of the Building | Maximum Height"
+   },
+   {
+    "file": "G.O.Ms_.No_.168Dt.07-4-2012-AP-Building-Rules.pdf",
+    "page": 7,
+    "quote": "The building with height beyond 10m in these areas shall be permitted only if the plot abuts to a minimum of 12m wide road.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Development Control Regulation.pdf, year 2015 — latest version in the library [3]\n\n**The answer**\nUnder the Telangana Development Control Regulations (year 2015), for a residential building (other than Group Housing) in an old/existing built-up area, the maximum permissible height is 10 meters, and the minimum abutting existing road width required is 9 meters [3].\n\n**Details**\n- **Applicable Category:** Section A, \"Sites in Old/Existing Built-up Areas/Congested Areas/Settlement (Gram Khantam/Abadi)\" [3].\n- **Building Type:** All Residential (other than Group Housing) & Commercial Buildings [3].\n- **Maximum Permissible Height:** 10 meters [3].\n- **Minimum Abutting Existing Road Width:** 9 meters [3].\n- **Note:** The passage indicates that for other categories, the minimum road width shall be as given in Category B1, but for the specific residential case in old areas, the row specifies 10 m height and 9 m road width [3].\n\n**Related rules**\n- For sites in new areas/approved layout areas (Category B), Non-High Rise Residential Buildings (including Group Housing up to 5 floors) have a maximum height of 18 meters and require a minimum road width of 9 meters [4].\n- High Rise Buildings in new areas (Category B2) have a maximum height of 24 meters and require a minimum road width of 12 meters [4].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "134.pdf",
+   "Development Control Regulation.pdf",
+   "Development Control Regulation.pdf",
+   "Development Control Regulation.pdf",
+   "Development Control Regulation.pdf",
+   "Development Control Regulation.pdf",
+   "Development Control Regulation.pdf",
+   "Development Control Regulation.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "10 m / 9 m vs gold 15 m / 12 m"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "W"
+ },
+ "defects": []
+}

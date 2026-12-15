@@ -2,7 +2,13 @@
  * Rescore eval rows offline and compare two runs item by item (RC7).
  *
  *   npx tsx scripts/eval-compare.ts --data <items dir> --a <rows.jsonl> [--b <rows.jsonl>]
- *       [--judge <verdicts.jsonl>] [--out <report.md>]
+ *       [--judge <verdicts.jsonl>] [--out <report.md>] [--scorer v1|v2]
+ *
+ * --scorer v2 (or EVAL_SCORER=v2; default v1, unchanged): lib/eval/scorer-v2.ts,
+ * the fixes for scorer defects S1-S10 (plan ST0.03.02, eval/METRICS.md). The
+ * judge file may then carry v2 verdict classes and `stated_value`; v1 files
+ * (correct / wrong / abstained) are read too. A partial answer is its own
+ * outcome and counts +0.5 in the score.
  *
  * Rescoring uses the current scorers on the answer text each row kept, so a
  * scorer fix never needs the answers written again. Text answers take their
@@ -14,6 +20,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { goldFigure, isAbstention, isClarification, scoreNumeric, type GoldNumber, type GoldUnit } from '../lib/eval/scorers'
+import { outcomeV2, type GoldItemV2, type JudgeInput } from '../lib/eval/scorer-v2'
+import { METRICS_VERSION } from '../lib/eval/metrics-version'
 
 const argv = process.argv.slice(2)
 const opt = (name: string, dflt = '') => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1]! : dflt)
@@ -26,7 +34,9 @@ export interface Item {
   expected?: { value?: string; unit?: string; numbers?: GoldNumber[] }
   expected_behaviour?: string
 }
-type Outcome = 'correct' | 'abstained' | 'wrong' | 'unscored' | 'error'
+type Outcome = 'correct' | 'partial' | 'abstained' | 'wrong' | 'unscored' | 'error'
+const scorer = opt('scorer', process.env.EVAL_SCORER ?? 'v1')
+if (scorer !== 'v1' && scorer !== 'v2') throw new Error(`--scorer must be v1 or v2, not ${scorer}`)
 type Row = Record<string, unknown> & { id: string; answer?: string }
 
 const jl = <T>(f: string): T[] => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as T)
@@ -128,15 +138,17 @@ function loadItems(dir: string): Map<string, Item> {
 
 function main() {
   const items = loadItems(opt('data'))
-  const judge = new Map<string, string>()
-  if (opt('judge')) for (const j of jl<{ id: string; run?: string; verdict: string }>(opt('judge'))) judge.set(`${j.run ?? 'a'}:${j.id}`, j.verdict)
+  const judge = new Map<string, JudgeInput>()
+  if (opt('judge')) for (const j of jl<{ id: string; run?: string } & JudgeInput>(opt('judge'))) judge.set(`${j.run ?? 'a'}:${j.id}`, { verdict: j.verdict, ...('stated_value' in j ? { stated_value: j.stated_value } : {}) })
+  const outcomeOf = (it: Item, r: Row, j?: JudgeInput): Outcome =>
+    scorer === 'v2' ? outcomeV2(it as unknown as GoldItemV2, r, j).outcome : outcome(it, r, j?.verdict)
   const score = (file: string, run: string) => {
     const m = new Map<string, { outcome: Outcome; category: string }>()
     for (const r of jl<Row>(file)) {
       const it = items.get(r.id)
       // The first row of an id counts (an interrupted run resumed twice wrote some twice).
       if (it && !m.has(r.id)) {
-        m.set(r.id, { outcome: outcome(it, r, judge.get(`${run}:${r.id}`)), category: it.category ?? '-' })
+        m.set(r.id, { outcome: outcomeOf(it, r, judge.get(`${run}:${r.id}`)), category: it.category ?? '-' })
         rowsOf.get(run)!.set(r.id, r)
       }
     }
@@ -149,14 +161,15 @@ function main() {
   const line = (m: Map<string, { outcome: Outcome; category: string }>, cat: string, ids?: Set<string>) => {
     const rs = [...m].filter(([id, x]) => (cat === 'all' || x.category === cat) && (!ids || ids.has(id))).map(([, x]) => x.outcome)
     const c = (o: Outcome) => rs.filter((x) => x === o).length
-    const scored = c('correct') + c('abstained') + c('wrong')
-    return { n: rs.length, scored, correct: c('correct'), abstained: c('abstained'), wrong: c('wrong'), unscored: c('unscored'), error: c('error'),
-      score: scored ? (c('correct') - c('wrong')) / scored : null }
+    const scored = c('correct') + c('partial') + c('abstained') + c('wrong')
+    return { n: rs.length, scored, correct: c('correct'), partial: c('partial'), abstained: c('abstained'), wrong: c('wrong'), unscored: c('unscored'), error: c('error'),
+      score: scored ? (c('correct') + 0.5 * c('partial') - c('wrong')) / scored : null }
   }
-  const md: string[] = []
-  const fmt = (s: ReturnType<typeof line>) => `${s.n} | ${s.correct} | ${s.abstained} | ${s.wrong} | ${s.unscored} | ${s.error} | ${s.score === null ? '-' : s.score.toFixed(3)}`
+  const md: string[] = scorer === 'v2' ? [`Scorer v2, metrics version ${METRICS_VERSION} (eval/METRICS.md).`, ''] : []
+  const v2 = scorer === 'v2'
+  const fmt = (s: ReturnType<typeof line>) => `${s.n} | ${s.correct} | ${v2 ? `${s.partial} | ` : ''}${s.abstained} | ${s.wrong} | ${s.unscored} | ${s.error} | ${s.score === null ? '-' : s.score.toFixed(3)}`
   if (!B) {
-    md.push('| Category | n | Correct | Abstained | Wrong | Unscored | Error | Score |', '|---|---|---|---|---|---|---|---|')
+    md.push(`| Category | n | Correct | ${v2 ? 'Partial | ' : ''}Abstained | Wrong | Unscored | Error | Score |`, `|---|---|---|---|---|---|---|---|${v2 ? '---|' : ''}`)
     for (const cat of cats) md.push(`| ${cat} | ${fmt(line(A, cat))} |`)
   } else {
     const both = new Set([...A.keys()].filter((id) => B.has(id)))
