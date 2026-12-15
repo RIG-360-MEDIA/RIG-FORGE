@@ -32,10 +32,11 @@ import { placeOf } from './place'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
 import { answerModesOn } from './answer-v2/flags'
-import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, p5FinalOn, verifyV2RepairIssues } from './answer-v2/integration'
+import { currentAnswerHooks } from './answer-precedence'
+import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
 import { withoutAbsenceClaims } from './v2/absence'
 import { shortSystemHead } from './v2/prompts/answer-v2'
-import { absenceRewriteEnabled, contextV2Enabled, retrievalV2Enabled, v2Settings } from './v2/settings'
+import { contextV2Enabled, retrievalV2Enabled } from './v2/settings'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -568,8 +569,9 @@ export function buildAnswerMessages(
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   orgName: string,
 ): ModelMessage[] {
-  // P5 (plan S5.06): the answer-mode prompt, only with RAG_ANSWER_MODES on.
-  if (answerModesOn()) return modeAnswerMessages({ r, question, history, orgName, subject: SUBJECT[r.source], passagesText: renderPassages(r.passages, r.state, r.area), shown: passagesInContext(r.passages), untrustedRule: UNTRUSTED_RULE })
+  // One precedence for the prompt (lib/rag/answer-precedence.ts): P5 answer modes > E7 short head > classic.
+  const promptHook = currentAnswerHooks().prompt
+  if (promptHook === 'modes') return modeAnswerMessages({ r, question, history, orgName, subject: SUBJECT[r.source], passagesText: renderPassages(r.passages, r.state, r.area), shown: passagesInContext(r.passages), untrustedRule: UNTRUSTED_RULE })
   const caution = r.missing
     // Several topics asked, some found: answer those, never drop them all.
     ? `\nIMPORTANT: the passages give the rows for the other parts of the question, but none for ${r.missing}. Answer every part they give, in full. For ${r.missing}, give only what a passage states for this case; if none does, write one line that it should be read from the bylaws' own table for it, and never guess or borrow a figure. Do not reply ${NO_ANSWER}.`
@@ -593,7 +595,7 @@ export function buildAnswerMessages(
   // them (answerNeverNotFound). A NAS document question still says so.
   const notAnswered = r.source === 'bylaws' ? `reply with exactly ${NO_ANSWER} and nothing else` : 'say so in the first sentence'
   // E7 (plan ST1.05.02): the short fixed prompt, only with context v2 and RAG_PROMPT_VARIANT=short.
-  const head = contextV2Enabled() && v2Settings().context.promptVariant === 'short' ? shortSystemHead({
+  const head = promptHook === 'short' ? shortSystemHead({
     orgName, subject: SUBJECT[r.source], caution, state, notAnswered, noAnswerMarker: NO_ANSWER, bylaws: r.source === 'bylaws',
     hindi: /\p{Script=Devanagari}/u.test(question), givesArea, plainsOrHills: plainsOrHills(question), plotUnits: plotUnits(question), maxFar: MAX_FAR, untrustedRule: UNTRUSTED_RULE,
   }) : [
@@ -1191,11 +1193,13 @@ export function finalBylawsAnswer(text: string, r: RagRetrieval, question: strin
   guard.push(text)
   guard.end()
   const shown = shownPassages(r)
-  // P5 (plan S5.06, S5.08, S5.09): citations, calculator and verifier v2, each behind its flag.
-  if (p5FinalOn()) return withSourceLines(finalAnswerV2(guard.finish(), shown, question), shown, question)
-  const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
+  // One precedence (lib/rag/answer-precedence.ts): every stage that is on runs, in this order.
+  const { final } = currentAnswerHooks()
+  const raw = guard.finish()
+  // P5 (plan S5.06, S5.08, S5.09): citations, calculator and verifier v2 instead of the v1 figure check.
+  const checked = final.includes('p5-final') ? finalAnswerV2(raw, shown, question) : verifyAnswerNumbers({ answer: raw, passages: shown, question }).text
   // PR-C (lib/rag/v2/absence.ts): only with RAG_RETRIEVAL_V2 and RAG_ABSENCE_REWRITE on.
-  const honest = absenceRewriteEnabled() ? withoutAbsenceClaims(verified).text : verified
+  const honest = final.includes('absence-rewrite') ? withoutAbsenceClaims(checked).text : checked
   return withSourceLines(honest, shown, question)
 }
 

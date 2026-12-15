@@ -28,7 +28,7 @@ import { clarifyV2Plan } from '@/lib/assistant/clarify-v2/plan'
 import { saysDontKnow } from '@/lib/assistant/clarify-v2/policy'
 import { wantsAllCases } from './answer-v2/answer-modes'
 import { planBylawsV2, type PlanV2Context } from './v2/understand-v2'
-import { retrievalV2Enabled } from './v2/settings'
+import { currentAnswerHooks } from './answer-precedence'
 
 /** What the conversation has resolved so far, stored with each document turn. */
 export interface ConversationFilters {
@@ -180,7 +180,9 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
 
   // ── Bylaws: place, conversation state, requirement check ───────────────
   // Plan S1.06: on retrieval v2 the place is soft and only missing slots are asked (lib/rag/v2/understand-v2.ts).
-  if (retrievalV2Enabled()) return planBylawsV2({ content, previous, available, source, merged, continuing, questionFor: questionForAnswer, ...input.v2 })
+  // One precedence (lib/rag/answer-precedence.ts): retrieval v2 planner > clarify v2 > v1.
+  const planHook = currentAnswerHooks().plan
+  if (planHook === 'retrieval-v2') return planBylawsV2({ content, previous, available, source, merged, continuing, questionFor: questionForAnswer, ...input.v2 })
   const here = placesIn(content)
   const named = here.states.length === 1 ? here.states[0] : undefined
   const city = named ? here.matches.find((m) => m.city)?.city : undefined
@@ -212,7 +214,7 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
 
   const check = checkRequirements(content, full, state ?? null, here.states.length > 1)
   // P5 (plan S5.05): clarify v2, one question at a time, never re-asked, "show all cases".
-  if (clarifyV2On() && input.clarifyScope) {
+  if (planHook === 'clarify-v2' && input.clarifyScope) {
     const v2 = clarifyV2Plan({ content, merged, previous: continuing || followUp ? previous : null, scope: input.clarifyScope, turnId: input.turnId, check, full, state })
     const filters = filtersOf(full, state ?? v2.state, placeCity, v2.pending)
     if (v2.kind === 'ask') return { kind: 'reply', source, reason: 'clarify', text: v2.text, toolArgs: { query: merged, filters, clarify: v2.clarify } }
