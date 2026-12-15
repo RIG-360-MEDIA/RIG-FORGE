@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "about": "Judged (code_tree_hash, config_hash) PAIRS (plan 06 section 1, ST0.02.06). Append-only; each pair is added by a ledger row after its judged measurement. GET /api/config-status reports whether the live pair is listed here. Never answer-affecting (outside the answer closure).",
+  "pairs": []
+}
