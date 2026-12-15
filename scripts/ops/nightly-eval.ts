@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { writeAlertFile } from './lib/alert-file'
-import { medianDrift, type DriftResult } from './nightly/drift'
+import { evaluateDrift, type DriftVerdict, type ExplainRow } from './nightly/drift-rule'
 import { HoldoutRefused, loadSplit } from './nightly/splits'
 import { failedRow, parseSeries, rowsForResult, SERIES_HEADER, toCsvLines, type HarnessResult, type RunContext, type SeriesRow } from './nightly/series'
 
@@ -85,10 +85,14 @@ function main(): number {
     notes.push(`${s.split}: ${got[0]!.status}${note ? ` (${note})` : ''}${got[0]!.reason ? ` - ${got[0]!.reason}` : ''}`)
   }
 
-  const drift: DriftResult[] = rows
+  // ST7.01.05: EXPLAIN rows (ledger export) and last gate values, when provided.
+  const readJson = <T,>(file: string | undefined, dflt: T): T => (file && fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as T) : dflt)
+  const explains = readJson<ExplainRow[]>(process.env.NIGHTLY_EXPLAIN_FILE, [])
+  const gates = readJson<Record<string, Record<string, number>>>(process.env.NIGHTLY_GATE_FILE, {})
+  const drift: DriftVerdict[] = rows
     .filter((r) => r.status === 'OK' && r.metric === config.primaryMetric && config.driftSplits.includes(r.split))
-    .map((r) => medianDrift(history, r))
-  const drops = drift.filter((d) => d.drop)
+    .map((r) => evaluateDrift({ history, today: r, gateValue: gates[r.split]?.[r.metric] ?? null, explains }))
+  const drops = drift.filter((d) => d.status === 'OPEN' || d.status === 'REGRESSION')
   const failed = rows.filter((r) => r.status === 'FAILED')
 
   if (!fs.existsSync(seriesPath)) fs.writeFileSync(seriesPath, SERIES_HEADER.join(',') + '\n')
@@ -103,15 +107,15 @@ function main(): number {
     `Code ${base.codeSha.slice(0, 12) || '?'}; code_tree_hash ${base.codeTreeHash.slice(0, 12) || 'n/a'}; config_hash ${base.configHash.slice(0, 12) || 'n/a'}. Splits: BY-DEV, BY-VAL, NAS-DEV only (no holdout).`, '',
     '| split | status | collection | metric | value | 95% CI | n | excluded | note |', '|---|---|---|---|---|---|---|---|---|',
     ...rows.map((r) => `| ${r.split} | ${r.status} | ${r.collection || '-'} | ${r.metric || '-'} | ${pct(r.value)} | ${r.low === null ? '-' : `${pct(r.low)}-${pct(r.high)}`} | ${r.n} | ${r.excluded} | ${r.reason || ''} |`),
-    '', '## Drift (primary metric vs 7-night median; alert when down > 2 points)', '',
-    ...(drift.length ? drift.map((d) => `- ${d.split} ${d.metric}: ${pct(d.today)} vs median ${pct(d.median)} over ${d.nights} nights (delta ${d.delta === null ? 'n/a' : d.delta.toFixed(2)})${d.drop ? ' **DROP**' : ''}`) : ['- no OK rows for the primary metric']),
+    '', '## Drift (primary metric vs 7-night median and last gate; alert when down > 2 points, n >= 100, unexplained)', '',
+    ...(drift.length ? drift.map((d) => `- ${d.split} ${d.metric}: ${pct(d.value)}; vs median ${d.vsMedian === null ? 'n/a' : d.vsMedian.toFixed(2)}; vs gate ${d.vsGate === null ? 'n/a' : d.vsGate.toFixed(2)}: **${d.status}**${d.explainedBy ? ` (${d.explainedBy})` : ''}${d.note ? ` - ${d.note}` : ''}`) : ['- no OK rows for the primary metric']),
     '', '## Run notes', '', ...notes.map((n) => `- ${n}`),
     '', '## Guard log', '', ...(guardLines.length ? guardLines.map((l) => `    ${l}`) : ['    (none)']), '',
   ].join('\n')
   fs.writeFileSync(path.join(out, 'report.md'), md)
 
   if (process.env.NIGHTLY_ALERTS !== '0') {
-    writeAlertFile({ id: 'AL-11', ok: !drops.length, severity: 'warn', maxAgeH: 50, msg: drops.length ? `quality drift: ${drops.map((d) => `${d.split} ${d.metric} ${pct(d.today)} vs median ${pct(d.median)}`).join('; ')} (RB-10)` : 'nightly drift: no drop > 2 points' })
+    writeAlertFile({ id: 'AL-11', ok: !drops.length, severity: 'warn', maxAgeH: 50, msg: drops.length ? `quality drift: ${drops.map((d) => `${d.split} ${d.metric} ${pct(d.value)} (${d.status}: vs median ${d.vsMedian ?? 'n/a'}, vs gate ${d.vsGate ?? 'n/a'})`).join('; ')} (RB-10)` : 'nightly drift: no drop > 2 points' })
     writeAlertFile({ id: 'AL-12', ok: !failed.length, severity: 'warn', maxAgeH: 50, msg: failed.length ? `nightly run FAILED for ${failed.map((r) => `${r.split} (${r.reason})`).join('; ')} (RB-11)` : 'nightly run ok' })
   }
   console.log(`nightly ${date}: ${rows.length} rows, ${failed.length} failed, ${drops.length} drops -> ${out}`)
