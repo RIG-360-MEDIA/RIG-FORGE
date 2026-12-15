@@ -41,3 +41,20 @@ test('stale reindex run alone does not refuse (interrupted run, as before)', () 
   const d = decideDeploy({ now, runs: [{ ...run, heartbeatAt: ago(11 * 60_000) }] })
   assert.equal(d.ok, true)
 })
+
+// Red-team RT-P0A-03 and -23: the lock check fails closed when it cannot see the lock table.
+test('RT-P0A-03: lock table present but the sentinel row is invisible (RLS, no policy) -> refuse', () => {
+  const d = decideDeploy({ now, lockTable: { present: true, sentinelVisible: false, required: true } })
+  assert.equal(d.ok, false); assert.equal(d.code, 2); assert.ok(d.lines.some((l: string) => l.includes('sentinel')))
+})
+test('RT-P0A-23: lock table required but missing -> refuse', () => {
+  const d = decideDeploy({ now, lockTable: { present: false, sentinelVisible: false, required: true } })
+  assert.equal(d.ok, false); assert.equal(d.code, 2)
+})
+test('RT-P0A-23: lock table not required (pre OWN-08, box scripts) and missing -> note, OK', () => {
+  const d = decideDeploy({ now, lockTable: { present: false, sentinelVisible: false, required: false } })
+  assert.equal(d.ok, true); assert.ok(d.lines.some((l: string) => l.includes('not present')))
+})
+test('lock table present, sentinel visible, nothing held -> OK', () => {
+  assert.equal(decideDeploy({ now, lockTable: { present: true, sentinelVisible: true, required: true } }).ok, true)
+})
