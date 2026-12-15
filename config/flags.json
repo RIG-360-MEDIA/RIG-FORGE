@@ -13,11 +13,11 @@
     "ASSISTANT_REQUEST_TIMEOUT_MS": { "kind": "number", "default": 45000, "readBy": "lib/llm/stream.ts" },
     "ASSISTANT_DISABLE_TOOL_SUBSET": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/assistant/ai-sdk-tools.ts" },
     "LOCAL_LLM_TIMEOUT_MS": { "kind": "number", "default": 25000, "readBy": "lib/llm/provider.ts" },
-    "LOCAL_LLM_MODEL": { "kind": "string", "default": "forgie", "readBy": "lib/llm/provider.ts" },
-    "OPENAI_MODEL": { "kind": "string", "default": "gpt-4.1-mini", "readBy": "lib/llm/provider.ts" },
-    "GROQ_MODEL": { "kind": "string", "default": "llama-3.3-70b-versatile", "readBy": "lib/llm/provider.ts" },
-    "GEMINI_MODEL": { "kind": "string", "default": "gemini-1.5-flash", "readBy": "lib/llm/provider.ts" },
-    "CEREBRAS_MODEL": { "kind": "string", "default": "llama-3.3-70b", "readBy": "lib/llm/provider.ts" },
+    "LOCAL_LLM_MODEL": { "kind": "string", "default": "forgie", "readBy": "lib/llm/router-config.ts" },
+    "OPENAI_MODEL": { "kind": "string", "default": "gpt-4.1-mini", "readBy": "lib/llm/router-config.ts" },
+    "GROQ_MODEL": { "kind": "string", "default": "llama-3.3-70b-versatile", "readBy": "lib/llm/router-config.ts" },
+    "GEMINI_MODEL": { "kind": "string", "default": "gemini-1.5-flash", "readBy": "lib/llm/router-config.ts" },
+    "CEREBRAS_MODEL": { "kind": "string", "default": "llama-3.3-70b", "readBy": "lib/llm/router-config.ts" },
     "HF_EMBEDDING_MODEL": { "kind": "string", "default": "BAAI/bge-small-en-v1.5", "readBy": "lib/rag/embeddings.ts" },
     "HF_EMBEDDING_DIM": { "kind": "number", "default": 384, "readBy": "lib/rag/embeddings.ts" },
     "HF_QUERY_PREFIX": { "kind": "string", "default": null, "whenUnset": "derived from the embedding model", "readBy": "lib/rag/embeddings.ts" },
@@ -40,6 +40,15 @@
     "RAG_CORE_XLIT_TIMEOUT_MS": { "kind": "number", "default": 4000, "readBy": "lib/rag/hybrid.ts" },
     "RAG_CORE_RERANK_TIMEOUT_MS": { "kind": "number", "default": 15000, "readBy": "lib/rag/hybrid.ts" },
     "RAG_ANSWER_MAX_OUTPUT_TOKENS": { "kind": "number", "default": 4000, "readBy": "lib/rag/answer.ts" },
-    "RAG_ANSWER_LOCAL_FIRST": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/rag/answer.ts" }
+    "RAG_ANSWER_LOCAL_FIRST": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/rag/answer.ts" },
+    "LLM_ROUTER_V2": { "kind": "switch", "default": null, "whenUnset": "off", "readBy": "lib/llm/router-config.ts" },
+    "ANSWER_PROVIDER_ORDER": { "kind": "list", "default": null, "whenUnset": "ASSISTANT_PROVIDER_ORDER", "readBy": "lib/llm/router-config.ts" },
+    "LLM_PROVIDER_TERMS": { "kind": "string", "default": null, "whenUnset": "every cloud provider tier unknown, no no-training record", "readBy": "lib/llm/router-config.ts" },
+    "LLM_DATA_CLASS_POLICY": { "kind": "string", "default": null, "whenUnset": "lib/llm/egress.ts DEFAULT_CLASS_POLICIES", "readBy": "lib/llm/router-config.ts" },
+    "LLM_BREAKER_FAILURES": { "kind": "number", "default": 3, "readBy": "lib/llm/router-config.ts" },
+    "LLM_BREAKER_OPEN_MS": { "kind": "number", "default": 30000, "readBy": "lib/llm/router-config.ts" },
+    "LLM_BREAKER_WINDOW_MS": { "kind": "number", "default": null, "whenUnset": "no sliding window", "readBy": "lib/llm/router-config.ts" },
+    "LLM_FIRST_TOKEN_TIMEOUT_MS_LOCAL": { "kind": "number", "default": 20000, "readBy": "lib/llm/router-config.ts" },
+    "LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD": { "kind": "number", "default": 15000, "readBy": "lib/llm/router-config.ts" }
   }
 }
