@@ -16,6 +16,7 @@ import { QdrantClient } from '@qdrant/js-client-rest'
 import { cleanPassage } from './chunk'
 import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
 import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
+import { aliasTarget } from './aliases'
 import { checkIndexVersion } from './index-version'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
@@ -37,7 +38,7 @@ let client: QdrantClient | null = null
 let writeClient: QdrantClient | null = null
 
 /** For searches and reads (may hold the read-only key). */
-function getClient(): QdrantClient {
+export function getClient(): QdrantClient {
   client ??= makeClient(QDRANT_API_KEY)
   return client
 }
@@ -118,13 +119,17 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       if (problems.length) throw new SearchIndexUnavailableError(collection, `search settings: ${problems.join('; ')}`)
       const c = getClient()
       const { exists } = await c.collectionExists(collection)
-      if (!exists) {
+      // Plan ST1.02.02: the setting may name an alias (bylaws_live); its
+      // target is checked. An alias that resolves to nothing fails closed.
+      const target = exists ? collection : await aliasTarget(c, collection)
+      if (!target) {
         if (!mayCreate(collection)) throw new SearchIndexUnavailableError(collection, 'it does not exist')
         await getWriteClient().createCollection(collection, {
           vectors: { size: EMBEDDING_DIM, distance: 'Cosine' },
         })
       } else {
-        const size = vectorSize(await c.getCollection(collection).catch(() => null))
+        if (target !== collection && !(await c.collectionExists(target)).exists) throw new SearchIndexUnavailableError(collection, `its alias points at "${target}", which does not exist`)
+        const size = vectorSize(await c.getCollection(target).catch(() => null))
         if (size !== null && size !== EMBEDDING_DIM) {
           throw new SearchIndexUnavailableError(
             collection,
@@ -133,7 +138,7 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
         }
         // Gap F3: the registry says what built this index; the app must match.
         const prefixes = inputPrefixes()
-        const mismatches = await checkIndexVersion(collection, {
+        const mismatches = await checkIndexVersion(target, {
           embedder: process.env.HF_EMBEDDING_MODEL?.trim() ?? '', dims: EMBEDDING_DIM,
           queryPrefix: prefixes.query, passagePrefix: prefixes.passage,
         })
@@ -147,10 +152,10 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       // also upgrades collections created before these were added.
       const w = getWriteClient()
       await Promise.all([
-        w.createPayloadIndex(collection, { field_name: 'organizationId', field_schema: 'keyword', wait: true }),
-        w.createPayloadIndex(collection, { field_name: 'server', field_schema: 'keyword', wait: true }),
-        w.createPayloadIndex(collection, { field_name: 'path', field_schema: 'keyword', wait: true }),
-        w.createPayloadIndex(collection, { field_name: 'chunkIndex', field_schema: 'integer', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'organizationId', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'server', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'path', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'chunkIndex', field_schema: 'integer', wait: true }),
       ].map((p) => p.catch(() => {})))
     })().catch((e) => {
       collectionReady.delete(collection) // allow retry on next call
@@ -188,7 +193,7 @@ async function withCollection<T>(collection: string, op: () => Promise<T>): Prom
  * passage are masked, before the text can reach a model, a log or the screen.
  */
 let maskedTotal = 0
-function guardPayload(pl: ChunkPayload): ChunkPayload | null {
+export function guardPayload(pl: ChunkPayload): ChunkPayload | null {
   if (!pl || isIdentityDocument(pl.path) || isIdentityDocument(pl.fileName)) return null
   const masked = maskSensitive(cleanPassage(pl.text ?? ''))
   if (anyFound(masked.found)) {
