@@ -1,68 +1,70 @@
-// Run before every deploy of main (gap F13, plan ST0.02.04 / C-04). A deploy restarts
-// the app, which kills a bylaws or NAS reindex running inside it, and a deploy during a
-// t3 index build can serve code against a half-built index. This refuses (exit 1) while
-// either is running, and refuses (exit 2) when the database cannot be read.
+// Run before every forward deploy of main (gap F13, plan ST0.02.04 / C-04). A deploy
+// restarts the app, which kills a bylaws or NAS reindex running inside it, and a deploy
+// during a t3 index build can serve code against a half-built index. This refuses (exit 1)
+// while either is running, and refuses (exit 2) when the database cannot be read or the
+// build-lock table cannot be seen (missing when required, or its sentinel row invisible).
 //
-//   node scripts/deploy-check.mjs [--env .env] [--rollback <commit-sha>]
+//   node scripts/deploy-check.mjs [--env <file>] [--require-lock-table]
 //
-// Reads the production database in a READ ONLY transaction and prints only statuses and
-// times. The decision itself is the pure function in scripts/ops/deploy-decision.mjs
-// (unit-tested). --rollback: allowed even during a build only for a commit listed in
-// config/judged-hashes.json as previously served with its (code_tree_hash, config_hash)
-// pair (rollback class, plan 06 LG-3); anything else marked rollback is refused.
+// Database URL, in this order: an explicit --env file (DEPLOY_CHECK_DATABASE_URL, DIRECT_URL
+// or DATABASE_URL in it); else the DEPLOY_CHECK_DATABASE_URL environment variable (the
+// deploy workflow's read-only role); else .env. The source used is printed, never the URL.
+// Reads in a READ ONLY transaction and prints only statuses and times. The decision is the
+// pure function in scripts/ops/deploy-decision.mjs (unit-tested); the read is
+// scripts/ops/deploy-read.mjs (integration-tested against Postgres as the read-only role).
+//
+// Rollback deploys are NOT decided here: the deploy workflow (scripts/ops/deploy-gate.mjs)
+// verifies them from GitHub's own run history and origin/main, never from a local file.
 import fs from 'node:fs'
-import { PrismaClient } from '@prisma/client'
 import { decideDeploy } from './ops/deploy-decision.mjs'
+import { readDeployState } from './ops/deploy-read.mjs'
 
-const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined)
-const envFile = arg('--env') ?? '.env'
-const fileEnv = fs.existsSync(envFile)
-  ? Object.fromEntries(fs.readFileSync(envFile, 'utf8').split(/\r?\n/)
-    .map((l) => l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?(.*?)"?\s*$/)).filter(Boolean).map((m) => [m[1], m[2]]))
-  : {}
-// In the deploy workflow the URL comes from the environment (a read-only role), not a file.
-const url = process.env.DEPLOY_CHECK_DATABASE_URL || fileEnv.DIRECT_URL || fileEnv.DATABASE_URL
-const rollbackSha = arg('--rollback')
+const argv = process.argv.slice(2)
+if (argv.includes('--rollback')) {
+  console.error('deploy-check: --rollback is no longer accepted here; rollbacks go through the Deploy workflow (scripts/ops/deploy-gate.mjs), which verifies them against the served-commit history.')
+  process.exit(2)
+}
+const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
+const parseEnvFile = (file) => Object.fromEntries(fs.readFileSync(file, 'utf8').split(/\r?\n/)
+  .map((l) => l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?(.*?)"?\s*$/)).filter(Boolean).map((m) => [m[1], m[2]]))
+const fromFile = (vars) => vars.DEPLOY_CHECK_DATABASE_URL || vars.DIRECT_URL || vars.DATABASE_URL
 
-function rollbackInput(sha) {
-  if (!sha) return null
-  let entries = []
-  try { entries = JSON.parse(fs.readFileSync('config/judged-hashes.json', 'utf8')).pairs ?? [] } catch { entries = [] }
-  const e = entries.find((p) => p.commit === sha)
-  return { claimed: true, previouslyServed: !!e?.served, pairRecorded: !!(e?.code_tree_hash && e?.config_hash) }
+function databaseUrl() {
+  const explicit = arg('--env')
+  if (explicit) {
+    if (!fs.existsSync(explicit)) return { error: `env file ${explicit} not found` }
+    const url = fromFile(parseEnvFile(explicit))
+    return url ? { url, source: `--env ${explicit}` } : { error: `no DEPLOY_CHECK_DATABASE_URL, DIRECT_URL or DATABASE_URL in ${explicit}` }
+  }
+  if (process.env.DEPLOY_CHECK_DATABASE_URL) return { url: process.env.DEPLOY_CHECK_DATABASE_URL, source: 'env DEPLOY_CHECK_DATABASE_URL' }
+  const url = fs.existsSync('.env') ? fromFile(parseEnvFile('.env')) : undefined
+  return url ? { url, source: '.env' } : { error: 'no DEPLOY_CHECK_DATABASE_URL in the environment and no database URL in .env' }
 }
 
-const input = { now: Date.now(), rollback: rollbackInput(rollbackSha) }
-if (!input.rollback) {
-  if (!url) {
-    console.error(`deploy-check: no DEPLOY_CHECK_DATABASE_URL, DIRECT_URL or DATABASE_URL (env file ${envFile})`)
-    process.exit(2)
-  }
-  const db = new PrismaClient({ datasourceUrl: url })
-  try {
-    const { runs, locks } = await db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
-      const runs = await tx.$queryRawUnsafe(`
-        SELECT 'bylaws' AS kind, "startedAt", "heartbeatAt" FROM public."BylawsReindexRun" WHERE status::text = 'RUNNING'
-        UNION ALL
-        SELECT 'nas', "startedAt", "heartbeatAt" FROM public."NasReindexRun" WHERE status::text = 'RUNNING'`)
-      const [{ present }] = await tx.$queryRawUnsafe(`SELECT to_regclass('public."ForgeBuildLock"') IS NOT NULL AS present`)
-      const locks = present
-        ? await tx.$queryRawUnsafe(`SELECT id, kind, holder, "startedAt", "heartbeatAt" FROM public."ForgeBuildLock" WHERE "releasedAt" IS NULL`)
-        : []
-      if (!present) console.log('deploy-check: note - ForgeBuildLock table not present yet (SQL 2026-12-15-forge-build-lock.sql pending, OWN-08); build locks not checked.')
-      return { runs, locks }
-    })
-    input.runs = runs
-    input.locks = locks
-  } catch (e) {
-    input.dbError = e instanceof Error ? e.message.split('\n')[0] : String(e)
-  } finally {
-    await db.$disconnect()
-  }
+const db = databaseUrl()
+if (db.error) {
+  console.error(`deploy-check: REFUSE - ${db.error}`)
+  process.exit(2)
+}
+console.log(`deploy-check: database URL from ${db.source}`)
+
+const input = { now: Date.now() }
+// Prisma is imported only here, so a broken install never blocks the scripts that do not read the DB.
+const { PrismaClient } = await import('@prisma/client')
+const client = new PrismaClient({ datasourceUrl: db.url })
+try {
+  const s = await readDeployState(client)
+  input.runs = s.runs
+  input.locks = s.locks
+  input.lockTable = { ...s.lockTable, required: argv.includes('--require-lock-table') }
+} catch (e) {
+  // The run log is public (public repo): no URL or host name in the message.
+  input.dbError = (e instanceof Error ? e.message.split('\n')[0] : String(e))
+    .replace(/postgres(?:ql)?:\/\/\S+/gi, '<db-url>').replace(/\b[\w-]+(?:\.[\w-]+)+(?::\d+)?\b/g, '<db-host>')
+} finally {
+  await client.$disconnect()
 }
 
 const d = decideDeploy(input)
 for (const l of d.lines) (d.ok ? console.log : console.error)(l)
-if (d.alert) console.log('::warning::deploy-check rollback-class decision; alert raised')
 process.exit(d.code)

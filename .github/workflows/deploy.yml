@@ -1,11 +1,20 @@
 # Plan ST0.02.04 (C-04, OWN-21): production deploys go through deploy-check.
-# After the owner turns off Render auto-deploy and stores the deploy hook (OWN-21),
-# a push to main deploys only when deploy-check passes: no reindex RUNNING, no t3
-# build lock held, database readable. Until then (no RENDER_DEPLOY_HOOK secret) this
-# job only reports the check, and Render still auto-deploys.
-# Rollback class: run this workflow by hand with `rollback_sha` set to a commit that
-# production served before and whose hash pair is in config/judged-hashes.json; it
-# deploys without waiting for the build lock or CI, and raises an alert.
+# Every decision is in scripts/ops/deploy-gate.mjs (unit-tested, tests/unit/deploy-gate.test.ts);
+# this file only prepares the runner and passes secrets and inputs through env (never
+# through ${{ }} inside a shell script). Modes:
+#   no secrets yet        nothing checked or triggered; Render auto-deploy still on
+#   DB secret only        deploy-check reports
+#   hook secret set       the DB secret is mandatory (missing -> job fails, nothing deployed);
+#                         a push waits for CI (check, services, build, migrations, security)
+#                         to be green on that commit, is skipped if main moved on, runs
+#                         deploy-check --require-lock-table, then calls the Render hook
+#   rollback (dispatch)   rollback_sha must be a commit production served (a successful
+#                         post-deploy.yml run on main for it) whose recomputed
+#                         (code_tree_hash, config_hash) pair is in config/judged-hashes.json
+#                         on origin/main; skips CI and the build lock; always alerted
+# Runs only from main: dispatches from any other ref are refused by the job condition.
+# Owner (OWN-21): environment "production" with deployment branches limited to main, and
+# the hook and DB secrets stored in it. docs/quality/DEPLOY-RULES.md.
 name: Deploy
 
 on:
@@ -14,51 +23,55 @@ on:
   workflow_dispatch:
     inputs:
       rollback_sha:
-        description: Previously served commit to roll back to (rollback class)
+        description: Full 40-hex SHA of a commit production served before (rollback class); empty for a normal deploy
         required: false
+        default: ''
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  issues: write
+
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A rollback needs only node and git (RT-P0A-21): no install, no Prisma.
+      - if: inputs.rollback_sha == ''
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec prisma generate
+          cache: ${{ inputs.rollback_sha == '' && 'pnpm' || '' }}
+      - if: inputs.rollback_sha == ''
+        run: pnpm install --frozen-lockfile
+      - if: inputs.rollback_sha == ''
+        run: pnpm exec prisma generate
 
-      - name: deploy-check (read-only role)
+      - name: Deploy gate
         env:
-          DEPLOY_CHECK_DATABASE_URL: ${{ secrets.DEPLOY_CHECK_DATABASE_URL }}
           ROLLBACK_SHA: ${{ inputs.rollback_sha }}
-        run: |
-          if [ -z "$DEPLOY_CHECK_DATABASE_URL" ] && [ -z "$ROLLBACK_SHA" ]; then
-            echo "::warning::DEPLOY_CHECK_DATABASE_URL not set yet (OWN-21); deploy-check skipped"
-            exit 0
-          fi
-          if [ -n "$ROLLBACK_SHA" ]; then node scripts/deploy-check.mjs --rollback "$ROLLBACK_SHA"; else node scripts/deploy-check.mjs; fi
-
-      - name: Trigger the Render deploy hook
-        env:
           RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
-        run: |
-          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
-            echo "::notice::RENDER_DEPLOY_HOOK not set (OWN-21 pending): Render auto-deploy is still on; nothing triggered here"
-            exit 0
-          fi
-          # Render deploy hooks take ?ref=<commit> to deploy a given commit (verify once on
-          # the first real rollback drill, ST0.02.06); a forward deploy uses this run's commit.
-          REF="${{ inputs.rollback_sha || github.sha }}"
-          case "$RENDER_DEPLOY_HOOK" in *\?*) SEP='&';; *) SEP='?';; esac
-          curl -fsS -X POST "${RENDER_DEPLOY_HOOK}${SEP}ref=${REF}" -o /dev/null
-          echo "deploy triggered for ${REF}"
+          DEPLOY_CHECK_DATABASE_URL: ${{ secrets.DEPLOY_CHECK_DATABASE_URL }}
+          DEPLOY_ALERT_TELEGRAM_TOKEN: ${{ secrets.DEPLOY_ALERT_TELEGRAM_TOKEN }}
+          DEPLOY_ALERT_TELEGRAM_CHAT: ${{ secrets.DEPLOY_ALERT_TELEGRAM_CHAT }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CI_WAIT_MINUTES: '45'
+        run: node scripts/ops/deploy-gate.mjs

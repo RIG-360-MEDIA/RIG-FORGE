@@ -14,6 +14,9 @@
 #   DEPLOYED_SHA, MANIFEST.sha256, rag-core.log, watchdog.log
 # Cron (added once, if missing): @reboot + every minute ensure-running.sh.
 # Nothing is deleted: a failed deploy leaves `current` where it was.
+# Refuses while a reindex runs or a t3 build holds the build lock (scripts/deploy-check.mjs,
+# plan ST0.02.04, red-team RT-P0A-14e): rag-core serves every answer, and t3 is the build box.
+# FORCE=1 overrides (an emergency fix; say so in the deploy note).
 set -euo pipefail
 
 REF="${1:-HEAD}"
@@ -23,6 +26,10 @@ SHA="$(git rev-parse --short=12 "$REF")"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 REL="$SHA-$STAMP"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -i "$KEY" "$BOX")
+
+if [ "${FORCE:-0}" != "1" ]; then
+  node scripts/deploy-check.mjs || { echo "rag-core deploy: refused by deploy-check (reindex or build running, or DB unreadable); FORCE=1 to override"; exit 1; }
+fi
 
 echo "rag-core deploy: shipping $SHA"
 git -c core.autocrlf=false archive "$REF" services/rag-core \
