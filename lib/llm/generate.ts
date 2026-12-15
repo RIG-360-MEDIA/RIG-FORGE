@@ -18,9 +18,11 @@ import {
   selectNextModel,
   reportRateLimit,
   type ProviderName,
+  type SelectedModel,
 } from './provider'
 import { isTimeoutError, providerBreakers } from './circuit-breaker'
 import { effectiveDataClass, type DataClass } from './egress'
+import { requestTimeoutMs } from './timeouts'
 
 export interface ToolCallRecord {
   name: string
@@ -48,7 +50,6 @@ const MAX_FALLBACK_ATTEMPTS = 10
 const MAX_TOOL_STEPS = 3         // up to 3 tool calls per LLM turn
 // Phase-0 reliability guardrails (see lib/llm/stream.ts).
 const MAX_OUTPUT_TOKENS = Number(process.env.ASSISTANT_MAX_OUTPUT_TOKENS ?? 800)
-const REQUEST_TIMEOUT_MS = Number(process.env.ASSISTANT_REQUEST_TIMEOUT_MS ?? 45_000)
 
 export interface GenerateOptions {
   /** Optional tools the LLM may call mid-generation. */
@@ -100,7 +101,7 @@ export async function generate(
           messages: convo,
           temperature: 0.85,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
-          abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          abortSignal: AbortSignal.timeout(requestTimeoutMs()),
           ...(options.tools && {
             tools: options.tools,
             stopWhen: stepCountIs(MAX_TOOL_STEPS),
@@ -119,7 +120,7 @@ export async function generate(
           messages: convo,
           temperature: 0.85,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
-          abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          abortSignal: AbortSignal.timeout(requestTimeoutMs()),
         })
       }
 
@@ -190,6 +191,28 @@ export async function generate(
 // option. Returns undefined when there are none (so we can conditionally
 // spread it). System messages always carry string content in our usage; the
 // typeof guard keeps TypeScript happy against the ModelMessage union.
+/**
+ * One completion, no tools, on a model the caller already chose with
+ * selectNextModel({ dataClass }), which applied the egress gate for that class
+ * (RT-B-08). For callers that keep their own retry loop (proposals), so no
+ * caller outside lib/llm imports the AI SDK's generateText directly and the
+ * call-site scan sees the class at the selection.
+ */
+export async function completeOnce(
+  selection: Pick<SelectedModel, 'model'>,
+  params: { system?: string; messages: ModelMessage[]; temperature?: number; maxOutputTokens?: number; timeoutMs: number },
+): Promise<{ text: string }> {
+  const r = await generateText({
+    model: selection.model,
+    ...(params.system && { system: params.system }),
+    messages: params.messages,
+    temperature: params.temperature,
+    maxOutputTokens: params.maxOutputTokens,
+    abortSignal: AbortSignal.timeout(params.timeoutMs),
+  })
+  return { text: r.text }
+}
+
 function extractSystem(messages: ModelMessage[]): string | undefined {
   const parts = messages
     .filter((m) => m.role === 'system')

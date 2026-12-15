@@ -28,6 +28,7 @@ import { providerBreakers } from './circuit-breaker'
 import { lifecycleWarnings } from './model-lifecycle'
 import { gatedOrder, type DataClass } from './egress'
 import { getRouterConfig, type ProviderName } from './router-config'
+import { localLlmTimeoutMs } from './timeouts'
 
 export type { ProviderName } from './router-config'
 
@@ -85,14 +86,13 @@ function initPools(): Map<ProviderName, ProviderPool> {
     // (measured 3/5 empty at 5 concurrent). A down box still fails fast because
     // the Cloudflare tunnel 502s immediately, so this longer budget only
     // affects genuinely-queued work.
-    const localTimeoutMs = Number(process.env.LOCAL_LLM_TIMEOUT_MS ?? 25_000)
     // When the box is fronted by a Cloudflare Tunnel behind Access, Render must
     // present a service token so Cloudflare's edge lets the request through.
     // Absent (e.g. direct Tailscale in local dev) → no headers, unchanged.
     const cfAccessId = process.env.CF_ACCESS_CLIENT_ID?.trim()
     const cfAccessSecret = process.env.CF_ACCESS_CLIENT_SECRET?.trim()
     const localFetch: typeof fetch = (input, init) => {
-      const signals = [init?.signal, AbortSignal.timeout(localTimeoutMs)].filter(Boolean) as AbortSignal[]
+      const signals = [init?.signal, AbortSignal.timeout(localLlmTimeoutMs())].filter(Boolean) as AbortSignal[]
       const headers = new Headers(init?.headers)
       if (cfAccessId && cfAccessSecret) {
         headers.set('CF-Access-Client-Id', cfAccessId)

@@ -1284,7 +1284,7 @@ async function main() {
     check('a follow-up is put to the model with the merged question',
       ans.questionForAnswer('and for commercial?', 'setback (commercial) for a 200 sq m plot') === 'and for commercial?\n(That is: setback (commercial) for a 200 sq m plot)')
     check('a standalone question is put to the model as asked', ans.questionForAnswer('FAR for 2000 sq m', 'FAR for 2000 sq m') === 'FAR for 2000 sq m')
-    check('answers have room for Gemini\'s reasoning plus a long answer (not 1,200 tokens)', ans.ANSWER_MAX_OUTPUT_TOKENS >= 3000)
+    check('answers have room for Gemini\'s reasoning plus a long answer (not 1,200 tokens)', ans.answerMaxOutputTokens() >= 3000)
     const kinds = ans.renderPassages([
       { server: 'WD', path: '/a', fileName: 'Time-saver Standards for Building Types.pdf', chunkIndex: 0, score: 0.8, text: '3 to 9 car spaces per 1000 sq ft' },
       { server: 'WD', path: '/b', fileName: '202504161857302632Bylaws_160425.pdf', chunkIndex: 0, score: 0.8, text: 'Shopping mall 3 / 100 sqm' },

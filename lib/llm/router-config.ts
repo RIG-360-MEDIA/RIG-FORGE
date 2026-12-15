@@ -20,6 +20,7 @@
  */
 import { FLAG_DEFINITIONS, parseSwitch, resolveFlags, type FlagDefinition, type FlagSource, type FlagValue } from '../config/flags'
 import UNCLASSED_CALL_SITES from './unclassed-call-sites.json'
+import { currentOverrides } from '../config/overrides'
 
 export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
 export const PROVIDER_NAMES: readonly ProviderName[] = ['openai', 'local', 'groq', 'gemini', 'cerebras']
@@ -62,7 +63,11 @@ export interface RouterConfig {
   routerV2: boolean
   /** Order for the non-RAG assistant features; unchanged by this stage (RT3-16). */
   assistantOrder: ProviderName[]
-  /** Order for RAG answer calls (bylaws, NAS). Defaults to the assistant order. */
+  /**
+   * Order for RAG answer calls (bylaws, NAS). Unset: the assistant order with
+   * v2 off; with v2 on, the local host first (the t7 27B, D-02, bundle B2)
+   * then the other assistant members as failover.
+   */
   answerOrder: ProviderName[]
   models: Record<ProviderName, string>
   terms: Record<ProviderName, ProviderTerms>
@@ -205,6 +210,16 @@ function parseClassPolicies(raw: Raw): Record<string, EgressPolicy> {
   return out
 }
 
+/**
+ * Bundle B2 (D-02): the answer chain puts the local host (the 27B) first and
+ * keeps every other member in its order as failover. Only used when router v2
+ * is on and ANSWER_PROVIDER_ORDER is unset; the egress gate still drops
+ * members a data class does not allow.
+ */
+export function localFirst(order: readonly ProviderName[]): ProviderName[] {
+  return ['local', ...order.filter((p) => p !== 'local')]
+}
+
 /** Builds the config from an env (plus overrides). Throws RouterConfigError on an invalid value. */
 export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {}): RouterConfig {
   const defs = opts.definitions ?? FLAG_DEFINITIONS
@@ -236,7 +251,9 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
   // this stage leaves the non-RAG features unchanged); shown here for status.
   const assistantOrder = parseOrder(read('ASSISTANT_PROVIDER_ORDER') ?? DEFAULT_ASSISTANT_ORDER)
   const answerRaw = read('ANSWER_PROVIDER_ORDER')
-  const answerOrder = answerRaw === undefined ? assistantOrder : parseOrder(answerRaw)
+  const answerOrder = answerRaw !== undefined
+    ? parseOrder(answerRaw)
+    : routerV2 ? localFirst(assistantOrder) : assistantOrder
   if (answerRaw !== undefined && answerOrder.length === 0) {
     throw new RouterConfigError('ANSWER_PROVIDER_ORDER names no known provider')
   }
@@ -281,20 +298,45 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
   }
 }
 
-let cached: RouterConfig | null = null
+let cached: { key: string; config: RouterConfig } | null = null
+let pinned: RouterConfig | null = null
 
-/** The process-wide config, read once (start-up semantics of D-21). */
+/** The kill-switch overrides that touch the router's flags (sorted, so equal sets give equal keys). */
+function routerOverrides(): Record<string, string> {
+  const all = currentOverrides()
+  return Object.fromEntries(ROUTER_FLAG_NAMES.filter((n) => n in all).sort().map((n) => [n, all[n]]))
+}
+
+/**
+ * The process-wide config: read from flags.json and env once (start-up
+ * semantics of D-21), and rebuilt when the kill-switch overrides of a router
+ * flag change (LLM_ROUTER_V2 is a quality flag: the B0 preset turns it off
+ * with no restart). If a new override set cannot be built, the last good
+ * config stays and the error is logged; the kill-switch only accepts judged
+ * sets and the B0 preset, which always build.
+ */
 export function getRouterConfig(): RouterConfig {
-  if (!cached) cached = buildRouterConfig(process.env)
-  return cached
+  if (pinned) return pinned
+  const overrides = routerOverrides()
+  const key = JSON.stringify(overrides)
+  if (cached && cached.key === key) return cached.config
+  try {
+    cached = { key, config: buildRouterConfig(process.env, { overrides }) }
+  } catch (e) {
+    if (!cached) throw e
+    console.error('[router-config] kill-switch override set could not be applied; keeping the last config:', e instanceof Error ? e.message : e)
+  }
+  return cached!.config
 }
 
 /** Tests only: forget the cached config so the next call re-reads file and env. */
 export function resetRouterConfig(): void {
   cached = null
+  pinned = null
 }
 
 /** Tests only: use this config (null: re-read on the next call). */
 export function setRouterConfig(cfg: RouterConfig | null): void {
-  cached = cfg
+  pinned = cfg
+  if (cfg === null) cached = null
 }

@@ -10,6 +10,7 @@ import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
+import { primeFlagOverrides } from '@/lib/config/runtime-flags'
 
 export const runtime = 'nodejs'
 
@@ -19,6 +20,8 @@ export const runtime = 'nodejs'
 // underlying pipeline the bylaws_search assistant tool uses.
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
+    // S1.08: this route reads RAG_RRF_K (v1 hybrid) through the flag loader; the kill-switch is read first.
+    await primeFlagOverrides()
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
     const rlClaims = await verifyActiveToken(token)
