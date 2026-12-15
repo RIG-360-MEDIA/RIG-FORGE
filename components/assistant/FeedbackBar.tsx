@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
-
+// P5 UI (#52); imported here, above the icons, so #44's reason-list change below merges cleanly (RT-B-11).
 import { P5_REASONS } from '@/lib/ui/p5/feedback-reasons'
 import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
+import { ThumbsDown, ThumbsUp } from 'lucide-react'
 
 // Mirrors lib/feedback/feedback.ts (kept client-side to avoid server imports).
 const REASONS: Array<{ key: string; label: string }> = [
