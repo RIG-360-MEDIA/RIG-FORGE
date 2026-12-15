@@ -40,5 +40,12 @@ Use this to restore the search index (Qdrant) or the database (Postgres) for rea
 ## Rollback
 - The restore went into a new name, so the live state is untouched until the alias moves. Move the alias back (RB-02). For the database, restore the fresh pre-restore dump.
 
+## Erasure covers backups (G-S7.05 R-05)
+When a document or a person's data is purged from the live index or the database (for example ID documents, A14):
+1. Take the purge, then run one backup at once (`qdrant-backup.sh` with the cron line's settings on t3, `pg-backup.sh` on t8), so the newest set no longer holds the data.
+2. Delete every older set that holds the data, on t3 (`C:\forge-backups\qdrant`), on t8 (`~/forge-backups/qdrant`, `~/forge-backups/pg`) and in any pre-change or drill folder: older sets are recoverable copies of the erased data. Use single-file `rm --` after listing; never delete on the NAS.
+3. Ledger row: what was purged, which sets were removed (stamps), who approved. Until step 2 is done, the erasure is NOT complete; state the date the last old set would otherwise expire (Qdrant 7 days, Postgres 14 days).
+The t3 folder `TO-DELETE-contains-id-documents` (8 Dec) is outside this procedure until the owner decides on it (G-S7.05 closure).
+
 ## Ledger entry to file
 - Restore row: what, source stamp, target name, timings (start, end, minutes), checks and results, who approved. Link [RB-08](RB-08-disk-full.md) if disk caused it.
