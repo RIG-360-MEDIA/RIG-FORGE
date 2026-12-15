@@ -2,3 +2,5 @@
 # then add lines at the same place. union keeps both sides (local git merges;
 # GitHub may still ask: keep both, in docs/quality/MERGE-ORDER.md order).
 prisma/manual/ORDER.txt merge=union
+
+docs/quality/CLAIMS-LEDGER.md -text
