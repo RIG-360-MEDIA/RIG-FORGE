@@ -1,0 +1,11 @@
+{
+  "app/api/github/assist/route.ts": 1,
+  "app/api/google/gmail/assist/route.ts": 1,
+  "app/api/google/meet/schedule/route.ts": 1,
+  "lib/assistant/daily-log-draft.ts": 1,
+  "lib/assistant/standup-digest.ts": 1,
+  "lib/assistant/whatsapp-handler.ts": 1,
+  "lib/chat/forgie.ts": 1,
+  "lib/proposals.ts": 2,
+  "lib/rag/answer.ts": 2
+}

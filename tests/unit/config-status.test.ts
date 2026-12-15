@@ -298,9 +298,18 @@ function codeDefault(src: string, name: string): string | number | undefined {
   return m[1].split('*').map((x) => Number(x.trim().replace(/_/g, ''))).reduce((a, b) => a * b, 1)
 }
 
+// A file that reads its flags through this loader (resolveFlags over FLAG_DEFINITIONS, e.g. the
+// #37 router in lib/llm/router-config.ts) takes the flags.json default by construction; it must
+// name the flag and import the loader, and must not also read the env var directly.
+const LOADER_IMPORT = /from '(?:\.\.\/config|@\/lib\/config)\/flags'/
+
 test('every flags.json default equals the fallback in the code that reads it', () => {
   for (const [name, def] of Object.entries(FLAG_DEFINITIONS)) {
     const src = readFileSync(def.readBy, 'utf8')
+    if (!src.includes(`process.env.${name}`) && LOADER_IMPORT.test(src) && /\bresolveFlags\(/.test(src)) {
+      assert.ok(src.includes(`'${name}'`), `${name} is not named by ${def.readBy}, which reads flags through the loader`)
+      continue
+    }
     assert.ok(src.includes(`process.env.${name}`), `${name} is not read by ${def.readBy}`)
     const fromCode = codeDefault(src, name)
     if (def.default === null) assert.equal(fromCode, undefined, `${name}: the code has a default (${String(fromCode)}) but flags.json says null`)
