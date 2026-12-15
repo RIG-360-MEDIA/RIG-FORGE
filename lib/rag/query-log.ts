@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 
 import { prisma } from '@/lib/db'
 import { maskSensitive } from '@/lib/privacy/sensitive'
-import { hasColumns, type SchemaProbeClient } from '@/lib/schema-features'
+import { hasColumns, insertColumns, type SchemaProbeClient, type SchemaWriteClient } from '@/lib/schema-features'
 
 import type { EvalLogFields } from '@/lib/eval-traffic/verify'
 
@@ -44,12 +44,27 @@ function versions() {
 }
 
 /** The client the log writes with (the app's prisma; a test passes its own). */
-export type QueryLogDb = Pick<typeof prisma, 'ragQueryLog'> & SchemaProbeClient
+export type QueryLogDb = Pick<typeof prisma, 'ragQueryLog'> & SchemaProbeClient & SchemaWriteClient
 const appDb = (): QueryLogDb => prisma as unknown as QueryLogDb
 
 /** Eval-traffic columns (prisma/manual/2026-12-15-rag-query-log-eval.sql). Until the owner applies it, eval rows are refused (logged) and normal rows are written as before. */
 const EVAL_SQL = '2026-12-15-rag-query-log-eval.sql'
 const EVAL_COLUMNS = ['isEval', 'evalRunId', 'questionSha256', 'questionEnc'] as const
+const JSON_COLUMNS = { passages: 'jsonb', versions: 'jsonb' }
+
+/**
+ * One RagQueryLog row. Before the eval SQL is applied, Prisma create cannot
+ * write the table (it sends the isEval default and RETURNs every column), so
+ * the v1 columns are inserted directly; eval rows are refused.
+ */
+async function writeRow(db: QueryLogDb, data: Record<string, unknown>, isEval: boolean): Promise<void> {
+  if (await hasColumns('RagQueryLog', EVAL_COLUMNS, db)) {
+    await db.ragQueryLog.create({ data: data as never, select: { id: true } })
+    return
+  }
+  if (isEval) throw new Error(`eval row not written: RagQueryLog has no eval columns yet (apply prisma/manual/${EVAL_SQL})`)
+  await insertColumns(db, 'RagQueryLog', data, JSON_COLUMNS)
+}
 
 let failures = 0
 let writes = 0
@@ -84,11 +99,7 @@ export async function queryLogSelfTest(organizationId: string, db: QueryLogDb = 
   const t0 = Date.now()
   const id = `health-${randomUUID()}`
   try {
-    // select id: Prisma would otherwise RETURN every model column, including ones not applied yet.
-    await db.ragQueryLog.create({
-      data: { id, organizationId, userId: null, route: 'bylaws_tab', source: 'bylaws', question: '[health check]', outcome: 'not_found', versions: versions() },
-      select: { id: true },
-    })
+    await writeRow(db, { id, organizationId, userId: null, route: 'bylaws_tab', source: 'bylaws', question: '[health check]', outcome: 'not_found', versions: versions() }, false)
     const found = await db.ragQueryLog.count({ where: { id, organizationId } })
     await db.ragQueryLog.deleteMany({ where: { id, organizationId } })
     return found === 1 ? { ok: true, ms: Date.now() - t0 } : { ok: false, ms: Date.now() - t0, error: 'row written but not read back' }
@@ -114,35 +125,26 @@ export function logRagQuery(e: QueryLogEntry, db: QueryLogDb = appDb()): string 
   const id = randomUUID()
   const r = e.retrieval ?? null
   const passages = r?.passages.slice(0, 16).map((p) => ({ path: p.path, chunkIndex: p.chunkIndex, score: Math.round(p.score * 1000) / 1000 })) ?? null
-  const write = (async () => {
-    if (e.eval && !(await hasColumns('RagQueryLog', EVAL_COLUMNS, db))) {
-      throw new Error(`eval row not written: RagQueryLog has no eval columns yet (apply prisma/manual/${EVAL_SQL})`)
-    }
-    await db.ragQueryLog.create({
-      // Only the id comes back, so a column the owner has not applied yet is never read.
-      select: { id: true },
-      data: {
-        id,
-        organizationId: e.organizationId,
-        userId: e.userId ?? null,
-        route: e.route,
-        source: e.source,
-        question: e.eval ? null : maskSensitive(e.question.slice(0, 1000)).text,
-        ...(e.eval ? { isEval: true, evalRunId: e.eval.evalRunId, questionSha256: e.eval.questionSha256, questionEnc: e.eval.questionEnc } : {}),
-        state: r?.state ?? null,
-        area: r?.area ?? null,
-        outcome: e.outcome,
-        passages: passages ?? undefined,
-        topScore: r?.passages[0]?.score ?? null,
-        allMatched: r?.allMatched ?? null,
-        cited: e.cited ?? null,
-        provider: e.provider ?? null,
-        model: e.model ?? null,
-        latencyMs: e.latencyMs ?? null,
-        versions: versions(),
-      },
-    })
-  })()
+  const write = writeRow(db, {
+    id,
+    organizationId: e.organizationId,
+    userId: e.userId ?? null,
+    route: e.route,
+    source: e.source,
+    question: e.eval ? null : maskSensitive(e.question.slice(0, 1000)).text,
+    ...(e.eval ? { isEval: true, evalRunId: e.eval.evalRunId, questionSha256: e.eval.questionSha256, questionEnc: e.eval.questionEnc } : {}),
+    state: r?.state ?? null,
+    area: r?.area ?? null,
+    outcome: e.outcome,
+    passages: passages ?? undefined,
+    topScore: r?.passages[0]?.score ?? null,
+    allMatched: r?.allMatched ?? null,
+    cited: e.cited ?? null,
+    provider: e.provider ?? null,
+    model: e.model ?? null,
+    latencyMs: e.latencyMs ?? null,
+    versions: versions(),
+  }, Boolean(e.eval))
     .then(() => {
       writes++
       return true
