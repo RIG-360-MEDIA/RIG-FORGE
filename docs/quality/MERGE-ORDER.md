@@ -84,6 +84,13 @@ database does not have fails at once.
     `config/flags.json` and `lib/config/flags.ts`. Rebase it on #31 and read
     the nested `flags` map through the one grammar (RT-B-09, #37 side).
 11. **#40** (brain host).
+12. **B2 answer-path PRs** (no SQL; judged PASS for merge with conditions in
+    `judge-groupB-B2`, see the claims ledger): **#74 -> #75**, both **before the B1
+    freeze** (they change answer-closure files: #74 LLM egress and router config,
+    #75 `lib/rag/crosscheck-provider.ts`); do not merge them once a B1 freeze SHA
+    has been taken or a switch window is open. Flags default off. **#76** (brain
+    deploy scripts; `deploy/brain/**` only) any time. Each needs main merged in,
+    green CI on the exact head, deploy-check PASS, and `--match-head-commit`.
 
 #58 (`integration/2026-12-15`) is a test integration branch: never merge it.
 Older feature PRs (#21, #22, #23, #26, #27) are outside this program.
