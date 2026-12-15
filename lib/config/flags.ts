@@ -60,12 +60,13 @@ function sameList(a: unknown, b: readonly string[]): boolean {
 }
 
 /** Validates a flags file; throws with every problem listed. */
-export function parseFlagsFile(raw: unknown): Record<string, FlagDefinition> {
+/** requireGrammar: the real config/flags.json must state the one grammar; a test's synthetic file may leave it out. */
+export function parseFlagsFile(raw: unknown, opts: { requireGrammar?: boolean } = {}): Record<string, FlagDefinition> {
   const problems: string[] = []
   const flags = (raw as { flags?: unknown })?.flags
   if (!flags || typeof flags !== 'object' || Array.isArray(flags)) throw new Error('flags.json: "flags" must be an object')
   const grammar = (raw as { flagGrammar?: { on?: unknown; off?: unknown } })?.flagGrammar
-  if (!grammar || !sameList(grammar.on, FLAG_GRAMMAR.on) || !sameList(grammar.off, FLAG_GRAMMAR.off)) {
+  if (grammar ? !sameList(grammar.on, FLAG_GRAMMAR.on) || !sameList(grammar.off, FLAG_GRAMMAR.off) : opts.requireGrammar) {
     problems.push(`flagGrammar must be { on: ${JSON.stringify(FLAG_GRAMMAR.on)}, off: ${JSON.stringify(FLAG_GRAMMAR.off)} } (the one grammar, RT-B-09)`)
   }
   const out: Record<string, FlagDefinition> = {}
@@ -86,7 +87,7 @@ export function parseFlagsFile(raw: unknown): Record<string, FlagDefinition> {
   return out
 }
 
-export const FLAG_DEFINITIONS: Readonly<Record<string, FlagDefinition>> = Object.freeze(parseFlagsFile(flagsFile))
+export const FLAG_DEFINITIONS: Readonly<Record<string, FlagDefinition>> = Object.freeze(parseFlagsFile(flagsFile, { requireGrammar: true }))
 
 function fromEnv(def: FlagDefinition, raw: string): FlagValue {
   const v = raw.trim()
