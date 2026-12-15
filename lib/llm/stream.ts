@@ -34,6 +34,10 @@ import {
   type ProviderName,
 } from './provider'
 import { isRateLimitError, isTimeoutError, providerBreakers } from './circuit-breaker'
+import { effectiveDataClass, type DataClass } from './egress'
+import { observeResultPromises } from './observe'
+import { routeAnswer } from './router'
+import { getRouterConfig } from './router-config'
 
 const MAX_FALLBACK_ATTEMPTS = 10
 // Raised from 3 → 6.
@@ -99,6 +103,13 @@ export interface StreamOptions {
   // temperature, so figures are copied rather than paraphrased into new ones.
   temperature?: number
   maxOutputTokens?: number
+  /**
+   * What the prompt carries (lib/llm/egress.ts). With router v2 on, the egress
+   * gate keeps the call on the providers this class allows; a call without a
+   * class, or with a tool that can return NAS text (nas_*), is NAS: local host
+   * only (RT-B-08).
+   */
+  dataClass?: DataClass | readonly DataClass[]
 }
 
 /**
@@ -124,11 +135,11 @@ export async function startStream(
   const convo = messages.filter((m) => m.role !== 'system')
 
   for (let attempt = 0; attempt < MAX_FALLBACK_ATTEMPTS; attempt++) {
-    const selection = selectNextModel(
-      options.deprioritize?.length || options.exclude?.length
-        ? { deprioritize: options.deprioritize, exclude: options.exclude }
-        : undefined,
-    )
+    const selection = selectNextModel({
+      deprioritize: options.deprioritize,
+      exclude: options.exclude,
+      dataClass: effectiveDataClass(options.dataClass, Object.keys(options.tools ?? {})),
+    })
     if (!selection) {
       return { success: false, reason: 'all_keys_cooling_down' }
     }
@@ -192,6 +203,11 @@ export async function consumeStream(
   start: Extract<StreamStart, { success: true }>,
   onText: (delta: string) => void,
 ): Promise<StreamMetadata> {
+  // When a stream fails, the AI SDK rejects every result promise. Those this
+  // function does not reach (it throws at the first) would be unhandled, and
+  // Node exits on an unhandled rejection (the 9 Dec baseline eval died so,
+  // with no message). Observe them all up front; the awaits below still throw.
+  observeResultPromises(start.result)
   // Drain the text stream first; tools and usage settle after. The outcome
   // feeds the provider's circuit breaker (gap F14).
   let produced = false
@@ -250,16 +266,34 @@ export async function consumeStream(
   }
 }
 
+export type PlainAnswerOptions = Omit<StreamOptions, 'tools'>
+
+export interface PlainAnswer {
+  text: string
+  meta: StreamMetadata | null
+  /** Router v2: 'sources_only' when no allowed provider wrote an answer (caller shows passages). */
+  degraded?: 'sources_only' | null
+}
+
 /**
  * One no-tools generation, retried on the next provider when one fails or
  * returns nothing before any text was shown. Once text has been streamed the
  * answer is kept, as in the main loop.
+ *
+ * With LLM_ROUTER_V2 on, the answer goes through lib/llm/router.ts instead:
+ * the ANSWER_PROVIDER_ORDER chain after the egress gate, first-token timeouts,
+ * no partial text shown from a failed provider, and a 'sources_only' result
+ * when nothing answers.
  */
 export async function streamPlainAnswer(
   messages: ModelMessage[],
-  options: Omit<StreamOptions, 'tools'>,
+  options: PlainAnswerOptions,
   emit: (delta: string) => void,
-): Promise<{ text: string; meta: StreamMetadata | null }> {
+): Promise<PlainAnswer> {
+  if (getRouterConfig().routerV2) {
+    const routed = await routeAnswer(messages, options, emit)
+    return { text: routed.text, meta: routed.meta, degraded: routed.degraded }
+  }
   let text = ''
   for (let a = 0; a < 8; a++) {
     const st = await startStream(messages, options) // no tools → no hang

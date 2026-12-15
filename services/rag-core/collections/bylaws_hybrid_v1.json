@@ -1,0 +1,44 @@
+{
+  "_comment": "Plan S1.02 collection build config (ST1.02.03). JSON, not YAML: CI and the box need no YAML parser. Dense: E2 (S1.01) decides; until then the source vectors are reused. A change to this file makes a build not content-only (ST1.08.03).",
+  "name_prefix": "bylaws_hybrid_v1",
+  "source_collection": "trijya_bylaws_e5",
+  "dense": {
+    "name": "",
+    "source_name": "",
+    "reuse_source_vector": true,
+    "model": "intfloat/multilingual-e5-large",
+    "size": 1024,
+    "distance": "Cosine"
+  },
+  "sparse": {
+    "name": "bm25",
+    "modifier": "idf",
+    "tokeniser": "T1: rag_core.textnorm (NFKC, Devanagari digits, nukta and chandrabindu folding, Hindi stopwords, light stemmer)"
+  },
+  "prefix_template": null,
+  "required_fields": ["docId", "textHash"],
+  "payload_indexes": {
+    "organizationId": "keyword",
+    "server": "keyword",
+    "path": "keyword",
+    "chunkIndex": "integer",
+    "docId": "keyword",
+    "familyId": "keyword",
+    "status": "keyword",
+    "effectiveFrom": "keyword",
+    "year": "integer",
+    "dateSource": "keyword",
+    "superseded": "bool",
+    "latestInFamily": "bool",
+    "copyOf": "keyword",
+    "jurisdictionState": "keyword",
+    "jurisdictionStateVerified": "bool",
+    "jurisdictionCity": "keyword",
+    "docType": "keyword",
+    "registryReview": "keyword",
+    "textHash": "keyword",
+    "copyCluster": "keyword",
+    "lang": "keyword",
+    "script": "keyword"
+  }
+}
