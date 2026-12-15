@@ -11,6 +11,8 @@ import { embedQuery } from '@/lib/rag/embeddings'
 import { searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
 import { primeFlagOverrides } from '@/lib/config/runtime-flags'
+import { retrieve } from '@/lib/rag/answer'
+import { retrievalV2Enabled } from '@/lib/rag/v2/settings'
 
 export const runtime = 'nodejs'
 
@@ -20,7 +22,7 @@ export const runtime = 'nodejs'
 // underlying pipeline the bylaws_search assistant tool uses.
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    // S1.08: this route reads RAG_RRF_K (v1 hybrid) through the flag loader; the kill-switch is read first.
+    // S1.08: the kill-switch overrides are read before any flag (RAG_RETRIEVAL_V2, RAG_RRF_K).
     await primeFlagOverrides()
     const token = getTokenFromCookies(request)
     if (!token) return errorResponse('Authentication required', 401)
@@ -41,6 +43,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const limit = typeof body?.limit === 'number' && Number.isFinite(body.limit)
       ? Math.min(Math.max(Math.floor(body.limit), 1), 20)
       : 8
+
+    // B1 (S1.08): with RAG_RETRIEVAL_V2 on, search through retrieval v2 exactly as
+    // the Bylaws answer path does (retrieve(), same flag and precedence:
+    // kill-switch override > env > config/flags.json). Off: today's v1 search below.
+    if (retrievalV2Enabled()) {
+      const r = await retrieve('bylaws', query, limit)
+      return successResponse({
+        query,
+        requirement: r.requirement,
+        allMatched: r.allMatched,
+        ...(r.languageNotice ? { languageNotice: r.languageNotice } : {}),
+        matches: r.passages.map((p) => ({
+          server: p.server, path: p.path, fileName: p.fileName,
+          score: Math.round(p.score * 1000) / 1000, matchType: 'hybrid' as const, excerpt: p.text,
+          ...(p.matchedRow ? { matchedRow: p.matchedRow } : {}),
+          ...(p.section ? { section: p.section } : {}),
+          ...(p.values ? { values: p.values } : {}),
+        })),
+      })
+    }
 
     const vector = await embedQuery(query)
     // Every part of the question (topic + plot area) must hold for the same
