@@ -51,3 +51,22 @@ test('RAG_ANSWER_MODES: sufficiency gate on bylaws only, off = always answer', (
   assert.equal(withFlags(['RAG_ANSWER_MODES'], () => answerFromRetrieval({ ...weak, source: 'nas' }, q)), true)
   assert.match(abstentionText(weak, q, null), /Uttar Pradesh bylaws[\s\S]*Closest sources:\n- blawsengpart3\.pdf/)
 })
+
+test('#33 trace: the P5 branch emits answer.final too (MERGE-ORDER step 6), v1 unchanged', async () => {
+  const { setTraceSink } = await import('../../../lib/rag/trace')
+  const events: Array<{ stage: string; data: Record<string, unknown> }> = []
+  setTraceSink((stage, data) => { if (stage === 'answer.final') events.push({ stage, data: data as Record<string, unknown> }) })
+  try {
+    withFlags(['RAG_VERIFY_V2'], () => finalBylawsAnswer(draft, r, q))
+    assert.equal(events.length, 1, 'one answer.final event on the P5 branch')
+    assert.equal(events[0].data.path, 'p5')
+    assert.equal(events[0].data.flagged, 1, 'the unconfirmed 10% is flagged')
+    assert.deepEqual(events[0].data.removed, [], 'v2 labels figures, it removes none')
+    events.length = 0
+    withFlags([], () => finalBylawsAnswer(draft, r, q))
+    assert.equal(events.length, 1, 'one answer.final event on the v1 branch')
+    assert.equal(events[0].data.path, undefined)
+  } finally {
+    setTraceSink(null)
+  }
+})
