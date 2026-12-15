@@ -59,5 +59,55 @@ QDRANT_LOCAL_URL="$Q" "$S" itest_live itest_missing > /dev/null 2>&1 && fail "sw
 j "$Q/collections/itest_missing" > /dev/null 2>&1 && fail "missing collection was not created" || pass "missing collection was not created (gap F2)"
 
 for c in itest_v1 itest_v2 itest_empty; do j -X DELETE "$Q/collections/$c" > /dev/null 2>&1; done
+
+# --- Encryption at rest (T7-S4) and finding F-1 of the 15 Dec drill: the live point count
+# changes while the backup runs. The record must describe the SNAPSHOT, so the restore drill
+# from the (encrypted) copy passes even though the live collection grew meanwhile.
+if command -v age > /dev/null && command -v age-keygen > /dev/null; then
+  age-keygen -o "$T/id.key" 2> /dev/null
+  age-keygen -y "$T/id.key" > "$T/backup.pub"
+  j -X DELETE "$Q/collections/itest_grow" > /dev/null 2>&1
+  j -X PUT "$Q/collections/itest_grow" -d '{"vectors":{"size":4,"distance":"Cosine"}}' > /dev/null
+  j -X PUT "$Q/collections/itest_grow/points?wait=true" -d '{"points":[{"id":1,"vector":[0.1,0.2,0.3,0.4],"payload":{"text":"a"}},{"id":2,"vector":[0.4,0.3,0.2,0.1],"payload":{"text":"b"}}]}' > /dev/null
+  # Writer: adds point 3 after Qdrant has taken the snapshot, while the backup is still running.
+  hook="curl -sS --fail -X PUT -H 'Content-Type: application/json' '$Q/collections/itest_grow/points?wait=true' -d '{\"points\":[{\"id\":3,\"vector\":[0.2,0.2,0.2,0.2],\"payload\":{\"text\":\"c\"}}]}' > /dev/null"
+  BACKUP_DIR="$T/e" COLLECTIONS="itest_grow" SNAPSHOT_FETCH=http BACKUP_AGE_RECIPIENT_FILE="$T/backup.pub" \
+    QDRANT_BACKUP_TEST_HOOK="$hook" "$ROOT/scripts/ops/qdrant-backup.sh" > "$T/out" 2>&1 \
+    && pass "encrypted backup runs" || { fail "encrypted backup runs"; cat "$T/out"; }
+  d="$(ls -1d "$T/e"/20* 2> /dev/null | tail -1)"
+  [ -n "$d" ] && [ -z "$(find "$T/e" -name '*.snapshot' -type f)" ] && pass "no plaintext snapshot written" || fail "plaintext snapshot written"
+  ls "$d"/itest_grow-*.snapshot.age > /dev/null 2>&1 && [ "$(head -c 21 "$d"/itest_grow-*.snapshot.age)" = "age-encryption.org/v1" ] \
+    && pass "snapshot copy is age-encrypted" || fail "snapshot .age"
+  python3 - "$T/e/status.json" "$T/id.key" <<'PY2' && pass "status: encrypted, ciphertext SHA-256 matches, decrypts to the recorded plaintext SHA-256" || fail "encrypted status / decrypt"
+import hashlib, json, subprocess, sys
+s = json.load(open(sys.argv[1]))
+x = s["snapshots"][0]
+assert s["ok"] and x["encrypted"] is True and x["file"].endswith(".snapshot.age"), x
+path = sys.argv[1].rsplit("/", 1)[0] + "/" + x["file"]
+assert hashlib.sha256(open(path, "rb").read()).hexdigest() == x["sha256Age"], "cipher sha"
+plain = subprocess.run(["age", "-d", "-i", sys.argv[2], path], capture_output=True, check=True).stdout
+assert hashlib.sha256(plain).hexdigest() == x["sha256"], "plaintext sha"
+PY2
+  live="$(j -X POST "$Q/collections/itest_grow/points/count" -d '{"exact":true}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["count"])')"
+  [ "$live" = 3 ] && pass "live count changed during the backup (2 -> 3)" || fail "writer hook did not run (live=$live)"
+  BACKUP_DIR="$T/e" RESTORE_UPLOAD=1 RESTORE_AGE_DECRYPT="age -d -i $T/id.key" QDRANT_SNAPSHOTS_DIR="$T/snaps" \
+    "$ROOT/scripts/ops/qdrant-restore-drill.sh" itest_grow > "$T/out" 2>&1 \
+    && pass "drill from the encrypted copy passes although the live count changed (F-1)" || { fail "drill with changed live count"; cat "$T/out"; cat "$T/e/drill.json" 2> /dev/null; }
+  grep -q '"points":2' "$T/e/drill.json" 2> /dev/null && pass "drill restored the 2 points the snapshot holds" || fail "drill points"
+  [ -z "$(find "$T/snaps" -type f 2> /dev/null)" ] && pass "drill leaves no decrypted snapshot behind" || fail "plaintext left by drill"
+  BACKUP_DIR="$T/e" RESTORE_UPLOAD=1 QDRANT_SNAPSHOTS_DIR="$T/snaps" "$ROOT/scripts/ops/qdrant-restore-drill.sh" itest_grow > /dev/null 2>&1 \
+    && fail "encrypted snapshot without a decrypt command refused" || pass "encrypted snapshot without RESTORE_AGE_DECRYPT -> drill fails closed"
+  f="$(ls "$d"/itest_grow-*.snapshot.age)"; cp "$f" "$T/good.age"; printf 'X' | dd of="$f" bs=1 seek=200 conv=notrunc 2> /dev/null
+  BACKUP_DIR="$T/e" RESTORE_UPLOAD=1 RESTORE_AGE_DECRYPT="age -d -i $T/id.key" QDRANT_SNAPSHOTS_DIR="$T/snaps" \
+    "$ROOT/scripts/ops/qdrant-restore-drill.sh" itest_grow > /dev/null 2>&1 && fail "tampered ciphertext detected" || pass "tampered ciphertext -> drill fails"
+  cp "$T/good.age" "$f"
+  j "$Q/collections/dev_restore_drill" > /dev/null 2>&1 && fail "scratch collection removed after the drill" || pass "scratch collection removed after the drill"
+  BACKUP_DIR="$T/m" COLLECTIONS="itest_grow" SNAPSHOT_FETCH=http BACKUP_AGE_RECIPIENT_FILE="$T/missing.pub" \
+    "$ROOT/scripts/ops/qdrant-backup.sh" > /dev/null 2>&1 && fail "missing recipient file refused" || pass "recipient file missing -> backup refused"
+  [ -z "$(find "$T/m" -name '*.snapshot*' 2> /dev/null)" ] && pass "refused backup wrote no snapshot (no plaintext fallback)" || fail "refused backup wrote a snapshot"
+  j -X DELETE "$Q/collections/itest_grow" > /dev/null 2>&1
+else
+  fail "age / age-keygen not installed (encryption tests)"
+fi
 echo
 [ "$fails" = 0 ] && { echo "all qdrant backup integration tests passed"; exit 0; } || { echo "$fails failed"; exit 1; }
