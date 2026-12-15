@@ -12,28 +12,55 @@
 #     box default. Only the line BACKUP_AGE_RECIPIENT_FILE=... is read, and only when
 #     the variable is not already set in the environment.
 # BACKUP_AGE_BIN   (default: age on PATH, else ~/.local/bin/age; cron has a short PATH)
+# BACKUP_AGE_MIN_RECIPIENTS (default 1; box default 2 via backup.env, G-S7.05 H-04): the
+#     recipient file must hold at least this many age1... keys (the t7 backup key AND the
+#     owner's offline key), so no backup depends on one key on one box. Fewer = refused.
+# backup.env may also carry BACKUP_AGE_MIN_RECIPIENTS and RESTORE_AGE_DECRYPT; each is read
+#     only when the variable is not already set in the environment.
 #
 # Restore side: RESTORE_AGE_DECRYPT is a command that reads ciphertext on stdin and
 # writes plaintext on stdout, run where the private key is, e.g.
 #   RESTORE_AGE_DECRYPT='ssh -o BatchMode=yes trijya-7-embed age -d -i forgegate/keys/backup.key'
+# Box default (ops-box-deploy.sh, when ~/.ssh/forge_backup_decrypt exists): a key that t7
+# forces to its decrypt-only command (restrict, from=; t7 side: forge-backup-decrypt.sh).
 BACKUP_AGE_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGE_HEADER="age-encryption.org/v1"
 
 # Sets BACKUP_ENCRYPT=1|0; on a bad setting returns 1 with BACKUP_AGE_ERROR set.
+# One value from the box env file (KEY=value lines; quotes and CR dropped).
+backup_age_env_get() { # KEY
+  local envf="${BACKUP_ENV_FILE:-$HOME/forge-ops/backup.env}"
+  [ -f "$envf" ] || return 0
+  sed -n "s/^$1=//p" "$envf" | tr -d '\r"' | head -1
+}
+
+# Fills BACKUP_AGE_RECIPIENT_FILE, BACKUP_AGE_MIN_RECIPIENTS, RESTORE_AGE_DECRYPT from the
+# box env file where the environment does not set them.
+backup_age_load_env() {
+  if [ -z "${BACKUP_AGE_RECIPIENT_FILE:-}" ]; then
+    BACKUP_AGE_RECIPIENT_FILE="$(backup_age_env_get BACKUP_AGE_RECIPIENT_FILE)"
+    BACKUP_AGE_RECIPIENT_FILE="${BACKUP_AGE_RECIPIENT_FILE/#\~/$HOME}"
+  fi
+  [ -n "${BACKUP_AGE_MIN_RECIPIENTS:-}" ] || BACKUP_AGE_MIN_RECIPIENTS="$(backup_age_env_get BACKUP_AGE_MIN_RECIPIENTS)"
+  [ -n "${RESTORE_AGE_DECRYPT:-}" ] || RESTORE_AGE_DECRYPT="$(backup_age_env_get RESTORE_AGE_DECRYPT)"
+  return 0
+}
+
 backup_age_init() {
   BACKUP_ENCRYPT=0
   BACKUP_AGE_ERROR=""
-  local envf="${BACKUP_ENV_FILE:-$HOME/forge-ops/backup.env}"
-  if [ -z "${BACKUP_AGE_RECIPIENT_FILE:-}" ] && [ -f "$envf" ]; then
-    BACKUP_AGE_RECIPIENT_FILE="$(sed -n 's/^BACKUP_AGE_RECIPIENT_FILE=//p' "$envf" | tr -d '\r"' | head -1)"
-    BACKUP_AGE_RECIPIENT_FILE="${BACKUP_AGE_RECIPIENT_FILE/#\~/$HOME}"
-  fi
+  backup_age_load_env
   [ -n "${BACKUP_AGE_RECIPIENT_FILE:-}" ] || return 0
   BACKUP_AGE_BIN="${BACKUP_AGE_BIN:-$(command -v age || echo "$HOME/.local/bin/age")}"
+  local min="${BACKUP_AGE_MIN_RECIPIENTS:-1}" n=0
+  case "$min" in ''|*[!0-9]*) min=1 ;; esac
+  [ -r "$BACKUP_AGE_RECIPIENT_FILE" ] && n="$(grep -c '^age1[0-9a-z]\{20,\}' "$BACKUP_AGE_RECIPIENT_FILE")"
   if [ ! -r "$BACKUP_AGE_RECIPIENT_FILE" ]; then
     BACKUP_AGE_ERROR="encryption on but recipient file $BACKUP_AGE_RECIPIENT_FILE is missing: refusing to write a plaintext copy"
-  elif ! grep -q '^age1[0-9a-z]\{20,\}' "$BACKUP_AGE_RECIPIENT_FILE"; then
+  elif [ "$n" = 0 ]; then
     BACKUP_AGE_ERROR="recipient file $BACKUP_AGE_RECIPIENT_FILE holds no age1 public key: refusing to write a plaintext copy"
+  elif [ "$n" -lt "$min" ]; then
+    BACKUP_AGE_ERROR="recipient file $BACKUP_AGE_RECIPIENT_FILE holds $n age1 key(s), $min required (BACKUP_AGE_MIN_RECIPIENTS): refusing"
   elif [ ! -x "$BACKUP_AGE_BIN" ]; then
     BACKUP_AGE_ERROR="encryption on but no age binary ($BACKUP_AGE_BIN): refusing to write a plaintext copy"
   fi
@@ -61,6 +88,7 @@ backup_age_stream() { # OUT SHA_FILE [CHECK_CMD ARG...]
 # SHA-256 against WANT (if given). Leaves no plaintext on failure.
 restore_age_decrypt() { # IN OUT [WANT_SHA256]
   local in="$1" out="$2" want="${3:-}" shaf
+  backup_age_load_env
   [ -n "${RESTORE_AGE_DECRYPT:-}" ] || { echo "encrypted backup and RESTORE_AGE_DECRYPT is not set (decrypt on the key host)" >&2; return 1; }
   shaf="$(mktemp)"
   sh -c "$RESTORE_AGE_DECRYPT" < "$in" | python3 "$BACKUP_AGE_HERE/hash_tee.py" "$shaf" > "$out"

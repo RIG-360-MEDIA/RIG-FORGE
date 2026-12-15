@@ -15,8 +15,11 @@
 #
 # PG_REQUIRE_READONLY=1 (plan ST7.05.02, OWN-07; off unless set): refuse to dump
 # unless the PG_URL role can NOT insert, update, delete or truncate any table in
-# the schema, so the nightly job holds the read-only role only. The off-site copy
-# is done by offsite-sync.sh (R2).
+# the schema, can NOT create in the schema or the database, can NOT use or update
+# any sequence in the schema (nextval / setval), and its sessions start read-only
+# (default_transaction_read_only = on, set on the role; G-S7.05 R-06 (2)). So the
+# nightly job holds the read-only role only. The off-site copy is done by
+# offsite-sync.sh (R2).
 #
 # Encryption at rest (plan ST7.05.02, T7-S4; backup-age.sh): with
 # BACKUP_AGE_RECIPIENT_FILE set (box default via ~/forge-ops/backup.env) pg_dump is
@@ -55,12 +58,18 @@ mkdir -p "$DEST" && chmod 700 "$ROOT" "$DEST"
 
 if [ "${PG_REQUIRE_READONLY:-0}" = 1 ]; then
   writable="$("$PGBIN/psql" "$PG_URL" -XAtq -v ON_ERROR_STOP=1 -c "
-    select count(*) from pg_class c join pg_namespace s on s.oid = c.relnamespace
-    where s.nspname = '$SCHEMA' and c.relkind in ('r','p')
-      and (has_table_privilege(c.oid, 'INSERT') or has_table_privilege(c.oid, 'UPDATE')
-           or has_table_privilege(c.oid, 'DELETE') or has_table_privilege(c.oid, 'TRUNCATE'))" 2>/dev/null)" \
+    select (select count(*) from pg_class c join pg_namespace s on s.oid = c.relnamespace
+      where s.nspname = '$SCHEMA' and c.relkind in ('r','p')
+        and (has_table_privilege(c.oid, 'INSERT') or has_table_privilege(c.oid, 'UPDATE')
+             or has_table_privilege(c.oid, 'DELETE') or has_table_privilege(c.oid, 'TRUNCATE')))
+    + (select count(*) from pg_class c join pg_namespace s on s.oid = c.relnamespace
+      where s.nspname = '$SCHEMA' and c.relkind = 'S'
+        and (has_sequence_privilege(c.oid, 'UPDATE') or has_sequence_privilege(c.oid, 'USAGE')))
+    + case when has_schema_privilege('$SCHEMA', 'CREATE') then 1 else 0 end
+    + case when has_database_privilege(current_database(), 'CREATE') then 1 else 0 end
+    + case when current_setting('default_transaction_read_only') = 'on' then 0 else 1 end" 2>/dev/null)" \
     || fail "read-only check failed (cannot query privileges)"
-  [ "$writable" = 0 ] || fail "PG_URL role can write to $writable table(s): use the read-only role (OWN-07)"
+  [ "$writable" = 0 ] || fail "PG_URL role is not read-only ($writable write grant(s) or a read-write session): use the read-only role (OWN-07)"
 fi
 
 # Row counts first: rows written during the dump can only add to them, so the

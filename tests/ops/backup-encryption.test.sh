@@ -20,7 +20,10 @@ mkdir -p "$T/bin" "$T/home/forge-ops"
 # FAKE_DUMP_BAD=1 makes it write garbage that pg_restore -l rejects.
 cat > "$T/bin/psql" <<'F'
 #!/bin/sh
-echo '{"users":3,"chats":0}'
+case "$*" in
+  *has_table_privilege*) echo "${FAKE_WRITE_GRANTS:-0}"; echo "$*" > "${FAKE_PRIV_SQL:-/dev/null}" ;;
+  *) echo '{"users":3,"chats":0}' ;;
+esac
 F
 cat > "$T/bin/pg_dump" <<'F'
 #!/bin/sh
@@ -85,7 +88,28 @@ grep -q 'unreadable' "$STATUS" && pass "status names the unreadable dump" || fai
 # 5. Not set (CI, laptop): behaviour unchanged, plaintext dump as before.
 PG_BACKUP_DIR="$T/b7" "$S" > /dev/null 2>&1 && [ -f "$(newest "$T/b7")/forge-public.dump" ] && pass "unset -> previous plaintext behaviour" || fail "unset behaviour"
 
-# 6. Secrets never in output.
+# 6. Two recipients (H-04): every dump decrypts with EITHER key; fewer keys than required = refused.
+age-keygen -o "$T/id2.key" 2> /dev/null
+{ cat "$T/backup.pub"; age-keygen -y "$T/id2.key"; } > "$T/two.pub"
+PG_BACKUP_DIR="$T/b8" BACKUP_AGE_RECIPIENT_FILE="$T/two.pub" BACKUP_AGE_MIN_RECIPIENTS=2 "$S" > "$T/out" 2>&1 && pass "two-recipient dump runs" || { fail "two-recipient dump"; cat "$T/out"; }
+d="$(newest "$T/b8")"
+age -d -i "$T/id.key" "$d/forge-public.dump.age" | cmp -s - "$T/expected.dump" && pass "decrypts with the t7 key" || fail "t7 key decrypt"
+age -d -i "$T/id2.key" "$d/forge-public.dump.age" | cmp -s - "$T/expected.dump" && pass "decrypts with the offline key" || fail "offline key decrypt"
+PG_BACKUP_DIR="$T/b9" BACKUP_AGE_RECIPIENT_FILE="$T/backup.pub" BACKUP_AGE_MIN_RECIPIENTS=2 "$S" > /dev/null 2>&1 && fail "one key with 2 required refused" || pass "one key when 2 are required -> refused"
+[ -z "$(find "$T/b9" -type f 2> /dev/null)" ] && grep -q '2 required' "$STATUS" && pass "refusal leaves no file and names the rule" || fail "min-recipient refusal"
+printf 'BACKUP_AGE_RECIPIENT_FILE=%s\nBACKUP_AGE_MIN_RECIPIENTS=2\n' "$T/backup.pub" > "$T/min.env"
+PG_BACKUP_DIR="$T/b10" BACKUP_ENV_FILE="$T/min.env" "$S" > /dev/null 2>&1 && fail "box env minimum applied" || pass "BACKUP_AGE_MIN_RECIPIENTS read from the box env file"
+
+# 7. PG_REQUIRE_READONLY (R-06 (2)): any write grant or a read-write session refuses; the check
+#    covers tables, sequences, schema CREATE, database CREATE and the session default.
+PG_BACKUP_DIR="$T/b11" PG_REQUIRE_READONLY=1 FAKE_WRITE_GRANTS=1 FAKE_PRIV_SQL="$T/priv.sql" "$S" > /dev/null 2>&1 && fail "write grant refused" || pass "role with a write grant -> refused"
+grep -q 'not read-only' "$STATUS" && [ -z "$(find "$T/b11" -type f 2> /dev/null)" ] && pass "refusal recorded, no dump" || fail "read-only refusal status"
+for k in has_sequence_privilege "has_schema_privilege('public', 'CREATE')" "has_database_privilege(current_database(), 'CREATE')" default_transaction_read_only; do
+  grep -qF "$k" "$T/priv.sql" && pass "read-only check covers $k" || fail "read-only check misses $k"
+done
+PG_BACKUP_DIR="$T/b12" PG_REQUIRE_READONLY=1 FAKE_WRITE_GRANTS=0 BACKUP_AGE_RECIPIENT_FILE="$T/backup.pub" "$S" > /dev/null 2>&1 && pass "read-only role -> dump runs" || fail "read-only role dump"
+
+# 8. Secrets never in output.
 ! grep -rq 'postgresql://fixture' "$T/out" "$STATUS" && pass "connection string never printed" || fail "connection string printed"
 
 echo

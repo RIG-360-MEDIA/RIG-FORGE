@@ -8,7 +8,11 @@ Use this to restore the search index (Qdrant) or the database (Postgres) for rea
 
 ## Preconditions
 - Owner OK for any restore into production. Take a fresh dump of the current state first.
-- Decryption: every dump and snapshot copy is age-encrypted at rest (`*.dump.age`, `*.snapshot.age`) to the backup public key (`~/forge-backups/backup.pub`). The private key is on t7 only (`~/forgegate/keys/backup.key`) plus the owner's offline copy. Decrypt on t7 or stream through it, never copy the key: set `RESTORE_AGE_DECRYPT='ssh -o BatchMode=yes trijya-7-embed age -d -i forgegate/keys/backup.key'` for the drills, or `ssh trijya-7-embed age -d -i forgegate/keys/backup.key < file.age > file` for a real restore, and check the result against `sha256` in `backup-status.json` / `PLAINTEXT.sha256`. Delete decrypted files after the restore. Env names only: `BACKUP_AGE_RECIPIENT_FILE` (`~/forge-ops/backup.env`), `PG_URL` (in `~/forge-ops/pg.env`).
+- Decryption: every dump and snapshot copy is age-encrypted at rest (`*.dump.age`, `*.snapshot.age`) to TWO recipients in `~/forge-backups/backup.pub` (G-S7.05 H-04): the t7 backup key (`~/forgegate/keys/backup.key`, never copied) and the owner's offline key (held off the estate by the owner). `BACKUP_AGE_MIN_RECIPIENTS=2` in `~/forge-ops/backup.env` makes a backup refuse to run with fewer. Three ways to decrypt, in order:
+  1. Drill boxes (t3, t8): `RESTORE_AGE_DECRYPT` in `~/forge-ops/backup.env` (set by `ops-box-deploy.sh`) uses `~/.ssh/forge_backup_decrypt`, a key that t7 forces to `forge-backup-decrypt.sh` (`restrict`, `from=` the box): `decrypt` streams plaintext back, `verify` returns only the plaintext SHA-256. Measured 15 Dec 2026: about 2.7 MB/s up and 2.3 MB/s round trip from either box, so `trijya_bylaws_e5` (0.64 GB) about 5 min, `nas_documents_e5` (2.69 GB) about 20 min, the 1 MB dump seconds.
+  2. On t7 itself: `ssh trijya-7-embed age -d -i forgegate/keys/backup.key < file.age > file`.
+  3. t7 lost: the owner brings the offline key to any machine with age and runs `age -d -i <offline key> file.age > file` (local disk speed; no network step).
+  Check the result against `sha256` in `backup-status.json` / `PLAINTEXT.sha256`. Delete decrypted files after the restore. Env names only: `BACKUP_AGE_RECIPIENT_FILE`, `BACKUP_AGE_MIN_RECIPIENTS`, `RESTORE_AGE_DECRYPT` (`~/forge-ops/backup.env`), `PG_URL` (in `~/forge-ops/pg.env`).
 - Never restore into a live collection or alias. Restore into a new name, check it, then move the alias ([RB-02](RB-02-alias-swap-back.md)).
 
 ## Steps
