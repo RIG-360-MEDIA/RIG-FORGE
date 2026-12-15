@@ -7,6 +7,7 @@ import { can } from '@/lib/permissions'
 import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 import { encryptSecret } from '@/lib/secret-box'
 import crypto from 'crypto'
+import { recordAdminAction } from '@/lib/audit/admin-audit'
 
 function generateSecurePassword(): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       },
     })
 
+    await recordAdminAction({ actorId: payload.userId, action: 'user.create', targetType: 'user', targetId: null, summary: `${normalizedEmail} created as ${String(role)}`, after: { email: normalizedEmail, role } })
     return successResponse({ email: normalizedEmail, temporaryPassword }, 201)
   } catch (error) {
     console.error('[POST /api/admin/generate-user]', error)
