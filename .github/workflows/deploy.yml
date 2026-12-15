@@ -1,0 +1,64 @@
+# Plan ST0.02.04 (C-04, OWN-21): production deploys go through deploy-check.
+# After the owner turns off Render auto-deploy and stores the deploy hook (OWN-21),
+# a push to main deploys only when deploy-check passes: no reindex RUNNING, no t3
+# build lock held, database readable. Until then (no RENDER_DEPLOY_HOOK secret) this
+# job only reports the check, and Render still auto-deploys.
+# Rollback class: run this workflow by hand with `rollback_sha` set to a commit that
+# production served before and whose hash pair is in config/judged-hashes.json; it
+# deploys without waiting for the build lock or CI, and raises an alert.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: Previously served commit to roll back to (rollback class)
+        required: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma generate
+
+      - name: deploy-check (read-only role)
+        env:
+          DEPLOY_CHECK_DATABASE_URL: ${{ secrets.DEPLOY_CHECK_DATABASE_URL }}
+          ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+        run: |
+          if [ -z "$DEPLOY_CHECK_DATABASE_URL" ] && [ -z "$ROLLBACK_SHA" ]; then
+            echo "::warning::DEPLOY_CHECK_DATABASE_URL not set yet (OWN-21); deploy-check skipped"
+            exit 0
+          fi
+          if [ -n "$ROLLBACK_SHA" ]; then node scripts/deploy-check.mjs --rollback "$ROLLBACK_SHA"; else node scripts/deploy-check.mjs; fi
+
+      - name: Trigger the Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK not set (OWN-21 pending): Render auto-deploy is still on; nothing triggered here"
+            exit 0
+          fi
+          # Render deploy hooks take ?ref=<commit> to deploy a given commit (verify once on
+          # the first real rollback drill, ST0.02.06); a forward deploy uses this run's commit.
+          REF="${{ inputs.rollback_sha || github.sha }}"
+          case "$RENDER_DEPLOY_HOOK" in *\?*) SEP='&';; *) SEP='?';; esac
+          curl -fsS -X POST "${RENDER_DEPLOY_HOOK}${SEP}ref=${REF}" -o /dev/null
+          echo "deploy triggered for ${REF}"
