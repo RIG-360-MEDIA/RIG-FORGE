@@ -162,6 +162,28 @@ class Build(unittest.TestCase):
             self.assertTrue(p["vector"]["bm25"]["indices"])  # sparse not empty
             self.assertTrue(p["payload"]["textHash"])
 
+    def test_dense_vector_is_the_source_vector(self):
+        # t3 build 15 Dec: the dense vector went out as null (read from the wrong key); Qdrant refused the upsert.
+        pts = [point(i, "/bylaws/uk/a.pdf" if i % 2 else "/bylaws/uk/b.pdf", i, f"clause {i} text") for i in range(1, 5)]
+        q = FakeQdrant(pts)
+        cb.build(config(), "20261215", q, self.registry())
+        self.assertEqual(len(q.upserted), 4)
+        for p in q.upserted:
+            self.assertEqual(p["vector"][""], [0.1, 0.2, 0.3])
+
+    def test_missing_or_wrong_size_source_vector_stops_before_any_write(self):
+        pts = [point(i, "/bylaws/uk/a.pdf", i, f"clause {i} text") for i in range(1, 4)]
+        pts[1]["vector"] = None
+        q = FakeQdrant(pts)
+        with self.assertRaises(cb.BuildError):
+            cb.build(config(), "20261215", q, self.registry())
+        self.assertFalse(any(mth == "PUT" for mth, _ in q.log))
+        pts[1]["vector"] = [0.1, 0.2]
+        q = FakeQdrant(pts)
+        with self.assertRaises(cb.BuildError):
+            cb.build(config(), "20261215", q, self.registry())
+        self.assertFalse(any(mth == "PUT" for mth, _ in q.log))
+
     def test_existing_target_or_source_as_target_is_refused(self):
         q = FakeQdrant([point(1, "/bylaws/uk/a.pdf", 0, "x")], existing=("trijya_bylaws_e5", "bylaws_hybrid_v1_20261215"))
         with self.assertRaises(cb.BuildError):

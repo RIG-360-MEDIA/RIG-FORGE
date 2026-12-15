@@ -213,9 +213,15 @@ def build(config: dict, date: str, call: Call, registry: dict, *, unregistered_o
     if missing:
         uniq = sorted(set(missing))
         raise BuildError(f"{len(uniq)} document(s) have no registry row; add rows or record an owner decision: " + "; ".join(uniq[:50]))
+    src_name = dense_cfg.get("source_name", "")
+    src_size = src_vectors.get(src_name, {}).get("size") if src_name else src_vectors.get("size")
     for b in built:
         if not b["payload"].get("docId") or not b["payload"].get("textHash"):
             raise BuildError(f"point {b['id']} lacks docId or textHash")
+        if embed is None:  # reused source vector: present and of the source size, checked before anything is written
+            v = _source_vector({"vector": b["source_vector"]}, src_name)
+            if not isinstance(v, list) or len(v) != src_size:
+                raise BuildError(f"point {b['id']}: source dense vector missing or not {src_size}-dim")
     assign_copy_clusters(built)
     lengths = [len(tokenize(b["payload"].get("text") or "")) for b in built]
     avgdl = sum(lengths) / max(len(lengths), 1)
@@ -231,10 +237,9 @@ def build(config: dict, date: str, call: Call, registry: dict, *, unregistered_o
         call("PUT", f"/collections/{target}/index?wait=true", {"field_name": field, "field_schema": schema})
 
     empty, done = 0, 0
-    src_name = dense_cfg.get("source_name", "")
     for i in range(0, len(built), PAGE):
         batch = built[i:i + PAGE]
-        dense = embed([b["payload"].get("text") or "" for b in batch]) if embed else [_source_vector(b, src_name) for b in batch]
+        dense = embed([b["payload"].get("text") or "" for b in batch]) if embed else [_source_vector({"vector": b["source_vector"]}, src_name) for b in batch]
         out = []
         for b, dv in zip(batch, dense):
             sv = sparse.document_vector(b["payload"].get("text") or "", avgdl)
