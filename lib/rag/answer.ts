@@ -1102,7 +1102,7 @@ async function streamFromPassages(
   onStatus?: (status: string) => void,
 ): Promise<{ text: string; meta: StreamMetadata | null } | null> {
   const messages = buildAnswerMessages(r, question, history, orgName)
-  trace('answer.context', () => ({ passages: r.passages.length, shown: passagesInContext(r.passages), promptChars: messages.reduce((n, m) => n + String((m as { content: unknown }).content).length, 0), allMatched: r.allMatched, requirement: r.requirement, missing: r.missing ?? null }))
+  trace('answer.context', () => ({ passages: r.passages.length, passageIds: r.passages.map((p) => `${p.path}#${p.chunkIndex}`), shown: passagesInContext(r.passages), promptChars: messages.reduce((n, m) => n + String((m as { content: unknown }).content).length, 0), allMatched: r.allMatched, requirement: r.requirement, missing: r.missing ?? null }))
   const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS }
   if (r.source !== 'bylaws') return gatedStream(messages, settings, emit)
 
