@@ -22,6 +22,8 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModel } from 'ai'
 
+import { ConcurrencyLimiter, limitedFetch } from './concurrency'
+
 import { providerBreakers } from './circuit-breaker'
 import { lifecycleWarnings } from './model-lifecycle'
 import { gatedOrder, type DataClass } from './egress'
@@ -57,6 +59,8 @@ function parseKeyList(envValue: string | undefined): string[] {
 // ─── Pool initialization ─────────────────────────────────────────────────────
 
 let pools: Map<ProviderName, ProviderPool> | null = null
+// Slots and queue for the local host (plan ST4.02.03); null = no limit (default).
+let localLimiter: ConcurrencyLimiter | null = null
 
 function initPools(): Map<ProviderName, ProviderPool> {
   const map = new Map<ProviderName, ProviderPool>()
@@ -96,6 +100,11 @@ function initPools(): Map<ProviderName, ProviderPool> {
       }
       return fetch(input, { ...init, headers, signal: AbortSignal.any(signals) })
     }
+    // LOCAL_LLM_MAX_CONCURRENCY > 0: at most that many requests in flight from
+    // this process, a bounded queue, and a fast 429 beyond it so the router
+    // fails over instead of stacking work on the shared GPU.
+    localLimiter = ConcurrencyLimiter.fromEnv()
+    const fetchForLocal = localLimiter ? limitedFetch(localFetch, localLimiter) : localFetch
     map.set('local', {
       name: 'local',
       keys: [{ key: localKey, cooldownUntil: 0 }],
@@ -106,7 +115,7 @@ function initPools(): Map<ProviderName, ProviderPool> {
           name: 'local',
           apiKey,
           baseURL: localBaseURL,
-          fetch: localFetch,
+          fetch: fetchForLocal,
         })(modelName),
     })
   }
@@ -333,6 +342,12 @@ export function allProvidersOpen(opts?: { exclude?: ProviderName[]; order?: read
 }
 
 // ─── Diagnostics (for admin debug UI later) ──────────────────────────────────
+
+/** Slot and queue use of the local host in this process; null when no limit is set. */
+export function localLimiterStats() {
+  getPools()
+  return localLimiter ? localLimiter.stats() : null
+}
 
 export function getPoolStatus() {
   const map = getPools()
