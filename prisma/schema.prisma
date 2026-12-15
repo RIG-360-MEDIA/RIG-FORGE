@@ -1236,8 +1236,8 @@ model RagQueryLog {
 
 /// Document registry (gaps B1, B2, B6, B7). Created by prisma/manual/2026-12-08-rag-registry.sql.
 model RagDocument {
-  id                    String    @id @default(cuid())
-  organizationId        String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  id                    String                    @id @default(cuid())
+  organizationId        String                    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
   collection            String
   server                String
   path                  String
@@ -1248,12 +1248,12 @@ model RagDocument {
   jurisdictionState     String?
   jurisdictionCity      String?
   authority             String?
-  docType               String    @default("other")
-  status                String    @default("unknown")
+  docType               String                    @default("other")
+  status                String                    @default("unknown")
   notificationNo        String?
-  gazetteDate           DateTime? @db.Date
-  effectiveFrom         DateTime? @db.Date
-  effectiveTo           DateTime? @db.Date
+  gazetteDate           DateTime?                 @db.Date
+  effectiveFrom         DateTime?                 @db.Date
+  effectiveTo           DateTime?                 @db.Date
   year                  Int?
   /// Where effectiveFrom / year came from: title_page, gazette_ref, file_name_estimated, folder_estimated, manual (2026-12-08-rag-registry-versions.sql).
   dateSource            String?
@@ -1264,20 +1264,32 @@ model RagDocument {
   amendsId              String?
   inheritsFromId        String?
   sourceUrl             String?
-  publishedOn           DateTime? @db.Date
+  publishedOn           DateTime?                 @db.Date
   downloadedAt          DateTime?
   authoritativeLanguage String?
-  languages             String[]  @default([])
+  languages             String[]                  @default([])
   evidence              Json?
-  reviewStatus          String    @default("proposed")
+  reviewStatus          String                    @default("proposed")
   reviewNote            String?
   reviewedBy            String?
   reviewedAt            DateTime?
-  version               Int       @default(1)
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @default(now()) @updatedAt
+  version               Int                       @default(1)
+  /// Registry v2 (2026-12-15-rag-registry-v2.sql): the work this edition belongs to (RagWork).
+  workId                String?
+  /// [effectiveFrom, end) as a Postgres daterange; approved non-amendment editions of one work never overlap (exclusion constraint).
+  validDuring           Unsupported("daterange")?
+  /// The editions an amendment or G.O. amends (v2; amendsId is the v1 single link).
+  amendsIds             String[]                  @default([])
+  /// principal, consolidation, amendment, government_order, notification, circular, draft, model, guidance, other.
+  instrumentKind        String?
+  /// RagCopyCluster.id when the document is a copy of a shared text.
+  copyClusterId         String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @default(now()) @updatedAt
 
   @@unique([organizationId, collection, server, path], map: "RagDocument_org_collection_server_path_key")
+  @@index([workId], map: "RagDocument_workId_idx")
+  @@index([copyClusterId], map: "RagDocument_copyClusterId_idx")
   @@index([jurisdictionState, status], map: "RagDocument_state_status_idx")
   @@index([reviewStatus], map: "RagDocument_reviewStatus_idx")
   @@index([familyId], map: "RagDocument_familyId_idx")
@@ -1294,6 +1306,101 @@ model RagDocumentHistory {
   createdAt      DateTime @default(now())
 
   @@index([documentId, createdAt], map: "RagDocumentHistory_documentId_idx")
+}
+
+/// A work: one instrument across its editions (registry v2, 2026-12-15-rag-registry-v2.sql).
+model RagWork {
+  id                String    @id @default(cuid())
+  organizationId    String    @default("trijya")
+  title             String?
+  jurisdictionState String?
+  jurisdictionCity  String?
+  authority         String?
+  source            String    @default("manual")
+  reviewStatus      String    @default("proposed")
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId], map: "RagWork_organizationId_idx")
+}
+
+/// Every proposed or reviewed value of a registry field, with its provenance (registry v2).
+/// "approved" needs reviewedBy/reviewedAt (check constraint); one approved value per document field (trigger).
+model RagFieldValue {
+  id             String    @id @default(cuid())
+  organizationId String    @default("trijya")
+  documentId     String
+  field          String
+  value          Json?
+  valueHash      String
+  /// rule | llm | manual | backfill | legacy
+  source         String
+  /// {page, start, end, quote}
+  sourceSpan     Json?
+  confidence     Float?
+  reviewStatus   String    @default("proposed")
+  reviewNote     String?
+  extractedBy    String?
+  extractedAt    DateTime  @default(now())
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@unique([organizationId, documentId, field, source, valueHash], map: "RagFieldValue_doc_field_source_value_key")
+  @@index([organizationId, reviewStatus, field], map: "RagFieldValue_review_idx")
+  @@index([documentId, field], map: "RagFieldValue_documentId_idx")
+}
+
+/// One distinct text shared by several documents (registry v2; S2.05 copy clusters).
+model RagCopyCluster {
+  id             String    @id @default(cuid())
+  organizationId String    @default("trijya")
+  collection     String
+  /// exact | minhash
+  method         String
+  textHash       String?
+  /// [{docId, chunkIndex}]
+  members        Json      @default("[]")
+  docIds         String[]  @default([])
+  states         String[]  @default([])
+  jaccard        Float?
+  /// proposed | confirmed | rejected | differs_in_figures
+  status         String    @default("proposed")
+  note           String?
+  confirmedBy    String?
+  confirmedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([collection, textHash], map: "RagCopyCluster_textHash_idx")
+  @@index([organizationId, status], map: "RagCopyCluster_status_idx")
+}
+
+/// Tables that failed validation, waiting for a person (registry v2; S2.06 review queue).
+model RagTableReview {
+  id             String    @id
+  organizationId String    @default("trijya")
+  documentId     String
+  page           Int
+  pageEnd        Int?
+  failedChecks   String[]  @default([])
+  /// 1 holds a gold quote, 2 numeric gold document, 3 the rest
+  priority       Int       @default(3)
+  /// open | cleared | fixed | excluded
+  status         String    @default("open")
+  reviewer       String?
+  reviewedAt     DateTime?
+  note           String?
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, status, priority], map: "RagTableReview_queue_idx")
+  @@index([documentId], map: "RagTableReview_documentId_idx")
 }
 
 /// Thumbs up/down on document answers (gap G4). Created by prisma/manual/2026-12-09-rag-feedback.sql.
