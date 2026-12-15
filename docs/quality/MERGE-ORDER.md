@@ -34,6 +34,12 @@ database does not have fails at once.
    the SQL is applied.
 4. Revert SQL (owner only, never needed to roll back code) is in
    `prisma/manual/revert/` (`down/` for #29).
+5. **Deploy-check before every merge (interim, until OWN-21 makes it a
+   required CI step).** Every merge to `main` deploys production. Right
+   before each merge run `node scripts/deploy-check.mjs` (on `main`; #29's
+   version once #29 is merged) and merge only on PASS (`deploy-check: OK`).
+   Record the result (PASS, or "not runnable: <reason>") in a PR comment
+   before merging (`decisions/2026-12-15-defaults-applied.md`, OWN-21).
 
 ## SQL per PR (apply before merge)
 
@@ -52,7 +58,11 @@ database does not have fails at once.
 ## Merge order
 
 0. This PR (guards + this file + `.gitattributes`).
-1. **#28 -> #34 -> #38 -> #46**, and **#28 -> #53** (eval tooling and harnesses; no runtime effect).
+1. **#28 -> #34**, and **#28 -> #53** (eval tooling and harnesses; no runtime effect).
+   Then **#38 only after G-S0.05 PASS** (10-P0 S0.03: the scorer merges only
+   after G-S0.05 has locked BY-VAL and N1), then **#46 -> #60** (#46's base
+   is #38; #60's base is #46, so both wait for #38). Retarget each stacked PR
+   to `main` once its parent is merged; never merge into the parent branch.
 2. **#30 -> #31 -> #55** (config-status with `flagGrammar`; kill-switch, SQL above).
 3. **#29** (deploy gate), then **#54 -> #57** (nightly runner, P7 ops). Rollback with the DB down: `FORCE=1`, see
    `docs/runbooks/deploy-and-rollback.md`.
