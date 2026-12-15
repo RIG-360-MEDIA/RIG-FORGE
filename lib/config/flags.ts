@@ -40,7 +40,7 @@ export const SECRET_NAME = /KEY|SECRET|TOKEN|PASSWORD/i
  * Reviewed names that match SECRET_NAME but are counts, not credentials
  * ("output tokens" is a length limit, "keyword" a search weight). Adding a name here needs review.
  */
-export const SECRET_NAME_REVIEWED = new Set(['ASSISTANT_MAX_OUTPUT_TOKENS', 'RAG_ANSWER_MAX_OUTPUT_TOKENS', 'RAG_KEYWORD_BOOST_WEIGHT'])
+export const SECRET_NAME_REVIEWED = new Set(['ASSISTANT_MAX_OUTPUT_TOKENS', 'RAG_ANSWER_MAX_OUTPUT_TOKENS', 'RAG_KEYWORD_BOOST_WEIGHT', 'LLM_FIRST_TOKEN_TIMEOUT_MS_LOCAL', 'LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD'])
 
 const KINDS: readonly FlagKind[] = ['number', 'string', 'switch', 'list']
 
