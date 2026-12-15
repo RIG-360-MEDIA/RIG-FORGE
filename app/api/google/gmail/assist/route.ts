@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
       { role: 'system', content: system },
       { role: 'user', content: emailText },
     ]
-    const result = await generate(messages)
+    const result = await generate(messages, { dataClass: 'assistant_gmail' })
     return successResponse({ text: (result.text || '').trim(), mode })
   } catch (error) {
     if (isGoogleReauthError(error)) return errorResponse('Reconnect your Google account to use Mail.', 401)
