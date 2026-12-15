@@ -134,7 +134,37 @@ class Lock:
         self.f.close()
 
 
+_GRAMMAR_ON = ("1", "true")
+_GRAMMAR_OFF = ("", "0", "false")
+
+
+def sync_paused(env=None):
+    """S1.08 / waiver M-15: the reason the bylaws sync is paused, or None.
+
+    BYLAWS_SYNC_PAUSED in the one flag grammar (on: 1/true; off: unset, empty,
+    0, false; trimmed, any case), same as the app (lib/rag/sync-pause.ts). A
+    value outside the grammar pauses: a typo must never let the sync write.
+    """
+    env = os.environ if env is None else env
+    raw = env.get("BYLAWS_SYNC_PAUSED")
+    v = (raw or "").strip().lower()
+    if v in _GRAMMAR_OFF:
+        return None
+    reason = f"BYLAWS_SYNC_PAUSED={raw.strip()}" if v in _GRAMMAR_ON else \
+        f"BYLAWS_SYNC_PAUSED={raw!r}: not in the flag grammar (on: 1/true; off: unset, empty, 0, false); treated as paused"
+    why = (env.get("BYLAWS_SYNC_PAUSED_REASON") or "").strip()[:300]
+    return f"{why} ({reason})" if why else reason
+
+
+def _log_pause(reason):
+    print(f"[bylaws-sync] paused: box bylaws job skipped: {reason}", file=sys.stderr, flush=True)
+
+
 def run(max_files=0):
+    paused = sync_paused()
+    if paused:  # before the indexer is set up: no Qdrant or index-db write while paused
+        _log_pause(paused)
+        return None
     _configure_indexer()
     import nas_indexer as ni  # after _configure_indexer
 

@@ -5,6 +5,7 @@ import { isCronAuthorized } from '@/lib/cron'
 import { isNasEnabled, nasOrgId } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { startBylawsBackfill } from '@/lib/rag/bylaws-backfill'
+import { bylawsSyncPause, logSyncSkipped } from '@/lib/rag/sync-pause'
 import { runWithOrg } from '@/lib/tenant-context'
 
 // POST /api/cron/bylaws-sync — nightly: indexes new and changed files in the
@@ -17,6 +18,13 @@ import { runWithOrg } from '@/lib/tenant-context'
 // is at GET /api/nas/bylaws/reindex. Called by .github/workflows/forgie-crons.yml.
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isCronAuthorized(request)) return errorResponse('Unauthorized', 401)
+  // S1.08 / waiver M-15: paused = skip with the reason (200, so the workflow
+  // stays green and the other crons are untouched).
+  const pause = bylawsSyncPause()
+  if (pause.paused) {
+    logSyncSkipped('nightly cron', pause.reason!)
+    return successResponse({ skipped: `Bylaws sync is paused: ${pause.reason}`, paused: true })
+  }
   // Switched off cleanly until RAG is configured: no database or NAS calls.
   if (!isBylawsIndexingEnabled()) return successResponse({ skipped: 'Bylaws indexing is not configured' })
   try {

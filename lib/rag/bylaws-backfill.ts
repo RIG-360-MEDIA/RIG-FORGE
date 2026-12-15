@@ -13,6 +13,7 @@ import { isExtractable } from '@/lib/nas/extract'
 import { indexBylawsFile, isBylawsFileIndexed } from '@/lib/rag/index-bylaws-file'
 import { fetchAndIndexFile } from '@/lib/rag/fetch-and-index'
 import { startRun, trackRun } from '@/lib/rag/reindex-runs'
+import { bylawsSyncPause, BylawsSyncPausedError, logSyncSkipped } from '@/lib/rag/sync-pause'
 
 export interface ServerResult {
   server: string
@@ -103,6 +104,12 @@ async function runBackfill(runId: string, organizationId: string): Promise<void>
  * cron): NAS access is checked against it while the run works.
  */
 export async function startBylawsBackfill(organizationId: string): Promise<{ runId: string; started: boolean; startedAt: Date }> {
+  // S1.08 / waiver M-15: second line behind the routes; nothing (DB, NAS, box) is touched while paused.
+  const pause = bylawsSyncPause()
+  if (pause.paused) {
+    logSyncSkipped('startBylawsBackfill', pause.reason!)
+    throw new BylawsSyncPausedError(pause.reason!)
+  }
   // Gap F10: with BYLAWS_BACKFILL_RUNNER=box the work runs on TRIJYA-3 as a
   // checkpointed job (scripts/nas-connector/bylaws_job.py) that a Render
   // restart cannot kill; this process only asks for it. Run ids are then the

@@ -8,6 +8,7 @@ import { isNasEnabled, nasBylawsJob } from '@/lib/nas/client'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { bylawsRunsOnBox, startBylawsBackfill } from '@/lib/rag/bylaws-backfill'
 import { getRun, runView } from '@/lib/rag/reindex-runs'
+import { bylawsSyncPause, logSyncSkipped } from '@/lib/rag/sync-pause'
 
 export const runtime = 'nodejs'
 
@@ -28,6 +29,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!isAdminRole(payload.role)) return errorResponse('Admin access required', 403)
     if (!isNasEnabled()) return errorResponse('NAS is not available', 403)
     if (!isBylawsIndexingEnabled()) return errorResponse('Bylaws content search is not configured (HF_API_KEY/QDRANT_URL unset)', 503)
+
+    // S1.08 / waiver M-15: no reindex while the sync is paused (423 Locked, with the reason).
+    const pause = bylawsSyncPause()
+    if (pause.paused) {
+      logSyncSkipped(`admin reindex by ${payload.userId}`, pause.reason!)
+      return errorResponse(`Bylaws sync is paused: ${pause.reason}`, 423)
+    }
 
     const organizationId = getOrgId()
 
