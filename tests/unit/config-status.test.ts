@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 
 import { configStatusAccess } from '../../lib/config/access'
+import { deployHashFields } from '../../lib/config/deploy-fields'
 import { computeDataHash, cachedDataHash, type ReadQuery, type DataHashResult } from '../../lib/config/data-hash'
 import { FLAG_DEFINITIONS, parseFlagsFile, resolveFlags, SECRET_NAME, SECRET_NAME_REVIEWED } from '../../lib/config/flags'
 import { fetchJson, LastSeenStore, type FetchJson } from '../../lib/config/remote'
