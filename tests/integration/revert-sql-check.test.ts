@@ -100,6 +100,24 @@ test('a revert after which the forward files cannot restore the schema is caught
   })
 })
 
+test('a data undo (forward marked "!") must leave the schema unchanged, and passes when it does', opts, async () => {
+  const dir = fixture('DROP TABLE IF EXISTS public."Fx";\n')
+  fs.writeFileSync(path.join(dir, 'ORDER.txt'), '# fixture\n2026-01-01-base.sql\n!2026-01-01-fx.sql\n')
+  fs.writeFileSync(path.join(dir, '2026-01-01-base.sql'), FORWARD)
+  fs.writeFileSync(path.join(dir, '2026-01-01-fx.sql'), 'UPDATE public."Fx" SET a = 1 WHERE a IS NULL;\n')
+  await withScratchDb((db) => {
+    const r = spawnSync(process.execPath, [CHECKER, '--url-env', 'FX_URL', '--dir', dir, '--include-data-changes'], { env: { ...process.env, FX_URL: db }, encoding: 'utf8' })
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.match(r.stdout, /data undo .* changed the schema/)
+  })
+  fs.writeFileSync(path.join(dir, 'revert', '2026-01-01-fx.revert.sql'), 'UPDATE public."Fx" SET a = NULL WHERE a = 1;\n')
+  await withScratchDb((db) => {
+    const r = spawnSync(process.execPath, [CHECKER, '--url-env', 'FX_URL', '--dir', dir, '--include-data-changes'], { env: { ...process.env, FX_URL: db }, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(r.stdout, /data undo: schema unchanged throughout/)
+  })
+})
+
 test('the connection string is never printed', opts, async () => {
   const dir = fixture('DROP TABLE IF EXISTS public."Fx";\n')
   await withScratchDb((db) => {

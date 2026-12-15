@@ -12,6 +12,10 @@
 //   2. run it AGAIN -> must succeed and leave the same schema (re-runnable);
 //   3. re-apply every forward file in ORDER.txt order -> must succeed and give S0
 //      back exactly (the undo leaves nothing the forward files cannot rebuild).
+// DATA undo scripts: an undo named <base>.revert.sql / <base>.down.sql whose forward file
+// <base>.sql is marked "!" (changes data) in ORDER.txt must leave the SCHEMA unchanged
+// (steps 1-2 then require S1 == S2 == S0 instead of a change). On the empty scratch
+// database this proves syntax and re-runnability only, not the data result.
 // Not proven: that an undo removes EVERYTHING its forward file added (a partial
 // undo that the forward files rebuild cleanly passes); rows (scratch DB is empty).
 // Files marked "!" in ORDER.txt are re-applied only with --include-data-changes.
@@ -34,6 +38,7 @@ if (!['localhost', '127.0.0.1', '::1', 'postgres'].includes(host)) {
 }
 const dir = opt('dir', path.join('prisma', 'manual'))
 const order = fs.readFileSync(path.join(dir, 'ORDER.txt'), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+const dataFiles = new Set(order.filter((l) => l.startsWith('!')).map((l) => l.slice(1)))
 const forward = order.filter((l) => !l.startsWith('!') || flag('include-data-changes')).map((l) => l.replace(/^!/, ''))
 const undo = ['revert', 'down'].flatMap((sub) => {
   const d = path.join(dir, sub)
@@ -90,7 +95,10 @@ try {
     const s0 = await fingerprint()
     try { await runFile(rel) } catch (e) { console.log(`${path.basename(rel)}: run 1 FAILED: ${firstLine(e)}`); failed++; continue }
     const s1 = await fingerprint()
-    if (s1 === s0) { console.log(`${path.basename(rel)}: run 1 ok but it changed nothing in schema public`); failed++; continue }
+    const base = path.basename(rel).replace(/\.(revert|down)\.sql$/, '.sql')
+    const dataUndo = dataFiles.has(base)
+    if (dataUndo && s1 !== s0) { console.log(`${path.basename(rel)}: data undo (forward ${base} is "!") but run 1 changed the schema`); failed++; continue }
+    if (!dataUndo && s1 === s0) { console.log(`${path.basename(rel)}: run 1 ok but it changed nothing in schema public`); failed++; continue }
     try { await runFile(rel) } catch (e) { console.log(`${path.basename(rel)}: run 1 ok, run 2 FAILED: ${firstLine(e)}`); failed++; continue }
     const s2 = await fingerprint()
     if (s2 !== s1) { console.log(`${path.basename(rel)}: run 1 ok, run 2 changed the schema again (not re-runnable)`); failed++; continue }
@@ -103,7 +111,7 @@ try {
       failed++
       continue
     }
-    console.log(`${path.basename(rel)}: run 1 ok, run 2 ok, forward again ok, schema restored`)
+    console.log(`${path.basename(rel)}: run 1 ok, run 2 ok, forward again ok, schema restored${dataUndo ? ' (data undo: schema unchanged throughout)' : ''}`)
   }
 } catch (e) {
   console.error('check-revert-sql: FAILED:', firstLine(e))
