@@ -1,6 +1,5 @@
 import type { NextRequest } from 'next/server'
 import type { Prisma } from '@prisma/client'
-import { generateText } from 'ai'
 
 import { prisma } from '@/lib/db'
 import { orgHasFeature } from '@/lib/org-features'
@@ -9,6 +8,7 @@ import { errorResponse } from '@/lib/api-helpers'
 import { canUsePayments } from '@/lib/payments'
 import { TX_OPTIONS } from '@/lib/task-categories'
 import { isAssistantEnabled, reportRateLimit, selectNextModel } from '@/lib/llm/provider'
+import { completeOnce } from '@/lib/llm/generate'
 import {
   DEFAULT_SANCTION_NOTES, DEFAULT_TERMS, DISCIPLINES, EMPTY_FIRM, FIRM_NAME, SCOPE_LIBRARY,
   buildRefNo, financialYear,
@@ -366,12 +366,12 @@ export async function draftWording(input: DraftInput, firmName: string): Promise
   // rest of this request rather than tried once per key.
   const failed = new Set<Parameters<typeof reportRateLimit>[0]>()
   for (let attempt = 0; attempt < 6; attempt++) {
-    const sel = selectNextModel({ deprioritize: ['local'], exclude: [...failed] })
+    const sel = selectNextModel({ deprioritize: ['local'], exclude: [...failed], dataClass: 'assistant_proposals' })
     if (!sel) break
     try {
-      const r = await generateText({
-        model: sel.model, system, messages: [{ role: 'user', content: user }],
-        temperature: 0.3, maxOutputTokens: 2500, abortSignal: AbortSignal.timeout(60_000),
+      const r = await completeOnce(sel, {
+        system, messages: [{ role: 'user', content: user }],
+        temperature: 0.3, maxOutputTokens: 2500, timeoutMs: 60_000,
       })
       const parsed = firstJson(r.text)
       if (!parsed) { console.warn(`[proposals] ${sel.provider} reply was not JSON`); failed.add(sel.provider); continue }

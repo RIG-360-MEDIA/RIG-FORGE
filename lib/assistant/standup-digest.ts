@@ -248,7 +248,7 @@ Write the digest now.`
   const result = await generate([
     { role: 'system', content: standupSystem(company) },
     { role: 'user', content: userPrompt },
-  ])
+  ], { dataClass: 'assistant_standup' })
 
   if (result.fallback || !result.text.trim()) return null
   return result.text.trim()

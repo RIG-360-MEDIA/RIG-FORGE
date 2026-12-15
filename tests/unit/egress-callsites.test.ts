@@ -22,18 +22,12 @@ import path from 'node:path'
 const ROOT = process.cwd()
 const LIST_FILE = path.join(ROOT, 'lib', 'llm', 'unclassed-call-sites.json')
 
-/** Pre-router baseline (15 Dec 2026). Entries may only go down or disappear. */
-const BASELINE: Record<string, number> = {
-  'app/api/github/assist/route.ts': 1,
-  'app/api/google/gmail/assist/route.ts': 1,
-  'app/api/google/meet/schedule/route.ts': 1,
-  'lib/assistant/daily-log-draft.ts': 1,
-  'lib/assistant/standup-digest.ts': 1,
-  'lib/assistant/whatsapp-handler.ts': 1,
-  'lib/chat/forgie.ts': 1,
-  'lib/proposals.ts': 2,
-  'lib/rag/answer.ts': 2,
-}
+/**
+ * Baseline. 15 Dec 2026 (pre-router): 11 calls in 9 files. Since bundle B2's
+ * PR B2a every call site is classed, so the baseline is empty: any new call
+ * without a class fails CI (and would stop LLM_ROUTER_V2 at start-up).
+ */
+const BASELINE: Record<string, number> = {}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
