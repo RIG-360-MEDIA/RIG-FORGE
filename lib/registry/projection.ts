@@ -102,7 +102,7 @@ export interface ProjectionBase {
 const BASE_KEYS = ['organizationId', 'server', 'path', 'fileName', 'chunkIndex', 'text'] as const
 const BUILD_KEYS = ['sha256', 'parserVersion', 'chunker', 'collection', 'ingestedAt'] as const
 /** Document-level keys beyond the v1 registry payload. */
-export const V2_DOCUMENT_KEYS = ['workId', 'validFrom', 'validTo', 'instrumentKind', 'copyClusterId', 'docIds', 'states'] as const
+export const V2_DOCUMENT_KEYS = ['workId', 'validFrom', 'validTo', 'instrumentKind', 'copyClusterId', 'docIds', 'states', 'isModelCopy', 'adoptedBy'] as const
 const UNIT_KEYS = ['page', 'pageEnd', 'clausePath', 'kind', 'tableId', 'parentId', 'rowIndex', 'rowText', 'lang', 'script', 'quality', 'textHash', 'contextPrefix'] as const
 
 /** Every key of a projected payload, in order (the contract). */
@@ -143,7 +143,58 @@ export function documentPayload(doc: ProjectionDoc): Record<string, unknown> {
     copyClusterId: doc.copyClusterId,
     docIds: [p.docId],
     states: p.jurisdictionState ? [p.jurisdictionState] : [],
+    isModelCopy: isModelText(doc),
+    adoptedBy: adopts(doc) ? [p.jurisdictionState] : [],
   }
+}
+
+/** A model text (BIS SP 73, an MoUD model): not law by itself, wherever it is filed. */
+export function isModelText(doc: ProjectionDoc): boolean {
+  return doc.instrumentKind === 'model' || doc.payload.docType === 'model_regulation' || doc.payload.status === 'model'
+}
+
+const IN_FORCE = new Set(['notified', 'amended'])
+
+/** The document is its state's own law in force (so a text it carries is adopted by that state). */
+function adopts(doc: ProjectionDoc): boolean {
+  return !isModelText(doc) && IN_FORCE.has(doc.payload.status) && !!doc.payload.jurisdictionState
+}
+
+/**
+ * One point per distinct text (plan ST2.05.02; RC-S2): points of DIFFERENT
+ * documents with the same textHash (an exact copy cluster) become one point
+ * listing every document (docIds) and state (states) that holds the text.
+ * isModelCopy: a member is a model text. adoptedBy: states whose own
+ * in-force, non-model document carries it (a BIS copy filed in a state
+ * folder for reference is not adoption, gold defect G3). The kept point is a
+ * member in force in its state, else one that is not a model text, then the
+ * lowest docId.
+ * Order: first occurrence. Near (MinHash) copies are never collapsed here.
+ */
+export function collapseCopies(points: ProjectedPayload[], docs: Map<string, ProjectionDoc>): ProjectedPayload[] {
+  const groups = new Map<string, ProjectedPayload[]>()
+  for (const p of points) groups.set(String(p.textHash), [...(groups.get(String(p.textHash)) ?? []), p])
+  const out: ProjectedPayload[] = []
+  for (const [hash, members] of groups) {
+    const ids = [...new Set(members.map((m) => String(m.docId)))].sort()
+    if (ids.length < 2) { out.push(...members); continue }
+    const memberDocs = ids.map((id) => docs.get(id)).filter((d): d is ProjectionDoc => !!d)
+    const rank = (m: ProjectedPayload) => {
+      const d = docs.get(String(m.docId))
+      return `${!d ? 3 : adopts(d) ? 0 : isModelText(d) ? 2 : 1}:${String(m.docId)}`
+    }
+    const keep = [...members].sort((a, b) => rank(a).localeCompare(rank(b)) || Number(a.chunkIndex) - Number(b.chunkIndex))[0]!
+    const states = [...new Set(memberDocs.map((d) => d.payload.jurisdictionState).filter((s): s is string => !!s))].sort()
+    out.push({
+      ...keep,
+      docIds: ids,
+      states,
+      isModelCopy: memberDocs.some(isModelText),
+      adoptedBy: [...new Set(memberDocs.filter(adopts).map((d) => d.payload.jurisdictionState!))].sort(),
+      copyClusterId: `cc-x-${hash.slice(0, 32)}`,
+    })
+  }
+  return out
 }
 
 const short = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`)
