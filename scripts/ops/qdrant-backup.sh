@@ -26,8 +26,23 @@
 #        BACKUP_SPACE_CHECK=1   refuse when free space < 1.2 x the last backup's size
 #        SNAPSHOT_FETCH=http    download the snapshot over the API instead of copying
 #                               it from QDRANT_SNAPSHOTS_DIR (scratch / CI Qdrant)
+#
+# Encryption at rest (plan ST7.05.02, T7-S4; see backup-age.sh): with
+# BACKUP_AGE_RECIPIENT_FILE set (box default via ~/forge-ops/backup.env) each copy is
+# streamed through age into <snapshot>.age; no plaintext copy is written. status.json
+# then records "sha256" (plaintext, checked against Qdrant's checksum while streaming)
+# and "sha256Age" (the file on disk). A bad setting stops the backup (fail closed).
+#
+# Point counts (finding F-1 of the 15 Dec drill): the exact count is read right
+# before the snapshot request and right after it returns, never after the long copy.
+# "pointsMin"/"pointsMax" bracket what the snapshot holds while writers run; the
+# restore drill accepts a restored count inside that range ("points" = the count
+# before the snapshot, kept for older readers).
+# QDRANT_BACKUP_TEST_HOOK: test only (CI), a command run right after each snapshot.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=backup-age.sh
+. "$HERE/backup-age.sh"
 
 QDRANT="${QDRANT_LOCAL_URL:-http://127.0.0.1:6333}"
 KEY_FILE="${QDRANT_API_KEY_FILE:-$HOME/qdrant/api-key}"
@@ -55,6 +70,12 @@ stop_early() { # reason: status ok:false, keep lastSuccess, exit 1 (AL-16 fires 
   printf '{"ok":false,"at":"%s","error":"%s","lastSuccess":"%s","snapshots":[]}\n' "$(date -Is)" "$1" "$(prev_success)" > "$STATUS"
   rmdir "$DEST" 2>/dev/null || true
   exit 1
+}
+
+backup_age_init || stop_early "$BACKUP_AGE_ERROR"
+count_points() { # exact point count of a collection, or empty on error
+  curl -sS --max-time 300 -X POST "${hdr[@]}" "$QDRANT/collections/$1/points/count" -d '{"exact":true}' \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["count"])' 2>/dev/null || true
 }
 
 if [ "${BACKUP_LOCK_CHECK:-0}" = 1 ]; then
@@ -89,9 +110,35 @@ fi
 
 for c in $COLLECTIONS; do
   echo "[$(date -Is)] snapshot $c"
+  before="$(count_points "$c")"
+  [ -n "$before" ] || { fail="$c: cannot count points before the snapshot"; break; }
   resp="$(curl -sS --max-time 1800 -X POST "${hdr[@]}" "$QDRANT/collections/$c/snapshots?wait=true")" || { fail="$c: snapshot request failed"; break; }
   name="$(printf '%s' "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["name"])' 2>/dev/null)" || { fail="$c: no snapshot name in reply"; break; }
   want="$(printf '%s' "$resp" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"].get("checksum") or "")' 2>/dev/null)"
+  [ -z "${QDRANT_BACKUP_TEST_HOOK:-}" ] || sh -c "$QDRANT_BACKUP_TEST_HOOK"
+  after="$(count_points "$c")"
+  [ -n "$after" ] || { fail="$c: cannot count points after the snapshot"; break; }
+  pmin=$(( before < after ? before : after )); pmax=$(( before > after ? before : after ))
+  [ "$pmin" = "$pmax" ] || echo "[$(date -Is)] $c changed during the snapshot ($before -> $after points); recording the range"
+  if [ "$BACKUP_ENCRYPT" = 1 ]; then
+    out="$DEST/$name.age"; shaf="$DEST/.$name.sha256"
+    if [ "${SNAPSHOT_FETCH:-copy}" = http ]; then
+      curl -sS --fail --max-time 1800 "${hdr[@]}" "$QDRANT/collections/$c/snapshots/$name" | backup_age_stream "$out" "$shaf" \
+        || { rm -f "$shaf"; fail="$c: snapshot download or encryption failed"; break; }
+    else
+      src="$SNAP_DIR/$c/$name"
+      [ -f "$src" ] || { fail="$c: snapshot file missing at $src"; break; }
+      backup_age_stream "$out" "$shaf" < "$src" || { rm -f "$shaf"; fail="$c: encryption failed"; break; }
+    fi
+    got="$(tr -d '\n' < "$shaf")"; rm -f "$shaf"
+    if [ -n "$want" ] && [ "$want" != "$got" ]; then rm -f "$out"; fail="$c: checksum mismatch while encrypting"; break; fi
+    size="$(stat -c %s "$out")"
+    enc_sha="$(sha256sum "$out" | cut -d' ' -f1)"
+    results+=("{\"collection\":\"$c\",\"file\":\"$STAMP/$name.age\",\"bytes\":$size,\"sha256\":\"$got\",\"sha256Age\":\"$enc_sha\",\"encrypted\":true,\"points\":$before,\"pointsMin\":$pmin,\"pointsMax\":$pmax}")
+    curl -sS --max-time 120 -X DELETE "${hdr[@]}" "$QDRANT/collections/$c/snapshots/$name" > /dev/null || true
+    echo "[$(date -Is)] ok $c $size bytes (age), $pmin-$pmax points"
+    continue
+  fi
   if [ "${SNAPSHOT_FETCH:-copy}" = http ]; then
     curl -sS --fail --max-time 1800 "${hdr[@]}" -o "$DEST/$name" "$QDRANT/collections/$c/snapshots/$name" || { fail="$c: snapshot download failed"; break; }
   else
@@ -102,11 +149,10 @@ for c in $COLLECTIONS; do
   got="$(sha256sum "$DEST/$name" | cut -d' ' -f1)"
   if [ -n "$want" ] && [ "$want" != "$got" ]; then fail="$c: checksum mismatch after copy"; break; fi
   size="$(stat -c %s "$DEST/$name")"
-  points="$(curl -sS --max-time 60 "${hdr[@]}" "$QDRANT/collections/$c" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["points_count"])' 2>/dev/null || echo null)"
-  results+=("{\"collection\":\"$c\",\"file\":\"$STAMP/$name\",\"bytes\":$size,\"sha256\":\"$got\",\"points\":$points}")
+  results+=("{\"collection\":\"$c\",\"file\":\"$STAMP/$name\",\"bytes\":$size,\"sha256\":\"$got\",\"points\":$before,\"pointsMin\":$pmin,\"pointsMax\":$pmax}")
   # Qdrant's own copy is no longer needed once the checked copy exists.
   curl -sS --max-time 120 -X DELETE "${hdr[@]}" "$QDRANT/collections/$c/snapshots/$name" > /dev/null || true
-  echo "[$(date -Is)] ok $c $size bytes, $points points"
+  echo "[$(date -Is)] ok $c $size bytes, $pmin-$pmax points"
 done
 
 # Alias list: needed to restore which collection version is live (P3 aliases).

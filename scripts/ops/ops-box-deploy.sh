@@ -6,6 +6,7 @@
 # writes ~/forge-ops/OPS_DEPLOYED_SHA and OPS_MANIFEST.sha256 (checked by
 # box_report.py on t3 and forge_monitor.py on t8), runs the monitor tests on
 # t8, and adds the cron lines below once (existing lines are left alone).
+# Writes ~/forge-ops/backup.env (encryption at rest on) when absent.
 # Does NOT touch the connector or the indexer (that is connector-deploy.sh).
 #
 #   t3: */15 box_report.py · 21:20 UTC offbox-sync.sh · 15th 21:30 UTC offbox-restore-drill.sh
@@ -45,6 +46,10 @@ mkdir -p ~/forge-ops/scripts/ops
 cp "\$S"/* ~/forge-ops/scripts/ops/
 (cd "\$S" && sha256sum *) > ~/forge-ops/OPS_MANIFEST.sha256
 echo "\$SHA" > ~/forge-ops/OPS_DEPLOYED_SHA
+# Box default for backups: encrypted at rest to the backup PUBLIC key (backup-age.sh,
+# G-S7.05). Kept if it already exists. Without backup.pub the backups fail closed (AL-16).
+[ -f ~/forge-ops/backup.env ] || printf 'BACKUP_AGE_RECIPIENT_FILE=%s\n' "\$HOME/forge-backups/backup.pub" > ~/forge-ops/backup.env
+[ -f ~/forge-backups/backup.pub ] || echo "WARNING: ~/forge-backups/backup.pub missing: encrypted backups will refuse to run"
 add_cron() { crontab -l 2>/dev/null | grep -qF "\$2" || { crontab -l 2>/dev/null; echo "\$1"; } | crontab -; }
 while IFS= read -r line; do
   [ -n "\$line" ] || continue

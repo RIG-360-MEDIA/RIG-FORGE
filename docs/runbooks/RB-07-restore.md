@@ -8,12 +8,12 @@ Use this to restore the search index (Qdrant) or the database (Postgres) for rea
 
 ## Preconditions
 - Owner OK for any restore into production. Take a fresh dump of the current state first.
-- Decryption: backups sent off-site are age-encrypted. Only the owner holds the key for off-site files. Env names only: `PG_AGE_RECIPIENT`, `PG_URL` (in `~/forge-ops/pg.env`).
+- Decryption: every dump and snapshot copy is age-encrypted at rest (`*.dump.age`, `*.snapshot.age`) to the backup public key (`~/forge-backups/backup.pub`). The private key is on t7 only (`~/forgegate/keys/backup.key`) plus the owner's offline copy. Decrypt on t7 or stream through it, never copy the key: set `RESTORE_AGE_DECRYPT='ssh -o BatchMode=yes trijya-7-embed age -d -i forgegate/keys/backup.key'` for the drills, or `ssh trijya-7-embed age -d -i forgegate/keys/backup.key < file.age > file` for a real restore, and check the result against `sha256` in `backup-status.json` / `PLAINTEXT.sha256`. Delete decrypted files after the restore. Env names only: `BACKUP_AGE_RECIPIENT_FILE` (`~/forge-ops/backup.env`), `PG_URL` (in `~/forge-ops/pg.env`).
 - Never restore into a live collection or alias. Restore into a new name, check it, then move the alias ([RB-02](RB-02-alias-swap-back.md)).
 
 ## Steps
 1. Find the newest good backup. Local: `/mnt/c/forge-backups/qdrant/<stamp>/` with `backup-status.json` and `aliases.json`. Off-box: t8 `~/forge-backups/qdrant/`. Database: t8 `~/forge-backups/pg/<stamp>/`. Off-site: R2 (prefixes `daily/`, `weekly/`, `monthly/`).
-2. Check hashes: `sha256sum -c` in the backup folder against `backup-status.json`.
+2. Check hashes: `sha256sum -c` in the backup folder against `backup-status.json` (`sha256Age` for `.age` files; `sha256` is the plaintext after decryption).
 3. Rehearse (safe, scratch names only). Run these every time before a real restore if time allows.
    ```
    bash scripts/ops/qdrant-restore-drill.sh trijya_bylaws_e5
@@ -28,7 +28,7 @@ Use this to restore the search index (Qdrant) or the database (Postgres) for rea
 6. Re-create aliases from `aliases.json`, one at a time, with `alias-swap.sh`. Fail closed: if a count or hash does not match, stop and ask the owner.
 
 ## Verify
-- Point counts equal `backup-status.json`. Vector size matches.
+- Point counts inside `pointsMin`..`pointsMax` of `backup-status.json` (equal to `points` for older records). Vector size matches.
 - A BY-DEV retrieval run on the restored copy is within 1 point of the last live value.
 - Table row counts are at least those in `counts.json`.
 - `GET /api/health/search` is OK. AL-16 clears.

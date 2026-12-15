@@ -53,9 +53,10 @@ echo "[$(date -Is)] copying $STAMP to $HOST:$RDIR"
 rsync -a --partial --timeout=900 -e "${SSH[*]}" "$BACKUP_DIR/$STAMP/" "$HOST:$RDIR/$STAMP/" || fail "rsync failed"
 rsync -a --timeout=120 -e "${SSH[*]}" "$FROZEN" "$HOST:$RDIR/$STAMP/backup-status.json" || fail "status copy failed"
 
-# Verify on t8: every snapshot's SHA-256 must equal the one recorded at backup.
+# Verify on t8: every snapshot's SHA-256 must equal the one recorded at backup
+# (for an encrypted copy, the SHA-256 of the .age file: t8 has no key and needs none).
 expect="$(python3 -c 'import json,sys
-for x in json.load(open(sys.argv[1]))["snapshots"]: print(x["sha256"] + "  " + x["file"].split("/",1)[1])' "$FROZEN")"
+for x in json.load(open(sys.argv[1]))["snapshots"]: print((x.get("sha256Age") or x["sha256"]) + "  " + x["file"].split("/",1)[1])' "$FROZEN")"
 printf '%s\n' "$expect" | "${SSH[@]}" "$HOST" "cd '$RDIR/$STAMP' && sha256sum -c --quiet -" || fail "checksum mismatch on $HOST"
 bytes="$("${SSH[@]}" "$HOST" "du -sb '$RDIR/$STAMP' | cut -f1")" || bytes=0
 

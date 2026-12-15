@@ -9,7 +9,20 @@
 #
 # Usage: qdrant-restore-drill.sh [collection]   (default trijya_bylaws_e5)
 # Monthly cron: 30 3 1 * *
+#
+# Encrypted backups (<snapshot>.age, backup-age.sh): the snapshot is decrypted with
+# RESTORE_AGE_DECRYPT (a command run against the key host, e.g. ssh to t7) straight
+# into the scratch snapshots folder, its plaintext SHA-256 is checked against the
+# backup record, and the plaintext is deleted with the scratch collection.
+# Point check: the restored exact count must lie inside the backup's recorded
+# pointsMin..pointsMax (counts taken just before and after the snapshot; F-1), or
+# equal "points" for records written before that change.
+# RESTORE_UPLOAD=1: send the snapshot with the upload API instead of a file:// path
+# (when Qdrant cannot see this machine's files, e.g. a CI service container).
 set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=backup-age.sh
+. "$HERE/backup-age.sh"
 
 QDRANT="${QDRANT_LOCAL_URL:-http://127.0.0.1:6333}"
 KEY_FILE="${QDRANT_API_KEY_FILE:-$HOME/qdrant/api-key}"
@@ -27,39 +40,63 @@ hdr=(-H "Content-Type: application/json")
 fail() {
   printf '{"ok":false,"at":"%s","source":"%s","error":"%s"}\n' "$(date -Is)" "$SOURCE" "$1" > "$OUT"
   curl -sS --max-time 120 -X DELETE "${hdr[@]}" "$QDRANT/collections/$SCRATCH" > /dev/null 2>&1 || true
-  rm -f "$SNAP_DIR/$SCRATCH"/*.snapshot 2>/dev/null || true
+  rm -f "$SNAP_DIR/$SCRATCH"/*.snapshot "$SNAP_DIR/$SCRATCH/decrypt.err" 2>/dev/null || true
   echo "DRILL FAILED: $1" >&2
   exit 1
 }
 
 latest="$(ls -1d "$BACKUP_DIR"/20* 2>/dev/null | sort | tail -1)"
 [ -n "$latest" ] || fail "no backups in $BACKUP_DIR"
-snap="$(ls -1 "$latest"/"$SOURCE"-*.snapshot 2>/dev/null | head -1)"
+snap="$(ls -1 "$latest"/"$SOURCE"-*.snapshot "$latest"/"$SOURCE"-*.snapshot.age 2>/dev/null | head -1)"
 [ -n "$snap" ] || fail "no $SOURCE snapshot in $latest"
-expected="$(python3 -c 'import json,sys
+# Recorded range and plaintext SHA-256 for this snapshot file: "min max sha256".
+read -r pmin pmax want_sha < <(python3 -c 'import json,sys
 s=json.load(open(sys.argv[1]))
-print(next((x["points"] for x in s["snapshots"] if x["file"].endswith(sys.argv[2])), ""))' "$BACKUP_DIR/status.json" "$(basename "$snap")" 2>/dev/null || echo "")"
+x=next((x for x in s["snapshots"] if x["file"].endswith("/"+sys.argv[2])), None)
+if x is None: print("- - -")
+else:
+    p=x.get("points")
+    lo=x.get("pointsMin", p); hi=x.get("pointsMax", p)
+    print("-" if lo is None else lo, "-" if hi is None else hi, x.get("sha256") or "-")' "$BACKUP_DIR/status.json" "$(basename "$snap")" 2>/dev/null || echo "- - -")
+[ "${want_sha:--}" = - ] && want_sha=""
 
 # Qdrant recovers from a file inside its snapshots folder.
 mkdir -p "$SNAP_DIR/$SCRATCH"
-cp "$snap" "$SNAP_DIR/$SCRATCH/drill.snapshot"
+case "$snap" in
+  *.age) restore_age_decrypt "$snap" "$SNAP_DIR/$SCRATCH/drill.snapshot" "$want_sha" 2> "$SNAP_DIR/$SCRATCH/decrypt.err" \
+           || fail "cannot decrypt $(basename "$snap"): $(head -c 160 "$SNAP_DIR/$SCRATCH/decrypt.err" | tr '\n"' '  ')"
+         rm -f "$SNAP_DIR/$SCRATCH/decrypt.err" ;;
+  *) cp "$snap" "$SNAP_DIR/$SCRATCH/drill.snapshot" ;;
+esac
 t0=$(date +%s)
-curl -sS --max-time 1800 -X PUT "${hdr[@]}" "$QDRANT/collections/$SCRATCH/snapshots/recover?wait=true" \
-  -d "{\"location\":\"file://$SNAP_DIR/$SCRATCH/drill.snapshot\"}" > /dev/null || fail "recover request failed"
+if [ "${RESTORE_UPLOAD:-0}" = 1 ]; then
+  curl -sS --fail --max-time 1800 -X POST ${KEY:+-H "api-key: $KEY"} -F "snapshot=@$SNAP_DIR/$SCRATCH/drill.snapshot" \
+    "$QDRANT/collections/$SCRATCH/snapshots/upload?wait=true" > /dev/null || fail "snapshot upload failed"
+else
+  curl -sS --max-time 1800 -X PUT "${hdr[@]}" "$QDRANT/collections/$SCRATCH/snapshots/recover?wait=true" \
+    -d "{\"location\":\"file://$SNAP_DIR/$SCRATCH/drill.snapshot\"}" > /dev/null || fail "recover request failed"
+fi
 secs=$(( $(date +%s) - t0 ))
+rm -f "$SNAP_DIR/$SCRATCH/drill.snapshot"
 
 info="$(curl -sS --max-time 60 "${hdr[@]}" "$QDRANT/collections/$SCRATCH")" || fail "restored collection not readable"
-points="$(printf '%s' "$info" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["points_count"])')"
+points="$(curl -sS --max-time 300 -X POST "${hdr[@]}" "$QDRANT/collections/$SCRATCH/points/count" -d '{"exact":true}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["count"])')" || fail "cannot count restored points"
 dim="$(printf '%s' "$info" | python3 -c 'import sys,json; v=json.load(sys.stdin)["result"]["config"]["params"]["vectors"]; print(v.get("size","named"))')"
-[ -z "$expected" ] || [ "$points" = "$expected" ] || fail "restored $points points, backup recorded $expected"
+if [ "$pmin" != - ] && { [ "$points" -lt "$pmin" ] || [ "$points" -gt "$pmax" ]; }; then
+  [ "$pmin" = "$pmax" ] && fail "restored $points points, backup recorded $pmin"
+  fail "restored $points points, backup recorded $pmin-$pmax"
+fi
 
 sample="$(curl -sS --max-time 60 -X POST "${hdr[@]}" "$QDRANT/collections/$SCRATCH/points/scroll" \
   -d '{"limit":20,"with_payload":["text","path"],"with_vector":false}' \
   | python3 -c 'import sys,json; pts=json.load(sys.stdin)["result"]["points"]; print(sum(1 for p in pts if (p.get("payload") or {}).get("text")))')"
-[ "$sample" -ge 10 ] || fail "only $sample of 20 sampled points have text"
+need=$(( points < 10 ? points : 10 ))
+[ "$sample" -ge "$need" ] || fail "only $sample of $(( points < 20 ? points : 20 )) sampled points have text"
 
 curl -sS --max-time 120 -X DELETE "${hdr[@]}" "$QDRANT/collections/$SCRATCH" > /dev/null || true
 rm -f "$SNAP_DIR/$SCRATCH"/*.snapshot
+rmdir "$SNAP_DIR/$SCRATCH" 2>/dev/null || true
 printf '{"ok":true,"at":"%s","source":"%s","snapshot":"%s","points":%s,"vectorSize":"%s","restoreSeconds":%s,"sampleWithText":%s}\n' \
   "$(date -Is)" "$SOURCE" "$(basename "$latest")/$(basename "$snap")" "$points" "$dim" "$secs" "$sample" > "$OUT"
 echo "drill ok: $points points restored in ${secs}s"
