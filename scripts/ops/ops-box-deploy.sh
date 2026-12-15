@@ -58,8 +58,9 @@ for f in *.py; do python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read()
 for f in *.sh; do bash -n "\$f"; done
 PYTHONDONTWRITEBYTECODE=1 python3 test_forge_monitor.py > /dev/null 2>&1 || { echo "monitor tests failed"; exit 1; }
 mkdir -p ~/forge-ops/scripts/ops
-cp "\$S"/* ~/forge-ops/scripts/ops/
-(cd "\$S" && sha256sum *) > ~/forge-ops/OPS_MANIFEST.sha256
+# scripts/ops has subfolders since #54 (lib/, nightly/, ...): copy and hash recursively.
+cp -r "\$S"/. ~/forge-ops/scripts/ops/
+(cd "\$S" && find . -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum) > ~/forge-ops/OPS_MANIFEST.sha256
 echo "\$SHA" > ~/forge-ops/OPS_DEPLOYED_SHA
 # Box default for backups: encrypted at rest to the backup PUBLIC keys (backup-age.sh,
 # G-S7.05). Without backup.pub (or with fewer keys than required) backups fail closed (AL-16).
