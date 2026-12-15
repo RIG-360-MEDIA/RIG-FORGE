@@ -37,7 +37,7 @@ test('10 parallel requests: slots used, queue filled, overflow refused fast with
     assert.ok(r.reason instanceof QueueFullError)
     assert.equal((r.reason as QueueFullError).statusCode, 429)
     assert.ok(isRateLimitError(r.reason), 'the router treats it as a rate limit')
-    assert.ok((r.reason as { refusedAfterMs: number }).refusedAfterMs < 1_000, 'overflow 429 within 1 s')
+    assert.ok((r.reason as unknown as { refusedAfterMs: number }).refusedAfterMs < 1_000, 'overflow 429 within 1 s')
   }
   assert.ok(Date.now() - started < 1_000)
   assert.deepEqual(limiter.stats().active, 0)
