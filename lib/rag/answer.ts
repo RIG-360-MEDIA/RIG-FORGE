@@ -303,7 +303,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
   ])
   // A state's documents as the registry places them (state, national, city).
-  let scope = folderScope
+  let scope: SearchScope | undefined = folderScope
   if (state && scope && versions.size) {
     const named = placeOf(query)
     const kept = registryStateScope(versions, scope.paths, state, named?.state === state ? named.city : undefined)
