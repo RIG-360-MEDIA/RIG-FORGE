@@ -55,12 +55,38 @@ function unitFits(found: Figure['unit'], gold: GoldUnit): boolean {
   return false
 }
 
-export type NumericVerdict = 'correct' | 'fatal_wrong_value' | 'fatal_wrong_unit' | 'missing'
+/** partial: some, not all, of several required gold figures. */
+export type NumericVerdict = 'correct' | 'partial' | 'fatal_wrong_value' | 'fatal_wrong_unit' | 'missing'
 
-export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit }): { verdict: NumericVerdict; figures: Figure[] } {
-  const target = Number(normaliseDigits(gold.value).replace(/,/g, ''))
-  const figures = extractFigures(answer)
-  if (figures.some((f) => sameNumber(f.value, target) && unitFits(f.unit, gold.unit))) return { verdict: 'correct', figures }
+/** The first figure of a gold value, or null when it has none. */
+export function goldFigure(value: string): number | null {
+  const first = extractFigures(value)[0]
+  return first ? first.value : null
+}
+
+/** Citation markers ("[2]", "[1, 3]", "[n][m]") are not figures (red team 9 Dec: "1.75 [2]" scored as 2). */
+export function withoutCitations(text: string): string {
+  return text.replace(/\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]/g, ' ')
+}
+
+/** A required gold figure, or alternatives any one of which counts (a FAR printed "225" meaning 2.25). */
+export type GoldNumber = number | number[]
+
+export function scoreNumeric(answer: string, gold: { value: string; unit: GoldUnit; numbers?: GoldNumber[] }): { verdict: NumericVerdict; figures: Figure[] } {
+  // Explicit gold figures win (red team 9 Dec: "Clause 4.2: 6 m" was read as
+  // 4.2, and "4.5 / 3 / 1.5 / 1.5" checked only 4.5): every one must be stated.
+  const targets: number[][] = gold.numbers?.length
+    ? gold.numbers.map((n) => (Array.isArray(n) ? n : [n]).filter((x) => Number.isFinite(x))).filter((alts) => alts.length > 0)
+    : [goldFigure(gold.value)].filter((n): n is number => n !== null).map((n) => [n])
+  const figures = extractFigures(withoutCitations(answer))
+  if (!targets.length) return { verdict: 'missing', figures }
+  // Several gold figures often mix units (FAR and coverage %): one gold unit
+  // cannot fit them all, so each is matched by value (independent review 9 Dec).
+  const unitOk = (f: Figure) => targets.length > 1 || unitFits(f.unit, gold.unit)
+  const fits = targets.map((alts) => alts.some((t) => figures.some((f) => sameNumber(f.value, t) && unitOk(f))))
+  if (fits.every(Boolean)) return { verdict: 'correct', figures }
+  if (fits.some(Boolean)) return { verdict: 'partial', figures }
+  const target = targets[0]![0]!
   if (figures.some((f) => sameNumber(f.value, target))) return { verdict: 'fatal_wrong_unit', figures }
   // A figure of the same kind that is not the gold value.
   const sameKind = figures.filter((f) => unitFits(f.unit, gold.unit) && !(gold.unit === 'ratio' && f.value > 20))
