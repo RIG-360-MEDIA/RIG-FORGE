@@ -1,0 +1,9 @@
+{
+  "$comment": "Pinned answer judge (plan ST0.03.05; 05 section 4). The model id is explicit, never the session model. JUDGE_PROMPT_SHA = sha256 of JUDGE_PROMPT_FILE with LF line endings; scripts/eval/judge_pack.py refuses to pack when it differs, when the model is not pinned, or when judge_family equals the family of any model in eval/configs/prod-chain.json. A change here = a new eval lock and a judge re-calibration (TH-03).",
+  "JUDGE_MODEL": "claude-sonnet-5-5",
+  "judge_family": "claude",
+  "JUDGE_PROMPT_FILE": "eval/JUDGE-GUIDE-v2.md",
+  "JUDGE_PROMPT_SHA": "16b36a0a0ec28e9b6979f08cc754ab66b3cb07bf044d3a8a7621e23a816b20d4",
+  "verdict_classes": ["CORRECT", "PARTIAL", "WRONG", "ABSTAIN-FALSE", "ABSTAIN-INFORMED", "ABSTAIN-UNINFORMED", "PREMISE-CORRECTED", "CASES-RIGHT", "CLARIFY-RIGHT", "CLARIFY-UNNEEDED", "ERROR"],
+  "pack_seed": 20261215
+}

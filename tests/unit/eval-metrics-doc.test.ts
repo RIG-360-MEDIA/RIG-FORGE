@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { METRICS_VERSION } from '../../lib/eval/metrics-version'
 
@@ -51,7 +52,7 @@ test('every implementation pointer resolves to an exported function', async () =
       const file = path.join(ROOT, m[1]!)
       assert.ok(fs.existsSync(file), `${id}: ${m[1]} not found`)
       if (file.endsWith('.py')) assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`^def ${m[2]}\\(`, 'm'), `${id}: ${m[2]}`)
-      else assert.equal(typeof (await import(file))[m[2]!], 'function', `${id}: ${m[1]}#${m[2]}`)
+      else assert.equal(typeof (await import(pathToFileURL(file).href))[m[2]!], 'function', `${id}: ${m[1]}#${m[2]}`)
     }
   }
 })
