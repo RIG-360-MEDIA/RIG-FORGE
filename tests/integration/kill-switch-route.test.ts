@@ -102,3 +102,60 @@ test('every answer route registers the process override cache in its own module 
     assert.equal(r.cache, true, `${route} must register the override cache (import lib/config/runtime-flags)`)
   }
 })
+
+// ── B1 blocker (S1.08 finding, driver 16 Dec): the Bylaws search route ──────
+// POST /api/nas/bylaws/search must use retrieval v2 when RAG_RETRIEVAL_V2 is
+// on, with the same precedence as the answer path (kill-switch override > env
+// > config/flags.json), and stay on today's v1 search when it is off. In this
+// file (not its own) so it never races the test above on the FlagOverride
+// table: tests in one file run in order. Which path ran is read from the flag
+// runtime's read record: the v2 path reads its settings (RAG_POOL and the rest)
+// before any network call; the v1 search never does.
+
+const SEARCH_ROUTE = 'app/api/nas/bylaws/search/route.ts'
+
+const callSearch = (env: Record<string, string>): ChildResult => runChild(SEARCH_ROUTE, 'call', env)
+
+test('bylaws search route: v2 when RAG_RETRIEVAL_V2 is on, v1 when off, and the kill-switch wins over env', { skip }, async () => {
+  process.env.JWT_SECRET ||= 'integration-only-placeholder-not-a-secret-000'
+  const { signToken } = await import('../../lib/auth')
+  const prisma = new PrismaClient({ datasourceUrl: url })
+  const email = `search-v2-${Date.now()}@example.invalid`
+  const user = await prisma.user.create({ data: { name: 'search v2 route test', email, passwordHash: 'not-a-hash', role: 'ADMIN' } })
+  try {
+    await prisma.flagOverride.deleteMany({})
+    const token = signToken({ userId: user.id, email, role: 'ADMIN', isOnboarding: false, mustChangePassword: false, organizationId: user.organizationId })
+    assert.ok(token)
+    const base = {
+      TEST_FORGE_TOKEN: token!,
+      JWT_SECRET: process.env.JWT_SECRET!,
+      TRIJYA_NAS_BASE_URL: 'http://127.0.0.1:9',
+      NAS_ORG_ID: user.organizationId,
+      QDRANT_URL: 'http://127.0.0.1:9',
+      RAG_QUERY_EMBED_TIMEOUT_MS: '2000',
+      FORGE_KILL_SWITCH: '1',
+    }
+
+    // On (env): the route takes the v2 path.
+    const on = callSearch({ ...base, RAG_RETRIEVAL_V2: '1' })
+    assert.ok(on.status !== 401 && on.status !== 403, `past auth (status ${on.status})`)
+    assert.equal(String(on.reads.RAG_RETRIEVAL_V2?.first.value), '1', 'the search route reads RAG_RETRIEVAL_V2')
+    assert.ok(on.reads.RAG_POOL, 'RAG_RETRIEVAL_V2 on: the search went through retrieval v2 (its settings were read)')
+
+    // Off (env): today's v1 search, untouched.
+    const off = callSearch({ ...base, RAG_RETRIEVAL_V2: '0' })
+    assert.equal(String(off.reads.RAG_RETRIEVAL_V2?.first.value), '0')
+    assert.equal(off.reads.RAG_POOL, undefined, 'RAG_RETRIEVAL_V2 off: v1 search, no v2 settings read')
+
+    // Env on, kill-switch override off: the override wins, as in the answer path.
+    await prisma.flagOverride.create({ data: { name: 'RAG_RETRIEVAL_V2', value: '0', setBy: user.id, setAt: new Date(), reason: 'integration test: search route precedence' } })
+    const killed = callSearch({ ...base, RAG_RETRIEVAL_V2: '1' })
+    assert.equal(killed.reads.RAG_RETRIEVAL_V2?.first.source, 'override', 'the first read already sees the kill-switch')
+    assert.equal(String(killed.reads.RAG_RETRIEVAL_V2?.first.value), '0')
+    assert.equal(killed.reads.RAG_POOL, undefined, 'kill-switch off: v1 search')
+  } finally {
+    await prisma.flagOverride.deleteMany({})
+    await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined)
+    await prisma.$disconnect()
+  }
+})
