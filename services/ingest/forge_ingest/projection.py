@@ -65,15 +65,18 @@ def lang_of(text: str) -> tuple:
 
 
 def units(chunks: list) -> list:
+    """Units for the projection. Struct v2 units (struct_v2.Unit) carry their
+    own parentId, lang, script and quality; v1 chunks get them as before."""
     out = []
     for c in chunks:
-        lang, script = lang_of(c.text)
+        v2 = hasattr(c, "parent_id")
+        lang, script = (c.lang, c.script) if v2 and c.lang else lang_of(c.text)
         out.append({
             "chunkIndex": c.index, "text": c.text, "kind": c.kind, "page": c.page, "pageEnd": c.page_end,
             "clausePath": list(c.clause_path), "tableId": c.table_id or None,
-            "parentId": (c.table_id or None) if c.kind == "table_row" else None,
+            "parentId": (c.parent_id or None) if v2 else ((c.table_id or None) if c.kind == "table_row" else None),
             "rowIndex": c.row_index if c.row_index >= 0 else None, "rowText": c.row_text or None,
-            "lang": lang, "script": script, "quality": None,
+            "lang": lang, "script": script, "quality": getattr(c, "quality", None),
         })
     return out
 

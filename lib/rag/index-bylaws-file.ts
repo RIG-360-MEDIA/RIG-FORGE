@@ -11,6 +11,9 @@ import { isEmbeddingConfigured } from './embeddings'
 import { recordIngestDate } from '@/lib/registry/ingest'
 import { getPassage, isQdrantConfigured, BYLAWS_COLLECTION } from './qdrant'
 import { indexFile, type IndexOutcome, type PreExtracted, type Tracker } from './index-core'
+import { projectionWriterEnabled, registryProjectionHook, type ProjectionHook } from '@/lib/registry/projection-writer'
+import { loadRegistryRowsV2 } from '@/lib/registry/projection-store'
+import { runWithOrg } from '@/lib/tenant-context'
 
 export function isBylawsIndexingEnabled(): boolean {
   return isEmbeddingConfigured() && isQdrantConfigured()
@@ -31,6 +34,15 @@ const tracker: Tracker = {
   },
 }
 
+/** One writer (plan P2 S2.04/S2.06): with FORGE_INGEST_PROJECTION=1 every
+ * bylaws payload is the registry projection's (approved registry rows only). */
+let projectionHook: ProjectionHook | null = null
+function bylawsProjection(): ProjectionHook | undefined {
+  if (!projectionWriterEnabled()) return undefined
+  projectionHook ??= registryProjectionHook((org) => runWithOrg(org, () => loadRegistryRowsV2(prisma as unknown as Parameters<typeof loadRegistryRowsV2>[0], org, 'bylaws', true)))
+  return projectionHook
+}
+
 /** Index (or re-index) one bylaws file. Returns what happened, so callers such
  * as the backfill route can report real outcomes instead of assuming success.
  * Pass `preExtracted` instead of `bytes` for a file whose text was already
@@ -46,7 +58,7 @@ export function indexBylawsFile(
     organizationId, server, path,
     bytes: isPreExtracted ? undefined : bytesOrText,
     preExtracted: isPreExtracted ? bytesOrText : undefined,
-    collection: BYLAWS_COLLECTION, tracker, enabled: isBylawsIndexingEnabled(),
+    collection: BYLAWS_COLLECTION, tracker, enabled: isBylawsIndexingEnabled(), projection: bylawsProjection(),
   }).then((outcome) => {
     // Real dates at ingest (lib/registry/ingest.ts): from the title page just indexed. Never blocks or fails indexing.
     if (outcome.status === 'indexed') void recordDateAfterIndex(organizationId, server, path)

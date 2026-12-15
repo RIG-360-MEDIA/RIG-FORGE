@@ -11,7 +11,8 @@
 import { anyFound, isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { ragConfigProblems } from './config'
 import { createHash } from 'crypto'
-import { QdrantClient } from '@qdrant/js-client-rest'
+import { QdrantClient, type Schemas } from '@qdrant/js-client-rest'
+import { scopeConditions, type DocumentEntry } from './regions'
 
 import { cleanPassage } from './chunk'
 import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
@@ -226,7 +227,9 @@ export interface ChunkPayload {
 const UPSERT_BATCH = 256
 
 export async function upsertChunks(
-  chunks: Array<ChunkPayload & { vector: number[] }>,
+  /** `payload`: the registry projection's payload (FORGE_INGEST_PROJECTION=1,
+   * lib/registry/projection-writer.ts), written as is; absent: the six keys. */
+  chunks: Array<ChunkPayload & { vector: number[]; payload?: Record<string, unknown> }>,
   collection: string = COLLECTION,
 ): Promise<void> {
   // In order, one batch at a time. Point ids are deterministic, so if a later
@@ -238,7 +241,7 @@ export async function upsertChunks(
       points: batch.map((chunk) => ({
         id: pointId(chunk.organizationId, chunk.server, chunk.path, chunk.chunkIndex),
         vector: chunk.vector,
-        payload: {
+        payload: chunk.payload ?? {
           organizationId: chunk.organizationId,
           server: chunk.server,
           path: chunk.path,
@@ -317,6 +320,15 @@ export interface ChunkSearchHit extends ChunkPayload {
 export interface SearchScope {
   paths: string[]
   preferred: Set<string>
+  /** FORGE_INGEST_PROJECTION=1 (lib/rag/regions.ts scopeConditions): a
+   * collapsed point (one text, several documents) is in scope when its
+   * states[] holds one of these. Absent: the path filter only, as before. */
+  states?: string[]
+}
+
+/** The scope's Qdrant conditions (lib/rag/regions.ts scopeConditions). */
+function scopeFilter(paths?: string[], states?: string[]): Schemas['Condition'][] {
+  return scopeConditions(paths, states) as Schemas['Condition'][]
 }
 
 const documentsCache = new Map<string, { at: number; paths: Promise<string[]> }>()
@@ -359,6 +371,41 @@ export function listDocumentPaths(organizationId: string, collection: string = C
   paths.catch(() => documentsCache.delete(key))
   documentsCache.set(key, { at: Date.now(), paths })
   return paths
+}
+
+/**
+ * Every document of a collection with the states[] its first point lists
+ * (FORGE_INGEST_PROJECTION=1, lib/rag/regions.ts stateScopeFromEntries).
+ * Not cached: called only with the flag on, per state search.
+ */
+export async function listDocumentEntries(organizationId: string, collection: string = COLLECTION): Promise<DocumentEntry[]> {
+  const out = new Map<string, DocumentEntry>()
+  let offset: string | number | undefined
+  for (let page = 0; page < 50; page++) {
+    const res = await withCollection(collection, () => getClient().scroll(collection, {
+      filter: { must: [
+        { key: 'organizationId', match: { value: organizationId } },
+        { key: 'chunkIndex', match: { value: 0 } },
+      ] },
+      with_payload: ['path', 'states', 'isModelCopy'],
+      with_vector: false,
+      limit: 500,
+      ...(offset !== undefined ? { offset } : {}),
+    }))
+    for (const p of res.points) {
+      const pl = (p.payload ?? {}) as { path?: unknown; states?: unknown; isModelCopy?: unknown }
+      if (typeof pl.path !== 'string' || isIdentityDocument(pl.path)) continue
+      out.set(pl.path, {
+        path: pl.path,
+        states: Array.isArray(pl.states) ? pl.states.filter((s): s is string => typeof s === 'string') : null,
+        isModelCopy: pl.isModelCopy === true,
+      })
+    }
+    const next = res.next_page_offset
+    if (next === null || next === undefined || typeof next === 'object') break
+    offset = next
+  }
+  return [...out.values()].sort((a, b) => a.path.localeCompare(b.path))
 }
 
 const passagesCache = new Map<string, { at: number; rows: Promise<ChunkPayload[]> }>()
@@ -508,15 +555,17 @@ export async function searchChunks(
   minScore: number = MIN_SCORE,
   /** Only passages of these documents (see SearchScope). */
   paths?: string[],
+  /** SearchScope.states (FORGE_INGEST_PROJECTION=1); absent: as before. */
+  states?: string[],
 ): Promise<ChunkSearchHit[]> {
   // No documents in scope: nothing to find. Never sent as an empty match-any.
-  if (paths && paths.length === 0) return []
+  if (paths && paths.length === 0 && !states?.length) return []
   const res = await withCollection(collection, () => getClient().search(collection, {
     vector,
     limit,
     filter: { must: [
       { key: 'organizationId', match: { value: organizationId } },
-      ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
+      ...scopeFilter(paths, states),
     ] },
     with_payload: true,
     score_threshold: minScore,
@@ -637,9 +686,9 @@ export async function searchChunksHybrid(
   collection: string = COLLECTION,
   scope?: SearchScope,
 ): Promise<HybridChunkSearchHit[]> {
-  const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
+  const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths, scope?.states)
   if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
-  const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
+  const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths, scope?.states)
   const ordered = rerankInScope(candidates, queryText, limit, scope)
   trace('unconstrained.ordered', () => ({ candidates: candidates.length, minScore: MIN_SCORE, hits: ordered }))
   return ordered
@@ -665,10 +714,10 @@ function hasSparseVector(collection: string): Promise<boolean> {
   return p
 }
 
-function hybridDeps(organizationId: string, collection: string, paths?: string[]): HybridDeps {
+function hybridDeps(organizationId: string, collection: string, paths?: string[], states?: string[]): HybridDeps {
   const filter = { must: [
     { key: 'organizationId', match: { value: organizationId } },
-    ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
+    ...scopeFilter(paths, states),
   ] }
   return {
     core: httpRagCore,
@@ -706,13 +755,14 @@ export async function searchWithRagCore(
   limit: number,
   collection: string,
   paths?: string[],
+  states?: string[],
 ): Promise<RerankedChunkSearchHit[] | null> {
   if (!hybridEnabled()) return null
-  if (paths && paths.length === 0) return []
+  if (paths && paths.length === 0 && !states?.length) return []
   try {
     await ensureCollection(collection)
     if (!(await hasSparseVector(collection))) return null
-    const r = await hybridSearch(queryText, limit, hybridDeps(organizationId, collection, paths))
+    const r = await hybridSearch(queryText, limit, hybridDeps(organizationId, collection, paths, states))
     return r.hits.map((h) => ({ ...(h.payload as ChunkPayload), score: h.score, rerankScore: h.rerankScore }))
   } catch (e) {
     if (e instanceof SearchIndexUnavailableError) throw e // the index itself is down: not a rag-core problem
@@ -845,8 +895,8 @@ async function searchConstrainedInner(
   // Hybrid path (RAG_HYBRID=1): cross-language and keyword candidates join the
   // pool; the row matching below stays the relevance test. null = off or down.
   const [first, hybrid] = await Promise.all([
-    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths),
-    searchWithRagCore(organizationId, queryText, HYBRID_POOL, collection, scope?.paths),
+    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, scope?.states),
+    searchWithRagCore(organizationId, queryText, HYBRID_POOL, collection, scope?.paths, scope?.states),
   ])
   let pool = first
   const merge = (more: ChunkSearchHit[]) => {
@@ -880,7 +930,7 @@ async function searchConstrainedInner(
   // भूखण्ड 500 वर्गमीटर एफ0ए0आर0") and merge, keeping each passage's better score.
   try {
     const other = /\p{Script=Devanagari}/u.test(queryText) ? describeConstraints(constraints) : describeConstraintsHindi(constraints)
-    if (other) merge(await searchChunks(organizationId, await embedQuery(other), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths))
+    if (other) merge(await searchChunks(organizationId, await embedQuery(other), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, scope?.states))
   } catch (e) {
     console.warn('[rag] other-language re-search failed:', (e as Error).message)
   }
@@ -895,7 +945,7 @@ async function searchConstrainedInner(
   if (topicSets.length > 1) {
     await Promise.all(topicSets.flatMap((sub) => [describeConstraints(sub), describeConstraintsHindi(sub)]).filter(Boolean).map(async (text) => {
       try {
-        merge(await searchChunks(organizationId, await embedQuery(text), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths))
+        merge(await searchChunks(organizationId, await embedQuery(text), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, scope?.states))
       } catch (e) {
         console.warn('[rag] per-topic re-search failed:', (e as Error).message)
       }

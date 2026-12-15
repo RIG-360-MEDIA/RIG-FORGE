@@ -23,9 +23,9 @@ import { getOrgId } from '@/lib/tenant-context'
 
 import { embedQuery } from './embeddings'
 import { QUOTE_GAP, findSpan, tidy } from './highlight'
-import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPassages, listDocumentPaths, searchChunksConstrained, type ChunkPayload } from './qdrant'
+import { BYLAWS_COLLECTION, COLLECTION, listDocumentEntries, listDocumentHeads, listDocumentPassages, listDocumentPaths, searchChunksConstrained, type ChunkPayload, type SearchScope } from './qdrant'
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
-import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
+import { allStatesOnlyScope, allStatesScope, centralScope, inStateScope, isModelRegulation, stateOfPath, stateScope, stateScopeFromEntries, statesOf, statesScopeEnabled, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
@@ -295,9 +295,13 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const strict = state
     ? (paths: string[]) => stateScope(paths, state)
     : area === 'central' ? centralScope : area === 'all-states' ? allStatesOnlyScope : null
+  // FORGE_INGEST_PROJECTION=1: a state's scope from the index's states[] (regions.ts stateScopeFromEntries).
+  const byStates = !!state && statesScopeEnabled()
   const [vector, folderScope, years, versions] = await Promise.all([
     embedQuery(query),
-    strict
+    byStates
+      ? listDocumentEntries(getOrgId(), collection).then((entries): SearchScope => stateScopeFromEntries(entries, state!))
+      : strict
       ? listDocumentPaths(getOrgId(), collection).then(strict)
       : source === 'bylaws'
         ? listDocumentPaths(getOrgId(), collection).then((paths) => allStatesScope(paths) ?? undefined).catch((e) => {
@@ -311,7 +315,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   ])
   trace('retrieve.folderScope', () => ({ source, strict: !!strict, state: state ?? null, area: area ?? null, paths: folderScope?.paths ?? null, preferred: folderScope ? [...folderScope.preferred] : null, versions: versions.size }))
   // A state's documents as the registry places them (state, national, city).
-  let scope = folderScope
+  let scope: SearchScope | undefined = folderScope
   if (state && scope && versions.size) {
     const named = placeOf(query)
     const kept = registryStateScope(versions, scope.paths, state, named?.state === state ? named.city : undefined)
@@ -336,7 +340,8 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   // search, a state's in a central one) can never reach the answer even if
   // one of them stops doing so.
   const inScope = strict && scope ? new Set(scope.paths) : null
-  const hits = inScope ? found.filter((h) => inScope.has(h.path)) : found
+  const finalScope = scope
+  const hits = inScope ? found.filter((h) => inScope.has(h.path) || (finalScope?.states ? inStateScope(h, finalScope) : false)) : found
   if (inScope && hits.length < found.length) console.error(`[rag] ${found.length - hits.length} passage(s) outside the ${state ?? area} scope dropped`)
   trace('retrieve.inScope', () => ({ hits, dropped: found.length - hits.length }))
   const toPassage = (h: ChunkPayload & { score: number }): RagPassage => {

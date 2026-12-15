@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from . import PARSER_VERSION
 from . import chunk as C
-from . import convert, layout, ocr, pdf, projection, store, tables, triage
+from . import convert, layout, ocr, pdf, projection, store, struct_v2, table_review, tables, triage
 from .vendor.id_content import identity_reason
 from .vendor.id_documents import is_identity_document
 
@@ -378,10 +378,16 @@ def process_office(settings, path: str, audit: dict) -> list:
 
 # ── one file ─────────────────────────────────────────────────────────────────
 
-def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str) -> list:
+def require_projection_for_struct():
+    """Struct v2 (plan S2.06) writes only through the projection (one writer, S2.04)."""
+    if struct_v2.enabled() and not projection.enabled():
+        raise RuntimeError("FORGE_STRUCT_V2=1 needs FORGE_INGEST_PROJECTION=1: struct v2 payloads come only from the registry projection")
+
+
+def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str, chunker: str = C.CHUNKER_VERSION) -> list:
     now = datetime.now(timezone.utc).isoformat()
     if projection.enabled():  # one writer: the registry projection (plan S2.04)
-        return projection.project(meta, chunks, sha, collection, org, PARSER_VERSION, C.CHUNKER_VERSION, now)
+        return projection.project(meta, chunks, sha, collection, org, PARSER_VERSION, chunker, now)
     name = meta["path"].rsplit("/", 1)[-1]
     out = []
     for c in chunks:
@@ -429,22 +435,35 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
         else:
             raise RuntimeError(f"unsupported file type {ext} ({mime})")
         t0 = time.time()
-        doc_meta = {"state": meta.get("jurisdictionState"), "authority": meta.get("authority"),
-                    "title": triage.clean_title(meta.get("title") or "", meta.get("fileName") or path.rsplit("/", 1)[-1])}
-        chunks = C.chunk_blocks(blocks, doc_meta)
+        v2 = struct_v2.enabled()
+        if v2:  # struct index v2 (plan S2.06): no prefix from raw titles; payloads and prefix from the projection
+            require_projection_for_struct()
+            res = struct_v2.chunk_blocks(blocks)
+            chunks = res.units
+            audit["chunker"] = struct_v2.CHUNKER_VERSION
+            audit["table_review"] = table_review.rows(meta.get("id") or "", res.tables, table_review.gold())
+        else:
+            doc_meta = {"state": meta.get("jurisdictionState"), "authority": meta.get("authority"),
+                        "title": triage.clean_title(meta.get("title") or "", meta.get("fileName") or path.rsplit("/", 1)[-1])}
+            chunks = C.chunk_blocks(blocks, doc_meta)
         audit["timings"]["chunk"] = round(time.time() - t0, 2)
         audit["chunks"] = dict(Counter(c.kind for c in chunks))
         if dry:
             audit["status"] = "dry"
             audit["sample_chunks"] = [{"kind": c.kind, "prefix": c.prefix, "text": c.text[:300], "page": c.page} for c in chunks[:5]]
             return audit
+        org = settings.org
+        pls = None
+        if v2:  # payloads first: the embedded prefix is the projection's (approved fields only)
+            pls = payloads(meta, chunks, sha, collection, org, struct_v2.CHUNKER_VERSION)
+            struct_v2.apply_prefixes(chunks, pls)
+            audit["struct"] = struct_v2.stats(chunks, res.tables)
         t0 = time.time()
         vectors = embedder.embed([c.embed_text for c in chunks]) if chunks else []
         audit["timings"]["embed"] = round(time.time() - t0, 2)
         t0 = time.time()
-        org = settings.org
         pts = [{"id": store.point_id(org, server, path, c.index), "vector": v, "payload": p}
-               for c, v, p in zip(chunks, vectors, payloads(meta, chunks, sha, collection, org))]
+               for c, v, p in zip(chunks, vectors, pls if v2 else payloads(meta, chunks, sha, collection, org))]
         qd.delete_doc(collection, {"server": server, "path": path})  # a retry never leaves stale chunks
         qd.upsert(collection, pts)
         written = qd.count(collection, {"must": [{"key": "server", "match": {"value": server}}, {"key": "path", "match": {"value": path}}]})
