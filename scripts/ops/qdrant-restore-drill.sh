@@ -47,7 +47,7 @@ fail() {
 
 latest="$(ls -1d "$BACKUP_DIR"/20* 2>/dev/null | sort | tail -1)"
 [ -n "$latest" ] || fail "no backups in $BACKUP_DIR"
-snap="$(ls -1 "$latest"/"$SOURCE"-*.snapshot "$latest"/"$SOURCE"-*.snapshot.age 2>/dev/null | head -1)"
+snap="$(ls -1 "$latest"/"$SOURCE"-*.snapshot "$latest"/"$SOURCE"-*.snapshot.age 2>/dev/null | head -1 || true)"
 [ -n "$snap" ] || fail "no $SOURCE snapshot in $latest"
 # Recorded range and plaintext SHA-256 for this snapshot file: "min max sha256".
 read -r pmin pmax want_sha < <(python3 -c 'import json,sys

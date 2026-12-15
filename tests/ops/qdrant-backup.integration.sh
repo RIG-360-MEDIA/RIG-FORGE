@@ -96,10 +96,12 @@ PY2
   grep -q '"points":2' "$T/e/drill.json" 2> /dev/null && pass "drill restored the 2 points the snapshot holds" || fail "drill points"
   [ -z "$(find "$T/snaps" -type f 2> /dev/null)" ] && pass "drill leaves no decrypted snapshot behind" || fail "plaintext left by drill"
   BACKUP_DIR="$T/e" RESTORE_UPLOAD=1 QDRANT_SNAPSHOTS_DIR="$T/snaps" "$ROOT/scripts/ops/qdrant-restore-drill.sh" itest_grow > /dev/null 2>&1 \
-    && fail "encrypted snapshot without a decrypt command refused" || pass "encrypted snapshot without RESTORE_AGE_DECRYPT -> drill fails closed"
+    && fail "encrypted snapshot without a decrypt command refused" \
+    || { grep -q 'RESTORE_AGE_DECRYPT' "$T/e/drill.json" && pass "encrypted snapshot without RESTORE_AGE_DECRYPT -> drill fails closed" || fail "no-decrypt failure reason"; }
   f="$(ls "$d"/itest_grow-*.snapshot.age)"; cp "$f" "$T/good.age"; printf 'X' | dd of="$f" bs=1 seek=200 conv=notrunc 2> /dev/null
   BACKUP_DIR="$T/e" RESTORE_UPLOAD=1 RESTORE_AGE_DECRYPT="age -d -i $T/id.key" QDRANT_SNAPSHOTS_DIR="$T/snaps" \
-    "$ROOT/scripts/ops/qdrant-restore-drill.sh" itest_grow > /dev/null 2>&1 && fail "tampered ciphertext detected" || pass "tampered ciphertext -> drill fails"
+    "$ROOT/scripts/ops/qdrant-restore-drill.sh" itest_grow > /dev/null 2>&1 && fail "tampered ciphertext detected" \
+    || { grep -q 'cannot decrypt' "$T/e/drill.json" && pass "tampered ciphertext -> drill fails at decryption" || fail "tamper failure reason"; }
   cp "$T/good.age" "$f"
   j "$Q/collections/dev_restore_drill" > /dev/null 2>&1 && fail "scratch collection removed after the drill" || pass "scratch collection removed after the drill"
   BACKUP_DIR="$T/m" COLLECTIONS="itest_grow" SNAPSHOT_FETCH=http BACKUP_AGE_RECIPIENT_FILE="$T/missing.pub" \
