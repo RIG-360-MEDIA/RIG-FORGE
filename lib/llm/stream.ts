@@ -34,6 +34,10 @@ import {
   type ProviderName,
 } from './provider'
 import { isRateLimitError, isTimeoutError, providerBreakers } from './circuit-breaker'
+import type { DataClass } from './egress'
+import { observeResultPromises } from './observe'
+import { routeAnswer } from './router'
+import { getRouterConfig } from './router-config'
 
 const MAX_FALLBACK_ATTEMPTS = 10
 // Raised from 3 → 6.
@@ -183,16 +187,6 @@ export async function startStream(
   return { success: false, reason: 'all_attempts_exhausted' }
 }
 
-/** The result promises of a streamText call that reject together when the stream fails. */
-const RESULT_PROMISES = ['usage', 'totalUsage', 'steps', 'finishReason', 'text', 'response', 'content', 'toolCalls', 'toolResults', 'providerMetadata', 'warnings', 'request'] as const
-
-function observeResultPromises(result: object): void {
-  for (const k of RESULT_PROMISES) {
-    const p: unknown = (result as Record<string, unknown>)[k]
-    if (p && typeof (p as Promise<unknown>).then === 'function') (p as Promise<unknown>).then(undefined, () => {})
-  }
-}
-
 /**
  * Drain a successful stream, collecting tool calls and tokens. Caller
  * is expected to write text chunks to the wire as they come in via the
@@ -265,16 +259,40 @@ export async function consumeStream(
   }
 }
 
+export interface PlainAnswerOptions extends Omit<StreamOptions, 'tools'> {
+  /**
+   * What the prompt carries (lib/llm/egress.ts). Used by router v2 only; a
+   * call without it is treated as NAS content (local host only).
+   */
+  dataClass?: DataClass | readonly DataClass[]
+}
+
+export interface PlainAnswer {
+  text: string
+  meta: StreamMetadata | null
+  /** Router v2: 'sources_only' when no allowed provider wrote an answer (caller shows passages). */
+  degraded?: 'sources_only' | null
+}
+
 /**
  * One no-tools generation, retried on the next provider when one fails or
  * returns nothing before any text was shown. Once text has been streamed the
  * answer is kept, as in the main loop.
+ *
+ * With LLM_ROUTER_V2 on, the answer goes through lib/llm/router.ts instead:
+ * the ANSWER_PROVIDER_ORDER chain after the egress gate, first-token timeouts,
+ * no partial text shown from a failed provider, and a 'sources_only' result
+ * when nothing answers.
  */
 export async function streamPlainAnswer(
   messages: ModelMessage[],
-  options: Omit<StreamOptions, 'tools'>,
+  options: PlainAnswerOptions,
   emit: (delta: string) => void,
-): Promise<{ text: string; meta: StreamMetadata | null }> {
+): Promise<PlainAnswer> {
+  if (getRouterConfig().routerV2) {
+    const routed = await routeAnswer(messages, options, emit)
+    return { text: routed.text, meta: routed.meta, degraded: routed.degraded }
+  }
   let text = ''
   for (let a = 0; a < 8; a++) {
     const st = await startStream(messages, options) // no tools → no hang
