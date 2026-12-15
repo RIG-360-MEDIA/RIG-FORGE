@@ -12,7 +12,7 @@
 --                    came from (source, page and character span, confidence)
 --                    and who reviewed it; "approved" needs a reviewer
 --   RagCopyCluster   one row per distinct text shared by several documents
---   page_quality     per-page text quality, filled by the struct pipeline (P3)
+--   (page_quality is created by 2026-12-15-page-quality.sql, PR #39, its one owner)
 --   RagTableReview   tables that failed validation, waiting for a person
 --
 -- Two approved in-force editions of one work can never overlap: an exclusion
@@ -199,25 +199,6 @@ BEGIN
   END IF;
 END $$;
 
-CREATE TABLE IF NOT EXISTS public.page_quality (
-  "organization_id"  TEXT NOT NULL DEFAULT 'trijya',
-  "doc_id"           TEXT NOT NULL,
-  "page"             INTEGER NOT NULL,
-  "route"            TEXT,                          -- keep | convert | ocr | id_page | office (triage)
-  "text_layer_score" DOUBLE PRECISION,
-  "script"           TEXT,
-  "legacy_font"      TEXT,
-  "page_w"           DOUBLE PRECISION,
-  "page_h"           DOUBLE PRECISION,
-  "image_share"      DOUBLE PRECISION,
-  "ocr_engine"       TEXT,
-  "quality"          TEXT,
-  "reviewed"         BOOLEAN NOT NULL DEFAULT false,
-  "updated_at"       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("doc_id", "page")
-);
-CREATE INDEX IF NOT EXISTS "page_quality_route_idx" ON public.page_quality("organization_id", "route");
-
 CREATE TABLE IF NOT EXISTS public."RagTableReview" (
   "id"             TEXT PRIMARY KEY,                -- the table id of the struct pipeline
   "organizationId" TEXT NOT NULL DEFAULT 'trijya',
@@ -253,7 +234,6 @@ END $$;
 ALTER TABLE public."RagWork" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."RagFieldValue" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."RagCopyCluster" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.page_quality ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."RagTableReview" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "RagWork_server_only" ON public."RagWork";
 CREATE POLICY "RagWork_server_only" ON public."RagWork" AS RESTRICTIVE FOR ALL USING (false) WITH CHECK (false);
@@ -261,7 +241,5 @@ DROP POLICY IF EXISTS "RagFieldValue_server_only" ON public."RagFieldValue";
 CREATE POLICY "RagFieldValue_server_only" ON public."RagFieldValue" AS RESTRICTIVE FOR ALL USING (false) WITH CHECK (false);
 DROP POLICY IF EXISTS "RagCopyCluster_server_only" ON public."RagCopyCluster";
 CREATE POLICY "RagCopyCluster_server_only" ON public."RagCopyCluster" AS RESTRICTIVE FOR ALL USING (false) WITH CHECK (false);
-DROP POLICY IF EXISTS "page_quality_server_only" ON public.page_quality;
-CREATE POLICY "page_quality_server_only" ON public.page_quality AS RESTRICTIVE FOR ALL USING (false) WITH CHECK (false);
 DROP POLICY IF EXISTS "RagTableReview_server_only" ON public."RagTableReview";
 CREATE POLICY "RagTableReview_server_only" ON public."RagTableReview" AS RESTRICTIVE FOR ALL USING (false) WITH CHECK (false);
