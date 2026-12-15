@@ -37,7 +37,7 @@ let client: QdrantClient | null = null
 let writeClient: QdrantClient | null = null
 
 /** For searches and reads (may hold the read-only key). */
-function getClient(): QdrantClient {
+export function getClient(): QdrantClient {
   client ??= makeClient(QDRANT_API_KEY)
   return client
 }
@@ -188,7 +188,7 @@ async function withCollection<T>(collection: string, op: () => Promise<T>): Prom
  * passage are masked, before the text can reach a model, a log or the screen.
  */
 let maskedTotal = 0
-function guardPayload(pl: ChunkPayload): ChunkPayload | null {
+export function guardPayload(pl: ChunkPayload): ChunkPayload | null {
   if (!pl || isIdentityDocument(pl.path) || isIdentityDocument(pl.fileName)) return null
   const masked = maskSensitive(cleanPassage(pl.text ?? ''))
   if (anyFound(masked.found)) {
