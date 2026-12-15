@@ -420,6 +420,13 @@ def _near_duplicate_check(state: "State", server: str, path: str, page_texts: li
         raise NearDuplicate(f"{match[0]}:{match[1]}")
 
 
+def near_dup_hook(settings, state, server: str, path: str):
+    """The page hook for process_pdf: only with FORGE_NEAR_DUP_SKIP (RT-B-03)."""
+    if not getattr(settings, "near_dup_skip", False):
+        return None
+    return lambda texts: _near_duplicate_check(state, server, path, texts)
+
+
 def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, audit_file, dry: bool = False) -> dict:
     server, path = meta["server"], meta["path"]
     audit = {"server": server, "path": path, "docId": meta.get("id"), "collection": collection, "languages": meta.get("languages") or [],
@@ -442,7 +449,7 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
             return audit
         ext = path.rsplit(".", 1)[-1].lower()
         if mime == "application/pdf":
-            blocks = process_pdf(settings, tmp, audit, on_pages=lambda texts: _near_duplicate_check(state, server, path, texts))
+            blocks = process_pdf(settings, tmp, audit, on_pages=near_dup_hook(settings, state, server, path))
         elif ext in IMAGE_EXTS or mime.startswith("image/"):
             blocks = process_image(settings, tmp, audit)
         elif ext in OFFICE_EXTS:
@@ -474,7 +481,8 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
         audit["timings"]["write"] = round(time.time() - t0, 2)
         audit.update(status="done", points=len(pts))
         state.put(server, path, sha, "done", len(pts))
-        state.fingerprints.finish(server, path, "done")
+        if settings.near_dup_skip:
+            state.fingerprints.finish(server, path, "done")
         return audit
     except NearDuplicate as nd:
         audit.update(status="near_duplicate", duplicate_of=nd.of)
@@ -483,7 +491,8 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
     except Exception as e:
         audit.update(status="failed", error=f"{type(e).__name__}: {str(e)[:300]}")
         state.put(server, path, audit.get("sha256", ""), "failed", 0, audit["error"])
-        state.fingerprints.finish(server, path, "failed")
+        if settings.near_dup_skip:
+            state.fingerprints.finish(server, path, "failed")
         return audit
     finally:
         audit["timings"]["total"] = round(time.time() - t_all, 2)

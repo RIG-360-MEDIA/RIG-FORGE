@@ -42,6 +42,8 @@ DICT_HIT_MIN_LATIN = 0.5
 # 99.5% of pages; the NBC cipher: 5% or more on 97%, including 53 pages whose
 # all-caps garbage passed the dictionary test at 0.8+.
 NOISE_SHARE_MAX = 0.06
+# Both rules above are placeholders behind FORGE_TRIAGE_NOISE_RULES (default off)
+# until measured on OCR-GT and held-out pages (red team RT-B-03).
 _NOISE = re.compile("[" + re.escape("!\"#$&'*+<=>?@[]^`{}~" + chr(92)) + "]")
 MIN_WORDS_FOR_DICT = 12
 
@@ -145,7 +147,16 @@ def page_metrics(page, kruti_fonts: set) -> PageMetrics:
     )
 
 
-def decide(m: PageMetrics) -> tuple:
+def noise_rules_on() -> bool:
+    """RT-B-03: the stray-symbol and Latin-dictionary rules (fitted on the 9 Dec
+    corpus, no held-out set or OCR-GT yet) run only with FORGE_TRIAGE_NOISE_RULES.
+    Their thresholds are placeholders until measured on OCR-GT."""
+    from .config import flag
+
+    return flag("FORGE_TRIAGE_NOISE_RULES")
+
+
+def decide(m: PageMetrics, noise_rules: bool | None = None) -> tuple:
     """(route, reason) for one page."""
     if m.chars < MIN_TEXT_CHARS:
         if m.image_coverage >= 0.05:
@@ -157,11 +168,12 @@ def decide(m: PageMetrics) -> tuple:
         return CONVERT, "legacy font: " + (", ".join(m.legacy_fonts[:3]) or "Kruti Dev by its words")
     if m.deva_share >= 0.2 and m.dep_start_rate > DEP_START_MAX:
         return OCR, f"broken Unicode Devanagari ({m.dep_start_rate:.0%} of words start with a vowel sign)"
-    if m.noise_share >= NOISE_SHARE_MAX and m.chars >= 200:
+    noise = noise_rules_on() if noise_rules is None else noise_rules
+    if noise and m.noise_share >= NOISE_SHARE_MAX and m.chars >= 200:
         return OCR, f"text layer is a font cipher or noise ({m.noise_share:.0%} stray symbols)"
     if m.words >= MIN_WORDS_FOR_DICT and m.dict_hit < DICT_HIT_MIN:
         return OCR, f"text layer is not language ({m.dict_hit:.0%} dictionary hits)"
-    if m.words >= MIN_WORDS_FOR_DICT and m.deva_share < 0.2 and m.dict_hit < DICT_HIT_MIN_LATIN:
+    if noise and m.words >= MIN_WORDS_FOR_DICT and m.deva_share < 0.2 and m.dict_hit < DICT_HIT_MIN_LATIN:
         return OCR, f"Latin text layer is not language ({m.dict_hit:.0%} dictionary hits)"
     return KEEP, "clean text layer"
 

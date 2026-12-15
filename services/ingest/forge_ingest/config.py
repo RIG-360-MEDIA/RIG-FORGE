@@ -7,6 +7,22 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+_ON, _OFF = ("1", "true"), ("", "0", "false")
+
+
+def flag(name: str) -> bool:
+    """A feature flag, with the one grammar every RIG Forge flag uses
+    (config/flags.json "flagGrammar"): on = "1" or "true", off = unset, "",
+    "0" or "false" (trimmed, any case). Anything else is refused, so a typo
+    never runs as "off" while it is measured as "on"."""
+    v = os.environ.get(name, "").strip().lower()
+    if v in _ON:
+        return True
+    if v in _OFF:
+        return False
+    raise ValueError(f"{name}={os.environ.get(name)!r}: use 1/true (on) or 0/false/unset (off)")
+
+
 @dataclass(frozen=True)
 class Settings:
     org: str = field(default_factory=lambda: _env("FORGE_INGEST_ORG", "trijya"))
@@ -35,6 +51,10 @@ class Settings:
     docling_threads: int = field(default_factory=lambda: int(_env("FORGE_INGEST_DOCLING_THREADS", "6")))
     docling_window: int = field(default_factory=lambda: int(_env("FORGE_INGEST_DOCLING_WINDOW", "25")))
     max_file_mb: int = field(default_factory=lambda: int(_env("FORGE_INGEST_MAX_FILE_MB", "400")))
+    # RT-B-03: skip a PDF whose page texts are already read (near_dup.py). Off by
+    # default: it gives state copies of a shared text 0 points, which removes
+    # them from state-scoped search until copies are indexed as copyOf (S2.05).
+    near_dup_skip: bool = field(default_factory=lambda: flag("FORGE_NEAR_DUP_SKIP"))
 
 
 def _f(name: str, default: str) -> float:
