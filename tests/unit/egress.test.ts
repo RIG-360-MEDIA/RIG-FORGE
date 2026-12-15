@@ -7,13 +7,13 @@ import { buildRouterConfig, RouterConfigError } from '../../lib/llm/router-confi
 
 const ORDER = ['openai', 'groq', 'gemini', 'cerebras', 'local'] as const
 const cfg = buildRouterConfig({
-  LLM_PROVIDER_TERMS: {
+  LLM_PROVIDER_TERMS: JSON.stringify({
     openai: { tier: 'paid', noTraining: true },
     groq: { tier: 'free', noTraining: false },
     gemini: { tier: 'paid', noTraining: false },
     // cerebras: no record -> unknown
-  },
-}, {})
+  }),
+})
 
 test('NAS passages or questions go to the local host only', () => {
   assert.deepEqual(egressDecision(ORDER, 'nas', cfg).allowed, ['local'])
@@ -55,11 +55,11 @@ test('ID-gated content is sent nowhere', () => {
 })
 
 test('config may tighten a class but never loosen NAS or ID-gated', () => {
-  const tight = buildRouterConfig({ LLM_DATA_CLASS_POLICY: { assistant_whatsapp: 'local_only' } }, {})
+  const tight = buildRouterConfig({ LLM_DATA_CLASS_POLICY: '{"assistant_whatsapp":"local_only"}' })
   assert.equal(policyFor('assistant_whatsapp', tight.classPolicies).policy, 'local_only')
-  assert.throws(() => buildRouterConfig({ LLM_DATA_CLASS_POLICY: { nas: 'paid_no_training' } }, {}), RouterConfigError)
-  assert.throws(() => buildRouterConfig({}, { LLM_DATA_CLASS_POLICY: '{"id_gated":"local_only"}' }), RouterConfigError)
-  assert.throws(() => buildRouterConfig({ LLM_DATA_CLASS_POLICY: { bylaws: 'everywhere' } }, {}), RouterConfigError)
+  assert.throws(() => buildRouterConfig({ LLM_DATA_CLASS_POLICY: '{"nas":"paid_no_training"}' }), RouterConfigError)
+  assert.throws(() => buildRouterConfig({}, { overrides: { LLM_DATA_CLASS_POLICY: '{"id_gated":"local_only"}' } }), RouterConfigError)
+  assert.throws(() => buildRouterConfig({ LLM_DATA_CLASS_POLICY: '{"bylaws":"everywhere"}' }), RouterConfigError)
 })
 
 test('every class has a default policy', () => {

@@ -63,8 +63,8 @@ interface Harness {
 function harness(models: Partial<Record<ProviderName, MockLanguageModelV3>>, cfgFlags: Record<string, unknown> = {}): Harness {
   const clock = { t: 1_000_000 }
   const breakers = new CircuitBreakers({ failureThreshold: 3, openMs: 120_000, now: () => clock.t, log: () => {} })
-  const cfg: RouterConfig = buildRouterConfig({
-    LLM_ROUTER_V2: true,
+  const flags: Record<string, unknown> = {
+    LLM_ROUTER_V2: 'true',
     ANSWER_PROVIDER_ORDER: 'openai,groq,local',
     OPENAI_MODEL: 'gpt-6-luna-2026-10-01',
     GROQ_MODEL: 'openai/gpt-oss-120b',
@@ -75,7 +75,10 @@ function harness(models: Partial<Record<ProviderName, MockLanguageModelV3>>, cfg
     LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD: 1_000,
     LLM_FIRST_TOKEN_TIMEOUT_MS_LOCAL: 1_000,
     ...cfgFlags,
-  }, {})
+  }
+  const env = Object.fromEntries(Object.entries(flags).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)]))
+  // every call site classed in this harness, so LLM_ROUTER_V2 may be on (RT-B-08)
+  const cfg: RouterConfig = buildRouterConfig(env, { unclassed: {} })
   const cooled = new Set<ProviderName>()
   const logs: string[] = []
   const deps: RouterDeps = {
