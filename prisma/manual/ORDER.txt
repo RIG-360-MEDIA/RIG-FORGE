@@ -28,3 +28,4 @@
 2026-12-15-rag-feedback-reasons.sql
 2026-12-15-rag-registry-v2.sql
 !2026-12-15-rag-registry-v2-backfill.sql
+!2026-12-15-rag-approved-reset.sql
