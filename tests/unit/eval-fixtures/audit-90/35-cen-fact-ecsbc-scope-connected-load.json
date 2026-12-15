@@ -1,0 +1,64 @@
+{
+ "n": "35",
+ "id": "cen-fact-ecsbc-scope-connected-load",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-fact-ecsbc-scope-connected-load",
+  "type": "numeric",
+  "category": "fact",
+  "language": "en",
+  "question": "From what connected load does the Energy Conservation and Sustainable Building Code 2024 apply to an office building?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "100 kW",
+   "unit": "none",
+   "answer": "Connected load of 100 kW or greater, or contract demand of 120 kVA or greater, for commercial or office buildings (ECSBC 2024, clause 2)."
+  },
+  "source": {
+   "file": "ECSBC 2024.pdf",
+   "page": 42,
+   "clause": "ECSBC 2024, 2 Scope",
+   "status": "model",
+   "date": "2024",
+   "same_content": [],
+   "printed_page": "28"
+  },
+  "evidence": [
+   {
+    "file": "ECSBC 2024.pdf",
+    "page": 42,
+    "quote": "The Code is applicable to buildings or building complexes that have a connected load of 100 kW or greater or a contract demand of 120 kVA or greater and are intended to be used for commercial or office buildings.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** ECSBC 2024.pdf, year 2024 — latest version in the library [4]\n\n**The answer**\nThe provided passages do not state a minimum connected load threshold for the application of the Energy Conservation and Sustainable Building Code 2024 to office buildings.\n\n**Details**\n- Figure not found in the cited document.\n- They provide minimum required Percentage Energy Savings (PES) for Office (Regular Use) and Office (24 Hours) across various climate zones [4][5].\n- They detail waste management requirements, noise isolation classes, and occupancy/lighting schedules for office buildings [1][2][6].\n- None of the passages [1]–[7] mention a specific connected load (in kW or kVA) that triggers the applicability of the code.\n\n**Related rules**\n- Interior Lighting Power: figure not found in the cited document.\n- Percentage Energy Savings: For Composite Climate, Office (Regular Use) requires 14% (ECSBC+) and 22% (SuperECSBC) savings; Office (24 Hours) requires 12% (ECSBC+) and 24% (SuperECSBC) savings [4].\n- Noise Isolation: figure not found in the cited document.",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "ECSBC 2024.pdf",
+   "ECSBC 2024.pdf",
+   "ECSBC 2024.pdf",
+   "ECSBC 2024.pdf",
+   "ECSBC 2024.pdf",
+   "ECSBC 2024.pdf",
+   "ECSBC 2024.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "no threshold given"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

@@ -1,0 +1,70 @@
+{
+ "n": "42",
+ "id": "nor-hr-fact-ahp-carpet",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-hr-fact-ahp-carpet",
+  "type": "numeric",
+  "category": "fact",
+  "language": "en",
+  "question": "What is the permitted carpet area range for flats under the Haryana Affordable Housing Policy 2013?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "28sqm to 60sqm",
+   "unit": "sqm",
+   "answer": "Carpet area of apartments ranges from 28 sqm to 60 sqm.",
+   "numbers": [
+    28,
+    60
+   ]
+  },
+  "source": {
+   "file": "Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf",
+   "doc_id": "cmxeoav0q0058pg0zxvqmjnzi",
+   "page": 3,
+   "printed_page": "annexure page 3 of PDF",
+   "clause": "4(ii)(b)",
+   "status": "amended",
+   "date": "2013-08-19",
+   "same_content": [
+    "nv5eoy",
+    "ygiguy"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf",
+    "doc_id": "cmxeoav0q0058pg0zxvqmjnzi",
+    "page": 3,
+    "quote": "The carpet area of the apartments shall range from 28sqm to 60sqm in size.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf, dated 26 Jun 2018 — latest version in the library [2]\n\n**The answer**\nThe passages provided do not contain the Haryana Affordable Housing Policy 2013. The documents shown are from 2017 and 2018.\n\n**Details**\n- The passages shown do not give the carpet area range for the 2013 policy.\n- Figure not found in the cited document. for apartments, not a range [2].\n- Definition: \"Carpet area\" means the net useable floor area of an apartment, excluding the area covered by the external walls, area under services shafts, exclusive balcony or verandah area and exclusive open terrace area, but includes the area covered by the internal partition walls of the apartment [2].\n\n**Related rules**\n- Parking Norms: figure not found in the cited document.\n- Community Facilities: figure not found in the cited document.",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Amendment_of_DDJAY_9.7.2018.pdf",
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "Amendment_of_DDJAY_9.7.2018.pdf",
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "Office Order AHP Scrutiny committee 20.08.2018.pdf",
+   "Clarification_DDJAY_Policy_722017.pdf",
+   "Amendment_AHP_Policy_10.10.2017.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not in documents"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

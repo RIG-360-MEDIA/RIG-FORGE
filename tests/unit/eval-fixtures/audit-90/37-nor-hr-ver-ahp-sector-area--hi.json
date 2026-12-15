@@ -1,0 +1,64 @@
+{
+ "n": "37",
+ "id": "nor-hr-ver-ahp-sector-area--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-hr-ver-ahp-sector-area--hi",
+  "type": "numeric",
+  "category": "version",
+  "language": "hi",
+  "question": "हरियाणा के एक आवासीय सेक्टर में अफोर्डेबल ग्रुप हाउसिंग परियोजनाओं के लिए कितने एकड़ का लाइसेंस दिया जा सकता है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "15 acre",
+   "unit": "acre",
+   "answer": "Not more than 15 acres per residential sector (10 acres first, plus a further 5 acres via a two-month public-notice window), after the 10.10.2017 amendment. The 2013 text capped it at 10 acres."
+  },
+  "variant_of": "nor-hr-ver-ahp-sector-area",
+  "source": {
+   "file": "Amendment_AHP_Policy_10.10.2017.pdf",
+   "doc_id": "cmxeog6re00aopg0z2v6pxzdy",
+   "page": 1,
+   "printed_page": "1",
+   "clause": "amended clause 2(iv)",
+   "status": "amended",
+   "date": "2017-10-10",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Amendment_AHP_Policy_10.10.2017.pdf",
+    "doc_id": "cmxeog6re00aopg0z2v6pxzdy",
+    "page": 1,
+    "quote": "In any residential sector not more than 15 acre area under residential zone can be allowed for projects under this policy.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** Amendment_AHP_Policy_10.10.2017.pdf, दिनांक 10 अक्टूबर 2017 [2]\n**पुराना संस्करण:** Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf, दिनांक 19 अगस्त 2013 — Amendment_AHP_Policy_10.10.2017.pdf द्वारा संशोधित; संशोधित प्रावधान अधिक्रमित (Superseded) [7]\n\n**उत्तर**\nहरियाणा के अफोर्डेबल ग्रुप हाउसिंग नीति (2013) के संशोधन (10 अक्टूबर 2017) के अनुसार, किसी भी सेक्टर में उपलब्ध सीमा के रूप में **10 एकड़** का लाइसेंस दिया जा सकता है [2]।\n\n**विवरण**\n- लागू प्रावधान: 10 अक्टूबर 2017 के संशोधन में उल्लेख है कि यदि किसी सेक्टर में मौजूदा 10 एकड़ की सीमा के लिए कोई आवेदन प्राप्त नहीं हुआ है, या अनुमत 10 एकड़ की सीमा से कम आवेदन प्राप्त हुए हैं, तो आवेदकों के आवेदन किसी विशेष समय-विंडो के बिना विचार किए जाएंगे [2]।\n- लाइसेंस सीमा: दस्तावेज़ में \"present 10 acres limit\" (मौजूदा 10 एकड़ की सीमा) का उल्लेख किया गया है, जो ग्रुप हाउसिंग परियोजनाओं के लिए लाइसेंस की अधिकतम सीमा को दर्शाता है [2]।\n- शुल्क और FAR: आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n\n**संबंधित नियम**\n- प्रोजेक्ट का रूपांतरण: वर्तमान नीति के तहत लाइसेंस प्राप्त किसी भी प्रोजेक्ट को किसी भी स्थिति में सामान्य ग्रुप हाउसिंग कॉलोनी में नहीं बदला जा सकता है, चाहे वह ग्रुप हाउसिंग परियोजनाओं के लिए निर्धारित 20% आवासीय सेक्टर क्षेत्र सीमा के भीतर आता है या नहीं [1][7]।\n- पूर्णता की समय सीमा: सभी ऐसे प्रोजेक्टों को भवन योजनाओं की स्वीकृति या पर्यावरण क्लीयरेंस (जो भी बाद में हो) की तारीख से 4 वर्षों के भीतर अनिवार्य रूप से पूरा किया जाना होगा [7]।",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "Amendment_AHP_Policy_10.10.2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "HaryanaMunicipalCorporationBuildingBye-laws201411.pdf",
+   "Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "10 acres vs gold 15"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "missing",
+  "verdict": "W"
+ },
+ "defects": []
+}

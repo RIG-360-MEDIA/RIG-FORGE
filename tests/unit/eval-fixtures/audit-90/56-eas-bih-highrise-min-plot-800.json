@@ -1,0 +1,62 @@
+{
+ "n": "56",
+ "id": "eas-bih-highrise-min-plot-800",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-bih-highrise-min-plot-800",
+  "type": "text",
+  "category": "text_rule",
+  "language": "en",
+  "question": "Can I build an 18 m tall apartment block on a 600 sq m plot in Patna?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "No. A high rise building (15 m and above) is not allowed on a plot smaller than 800 sq m (rule 34(2))."
+  },
+  "source": {
+   "file": "tbp bihar-building-bye-law--december-2014.pdf",
+   "page": 62,
+   "printed_page": "56",
+   "clause": "34(2)",
+   "status": "notified",
+   "date": "December 2014 (notification under Bihar Municipal Act 2007 s.321 and Bihar Urban Planning and Development Act 2012 s.81(2)(w))",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "tbp bihar-building-bye-law--december-2014.pdf",
+    "page": 62,
+    "quote": "No high rise building (building with a height of 15 meters and above) shall be allowed on a plot size less than 800 sq. meters.",
+    "kind": "sentence",
+    "read": "visual_scan"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** tbp bihar-building-bye-law--december-2014.pdf, year 2014 — latest version in the library [1]\n\n**The answer**\nUnder the Bihar Building Bye-Laws (2014), the provided passages do not specify a maximum height limit for an apartment block on a 600 sq m plot in Patna, nor do they explicitly prohibit an 18 m height for this specific case. However, the bylaws state that the FAR and height of the building may be regulated by the master plan, development plan, or zonal plan [1].\n\n**Details**\n- The passages do not contain a specific table or clause defining the maximum height for a 600 sq m residential/apartment plot.\n- Passage [1] notes that \"The FAR and Height of the building may also be regulated by the master plan/development plan or the zonal plan\" [1].\n- Passage [6] mentions a height limit of \"not more than 10 meters\" and \"ground plus two floors,\" but this is specifically for residential buildings on plots \"not more than 300 sq.meters\" constructed without prior approval of the plan [6]. Since your plot is 600 sq m, this exemption does not apply.\n- Passage [8] mentions that for buildings \"15m and above in height,\" conditional permission shall be accorded directing the builder to develop onsite and offsite infrastructure [8]. This implies that buildings of this height are subject to specific infrastructure requirements but does not state a maximum height limit.\n\n**Conditions and exceptions**\n- For buildings 15 m and above in height, the builder must develop onsite and offsite infrastructure (sewerage, drainage, water supply, road, etc.) as per the specification of the local Authority [8].\n- The builder/developer must produce required NOCs from concerned Authorities and submit them to the authority before the commencement of work [8].\n\n**Related rules**\n- The FAR for non-polluting and household industries is 1.5, and for polluting/hazardous industries is 0.5, but these are for industrial uses, not residential apartments [1].\n- Exclusive multistory parking blocks provided within the required setback area are not included in the calculation of FAR [1].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not specified; misses 800 sqm high-rise rule"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": [
+  "G3"
+ ]
+}

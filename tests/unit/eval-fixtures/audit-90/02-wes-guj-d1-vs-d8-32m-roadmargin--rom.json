@@ -1,0 +1,84 @@
+{
+ "n": "2",
+ "id": "wes-guj-d1-vs-d8-32m-roadmargin--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-guj-d1-vs-d8-32m-roadmargin--rom",
+  "type": "numeric",
+  "category": "comparison",
+  "language": "hi-Latn",
+  "question": "32 m road par road-side margin: Surat (SUDA) vs Gujarat ki ek aam D8 nagarpalika. Dono figures kya hain?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "7.5 m (SUDA, D1) vs 4.5 m (D8)",
+   "unit": "m",
+   "answer": "SUDA is D1 so 7.5 m on a road 30 m to under 36 m; D8 nagarpalikas get 4.5 m.",
+   "numbers": [
+    7.5,
+    4.5
+   ]
+  },
+  "variant_of": "wes-guj-d1-vs-d8-32m-roadmargin",
+  "source": {
+   "page": 113,
+   "printed_page": "113",
+   "clause": "8.4 Table 8.4.1 with Table 1.1.1",
+   "status": "notified",
+   "date": "2017-10-12",
+   "same_content": [],
+   "file": "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf"
+  },
+  "evidence": [
+   {
+    "file": "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+    "page": 33,
+    "quote": "Surat Urban Development Authority(SUDA)",
+    "kind": "table_row"
+   },
+   {
+    "file": "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+    "page": 113,
+    "quote": "Category D1, D2 except GMC 2.5 3.0 4.5 6.0 7.5 9.0",
+    "kind": "table_row",
+    "header": "Road width: Up to 9.0 | 9.0-15.0 | 15.0-18.0 | 18.0-30.0 | 30.0-36.0 | 36.0 and above (m)"
+   },
+   {
+    "file": "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+    "page": 113,
+    "quote": "D7(B), D8 2.5 3.0 4.5 4.5 4.5 4.5",
+    "kind": "table_row",
+    "header": "Road width: Up to 9.0 | 9.0-15.0 | 15.0-18.0 | 18.0-30.0 | 30.0-36.0 | 36.0 and above (m)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf, dated 12 Oct 2017 — latest version in the library [1]\n**Older version cited:** GDCRbookFinal (2).pdf, year 2006 — Superseded by tbp COMMON GDCR.pdf [5]\n\n**The answer**\nUnder the Gujarat Comprehensive Development Control Regulations, 2017, for a standard D9 Category municipal area (the closest category provided in the documents, as D8 is not explicitly listed), the road-side margin for a road width of 32 m is **7.5 m** for Residential Development [1]. The documents provided do not contain specific regulations for Surat (SUDA) or a distinct D8 category table; they only provide the D9 Category margins and specific zone tables for GMC (Gandhinagar Municipal Corporation).\n\n**Details**\n- **Applicable Document:** Final Comprehensive General Development Control Regulation-2017 (dated 12 Oct 2017) [1].\n- **Category:** D9 Category (Residential Development) [1].\n- **Road Width Range:** \"More than 30 mt.\" [1].\n- **Minimum Road Side Margin:** 7.5 m [1].\n- **Note:** The question asks for \"D8,\" but the provided passages only list \"D9 Category\" margins in Table 8.4.5 [1]. No table for D8 is present in the retrieved passages.\n\n**Conditions and exceptions**\n- For plots admeasuring 25 sq. mt. situated on roads up to 7.5 mt width, no road side margin is required [1].\n- The margin of 7.5 m applies to roads \"More than 30 mt.\" [1].\n\n**Related rules**\n- For Industrial and Commercial Development on a 32 m road, the D9 table for Residential is the only one explicitly keyed to road width >30m in the provided text [1].\n- Passage [3] and [7] provide margins for GMC (Gandhinagar) Commercial and Residential Renewal zones, but these are specific to GMC and do not explicitly state a \"D8\" or \"Surat\" rule. For example, GMC Commercial Zone I (C-1) requires a front margin of 6.0 m for roads 12 mts and above [3][7].\n- Passage [8] (Affordable Housing Policy 2014) lists a road side margin of 9.0 m for roads 30 to 40 meters wide, but this is for affordable housing projects, not general D8 bylaws [8].\n\n**By year**\n| Document | Year | Figures | Status |\n| :--- | :--- | :--- | :--- |\n| Final Comprehensive GDCR | 2017 | D9 Residential: 7.5 m (Road >30m) [1] | Latest: applies |\n| Affordable Housing Policy | 2014 | Road 30-40m: 9.0 m [8] | Older document (specific policy) |\n| GDCR | 2006 | Road >30m & <40m: 7.5 m [5] | Older edition: superseded |\n\n*Note: The 2006 bylaws [5] also list 7.5 m for roads above 30 mts and up to 40 mts, but the 2017 bylaws [1] are the latest in force.*",
+  "numeric": "partial",
+  "outcome": "wrong",
+  "answerFrom": [
+   "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+   "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+   "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+   "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+   "GDCRbookFinal (2).pdf",
+   "GDCRbookFinal (2).pdf",
+   "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf",
+   "AffordablePolicy2014.pdf",
+   "Final Comprehensive General Development Control Regulation-2017 dt 12 10 17.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "7.5 m D9 proxy for D8 vs 4.5 m"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "partial",
+  "verdict": "W"
+ },
+ "defects": [
+  "G5"
+ ]
+}

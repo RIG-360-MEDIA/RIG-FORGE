@@ -1,0 +1,63 @@
+{
+ "n": "44",
+ "id": "eas-bih-highrise-min-plot-800--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-bih-highrise-min-plot-800--rom",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi-Latn",
+  "question": "Kya main Patna me 600 sq m ke plot par 18 m ooncha apartment block bana sakta hu?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "No. A high rise building (15 m and above) is not allowed on a plot smaller than 800 sq m (rule 34(2))."
+  },
+  "variant_of": "eas-bih-highrise-min-plot-800",
+  "source": {
+   "file": "tbp bihar-building-bye-law--december-2014.pdf",
+   "page": 62,
+   "printed_page": "56",
+   "clause": "34(2)",
+   "status": "notified",
+   "date": "December 2014 (notification under Bihar Municipal Act 2007 s.321 and Bihar Urban Planning and Development Act 2012 s.81(2)(w))",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "tbp bihar-building-bye-law--december-2014.pdf",
+    "page": 62,
+    "quote": "No high rise building (building with a height of 15 meters and above) shall be allowed on a plot size less than 800 sq. meters.",
+    "kind": "sentence",
+    "read": "visual_scan"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** tbp bihar-building-bye-law--december-2014.pdf, year 2014 — latest version in the library [3]\n\n**The answer**\nThe provided passages do not specify a maximum height limit for a 600 sq m plot in Patna. The only height limit mentioned is 10 meters, which applies specifically to the simplified approval process for plots **not more than 300 sq m** [3]. Since your plot is 600 sq m, it falls outside this specific simplified category, and the standard building bylaws for larger plots apply, but the specific maximum height for a 600 sq m plot is not stated in the provided passages [3].\n\n**Details**\n- **Height Limit for Simplified Approval:** The bylaws state that for the simplified approval process (applicable to plots not more than 300 sq m), the height must not be more than 10 meters [3].\n- **Plot Size:** Your plot is 600 sq m, which exceeds the 300 sq m threshold for this specific simplified category [3].\n- **Floors:** The simplified category also limits the building to ground plus two floors [3].\n\n**Conditions and exceptions**\n- The 10-meter height limit and ground-plus-two-floors restriction are conditions for the simplified approval process for plots up to 300 sq m [3].\n- Since your plot is 600 sq m, it falls outside this specific simplified category, and the standard building bylaws for larger plots apply, but the specific maximum height for a 600 sq m plot is not stated in the provided passages [3].\n\n**Related rules**\n- **Earthquake Safety:** For the simplified category, the applicant must submit a certificate from a registered engineer that the building plan complies with Earthquake Safety requirements as stipulated in the Bihar State Disaster Management Authority circular [3].\n- **Infrastructure:** The road, drainage, sewerage, and other infrastructure must be developed as per the approved layout plan or provisions for their development must be made in the building plan [3].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "tbp Bihar AHP.pdf",
+   "tbp Bihar AHP.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "tbp Bihar AHP.pdf",
+   "tbp Bihar AHP.pdf",
+   "tbp Bihar AHP.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not specified"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": [
+  "G3"
+ ]
+}

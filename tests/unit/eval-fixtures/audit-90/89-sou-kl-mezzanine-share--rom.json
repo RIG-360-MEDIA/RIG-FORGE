@@ -1,0 +1,57 @@
+{
+ "n": "89",
+ "id": "sou-kl-mezzanine-share--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-mezzanine-share--rom",
+  "type": "numeric",
+  "category": "fact",
+  "language": "hi-Latn",
+  "question": "Kerala me mezzanine floor room ke kitne hisse ko cover kar sakta hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "one third",
+   "unit": "none",
+   "answer": "The mezzanine floor area may not exceed one third of the area of the main floor or room it is in, with headroom of at least 2.2 m (rule 35)."
+  },
+  "variant_of": "sou-kl-mezzanine-share",
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 39,
+   "clause": "r.35(1)",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 39,
+    "quote": "The floor area of mezzanine floor shall not exceed one third area of the main floor or room accommodating the mezzanine floor.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** kmbr_rule.pdf, year 1999 — latest version in the library [1]\n\n**The answer**\nUnder the Kerala bylaws (1999), the floor area of a mezzanine floor shall not exceed one-third of the area of the main floor or room accommodating the mezzanine floor [1].\n\n**Details**\n- **Limit:** The mezzanine floor area is limited to one-third (1/3) of the main floor or room area [1].\n- **Headroom:** The headroom measured from the surface of the floor to any point on the underside of the mezzanine floor shall not be less than 2.2 meters [1].\n\n**Related rules**\n- **Room Height:** For buildings other than residential occupancy, the height of the room shall be not less than 3.00 meters; provided that in the case of air-conditioned rooms, it shall be not less than 2.4 meters [1].",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "one third, 2.2 m headroom"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": "missing",
+  "verdict": "C"
+ },
+ "defects": []
+}

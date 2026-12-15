@@ -1,0 +1,51 @@
+{
+ "n": "48",
+ "id": "sou-ap-apartment-parking-percentage--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-ap-apartment-parking-percentage--hi",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "hi",
+  "question": "आंध्र प्रदेश में नगर निगम क्षेत्र में 3200 वर्ग मीटर कुल निर्मित क्षेत्रफल वाला अपार्टमेंट परिसर। पार्किंग के लिए कितना क्षेत्र चाहिए?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "640",
+   "unit": "sqm",
+   "computed": true,
+   "answer": "Residential apartment complexes: parking area of 20% of total built-up area in Municipal Corporations: 3200 x 20% = 640 sq m. Table 11."
+  },
+  "variant_of": "sou-ap-apartment-parking-percentage",
+  "source": {
+   "file": "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf",
+   "page": 68,
+   "clause": "Table 11 row 4",
+   "status": "notified",
+   "date": "28-03-2017 (G.O.Ms.No.119)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf",
+    "page": 68,
+    "quote": "Residential Apartment Complexes, Schools, Educational Buildings & Other Buildings 20 20",
+    "kind": "table_row",
+    "header": "Category of building/activity | Parking area as % of total built up area: Municipal Corporations & Selection/Special Grade Municipalities | First/Second Grade Municipalities, Nagar Panchayats, Gram Panchayats"
+   }
+  ]
+ },
+ "row": {
+  "answer": "मुझे यह Andhra Pradesh के बायलॉज़ में नहीं मिला।\n\nखोजा गया: \"आंध्र प्रदेश में नगर निगम क्षेत्र में 3200 वर्ग मीटर कुल निर्मित क्षेत्रफल वाला अपार्टमेंट परिसर। पार्किंग के लिए कितना क्षेत्र चाहिए?\" (parking for a 3,200 sq m plot)।\n\nसबसे नज़दीकी दस्तावेज़: ntp 401,Dt.15-11-2017-building rules amendaments.pdf, Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf। इन्हें खोलकर देख लें।\n\nमैं बायलॉज़ के सवालों का जवाब सामान्य जानकारी से नहीं देता, क्योंकि वह नियम जैसा लगता है पर नियम नहीं होता।",
+  "numeric": "fatal_wrong_value",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": []
+}

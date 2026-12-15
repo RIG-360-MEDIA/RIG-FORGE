@@ -1,0 +1,76 @@
+{
+ "n": "61",
+ "id": "nor-hr-ahp-flats-per-acre",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-hr-ahp-flats-per-acre",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "en",
+  "question": "How many flats can a 6 acre Haryana affordable housing project have at the maximum density?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "1080",
+   "unit": "flats",
+   "computed": true,
+   "inputs": {
+    "area_acre": 6,
+    "max_density_ppa": 900,
+    "persons_per_flat": 5
+   },
+   "answer": "900 persons per acre / 5 persons per flat = 180 flats per acre; x 6 acres = 1,080 flats."
+  },
+  "source": {
+   "file": "Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf",
+   "doc_id": "cmxeoav0q0058pg0zxvqmjnzi",
+   "page": 3,
+   "printed_page": "annexure page 3 of PDF",
+   "clause": "4(i)(a) and (f)",
+   "status": "amended",
+   "date": "2013-08-19",
+   "same_content": [
+    "nv5eoy",
+    "ygiguy"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf",
+    "doc_id": "cmxeoav0q0058pg0zxvqmjnzi",
+    "page": 3,
+    "quote": "Min. and Max. density permitted: 850ppa (min) & 900ppa (max)",
+    "kind": "sentence"
+   },
+   {
+    "file": "Notification_AFFORDABLE_HOUSING_POLICY_2013_Finalised 18.08.2013.pdf",
+    "doc_id": "cmxeoav0q0058pg0zxvqmjnzi",
+    "page": 3,
+    "quote": "Occupancy Norm (for density calculations): 5 persons per flat",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Amendment in AHP-20.10.2015.pdf, dated 23 Oct 2015 [4]\n\n**The answer**\nUnder the Haryana bylaws, specifically the amendment dated 23 October 2015, the maximum permitted density is 900 persons per acre (PPA) [4]. Figure not found in the cited document.\n\n**Details**\n- **Maximum Density:** 900 persons per acre (PPA) [4].\n- **Minimum Density:** 750 persons per acre (PPA) [4].\n- **Applicability:** This density amendment applies to all existing as well as future projects [4].\n- **Calculation:** 6 acres × 900 PPA = 5,400 persons [4].\n\n**Conditions and exceptions**\n- For existing projects where building plans are already approved, the licensee must invite objections or suggestions from applicants/allottees in accordance with the existing policy pertaining to the revision of building plans, as amended from time to time [4].\n\n**Related rules**\n- The passages shown do not give the number of flats directly, but provide the population density limit which determines the maximum number of occupants [4].",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "Amendment in AHP-20.10.2015.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "gives density only, no flat count"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "P"
+ },
+ "defects": []
+}
