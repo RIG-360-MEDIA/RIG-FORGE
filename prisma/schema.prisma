@@ -1338,28 +1338,6 @@ model NasFolderPolicy {
   updatedAt      DateTime @default(now()) @updatedAt
 }
 
-/// Append-only change log for NasFolderPolicy.
-model NasFolderPolicyHistory {
-  id             String   @id @default(cuid())
-  organizationId String   @default("trijya")
-  policyId       String
-  changedBy      String?
-  change         Json
-  createdAt      DateTime @default(now())
-
-  @@index([policyId, createdAt], map: "NasFolderPolicyHistory_policyId_idx")
-}
-
-/// Shared rate-limit counters (gap A9, lib/security/rate-limit.ts). One row
-/// per key and clock window; swept after expiresAt.
-model RateLimitCounter {
-  key       String   @id
-  count     Int      @default(0)
-  expiresAt DateTime
-
-  @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
-}
-
 /// Runtime kill-switch overrides (plan ST0.02.06; prisma/manual/2026-12-15-flag-override.sql).
 /// One row per overridden flag; wins over config/flags.json and env.
 model FlagOverride {
@@ -1387,4 +1365,26 @@ model FlagOverrideAudit {
   createdAt    DateTime @default(now())
 
   @@index([createdAt], map: "FlagOverrideAudit_createdAt_idx")
+}
+
+/// Append-only change log for NasFolderPolicy.
+model NasFolderPolicyHistory {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya")
+  policyId       String
+  changedBy      String?
+  change         Json
+  createdAt      DateTime @default(now())
+
+  @@index([policyId, createdAt], map: "NasFolderPolicyHistory_policyId_idx")
+}
+
+/// Shared rate-limit counters (gap A9, lib/security/rate-limit.ts). One row
+/// per key and clock window; swept after expiresAt.
+model RateLimitCounter {
+  key       String   @id
+  count     Int      @default(0)
+  expiresAt DateTime
+
+  @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
