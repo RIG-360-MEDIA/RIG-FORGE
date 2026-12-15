@@ -57,6 +57,8 @@ All new bylaws sets are drawn from ONE eligible page pool built in S0.05: every 
 
 ## 2.3 Item and evidence units
 
+G(e, C) is implemented by `scripts/eval/resolve_gold.py` (`resolve_unit`; classes intact / split / copy / text-absent; copy clusters by NFKC text hash of >= 100 characters). The harness joins resolved units to passages by `<path>#<chunkIndex>` (`lib/eval/resolved-gold.ts`). Deviation, recorded: rel 1 ("same page, not gold") in M-RET-02 needs the passage's page; passages without a page number get rel 0, so nDCG is conservative until page numbers are in every payload.
+
 - Item q: one question with one expected behaviour (answer, abstain, clarify, trap, false premise). Answerable = answer or trap.
 - Evidence unit e: one (file, page, quote) row.
 - Gold unit set G(e, C): points of collection C whose normalised text contains quote e (NFKC, lowercase, Devanagari digits to ASCII, spaces and punctuation removed; rapidfuzz `partial_ratio` >= 88 in one point, or table rows >= 90% of tokens in order with gap <= 8), restricted to the gold page when C has pages, plus the text-hash cluster. Empty = text-absent (a miss, reported as data loss).
@@ -69,19 +71,19 @@ Notation: N = items in the split (exclusions always reported); topk(q, s) = firs
 
 | ID | Metric | Formula | Implemented by |
 |---|---|---|---|
-| M-RET-01 | Evidence recall@k | R@k(q, s) = (1/\|E_q\|) * sum_e 1[G(e,C) intersects topk(q,s)]; k in {1, 5, 10, 20, 50, 100}; also all-evidence recall@k | pending S0.04 (passage-level, needs the gold resolver) |
-| M-RET-02 | nDCG@10 | rel 2 = gold unit; rel 1 = same page or same clause/table, not gold; DCG@10 = sum (2^rel - 1)/log2(i+1); IDCG from the ideal ordering; one credit per text-hash cluster | pending S0.04 |
-| M-RET-03 | MRR@100 | mean of 1/rank of the first gold unit in top 100 (0 if absent) | pending S0.04 |
-| M-RET-04 | Document recall@k | secondary; primary only for NAS find-document items | pending S0.04 |
-| M-RET-05 | Duplicate share@10 | share of top-10 points whose text hash appeared higher | pending S0.04 |
+| M-RET-01 | Evidence recall@k | R@k(q, s) = (1/\|E_q\|) * sum_e 1[G(e,C) intersects topk(q,s)]; k in {1, 5, 10, 20, 50, 100}; also all-evidence recall@k | `lib/eval/retrieval-metrics.ts#evidenceRecallAtK`, `lib/eval/retrieval-metrics.ts#allEvidenceRecallAtK` |
+| M-RET-02 | nDCG@10 | rel 2 = gold unit; rel 1 = same page or same clause/table, not gold; DCG@10 = sum (2^rel - 1)/log2(i+1); IDCG from the ideal ordering; one credit per text-hash cluster | `lib/eval/retrieval-metrics.ts#ndcgAtK` |
+| M-RET-03 | MRR@100 | mean of 1/rank of the first gold unit in top 100 (0 if absent) | `lib/eval/retrieval-metrics.ts#mrrAtK` |
+| M-RET-04 | Document recall@k | secondary; primary only for NAS find-document items | `lib/eval/retrieval-metrics.ts#documentRecallAtK` |
+| M-RET-05 | Duplicate share@10 | share of top-10 points whose text hash appeared higher | `lib/eval/retrieval-metrics.ts#duplicateShareAtK` |
 | M-RET-06 | Filter-harm rate | items where a hard filter removed a gold unit that the unscoped pass ranked in its top 20 | pending ST0.04.03 (needs the unscoped pass in the harness) |
-| M-RET-07 | Empty-result rate | items with 0 points after the stage | pending S0.04 |
+| M-RET-07 | Empty-result rate | items with 0 points after the stage | `lib/eval/retrieval-metrics.ts#isEmptyResult` |
 
 ### 3.2 Context
 
 | ID | Metric | Formula | Implemented by |
 |---|---|---|---|
-| M-CTX-01 | Gold-passage reach (context recall) | M-RET-01 at `final-context`, k = all passages in the prompt; item-level "all reached" also | pending S0.04 |
+| M-CTX-01 | Gold-passage reach (context recall) | M-RET-01 at `final-context`, k = all passages in the prompt; item-level "all reached" also | `lib/eval/retrieval-metrics.ts#contextRecall` |
 | M-CTX-02 | Context precision (RAGAS rank-weighted) | CP(q) = sum_{k=1..K} (Precision@k * v_k) / (relevant in top K); relevance = rel >= 1 by resolver or judge-relevant (judge relevance on a 100-item sample per run) | pending ST0.04.04 (resolver relevance + judge relevance) |
 | M-CTX-03 | Claim recall (RAGChecker) | reference claims entailed by the final context / reference claims | pending ST0.04.04 (judge entailment) |
 | M-CTX-04 | Context budget use | prompt tokens (real tokenizer), passages dropped or truncated | pending ST0.04.03 |
