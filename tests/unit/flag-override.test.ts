@@ -20,7 +20,8 @@ import { addJudgedPair } from '../../scripts/ops/judged-pairs.mjs'
 // C1 = only W2's flag on; W3 = W2 + W3 on; W4 = all on; B0 = all off.
 const DEFS: Record<string, FlagDefinition> = parseFlagsFile({
   flags: {
-    ...Object.fromEntries(Object.entries(FLAG_DEFINITIONS).map(([k, v]) => [k, { ...v }])),
+    // The real flags without their quality marks, so only the three fixture flags are quality flags here.
+    ...Object.fromEntries(Object.entries(FLAG_DEFINITIONS).map(([k, v]) => [k, { ...v, quality: undefined, offValue: undefined }])),
     RAG_RETRIEVAL_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/retrieve.ts' },
     RAG_STRUCTURE_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/structure.ts' },
     RAG_ANSWER_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/answer.ts' },
@@ -193,8 +194,11 @@ test('[T5] the B0 preset is always allowed: no pairs listed, code hash unknown, 
   const expected = { RAG_ANSWER_V2: '0', RAG_RETRIEVAL_V2: '0', RAG_STRUCTURE_V2: '0' }
   assert.deepEqual(b0Preset(DEFS), expected)
   assert.deepEqual(await w.cache.get(w.clock.now()), expected)
-  // With no quality flag defined (today), B0 = no overrides at all = flags.json and env.
-  assert.deepEqual(b0Preset(FLAG_DEFINITIONS), {})
+  // The real flags file: the B1 and B2 quality switches (S1.08, B2 F-4) all go to their off value.
+  assert.deepEqual(b0Preset(FLAG_DEFINITIONS), {
+    LLM_ROUTER_V2: '0', RAG_ABSENCE_REWRITE: '0', RAG_ANSWER_LOCAL_FIRST: 'false', RAG_ANSWER_MODES: '0', RAG_CALCULATOR: '0', RAG_CROSSCHECK_SAME_PROVIDER: '0',
+    RAG_CLARIFY_V2: '0', RAG_CONTEXT_V2: '0', RAG_RERANK_GATE: '0', RAG_RETRIEVAL_V2: '0', RAG_VERIFY_V2: '0',
+  })
 })
 
 test('[T6] every override writes an audit row and raises an alert (accepted and refused)', async () => {
@@ -275,7 +279,11 @@ test('request validation: unknown flag, bad number, missing reason, both set and
 test('flags.json: a quality flag needs an offValue; every quality flag is read through runtimeFlag()', () => {
   assert.throws(() => parseFlagsFile({ flags: { RAG_X_V2: { kind: 'switch', default: '1', quality: true, readBy: 'x' } } }), /offValue/)
   for (const [name, def] of Object.entries(FLAG_DEFINITIONS).filter(([, d]) => d.quality)) {
-    assert.match(readFileSync(def.readBy, 'utf8'), new RegExp(`runtimeFlag\\(['"]${name}['"]`), `${name} must be read through runtimeFlag() so the kill-switch reaches it`)
+    const src = readFileSync(def.readBy, 'utf8')
+    // Read through runtimeFlag()/runtimeSwitch() by name, or (P5 flagOn, the router) by a loader that applies the overrides.
+    assert.ok(src.includes(`'${name}'`), `${def.readBy} must name ${name}`)
+    assert.match(src, /runtime(?:Flag|Switch)\(|currentOverrides\(/, `${name} must be read through runtimeFlag() so the kill-switch reaches it`)
+    assert.ok(!src.includes(`process.env.${name}`), `${def.readBy} must not read ${name} from env directly`)
   }
 })
 

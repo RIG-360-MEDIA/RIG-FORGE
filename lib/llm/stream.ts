@@ -38,6 +38,8 @@ import { effectiveDataClass, type DataClass } from './egress'
 import { observeResultPromises } from './observe'
 import { routeAnswer } from './router'
 import { getRouterConfig } from './router-config'
+import { requestTimeoutMs } from './timeouts'
+import { primeFlagOverrides } from '../config/runtime-flags'
 
 const MAX_FALLBACK_ATTEMPTS = 10
 // Raised from 3 → 6.
@@ -55,7 +57,6 @@ const MAX_OUTPUT_TOKENS = Number(process.env.ASSISTANT_MAX_OUTPUT_TOKENS ?? 800)
 // pathological long tail (prod saw p95 ~111s, max ~10min) without hurting
 // normal turns (<25s). If it aborts before any text, the caller falls to the
 // next provider; once text has streamed, mid-stream abort just ends cleanly.
-const REQUEST_TIMEOUT_MS = Number(process.env.ASSISTANT_REQUEST_TIMEOUT_MS ?? 45_000)
 
 export interface StreamMetadata {
   provider: ProviderName
@@ -151,7 +152,7 @@ export async function startStream(
         messages: convo,
         temperature: options.temperature ?? 0.85,
         maxOutputTokens: options.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
-        abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(requestTimeoutMs()),
         ...(options.tools && {
           tools: options.tools,
           stopWhen: stepCountIs(MAX_TOOL_STEPS),
@@ -290,6 +291,8 @@ export async function streamPlainAnswer(
   options: PlainAnswerOptions,
   emit: (delta: string) => void,
 ): Promise<PlainAnswer> {
+  // S1.08: kill-switch overrides are read before the router flags of this request.
+  await primeFlagOverrides()
   if (getRouterConfig().routerV2) {
     const routed = await routeAnswer(messages, options, emit)
     return { text: routed.text, meta: routed.meta, degraded: routed.degraded }

@@ -105,15 +105,17 @@ test('reserveEditionSlots keeps order and replaces the lowest-ranked units', () 
   assert.deepEqual(reserveEditionSlots(ranked, 3).map((x: { pointId: string }) => x.pointId), ['a', 'b', 'd'])
 })
 
-test('flags: everything off by default; context v2 and absence rewrite need RAG_RETRIEVAL_V2', () => {
-  assert.equal(retrievalV2Enabled({}), false)
-  const s = v2Settings({})
+test('flags: everything off when set off; context v2 and absence rewrite need RAG_RETRIEVAL_V2', () => {
+  // Set off explicitly: since S1.08 the B1 switches default to config/flags.json, not to "unset = off".
+  const B1_OFF = { RAG_RETRIEVAL_V2: '0', RAG_RERANK_GATE: '0', RAG_CONTEXT_V2: '0' }
+  assert.equal(retrievalV2Enabled(B1_OFF), false)
+  const s = v2Settings(B1_OFF)
   assert.deepEqual([s.retrievalV2, s.rerankGate, s.contextV2, s.absenceRewrite], [false, false, false, false])
   assert.deepEqual([s.pool, s.rrfK, s.unscopedWeight, s.unverifiedOtherStatePenalty, s.matchBoost, s.rerank.timeoutMs, s.rerank.mmrLambda], [150, 60, 0.5, 0.5, 0, 3000, 0.7])
   assert.deepEqual(s.softBoosts, { state: 0, city: 0, docType: 0, status: 0, recency: 0 })
-  assert.equal(contextV2Enabled({ RAG_CONTEXT_V2: '1' }), false)
+  assert.equal(contextV2Enabled({ ...B1_OFF, RAG_CONTEXT_V2: '1' }), false)
   assert.equal(contextV2Enabled({ RAG_CONTEXT_V2: '1', RAG_RETRIEVAL_V2: '1' }), true)
-  assert.equal(absenceRewriteEnabled({ RAG_ABSENCE_REWRITE: '1' }), false)
+  assert.equal(absenceRewriteEnabled({ ...B1_OFF, RAG_ABSENCE_REWRITE: '1' }), false)
   // Experiments choose settings per call, over the environment.
   assert.equal(v2Settings({ RAG_POOL: '100' }, { pool: 200, rerank: { threshold: 0.4 } }).pool, 200)
   assert.equal(v2Settings({}, { rerank: { threshold: 0.4 } }).rerank.mmrLambda, 0.7)

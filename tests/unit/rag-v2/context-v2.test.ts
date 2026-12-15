@@ -78,6 +78,8 @@ async function withEnv<T>(env: Record<string, string>, fn: () => Promise<T>): Pr
 }
 
 const V2 = { RAG_RETRIEVAL_V2: '1', RAG_CONTEXT_V2: '1', RAG_V2_BYLAWS_COLLECTION: 'trijya_bylaws_e5', RAG_V2_VARIANTS: '0' }
+// The B1 quality switches set off explicitly: "off" must not depend on the config/flags.json default (S1.08).
+const B1_OFF = { RAG_RETRIEVAL_V2: '0', RAG_RERANK_GATE: '0', RAG_CONTEXT_V2: '0' }
 
 test('the gold passage at rank 13 fits when the budget allows (v1 cut at 12,000 characters)', async () => {
   const points = Array.from({ length: 20 }, (_, i) => pt(`p${i}`, [1 - i * 0.01, 0, 0, 0], { path: `/b/doc${i}.pdf`, text: words(220, `w${i}x`), chunkIndex: i }))
@@ -90,7 +92,7 @@ test('the gold passage at rank 13 fits when the budget allows (v1 cut at 12,000 
 
 test('with v2 on, a long passage is not cut at 1,800 characters; with it off it is', async () => {
   const p: RagPassage = { server: 's', path: '/a.pdf', fileName: 'a.pdf', chunkIndex: 0, score: 1, text: 'x '.repeat(1500) + 'ZZTAIL' }
-  assert.ok(!renderPassages([p]).includes('ZZTAIL'))
+  await withEnv(B1_OFF, async () => assert.ok(!renderPassages([p]).includes('ZZTAIL')))
   await withEnv(V2, async () => assert.ok(renderPassages([p]).includes('ZZTAIL')))
 })
 
@@ -111,7 +113,7 @@ test('an injected instruction stays inside the untrusted block, stripped of hidd
 
 test('E7 short prompt: under 1,500 tokens, no worked example, caution and abstention verbatim', async () => {
   const r: RagRetrieval = { source: 'bylaws', query: 'FAR for a hotel on a 1000 sq m plot', requirement: 'FAR (hotel) for a 1,000 sq m plot', allMatched: false, passages: [] }
-  const long = buildAnswerMessages(r, r.query, [], 'Trijya')[0]!.content as string
+  const long = await withEnv(B1_OFF, async () => buildAnswerMessages(r, r.query, [], 'Trijya')[0]!.content as string)
   const short = await withEnv({ ...V2, RAG_PROMPT_VARIANT: 'short' }, async () => buildAnswerMessages(r, r.query, [], 'Trijya')[0]!.content as string)
   assert.ok(countTokens(short, null).tokens < 1500, String(countTokens(short, null).tokens))
   assert.ok(countTokens(short, null).tokens < countTokens(long, null).tokens / 2)
@@ -120,13 +122,13 @@ test('E7 short prompt: under 1,500 tokens, no worked example, caution and absten
   assert.ok(short.includes(caution))
   assert.ok(short.includes('reply with exactly NOT_IN_DOCUMENTS and nothing else'))
   // Without context v2 the variant setting changes nothing.
-  const off = await withEnv({ RAG_PROMPT_VARIANT: 'short' }, async () => buildAnswerMessages(r, r.query, [], 'Trijya')[0]!.content as string)
+  const off = await withEnv({ ...B1_OFF, RAG_PROMPT_VARIANT: 'short' }, async () => buildAnswerMessages(r, r.query, [], 'Trijya')[0]!.content as string)
   assert.equal(off, long)
 })
 
 test('coverage drives allMatched on the v2 path (the caution line), and context v2 off keeps the caller\'s limit', async () => {
   const points = Array.from({ length: 12 }, (_, i) => pt(`p${i}`, [1 - i * 0.01, 0, 0, 0], { path: `/b/d${i}.pdf`, text: `General clause ${i} about lifts.` }))
-  const r = await withEnv({ RAG_RETRIEVAL_V2: '1', RAG_V2_BYLAWS_COLLECTION: 'trijya_bylaws_e5', RAG_V2_VARIANTS: '0' }, () => retrieveBylawsV2('FAR for a hotel on a 1000 sq m plot', 8, {}, compatDeps(points)))
+  const r = await withEnv({ ...B1_OFF, RAG_RETRIEVAL_V2: '1', RAG_V2_BYLAWS_COLLECTION: 'trijya_bylaws_e5', RAG_V2_VARIANTS: '0' }, () => retrieveBylawsV2('FAR for a hotel on a 1000 sq m plot', 8, {}, compatDeps(points)))
   assert.equal(r.passages.length, 8)
   assert.equal(r.allMatched, false)
   assert.equal(r.retrievalV2.coverage.source, 'matcher')

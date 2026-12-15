@@ -91,7 +91,11 @@ test('only the slots the figure needs: FAR with a road width needs no plot area;
   assert.equal(checkRequirementsV2('what is FAR?', analyzeQuery('what is FAR?'), null).numeric, false)
 })
 
-test('flag off: the v1 plan is unchanged (a named state is a hard state)', async () => {
+test('flag off: the v1 plan is unchanged (a named state is a hard state)', async (t) => {
+  // Off explicitly: since S1.08 the default comes from config/flags.json.
+  const before = process.env.RAG_RETRIEVAL_V2
+  process.env.RAG_RETRIEVAL_V2 = '0'
+  t.after(() => { if (before === undefined) delete process.env.RAG_RETRIEVAL_V2; else process.env.RAG_RETRIEVAL_V2 = before })
   const p = await planDocumentQuery({ content: 'FAR for a 200 sq m residential plot in Dehradun', previous: null, available, statesWithBylaws: async () => ['Uttarakhand'] })
   assert.equal(search(p).state, 'Uttarakhand')
 })
