@@ -32,6 +32,7 @@ Rules (each from an established practice; see README.md):
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sqlite3
 import sys
@@ -160,7 +161,34 @@ def _multipart(field_name: str, filename: str, data: bytes) -> tuple[bytes, str]
     return head + data + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
 
 
+_GRAMMAR_ON = ("1", "true")
+_GRAMMAR_OFF = ("", "0", "false")
+
+
+def sync_paused(env=None) -> str | None:
+    """S1.08 / waiver M-15: why promote is paused, or None.
+
+    BYLAWS_SYNC_PAUSED (from watch.env, which run.sh sources) in the one flag
+    grammar (on: 1/true; off: unset, empty, 0, false; trimmed, any case), the
+    same switch as the app (lib/rag/sync-pause.ts) and the box bylaws job. A
+    value outside the grammar pauses: a typo must never let a file through.
+    """
+    env = os.environ if env is None else env
+    raw = env.get("BYLAWS_SYNC_PAUSED")
+    v = (raw or "").strip().lower()
+    if v in _GRAMMAR_OFF:
+        return None
+    reason = f"BYLAWS_SYNC_PAUSED={raw.strip()}" if v in _GRAMMAR_ON else \
+        f"BYLAWS_SYNC_PAUSED={raw!r}: not in the flag grammar (on: 1/true; off: unset, empty, 0, false); treated as paused"
+    why = (env.get("BYLAWS_SYNC_PAUSED_REASON") or "").strip()[:300]
+    return f"{why} ({reason})" if why else reason
+
+
 def cmd_promote(settings: Settings, args, app: App | None = None, opener=None) -> int:
+    paused = sync_paused()
+    if paused:  # before any app or NAS call: no file reaches the bylaws folder while the sync is paused
+        log(f"promote paused: {paused}")
+        return 0
     app = app or App(settings)
     if not app.configured:
         log("app not configured")
