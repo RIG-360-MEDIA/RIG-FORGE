@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from . import PARSER_VERSION
 from . import chunk as C
-from . import convert, layout, ocr, pdf, store, tables, triage
+from . import convert, layout, ocr, pdf, projection, store, tables, triage
 from .vendor.id_content import identity_reason
 from .vendor.id_documents import is_identity_document
 
@@ -380,6 +380,8 @@ def process_office(settings, path: str, audit: dict) -> list:
 
 def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str) -> list:
     now = datetime.now(timezone.utc).isoformat()
+    if projection.enabled():  # one writer: the registry projection (plan S2.04)
+        return projection.project(meta, chunks, sha, collection, org, PARSER_VERSION, C.CHUNKER_VERSION, now)
     name = meta["path"].rsplit("/", 1)[-1]
     out = []
     for c in chunks:
