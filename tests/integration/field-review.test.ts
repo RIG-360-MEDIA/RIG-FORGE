@@ -29,7 +29,8 @@ test('field review: 409 on a stale version, history, one approved value, edits',
       run(() => changeField({ id: `${org}-p1`, version: 1, action: 'accept', userId: 'u2', reason: null })),
     ])
     assert.deepEqual([a.ok, b.ok].sort(), [false, true])
-    assert.equal((a.ok ? b : a).ok === false && (a.ok ? b : a).status, 409)
+    const lost = a.ok ? b : a
+    assert.equal(lost.ok ? 0 : lost.status, 409)
 
     // Accepting the other proposal sends the first back to proposed: one approved value per field.
     const c = await run(() => changeField({ id: `${org}-p2`, version: 1, action: 'accept', userId: 'u1', reason: null }))
