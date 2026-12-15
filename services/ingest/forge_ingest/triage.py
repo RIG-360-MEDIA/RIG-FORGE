@@ -229,3 +229,70 @@ def language_lines(text: str) -> tuple:
         else:
             dropped += 1
     return "\n".join(out).strip(), dropped
+
+
+# ── Triage v2 (plan ST3.01.01): five routes and stored features ──────────────
+#
+# v2 adds two routes to v1's rules and never sends an unknown case to KEEP:
+#   DRAWING  a page larger than about A2 (config drawing_min_pt, 1,300 pt):
+#            a drawing sheet; only its title block is read (OCR of a crop).
+#   REVIEW   a blank page (no text, no image: never an OCR loop), and any
+#            route v1 or a later step produces that v2 does not know.
+# The v1 decide() is unchanged, so the build pipeline routes exactly as before;
+# v2 is what the page_quality table records (and what the re-read job uses).
+
+DRAWING, REVIEW = "drawing", "review"
+ROUTES_V2 = (KEEP, CONVERT, OCR, DRAWING, REVIEW)
+TRIAGE_V2_VERSION = "triage-v2-20261215"
+
+
+@dataclass(frozen=True)
+class PageFeatures:
+    text_layer_score: float | None  # dictionary + script check share; None when too few words to judge
+    script_ratio: float  # Devanagari share of letters (0 = Latin only, 1 = Devanagari only)
+    legacy_font: bool
+    width: float
+    height: float
+    image_share: float
+    digit_count: int
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def page_features(page, kruti_fonts: set, metrics: PageMetrics | None = None) -> tuple:
+    """(PageMetrics, PageFeatures) for one pdf.PageData."""
+    from . import digits
+
+    m = metrics or page_metrics(page, kruti_fonts)
+    score = m.dict_hit if m.words >= MIN_WORDS_FOR_DICT else None
+    if score is not None and m.deva_share >= 0.2 and m.dep_start_rate > DEP_START_MAX:
+        score = round(score * (1 - m.dep_start_rate), 4)  # broken Unicode words are not valid words
+    f = PageFeatures(
+        text_layer_score=score, script_ratio=m.deva_share,
+        legacy_font=bool(m.legacy_fonts) or m.kruti_share >= LEGACY_SHARE,
+        width=round(float(page.width), 1), height=round(float(page.height), 1),
+        image_share=m.image_coverage, digit_count=digits.count(page.text),
+    )
+    return m, f
+
+
+def normalise_route_v2(route: str) -> str:
+    """Any route outside the five goes to REVIEW (never silently KEEP)."""
+    if route == EMPTY:
+        return REVIEW
+    return route if route in ROUTES_V2 else REVIEW
+
+
+def decide_v2(m: PageMetrics, f: PageFeatures, thresholds=None) -> tuple:
+    """(route, reason) with the v2 routes."""
+    from .config import TriageThresholds
+
+    th = thresholds or TriageThresholds()
+    if max(f.width, f.height) > th.drawing_min_pt:
+        return DRAWING, f"drawing sheet ({f.width:.0f} x {f.height:.0f} pt)"
+    if m.chars < MIN_TEXT_CHARS and m.image_coverage < th.blank_image_share:
+        return REVIEW, "blank page (no text layer and no image)"
+    route, why = decide(m)
+    v2 = normalise_route_v2(route)
+    return v2, (why if v2 == route else f"unknown route {route!r}: {why}")

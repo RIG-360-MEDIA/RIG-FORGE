@@ -35,3 +35,31 @@ class Settings:
     docling_threads: int = field(default_factory=lambda: int(_env("FORGE_INGEST_DOCLING_THREADS", "6")))
     docling_window: int = field(default_factory=lambda: int(_env("FORGE_INGEST_DOCLING_WINDOW", "25")))
     max_file_mb: int = field(default_factory=lambda: int(_env("FORGE_INGEST_MAX_FILE_MB", "400")))
+
+
+def _f(name: str, default: str) -> float:
+    return float(_env(name, default))
+
+
+@dataclass(frozen=True)
+class TriageThresholds:
+    """Triage v2 and page-quality thresholds (plan ST3.01.01 c, ST3.03.03).
+
+    The v1 route rules keep their own constants in triage.py (measured on the
+    bylaws, 9 Dec); these are the rules v2 adds. All overridable from the
+    environment so a re-tune is a config change, not a code change.
+    """
+
+    # A page larger than about A2 is a drawing sheet (plan 16 ST6.02.01: 1,300 pt).
+    drawing_min_pt: float = field(default_factory=lambda: _f("FORGE_TRIAGE_DRAWING_MIN_PT", "1300"))
+    # No text and less image than this: a blank page, sent to REVIEW (never an OCR loop).
+    blank_image_share: float = field(default_factory=lambda: _f("FORGE_TRIAGE_BLANK_IMAGE_SHARE", "0.05"))
+    # Page quality below this goes to REVIEW (still indexed with quality=review).
+    quality_review_below: float = field(default_factory=lambda: _f("FORGE_QUALITY_REVIEW_BELOW", "0.6"))
+    # Converter vs OCR: a line whose word distance is above this is a disagreement
+    # (to be set on 20 OCR-GT Kruti pages, ST3.03.02 c; 0.35 until then).
+    convert_disagree: float = field(default_factory=lambda: _f("FORGE_RECONCILE_LINE_DISAGREE", "0.35"))
+    # Share of disagreeing lines above which a converted page goes to REVIEW.
+    convert_review_share: float = field(default_factory=lambda: _f("FORGE_RECONCILE_REVIEW_SHARE", "0.5"))
+    # Per-page OCR timeout (plan section 5, temporal row: default 120 s).
+    ocr_timeout_s: float = field(default_factory=lambda: _f("FORGE_OCR_PAGE_TIMEOUT_S", "120"))

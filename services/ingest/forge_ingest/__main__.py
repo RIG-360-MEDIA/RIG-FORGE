@@ -7,6 +7,8 @@
   python -m forge_ingest gate --collection C --baseline trijya_bylaws_e5 --cases cases.json --out DIR
   python -m forge_ingest promote --collection C --alias bylaws_live --gate DIR/gate-C.json
   python -m forge_ingest rollback --alias bylaws_live
+  python -m forge_ingest page-quality --manifest m.json --corpus bylaws [--sql out.sql]
+  python -m forge_ingest reread --corpus bylaws [--first PATH ...] [--limit-docs N]
 """
 from __future__ import annotations
 
@@ -107,6 +109,91 @@ def cmd_survey(a, s: Settings):
             pipeline.log(f"[{k}/{len(manifest['documents'])}] {r['status']} {meta['path']} pages={r.get('page_count')}")
 
 
+def cmd_page_quality(a, s: Settings):
+    """Triage v2 over a manifest: one page_quality row per page of every PDF
+    (work/page_quality.db), then the pages without a row (must be none) and
+    the route distribution. Reads only; --sql writes the Postgres load script."""
+    from . import page_quality as PQ
+
+    manifest = json.load(open(a.manifest, encoding="utf-8"))
+    pq = PQ.PageQualityStore(os.path.join(s.work_dir, "page_quality.db"), s.org)
+    missing = []
+    for k, meta in enumerate(manifest["documents"], 1):
+        tmp = None
+        try:
+            tmp, sha, _, mime = pipeline.fetch(s, meta["server"], meta["path"], os.path.join(s.work_dir, "tmp"))
+            if mime != "application/pdf":
+                continue
+            rows = PQ.rows_for_pdf(tmp, corpus=a.corpus, server=meta["server"], path=meta["path"], doc_id=meta.get("id"), sha256=sha)
+            pq.upsert(rows)
+            gap = pq.missing_pages(a.corpus, meta["server"], meta["path"], len(rows))
+            missing += [f"{meta['server']}:{meta['path']}#{p}" for p in gap]
+            pipeline.log(f"[{k}/{len(manifest['documents'])}] {len(rows)} pages {meta['path']}")
+        except Exception as e:  # recorded, the walk goes on; the file has no rows and is listed
+            missing.append(f"{meta['server']}:{meta['path']}#all ({type(e).__name__}: {str(e)[:120]})")
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.unlink(tmp)
+    if a.sql:
+        with open(a.sql, "w", encoding="utf-8") as f:
+            f.write(PQ.to_sql(pq.rows(), s.org))
+    print(json.dumps({"routes": pq.route_distribution(a.corpus), "pages_without_row": missing}, ensure_ascii=False))
+    return 1 if missing else 0
+
+
+def cmd_reread(a, s: Settings):
+    """Re-read OCR / CONVERT pages from page_quality.db into work/reread/
+    staging (plan ST3.03.04). Engines by the E1 decision (FORGE_OCR_ROUTING)."""
+    from . import ocr_engines as E
+    from . import page_quality as PQ
+    from . import pdf, reread
+
+    pq = PQ.PageQualityStore(os.path.join(s.work_dir, "page_quality.db"), s.org)
+    by_doc = {}
+    for server, path, page, route in pq.pages_to_reread(a.corpus):
+        by_doc.setdefault((server, path), []).append(reread.RereadPage(page, route))
+    first = set(a.first or [])
+    order = sorted(by_doc, key=lambda k: (k[1] not in first, k))
+    docs = [reread.RereadDoc(sv, pth, by_doc[(sv, pth)], a.corpus) for sv, pth in order][: a.limit_docs or None]
+    routing = E.load_routing(os.environ.get("FORGE_OCR_ROUTING") or None)
+    engines = {}
+
+    def engine_for(doc, p):
+        name = E.engine_for(p.route, p.stratum, routing)
+        if name not in engines:
+            engines[name] = E.build_engine(name, tesseract_cmd=s.tesseract_cmd, lang=s.ocr_lang)
+        return engines[name]
+
+    files = {}
+
+    def render(doc, page):
+        import io
+
+        if doc.path not in files:
+            for old in files.values():
+                old[1].close()
+                os.unlink(old[0])
+            files.clear()
+            tmp, _, _, _ = pipeline.fetch(s, doc.server, doc.path, os.path.join(s.work_dir, "tmp"))
+            files[doc.path] = (tmp, pdf.open_pdf(tmp))
+        buf = io.BytesIO()
+        pdf.render_gray(files[doc.path][1], page - 1, s.ocr_dpi).save(buf, format="PNG")
+        return buf.getvalue()
+
+    w = os.path.join(s.work_dir, "reread")
+    os.makedirs(w, exist_ok=True)
+    job = reread.Job(state=reread.RereadState(os.path.join(w, "state.db")), sink=reread.SqliteStagingSink(os.path.join(w, "staging.db")),
+                     engine_for=engine_for, render=render, lock_path=os.path.join(w, "reread.lock"),
+                     slot_lock_path=os.path.expanduser(os.environ.get("FORGE_T7_SLOT_LOCK", "~/forge-ingest/t7-slot.lock")),
+                     quality_store=pq, log=pipeline.log)
+    try:
+        print(json.dumps(job.run(docs)))
+    finally:
+        for tmp, d in files.values():
+            d.close()
+            os.unlink(tmp)
+
+
 def cmd_summary(a, s: Settings):
     work = _work(s, a.collection)
     state = pipeline.State(os.path.join(work, "state.db"))
@@ -166,6 +253,14 @@ def main(argv=None):
     pr.add_argument("--no-snapshot", action="store_true")
     rb = sub.add_parser("rollback")
     rb.add_argument("--alias", required=True)
+    pqp = sub.add_parser("page-quality")
+    pqp.add_argument("--manifest", required=True)
+    pqp.add_argument("--corpus", required=True)
+    pqp.add_argument("--sql", default="")
+    rr = sub.add_parser("reread")
+    rr.add_argument("--corpus", required=True)
+    rr.add_argument("--first", nargs="*", help="document paths read first (e.g. the Uttarakhand three)")
+    rr.add_argument("--limit-docs", type=int, default=0)
     a = p.parse_args(argv)
     s = Settings()
     if a.cmd == "run":
@@ -179,6 +274,10 @@ def main(argv=None):
         return cmd_triage(a, s)
     if a.cmd == "summary":
         return cmd_summary(a, s)
+    if a.cmd == "page-quality":
+        return cmd_page_quality(a, s)
+    if a.cmd == "reread":
+        return cmd_reread(a, s)
     if a.cmd == "report":
         from . import report
         return report.write(s, a.collection, a.out)
