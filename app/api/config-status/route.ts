@@ -6,6 +6,7 @@ import { authenticateActive } from '@/lib/authz'
 import { configStatusAccess } from '@/lib/config/access'
 import { deployHashFields } from '@/lib/config/deploy-fields'
 import { cachedDataHash, computeDataHash, type ReadQuery } from '@/lib/config/data-hash'
+import { overrideCache } from '@/lib/config/override-store'
 import { fetchJson, lastSeenStore } from '@/lib/config/remote'
 import { buildConfigStatus, type JudgedPair } from '@/lib/config/status'
 import { prisma } from '@/lib/db'
@@ -41,6 +42,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       store: lastSeenStore,
       dataHash,
       judgedPairs,
+      // Kill-switch overrides (ST0.02.06): {} unless FORGE_KILL_SWITCH=1; re-read at most every 60 s.
+      overrides: await overrideCache.get(Date.now()),
       build: {
         // Baked at build time by next.config.mjs from scripts/ops/code-tree-hash.mjs.
         codeTreeHash: process.env.FORGE_CODE_TREE_HASH || null,

@@ -15,7 +15,7 @@
  */
 import { hashOf } from './canonical'
 import type { DataHashResult } from './data-hash'
-import { resolveFlags, switchProblems, type FlagValue, type ResolvedFlag } from './flags'
+import { resolveFlags, switchProblems, type FlagDefinition, type FlagValue, type ResolvedFlag } from './flags'
 import { knownValue, observe, REMOTE_TIMEOUT_MS, type FetchJson, type LastSeenStore, type Observed } from './remote'
 import { pickBrain, pickEmbedder, pickRagCore, rerankerModel, servicesHash, type HashPair, type ServicesObserved } from './services'
 
@@ -38,6 +38,8 @@ export interface ConfigStatusDeps {
   build: BuildInfo
   judgedPairs: readonly JudgedPair[]
   overrides?: Readonly<Record<string, string>>
+  /** Flag definitions (default: config/flags.json); tests pass fixtures. */
+  definitions?: Readonly<Record<string, FlagDefinition>>
 }
 
 const PROVIDERS = ['openai', 'local', 'groq', 'gemini', 'cerebras'] as const
@@ -167,7 +169,7 @@ function collectionTarget(name: FlagValue, aliases: Observed<Record<string, stri
 
 export async function buildConfigStatus(deps: ConfigStatusDeps) {
   const { env, build, judgedPairs } = deps
-  const flags = resolveFlags(env, deps.overrides ?? {})
+  const flags = resolveFlags(env, deps.overrides ?? {}, deps.definitions)
   const byName = new Map(flags.map((f) => [f.name, f.value]))
   const chain = providerChain(byName, env)
   const [{ aliases, services }, data] = await Promise.all([
