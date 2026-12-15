@@ -4,7 +4,9 @@ import { successResponse, errorResponse, isJsonObject } from '@/lib/api-helpers'
 import { authenticateActive } from '@/lib/authz'
 import { isMissingTableError } from '@/lib/admin/require-admin'
 import { prisma } from '@/lib/db'
-import { validateFeedback } from '@/lib/feedback/feedback'
+import { feedbackRecord, feedbackRefusal, validateFeedback } from '@/lib/feedback/feedback'
+import { findFeedbackLog } from '@/lib/feedback/log-lookup'
+import { evalConfigFromEnv } from '@/lib/eval-traffic/verify'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 
 // POST /api/assistant/feedback  { queryLogId, rating: up|down, reasons?: [...], comment? }
@@ -16,6 +18,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!caller) return errorResponse('Authentication required', 401)
   const limited = await rateLimitResponse(caller.userId, 'rag-feedback')
   if (limited) return limited
+  const evalAccountId = evalConfigFromEnv().accountUserId
+  const refused = feedbackRefusal({ headers: request.headers, userId: caller.userId, evalAccountId })
+  if (refused) return errorResponse(refused.error, refused.status)
 
   let body: unknown
   try { body = await request.json() } catch { return errorResponse('Invalid JSON', 400) }
@@ -25,18 +30,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     // The caller's own question, in this company (auto-scoped).
-    const log = await prisma.ragQueryLog.findFirst({
-      where: { id: v.value.queryLogId, userId: caller.userId },
-      select: { id: true, route: true },
-    })
+    const log = await findFeedbackLog(v.value.queryLogId, caller.userId)
     if (!log) return errorResponse('That answer was not found', 404)
-    const route = log.route === 'bylaws_tab' ? 'bylaws_tab' : 'chat_docs'
-    const data = { rating: v.value.rating, reasons: v.value.reasons, comment: v.value.comment }
+    const onEval = feedbackRefusal({ headers: request.headers, userId: caller.userId, evalAccountId, log })
+    if (onEval) return errorResponse(onEval.error, onEval.status)
     const saved = await prisma.ragFeedback.upsert({
-      where: { userId_queryLogId: { userId: caller.userId, queryLogId: log.id } },
-      create: { userId: caller.userId, queryLogId: log.id, route, ...data },
-      // A changed vote is reviewed again.
-      update: { ...data, reviewStatus: 'open', reviewedAt: null, reviewedBy: null },
+      ...feedbackRecord(caller.userId, log, v.value),
       select: { id: true, rating: true, reasons: true },
     })
     return successResponse(saved)
