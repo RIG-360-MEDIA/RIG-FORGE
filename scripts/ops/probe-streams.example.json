@@ -1,0 +1,16 @@
+{
+  "_comment": "Copy to ~/forge-ops/probe-streams.json on t8 and fill from PROBE-24 (S0.05): bylaws search 4 (seeded subset of the bylaws 12), NAS search 4, bylaws answer 12 (EN 8, HI 4; 4 with chatTurn1/chatTurn2 for the chat 2-turn clarify), NAS answer 8 (route = the NAS answer route, local host only). Items below are placeholders, not gold.",
+  "bylaws-search": [
+    { "id": "bs-1", "question": "<question>", "state": "<state dropdown value>", "expectDoc": "<file name of the expected document>" }
+  ],
+  "nas-search": [
+    { "id": "ns-1", "question": "<question>", "expectDoc": "<expected file name>" }
+  ],
+  "bylaws-answer": [
+    { "id": "ba-1", "question": "<question>", "state": "<state dropdown value>", "expectFigure": "<value as printed>",
+      "chatTurn1": "<the same question without its state or plot area>", "chatTurn2": "<the state and plot area>" }
+  ],
+  "nas-answer": [
+    { "id": "na-1", "route": "<NAS answer route>", "question": "<question>", "expectFigure": "<value>" }
+  ]
+}
