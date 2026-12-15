@@ -1380,28 +1380,6 @@ model RagCopyCluster {
   @@index([organizationId, status], map: "RagCopyCluster_status_idx")
 }
 
-/// Per-page text quality from the struct pipeline (registry v2; used by P3).
-model PageQuality {
-  organizationId String   @default("trijya") @map("organization_id")
-  docId          String   @map("doc_id")
-  page           Int
-  route          String?
-  textLayerScore Float?   @map("text_layer_score")
-  script         String?
-  legacyFont     String?  @map("legacy_font")
-  pageW          Float?   @map("page_w")
-  pageH          Float?   @map("page_h")
-  imageShare     Float?   @map("image_share")
-  ocrEngine      String?  @map("ocr_engine")
-  quality        String?
-  reviewed       Boolean  @default(false)
-  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
-
-  @@id([docId, page])
-  @@index([organizationId, route], map: "page_quality_route_idx")
-  @@map("page_quality")
-}
-
 /// Tables that failed validation, waiting for a person (registry v2; S2.06 review queue).
 model RagTableReview {
   id             String    @id
