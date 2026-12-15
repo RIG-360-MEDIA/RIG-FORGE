@@ -17,6 +17,7 @@
 #
 #   t3: */15 box_report.py · =20:45 UTC qdrant-backup.sh (alias-aware, lock and space
 #       checks) · 21:20 UTC offbox-sync.sh · 15th 21:30 UTC offbox-restore-drill.sh
+#   t3 also: =hourly :47 backup-catchup.sh qdrant; t8 also: =hourly :17 backup-catchup.sh pg (R-02)
 #   t8: 2-59/15 forge_monitor.py · =22:30 UTC pg-backup.sh (PG_REQUIRE_READONLY) ·
 #       Sun 23:30 UTC pg-restore-drill.sh
 #
@@ -98,12 +99,14 @@ if [ "${ONLY:-t3}" != "t8" ]; then
     "*/15 * * * * python3 \$HOME/forge-ops/scripts/ops/box_report.py > /dev/null 2>> \$HOME/forge-ops/box-report.log" \
     "=45 20 * * * QDRANT_BACKUP_ALIASES=\"$ALIASES\" BACKUP_LOCK_CHECK=1 BACKUP_SPACE_CHECK=1 bash \$HOME/forge-ops/scripts/ops/qdrant-backup.sh >> \$HOME/forge-ops/backup.log 2>&1" \
     "20 21 * * * bash \$HOME/forge-ops/scripts/ops/offbox-sync.sh >> \$HOME/forge-ops/offbox.log 2>&1" \
+    "=47 * * * * QDRANT_BACKUP_ALIASES=\"$ALIASES\" BACKUP_LOCK_CHECK=1 BACKUP_SPACE_CHECK=1 bash \$HOME/forge-ops/scripts/ops/backup-catchup.sh qdrant >> \$HOME/forge-ops/catchup.log 2>&1" \
     "30 21 15 * * bash \$HOME/forge-ops/scripts/ops/offbox-restore-drill.sh trijya_bylaws_e5 >> \$HOME/forge-ops/offbox-drill.log 2>&1"
 fi
 if [ "${ONLY:-t8}" != "t3" ]; then
   install_on "$T8" ${T8_KEY:+-i "$T8_KEY"} -- \
     "2-59/15 * * * * python3 \$HOME/forge-ops/scripts/ops/forge_monitor.py >> \$HOME/forge-ops/monitor.log 2>&1" \
     "=30 22 * * * PG_REQUIRE_READONLY=$PG_RO bash \$HOME/forge-ops/scripts/ops/pg-backup.sh >> \$HOME/forge-ops/pg-backup.log 2>&1" \
+    "=17 * * * * PG_REQUIRE_READONLY=$PG_RO bash \$HOME/forge-ops/scripts/ops/backup-catchup.sh pg >> \$HOME/forge-ops/catchup.log 2>&1" \
     "30 23 * * 0 bash \$HOME/forge-ops/scripts/ops/pg-restore-drill.sh >> \$HOME/forge-ops/pg-drill.log 2>&1"
 fi
 echo "ops-box-deploy: done ($SHA)"
