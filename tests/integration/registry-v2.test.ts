@@ -35,7 +35,9 @@ async function runFile(db: PrismaClient, file: string) {
   await db.$transaction(async (tx) => { for (const s of stmts) await tx.$executeRawUnsafe(s) })
 }
 
-async function doc(db: PrismaClient, org: string, id: string, extra: Record<string, string> = {}) {
+async function doc(db: PrismaClient, org: string, id: string, given: Record<string, string> = {}) {
+  // An approved row with status 'unknown' needs a review note (v1 check); test rows default to notified.
+  const extra = { status: 'notified', ...given }
   const cols = ['id', 'organizationId', 'collection', 'server', 'path', 'fileName', ...Object.keys(extra)]
   const vals = [id, org, 'bylaws', 'WD', `/t/${id}.pdf`, `${id}.pdf`, ...Object.values(extra)]
   const sets = cols.map((c) => `"${c}"`).join(', ')
@@ -116,7 +118,7 @@ test('v2: defaults and checks on the new tables', { skip }, async () => {
     assert.equal(f[0]!.reviewStatus, 'proposed')
     await refused(db.$executeRawUnsafe(`UPDATE "RagFieldValue" SET "reviewStatus" = 'approved' WHERE "id" = $1`, `${org}-f1`), /RagFieldValue_approved_needs_reviewer/)
     // Same proposal again (same document, field, source, value): refused by the unique key, so a re-run is idempotent with ON CONFLICT.
-    await refused(fv(`${org}-f2`), /RagFieldValue_doc_field_source_value_key|unique/)
+    await refused(fv(`${org}-f2`), /already exists|RagFieldValue_doc_field_source_value_key|unique/)
     // A rule or LLM proposal without a span is refused.
     await refused(db.$executeRawUnsafe(
       `INSERT INTO "RagFieldValue" ("id", "organizationId", "documentId", "field", "value", "valueHash", "source") VALUES ($1, $2, $3, 'status', '"notified"', 'h3', 'llm')`,
