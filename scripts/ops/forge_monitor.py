@@ -312,6 +312,36 @@ def send_telegram(text: str, env: dict[str, str]) -> bool:
         return False
 
 
+FALLBACK_AFTER_H = 2
+FALLBACK_EVERY_H = 24
+
+
+def fallback_due(state: dict, at: datetime) -> bool:
+    """T7-X3: Telegram has not delivered for FALLBACK_AFTER_H hours -> one GitHub issue
+    (at most one per FALLBACK_EVERY_H)."""
+    since = parse_time(state.get("outboxSince"))
+    last = parse_time(state.get("lastIssue"))
+    if not state.get("outbox") or since is None or at - since < timedelta(hours=FALLBACK_AFTER_H):
+        return False
+    return last is None or at - last >= timedelta(hours=FALLBACK_EVERY_H)
+
+
+def open_issue(text: str, env: dict[str, str]) -> bool:
+    """Fallback channel: a GitHub issue in FORGE_ALERT_GH_REPO with FORGE_ALERT_GH_TOKEN
+    (a token that may only create issues). Off when either is missing."""
+    token, repo = env.get("FORGE_ALERT_GH_TOKEN"), env.get("FORGE_ALERT_GH_REPO")
+    if not token or not repo:
+        return False
+    body = json.dumps({"title": f"{PREFIX} alerts not delivered by Telegram", "body": text[:60000], "labels": ["ops-alert"]}).encode()
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/issues", data=body, method="POST",
+                                 headers={"authorization": f"Bearer {token}", "accept": "application/vnd.github+json", "user-agent": "forge-monitor"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status == 201
+    except Exception:  # noqa: BLE001 - next run retries
+        return False
+
+
 # ── main ───────────────────────────────────────────────────────────────────
 
 def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
@@ -370,7 +400,13 @@ def main() -> int:
         return 0
     if outbox:
         text = "\n".join(outbox)
-        state["outbox"] = [] if send_telegram(text, alerts_env) else outbox[-20:]
+        if send_telegram(text, alerts_env):
+            state["outbox"], state["outboxSince"] = [], None
+        else:
+            state["outbox"] = outbox[-20:]
+            state["outboxSince"] = state.get("outboxSince") or at.isoformat()
+            if fallback_due(state, at) and open_issue(text, read_env(MONITOR_ENV)):
+                state["lastIssue"] = at.isoformat()
     OPS.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, indent=1))
     STATUS.write_text(json.dumps({"at": at.isoformat(), "ok": all(r.ok for r in results), "results": [r.__dict__ for r in results]}, indent=1))

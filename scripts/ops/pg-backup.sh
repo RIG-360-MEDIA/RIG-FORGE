@@ -12,6 +12,11 @@
 #   PG_URL=postgresql://...:5432/postgres     (the session pooler, not 6543)
 #
 # Usage: pg-backup.sh               (cron: 30 22 * * *, 04:00 IST)
+#
+# PG_REQUIRE_READONLY=1 (plan ST7.05.02, OWN-07; off unless set): refuse to dump
+# unless the PG_URL role can NOT insert, update, delete or truncate any table in
+# the schema, so the nightly job holds the read-only role only. Encryption and
+# the off-site copy are done by offsite-sync.sh (age, then R2).
 set -uo pipefail
 
 ENV_FILE="${PG_ENV_FILE:-$HOME/forge-ops/pg.env}"
@@ -36,6 +41,16 @@ PG_URL="$(sed -n 's/^PG_URL=//p' "$ENV_FILE" | tr -d '\r"')"
 [ -n "$PG_URL" ] || fail "PG_URL missing in $ENV_FILE"
 export PGCONNECT_TIMEOUT=30
 mkdir -p "$DEST" && chmod 700 "$ROOT" "$DEST"
+
+if [ "${PG_REQUIRE_READONLY:-0}" = 1 ]; then
+  writable="$("$PGBIN/psql" "$PG_URL" -XAtq -v ON_ERROR_STOP=1 -c "
+    select count(*) from pg_class c join pg_namespace s on s.oid = c.relnamespace
+    where s.nspname = '$SCHEMA' and c.relkind in ('r','p')
+      and (has_table_privilege(c.oid, 'INSERT') or has_table_privilege(c.oid, 'UPDATE')
+           or has_table_privilege(c.oid, 'DELETE') or has_table_privilege(c.oid, 'TRUNCATE'))" 2>/dev/null)" \
+    || fail "read-only check failed (cannot query privileges)"
+  [ "$writable" = 0 ] || fail "PG_URL role can write to $writable table(s): use the read-only role (OWN-07)"
+fi
 
 # Row counts first: rows written during the dump can only add to them, so the
 # drill checks restored >= counted (and == for tables nobody writes at night).
