@@ -22,6 +22,7 @@
 2026-12-09-rag-registry-model-status.sql
 2026-12-09-rate-limit.sql
 2026-12-15-flag-override.sql
+2026-12-15-page-quality.sql
 !2026-12-08-redact-tool-results.sql
 2026-12-15-forge-build-lock.sql
 2026-12-15-rag-query-log-eval.sql

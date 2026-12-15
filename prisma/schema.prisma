@@ -1563,3 +1563,41 @@ model FlagOverrideAudit {
 
   @@index([createdAt], map: "FlagOverrideAudit_createdAt_idx")
 }
+
+/// One row per page of every indexed document (plan P3 S3.01, prisma/manual
+/// 2026-12-15-page-quality.sql): triage v2 route, its features, and the page
+/// quality verdict after a re-read. Written only by the ingest service.
+model PageQuality {
+  id                String   @id
+  organizationId    String   @default("trijya") @map("organization_id")
+  corpus            String
+  server            String
+  path              String
+  docId             String?  @map("doc_id")
+  sha256            String?
+  page              Int
+  pageCount         Int      @map("page_count")
+  route             String
+  reason            String
+  textLayerScore    Float?   @map("text_layer_score")
+  scriptRatio       Float    @default(0) @map("script_ratio")
+  legacyFont        Boolean  @default(false) @map("legacy_font")
+  pageWidth         Float    @map("page_width")
+  pageHeight        Float    @map("page_height")
+  imageShare        Float    @default(0) @map("image_share")
+  digitCount        Int      @default(0) @map("digit_count")
+  quality           Float?
+  qualityStatus     String   @default("pending") @map("quality_status")
+  reviewReasons     String[] @default([]) @map("review_reasons")
+  ocrEngine         String?  @map("ocr_engine")
+  ocrConfidence     Float?   @map("ocr_confidence")
+  disagreementShare Float?   @map("disagreement_share")
+  digitConflicts    Int      @default(0) @map("digit_conflicts")
+  triageVersion     String   @map("triage_version")
+  updatedAt         DateTime @default(now()) @map("updated_at")
+
+  @@unique([organizationId, corpus, server, path, page], map: "page_quality_page_key")
+  @@index([corpus, route], map: "page_quality_route_idx")
+  @@index([corpus, qualityStatus], map: "page_quality_status_idx")
+  @@map("page_quality")
+}

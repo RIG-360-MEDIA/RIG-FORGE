@@ -54,12 +54,17 @@ def _clean(img):
     return img.point(lambda x: 255 if x > threshold else 0)
 
 
-def _read(img, lang: str, cmd: str):
+def _data(img, lang: str, cmd: str) -> dict:
     import pytesseract
 
     pytesseract.pytesseract.tesseract_cmd = cmd
-    d = pytesseract.image_to_data(img, lang=lang, config=OCR_CONFIG, nice=15, output_type=pytesseract.Output.DICT)
-    lines, confs = {}, []
+    return pytesseract.image_to_data(img, lang=lang, config=OCR_CONFIG, nice=15, output_type=pytesseract.Output.DICT)
+
+
+def _from_data(d: dict) -> tuple:
+    """(mean confidence, text, words) from Tesseract's image_to_data; words
+    are (text, (left, top, right, bottom) in pixels, confidence)."""
+    lines, confs, words = {}, [], []
     for i, word in enumerate(d["text"]):
         if not word.strip():
             continue
@@ -68,13 +73,20 @@ def _read(img, lang: str, cmd: str):
         c = float(d["conf"][i])
         if c >= 0:
             confs.append(c)
+        x, y, w, h = d["left"][i], d["top"][i], d["width"][i], d["height"][i]
+        words.append((word, (float(x), float(y), float(x + w), float(y + h)), c))
     out, last = [], None
     for key in sorted(lines):
         if last is not None and key[:2] != last[:2]:
             out.append("")
         out.append(" ".join(lines[key]))
         last = key
-    return (sum(confs) / len(confs) if confs else 0.0), "\n".join(out)
+    return (sum(confs) / len(confs) if confs else 0.0), "\n".join(out), words
+
+
+def _read(img, lang: str, cmd: str):
+    conf, text, _ = _from_data(_data(img, lang, cmd))
+    return conf, text
 
 
 def cap_repeats(text: str, max_repeats: int = MAX_LINE_REPEATS) -> tuple:
@@ -132,19 +144,25 @@ def fix_digit_lookalikes(text: str) -> tuple:
 
 
 def ocr_image(img, lang: str, cmd: str) -> OcrResult:
+    return ocr_image_words(img, lang, cmd)[0]
+
+
+def ocr_image_words(img, lang: str, cmd: str) -> tuple:
+    """(OcrResult, words of the kept variant). Same reading as ocr_image."""
     if not os.path.exists(cmd):
         raise RuntimeError(f"tesseract not found at {cmd}")
-    best = (-1.0, "", "")
+    best = (-1.0, "", "", [])
     for name, variant in (("plain", img), ("clean", None)):
         image = variant if variant is not None else _clean(img)
-        conf, text = _read(image, lang, cmd)
+        conf, text, words = _from_data(_data(image, lang, cmd))
         if conf > best[0]:
-            best = (conf, text, name)
+            best = (conf, text, name, words)
         if name == "plain" and conf >= GOOD_CONF:
             break  # a clean scan: the cleaned variant rarely beats it, and costs as much again
     text, cut = cap_repeats(best[1])
     text, fixed = fix_digit_lookalikes(text)
-    return OcrResult(text=text, confidence=round(best[0], 1), variant=best[2], repeats_cut=cut, digits_fixed=fixed)
+    res = OcrResult(text=text, confidence=round(best[0], 1), variant=best[2], repeats_cut=cut, digits_fixed=fixed)
+    return res, best[3]
 
 
 def image_frames(path: str):
