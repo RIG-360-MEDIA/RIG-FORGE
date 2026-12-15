@@ -24,3 +24,6 @@
 2026-12-15-flag-override.sql
 !2026-12-08-redact-tool-results.sql
 2026-12-15-forge-build-lock.sql
+2026-12-15-rag-query-log-eval.sql
+2026-12-15-rag-trace.sql
+2026-12-15-eval-traffic.sql

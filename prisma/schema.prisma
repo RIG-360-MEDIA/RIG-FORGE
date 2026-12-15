@@ -1216,7 +1216,8 @@ model RagQueryLog {
   userId         String?
   route          String
   source         String
-  question       String
+  /// Null for signed eval traffic (plan 03 I-10): questionSha256 + questionEnc instead.
+  question       String?
   state          String?
   area           String?
   outcome        String
@@ -1229,9 +1230,64 @@ model RagQueryLog {
   latencyMs      Int?
   versions       Json?
   createdAt      DateTime @default(now())
+  /// Eval traffic columns: prisma/manual/2026-12-15-rag-query-log-eval.sql.
+  isEval         Boolean  @default(false)
+  evalRunId      String?
+  questionSha256 String?
+  /// The question encrypted to the owner's age public key.
+  questionEnc    Bytes?
+  traces         RagTrace[]
 
   @@index([organizationId, createdAt])
   @@index([outcome, createdAt])
+  @@index([isEval, createdAt], map: "RagQueryLog_isEval_createdAt_idx")
+}
+
+/// Per-stage trace of a RAG request (plan S0.08): ids, counts, scores and
+/// labels only, never question, answer or passage text. Written only with
+/// RAG_TRACE=1. Created by prisma/manual/2026-12-15-rag-trace.sql.
+model RagTrace {
+  id             BigInt      @id @default(autoincrement())
+  organizationId String      @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  queryLogId     String
+  runId          String?
+  stage          String
+  payload        Json
+  ms             Int?
+  createdAt      DateTime    @default(now())
+  queryLog       RagQueryLog @relation(fields: [queryLogId], references: [id], onDelete: Cascade)
+
+  @@index([queryLogId], map: "RagTrace_queryLogId_idx")
+  @@index([createdAt], map: "RagTrace_createdAt_idx")
+}
+
+/// Single-use eval-request nonces (plan 03 I-10), pruned after 10 minutes.
+/// Created by prisma/manual/2026-12-15-eval-traffic.sql.
+model EvalNonce {
+  nonce  String   @id
+  seenAt DateTime @default(now())
+
+  @@index([seenAt], map: "EvalNonce_seenAt_idx")
+}
+
+/// Security audit of eval traffic (plan 03 I-10): every accepted and every
+/// rejected eval request. Created by prisma/manual/2026-12-15-eval-traffic.sql.
+model EvalAudit {
+  id             String   @id @default(cuid())
+  organizationId String   @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  accountId      String?
+  route          String
+  requestBytes   Int
+  responseBytes  Int?
+  outcome        String
+  reason         String?
+  answerSha256   String?
+  runId          String?
+  docIds         Json?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt], map: "EvalAudit_createdAt_idx")
+  @@index([accountId, createdAt], map: "EvalAudit_accountId_createdAt_idx")
 }
 
 /// Document registry (gaps B1, B2, B6, B7). Created by prisma/manual/2026-12-08-rag-registry.sql.
