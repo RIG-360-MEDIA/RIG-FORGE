@@ -6,14 +6,12 @@ import { P5_REASONS } from '@/lib/ui/p5/feedback-reasons'
 import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 
-// Mirrors lib/feedback/feedback.ts (kept client-side to avoid server imports).
-const REASONS: Array<{ key: string; label: string }> = [
-  { key: 'wrong_figure', label: 'Wrong figure' },
-  { key: 'wrong_state', label: 'Wrong state' },
-  { key: 'old_document', label: 'Old document' },
-  { key: 'not_found_but_exists', label: 'Said not found, but it exists' },
-  { key: 'other', label: 'Other' },
-]
+import { reasonOptions } from '@/lib/feedback/reasons'
+
+// The plan's reasons (ST0.12.02) only with NEXT_PUBLIC_FEEDBACK_REASONS_V2=1
+// (inlined at build); otherwise today's five. Same list as the server's.
+const V2 = process.env.NEXT_PUBLIC_FEEDBACK_REASONS_V2 === '1'
+const REASONS = reasonOptions(V2)
 
 type Phase = 'idle' | 'choosing' | 'saving' | 'saved' | 'error'
 
@@ -106,12 +104,12 @@ export default function FeedbackBar({ queryLogId, compact = false }: { queryLogI
               </button>
             ))}
           </div>
-          {reasons.includes('other') || reasons.includes('not_found_but_exists') ? (
+          {V2 || reasons.includes('other') || reasons.includes('not_found_but_exists') ? (
             <textarea
               value={comment}
               onChange={(e) => setComment(e.target.value.slice(0, 1000))}
               rows={2}
-              placeholder={reasons.includes('not_found_but_exists') ? 'Which document has it? (name or folder)' : 'What was wrong?'}
+              placeholder={reasons.includes('not_found_but_exists') ? 'Which document has it? (name or folder)' : reasons.includes('other') ? 'What was wrong?' : 'Anything to add? (optional)'}
               className="w-full rounded-card border border-border-default bg-transparent px-2 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-strong"
             />
           ) : null}

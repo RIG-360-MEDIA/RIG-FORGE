@@ -2,12 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-import { Empty, Notice, Pill, Shimmer, api, btn, inputCls } from './ui'
+import { reasonLabel } from '@/lib/feedback/reasons'
 
-const REASON_LABELS: Record<string, string> = {
-  wrong_figure: 'Wrong figure', wrong_state: 'Wrong state', old_document: 'Old document',
-  not_found_but_exists: 'Said not found, but it exists', other: 'Other',
-}
+import { Empty, Notice, Pill, Shimmer, api, btn, inputCls } from './ui'
 
 interface Item {
   id: string
@@ -79,7 +76,7 @@ export default function FeedbackReview() {
                 <Pill value={f.reviewStatus} />
                 <span className="font-mono text-[10px] text-text-muted">{new Date(f.createdAt).toLocaleString('en-GB')} · {f.userName ?? 'unknown'} · {f.route === 'bylaws_tab' ? 'Bylaws tab' : 'Assistant'}</span>
               </div>
-              {f.reasons.length > 0 && <p className="text-xs text-text-primary">{f.reasons.map((r) => REASON_LABELS[r] ?? r).join(', ')}{f.comment ? `: "${f.comment}"` : ''}</p>}
+              {f.reasons.length > 0 && <p className="text-xs text-text-primary">{f.reasons.map(reasonLabel).join(', ')}{f.comment ? `: "${f.comment}"` : ''}</p>}
               {f.query ? (
                 <div className="text-xs space-y-1">
                   <p className="text-text-primary"><span className="text-text-muted">Question:</span> {f.query.question}</p>
