@@ -18,6 +18,7 @@ import type { ModelMessage } from 'ai'
 
 import type { ProviderName } from '@/lib/llm/provider'
 import { streamPlainAnswer, type StreamMetadata } from '@/lib/llm/stream'
+import { crossCheckPreference } from './crosscheck-provider'
 
 import { getOrgId } from '@/lib/tenant-context'
 
@@ -1101,7 +1102,8 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
  *
  * Bylaws answers are cross-checked before they are shown: the draft is
  * written without being streamed, then buildVerifyMessages corrects it,
- * preferring a different provider from the one that wrote it, and only the
+ * preferring a different provider from the one that wrote it (or the same one
+ * with RAG_CROSSCHECK_SAME_PROVIDER, ./crosscheck-provider.ts), and only the
  * checked answer is streamed. If the check gets no reply, the draft is shown.
  */
 async function streamFromPassages(
@@ -1139,7 +1141,7 @@ async function streamFromPassages(
   // are verified in code first (finalBylawsAnswer).
   const checked = await gatedStream(
     buildVerifyMessages(r, question, cleanDraft, orgName, issues),
-    { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
+    { ...settings, temperature: 0, ...crossCheckPreference(draft.meta?.provider) },
     () => {},
   )
   const show = (text: string, meta: StreamMetadata | null) => {
