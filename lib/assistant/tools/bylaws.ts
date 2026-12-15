@@ -14,6 +14,9 @@ import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
 import { embedQuery } from '@/lib/rag/embeddings'
 import { SearchIndexUnavailableError, searchChunksConstrained, BYLAWS_COLLECTION } from '@/lib/rag/qdrant'
 import { describeConstraints, isConstrained } from '@/lib/rag/query-match'
+import { primeFlagOverrides } from '@/lib/config/runtime-flags'
+import { retrieve } from '@/lib/rag/answer'
+import { retrievalV2Enabled } from '@/lib/rag/v2/settings'
 
 export function buildBylawsTools(): ToolSet {
   return {
@@ -29,6 +32,31 @@ export function buildBylawsTools(): ToolSet {
         if (!isNasEnabled()) return { error: 'Bylaws search is not available' }
         if (!isBylawsIndexingEnabled()) return { error: 'Bylaws search is not configured for this deployment.' }
         try {
+          // B1 (S1.06): with RAG_RETRIEVAL_V2 on, search through retrieval v2 exactly as the
+          // Bylaws answer path does (retrieve(); kill-switch override > env > config/flags.json,
+          // overrides read first). Off: today's v1 search below, unchanged.
+          await primeFlagOverrides()
+          if (retrievalV2Enabled()) {
+            const r = await retrieve('bylaws', query, limit ?? 6)
+            if (r.passages.length === 0) {
+              return { query, matches: [], hint: r.languageNotice ? `${r.languageNotice} Tell the user exactly this.` : 'No bylaws passage matched this question. Say so; do not answer from general knowledge.' }
+            }
+            return {
+              query,
+              ...(r.requirement && {
+                note: r.allMatched
+                  ? `Every passage below covers ${r.requirement}. Answer from the matchedRow and excerpt, and cite the document.`
+                  : `No passage covers ${r.requirement} together. These are only the closest passages: say that the exact rule was not found, and do not infer a figure for that plot size.`,
+              }),
+              matches: r.passages.map((p) => ({
+                server: p.server, path: p.path, fileName: p.fileName,
+                score: Math.round(p.score * 1000) / 1000, matchType: 'hybrid' as const, excerpt: wrapUntrusted(p.text, p.fileName),
+                ...(p.matchedRow ? { matchedRow: p.matchedRow } : {}),
+                ...(p.section ? { section: p.section } : {}),
+                ...(p.values ? { values: p.values } : {}),
+              })),
+            }
+          }
           const vector = await embedQuery(query)
           const { hits, constraints, allMatched, languageNotice } = await searchChunksConstrained(getOrgId(), vector, query, limit ?? 6, BYLAWS_COLLECTION)
           if (hits.length === 0) {
