@@ -194,6 +194,8 @@ export interface ListFilters {
   status?: string
   reviewStatus?: string
   missingDate?: boolean
+  /** Found by the bylaws source watcher (server "watch", or promoted from it). */
+  watched?: boolean
   q?: string
 }
 
@@ -208,6 +210,7 @@ export function parseFilters(q: URLSearchParams): ListFilters {
     status: pick(q.get('status'), [...DOC_STATUSES, ...VERSIONED_STATUSES]),
     reviewStatus: pick(q.get('reviewStatus'), REVIEW_STATUSES),
     missingDate: q.get('missingDate') === '1',
+    watched: q.get('watched') === '1',
     q: text ? text.slice(0, 200) : undefined,
   }
 }

@@ -62,7 +62,7 @@ test('enums match the SQL constraints', () => {
 
 test('filters: unknown values dropped; missing date', () => {
   const f = parseFilters(new URLSearchParams('state=Uttarakhand&docType=novel&status=draft&reviewStatus=proposed&missingDate=1&q=mdda'))
-  assert.deepEqual(f, { state: 'Uttarakhand', docType: undefined, status: 'draft', reviewStatus: 'proposed', missingDate: true, q: 'mdda' })
+  assert.deepEqual(f, { state: 'Uttarakhand', docType: undefined, status: 'draft', reviewStatus: 'proposed', missingDate: true, watched: false, q: 'mdda' })
   assert.equal(missingDate({ gazetteDate: null, effectiveFrom: null }), true)
   assert.equal(missingDate({ gazetteDate: new Date(), effectiveFrom: null }), false)
 })

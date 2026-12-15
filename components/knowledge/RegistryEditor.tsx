@@ -96,7 +96,11 @@ export default function RegistryEditor({ id, onOpen, onSaved, onClose }: { id: s
   if (!detail) return error ? <Notice tone="error">{error}</Notice> : <Shimmer rows={8} />
   const { doc, links, history } = detail
   const evidence = (doc.evidence ?? {}) as Record<string, string>
-  const pdf = `/api/nas/download?server=${encodeURIComponent(doc.server)}&path=${encodeURIComponent(doc.path)}&inline=1`
+  // A file the source watcher found is still in quarantine on the box: the
+  // reviewer reads the official copy at its source URL.
+  const watch = (doc.evidence as unknown as { watch?: WatchEvidence } | null)?.watch ?? null
+  const inQuarantine = doc.server === 'watch'
+  const pdf = inQuarantine && watch?.url ? watch.url : `/api/nas/download?server=${encodeURIComponent(doc.server)}&path=${encodeURIComponent(doc.path)}&inline=1`
   const linkRow = (label: string, l: LinkDoc | null) => l && (
     <li>{label}: <button type="button" className="underline" onClick={() => onOpen(l.id)}>{l.fileName}</button> <span className="text-text-muted">({l.status}{l.year ? `, ${l.year}` : ''})</span></li>
   )
@@ -111,13 +115,15 @@ export default function RegistryEditor({ id, onOpen, onSaved, onClose }: { id: s
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Pill value={doc.reviewStatus} />
-          <a href={pdf} target="_blank" rel="noopener noreferrer" className={btn.subtle + ' inline-flex items-center'}>Open PDF</a>
+          <a href={pdf} target="_blank" rel="noopener noreferrer nofollow" className={btn.subtle + ' inline-flex items-center'}>{inQuarantine ? 'Open official PDF' : 'Open PDF'}</a>
           <button type="button" className={btn.subtle} onClick={onClose} aria-label="Close">Close</button>
         </div>
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
       {ok && <Notice tone="ok">{ok}</Notice>}
+
+      {watch && <WatchPanel watch={watch} inQuarantine={inQuarantine} />}
 
       <div className="grid gap-3 sm:grid-cols-2">
         {visible.map((f) => (
@@ -181,6 +187,39 @@ export default function RegistryEditor({ id, onOpen, onSaved, onClose }: { id: s
           </ul>
         )}
       </div>
+    </div>
+  )
+}
+
+interface WatchEvidence {
+  sourceId?: string
+  url?: string
+  listingUrl?: string
+  anchorText?: string
+  foundAt?: string
+  link?: { kind: 'supersedes' | 'amends'; targetId: string; rule: string; evidence: string } | null
+  noLinkReason?: string | null
+  titlePage?: string
+}
+
+/** What the source watcher found: where, when, the proposed link, the first lines (all shown as text). */
+function WatchPanel({ watch, inQuarantine }: { watch: WatchEvidence; inQuarantine: boolean }) {
+  return (
+    <div className="rounded-card border border-border-default p-2 text-xs space-y-1">
+      <p className="text-text-primary">
+        Found by the source watcher{watch.sourceId ? ` on ${watch.sourceId}` : ''}{watch.foundAt ? ` (${watch.foundAt.slice(0, 10)})` : ''}.
+        {inQuarantine ? ' The file is in quarantine: nothing answers from it until you accept it.' : ' Accepted and copied to the NAS.'}
+      </p>
+      {watch.listingUrl && <p className="text-text-muted break-all">Listed on {watch.listingUrl}</p>}
+      {watch.link
+        ? <p className="text-text-primary">Proposed: this {watch.link.kind} document {watch.link.targetId} ({watch.link.rule === 'cited_number' ? 'cites its number' : watch.link.rule === 'named_instrument' ? 'names it as amended' : 'same name and authority, later date'}). Accepting marks it {watch.link.kind === 'supersedes' ? 'superseded' : 'amended'}. <span className="text-text-muted">{watch.link.evidence}</span></p>
+        : <p className="text-text-muted">No link proposed: {watch.noLinkReason ?? 'none found'}. Set Supersedes / Amends below if it replaces a document.</p>}
+      {watch.titlePage && (
+        <details>
+          <summary className="cursor-pointer text-text-muted">First lines as read (OCR / converted)</summary>
+          <pre className="whitespace-pre-wrap text-[11px] text-text-muted max-h-48 overflow-auto">{watch.titlePage}</pre>
+        </details>
+      )}
     </div>
   )
 }

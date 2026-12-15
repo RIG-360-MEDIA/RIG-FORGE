@@ -9,6 +9,8 @@ import { getOrgId } from '@/lib/tenant-context'
 import { getOrgIdentity } from '@/lib/org-branding'
 import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
+import { freshnessLine } from '@/lib/registry/freshness'
+import { lastCheckedFor } from '@/lib/registry/watch-store'
 import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
 import { logRagQuery } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
@@ -20,6 +22,7 @@ export const runtime = 'nodejs'
 // answer from the passages found. NDJSON, one frame per line:
 //
 //   {"type":"matches","requirement":...,"allMatched":...,"matches":[...]}   first
+//   {"type":"freshness","state","checkedAt","line"}                       when the state's official sources were last checked (also sent as a text line)
 //   {"type":"notfound"}                                                    the passages do not answer (gap D2)
 //   {"type":"status","text":"..."}                                         what is happening before text arrives
 //   {"type":"text","delta":"..."}                                          the answer (cross-checked), as it is written
@@ -75,6 +78,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         write({ type: 'matches', ...matchesFrame(retrieval) })
         let meta = null
         let queryLogId: string | null = null
+        let answered = false
         if (isAssistantEnabled()) {
           const brand = await getOrgIdentity(orgId)
           const out = await answerNeverNotFound({
@@ -97,11 +101,13 @@ export async function POST(request: NextRequest): Promise<Response> {
           if (out.retrieval && out.text.trim()) {
             const sources = answerReferences(out.text, out.retrieval.passages, 'bylaws')
             cited = sources.length
+            answered = true
             write({ type: 'sources', sources })
           } else if (out.retrieval && !out.notFound) {
             // Gap F14, last fallback: no provider answered. The passages,
             // quoted with citations, instead of no answer.
             const text = retrievalOnlyAnswer(out.retrieval, query)
+            answered = true
             write({ type: 'text', delta: text })
             write({ type: 'sources', sources: answerReferences(text, out.retrieval.passages, 'bylaws') })
           }
@@ -111,6 +117,19 @@ export async function POST(request: NextRequest): Promise<Response> {
             retrieval: out.retrieval ?? retrieval, cited, provider: meta?.provider ?? null, model: meta?.model ?? null,
             latencyMs: Date.now() - startedAt,
           })
+        }
+        // Freshness (bylaws watcher): when this state's official sources were
+        // last checked. Said only where the check table exists; never borrowed
+        // from another state.
+        if (state && answered) {
+          const fresh = await lastCheckedFor(state).catch(() => ({ table: false, at: null }))
+          const line = fresh.table ? freshnessLine(state, fresh.at, /\p{Script=Devanagari}/u.test(query)) : null
+          if (line) {
+            write({ type: 'freshness', state, checkedAt: fresh.at ? fresh.at.toISOString() : null, line })
+            write({ type: 'text', delta: `
+
+_${line}_` })
+          }
         }
         // queryLogId: the answer's RagQueryLog row, for thumbs up/down (gap G4).
         write({ type: 'done', provider: meta?.provider ?? null, model: meta?.model ?? null, queryLogId })
