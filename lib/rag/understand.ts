@@ -23,6 +23,8 @@ import { condenseQuery } from './condense'
 import { placesIn } from './place'
 import { analyzeQuery, type QueryConstraints, type TopicKey, type UseKey } from './query-match'
 import { checkRequirements, clarifyingQuestion, stateNotIndexedMessage, type Requirement } from './requirements'
+import { planBylawsV2, type PlanV2Context } from './v2/understand-v2'
+import { retrievalV2Enabled } from './v2/settings'
 
 /** What the conversation has resolved so far, stored with each document turn. */
 export interface ConversationFilters {
@@ -139,6 +141,8 @@ export interface PlanInput {
   available: RagAvailability
   /** The states with bylaws of their own in the index (only called when a state is in play). */
   statesWithBylaws: () => Promise<string[]>
+  /** Retrieval v2 only (tests inject these): registry states and the D-18 probe. */
+  v2?: Pick<PlanV2Context, 'registryStates' | 'probeStates'>
 }
 
 /** How this message is answered from the documents, if at all. */
@@ -160,6 +164,8 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
   }
 
   // ── Bylaws: place, conversation state, requirement check ───────────────
+  // Plan S1.06: on retrieval v2 the place is soft and only missing slots are asked (lib/rag/v2/understand-v2.ts).
+  if (retrievalV2Enabled()) return planBylawsV2({ content, previous, available, source, merged, continuing, questionFor: questionForAnswer, ...input.v2 })
   const here = placesIn(content)
   const named = here.states.length === 1 ? here.states[0] : undefined
   const city = named ? here.matches.find((m) => m.city)?.city : undefined
