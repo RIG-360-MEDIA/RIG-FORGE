@@ -1,0 +1,17 @@
+# systemd USER unit for the Forge brain on t7 (deploy/brain). Installed by
+# deploy.sh into ~/.config/systemd/user/; runs the installed tag only.
+# Auto-start after a Windows reboot also needs the Windows scheduled task that
+# starts WSL (owner item 11); until then a reboot leaves the 27B down.
+[Unit]
+Description=RIG Forge brain: llama.cpp llama-server serving the 27B (deploy/brain)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/forge-brain/current/deploy/brain/serve-27b.sh
+Restart=always
+RestartSec=10
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

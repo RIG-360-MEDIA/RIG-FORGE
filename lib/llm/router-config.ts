@@ -62,7 +62,11 @@ export interface RouterConfig {
   routerV2: boolean
   /** Order for the non-RAG assistant features; unchanged by this stage (RT3-16). */
   assistantOrder: ProviderName[]
-  /** Order for RAG answer calls (bylaws, NAS). Defaults to the assistant order. */
+  /**
+   * Order for RAG answer calls (bylaws, NAS). Unset: the assistant order with
+   * v2 off; with v2 on, the local host first (the t7 27B, D-02, bundle B2)
+   * then the other assistant members as failover.
+   */
   answerOrder: ProviderName[]
   models: Record<ProviderName, string>
   terms: Record<ProviderName, ProviderTerms>
@@ -205,6 +209,16 @@ function parseClassPolicies(raw: Raw): Record<string, EgressPolicy> {
   return out
 }
 
+/**
+ * Bundle B2 (D-02): the answer chain puts the local host (the 27B) first and
+ * keeps every other member in its order as failover. Only used when router v2
+ * is on and ANSWER_PROVIDER_ORDER is unset; the egress gate still drops
+ * members a data class does not allow.
+ */
+export function localFirst(order: readonly ProviderName[]): ProviderName[] {
+  return ['local', ...order.filter((p) => p !== 'local')]
+}
+
 /** Builds the config from an env (plus overrides). Throws RouterConfigError on an invalid value. */
 export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {}): RouterConfig {
   const defs = opts.definitions ?? FLAG_DEFINITIONS
@@ -236,7 +250,9 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
   // this stage leaves the non-RAG features unchanged); shown here for status.
   const assistantOrder = parseOrder(read('ASSISTANT_PROVIDER_ORDER') ?? DEFAULT_ASSISTANT_ORDER)
   const answerRaw = read('ANSWER_PROVIDER_ORDER')
-  const answerOrder = answerRaw === undefined ? assistantOrder : parseOrder(answerRaw)
+  const answerOrder = answerRaw !== undefined
+    ? parseOrder(answerRaw)
+    : routerV2 ? localFirst(assistantOrder) : assistantOrder
   if (answerRaw !== undefined && answerOrder.length === 0) {
     throw new RouterConfigError('ANSWER_PROVIDER_ORDER names no known provider')
   }
