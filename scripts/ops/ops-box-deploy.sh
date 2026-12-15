@@ -16,7 +16,13 @@
 # Env: T3 (default trijya-3@100.99.155.88), T3_KEY (default ~/.ssh/trijya7_embed)
 #      T8 (default trijya-8@100.95.0.11),  T8_KEY (default: ssh's own default key)
 #      ONLY=t3|t8 to deploy one box
+# Refuses while a reindex runs or a t3 build holds the build lock (scripts/deploy-check.mjs,
+# red-team RT-P0A-14e); FORCE=1 overrides.
 set -euo pipefail
+
+if [ "${FORCE:-0}" != "1" ]; then
+  node scripts/deploy-check.mjs || { echo "ops-box-deploy: refused by deploy-check (reindex or build running, or DB unreadable); FORCE=1 to override"; exit 1; }
+fi
 
 REF="${1:-HEAD}"
 SHA="$(git rev-parse --short=12 "$REF")"

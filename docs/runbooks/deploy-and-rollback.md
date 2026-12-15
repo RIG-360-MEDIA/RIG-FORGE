@@ -31,8 +31,19 @@ nightly drift check against the deployed commit). Never edit code on the box.
 - App: Render dashboard > the service > Deploys > the last good deploy >
   Rollback. Then revert the merge on main with a PR so main matches.
 - Schema: manual SQL is additive; leave new tables in place (old code ignores
-  them). A data-changing file cannot be undone except from a database backup.
+  them). Revert files (`prisma/manual/revert/`, `down/`) exist for the
+  2026-12-15 SQL; they are owner-only and never needed to roll back code.
+  Order of SQL and merges: docs/quality/MERGE-ORDER.md. A data-changing file cannot be undone except from a database backup.
 - Connector: on t3, `cp <file>.bak-<stamp> <file>` for each file, then restart
   as connector-deploy.sh does; or redeploy the previous commit with the script.
 - Search index: restore the last snapshot (`C:\forge-backups\qdrant`, drilled
   monthly by `qdrant-restore-drill.sh`).
+- rag-core and the ops box when the database is down (red team RT-B-18):
+  `services/rag-core/deploy.sh` and `scripts/ops/ops-box-deploy.sh` run
+  `scripts/deploy-check.mjs` first and refuse while a reindex or build runs
+  **or the database is unreadable**. In an incident where the rollback itself
+  is needed because the database is down, run them with `FORCE=1` (for
+  example `FORCE=1 bash services/rag-core/deploy.sh <good-ref>`) and say so in
+  the deploy note. Check first that no build is writing (the lock is in the
+  database you cannot read: look at the box's running processes). Drill this
+  once on a sandbox before relying on it.
