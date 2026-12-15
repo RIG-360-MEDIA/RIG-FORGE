@@ -66,3 +66,20 @@ test('hasTable: false for a table that is not created yet', async () => {
   assert.equal(await hasTable('RagTrace', db), false)
   assert.equal(await hasTable('RagQueryLog', db), true)
 })
+
+test('insertColumns: parameterised INSERT of exactly the given columns, casts applied, undefined left out', async () => {
+  const { insertColumns } = await import('../../lib/schema-features')
+  const calls: Array<{ sql: string; values: unknown[] }> = []
+  const db = { async $executeRawUnsafe(sql: string, ...values: unknown[]) { calls.push({ sql, values }); return 1 } }
+  await insertColumns(db, 'RagQueryLog', { id: 'a', question: 'q', passages: [{ p: 1 }], skipped: undefined, topScore: null }, { passages: 'jsonb' })
+  assert.equal(calls[0]!.sql, 'INSERT INTO "RagQueryLog" ("id", "question", "passages", "topScore") VALUES ($1, $2, $3::jsonb, $4)')
+  assert.deepEqual(calls[0]!.values, ['a', 'q', '[{"p":1}]', null])
+})
+
+test('insertColumns: refuses a table or column name that is not a plain identifier', async () => {
+  const { insertColumns } = await import('../../lib/schema-features')
+  const db = { async $executeRawUnsafe() { return 1 } }
+  await assert.rejects(insertColumns(db, 'RagQueryLog"; DROP TABLE x; --', { id: 'a' }), /bad identifier/)
+  await assert.rejects(insertColumns(db, 'RagQueryLog', { 'id" text': 'a' }), /bad identifier/)
+  await assert.rejects(insertColumns(db, 'RagQueryLog', { id: 'a' }, { id: 'text; drop' }), /bad identifier/)
+})

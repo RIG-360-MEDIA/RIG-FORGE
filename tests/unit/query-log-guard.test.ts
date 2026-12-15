@@ -13,8 +13,15 @@ const V2 = [...V1, 'isEval', 'evalRunId', 'questionSha256', 'questionEnc']
 type Args = { data: Record<string, unknown>; select?: Record<string, boolean> }
 function fakeDb(columns: string[], opts: { createFails?: Error } = {}) {
   const creates: Args[] = []
+  const inserts: Array<{ sql: string; values: unknown[] }> = []
   const db = {
     creates,
+    inserts,
+    async $executeRawUnsafe(sql: string, ...values: unknown[]): Promise<number> {
+      inserts.push({ sql, values })
+      if (opts.createFails) throw opts.createFails
+      return 1
+    },
     async $queryRawUnsafe<T>(_sql: string, table: unknown): Promise<T> {
       return (table === 'RagQueryLog' ? columns.map((column_name) => ({ column_name })) : []) as T
     },
@@ -32,16 +39,27 @@ function fakeDb(columns: string[], opts: { createFails?: Error } = {}) {
 }
 
 const entry = { organizationId: 'org', userId: 'u1', route: 'bylaws_tab' as const, source: 'bylaws' as const, question: 'FAR for 150 sq m', outcome: 'answered' as const }
-const evalFields = { evalRunId: 'run-1', questionSha256: 'ab'.repeat(32), questionEnc: Buffer.from('x') }
+const evalFields = { isEval: true as const, evalRunId: 'run-1', questionSha256: 'ab'.repeat(32), questionEnc: Buffer.from('x') }
 
-test('v1 database (SQL not applied): a normal row is written and asks Prisma to return only the id', async () => {
+test('v1 database (SQL not applied): a normal row is written with the v1 columns only, not through Prisma create', async () => {
+  // Prisma create sends every model default (isEval) and RETURNs every column: it cannot write to the v1 table.
   resetSchemaFeatures(); resetQueryLogHealth()
   const db = fakeDb(V1)
   const id = logRagQuery(entry, db)
   assert.equal(await queryLogWritten(id), true)
-  assert.equal(db.creates.length, 1)
+  assert.equal(db.creates.length, 0)
+  assert.equal(db.inserts.length, 1)
+  assert.match(db.inserts[0]!.sql, /^INSERT INTO "RagQueryLog" \(/)
+  for (const k of ['isEval', 'evalRunId', 'questionSha256', 'questionEnc']) assert.doesNotMatch(db.inserts[0]!.sql, new RegExp(`"${k}"`))
+  assert.ok(db.inserts[0]!.values.includes(id))
+})
+
+test('v2 database: a normal row goes through Prisma create, returning only the id', async () => {
+  resetSchemaFeatures(); resetQueryLogHealth()
+  const db = fakeDb(V2)
+  assert.equal(await queryLogWritten(logRagQuery(entry, db)), true)
   assert.deepEqual(db.creates[0]!.select, { id: true })
-  for (const k of ['isEval', 'evalRunId', 'questionSha256', 'questionEnc']) assert.equal(k in db.creates[0]!.data, false, k)
+  assert.equal(db.inserts.length, 0)
 })
 
 test('v1 database: an eval row is not written, and the failure is logged with the SQL file to apply', async () => {
@@ -78,10 +96,11 @@ test('a failed write is logged on the first failure, not only counted', async ()
   } finally { err.mock.restore() }
 })
 
-test('self-test on a v1 database writes with select id only', async () => {
+test('self-test on a v1 database writes the v1 columns only', async () => {
   resetSchemaFeatures(); resetQueryLogHealth()
   const db = fakeDb(V1)
   const r = await queryLogSelfTest('org', db)
-  assert.equal(r.ok, true)
-  assert.deepEqual(db.creates[0]!.select, { id: true })
+  assert.equal(r.ok, true, r.error)
+  assert.equal(db.creates.length, 0)
+  assert.equal(db.inserts.length, 1)
 })
