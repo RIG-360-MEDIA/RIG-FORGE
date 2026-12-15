@@ -23,6 +23,12 @@ import { condenseQuery } from './condense'
 import { placesIn } from './place'
 import { analyzeQuery, type QueryConstraints, type TopicKey, type UseKey } from './query-match'
 import { checkRequirements, clarifyingQuestion, stateNotIndexedMessage, type Requirement } from './requirements'
+import { clarifyV2On } from './answer-v2/flags'
+import { clarifyV2Plan } from '@/lib/assistant/clarify-v2/plan'
+import { saysDontKnow } from '@/lib/assistant/clarify-v2/policy'
+import { wantsAllCases } from './answer-v2/answer-modes'
+import { planBylawsV2, type PlanV2Context } from './v2/understand-v2'
+import { currentAnswerHooks } from './answer-precedence'
 
 /** What the conversation has resolved so far, stored with each document turn. */
 export interface ConversationFilters {
@@ -40,12 +46,16 @@ export interface ConversationFilters {
 export interface DocumentToolArgs {
   query: string
   filters?: ConversationFilters
+  /** Clarify v2 slot state (RAG_CLARIFY_V2; lib/assistant/clarify-v2). */
+  clarify?: unknown
 }
 
 export interface PreviousSearch {
   source: RagSource
   query: string
   filters: ConversationFilters
+  /** Clarify v2 slot state, unchecked (read back by lib/assistant/clarify-v2 readState). */
+  clarify?: unknown
 }
 
 export type DocumentQueryPlan =
@@ -103,7 +113,10 @@ export function previousSearchFrom(toolCalls: unknown): PreviousSearch | null {
   if (!Array.isArray(toolCalls)) return null
   for (const c of toolCalls as Array<{ name?: unknown; args?: { query?: unknown; filters?: unknown } }>) {
     const source = (Object.keys(RAG_TOOL) as RagSource[]).find((s) => RAG_TOOL[s] === c?.name)
-    if (source && typeof c.args?.query === 'string') return { source, query: c.args.query, filters: filtersFrom(c.args.filters) }
+    if (source && typeof c.args?.query === 'string') {
+      const clarify = (c.args as { clarify?: unknown }).clarify
+      return { source, query: c.args.query, filters: filtersFrom(c.args.filters), ...(clarify !== undefined ? { clarify } : {}) }
+    }
   }
   return null
 }
@@ -118,7 +131,8 @@ function continuesBylaws(content: string, previous: PreviousSearch): boolean {
   if (previous.source !== 'bylaws' || !c || c.length > 200) return false
   const q = analyzeQuery(c)
   const supplies = placesIn(c).states.length > 0 || q.area !== null || q.uses.length > 0
-  if (previous.filters.pending?.length) return supplies
+  // Clarify v2: "show all cases" or "don't know" answers the pending question too.
+  if (previous.filters.pending?.length) return supplies || (clarifyV2On() && (wantsAllCases(c) || saysDontKnow(c)))
   return c.split(/\s+/).length <= 5 && placesIn(c).states.length > 0
 }
 
@@ -139,6 +153,11 @@ export interface PlanInput {
   available: RagAvailability
   /** The states with bylaws of their own in the index (only called when a state is in play). */
   statesWithBylaws: () => Promise<string[]>
+  /** Clarify v2 (RAG_CLARIFY_V2): the user-and-conversation scope key and this turn's id. */
+  clarifyScope?: string
+  turnId?: string
+  /** Retrieval v2 only (tests inject these): registry states and the D-18 probe. */
+  v2?: Pick<PlanV2Context, 'registryStates' | 'probeStates'>
 }
 
 /** How this message is answered from the documents, if at all. */
@@ -160,6 +179,10 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
   }
 
   // ── Bylaws: place, conversation state, requirement check ───────────────
+  // Plan S1.06: on retrieval v2 the place is soft and only missing slots are asked (lib/rag/v2/understand-v2.ts).
+  // One precedence (lib/rag/answer-precedence.ts): retrieval v2 planner > clarify v2 > v1.
+  const planHook = currentAnswerHooks().plan
+  if (planHook === 'retrieval-v2') return planBylawsV2({ content, previous, available, source, merged, continuing, questionFor: questionForAnswer, ...input.v2 })
   const here = placesIn(content)
   const named = here.states.length === 1 ? here.states[0] : undefined
   const city = named ? here.matches.find((m) => m.city)?.city : undefined
@@ -190,6 +213,20 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
   }
 
   const check = checkRequirements(content, full, state ?? null, here.states.length > 1)
+  // P5 (plan S5.05): clarify v2, one question at a time, never re-asked, "show all cases".
+  if (planHook === 'clarify-v2' && input.clarifyScope) {
+    const v2 = clarifyV2Plan({ content, merged, previous: continuing || followUp ? previous : null, scope: input.clarifyScope, turnId: input.turnId, check, full, state })
+    const filters = filtersOf(full, state ?? v2.state, placeCity, v2.pending)
+    if (v2.kind === 'ask') return { kind: 'reply', source, reason: 'clarify', text: v2.text, toolArgs: { query: merged, filters, clarify: v2.clarify } }
+    const long2 = condenseQuery(v2.query)
+    const st = state ?? v2.state
+    return {
+      kind: 'search', source, query: long2.text, ...(st ? { state: st } : {}),
+      question: `${long2.condensed ? content.trim() : questionForAnswer(content, v2.query)}${v2.allCases ? '\n\nShow all cases.' : ''}`,
+      condensed: long2.condensed,
+      toolArgs: { query: long2.text, filters, clarify: v2.clarify },
+    }
+  }
   if (check.missing.length) {
     return {
       kind: 'reply', source, reason: 'clarify', text: clarifyingQuestion(content, full, check),

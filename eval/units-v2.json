@@ -1,0 +1,42 @@
+{
+  "$comment": "Gold unit enum and alias map, version 2 (plan ST0.03.03, scorer defect S4). One source for scripts/eval/gold_v2.py and lib/eval/scorer-v2.ts. An alias is matched after lower-casing, collapsing spaces and dropping a trailing bracket; a unit that is neither a unit nor an alias is invalid in gold v2 and scored as unit_unknown (never fatal_wrong_unit).",
+  "version": 2,
+  "units": [
+    "ratio", "m", "mm", "ft", "percent", "sqm", "sq yd", "acre", "ha",
+    "count", "storeys", "flats", "rooms", "ECS", "ECS per 100 sqm", "factor",
+    "days", "ppa", "lakh rupees", "mixed", "text", "boolean", "none"
+  ],
+  "aliases": {
+    "far": "ratio",
+    "fsi": "ratio",
+    "ratio (printed as whole numbers, i.e. far 2.25 and 2.75)": "ratio",
+    "far as printed": "ratio",
+    "metre": "m", "metres": "m", "meter": "m", "meters": "m", "mt": "m", "mtr": "m",
+    "feet": "ft", "foot": "ft",
+    "%": "percent", "per cent": "percent",
+    "percent of circle rate of the plot": "percent",
+    "percent of availed far": "percent",
+    "percent of residential rate": "percent",
+    "percent of units": "percent",
+    "sq m": "sqm", "sq.m": "sqm", "m2": "sqm", "square metre": "sqm", "square meter": "sqm",
+    "sq.yd": "sq yd", "sqyd": "sq yd", "sq yds": "sq yd", "square yard": "sq yd", "square yards": "sq yd", "gaj": "sq yd",
+    "acres": "acre",
+    "hectare": "ha", "hectares": "ha",
+    "nos": "count", "number": "count", "ews units": "count",
+    "storey": "storeys", "floors": "storeys",
+    "flat": "flats", "dwelling units": "flats",
+    "room": "rooms",
+    "ecs/du": "ECS", "ecs / sqm": "ECS",
+    "ecs per 100 sqm covered area": "ECS per 100 sqm",
+    "multiplier": "factor",
+    "day": "days",
+    "persons per acre": "ppa",
+    "lakh rupees per unit": "lakh rupees",
+    "percent / ratio": "mixed", "sqm / m": "mixed", "sqm / m / ratio": "mixed", "m / ratio / percent": "mixed"
+  },
+  "far_printed_x100": {
+    "$comment": "Scorer defect S8: a FAR printed as a whole number (300 for 3.00). Units whose raw string matches one of these patterns, or a ratio gold figure >= 20, accept the figure and the figure / 100.",
+    "patterns": ["far as printed", "printed as whole numbers"],
+    "ratio_min": 20
+  }
+}

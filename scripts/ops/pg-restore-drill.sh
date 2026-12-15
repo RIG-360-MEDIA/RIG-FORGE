@@ -11,7 +11,15 @@
 # counted and listed, but the drill passes only on the data check.
 #
 # Usage: pg-restore-drill.sh        (cron: 30 23 * * 0, Mondays 05:00 IST)
+#
+# Encrypted dumps (forge-*.dump.age, backup-age.sh): SHA256SUMS is checked on the
+# ciphertext, then the dump is decrypted with RESTORE_AGE_DECRYPT (a command run
+# against the key host, e.g. ssh to t7) into the scratch folder, checked against
+# PLAINTEXT.sha256, restored, and deleted with the scratch folder.
 set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=backup-age.sh
+. "$HERE/backup-age.sh"
 
 PGBIN="${PGBIN:-/usr/lib/postgresql/18/bin}"
 ROOT="${PG_BACKUP_DIR:-$HOME/forge-backups/pg}"
@@ -32,9 +40,17 @@ fail() {
 
 latest="$(ls -1d "$ROOT"/20* 2>/dev/null | sort | tail -1)"
 [ -n "$latest" ] || fail "no dumps in $ROOT"
-dump="$(ls -1 "$latest"/forge-*.dump 2>/dev/null | head -1)"
+dump="$(ls -1 "$latest"/forge-*.dump "$latest"/forge-*.dump.age 2>/dev/null | head -1)"
 [ -n "$dump" ] || fail "no dump file in $latest"
 (cd "$latest" && sha256sum -c --quiet SHA256SUMS) || fail "dump checksum mismatch"
+case "$dump" in
+  *.age)
+    want="$(cut -d' ' -f1 "$latest/PLAINTEXT.sha256" 2>/dev/null)"
+    [ -n "$want" ] || fail "encrypted dump without PLAINTEXT.sha256"
+    restore_age_decrypt "$dump" "$SCRATCH/restore.dump" "$want" 2> "$SCRATCH/decrypt.err" \
+      || fail "cannot decrypt $(basename "$dump"): $(head -c 160 "$SCRATCH/decrypt.err" | tr '\n"' '  ')"
+    dump="$SCRATCH/restore.dump" ;;
+esac
 
 "$PGBIN/initdb" -D "$SCRATCH/data" -A trust -U drill > /dev/null || fail "initdb failed"
 "$PGBIN/pg_ctl" -D "$SCRATCH/data" -o "-k $SCRATCH -c listen_addresses='' -p $PORT" -l "$SCRATCH/pg.log" -w start > /dev/null || fail "scratch cluster did not start"

@@ -27,6 +27,15 @@ const envFile = opt('env', '.env.local')
 const org = opt('org', 'trijya')
 const splitWanted = opt('split', 'dev')
 const withAnswers = argv.includes('--answers')
+/** Items answered at once (the brain serves 2 Forge calls at a time). */
+const concurrency = Math.max(1, Number(opt('concurrency', '1')))
+/** Only these ids (comma-separated), or the first N items. */
+// --only-file: ids in a file (commas or new lines); a long --only list is over the Windows command-line limit.
+const onlyText = opt('only-file', '') ? fs.readFileSync(opt('only-file', ''), 'utf8') : opt('only', '')
+const onlyIds = onlyText ? new Set(onlyText.split(/[,\r\n]+/).map((s) => s.trim()).filter(Boolean)) : null
+const limitItems = Number(opt('limit', '0'))
+/** A rows file of an interrupted run: its items are not run again. */
+const resumeFile = opt('resume', '')
 
 for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
   const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?(.*?)"?\s*$/)
@@ -45,6 +54,8 @@ interface Item {
   older_source?: { file: string; value?: string; same_content?: string[] }
   asks_history?: boolean
   split?: string
+  category?: string
+  difficulty?: { level?: number; features?: string[] }
 }
 
 let templateSlots = 0
@@ -60,7 +71,26 @@ function loadItems(): Item[] {
       items.push(JSON.parse(line) as Item)
     }
   }
-  return items.filter((i) => splitWanted === 'all' || (i.split ?? 'dev') === splitWanted)
+  const chosen = items
+    .filter((i) => splitWanted === 'all' || (i.split ?? 'dev') === splitWanted)
+    .filter((i) => !onlyIds || onlyIds.has(i.id))
+  return limitItems > 0 ? chosen.slice(0, limitItems) : chosen
+}
+
+/**
+ * CRAG-style outcome (research brief 9 Dec 2026): a wrong answer costs more
+ * than none. correct +1, abstained / not answered 0, wrong -1. Items to abstain
+ * on or to clarify are correct when the answer does so, wrong when it states
+ * an answer instead.
+ */
+function outcomeOf(item: Item, row: Record<string, unknown>, text: string, sc: typeof import('../lib/eval/scorers')): 'correct' | 'abstained' | 'wrong' | 'unscored' {
+  const behaviour = item.expected_behaviour ?? (item.type === 'abstain' ? 'abstain' : item.type === 'clarify' ? 'clarify' : 'answer')
+  const abstained = sc.isAbstention(text) || !text.trim()
+  if (behaviour === 'abstain') return abstained ? 'correct' : 'wrong'
+  if (behaviour === 'clarify') return sc.isClarification(text) ? 'correct' : abstained ? 'abstained' : 'wrong'
+  if (abstained) return 'abstained'
+  if (row.numeric) return row.numeric === 'correct' ? 'correct' : row.numeric === 'missing' ? 'unscored' : 'wrong'
+  return 'unscored' // text answers: the judge step decides
 }
 
 async function main() {
@@ -79,11 +109,30 @@ async function main() {
   const registry = items.some((i) => i.older_source) ? await registryCopies(org, runWithOrg) : []
   const copiesOf = (file: string, listed: string[] = []) => [...new Set([...listed, ...acc.sameContentCopies(registry, file)])].filter((f) => f.toLowerCase() !== file.toLowerCase()).sort()
 
-  const rows: Array<Record<string, unknown>> = []
-  for (const item of items) {
-    const row: Record<string, unknown> = { id: item.id, type: item.type, language: item.language, state: item.case?.state ?? null, split: item.split ?? 'dev' }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const outDir = path.join('eval', 'reports')
+  fs.mkdirSync(outDir, { recursive: true })
+  // Every finished item is appended here at once, so a long run that is
+  // stopped loses nothing (--resume <this file>).
+  const rowsFile = resumeFile || path.join(outDir, `${stamp}.rows.jsonl`)
+  const done = new Map<string, Record<string, unknown>>()
+  if (resumeFile && fs.existsSync(resumeFile)) {
+    for (const line of fs.readFileSync(resumeFile, 'utf8').split(/\r?\n/)) if (line.trim()) { const r = JSON.parse(line); done.set(r.id, r) }
+    console.log(`eval-run: resuming, ${done.size} items already done`)
+  }
+
+  const rows: Array<Record<string, unknown>> = [...done.values()]
+  const todo = items.filter((i) => !done.has(i.id))
+  let next = 0
+  let finished = 0
+  const runOne = async (item: Item) => {
+    const row: Record<string, unknown> = { id: item.id, type: item.type, language: item.language, state: item.case?.state ?? null, split: item.split ?? 'dev',
+      category: item.category ?? null, difficulty: item.difficulty?.level ?? null, behaviour: item.expected_behaviour ?? null }
+    const t0 = Date.now()
     try {
-      const scope = item.case?.state ? { state: item.case.state } : { area: item.case?.area ?? 'all-states' as const }
+      // A comparison across states ("Bihar / Jharkhand") searches every state's bylaws.
+      const oneState = item.case?.state && !item.case.state.includes('/') ? item.case.state : null
+      const scope = oneState ? { state: oneState } : { area: item.case?.area ?? 'all-states' as const }
       const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, 8, scope))
       if (item.source?.file) row.rank = sc.firstHitRank(r.passages.map((p) => p.fileName), item.source.file)
       const accItem = item.older_source && item.source?.file
@@ -107,16 +156,24 @@ async function main() {
           first: r, second: ans.widerRetrieval(r), question: item.question, history: [], orgName: 'Forge', emit: (d) => { text += d },
         }))
         text = out.text || text
+        // Which model wrote the shown answer (brain, or a cloud fallback).
+        row.provider = out.meta?.provider ?? null
         // Kept in the report (not the .md) so a failing check can be read against the answer and its passages.
         row.answer = text
         row.answerFrom = out.retrieval?.passages.slice(0, ans.passagesInContext(out.retrieval.passages)).map((p) => p.fileName) ?? []
         if (item.type === 'numeric' && item.expected?.value) {
-          row.numeric = sc.scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as never }).verdict
+          row.numeric = sc.scoreNumeric(text, { value: item.expected.value, unit: (item.expected.unit ?? 'none') as never, numbers: (item.expected as { numbers?: Array<number | number[]> }).numbers }).verdict
         }
         if (item.expected_behaviour === 'abstain') row.abstainedCorrectly = sc.isAbstention(text)
         if (item.expected_behaviour === 'clarify') row.clarified = sc.isClarification(text)
         if (item.type === 'numeric' || item.type === 'text') row.overAbstained = sc.isAbstention(text)
         row.cited = ans.answerReferences(text, out.retrieval?.passages ?? [], 'bylaws').length
+        row.outcome = outcomeOf(item, row, text, sc)
+        // No figure in an answer that is not in a passage it cites (all items).
+        if (out.retrieval) {
+          const shownAll = out.retrieval.passages.slice(0, ans.passagesInContext(out.retrieval.passages))
+          row.figuresNotInCited = acc.figuresNotInCitedPassages(text, shownAll, item.question)
+        }
         if (accItem && out.retrieval) {
           const shown = out.retrieval.passages.slice(0, ans.passagesInContext(out.retrieval.passages))
           row.accAnsweredFromLatest = acc.answeredFromLatest(text, shown, accItem)
@@ -130,8 +187,15 @@ async function main() {
     } catch (e) {
       row.error = e instanceof Error ? e.message.slice(0, 200) : 'failed'
     }
+    row.ms = Date.now() - t0
     rows.push(row)
+    fs.appendFileSync(rowsFile, JSON.stringify(row) + '\n')
+    finished++
+    if (finished % 10 === 0 || finished === todo.length) console.log(`eval-run: ${finished}/${todo.length} done`)
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, async () => {
+    while (next < todo.length) await runOne(todo[next++]!)
+  }))
 
   // Slices: overall, by type, language, state.
   const slices = new Map<string, Array<Record<string, unknown>>>()
@@ -141,6 +205,8 @@ async function main() {
     add(`type:${r.type}`, r)
     add(`language:${r.language}`, r)
     if (r.state) add(`state:${r.state}`, r)
+    if (r.category) add(`category:${r.category}`, r)
+    if (r.difficulty) add(`difficulty:${r.difficulty}`, r)
   }
   const report = [...slices].map(([name, rs]) => {
     const ranked = rs.filter((r) => 'rank' in r).map((r) => r.rank as number | null)
@@ -158,6 +224,7 @@ async function main() {
       abstention: abst.length ? sc.wilson(abst.filter((r) => r.abstainedCorrectly).length, abst.length) : null,
       overAbstention: over.length ? sc.wilson(over.filter((r) => r.overAbstained).length, over.length) : null,
       gated: rs.length >= 75,
+      ...crag(rs),
     }
   })
 
@@ -179,9 +246,6 @@ async function main() {
     `| Older version shown only when asked, or marked Superseded (answer) | every case | ${share('accOlderOnlyIfAskedOrMarked')} |`,
   ] : []
 
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const outDir = path.join('eval', 'reports')
-  fs.mkdirSync(outDir, { recursive: true })
   const meta = { at: new Date().toISOString(), split: splitWanted, answers: withAnswers, items: rows.length, embedder: process.env.HF_EMBEDDING_MODEL, collection: process.env.QDRANT_BYLAWS_COLLECTION }
   fs.writeFileSync(path.join(outDir, `${stamp}.json`), JSON.stringify({ meta, report, rows }, null, 2))
   const pct = (w: { p: number; low: number; high: number } | null) => (w ? `${(w.p * 100).toFixed(1)}% [${(w.low * 100).toFixed(1)}-${(w.high * 100).toFixed(1)}]` : '-')
@@ -190,9 +254,33 @@ async function main() {
     '| Slice | n | Recall@10 | MRR | Numeric correct | Fatal | Abstain | Over-abstain | Gated |', '|---|---|---|---|---|---|---|---|---|',
     ...report.map((s) => `| ${s.slice} | ${s.n} | ${pct(s.recallAt10)} | ${s.mrr?.toFixed(3) ?? '-'} | ${pct(s.numericCorrect)} | ${s.numericFatal ?? '-'} | ${pct(s.abstention)} | ${pct(s.overAbstention)} | ${s.gated ? 'yes' : 'reported only'} |`),
     ...acceptance,
+    ...(withAnswers ? [
+      '', '## Answers (CRAG scoring: correct +1, abstained 0, wrong -1; text answers are scored by the judge step)', '',
+      '| Slice | n scored | Correct | Abstained | Wrong | Score | Figures not in cited passages |', '|---|---|---|---|---|---|---|',
+      ...report.filter((s) => s.scored).map((s) => `| ${s.slice} | ${s.scored} | ${pct(s.correct)} | ${pct(s.abstainedShare)} | ${pct(s.wrong)} | ${s.score?.toFixed(3)} | ${s.extraFigures} |`),
+    ] : []),
   ].join('\n')
   fs.writeFileSync(path.join(outDir, `${stamp}.md`), md + '\n')
   console.log(md)
+}
+
+/** CRAG-style totals of a slice (rows with an outcome other than unscored). */
+function crag(rs: Array<Record<string, unknown>>) {
+  const scored = rs.filter((r) => r.outcome === 'correct' || r.outcome === 'abstained' || r.outcome === 'wrong')
+  const n = scored.length
+  const count = (o: string) => scored.filter((r) => r.outcome === o).length
+  const w = (k: number) => {
+    if (!n) return null
+    const p = k / n, z = 1.96, d = 1 + (z * z) / n, c = (p + (z * z) / (2 * n)) / d
+    const h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d
+    return { p, low: Math.max(0, c - h), high: Math.min(1, c + h) }
+  }
+  return {
+    scored: n,
+    correct: w(count('correct')), abstainedShare: w(count('abstained')), wrong: w(count('wrong')),
+    score: n ? (count('correct') - count('wrong')) / n : null,
+    extraFigures: rs.reduce((k, r) => k + (Array.isArray(r.figuresNotInCited) ? (r.figuresNotInCited as unknown[]).length : 0), 0),
+  }
 }
 
 /** Registry rows with their duplicate link (evidence.review.duplicateOf), read-only; empty when the database cannot be read. */
@@ -213,4 +301,9 @@ async function registryCopies(orgId: string, runWithOrg: typeof import('../lib/t
   }
 }
 
+// A long run must not die on one stray rejection (9 Dec: exit 1, no message,
+// after 56 of 710 rows). Logged with its stack, so the cause can be fixed.
+process.on('unhandledRejection', (e) => {
+  console.error('[eval-run] unhandled rejection (run continues):', e instanceof Error ? e.stack?.slice(0, 1200) : e)
+})
 main().catch((e) => { console.error(e instanceof Error ? e.message.slice(0, 300) : e); process.exit(1) })
