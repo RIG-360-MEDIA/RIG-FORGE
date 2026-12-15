@@ -25,13 +25,13 @@ test('v1 + v2 column lists cover every RagDocument scalar in schema.prisma, with
 })
 
 test('legacy args: a row-returning call without select gets the v1 columns; include is kept', () => {
-  const a = legacyRegistryArgs('findFirst', { where: { id: 'x' } }) as { select: Record<string, boolean> }
+  const a = legacyRegistryArgs<Record<string, unknown>>('findFirst', { where: { id: 'x' } }) as { select: Record<string, boolean> }
   assert.deepEqual(Object.keys(a.select).sort(), [...REGISTRY_V1_COLUMNS].sort())
-  const b = legacyRegistryArgs('findMany', { include: { history: true } }) as { select: Record<string, unknown>; include?: unknown }
+  const b = legacyRegistryArgs<Record<string, unknown>>('findMany', { include: { history: true } }) as { select: Record<string, unknown>; include?: unknown }
   assert.equal(b.select.history, true)
   assert.equal('include' in b, false)
   for (const op of ['update', 'upsert', 'delete', 'create', 'findUnique', 'findUniqueOrThrow', 'findFirstOrThrow']) {
-    assert.ok((legacyRegistryArgs(op, { where: {} }) as { select?: unknown }).select, op)
+    assert.ok((legacyRegistryArgs<Record<string, unknown>>(op, { where: {} }) as { select?: unknown }).select, op)
   }
 })
 
