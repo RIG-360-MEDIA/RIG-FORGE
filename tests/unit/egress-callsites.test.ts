@@ -46,8 +46,14 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** The argument text of each `name(` call in the source (not a definition). */
-export function callArgs(src: string, name: string): string[] {
+/** The source without comments (a call named in a comment is not a call). */
+export function stripComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/.*$/gm, '$1')
+}
+
+/** The argument text of each `name(` call in the source (not a definition, not in a comment). */
+export function callArgs(raw: string, name: string): string[] {
+  const src = stripComments(raw)
   const out: string[] = []
   const re = new RegExp(`(?<![\\w.])${name}\\(`, 'g')
   for (let m = re.exec(src); m; m = re.exec(src)) {
@@ -107,6 +113,7 @@ test('the scanner: a class in the call counts, a bare call does not; direct SDK 
   assert.equal(unclassedInSource("import { selectNextModel } from './llm/provider'\nselectNextModel({ exclude: [] })"), 1)
   assert.equal(unclassedInSource("import { generateText } from 'ai'\nawait generateText({ model })"), 1)
   assert.equal(unclassedInSource('function generate(x) {}\nconst y = generate(1)'), 0, 'a local function of the same name is not a router call')
+  assert.equal(unclassedInSource("import { generate } from '@/lib/llm/generate'\n// generate() is called below\n/* generate(x) */"), 0, 'comments are not calls')
 })
 
 test('RT-B-08: lib/llm/unclassed-call-sites.json equals the scan (generated, never hand-tuned)', () => {
