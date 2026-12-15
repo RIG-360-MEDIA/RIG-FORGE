@@ -27,6 +27,9 @@ export BACKUP_ENV_FILE="$T/none.env" BACKUP_AGE_RECIPIENT_FILE="$T/two.pub" BACK
 
 # Fixture: two tables with RLS on and no policy (as in production: only BYPASSRLS sees rows).
 "$PGBIN/psql" "$SU" -XAq -v ON_ERROR_STOP=1 <<'SQL' || { echo "FAIL - fixture setup"; exit 1; }
+-- As production (PG 15+ default; this runner image may be older): PUBLIC may not CREATE in public.
+-- The first CI run on PG 14 showed the read-only check refusing the role for exactly this grant.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 DROP TABLE IF EXISTS public."Chat", public."User";
 CREATE TABLE public."User" (id int PRIMARY KEY, email text NOT NULL);
 CREATE TABLE public."Chat" (id int PRIMARY KEY, uid int REFERENCES public."User"(id), body text);
@@ -79,6 +82,12 @@ printf 'PG_URL=%s\n' "$SU" > "$T/su.env"; chmod 600 "$T/su.env"
 PG_ENV_FILE="$T/su.env" PG_BACKUP_DIR="$T/pg-su" PG_REQUIRE_READONLY=1 bash "$OPS/pg-backup.sh" > /dev/null 2>&1 && fail "superuser refused" || pass "superuser -> refused"
 PG_ENV_FILE="$(envf ronorls)" PG_BACKUP_DIR="$T/pg-norls" PG_REQUIRE_READONLY=1 bash "$OPS/pg-backup.sh" > /dev/null 2>&1 && fail "no-BYPASSRLS role must not produce a silent partial dump" || pass "role without BYPASSRLS -> dump fails closed (RLS tables)"
 grep -q '"ok":false' "$HOME/forge-ops/pg-status.json" && pass "that failure is recorded (AL-16 path)" || fail "no-BYPASSRLS failure record"
+
+# 4b. Schema CREATE alone (the PG 14 default for PUBLIC) is a write path: refused.
+q "$SU" "GRANT CREATE ON SCHEMA public TO ronorls" > /dev/null
+PG_ENV_FILE="$(envf ronorls)" PG_BACKUP_DIR="$T/pg-cr" PG_REQUIRE_READONLY=1 bash "$OPS/pg-backup.sh" > /dev/null 2>&1 && fail "schema CREATE refused" || pass "role with CREATE on schema public -> refused"
+grep -q 'not read-only' "$HOME/forge-ops/pg-status.json" && pass "schema CREATE refusal names the rule" || fail "schema CREATE refusal record"
+q "$SU" "REVOKE CREATE ON SCHEMA public FROM ronorls" > /dev/null
 
 # 5. Retention: folders older than PG_KEEP_DAYS go, the newest and non-dated folders stay.
 mkdir -p "$T/pg/20200101-000000" "$T/pg/s705-keep"; touch -d '30 days ago' "$T/pg/20200101-000000" "$T/pg/s705-keep"
