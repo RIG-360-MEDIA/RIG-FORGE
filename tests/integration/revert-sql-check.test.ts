@@ -92,7 +92,7 @@ test('a revert that changes nothing is caught', opts, async () => {
 })
 
 test('a revert after which the forward files cannot restore the schema is caught', opts, async () => {
-  const dir = fixture('ALTER TABLE IF EXISTS public."Fx" RENAME COLUMN a TO b;\nDROP INDEX IF EXISTS public."Fx_a_idx";\n')
+  const dir = fixture('ALTER TABLE IF EXISTS public."Fx" ADD COLUMN IF NOT EXISTS junk int;\n')
   await withScratchDb((db) => {
     const r = run(dir, db)
     assert.equal(r.status, 1, r.stdout + r.stderr)
