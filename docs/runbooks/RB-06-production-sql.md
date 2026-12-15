@@ -20,9 +20,9 @@ Use this for any new file in `prisma/manual/`. Sandbox first, evidence, owner OK
    node scripts/ops/apply-sandbox-sql.mjs --env .env.local prisma/manual/<FILE>.sql
    ```
 3. Save the output (file names and statement counts only) as evidence. Run it a second time to prove it is re-runnable.
-4. For a data-changing file (`!`), take a targeted dump first. Verify the restore check passes.
+4. For a data-changing file (`!`), take a targeted dump on t8 at most 1 hour before the apply (G-S7.05 R-06). It runs as the read-only role `forge_readonly` (`~/forge-ops/pg.env`, password in `~/.pgpass`) and refuses any role that can write. It takes the counts and the dump in one exported snapshot, writes `tables.dump.age` (encrypted to the 2 backup recipients), and restores into a scratch cluster through the t7 decrypt path. Verify that the restore check passes.
    ```
-   bash scripts/ops/pre-change-dump.sh <TABLE> [<TABLE> ...]
+   bash ~/forge-ops/scripts/ops/pre-change-dump.sh <STEP-ID> <TABLE> [<TABLE> ...]
    ```
 5. Get the owner's OK in chat. Put the OK in the evidence folder.
 6. Apply to production.
