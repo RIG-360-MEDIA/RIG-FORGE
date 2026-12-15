@@ -152,9 +152,47 @@ test('9. key rotation: the old key works until its end (capped at 24 h), then 40
   const later = NOW + 2 * 60 * 60_000
   const after = await h.gate(signed(BODY, { key: OLD_KEY, ts: later }), BODY, EVAL_USER, 'bylaws_tab', later)
   assert.ok('response' in after && after.response.status === 401)
-  const env = evalConfigFromEnv({ EVAL_SIGNING_KEY: KEY, EVAL_SIGNING_KEY_PREVIOUS: OLD_KEY, EVAL_SIGNING_KEY_PREVIOUS_UNTIL: '2027-06-01T00:00:00Z', EVAL_ACCOUNT_USER_ID: EVAL_USER }, NOW)
-  assert.equal(env.keys[1]!.until, NOW + 24 * 60 * 60_000, 'a far end is capped at 24 h')
+  const env = evalConfigFromEnv({ EVAL_SIGNING_KEY: KEY, EVAL_SIGNING_KEY_PREVIOUS: OLD_KEY, EVAL_SIGNING_KEY_PREVIOUS_UNTIL: '2027-06-01T00:00:00Z', EVAL_SIGNING_KEY_ROTATED_AT: new Date(NOW).toISOString(), EVAL_ACCOUNT_USER_ID: EVAL_USER }, NOW)
+  assert.equal(env.keys[1]!.until, NOW + 24 * 60 * 60_000, 'a far end is capped at rotation + 24 h')
   assert.equal(evalConfigFromEnv({ EVAL_SIGNING_KEY_PREVIOUS: OLD_KEY }, NOW).keys.length, 0, 'an old key without an end is never accepted')
+})
+
+// RT-B-04: the cap must be fixed at rotation + 24 h. gate.ts rebuilds the
+// config on every request with the request's clock, so a cap based on "now"
+// slides forward forever.
+const ROTATION_ENV = (rotatedAt: number | null, until = '2099-01-01T00:00:00Z') => ({
+  EVAL_SIGNING_KEY: KEY,
+  EVAL_SIGNING_KEY_PREVIOUS: OLD_KEY,
+  EVAL_SIGNING_KEY_PREVIOUS_UNTIL: until,
+  ...(rotatedAt === null ? {} : { EVAL_SIGNING_KEY_ROTATED_AT: new Date(rotatedAt).toISOString() }),
+  EVAL_ACCOUNT_USER_ID: EVAL_USER,
+  EVAL_OWNER_AGE_RECIPIENT: OWNER.recipient,
+})
+
+test('9b. RT-B-04: far UNTIL + clock moved 25 h past rotation gives 401 (fixed cap, not sliding)', async () => {
+  const env = ROTATION_ENV(NOW)
+  const atRotation = await harness(evalConfigFromEnv(env, NOW)).gate(signed(BODY, { key: OLD_KEY }), BODY)
+  assert.ok('eval' in atRotation, 'old key accepted right after rotation')
+  const h23 = NOW + 23 * 60 * 60_000
+  const inside = await harness(evalConfigFromEnv(env, h23)).gate(signed(BODY, { key: OLD_KEY, ts: h23 }), BODY, EVAL_USER, 'bylaws_tab', h23)
+  assert.ok('eval' in inside, 'old key accepted 23 h after rotation')
+  const h25 = NOW + 25 * 60 * 60_000
+  const cfg25 = evalConfigFromEnv(env, h25)
+  assert.equal(cfg25.keys.find((k) => k.key === OLD_KEY)?.until ?? null, NOW + 24 * 60 * 60_000, 'cap stays at rotation + 24 h when built later')
+  const after = await harness(cfg25).gate(signed(BODY, { key: OLD_KEY, ts: h25 }), BODY, EVAL_USER, 'bylaws_tab', h25)
+  assert.ok('response' in after && after.response.status === 401, 'old key refused 25 h after rotation')
+  const current = await harness(cfg25).gate(signed(BODY, { key: KEY, ts: h25 }), BODY, EVAL_USER, 'bylaws_tab', h25)
+  assert.ok('eval' in current, 'the current key still works')
+})
+
+test('9c. RT-B-04: old key without a valid rotation time, or with a future one, is never accepted', () => {
+  const oldKeys = (cfg: EvalConfig) => cfg.keys.filter((k) => k.key === OLD_KEY).length
+  assert.equal(oldKeys(evalConfigFromEnv(ROTATION_ENV(null), NOW)), 0, 'no ROTATED_AT: old key refused')
+  assert.equal(oldKeys(evalConfigFromEnv({ ...ROTATION_ENV(NOW), EVAL_SIGNING_KEY_ROTATED_AT: 'soon' }, NOW)), 0, 'unparseable ROTATED_AT: old key refused')
+  const future = NOW + 10 * 24 * 60 * 60_000
+  assert.equal(oldKeys(evalConfigFromEnv(ROTATION_ENV(future), NOW)), 0, 'ROTATED_AT in the future cannot push the cap forward')
+  const honest = evalConfigFromEnv(ROTATION_ENV(NOW - 60 * 60_000, new Date(NOW + 60 * 60_000).toISOString()), NOW)
+  assert.equal(honest.keys.find((k) => k.key === OLD_KEY)?.until, NOW + 60 * 60_000, 'an UNTIL inside the window is kept')
 })
 
 test('10. NAS documents outside the eval list: flagged, and the audit row is an alert', async () => {
