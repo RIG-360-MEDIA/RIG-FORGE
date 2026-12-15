@@ -1,0 +1,77 @@
+# Plan ST0.02.04 (C-04, OWN-21): production deploys go through deploy-check.
+# Every decision is in scripts/ops/deploy-gate.mjs (unit-tested, tests/unit/deploy-gate.test.ts);
+# this file only prepares the runner and passes secrets and inputs through env (never
+# through ${{ }} inside a shell script). Modes:
+#   no secrets yet        nothing checked or triggered; Render auto-deploy still on
+#   DB secret only        deploy-check reports
+#   hook secret set       the DB secret is mandatory (missing -> job fails, nothing deployed);
+#                         a push waits for CI (check, services, build, migrations, security)
+#                         to be green on that commit, is skipped if main moved on, runs
+#                         deploy-check --require-lock-table, then calls the Render hook
+#   rollback (dispatch)   rollback_sha must be a commit production served (a successful
+#                         post-deploy.yml run on main for it) whose recomputed
+#                         (code_tree_hash, config_hash) pair is in config/judged-hashes.json
+#                         on origin/main; skips CI and the build lock; always alerted
+# Runs only from main: dispatches from any other ref are refused by the job condition.
+# Owner (OWN-21): environment "production" with deployment branches limited to main, and
+# the hook and DB secrets stored in it. docs/quality/DEPLOY-RULES.md.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_sha:
+        description: Full 40-hex SHA of a commit production served before (rollback class); empty for a normal deploy
+        required: false
+        default: ''
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  issues: write
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A rollback needs only node and git (RT-P0A-21): no install, no Prisma.
+      - if: inputs.rollback_sha == ''
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: ${{ inputs.rollback_sha == '' && 'pnpm' || '' }}
+      - if: inputs.rollback_sha == ''
+        run: pnpm install --frozen-lockfile
+      - if: inputs.rollback_sha == ''
+        run: pnpm exec prisma generate
+
+      - name: Deploy gate
+        env:
+          ROLLBACK_SHA: ${{ inputs.rollback_sha }}
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          DEPLOY_CHECK_DATABASE_URL: ${{ secrets.DEPLOY_CHECK_DATABASE_URL }}
+          DEPLOY_ALERT_TELEGRAM_TOKEN: ${{ secrets.DEPLOY_ALERT_TELEGRAM_TOKEN }}
+          DEPLOY_ALERT_TELEGRAM_CHAT: ${{ secrets.DEPLOY_ALERT_TELEGRAM_CHAT }}
+          EVAL_SESSION_TOKEN: ${{ secrets.EVAL_SESSION_TOKEN }}
+          APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CI_WAIT_MINUTES: '45'
+        run: node scripts/ops/deploy-gate.mjs

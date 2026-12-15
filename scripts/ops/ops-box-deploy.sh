@@ -28,7 +28,13 @@
 #      QDRANT_BACKUP_ALIASES (default "bylaws_live nas_live"), PG_REQUIRE_READONLY
 #      (default 1: the t8 nightly dump refuses a role that can write, OWN-07),
 #      BACKUP_MIN_RECIPIENTS (default 2), DECRYPT_HOST (default trijya-7@100.72.225.89)
+# Refuses while a reindex runs or a t3 build holds the build lock (scripts/deploy-check.mjs,
+# red-team RT-P0A-14e); FORCE=1 overrides.
 set -euo pipefail
+
+if [ "${FORCE:-0}" != "1" ]; then
+  node scripts/deploy-check.mjs || { echo "ops-box-deploy: refused by deploy-check (reindex or build running, or DB unreadable); FORCE=1 to override"; exit 1; }
+fi
 
 REF="${1:-HEAD}"
 SHA="$(git rev-parse --short=12 "$REF")"
