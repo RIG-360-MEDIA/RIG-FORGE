@@ -446,6 +446,54 @@ class TestPromote(Base):
         self.assertEqual(W.cmd_promote(self.settings, type("A", (), {"dry": False})(), app=app, opener=None), 1)
 
 
+class TestPromotePause(Base):
+    """S1.08 / waiver M-15: BYLAWS_SYNC_PAUSED stops promote (no new file reaches the bylaws folder), reason logged."""
+
+    def _run(self, env):
+        import os
+        app = FakeApp()
+        app.promote = [{"id": "doc1", "sha256": "0" * 64, "fileName": "a.pdf", "state": "Uttarakhand", "target": {"server": "S", "folder": "/f"}}]
+        sent = []
+
+        class Opener:
+            def open(self, req, timeout=0):
+                sent.append(req)
+                raise AssertionError("no upload while paused")
+
+        saved = {k: os.environ.get(k) for k in ("BYLAWS_SYNC_PAUSED", "BYLAWS_SYNC_PAUSED_REASON")}
+        os.environ.update(env)
+        logged = []
+        real_log = W.log
+        W.log = lambda m: logged.append(m)
+        try:
+            rc = W.cmd_promote(self.settings, type("A", (), {"dry": False})(), app=app, opener=Opener())
+        finally:
+            W.log = real_log
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        return rc, app, sent, logged
+
+    def test_paused_skips_before_any_call(self):
+        rc, app, sent, logged = self._run({"BYLAWS_SYNC_PAUSED": "1", "BYLAWS_SYNC_PAUSED_REASON": "B1 switch window"})
+        self.assertEqual(rc, 0)
+        self.assertEqual(app.calls, [])
+        self.assertEqual(sent, [])
+        self.assertTrue(any("paused" in m and "B1 switch window" in m for m in logged), logged)
+
+    def test_value_outside_grammar_pauses(self):
+        rc, app, sent, logged = self._run({"BYLAWS_SYNC_PAUSED": "yes"})
+        self.assertEqual((rc, app.calls, sent), (0, [], []))
+        self.assertTrue(any("not in the flag grammar" in m for m in logged), logged)
+
+    def test_off_values_do_not_pause(self):
+        for v in ("", "0", "false", " False "):
+            self.assertIsNone(W.sync_paused({"BYLAWS_SYNC_PAUSED": v}), v)
+        self.assertIsNone(W.sync_paused({}))
+
+
 class TestSources(unittest.TestCase):
     def test_repository_sources_file_is_valid(self):
         sources = W.load_sources(W.HERE / "sources.json")
