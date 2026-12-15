@@ -1,0 +1,53 @@
+{
+ "n": "17",
+ "id": "wes-mah-30m-on-10m-road--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-mah-30m-on-10m-road--typo",
+  "type": "text",
+  "category": "text_rule",
+  "language": "en",
+  "question": "can i build a 30 m tall resi block on a plot that fronts a 10 m road in maharashtra?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "No. A building above 24 m needs a road of at least 12 m; up to 24 m is allowed on roads less than 12 m."
+  },
+  "variant_of": "wes-mah-30m-on-10m-road",
+  "source": {
+   "page": 148,
+   "printed_page": "132",
+   "clause": "6.10.1(ii)",
+   "status": "notified",
+   "date": "as updated to 2022-01-30",
+   "same_content": [],
+   "file": "UDCPR Updated 30.01.22 (1).pdf"
+  },
+  "evidence": [
+   {
+    "file": "UDCPR Updated 30.01.22 (1).pdf",
+    "page": 148,
+    "quote": "The building height upto 24 m. shall be allowed on roads less than 12 m. For a building having height more than 24 m., the minimum road width shall be 12m.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Uniform_byelaws_DCR.pdf, dated 27 Feb 2018 — latest version in the library [1]\n\n**The answer**\nUnder the Maharashtra Uniform Byelaws (dated 27 Feb 2018), you can build a 30 m tall residential block on a plot fronting a 10 m road, provided you meet the minimum front open space requirement [1].\n\n**Details**\n- **Applicable Road Width:** The plot fronts a 10 m road, which falls under the \"Upto 12\" m category in Table 5.1.1-A [1].\n- **Minimum Front Open Space:** The passages shown do not give the specific minimum front open space figure for roads up to 12 m wide; it should be read from Table 5.1.1-A [1].\n- **Height Provision:** The special front margin provisions for buildings higher than 36 m (e.g., 9.00 m for heights above 36 m and up to 50 m) do not apply to a 30 m building, as its height is below the 36 m threshold [1].\n\n**Conditions and exceptions**\n- The front open space must be maintained from the street line or plot boundary as specified in Table 5.1.1-A [1].\n- If the building height were to exceed 36 m, the front margin would increase based on the specific height bracket (e.g., 9.00 m for 36–50 m height), but this is not applicable to the 30 m case [1].\n\n**Related rules**\n- Figure not found in the cited document. Since the proposed height is 30 m, these specific higher margins do not apply.",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Uniform_byelaws_DCR.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "says permitted"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

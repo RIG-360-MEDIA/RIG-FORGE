@@ -1,0 +1,67 @@
+{
+ "n": "38",
+ "id": "cen-nbc-group-housing-200du-far-coverage",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-nbc-group-housing-200du-far-coverage",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "en",
+  "question": "Group housing at a net density of 200 dwelling units per hectare: maximum coverage and FAR as per NBC?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "2.00",
+   "unit": "ratio",
+   "band": "viii) 200 DU/ha",
+   "answer": "Maximum coverage 35 percent and FAR 2.00 (NBC 2016 Part 3, Table 6), unless the Master Plan provides otherwise."
+  },
+  "source": {
+   "file": "NBC_Chapter3.pdf",
+   "page": 42,
+   "clause": "Part 3, 9.6.2, Table 6",
+   "status": "model",
+   "date": "2016",
+   "same_content": [],
+   "printed_page": "42"
+  },
+  "evidence": [
+   {
+    "file": "NBC_Chapter3.pdf",
+    "page": 42,
+    "quote": "viii) 200 35 2.00",
+    "kind": "table_row",
+    "header": "Sl No. | Net Residential Density Dwelling Units/Hectare | Maximum Coverage Percent | Floor Area Ratio"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** NBC_MBBL.pdf, year 2016 — latest version in the library [3]\n\n**The answer**\nThe passages shown do not provide specific maximum ground coverage or FAR figures for group housing defined by a net density of 200 dwelling units per hectare.\n\n**Details**\n- The NBC Model Bye-Laws (2016) provide development controls for residential premises in Table 3.3, but these are based on **plot area** (e.g., 30 sq m, 50 sq m, etc.), not on net density per hectare [3].\n- Clause 3.4.6 of the NBC Model Bye-Laws (2016) addresses Low Income Housing and mentions cluster housing, providing minimum plot sizes (30 sq m or 40 sq m) and ground coverage limits (75%), but the passages shown do not give FAR or coverage for a density of 200 DU/ha [6].\n- The BIS model regulations (2023) provide a \"Purchasable Factor\" for Group Housing (0.40) for calculating charges on purchasable FAR, but this is a financial calculation factor, not a development control limit for coverage or FAR [4].\n- The BIS model regulations (2023) provide parking requirements for Group Housing (1.0 ECS/75 m² area of permissible FAR), but this is a parking standard, not a coverage or FAR limit [1].\n- The BIS model regulations (2023) provide development controls for Group Housing in **Hilly Areas** (Maximum FAR 1.40, Max Ground Coverage 40%), but the question does not specify a hilly area, and these are model regulations, not the NBC [2].\n\n**Related rules**\n- The NBC Model Bye-Laws (2016) state that for Low Income Housing, the minimum plot size shall not be less than 30 sq m [6].\n- The NBC Model Bye-Laws (2016) state that for plots below 30 sq m and not less than 15 sq m in cluster planning, ground coverage and FAR can be 100 and 200 respectively [6].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "NBC_MBBL.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not in passages"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

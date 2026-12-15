@@ -1,0 +1,82 @@
+{
+ "n": "51",
+ "id": "nor-pb-cmp-hr-600sqm--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-pb-cmp-hr-600sqm--rom",
+  "type": "numeric",
+  "category": "comparison",
+  "language": "hi-Latn",
+  "question": "600 sq m ke residential plotted house ke liye FAR aur ground coverage ki tulna kijiye: Haryana (core areas ke bahar) vs Punjab ka municipal town.",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "Haryana 100% FAR, 60% coverage; Punjab 1:1.50 FAR, 50% coverage",
+   "unit": "mixed",
+   "answer": "Haryana Building Code 2017 (above 500 to 1000 sq m): FAR 100%, ground coverage 60%. Punjab Municipal Building Bye-Laws 2018 (above 500 to 1000 sq m): FAR 1:1.50, site coverage 50%.",
+   "numbers": [
+    [
+     100,
+     1
+    ],
+    60,
+    1.5,
+    50
+   ]
+  },
+  "variant_of": "nor-pb-cmp-hr-600sqm",
+  "source": {
+   "file": "5bfb9b6b8b129Final PMBBL, 22-11-2018.pdf",
+   "doc_id": "cmxeo6sjd0012pg0zzwowjxl8",
+   "page": 35,
+   "printed_page": "35",
+   "clause": "4.4.4",
+   "status": "notified",
+   "date": "2018-11-22",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "5bfb9b6b8b129Final PMBBL, 22-11-2018.pdf",
+    "doc_id": "cmxeo6sjd0012pg0zzwowjxl8",
+    "page": 35,
+    "quote": "Above 500 to 1000 50% 6.17 M 3.0 M 1:1.50",
+    "kind": "table_row",
+    "header": "Plot Area (Square Meter) | Site Coverage | Minimum Setback Front / Rear / Side | Permissible Height | Permissible FAR"
+   },
+   {
+    "file": "The_Haryana_Building_Code_2017.pdf",
+    "doc_id": "cmxep2p28000uqx4h34zc60av",
+    "page": 37,
+    "quote": "Above 500 to 1000 square metres 60 % Single level 100 % 15.0",
+    "kind": "table_row",
+    "header": "Plot area | Maximum Ground Coverage | Permissible Basement | Maximum FAR | Height"
+   }
+  ]
+ },
+ "row": {
+  "answer": "",
+  "numeric": "missing",
+  "outcome": "abstained",
+  "answerFrom": [
+   "dev-control.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "reprint mpd2021.pdf",
+   "DRAFT.pdf",
+   "bbl_2016 SIDA.pdf",
+   "bbl_2016 SIDA.pdf",
+   "UDCPR Maharashtra 2022 PDF.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S7"
+ ]
+}

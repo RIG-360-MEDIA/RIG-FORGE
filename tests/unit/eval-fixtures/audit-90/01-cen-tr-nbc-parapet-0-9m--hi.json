@@ -1,0 +1,56 @@
+{
+ "n": "1",
+ "id": "cen-tr-nbc-parapet-0-9m--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-tr-nbc-parapet-0-9m--hi",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi",
+  "question": "क्या NBC के अनुसार छत की टेरेस पर 0.9 मीटर ऊँची पैरापेट स्वीकार्य है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "No",
+   "unit": "none",
+   "answer": "No. Parapets and handrails on terrace edges must be not less than 1.0 m and not more than 1.2 m above finished floor level (NBC 2016 Part 3, 12.11)."
+  },
+  "variant_of": "cen-tr-nbc-parapet-0-9m",
+  "source": {
+   "file": "NBC_Chapter3.pdf",
+   "page": 46,
+   "clause": "Part 3, 12.11",
+   "status": "model",
+   "date": "2016",
+   "same_content": [],
+   "printed_page": "46"
+  },
+  "evidence": [
+   {
+    "file": "NBC_Chapter3.pdf",
+    "page": 46,
+    "quote": "Parapet walls and handrails provided on the edges of roof terraces, balcony, Verandah, etc, shall not be less than 1.0 m and not more than 1.2 m in height from the finished floor level.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** NBC_Vol1.pdf, वर्ष 2016 — संशोधित: NBC AMENDMENT.pdf [2]\n\n**उत्तर**\nनहीं, राष्ट्रीय निर्माण कोड (NBC) 2016 के अनुसार, छत की टेरेस या पॉडियम स्लैब पर 0.9 मीटर ऊँची पैरापेट स्वीकार्य नहीं है; कोड में इसकी न्यूनतम ऊँचाई 1.6 मीटर निर्धारित है [2]।\n\n**विवरण**\n- **पैरापेट की ऊँचाई:** NBC 2016 के अनुच्छेद 4.6.1.2 (c) के अनुसार, जो पॉडियम स्लैब आकाश के लिए खुली है, उसे लैंडस्केप किया जा सकता है और/या मनोरंजक खुली जगह के रूप में उपयोग किया जा सकता है, शर्त यह है कि **1.6 मीटर ऊँची पैरापेट दीवार** प्रदान की जाए [2]।\n- **प्रयोज्यता:** यह प्रावधान उन पॉडियम स्लैब्स पर लागू होता है जो आकाश के लिए खुली हैं और जिन्हें लैंडस्केपिंग या खुली जगह के रूप में उपयोग किया जाता है [2]।\n\n**संबंधित नियम**\n- पॉडियम पर निर्मित इमारतों के लिए, यदि पॉडियम स्लैब आकाश के लिए खुली है, तो 1.6 मीटर ऊँची पैरापेट दीवार अनिवार्य है [2]।\n- पॉडियम की कुल ऊँचाई (रैंप के साथ) जमीन के स्तर से 30.0 मीटर से अधिक नहीं होनी चाहिए [2]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "NBC_Vol1.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "says minimum 1.6 m; gold 1.0 to 1.2 m"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

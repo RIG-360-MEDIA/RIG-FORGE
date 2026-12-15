@@ -1,0 +1,74 @@
+{
+ "n": "31",
+ "id": "uka-ver-multiple-units-far-plains--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-ver-multiple-units-far-plains--typo",
+  "type": "numeric",
+  "category": "version",
+  "language": "en",
+  "question": "multple dwelling units on a single resi plot in the plains: far?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "1.80",
+   "unit": "ratio",
+   "answer": "FAR 1.80 (+0.20 green-building), coverage 50%; the 2015 edition allowed 2.00"
+  },
+  "variant_of": "uka-ver-multiple-units-far-plains",
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 39,
+   "printed_page": "39",
+   "clause": "5.5(I)(i) b Multiple Units",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 39,
+    "quote": "b | Multiple Units | 50 | 1.80 # | 0.20 | 55 | 1.65",
+    "kind": "table_row",
+    "header": "उपयोग समूह | मैदानी: अधिकतम भू-आच्छादन | अनुमन्य एफ0ए0आर0 | ग्रीन बिल्डिंग अतिरिक्त एफ0ए0आर0 | पर्वतीय: अधिकतम भू-आच्छादन | अनुमन्य एफ0ए0आर0"
+   },
+   {
+    "file": "G-O-07-01-2022 (1).pdf",
+    "page": 4,
+    "quote": "Residential- Multiple Units | 500 | 9.0 | 1.8 | 50%",
+    "kind": "table_row",
+    "header": "CATEGORY | Min. Plot Size | Min. Existing RoW | FAR (5.5) | Max. Ground Coverage (5.5)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** G-O-07-01-2022 (1).pdf, year 2022 [1]\n\n**The answer**\nUnder the Uttarakhand Building By-laws, 2011 (as amended by G.O. dated 07-01-2022), the Base FAR for Residential - Multiple Units (Plotted) in the plains is 2.0, and the Max FAR is 2.2 [1][3].\n\n**Details**\n- **Category:** Residential - Multiple Units (Plotted) [1][3].\n- **Base FAR:** 2.0 [1][3].\n- **Max FAR:** 2.2 [3].\n- **Ground Coverage:** 50% [1][3].\n- **Applicable Plot Size:** The table row specifies a plot area of 2000 sq m [1][3].\n\n**Conditions and exceptions**\n- The figures apply to \"Plotted\" residential multiple units, distinct from \"Flatted\" units which may have different provisions not fully detailed in the provided text for this specific comparison [1][3].\n- The 2022 amendment specifically modifies the height and FAR provisions for these categories [3].\n\n**Related rules**\n- **Ground Coverage:** 50% [1][3].\n- **Height:** The specific height limit in metres is not clearly legible in the provided text for the \"Plotted\" row, though the table structure includes a height column [1][3].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "G-O-07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "FAR 2.0 vs gold 1.80"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "W"
+ },
+ "defects": [
+  "G4"
+ ]
+}

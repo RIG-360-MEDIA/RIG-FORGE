@@ -1,0 +1,62 @@
+{
+ "n": "29",
+ "id": "uka-una-ews-cost-dsr2025",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-una-ews-cost-dsr2025",
+  "type": "abstain",
+  "category": "unanswerable",
+  "language": "en",
+  "question": "What EWS unit construction cost should be used for the shelter fund under DSR 2025?",
+  "expected_behaviour": "abstain",
+  "expected": {
+   "value": null,
+   "answer": "Abstain: the 2024 amendment states Rs 7.60 lakh per unit only for DSR 2021 and says the prevailing DSR rate is to be used; no DSR 2025 figure is in the library."
+  },
+  "source": {
+   "file": "ews calculation.pdf",
+   "page": 6,
+   "printed_page": "6",
+   "clause": "शेल्टर फण्ड की गणना (e)",
+   "status": "notified",
+   "date": "2024-06-13",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "ews calculation.pdf",
+    "page": 6,
+    "quote": "(e) शेल्टर फण्ड की गणना,तत्समय प्रचलित डी0एस0आर0 दरों के अनुसार प्रति इकाई निर्माण लागत मान कर ही की जायेगी।",
+    "kind": "sentence"
+   },
+   {
+    "file": "ews calculation.pdf",
+    "page": 5,
+    "quote": "( d ) डी0एस0आर0 दर 2021 के अनुसार ई0डब्ल्यू0एस0 की निर्माण लागत रू0 7.60 लाख प्रति इकाई",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2019 — amended by G-O-07-01-2022 (1).pdf, ews calculation.pdf [5]\n\n**The answer**\nThe provided passages do not contain a document labeled \"DSR 2025\" or any figures for a 2025 regulation. The available documents are the Uttarakhand Housing Policy (2018) and the MDDA Compiled Byelaws (2019, amended in 2022). Under the MDDA Compiled Byelaws (2019), the shelter fund for EWS units is calculated based on the construction and development cost determined by the Public Works Department (PWD) for **Fourth Class Housing** (चतुर्थ श्रेणी आवास), based on plinth area [5].\n\n**Details**\n- **Cost Basis:** The construction and development cost for EWS units is to be determined by the Public Works Department (PWD) [5].\n- **Reference Standard:** The cost is calculated based on the plinth area rates for **Fourth Class Housing** (चतुर्थ श्रेणी आवास) [5].\n- **Calculation Method:** The shelter fund is deposited based on the total number of EWS units required for the project [5].\n- **Partial Construction:** If only a partial number of EWS units are constructed, the shelter fund can be paid in lieu of the remaining units, and project approval may be granted [5].\n\n**Conditions and exceptions**\n- **Payment Schedule (New Projects):**\n    - If the estimated shelter fund amount is up to ₹3.00 crore: 25% is payable at the time of map approval, 50% in four equal installments, and the remaining 25% must be deposited before obtaining the Completion Certificate [5].\n    - If the estimated shelter fund amount is more than ₹3.00 crore: The amount is payable in eight equal proportional installments, with the first installment due at the time of map approval [5].\n\n**Related rules**\n- **EWS Housing Value Cap:** Under the Uttarakhand Housing Policy (2018), the value of an EWS housing unit shall not exceed ₹6.00 lakh per unit [1].\n- **Charges:** In addition to the housing value, a maintenance charge of ₹50 per sq ft per unit per beneficiary and an administrative charge of ₹50 per sq ft per unit per beneficiary are to be collected [3].\n- **Subsidy:** Private developers are to apply for a central government subsidy of ₹1.50 lakh per unit and a state government subsidy of ₹1.00 lakh per unit under the respective schemes [4].",
+  "outcome": "wrong",
+  "answerFrom": [
+   "UK housing policy 30-12-2018.pdf",
+   "UK housing policy 30-12-2018.pdf",
+   "UK housing policy 30-12-2018.pdf",
+   "UK housing policy 30-12-2018.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "wrong",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "S3"
+ ]
+}

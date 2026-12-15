@@ -1,0 +1,71 @@
+{
+ "n": "54",
+ "id": "uka-ver-multiple-units-far-plains--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-ver-multiple-units-far-plains--hi",
+  "type": "numeric",
+  "category": "version",
+  "language": "hi",
+  "question": "मैदानी क्षेत्र में एक आवासीय भूखंड पर कई आवासीय इकाइयाँ: एफएआर (FAR) कितना होगा?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "1.80",
+   "unit": "ratio",
+   "answer": "FAR 1.80 (+0.20 green-building), coverage 50%; the 2015 edition allowed 2.00"
+  },
+  "variant_of": "uka-ver-multiple-units-far-plains",
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 39,
+   "printed_page": "39",
+   "clause": "5.5(I)(i) b Multiple Units",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 39,
+    "quote": "b | Multiple Units | 50 | 1.80 # | 0.20 | 55 | 1.65",
+    "kind": "table_row",
+    "header": "उपयोग समूह | मैदानी: अधिकतम भू-आच्छादन | अनुमन्य एफ0ए0आर0 | ग्रीन बिल्डिंग अतिरिक्त एफ0ए0आर0 | पर्वतीय: अधिकतम भू-आच्छादन | अनुमन्य एफ0ए0आर0"
+   },
+   {
+    "file": "G-O-07-01-2022 (1).pdf",
+    "page": 4,
+    "quote": "Residential- Multiple Units | 500 | 9.0 | 1.8 | 50%",
+    "kind": "table_row",
+    "header": "CATEGORY | Min. Plot Size | Min. Existing RoW | FAR (5.5) | Max. Ground Coverage (5.5)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "",
+  "numeric": "missing",
+  "outcome": "abstained",
+  "answerFrom": [
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "UK housing policy 30-12-2018.pdf",
+   "UK housing policy 30-12-2018.pdf",
+   "Uttarakhand housing policy Hindi - 1-08-2017.pdf",
+   "Uttarakhand housing policy Hindi - 1-08-2017.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": [
+  "G4"
+ ]
+}

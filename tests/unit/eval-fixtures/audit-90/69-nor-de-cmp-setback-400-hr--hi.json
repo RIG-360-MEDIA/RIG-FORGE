@@ -1,0 +1,64 @@
+{
+ "n": "69",
+ "id": "nor-de-cmp-setback-400-hr--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-de-cmp-setback-400-hr--hi",
+  "type": "numeric",
+  "category": "comparison",
+  "language": "hi",
+  "question": "400 वर्ग मीटर के आवासीय भूखंड के लिए आगे और पीछे का सेटबैक: दिल्ली बनाम हरियाणा के कोर एरिया में क्या है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "Delhi front 3 m, rear 3 m; Haryana core front 3.0 m, rear 3.0 m",
+   "unit": "m",
+   "answer": "Delhi (above 250 to 500 sq m): front 3, rear 3, side(1) 3, side(2) 0. Haryana core area (above 225 to 450 sq m): front 3.0, rear 3.0. The figures coincide.",
+   "numbers": [
+    3
+   ]
+  },
+  "variant_of": "nor-de-cmp-setback-400-hr",
+  "source": {
+   "file": "reprint mpd2021.pdf",
+   "doc_id": "cmxeo98f9003kpg0zzjl999g2",
+   "page": 50,
+   "printed_page": "45",
+   "clause": "terms and conditions (x)",
+   "status": "notified",
+   "date": "2007-02-07",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "reprint mpd2021.pdf",
+    "doc_id": "cmxeo98f9003kpg0zzjl999g2",
+    "page": 50,
+    "quote": "3 Above 250 and upto 500 3 3 3 0",
+    "kind": "table_row",
+    "header": "S.No. | Plot size | Front | Rear | Side(1) | Side(2)"
+   },
+   {
+    "file": "The_Haryana_Building_Code_2017.pdf",
+    "doc_id": "cmxep2p28000uqx4h34zc60av",
+    "page": 36,
+    "quote": "Above 225 to 450 square 3.0 3.0",
+    "kind": "table_row",
+    "header": "Area of plot | Minimum Front Setback | Minimum Rear Setback"
+   }
+  ]
+ },
+ "row": {
+  "answer": "मुझे यह फर्म की लाइब्रेरी के बायलॉज़ और कोड में नहीं मिला।\n\nखोजा गया: \"400 वर्ग मीटर के आवासीय भूखंड के लिए आगे और पीछे का सेटबैक: दिल्ली बनाम हरियाणा के कोर एरिया में क्या है?\" (setback (residential) for a 400 sq m plot)।\n\nसबसे नज़दीकी दस्तावेज़: uttarpradesh bylaws.pdf, UDCPR Updated 30.01.22 (1).pdf, reprint mpd2021.pdf। इन्हें खोलकर देख लें।\n\nमैं बायलॉज़ के सवालों का जवाब सामान्य जानकारी से नहीं देता, क्योंकि वह नियम जैसा लगता है पर नियम नहीं होता।",
+  "numeric": "missing",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

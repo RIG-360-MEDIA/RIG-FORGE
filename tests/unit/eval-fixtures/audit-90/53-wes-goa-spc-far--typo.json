@@ -1,0 +1,67 @@
+{
+ "n": "53",
+ "id": "wes-goa-spc-far--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-goa-spc-far--typo",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "en",
+  "question": "wat is the max far in a special commerical (spc) zone in goa?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "300",
+   "unit": "ratio",
+   "band": "SPC (Special Commercial)",
+   "answer": "FAR 300 (i.e. 3.0 as printed 300); row inserted by amendment dated 25-09-2018."
+  },
+  "variant_of": "wes-goa-spc-far",
+  "source": {
+   "page": 80,
+   "printed_page": "66",
+   "clause": "6A.4 Table-VIII (inserted 25-09-2018)",
+   "status": "notified",
+   "date": "as amended to 2018-09-25",
+   "same_content": [],
+   "file": "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf"
+  },
+  "evidence": [
+   {
+    "file": "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+    "page": 80,
+    "quote": "SPC (Special Commercial) 10.00m 40% 300 10.00m 32.00m",
+    "kind": "table_row",
+    "header": "ZONE | Min. width of road | Max. perm. Coverage | Max. perm. F.A.R. | Min. front setback | Max. perm. height"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf, year 2018 — latest version in the library [2]\n\n**The answer**\nFigure not found in the cited document.\n\n**Details**\n- **FAR:** figure not found in the cited document.\n- **Zone Definition:** The Special Commercial Zone is one of two additional land use zones introduced in the Outline Development Plan, alongside the Special Residential Zone [2].\n- **Applicability:** This FAR applies specifically to the Special Commercial Zone (SPC) as defined in the Outline Development Plan [1][2].\n\n**Conditions and exceptions**\n- **Parking Stilts:** In SPC zones, two stilts for parking are allowed free of FAR and are also excluded from the calculation of building height [1].\n- **Access Relaxation:** The provision for a 10.00 meter right of way may be relaxed for redevelopment proposals where there is no scope for road expansion, provided a minimum 8.00 meter access is available [1].\n- **Front Setback Relaxation:**\n    - For plots with a depth up to 50 meters, the front setback may be relaxed to a minimum of 7.00 meters on special circumstances due to practical difficulties in redeveloping existing buildings [1].\n    - For plots with a depth less than 30 meters, the front setback may be relaxed to a minimum of 5.00 meters on special circumstances, subject to the approval of the Town and Country Planning Board and the Government [1].\n\n**Related rules**\n- **Special Residential Zone (SPR):** figure not found in the cited document.\n- **Parking in SPR:** Similar to SPC, two stilts for parking are allowed free of FAR and free from building height calculation in SPR zones [1].",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf",
+   "Gldbcr_2010_original-_Amm2018sept-with_appeal-fee.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "figure not found"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": [
+  "G5",
+  "S8"
+ ]
+}

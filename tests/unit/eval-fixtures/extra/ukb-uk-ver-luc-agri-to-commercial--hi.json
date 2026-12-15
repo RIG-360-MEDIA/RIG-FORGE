@@ -1,0 +1,60 @@
+{
+ "n": "extra",
+ "id": "ukb-uk-ver-luc-agri-to-commercial--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-uk-ver-luc-agri-to-commercial--hi",
+  "type": "numeric",
+  "category": "version",
+  "language": "hi",
+  "question": "मास्टर प्लान क्षेत्र में कृषि भूखंड को व्यावसायिक दर्शाया जाना है - भू-उपयोग परिवर्तन शुल्क (change-of-use fee) कितना लगेगा?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "15",
+   "unit": "percent of circle rate of the plot",
+   "answer": "15% of circle rate (G.O. 1651 of 2021, row 1, column व्यावसायिक)."
+  },
+  "variant_of": "ukb-uk-ver-luc-agri-to-commercial",
+  "source": {
+   "file": "Adobe Scan 06-Oct-2021 (9).pdf",
+   "doc_id": "cmxeodgrd007wpg0zpc7d33iu",
+   "page": 1,
+   "printed_page": null,
+   "clause": "para 2 table",
+   "status": "notified",
+   "date": "2021-10-06",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Adobe Scan 06-Oct-2021 (9).pdf",
+    "doc_id": "cmxeodgrd007wpg0zpc7d33iu",
+    "page": 1,
+    "quote": "1. कृषि एवं हरित क्षेत्र – 10 10 15 15 15 15",
+    "kind": "table_row",
+    "read_from": "page image (scan)",
+    "header": "क्र.सं | महायोजना में भू-उपयोग | कृषि एवं हरित क्षेत्र | परिवहन एवं संचार | मनोरंजन एवं पर्यटन | सार्वजनिक एवं अर्द्ध सार्वजनिक | आवासीय | औद्योगिक | व्यावसायिक (भू-उपयोग परिवर्तन शुल्क की दरें: भू-खण्ड पर सर्किल रेट का प्रतिशत)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** Adobe Scan 06-Oct-2021 (9).pdf, दिनांक 06 अक्टूबर 2021 — लाइब्रेरी में नवीनतम संस्करण [5]\n\n**उत्तर**\nउत्तराखंड के 06 अक्टूबर 2021 के शासनादेश के अनुसार, मास्टर प्लान क्षेत्र में कृषि भू-खण्ड को व्यावसायिक भू-उपयोग में बदलने के लिए भू-उपयोग परिवर्तन शुल्क **15%** (सर्किल रेट का) लगेगा [5]।\n\n**विवरण**\n- **लागू पंक्ति:** भू-उपयोग परिवर्तन शुल्क की दरों की तालिका में, 'महायोजना में एवं हरित क्षेत्र' (Master Plan area) के अंतर्गत 'कृषि एवं कक' (Agriculture) से 'व्यवसायिक' (Commercial) में परिवर्तन [5]।\n- **शुल्क दर:** 15% (सर्किल रेट का प्रतिशत) [5]।\n- **नोट:** तालिका में 'महायोजना में एवं हरित क्षेत्र' के लिए कृषि से व्यावसायिक में परिवर्तन की दर स्पष्ट रूप से 15% दी गई है [5]।\n\n**संबंधित नियम**\n- यह दर 06 अक्टूबर 2021 के शासनादेश (संख्या- 1895/5/आ0-2016-11 (एलू0यू0सी0) / 03-2016, दिनांक: 28.12.2016 तथा शासनादेश संख्या-1196/5-2/11(एलू0यू0सी0) / 03--2016, दिनांक: 06.09.2019 के संशोधन के बाद) के अनुसार है [5]।\n- उक्त शासनादेशों के अन्य प्राविधान/शर्तें यथावत् रहेंगी [5]।",
+  "numeric": "fatal_wrong_unit",
+  "outcome": "wrong",
+  "answerFrom": [
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "Adobe Scan 06-Oct-2021 (9).pdf",
+   "ots 2021.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": null,
+ "defects": [
+  "S4"
+ ]
+}

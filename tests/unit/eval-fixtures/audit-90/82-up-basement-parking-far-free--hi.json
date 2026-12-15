@@ -1,0 +1,71 @@
+{
+ "n": "82",
+ "id": "up-basement-parking-far-free--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-basement-parking-far-free--hi",
+  "type": "text",
+  "category": "multi_hop",
+  "language": "hi",
+  "question": "सेटबैक लाइन के भीतर बेसमेंट जिसका उपयोग केवल कार पार्किंग के लिए है, क्या ऑफिस भवन में एफएआर (FAR) में गिना जाएगा?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "No",
+   "unit": "boolean",
+   "answer": "No. Parking lots and garages in basements are permissible and free of FAR (3.3.3.1(iv)(b)); the FAR exemption table row 7a marks it N for all uses."
+  },
+  "variant_of": "up-basement-parking-far-free",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 69,
+   "printed_page": "68",
+   "clause": "3.3.3.1 (iv)"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 69,
+    "quote": "(iv) Following uses shall be permissible and free of FAR.",
+    "kind": "sentence"
+   },
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 54,
+    "quote": "7a Parking lot and garages N N N N N N N",
+    "kind": "table_row",
+    "header": "Sl. | Q: Is the structure included in FAR calculation? | Residential – Single/Multi-unit | Residential – Group Housing | Commercial/ Mixed Use | Office Buildings | Institutional | Industrial | Other"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** uttarpradesh bylaws.pdf, दिनांक 03 जुलाई 2025 — लाइब्रेरी में नवीनतम संस्करण [9]\n\n**उत्तर**\nउत्तर प्रदेश की इमारत निर्माण और विकास उप-विनियमों (03 जुलाई 2025) के अनुसार, सेटबैक लाइन के भीतर बनाए गए बेसमेंट का उपयोग केवल कार पार्किंग के लिए किया जाता है, तो उसे एफएआर (FAR) में गिना **नहीं** जाएगा [9]।\n\n**विवरण**\n- **परिभाषा और नियम:** उप-विनियमों की धारा 3.3.3.1 (iv) में स्पष्ट रूप से उल्लेख किया गया है कि निम्नलिखित उपयोगों को अनुमत किया गया है और वे एफएआर (FAR) से मुक्त (free of FAR) हैं [9]।\n- **पार्किंग का स्थान:** इस सूची में 'b. Parking lots and garages' (पार्किंग लॉट और गैराज) शामिल है [9]।\n- **बेसमेंट की सीमाएँ:** बेसमेंट को सामान्यतः निर्धारित सेटबैक के भीतर, अधिकतम तीन स्तरों तक बनाया जा सकता है [9]।\n- **संरचनात्मक सुरक्षा:** बेसमेंट की निर्माण की अनुमति तभी दी जाएगी जब प्लॉट की सभी सीमाओं से न्यूनतम 2 मीटर की दूरी बनाए रखी जाए और पड़ोसी संपत्तियों की संरचनात्मक सुरक्षा सुनिश्चित की जाए [9]।\n\n**संबंधित नियम**\n- **स्टिल्ट पार्किंग:** यदि पार्किंग के लिए स्टिल्ट (stilt) का उपयोग किया जाता है, तो उसे भी एफएआर में गिना नहीं जाता है, लेकिन इसे इमारत की ऊंचाई में शामिल किया जाता है [6]।\n- **कवर पार्किंग:** यदि स्टिल्ट पर कवर पार्किंग (चारों ओर से ढकी हुई) किसी अन्य उद्देश्य के लिए उपयोग की जाती है, तो उसे एफएआर में गिना जाएगा [6]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "not counted in FAR"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": []
+}

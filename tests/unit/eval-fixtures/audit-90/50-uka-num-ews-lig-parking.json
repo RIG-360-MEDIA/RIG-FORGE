@@ -1,0 +1,71 @@
+{
+ "n": "50",
+ "id": "uka-num-ews-lig-parking",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-num-ews-lig-parking",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "en",
+  "question": "Affordable housing block with 40 LIG and 40 EWS flats: minimum open parking ECS?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "15",
+   "unit": "ECS",
+   "computed": true,
+   "inputs": {
+    "lig_units": 40,
+    "lig_units_per_ecs": 4,
+    "ews_units": 40,
+    "ews_units_per_ecs": 8
+   },
+   "answer": "LIG 40/4 = 10 ECS + EWS 40/8 = 5 ECS = 15 ECS of open parking (7.4(VII))"
+  },
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 73,
+   "printed_page": "73",
+   "clause": "7.4(VII)",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 73,
+    "quote": "पार्किंग हेतु LIG में प्रति 4 आवासीय इकाई पर एक ई0सी0एस0 व EWS में प्रति 8 आवासीय इकाई पर एक ई0सी0एस0 की दर से खुली पार्किंग के रूप में पार्किंग स्पेस का प्रावधान किया जाना अनिवार्य होगा।",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** G-O-07-01-2022 (1).pdf, year 2022 [2]\n\n**The answer**\nThe provided passages do not specify the minimum number of open parking spaces (ECS) required for an affordable housing block with 40 LIG and 40 EWS flats.\n\n**Details**\n- Passage [2] and [3] mention \"Affordable Housing\" and \"EWS\" categories in the context of FAR (Floor Area Ratio) and height limits, but do not provide parking space counts.\n- Passage [5] and [6] discuss parking *waivers* (shaman) and *fees* (parking charges) in lieu of parking for residential and commercial buildings, specifically mentioning 50% parking waivers and calculations based on circle rates, but they do not state the baseline number of parking spaces required per flat or per unit.\n- Passage [4] states that adequate car/bus parking arrangements are mandatory for hotels/commercial residential buildings, but does not give a specific figure for affordable housing flats.\n\n**Conditions and exceptions**\n- Passages [5] and [6] state that for residential and commercial buildings, a 50% waiver of parking may be allowed if a fee is paid (calculated as 100% or 150% of the circle rate depending on plot size and building type), but this is a waiver provision, not the base requirement.\n- Passage [6] notes that for plots larger than 50.0 sq m, 50% parking is mandatory, and the remaining 50% can be waived by paying a fee. The passages shown do not define what \"50% parking\" means in terms of spaces per flat.\n\n**Related rules**\n- Figure not found in the cited document.\n- Passage [4] requires adequate parking for hotels/commercial residential, but no specific ECS figure is given for LIG/EWS flats.\n\nSince none of the passages provide the specific minimum number of open parking spaces (ECS) for LIG/EWS flats, the answer is:",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "New doc 17-Apr-2021 12.19 pm.pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not specified"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

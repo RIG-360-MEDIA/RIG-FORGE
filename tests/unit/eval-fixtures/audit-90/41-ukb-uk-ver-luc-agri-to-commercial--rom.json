@@ -1,0 +1,67 @@
+{
+ "n": "41",
+ "id": "ukb-uk-ver-luc-agri-to-commercial--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-uk-ver-luc-agri-to-commercial--rom",
+  "type": "numeric",
+  "category": "version",
+  "language": "hi-Latn",
+  "question": "Master plan area me agricultural plot ko commercial dikhana hai - change-of-use fee kitni lagegi?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "15",
+   "unit": "percent of circle rate of the plot",
+   "answer": "15% of circle rate (G.O. 1651 of 2021, row 1, column व्यावसायिक)."
+  },
+  "variant_of": "ukb-uk-ver-luc-agri-to-commercial",
+  "source": {
+   "file": "Adobe Scan 06-Oct-2021 (9).pdf",
+   "doc_id": "cmxeodgrd007wpg0zpc7d33iu",
+   "page": 1,
+   "printed_page": null,
+   "clause": "para 2 table",
+   "status": "notified",
+   "date": "2021-10-06",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Adobe Scan 06-Oct-2021 (9).pdf",
+    "doc_id": "cmxeodgrd007wpg0zpc7d33iu",
+    "page": 1,
+    "quote": "1. कृषि एवं हरित क्षेत्र – 10 10 15 15 15 15",
+    "kind": "table_row",
+    "read_from": "page image (scan)",
+    "header": "क्र.सं | महायोजना में भू-उपयोग | कृषि एवं हरित क्षेत्र | परिवहन एवं संचार | मनोरंजन एवं पर्यटन | सार्वजनिक एवं अर्द्ध सार्वजनिक | आवासीय | औद्योगिक | व्यावसायिक (भू-उपयोग परिवर्तन शुल्क की दरें: भू-खण्ड पर सर्किल रेट का प्रतिशत)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** UKSIDA (English translation) 07-01-2022 (1).pdf, year 2022 — latest version in the library [1]\n\n**The answer**\nThe provided passages do not contain a fee schedule for \"change of use\" (specifically converting agricultural land to commercial use) or a specific fee for \"Master Plan\" areas. The documents list fees for map applications, building permits, supervision, and parking, but not for land use conversion [1][2][5][6].",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "NEW BYLAWS 2019.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no change-of-use fee found"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

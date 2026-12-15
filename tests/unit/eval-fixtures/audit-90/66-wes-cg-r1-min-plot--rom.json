@@ -1,0 +1,51 @@
+{
+ "n": "66",
+ "id": "wes-cg-r1-min-plot--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-cg-r1-min-plot--rom",
+  "type": "text",
+  "category": "fact",
+  "language": "hi-Latn",
+  "question": "Naya Raipur development plan regulations (Hindi, Chhattisgarh): central residential zone R1 me minimum plot size kya hai, aur kya wahan amalgamation ya subdivision allowed hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "18 sq m (width at least 3 m)",
+   "unit": "sqm",
+   "answer": "Minimum plot 18 sq m with width of at least 3 m; amalgamation and sub-division are not permitted in this zone."
+  },
+  "variant_of": "wes-cg-r1-min-plot",
+  "source": {
+   "page": 17,
+   "printed_page": "17",
+   "clause": "9.1.1",
+   "status": "guidance",
+   "same_content": [],
+   "file": "tbp Final DCR- Sign copy.PDF"
+  },
+  "evidence": [
+   {
+    "file": "tbp Final DCR- Sign copy.PDF",
+    "page": 17,
+    "quote": "भूखंड का न्यूनतम आकार – 18 वर्ग मीटर, जिसमें चौड़ाई कम से कम 3 मीटर होगी। इस क्षेत्र में संयुक्तीकरण और/या उप-विभाजन की अनुमति नहीं होगी।",
+    "kind": "sentence",
+    "read_via": "page image (scan)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the Chhattisgarh bylaws in the firm's library.\n\nSearched for: \"Naya Raipur development plan regulations (Hindi, Chhattisgarh): central residential zone R1 me minimum plot size kya hai, aur kya wahan amalgamation ya subdivision allowed hai?\" (needs residential).\n\nClosest documents: 02112018030008_10-2-18Building_Bye_Laws_cg.pdf. Open them to check.\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": [
+  "G3"
+ ]
+}

@@ -1,0 +1,69 @@
+{
+ "n": "14",
+ "id": "ukb-ddn-rule-petrol-pump-residential--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ddn-rule-petrol-pump-residential--rom",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi-Latn",
+  "question": "Dehradun me residential zone me mere plot par petrol pump - kya allowed hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "प्राधिकरण बोर्ड के अनुमोदनोपरान्त अनुमन्य",
+   "unit": null,
+   "answer": "Only with Authority board approval: petrol-diesel filling stations are in list 1.2 'permissible after Authority board approval' of the residential zone (revised 2013)."
+  },
+  "variant_of": "ukb-ddn-rule-petrol-pump-residential",
+  "source": {
+   "file": "zoning_amendment.pdf",
+   "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+   "page": 5,
+   "printed_page": null,
+   "clause": "Annexure I, 1.2",
+   "status": "notified",
+   "date": "2013-11-20",
+   "same_content": [
+    "zoning_amendment.pdf (cmxeos827001mbg3wibv56i8k, byte-identical)",
+    "zoning_amendment.pdf (cmxeosmqx0022bg3wcmrbapfv, byte-identical)",
+    "ammended_zoning_regulations_and_road_width.pdf (cmxeoh9qj00bspg0zj3s3brpa) p.3 (same annexure pages without the cover notification)",
+    "zoning_amendment 2.pdf (cmxeottxl003cbg3whfazxmsv) p.2 (annotated copy)"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "zoning_amendment.pdf",
+    "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+    "page": 5,
+    "quote": "1.2 प्राधिकरण बोर्ड के अनुमोदनोपरान्त अनुमन्य : बारातघर, रेस्टोरेन्ट, आडिटोरियम, रैन बसेरा, पेट्रोल-डीजल फिलिंग स्टेशन",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2019 — amended by G-O-07-01-2022 (1).pdf, ews calculation.pdf [1]\n\n**The answer**\nUnder the Uttarakhand Building Bylaws (2019), a petrol pump is **not allowed** in a residential zone [1][2].\n\n**Details**\n- The bylaws specify that filling stations (petrol/diesel/LPG) are permitted only on roads other than national and state highways, and their permissibility is strictly tied to the land-use regulations defined in the Master Plan [1].\n- The bylaws explicitly state that construction of a filling station is **not permitted** in land uses other than those designated for such use in the Master Plan [1].\n- Since a residential zone is not a designated land use for fuel dispensing, it falls under the prohibition for \"other land uses\" [1].\n\n**Conditions and exceptions**\n- Even in permitted zones, filling stations must adhere to specific safety distances from other structures, such as a minimum of 7.6 m from site boundaries, buildings, or fixed sources of ignition [1].\n- The presence of any obstruction that prevents clear visibility of vehicles entering or exiting the filling station from the road is prohibited [2].\n- Provisions of the Indian Petroleum and Explosives Act also apply [2].\n\n**Related rules**\n- The passages shown do not provide for any exemption or special permission for petrol pumps in residential zones; the restriction is based on the Master Plan's land-use classification [1].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "G.O.V-2-आ0-2016-60(आ0)2015.pdf",
+   "ZONE8.pdf",
+   "ZONE3.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "says not allowed; gold allowed with Authority board approval"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

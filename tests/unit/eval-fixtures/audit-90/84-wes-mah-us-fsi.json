@@ -1,0 +1,47 @@
+{
+ "n": "84",
+ "id": "wes-mah-us-fsi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-mah-us-fsi",
+  "type": "clarify",
+  "category": "underspecified",
+  "language": "en",
+  "question": "What is the maximum FSI for a residential plot in Maharashtra?",
+  "expected_behaviour": "clarify",
+  "missing": [
+   "authority",
+   "road_width"
+  ],
+  "evidence": []
+ },
+ "row": {
+  "answer": "**Source:** UDCPR Updated 30.01.22 (1).pdf, dated 30 Jan 2022 — latest version in the library [3]\n\n**The answer**\nUnder the Maharashtra Urban and Regional Development and Planning (UDCPR) Regulations, 2020 (dated 30 Jan 2022), the basic FSI for a residential plot of 1,000 sq. m. and above is 1.25 [3]. The passages do not provide a single universal \"maximum\" FSI for all residential plots, as it varies by plot size, zone, and specific conditions (e.g., CBD, Industrial Zone conversion, or Metro Rail proximity) [1][2][3][6].\n\n**Details**\n- **Basic FSI (Residential Zone):** For plots admeasuring 1,000 sq. m. and above (including amalgamated plots), the basic FSI is 1.25, applicable in both congested and non-congested areas irrespective of road width [3].\n- **Industrial Zone Conversion (I to R):** For closed industrial units in the Industrial Zone (excluding leased plots by NIT/NMC), residential use is permitted with the permissible FSI of the Residential Zone, subject to a premium of 15% of the developed land rate [2].\n- **Leased Industrial Plots (NIT/NMC):** For industrial plots leased out by the Planning Authority, the permissible FSI for purely commercial use is 2.5 and for mixed use is 2.00, subject to premiums of 15% for residential and 20% for commercial components [2].\n- **CBD Additional FSI:** In the Central Business District (CBD), residential development is allowed up to a maximum of 30% of the permissible FSI as per Regulation No. 6.3 (Table No. 6-G), provided the permissible FSI under Table 6-G is utilized first [1].\n- **Metro Rail Proximity:** Additional FSI may be granted for development in the Nagpur Metro Rail Corridor (NMRC) based on minimum tenement density, calculated as Gross Plot Area × Maximum Proposed FSI for Residential use × 200 Tenements per Hectare [6].\n\n**Conditions and exceptions**\n- **CBD Restrictions:** In the CBD, additional FSI under specific regulations is not permissible for residential user/development beyond the 30% limit mentioned above [1].\n- **Premiums:** Additional FSI in the CBD requires a premium of 50% of the Annual Statement of Rates (ASR) for land [1]. I-to-R conversions require a premium of 15% of the developed land rate [2].\n- **Inclusive Housing:** Provisions for Inclusive Housing do not apply to development in the CBD [1].\n- **Tenement Density:** If the proposed tenement density in the NMRC is less than the stipulated minimum, an additional premium is chargeable on the total additional FSI availed beyond the basic permissible FSI [6].\n\n**Related rules**\n- **Ancillary Area FSI:** For residential buildings with mixed-use, the extent of ancillary area FSI is up to 80% of the non-residential use, and no separate calculation is required for this ancillary area FSI [4].\n- **Affordable Housing:** In housing schemes where 20% or more of the basic FSI is required for EWS/LIG tenements, the landowner/developer may utilize 1/4th of this 20% FSI for service quarters [5].\n- **Height Limits:** In specific zones like T-2 and T-3 (treated as Residential Zone), the building height shall not exceed 16 m [8]. In T-4 zones (Hill Stations), the maximum height for residential use is 12.00 m [8].",
+  "outcome": "wrong",
+  "answerFrom": [
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "says no single maximum; sets out cases (gold null)"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "G1",
+  "G6"
+ ]
+}

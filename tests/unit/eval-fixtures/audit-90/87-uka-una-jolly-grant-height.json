@@ -1,0 +1,51 @@
+{
+ "n": "87",
+ "id": "uka-una-jolly-grant-height",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-una-jolly-grant-height",
+  "type": "abstain",
+  "category": "unanswerable",
+  "language": "en",
+  "question": "Building in the approach funnel of Jolly Grant airport, Dehradun - how tall can it be?",
+  "expected_behaviour": "abstain",
+  "expected": {
+   "value": null,
+   "answer": "Abstain on a figure: the bye-laws defer heights in aerodrome landing/take-off zones to the aerodrome/airport authority's rules, which are not in the library."
+  },
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 33,
+   "printed_page": "33",
+   "clause": "5.1(I) NOTE",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 33,
+    "quote": "NOTE:- For buildings within the landing and take off zones of air craft in the vicinity of aerodrome/ airport, the maximum height of the building shall be regulated by the rules for the construction of buildings in the vicinity of aerodromes by the competent Aerodrome/ airport Authority.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the Uttarakhand bylaws in the firm's library.\n\nSearched for: \"Building in the approach funnel of Jolly Grant airport, Dehradun - how tall can it be?\".\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "outcome": "correct",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "G2"
+ ]
+}

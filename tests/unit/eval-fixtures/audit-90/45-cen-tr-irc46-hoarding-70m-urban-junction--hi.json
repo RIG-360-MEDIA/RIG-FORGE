@@ -1,0 +1,52 @@
+{
+ "n": "45",
+ "id": "cen-tr-irc46-hoarding-70m-urban-junction--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-tr-irc46-hoarding-70m-urban-junction--hi",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi",
+  "question": "शहरी सड़क: क्या IRC:46 के अनुसार जंक्शन से 70 मीटर की दूरी पर होर्डिंग लगाई जा सकती है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "Yes, in urban areas (limit may be reduced to 50 m)",
+   "unit": "none",
+   "answer": "Yes in principle: the 100 m limit from a junction may be reduced to 50 m in urban areas, provided the other conditions are met (IRC:46-1972, 3.1.1(1)). On a rural road 70 m would be too close."
+  },
+  "variant_of": "cen-tr-irc46-hoarding-70m-urban-junction",
+  "source": {
+   "file": "policy roadside ad irc.gov.in.046.1972.pdf",
+   "page": 5,
+   "clause": "IRC:46-1972, 3.1.1(1)",
+   "status": "guidance",
+   "date": "1972",
+   "same_content": [],
+   "printed_page": "3"
+  },
+  "evidence": [
+   {
+    "file": "policy roadside ad irc.gov.in.046.1972.pdf",
+    "page": 5,
+    "quote": "at or within 100 m of any road junction, bridge or another crossing. In urban areas, this distance may be reduced to 50 m, provided there is no conflict with the requirements stated further on;",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "मुझे यह फर्म की लाइब्रेरी के बायलॉज़ और कोड में नहीं मिला।\n\nखोजा गया: \"शहरी सड़क: क्या IRC:46 के अनुसार जंक्शन से 70 मीटर की दूरी पर होर्डिंग लगाई जा सकती है?\" (road width)।\n\nसबसे नज़दीकी दस्तावेज़: NEC 2023 is.sp.30.pdf, NBC_Chapter3.pdf। इन्हें खोलकर देख लें।\n\nमैं बायलॉज़ के सवालों का जवाब सामान्य जानकारी से नहीं देता, क्योंकि वह नियम जैसा लगता है पर नियम नहीं होता।",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": [
+  "G3",
+  "G4"
+ ]
+}

@@ -1,0 +1,48 @@
+{
+ "n": "90",
+ "id": "cen-fp-ecsbc-residential-retv",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-fp-ecsbc-residential-retv",
+  "type": "abstain",
+  "category": "false_premise",
+  "language": "en",
+  "question": "What RETV limit does ECSBC 2024 set for apartment buildings?",
+  "expected_behaviour": "abstain",
+  "expected": {
+   "answer": "ECSBC 2024 does not cover residential buildings, so it sets no RETV for apartments. The RETV limit is in Eco-Niwas Samhita 2024 (15 W/m2)."
+  },
+  "source": {
+   "file": "ECSBC 2024.pdf",
+   "page": 42,
+   "clause": "ECSBC 2024, 2 Scope",
+   "status": "model",
+   "date": "2024",
+   "same_content": [],
+   "printed_page": "28"
+  },
+  "evidence": [
+   {
+    "file": "ECSBC 2024.pdf",
+    "page": 42,
+    "quote": "Buildings intended for residential purposes are not covered under this Code.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the bylaws and codes in the firm's library.\n\nSearched for: \"What RETV limit does ECSBC 2024 set for apartment buildings?\" (needs residential).\n\nClosest documents: NEC 2023 is.sp.30.pdf, SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf, ECSBC 2024.pdf. Open them to check.\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "outcome": "correct",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "G2"
+ ]
+}
