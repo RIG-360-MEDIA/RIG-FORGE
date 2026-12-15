@@ -1184,13 +1184,13 @@ const shownPassages = (r: RagRetrieval) => r.passages.slice(0, passagesInContext
  */
 export function finalBylawsAnswer(text: string, r: RagRetrieval, question: string): string {
   const guard = figureGuard(() => {})
-  guard.push(text)
+  // PR-C (lib/rag/v2/absence.ts): only with RAG_RETRIEVAL_V2 and RAG_ABSENCE_REWRITE on. Applied to the
+  // draft before the figure check, so the check and the trace hooks (#33) below stay as on main (RT-B-10).
+  guard.push(absenceRewriteEnabled() ? withoutAbsenceClaims(text).text : text)
   guard.end()
   const shown = shownPassages(r)
   const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
-  // PR-C (lib/rag/v2/absence.ts): only with RAG_RETRIEVAL_V2 and RAG_ABSENCE_REWRITE on.
-  const honest = absenceRewriteEnabled() ? withoutAbsenceClaims(verified).text : verified
-  return withSourceLines(honest, shown, question)
+  return withSourceLines(verified, shown, question)
 }
 
 /** Gap D3: the draft cites a passage, states at least one figure, and every figure is in a passage it cites. */
