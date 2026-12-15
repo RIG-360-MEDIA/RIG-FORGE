@@ -18,6 +18,8 @@ Checks
   search           production /api/health/search, hourly (also proves the question log can be written)
   providers        production /api/health/providers, hourly: some provider can answer; every key valid
   recall           production /api/health/recall, daily: known questions find their documents
+  alert files      AL-xx.json written by the measurement jobs (nightly run, shelf / rules /
+                   registry replays, t3 guards) in ~/forge-ops/alerts and from-t3/alerts
 
 Alert channel: the RIG Telegram bot already used by ROBIN on this box
 (~/.config/robin-alerts/telegram.env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID);
@@ -190,6 +192,32 @@ def check_local_drift(ops_dir: Path = OPS) -> Result:
     return Result("drift_t8", not changed, f"t8 ops scripts differ from the deploy: {', '.join(changed)}" if changed else "t8 ops scripts match the deploy", "warn")
 
 
+def check_alert_files(alerts_dir: Path, at: datetime) -> list[Result]:
+    """Alert files written by the measurement jobs (nightly run, replays, t3 guards;
+    plan D-13). One file per alert id: {id, ok, severity, msg, at, maxAgeH}. A file
+    older than its maxAgeH means the job stopped reporting: that is an alert too."""
+    out: list[Result] = []
+    if not alerts_dir.is_dir():
+        return out
+    for f in sorted(alerts_dir.glob("AL-*.json")):
+        data = read_json(f)
+        key = f"alert_{f.stem}"
+        if not isinstance(data, dict) or not str(data.get("id", "")).startswith("AL-"):
+            out.append(Result(key, False, f"{f.stem}: alert file unreadable", "warn"))
+            continue
+        sev = "crit" if data.get("severity") == "crit" else "warn"
+        t = parse_time(data.get("at"))
+        try:
+            max_h = float(data.get("maxAgeH") or DAILY_H)
+        except (TypeError, ValueError):
+            max_h = float(DAILY_H)
+        if t is None or at - t > timedelta(hours=max_h):
+            out.append(Result(key, False, f"{data['id']}: the job behind this alert has not reported for {age_text(t, at)} (limit {max_h:g} h)", "warn"))
+            continue
+        out.append(Result(key, bool(data.get("ok")), f"{data['id']} {str(data.get('msg') or '')[:300]}", sev))
+    return out
+
+
 # ── checks on production ───────────────────────────────────────────────────
 
 def app_get(app_url: str, secret: str, path: str, timeout: float = 150) -> tuple[int, dict]:
@@ -296,6 +324,8 @@ def gather(at: datetime, state: dict, force_app: bool) -> list[Result]:
     results.append(check_job("drill_offbox", read_json(FROM_T3 / "offbox-drill.json"), 35 * 24, at, "Qdrant restore drill (off-box copy)"))
     results.append(check_job("drill_pg", read_json(OPS / "pg-drill.json"), 8 * 24, at, "database restore drill"))
     results.append(check_job("drift_t3", read_json(FROM_T3 / "drift.json"), DAILY_H, at, "t3 connector drift check"))
+    results += check_alert_files(OPS / "alerts", at)
+    results += check_alert_files(FROM_T3 / "alerts", at)
 
     env = read_env(MONITOR_ENV)
     app, secret = env.get("APP_URL", "https://rig-forge.onrender.com"), env.get("CRON_SECRET", "")
