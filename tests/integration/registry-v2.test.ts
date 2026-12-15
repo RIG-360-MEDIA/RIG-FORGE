@@ -143,12 +143,10 @@ test('v2: defaults and checks on the new tables', { skip }, async () => {
     await refused(db.$executeRawUnsafe(`INSERT INTO "RagCopyCluster" ("id", "organizationId", "collection", "method") VALUES ($1, $2, 'bylaws', 'fuzzy')`, `${org}-c2`, org), /RagCopyCluster_method_valid/)
     await refused(db.$executeRawUnsafe(`INSERT INTO "RagCopyCluster" ("id", "organizationId", "collection", "method") VALUES ($1, $2, 'bylaws', 'exact')`, `${org}-c3`, org), /RagCopyCluster_exact_needs_hash/)
 
-    // Table review queue and page quality exist with their defaults.
+    // Table review queue exists with its defaults (page_quality belongs to #39's 2026-12-15-page-quality.sql).
     await db.$executeRawUnsafe(`INSERT INTO "RagTableReview" ("id", "organizationId", "documentId", "page", "failedChecks") VALUES ($1, $2, $3, 13, ARRAY['header_count'])`, `${org}-t1`, org, `${org}-d`)
     const t = await db.$queryRawUnsafe<Array<{ status: string; priority: number }>>(`SELECT "status", "priority" FROM "RagTableReview" WHERE "id" = $1`, `${org}-t1`)
     assert.deepEqual({ ...t[0] }, { status: 'open', priority: 3 })
-    await db.$executeRawUnsafe(`INSERT INTO page_quality (organization_id, doc_id, page, route) VALUES ($1, $2, 1, 'keep')`, org, `${org}-d`)
-    await db.$executeRawUnsafe(`DELETE FROM page_quality WHERE organization_id = $1`, org)
   } finally {
     await cleanup(db, org)
     await db.$disconnect()

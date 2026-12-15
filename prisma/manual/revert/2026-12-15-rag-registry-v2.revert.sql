@@ -6,7 +6,6 @@
 -- separate decision).
 
 DROP TABLE IF EXISTS public."RagTableReview";
-DROP TABLE IF EXISTS public.page_quality;
 DROP TABLE IF EXISTS public."RagCopyCluster";
 DROP TABLE IF EXISTS public."RagFieldValue";
 DROP FUNCTION IF EXISTS public.rag_field_value_one_approved();
