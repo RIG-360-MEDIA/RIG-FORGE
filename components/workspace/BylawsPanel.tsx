@@ -1,11 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import SafeMarkdown from '@/components/markdown/SafeMarkdown'
 import { FileSearch, ScrollText, Search } from 'lucide-react'
 
 import SourceDetails from '@/components/assistant/SourceDetails'
 import FeedbackBar from '@/components/assistant/FeedbackBar'
+import ClarifyTurn from '@/components/assistant/p5/ClarifyTurn'
+import P5Markdown from '@/components/assistant/p5/P5Markdown'
+import { parseClarifyTurn } from '@/lib/ui/p5/clarify-turn'
+import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import BylawsDocumentList, { documentDateText } from '@/components/workspace/BylawsDocumentList'
 import PassageText from '@/components/workspace/PassageText'
 import { tidy } from '@/lib/rag/highlight'
@@ -118,6 +121,7 @@ function Excerpt({ text, row }: { text: string; row?: string }) {
 export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'central' }) {
   const central = mode === 'central'
   const [q, setQ] = useState('')
+  const p5 = useP5Features()
   const [matches, setMatches] = useState<BylawsMatch[] | null>(null)
   const [meta, setMeta] = useState<{ requirement: string | null; allMatched: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -167,8 +171,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
     try { if (s) localStorage.setItem(STATE_KEY, s); else localStorage.removeItem(STATE_KEY) } catch { /* storage blocked */ }
   }
 
-  const runSearch = async () => {
-    const query = q.trim()
+  const runSearch = async (override?: string) => {
+    const query = (override ?? q).trim()
     if (!query) return
     const id = ++searchId.current
     const chosen = central ? '' : state
@@ -288,7 +292,14 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
               <p className="text-xs font-medium text-text-secondary">Answer</p>
               {answer ? (
                 <div className="prose prose-sm max-w-none text-text-primary prose-p:my-1 prose-ul:my-1 prose-li:my-0 prose-strong:text-text-primary">
-                  <SafeMarkdown>{answer}</SafeMarkdown>
+                  {(() => {
+                    // P5 clarify turn (RAG_CLARIFY_V2): the answer is a question; chips and the
+                    // all-cases button re-ask with the answer appended to the original question.
+                    const turn = p5.clarifyTurn && !answering ? parseClarifyTurn(answer) : null
+                    return turn
+                      ? <ClarifyTurn turn={turn} onSend={(t) => { const next = `${asked} ${t}`.trim(); setQ(next); void runSearch(next) }} disabled={loading} />
+                      : <P5Markdown features={p5}>{answer}</P5Markdown>
+                  })()}
                 </div>
               ) : (
                 <p className="text-xs text-text-secondary">{status || 'Writing an answer…'}</p>

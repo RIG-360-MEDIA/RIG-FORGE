@@ -1,0 +1,68 @@
+# TEMPLATE for the forge-holdout repository (plan ST0.07.03). Not run here:
+# copy to forge-holdout/.github/workflows/run-mon.yml. Run class R-MON
+# (forge-holdout ACCESS.md). Environment forge-mon has NO required reviewers
+# (scheduled and dispatchable without approval) and holds only its own
+# secrets (OWN-23): MONPROD_AGE_KEY, MON_EVAL_COOKIE, EVAL_SIGNING_KEY,
+# MON_REPLAY_DB_URL (read-only role), provider keys. It never holds the
+# holdout key. Under D-24 = no it holds no NAS item (mon-run.ts refuses them).
+name: run-mon
+on:
+  schedule:
+    - cron: '30 20 * * 0'   # weekly, Sunday 02:00 IST (night only)
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: scheduled or confirming
+        default: scheduled
+      reason:
+        description: switch window / soak day / confirming a signal
+        default: weekly
+permissions:
+  contents: read
+  actions: write   # dispatch of the confirming run
+concurrency:
+  group: run-mon
+  cancel-in-progress: false
+jobs:
+  mon:
+    runs-on: ubuntu-latest
+    environment: forge-mon
+    timeout-minutes: 300
+    env:
+      KIND: ${{ inputs.kind || 'scheduled' }}
+      RUN_ID: mon-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: RIG-360-MEDIA/RIG-FORGE
+          ref: ${{ vars.EVAL_LOCK_SHA }}   # eval code at the lock, never a branch head
+          path: forge
+      - uses: actions/checkout@v4
+        with:
+          path: holdout
+      - name: Decrypt MON-PROD (bylaws only) into the runner's temp dir
+        env:
+          MONPROD_AGE_KEY: ${{ secrets.MONPROD_AGE_KEY }}
+        run: |
+          umask 077
+          printf '%s' "$MONPROD_AGE_KEY" > "$RUNNER_TEMP/k"
+          age -d -i "$RUNNER_TEMP/k" holdout/mon-prod/bylaws.jsonl.age > "$RUNNER_TEMP/items.jsonl"
+          rm -f "$RUNNER_TEMP/k"
+      - name: Production leg
+        working-directory: forge
+        env:
+          EVAL_SIGNING_KEY: ${{ secrets.EVAL_SIGNING_KEY }}
+          MON_EVAL_COOKIE: ${{ secrets.MON_EVAL_COOKIE }}
+        run: npx tsx scripts/eval/mon-run.ts --items "$RUNNER_TEMP/items.jsonl" --leg production --base-url "${{ vars.PROD_BASE_URL }}" --run-id "$RUN_ID-p" --out "$RUNNER_TEMP/prod.json" --d24 no
+      - name: Off-production leg (same code_tree_hash and config_hash, job container)
+        working-directory: forge
+        env:
+          EVAL_SIGNING_KEY: ${{ secrets.EVAL_SIGNING_KEY }}
+          MON_EVAL_COOKIE: ${{ secrets.MON_EVAL_COOKIE }}
+        run: npx tsx scripts/eval/mon-run.ts --items "$RUNNER_TEMP/items.jsonl" --leg off-production --base-url "${{ vars.OFFPROD_BASE_URL }}" --run-id "$RUN_ID-o" --out "$RUNNER_TEMP/off.json" --d24 no
+      - name: Compare (counts only) and act
+        working-directory: forge
+        run: npx tsx scripts/eval/mon-run.ts --compare "$RUNNER_TEMP/prod.json" "$RUNNER_TEMP/off.json" --kind "$KIND" > "$RUNNER_TEMP/verdict.json"
+      - name: Remove plaintext
+        if: always()
+        run: rm -f "$RUNNER_TEMP/items.jsonl" "$RUNNER_TEMP"/*.rows.jsonl

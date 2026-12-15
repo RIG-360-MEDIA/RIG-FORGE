@@ -22,9 +22,14 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModel } from 'ai'
 
-import { providerBreakers } from './circuit-breaker'
+import { ConcurrencyLimiter, limitedFetch } from './concurrency'
 
-export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
+import { providerBreakers } from './circuit-breaker'
+import { lifecycleWarnings } from './model-lifecycle'
+import { gatedOrder, type DataClass } from './egress'
+import { getRouterConfig, type ProviderName } from './router-config'
+
+export type { ProviderName } from './router-config'
 
 const COOLDOWN_MS = 60_000  // mark a key cool for 60s after a 429
 
@@ -54,9 +59,13 @@ function parseKeyList(envValue: string | undefined): string[] {
 // ─── Pool initialization ─────────────────────────────────────────────────────
 
 let pools: Map<ProviderName, ProviderPool> | null = null
+// Slots and queue for the local host (plan ST4.02.03); null = no limit (default).
+let localLimiter: ConcurrencyLimiter | null = null
 
 function initPools(): Map<ProviderName, ProviderPool> {
   const map = new Map<ProviderName, ProviderPool>()
+  // Model ids: config/flags.json, then env, then the previous defaults.
+  const models = getRouterConfig().models
 
   // ── Local self-hosted LLM (vLLM on TRIJYA-3, OpenAI-compatible) ──
   // The fast, private, unlimited primary. Enabled by pointing LOCAL_LLM_BASE_URL
@@ -91,17 +100,22 @@ function initPools(): Map<ProviderName, ProviderPool> {
       }
       return fetch(input, { ...init, headers, signal: AbortSignal.any(signals) })
     }
+    // LOCAL_LLM_MAX_CONCURRENCY > 0: at most that many requests in flight from
+    // this process, a bounded queue, and a fast 429 beyond it so the router
+    // fails over instead of stacking work on the shared GPU.
+    localLimiter = ConcurrencyLimiter.fromEnv()
+    const fetchForLocal = localLimiter ? limitedFetch(localFetch, localLimiter) : localFetch
     map.set('local', {
       name: 'local',
       keys: [{ key: localKey, cooldownUntil: 0 }],
       cursor: 0,
-      model: process.env.LOCAL_LLM_MODEL ?? 'forgie',
+      model: models.local,
       buildModel: (apiKey, modelName) =>
         createOpenAICompatible({
           name: 'local',
           apiKey,
           baseURL: localBaseURL,
-          fetch: localFetch,
+          fetch: fetchForLocal,
         })(modelName),
     })
   }
@@ -116,7 +130,7 @@ function initPools(): Map<ProviderName, ProviderPool> {
       name: 'openai',
       keys: openaiKeys.map((key) => ({ key, cooldownUntil: 0 })),
       cursor: 0,
-      model: process.env.OPENAI_MODEL ?? 'gpt-4.1-mini',
+      model: models.openai,
       buildModel: (apiKey, modelName) => createOpenAI({ apiKey })(modelName),
     })
   }
@@ -127,7 +141,7 @@ function initPools(): Map<ProviderName, ProviderPool> {
       name: 'groq',
       keys: groqKeys.map((key) => ({ key, cooldownUntil: 0 })),
       cursor: 0,
-      model: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',
+      model: models.groq,
       buildModel: (apiKey, modelName) => createGroq({ apiKey })(modelName),
     })
   }
@@ -138,7 +152,7 @@ function initPools(): Map<ProviderName, ProviderPool> {
       name: 'gemini',
       keys: geminiKeys.map((key) => ({ key, cooldownUntil: 0 })),
       cursor: 0,
-      model: process.env.GEMINI_MODEL ?? 'gemini-1.5-flash',
+      model: models.gemini,
       buildModel: (apiKey, modelName) => createGoogleGenerativeAI({ apiKey })(modelName),
     })
   }
@@ -149,7 +163,7 @@ function initPools(): Map<ProviderName, ProviderPool> {
       name: 'cerebras',
       keys: cerebrasKeys.map((key) => ({ key, cooldownUntil: 0 })),
       cursor: 0,
-      model: process.env.CEREBRAS_MODEL ?? 'llama-3.3-70b',
+      model: models.cerebras,
       buildModel: (apiKey, modelName) =>
         createOpenAICompatible({
           name: 'cerebras',
@@ -163,8 +177,25 @@ function initPools(): Map<ProviderName, ProviderPool> {
 }
 
 function getPools(): Map<ProviderName, ProviderPool> {
-  if (!pools) pools = initPools()
+  if (!pools) {
+    pools = initPools()
+    warnAtStartup(pools)
+  }
   return pools
+}
+
+/**
+ * Once per process: say which configured model ids are dead or dying
+ * (lib/llm/model-lifecycle.ts) and which config values were ignored. A dead
+ * id is not removed here (production behaviour is unchanged); the warning is
+ * the signal to change it.
+ */
+function warnAtStartup(map: Map<ProviderName, ProviderPool>): void {
+  const configured = Array.from(map.keys())
+  const models = Object.fromEntries(Array.from(map.values()).map((p) => [p.name, p.model]))
+  for (const w of [...getRouterConfig().warnings, ...lifecycleWarnings(models, configured)]) {
+    console.warn(`[llm-lifecycle] ${w}`)
+  }
 }
 
 // ─── Public helpers ──────────────────────────────────────────────────────────
@@ -215,8 +246,20 @@ export interface SelectedModel {
   apiKey: string
 }
 
-export function selectNextModel(opts?: { deprioritize?: ProviderName[]; exclude?: ProviderName[] }): SelectedModel | null {
-  let order = getProviderOrder()
+export function selectNextModel(opts?: {
+  deprioritize?: ProviderName[]
+  exclude?: ProviderName[]
+  /** Use this order instead of ASSISTANT_PROVIDER_ORDER (router v2: the answer chain after the egress gate). */
+  order?: readonly ProviderName[]
+  /**
+   * What the prompt carries (lib/llm/egress.ts). With router v2 on, the egress
+   * gate runs HERE, on every selection (chat tool loop, generate(), plain
+   * answers, proposals); no class = NAS = local host only (RT-B-08). With v2
+   * off the order is untouched.
+   */
+  dataClass?: DataClass | readonly DataClass[]
+}): SelectedModel | null {
+  let order = gatedOrder(opts?.order ? [...opts.order] : getProviderOrder(), opts?.dataClass, getRouterConfig())
   // Leave some providers out entirely, e.g. the small local model for answers
   // about regulations, where a wrong figure is worse than no written answer.
   if (opts?.exclude?.length) {
@@ -274,18 +317,37 @@ export function reportProviderExhausted(provider: ProviderName): void {
   for (const k of pool.keys) k.cooldownUntil = until
 }
 
+/** Keys of this provider not cooling down now (0 when it is not configured). */
+export function availableKeyCount(provider: ProviderName): number {
+  const pool = getPools().get(provider)
+  if (!pool) return 0
+  const now = Date.now()
+  return pool.keys.filter((k) => k.cooldownUntil <= now).length
+}
+
+/** Providers that have keys (or a base URL) configured in this process. */
+export function configuredProviders(): ProviderName[] {
+  return Array.from(getPools().keys())
+}
+
 /**
  * True when every configured provider (in the current order) has an open
  * breaker: callers should degrade at once (retrieval-only answers) instead of
  * waiting for requests that will not be sent.
  */
-export function allProvidersOpen(opts?: { exclude?: ProviderName[] }): boolean {
+export function allProvidersOpen(opts?: { exclude?: ProviderName[]; order?: readonly ProviderName[] }): boolean {
   const skip = new Set(opts?.exclude ?? [])
-  const configured = getProviderOrder().filter((p) => !skip.has(p) && getPools().has(p))
+  const configured = (opts?.order ?? getProviderOrder()).filter((p) => !skip.has(p) && getPools().has(p))
   return providerBreakers.allOpen(configured)
 }
 
 // ─── Diagnostics (for admin debug UI later) ──────────────────────────────────
+
+/** Slot and queue use of the local host in this process; null when no limit is set. */
+export function localLimiterStats() {
+  getPools()
+  return localLimiter ? localLimiter.stats() : null
+}
 
 export function getPoolStatus() {
   const map = getPools()
