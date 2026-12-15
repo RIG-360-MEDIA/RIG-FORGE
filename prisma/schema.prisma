@@ -1359,3 +1359,36 @@ model RateLimitCounter {
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
+
+/// Firm-approved answer shelf (feature 11): answers an admin wrote and cited,
+/// served ahead of the generated answer for the same question. Stops being
+/// served when a cited document changes or the review date passes
+/// (lib/shelf/match.ts). Table: prisma/manual/2026-12-09-approved-answers.sql.
+model ApprovedAnswer {
+  id             String    @id @default(cuid())
+  organizationId String    @default("trijya") // tenancy anchor (auto-scoped, see lib/db.ts)
+  question       String
+  aliases        String[]  @default([])
+  state          String? // null = central codes (Central tab)
+  answer         String
+  /// [{ documentId, page, quote }]
+  citations      Json
+  /// Each cited RagDocument as approved: [{ id, version, sha256, status }]
+  docSnapshot    Json
+  embedding      Float[]   @default([])
+  embedModel     String?
+  status         String    @default("active") // active | needs_review | retired
+  staleNote      String?
+  version        Int       @default(1)
+  approvedBy     String
+  approvedAt     DateTime  @default(now())
+  reviewBy       DateTime?
+  fromQueryLogId String?
+  servedCount    Int       @default(0)
+  lastServedAt   DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, status], map: "ApprovedAnswer_org_status_idx")
+  @@index([state], map: "ApprovedAnswer_state_idx")
+}

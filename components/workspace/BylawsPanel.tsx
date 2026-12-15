@@ -8,6 +8,7 @@ import SourceDetails from '@/components/assistant/SourceDetails'
 import FeedbackBar from '@/components/assistant/FeedbackBar'
 import BylawsDocumentList, { documentDateText } from '@/components/workspace/BylawsDocumentList'
 import PassageText from '@/components/workspace/PassageText'
+import ShelfAnswer, { type ShelfMatchView } from '@/components/shelf/ShelfAnswer'
 import { tidy } from '@/lib/rag/highlight'
 import { stateOfPath } from '@/lib/rag/regions'
 
@@ -134,6 +135,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
   const [queryLogId, setQueryLogId] = useState<string | null>(null)
   // What the server is doing before the answer arrives ("status" frames).
   const [status, setStatus] = useState('')
+  // A firm-approved answer for the same question (feature 11), shown above the generated one.
+  const [shelf, setShelf] = useState<ShelfMatchView | null>(null)
   // The State dropdown: '' searches every document. With a state, only its
   // own documents are searched: no national codes, no BIS model copies.
   const [states, setStates] = useState<string[]>([])
@@ -172,6 +175,12 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
     if (!query) return
     const id = ++searchId.current
     const chosen = central ? '' : state
+    setShelf(null)
+    const shelfParams = new URLSearchParams({ q: query, ...(central ? { area: 'central' } : chosen ? { state: chosen } : {}) })
+    fetch(`/api/shelf/match?${shelfParams}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (id === searchId.current && j?.data?.match) setShelf(j.data.match as ShelfMatchView) })
+      .catch(() => { /* the shelf is optional; the normal answer still runs */ })
     setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setQueryLogId(null); setStatus(''); setSources([]); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
     try {
       const res = await fetch('/api/nas/bylaws/answer', {
@@ -274,6 +283,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
         </div>
       )}
 
+      {shelf && <ShelfAnswer match={shelf} />}
+
       {matches && (
         <div className="border border-border-default rounded divide-y divide-border-default">
           <div className="px-3 py-2 text-xs font-mono text-text-secondary flex justify-between">
@@ -281,7 +292,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
               {matches.length} result{matches.length === 1 ? '' : 's'} for “{asked}”
               {central ? <> in the central codes only</> : askedState ? <> in {askedState}&apos;s own bylaws only</> : <> in state bylaws (all states)</>}
             </>}</span>
-            <button onClick={() => { searchId.current++; setMatches(null); setMeta(null); setAnswer(''); setSources([]); setGeneral(false); setAnswering(false) }} className="hover:text-text-primary">✕ clear</button>
+            <button onClick={() => { searchId.current++; setShelf(null); setMatches(null); setMeta(null); setAnswer(''); setSources([]); setGeneral(false); setAnswering(false) }} className="hover:text-text-primary">✕ clear</button>
           </div>
           {(answer || answering) && (
             <div className="px-3 py-3 text-sm text-text-primary space-y-2">

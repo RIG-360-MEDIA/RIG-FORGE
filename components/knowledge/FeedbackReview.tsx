@@ -11,6 +11,7 @@ const REASON_LABELS: Record<string, string> = {
 
 interface Item {
   id: string
+  queryLogId: string
   rating: 'up' | 'down'
   reasons: string[]
   comment: string | null
@@ -82,7 +83,9 @@ export default function FeedbackReview() {
               {f.reasons.length > 0 && <p className="text-xs text-text-primary">{f.reasons.map((r) => REASON_LABELS[r] ?? r).join(', ')}{f.comment ? `: "${f.comment}"` : ''}</p>}
               {f.query ? (
                 <div className="text-xs space-y-1">
-                  <p className="text-text-primary"><span className="text-text-muted">Question:</span> {f.query.question}</p>
+                  <p className="text-text-primary"><span className="text-text-muted">Question:</span> {f.query.question}{' '}
+                    <a href={`/dashboard/knowledge?tab=shelf&from=${encodeURIComponent(f.queryLogId)}`} className="underline text-text-secondary hover:text-text-primary whitespace-nowrap">Write the approved answer</a>
+                  </p>
                   <p className="font-mono text-[10px] text-text-muted">
                     {f.query.source} · {f.query.state ?? f.query.area ?? 'all'} · outcome {f.query.outcome} · top score {f.query.topScore?.toFixed(3) ?? '-'}
                     {f.query.allMatched === false ? ' · not all parts matched' : ''} · cited {f.query.cited ?? 0} · {f.query.provider ?? 'no model'}{f.query.model ? `/${f.query.model}` : ''}
