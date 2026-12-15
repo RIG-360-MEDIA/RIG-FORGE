@@ -16,8 +16,8 @@ export const dynamic = 'force-dynamic'
 // four hashes (code_tree_hash, config_hash, services_hash, data_hash),
 // whitelisted non-secret flags with their source, the provider chain, alias
 // targets read live from Qdrant and each box service's /version. Names and
-// hashes only, never a key, token or URL. Admin session, the eval account, or the deploy
-// workflow's x-cron-secret header (CRON_SECRET). config_hash and code_tree_hash
+// hashes only, never a key, token or URL. Admin session or the eval account only
+// (no shared-secret caller, driver decision 2026-12-15). config_hash and code_tree_hash
 // also appear at the top level for scripts/ops/deploy-gate.mjs.
 
 const dataHash = cachedDataHash(() =>
@@ -31,7 +31,7 @@ const dataHash = cachedDataHash(() =>
 const judgedPairs: JudgedPair[] = Array.isArray(judgedFile.pairs) ? (judgedFile.pairs as JudgedPair[]) : []
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const access = configStatusAccess(await authenticateActive(request), process.env, request.headers.get('x-cron-secret'))
+  const access = configStatusAccess(await authenticateActive(request))
   if (!access.ok) return errorResponse(access.message, access.status)
   try {
     const status = await buildConfigStatus({
