@@ -24,6 +24,7 @@ import type { LanguageModel } from 'ai'
 
 import { providerBreakers } from './circuit-breaker'
 import { lifecycleWarnings } from './model-lifecycle'
+import { gatedOrder, type DataClass } from './egress'
 import { getRouterConfig, type ProviderName } from './router-config'
 
 export type { ProviderName } from './router-config'
@@ -241,8 +242,15 @@ export function selectNextModel(opts?: {
   exclude?: ProviderName[]
   /** Use this order instead of ASSISTANT_PROVIDER_ORDER (router v2: the answer chain after the egress gate). */
   order?: readonly ProviderName[]
+  /**
+   * What the prompt carries (lib/llm/egress.ts). With router v2 on, the egress
+   * gate runs HERE, on every selection (chat tool loop, generate(), plain
+   * answers, proposals); no class = NAS = local host only (RT-B-08). With v2
+   * off the order is untouched.
+   */
+  dataClass?: DataClass | readonly DataClass[]
 }): SelectedModel | null {
-  let order = opts?.order ? [...opts.order] : getProviderOrder()
+  let order = gatedOrder(opts?.order ? [...opts.order] : getProviderOrder(), opts?.dataClass, getRouterConfig())
   // Leave some providers out entirely, e.g. the small local model for answers
   // about regulations, where a wrong figure is worse than no written answer.
   if (opts?.exclude?.length) {

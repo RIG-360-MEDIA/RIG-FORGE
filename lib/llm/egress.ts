@@ -111,3 +111,62 @@ export function classPolicyTable(overrides: Readonly<Record<string, EgressPolicy
   for (const c of DATA_CLASSES) if (overrides[c]) out[c] = overrides[c] as EgressPolicy
   return out
 }
+
+/**
+ * Tools whose results can carry NAS text (names start with nas_: nas_search,
+ * nas_semantic_search, nas_read, nas_list). A model call that may use one of
+ * them is a NAS call, whatever its caller says (red team RT-B-08).
+ */
+export const NAS_TOOL_PREFIX = 'nas_'
+
+/**
+ * The class a call really carries: the caller's class plus 'nas' when its tool
+ * set can return NAS text. No class and no NAS tool stays undefined, which
+ * policyFor treats as NAS (fail closed).
+ */
+export function effectiveDataClass(
+  dataClass: DataClass | readonly DataClass[] | undefined,
+  toolNames: Iterable<string> = [],
+): DataClass | DataClass[] | undefined {
+  const given: DataClass[] = dataClass === undefined ? [] : Array.isArray(dataClass) ? [...dataClass] : [dataClass as DataClass]
+  const nasTools = [...toolNames].some((n) => n.startsWith(NAS_TOOL_PREFIX))
+  if (!nasTools) return dataClass === undefined ? undefined : given
+  return [...new Set<DataClass>([...given, 'nas'])]
+}
+
+/** A stored conversation turn, as far as egress needs it. */
+export interface StoredTurn {
+  provider?: string | null
+  model?: string | null
+  toolCalls?: unknown
+}
+
+/**
+ * True when an earlier turn of the conversation carried NAS text (a NAS fast
+ * lane answer, a NAS read, or a nas_* tool call). The whole history is sent
+ * with the next prompt, so that prompt is a NAS call (RT-B-08).
+ */
+export function historyCarriesNas(turns: readonly StoredTurn[]): boolean {
+  return turns.some((t) => {
+    if (t.provider === 'nas' || (typeof t.model === 'string' && t.model.startsWith('nas'))) return true
+    if (!Array.isArray(t.toolCalls)) return false
+    return t.toolCalls.some((c) => {
+      const name = (c as { name?: unknown } | null)?.name
+      return typeof name === 'string' && name.startsWith(NAS_TOOL_PREFIX)
+    })
+  })
+}
+
+/**
+ * The providers of `order` that may receive this call. Router v2 off: the
+ * order is untouched (production behaviour before the router). Router v2 on:
+ * the egress gate, on every model selection.
+ */
+export function gatedOrder(
+  order: readonly ProviderName[],
+  dataClass: DataClass | readonly DataClass[] | undefined,
+  cfg: Pick<RouterConfig, 'routerV2' | 'terms' | 'classPolicies'>,
+): ProviderName[] {
+  if (!cfg.routerV2) return [...order]
+  return egressDecision(order, dataClass, cfg).allowed
+}

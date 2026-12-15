@@ -232,7 +232,7 @@ export async function routeAnswer(
 
   for (let a = 0; a < MAX_ATTEMPTS; a++) {
     if (hopsLeftAfterMidAnswerFailure === 0) break
-    const sel = deps.select({ order: gate.allowed, exclude: options.exclude, deprioritize: options.deprioritize })
+    const sel = deps.select({ order: gate.allowed, exclude: options.exclude, deprioritize: options.deprioritize, dataClass: options.dataClass })
     if (!sel) break
     const firstTokenMs = sel.provider === 'local' ? cfg.firstTokenMs.local : cfg.firstTokenMs.cloud
     const run = await runAttempt(sel, system, convo, options, firstTokenMs)

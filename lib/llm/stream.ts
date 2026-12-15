@@ -34,7 +34,7 @@ import {
   type ProviderName,
 } from './provider'
 import { isRateLimitError, isTimeoutError, providerBreakers } from './circuit-breaker'
-import type { DataClass } from './egress'
+import { effectiveDataClass, type DataClass } from './egress'
 import { observeResultPromises } from './observe'
 import { routeAnswer } from './router'
 import { getRouterConfig } from './router-config'
@@ -103,6 +103,13 @@ export interface StreamOptions {
   // temperature, so figures are copied rather than paraphrased into new ones.
   temperature?: number
   maxOutputTokens?: number
+  /**
+   * What the prompt carries (lib/llm/egress.ts). With router v2 on, the egress
+   * gate keeps the call on the providers this class allows; a call without a
+   * class, or with a tool that can return NAS text (nas_*), is NAS: local host
+   * only (RT-B-08).
+   */
+  dataClass?: DataClass | readonly DataClass[]
 }
 
 /**
@@ -128,11 +135,11 @@ export async function startStream(
   const convo = messages.filter((m) => m.role !== 'system')
 
   for (let attempt = 0; attempt < MAX_FALLBACK_ATTEMPTS; attempt++) {
-    const selection = selectNextModel(
-      options.deprioritize?.length || options.exclude?.length
-        ? { deprioritize: options.deprioritize, exclude: options.exclude }
-        : undefined,
-    )
+    const selection = selectNextModel({
+      deprioritize: options.deprioritize,
+      exclude: options.exclude,
+      dataClass: effectiveDataClass(options.dataClass, Object.keys(options.tools ?? {})),
+    })
     if (!selection) {
       return { success: false, reason: 'all_keys_cooling_down' }
     }
@@ -259,13 +266,7 @@ export async function consumeStream(
   }
 }
 
-export interface PlainAnswerOptions extends Omit<StreamOptions, 'tools'> {
-  /**
-   * What the prompt carries (lib/llm/egress.ts). Used by router v2 only; a
-   * call without it is treated as NAS content (local host only).
-   */
-  dataClass?: DataClass | readonly DataClass[]
-}
+export type PlainAnswerOptions = Omit<StreamOptions, 'tools'>
 
 export interface PlainAnswer {
   text: string

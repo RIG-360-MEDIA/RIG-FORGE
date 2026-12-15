@@ -1,16 +1,23 @@
 /**
  * Answer-router configuration (plan S4.03, decision D-21).
  *
- * Every value is non-secret and is read once at start-up, in this order:
- *   1. `config/flags.json` (path override: FORGE_FLAGS_FILE), keys named as
- *      the env vars they replace, so a switch is a reviewed PR;
- *   2. the environment (Render env until D-21 is done);
- *   3. the built-in default, which equals the behaviour before the router
- *      existed (LLM_ROUTER_V2 off, same order, same model ids).
+ * Every value is non-secret and is read through the ONE flags loader of the
+ * program (lib/config/flags.ts, PR #31, plan ST0.02.05; red team RT-B-09):
+ * the same config/flags.json format ({version, about, flags: {NAME: {kind,
+ * default, ...}}}), the same precedence (kill-switch override, then the env
+ * var of the same name, then the flags.json default), and one switch spelling
+ * ("true" / "false"; any other value is refused at start-up, never read as off).
+ * The flags.json defaults equal the behaviour before the router existed
+ * (LLM_ROUTER_V2 off, same order, same model ids).
+ *
+ * LLM_ROUTER_V2 is refused at start-up while any router call site sends a
+ * prompt without a data class (lib/llm/unclassed-call-sites.json, generated
+ * and checked by tests/unit/egress-callsites.test.ts; RT-B-08), whichever
+ * source switches it on.
  * Keys are never read here: they stay in env and in lib/llm/provider.ts.
  */
-import fs from 'node:fs'
-import path from 'node:path'
+import { FLAG_DEFINITIONS, resolveFlags, type FlagDefinition, type FlagSource, type FlagValue } from '../config/flags'
+import UNCLASSED_CALL_SITES from './unclassed-call-sites.json'
 
 export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
 export const PROVIDER_NAMES: readonly ProviderName[] = ['openai', 'local', 'groq', 'gemini', 'cerebras']
@@ -46,10 +53,10 @@ export interface ProviderTerms {
 export type EgressPolicy = 'never' | 'local_only' | 'paid_no_training' | 'any_but_free'
 export const EGRESS_POLICIES: readonly EgressPolicy[] = ['never', 'local_only', 'paid_no_training', 'any_but_free']
 
-export type SettingSource = 'flags' | 'env' | 'default'
+export type SettingSource = FlagSource
 
 export interface RouterConfig {
-  /** Router v2 for RAG answer calls (streamPlainAnswer). Off = previous behaviour. */
+  /** Router v2: the answer chain for streamPlainAnswer, and the egress gate on every model selection. Off = previous behaviour. */
   routerV2: boolean
   /** Order for the non-RAG assistant features; unchanged by this stage (RT3-16). */
   assistantOrder: ProviderName[]
@@ -81,34 +88,28 @@ function isPlainObject(v: unknown): v is Raw {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
-/** The flags file, or {} when there is none. A file that is not a JSON object fails fast. */
-export function loadFlagsFile(file: string): Raw {
-  if (!fs.existsSync(file)) return {}
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch (e) {
-    throw new RouterConfigError(`${file} is not valid JSON: ${e instanceof Error ? e.message : String(e)}`)
-  }
-  if (!isPlainObject(parsed)) throw new RouterConfigError(`${file} must hold one JSON object`)
-  return parsed
-}
+/** Every flag this file reads; each must be defined in config/flags.json. */
+export const ROUTER_FLAG_NAMES: readonly string[] = [
+  'LLM_ROUTER_V2',
+  'ASSISTANT_PROVIDER_ORDER',
+  'ANSWER_PROVIDER_ORDER',
+  ...Object.values(MODEL_VARS),
+  'LLM_PROVIDER_TERMS',
+  'LLM_DATA_CLASS_POLICY',
+  'LLM_BREAKER_FAILURES',
+  'LLM_BREAKER_OPEN_MS',
+  'LLM_BREAKER_WINDOW_MS',
+  'LLM_FIRST_TOKEN_TIMEOUT_MS_LOCAL',
+  'LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD',
+]
 
-export function defaultFlagsPath(env: Env = process.env): string {
-  return env.FORGE_FLAGS_FILE?.trim() || path.join(process.cwd(), 'config', 'flags.json')
-}
-
-interface Setting {
-  value: unknown
-  source: SettingSource
-}
-
-function setting(name: string, flags: Raw, env: Env): Setting {
-  const f = flags[name]
-  if (f !== undefined && f !== null && f !== '') return { value: f, source: 'flags' }
-  const e = env[name]?.trim()
-  if (e) return { value: e, source: 'env' }
-  return { value: undefined, source: 'default' }
+export interface BuildOptions {
+  /** Kill-switch overrides (ST0.02.06); highest precedence, as in resolveFlags. */
+  overrides?: Readonly<Record<string, string>>
+  /** Flag definitions (default: config/flags.json). */
+  definitions?: Readonly<Record<string, FlagDefinition>>
+  /** Router call sites without a data class (default: the generated list). */
+  unclassed?: Readonly<Record<string, number>>
 }
 
 export function parseOrder(raw: unknown): ProviderName[] {
@@ -121,13 +122,19 @@ export function parseOrder(raw: unknown): ProviderName[] {
   return out
 }
 
-function toBool(raw: unknown, name: string): boolean {
-  if (raw === undefined) return false
-  if (typeof raw === 'boolean') return raw
-  const s = String(raw).trim().toLowerCase()
-  if (s === 'true' || s === '1') return true
-  if (s === 'false' || s === '0') return false
-  throw new RouterConfigError(`${name} must be true or false, got ${JSON.stringify(raw)}`)
+/**
+ * A switch flag, by its flags.json definition: on only for its onWhen spelling
+ * ("true"), off when unset or "false". Anything else ("1", "TRUE", "yes", "")
+ * is refused, so a value the owner believes is on can never be silently off.
+ */
+function toSwitch(raw: FlagValue, name: string, def: FlagDefinition): boolean {
+  if (raw === null) return false
+  const s = String(raw).trim()
+  const on = def.onWhen ?? 'true'
+  const off = def.offWhen ?? (on === 'true' ? 'false' : undefined)
+  if (s === on) return true
+  if (off !== undefined && s === off) return false
+  throw new RouterConfigError(`${name} must be "${on}"${off ? ` or "${off}"` : ''}, got ${JSON.stringify(raw)}`)
 }
 
 function toPositiveInt(raw: unknown, name: string, fallback: number): number {
@@ -196,20 +203,36 @@ function parseClassPolicies(raw: Raw): Record<string, EgressPolicy> {
   return out
 }
 
-/** Builds the config from a flags object and an env. Throws RouterConfigError on an invalid value. */
-export function buildRouterConfig(flags: Raw, env: Env): RouterConfig {
+/** Builds the config from an env (plus overrides). Throws RouterConfigError on an invalid value. */
+export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {}): RouterConfig {
+  const defs = opts.definitions ?? FLAG_DEFINITIONS
+  const picked: Record<string, FlagDefinition> = {}
+  for (const name of ROUTER_FLAG_NAMES) {
+    const def = defs[name]
+    if (!def) throw new RouterConfigError(`${name} is not defined in config/flags.json`)
+    picked[name] = def
+  }
+  const resolved = new Map(resolveFlags(env, opts.overrides ?? {}, picked).map((f) => [f.name, f]))
   const sources: Record<string, SettingSource> = {}
-  const read = (name: string): unknown => {
-    const s = setting(name, flags, env)
-    sources[name] = s.source
-    return s.value
+  /** The resolved value; an empty string falls back to the flags.json default. */
+  const read = (name: string): Exclude<FlagValue, null> | undefined => {
+    const f = resolved.get(name)!
+    sources[name] = f.source
+    const v = f.value === '' ? picked[name]!.default : f.value
+    return v === null ? undefined : v
   }
 
-  const routerV2 = toBool(read('LLM_ROUTER_V2'), 'LLM_ROUTER_V2')
+  const v2Raw = resolved.get('LLM_ROUTER_V2')!
+  sources.LLM_ROUTER_V2 = v2Raw.source
+  const routerV2 = toSwitch(v2Raw.value, 'LLM_ROUTER_V2', picked.LLM_ROUTER_V2!)
+  const unclassed = opts.unclassed ?? (UNCLASSED_CALL_SITES as Readonly<Record<string, number>>)
+  if (routerV2 && Object.keys(unclassed).length > 0) {
+    const list = Object.entries(unclassed).map(([f, n]) => `${f} (${n})`).join(', ')
+    throw new RouterConfigError(`LLM_ROUTER_V2 is refused while router call sites send without a data class (RT-B-08): ${list}`)
+  }
   // The assistant order stays an env var read live by provider.ts (RT3-16:
   // this stage leaves the non-RAG features unchanged); shown here for status.
-  sources.ASSISTANT_PROVIDER_ORDER = env.ASSISTANT_PROVIDER_ORDER?.trim() ? 'env' : 'default'
-  const assistantOrder = parseOrder(env.ASSISTANT_PROVIDER_ORDER ?? DEFAULT_ASSISTANT_ORDER)
+  const assistantOrder = parseOrder(read('ASSISTANT_PROVIDER_ORDER') ?? DEFAULT_ASSISTANT_ORDER)
   const answerRaw = read('ANSWER_PROVIDER_ORDER')
   const answerOrder = answerRaw === undefined ? assistantOrder : parseOrder(answerRaw)
   if (answerRaw !== undefined && answerOrder.length === 0) {
@@ -224,7 +247,7 @@ export function buildRouterConfig(flags: Raw, env: Env): RouterConfig {
 
   // The two breaker vars predate this file: an invalid env value kept the
   // default before, and still does (with a warning), so a merge cannot break
-  // a running deployment. A bad value in flags.json fails fast.
+  // a running deployment. A bad flags.json default or override fails fast.
   const warnings: string[] = []
   const legacyInt = (name: string, fallback: number): number => {
     const raw = read(name)
@@ -260,11 +283,16 @@ let cached: RouterConfig | null = null
 
 /** The process-wide config, read once (start-up semantics of D-21). */
 export function getRouterConfig(): RouterConfig {
-  if (!cached) cached = buildRouterConfig(loadFlagsFile(defaultFlagsPath()), process.env)
+  if (!cached) cached = buildRouterConfig(process.env)
   return cached
 }
 
 /** Tests only: forget the cached config so the next call re-reads file and env. */
 export function resetRouterConfig(): void {
   cached = null
+}
+
+/** Tests only: use this config (null: re-read on the next call). */
+export function setRouterConfig(cfg: RouterConfig | null): void {
+  cached = cfg
 }

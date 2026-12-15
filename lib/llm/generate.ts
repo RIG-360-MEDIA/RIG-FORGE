@@ -20,6 +20,7 @@ import {
   type ProviderName,
 } from './provider'
 import { isTimeoutError, providerBreakers } from './circuit-breaker'
+import { effectiveDataClass, type DataClass } from './egress'
 
 export interface ToolCallRecord {
   name: string
@@ -52,6 +53,11 @@ const REQUEST_TIMEOUT_MS = Number(process.env.ASSISTANT_REQUEST_TIMEOUT_MS ?? 45
 export interface GenerateOptions {
   /** Optional tools the LLM may call mid-generation. */
   tools?: ToolSet
+  /**
+   * What the prompt carries (lib/llm/egress.ts). With router v2 on, no class
+   * or a nas_* tool means NAS: local host only (RT-B-08).
+   */
+  dataClass?: DataClass | readonly DataClass[]
 }
 
 export async function generate(
@@ -73,7 +79,7 @@ export async function generate(
   const convo = messages.filter((m) => m.role !== 'system')
 
   for (let attempt = 0; attempt < MAX_FALLBACK_ATTEMPTS; attempt++) {
-    const selection = selectNextModel()
+    const selection = selectNextModel({ dataClass: effectiveDataClass(options.dataClass, Object.keys(options.tools ?? {})) })
     if (!selection) {
       // Every provider exhausted — return canned response
       return canned(
