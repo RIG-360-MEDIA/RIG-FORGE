@@ -11,6 +11,7 @@
  * is written anywhere; the caller upserts the points.
  */
 import { loadEnvFile } from './lib/sandbox-guard'
+import { writeAndExit } from './lib/write-and-exit'
 
 const argv = process.argv.slice(2)
 const opt = (name: string, dflt: string) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1]! : dflt)
@@ -21,7 +22,7 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(parts).toString('utf8')
 }
 
-async function main(): Promise<number> {
+async function main(): Promise<string> {
   loadEnvFile(opt('env', '.env.local'))
   const { project, projectionDocs } = await import('../lib/registry/projection')
   const { loadRegistryRowsV2 } = await import('../lib/registry/projection-store')
@@ -43,14 +44,13 @@ async function main(): Promise<number> {
       { organizationId: req.organizationId!, server: req.server!, path: req.path!, fileName: req.fileName!, build: req.build },
       doc, req.units as Parameters<typeof project>[2],
     )
-    process.stdout.write(JSON.stringify({ payloads }))
-    return 0
+    return JSON.stringify({ payloads })
   } finally {
     await db.$disconnect()
   }
 }
 
-main().then((code) => process.exit(code), (e: Error) => {
-  process.stdout.write(JSON.stringify({ error: `${e.name}: ${e.message}`.slice(0, 500) }))
-  process.exit(1)
+// Exit only after stdout is flushed: the reply can be megabytes (writeAndExit).
+main().then((reply) => writeAndExit(reply, 0), (e: Error) => {
+  writeAndExit(JSON.stringify({ error: `${e.name}: ${e.message}`.slice(0, 500) }), 1)
 })
