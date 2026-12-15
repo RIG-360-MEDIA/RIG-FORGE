@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
       { role: 'system', content: `You are Forgie, summarizing a GitHub repository's ${what} for a teammate. Give a tight 3–5 bullet summary: the themes/areas of work, anything notable (drafts, stalled items, who's active). Be concrete, no preamble.` },
       { role: 'user', content: `Repo: ${repo}\n\n${what}:\n${block}` },
     ]
-    const result = await generate(messages)
+    const result = await generate(messages, { dataClass: 'assistant_github' })
     return successResponse({ text: (result.text || '').trim(), view })
   } catch (error) {
     return errorResponse(error instanceof Error ? error.message : 'Forgie could not summarize this', 500)

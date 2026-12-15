@@ -31,7 +31,7 @@ Default the duration to 30 minutes if no end is implied. Resolve relative dates 
       { role: 'system', content: sys },
       { role: 'user', content: text },
     ]
-    const result = await generate(messages)
+    const result = await generate(messages, { dataClass: 'assistant_meet' })
     let parsed: { title?: string; start?: string; end?: string; attendees?: string[] }
     try {
       const raw = (result.text || '').replace(/```json|```/g, '').trim()
