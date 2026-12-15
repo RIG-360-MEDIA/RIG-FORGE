@@ -200,7 +200,7 @@ export function startRequestTrace(opts: { runId?: string | null; store?: TraceSt
             counters.dropped += rows.length
             counters.failures++
             counters.lastError = { at: new Date().toISOString(), message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200) }
-            if (counters.failures % 50 === 1) console.warn('[rag-trace] write failed', counters.failures, counters.lastError.message.slice(0, 160))
+            if (counters.failures % 50 === 1) console.error('[rag-trace] write failed', counters.failures, counters.lastError.message.slice(0, 160))
           })
           .finally(() => { pending -= rows.length })
       })
@@ -212,8 +212,10 @@ function defaultStore(): TraceStore {
   return {
     async insert(queryLogId, rows) {
       // Loaded here: the hooks module must not pull in the database client.
-      const [{ prisma }, { queryLogWritten }] = await Promise.all([import('@/lib/db'), import('./query-log')])
+      const [{ prisma }, { queryLogWritten }, { hasTable }] = await Promise.all([import('@/lib/db'), import('./query-log'), import('@/lib/schema-features')])
       if (!(await queryLogWritten(queryLogId))) throw new Error('query-log row was not written; trace rows have nothing to reference')
+      // Expand-then-deploy (RT-B-01): counted and logged as a failure, the request is untouched.
+      if (!(await hasTable('RagTrace'))) throw new Error('RagTrace table not in this database yet (apply prisma/manual/2026-12-15-rag-trace.sql)')
       await prisma.ragTrace.createMany({ data: rows.map((r) => ({ ...r, payload: r.payload as object })) })
     },
   }
