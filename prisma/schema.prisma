@@ -1522,3 +1522,15 @@ model RateLimitCounter {
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
+
+// Plan ST0.02.04: a t3 index build holds a row while it runs; deploy-check refuses meanwhile.
+model ForgeBuildLock {
+  id          String    @id
+  kind        String
+  holder      String
+  startedAt   DateTime  @default(now())
+  heartbeatAt DateTime  @default(now())
+  releasedAt  DateTime?
+
+  @@index([releasedAt], map: "ForgeBuildLock_releasedAt_idx")
+}
