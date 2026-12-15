@@ -29,11 +29,12 @@ import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, st
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
-import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
-import { verifyAnswerNumbers } from './verify-numbers'
+// Retrieval v2 (#47). Kept above the versions/verify imports so the trace hooks (#33) merge cleanly (RT-B-10).
 import { withoutAbsenceClaims } from './v2/absence'
 import { shortSystemHead } from './v2/prompts/answer-v2'
 import { absenceRewriteEnabled, contextV2Enabled, retrievalV2Enabled, v2Settings } from './v2/settings'
+import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
 
