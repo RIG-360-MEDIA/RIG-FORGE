@@ -128,7 +128,7 @@ test('unauthenticated request is refused (401) by the real route; non-admin 403;
 test('the route checks access before anything else', () => {
   const src = readFileSync('app/api/config-status/route.ts', 'utf8')
   const body = src.slice(src.indexOf('export async function GET('))
-  assert.match(body, /^export async function GET\(request: NextRequest\): Promise<NextResponse> \{\n\s*const access = configStatusAccess\(await authenticateActive\(request\)\)\n\s*if \(!access\.ok\) return errorResponse/)
+  assert.match(body, /^export async function GET\(request: NextRequest\): Promise<NextResponse> \{\r?\n\s*const access = configStatusAccess\(await authenticateActive\(request\), process\.env, request\.headers\.get\(.x-cron-secret.\)\)\r?\n\s*if \(!access\.ok\) return errorResponse/)
 })
 
 // ── config_hash ──────────────────────────────────────────────────────────────

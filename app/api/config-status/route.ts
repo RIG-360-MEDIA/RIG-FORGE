@@ -1,9 +1,10 @@
-import { type NextRequest, type NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 
 import judgedFile from '@/config/judged-hashes.json'
-import { errorResponse, successResponse } from '@/lib/api-helpers'
+import { errorResponse } from '@/lib/api-helpers'
 import { authenticateActive } from '@/lib/authz'
 import { configStatusAccess } from '@/lib/config/access'
+import { deployHashFields } from '@/lib/config/deploy-fields'
 import { cachedDataHash, computeDataHash, type ReadQuery } from '@/lib/config/data-hash'
 import { fetchJson, lastSeenStore } from '@/lib/config/remote'
 import { buildConfigStatus, type JudgedPair } from '@/lib/config/status'
@@ -15,7 +16,9 @@ export const dynamic = 'force-dynamic'
 // four hashes (code_tree_hash, config_hash, services_hash, data_hash),
 // whitelisted non-secret flags with their source, the provider chain, alias
 // targets read live from Qdrant and each box service's /version. Names and
-// hashes only, never a key, token or URL. Admin session or the eval account.
+// hashes only, never a key, token or URL. Admin session, the eval account, or the deploy
+// workflow's x-cron-secret header (CRON_SECRET). config_hash and code_tree_hash
+// also appear at the top level for scripts/ops/deploy-gate.mjs.
 
 const dataHash = cachedDataHash(() =>
   prisma.$transaction(async (tx) => {
@@ -28,7 +31,7 @@ const dataHash = cachedDataHash(() =>
 const judgedPairs: JudgedPair[] = Array.isArray(judgedFile.pairs) ? (judgedFile.pairs as JudgedPair[]) : []
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const access = configStatusAccess(await authenticateActive(request))
+  const access = configStatusAccess(await authenticateActive(request), process.env, request.headers.get('x-cron-secret'))
   if (!access.ok) return errorResponse(access.message, access.status)
   try {
     const status = await buildConfigStatus({
@@ -45,7 +48,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         builtFrom: process.env.FORGE_CODE_TREE_COMMIT || null,
       },
     })
-    const res = successResponse(status)
+    const res = NextResponse.json({ data: status, error: null, ...deployHashFields(status) })
     res.headers.set('Cache-Control', 'no-store')
     return res
   } catch (error) {
