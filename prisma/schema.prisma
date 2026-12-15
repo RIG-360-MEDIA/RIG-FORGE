@@ -1350,16 +1350,6 @@ model NasFolderPolicyHistory {
   @@index([policyId, createdAt], map: "NasFolderPolicyHistory_policyId_idx")
 }
 
-/// Shared rate-limit counters (gap A9, lib/security/rate-limit.ts). One row
-/// per key and clock window; swept after expiresAt.
-model RateLimitCounter {
-  key       String   @id
-  count     Int      @default(0)
-  expiresAt DateTime
-
-  @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
-}
-
 /// One row per page of every indexed document (plan P3 S3.01, prisma/manual
 /// 2026-12-15-page-quality.sql): triage v2 route, its features, and the page
 /// quality verdict after a re-read. Written only by the ingest service.
@@ -1396,4 +1386,14 @@ model PageQuality {
   @@index([corpus, route], map: "page_quality_route_idx")
   @@index([corpus, qualityStatus], map: "page_quality_status_idx")
   @@map("page_quality")
+}
+
+/// Shared rate-limit counters (gap A9, lib/security/rate-limit.ts). One row
+/// per key and clock window; swept after expiresAt.
+model RateLimitCounter {
+  key       String   @id
+  count     Int      @default(0)
+  expiresAt DateTime
+
+  @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
