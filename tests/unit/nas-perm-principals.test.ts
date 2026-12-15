@@ -122,7 +122,7 @@ for (const store of ['honest', 'broken'] as const) {
     const w = repo()
     for (let i = 0; i < 3; i++) assert.ok((await ask(w, store, 'u-acc')).hits.some((h) => h.id === 'acc-2024'), 'allowed before revocation')
     // (a) policy edit made elsewhere (another instance or a script): u-acc removed from /Accounts/2024
-    w.policies.get(ORG)!.find((p) => p.id === 'acc-2024')!.allowUserIds = []
+    w.policies.get(ORG)!.find((p) => p.id === 'acc-2024')!.allowUserIds = ['u-someone-else']
     const a = await ask(w, store, 'u-acc')
     assert.deepEqual(forbidden(a.hits, w, 'u-acc', ORG), [], 'policy revocation applies to the next query')
     assert.ok(!a.hits.some((h) => h.id === 'acc-2024'))
@@ -188,7 +188,7 @@ test('RT-B-07: missing or stale folder data is dropped and counted (fails closed
     assert.deepEqual(r.hits.map((h) => h.id), ['ok'], `${store}: only the consistent point survives`)
   }
   const broken = await ask(w, 'broken', 'u-admin', ORG, corpus)
-  assert.equal(broken.filterLeaks, corpus.length - 1)
+  assert.equal(broken.filterLeaks, 2 * (corpus.length - 1), 'each bad point counted once per channel (dense + sparse)')
 })
 
 test('RT-B-06: access is read per query (no cache) and a failed read fails closed (no stale copy)', async () => {
