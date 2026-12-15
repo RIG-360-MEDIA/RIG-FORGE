@@ -16,7 +16,7 @@ FIXTURES = [
     (["उत्तर प्रदेश शासन\nआवास एवं शहरी नियोजन अनुभाग-3\nसंख्या: 2133/आठ-3-2018\nलखनऊ, दिनांक 07 जनवरी, 2022\nशासनादेश"],
      {"jurisdictionState": "Uttar Pradesh", "jurisdictionCity": "Lucknow", "notificationNo": "2133/आठ-3-2018", "gazetteDate": "2022-01-07", "instrumentKind": "government_order"}),
     (["MINISTRY OF HOUSING AND URBAN AFFAIRS\nModel Building Bye-Laws, 2016\nTown and Country Planning Organisation, New Delhi"],
-     {"jurisdictionCity": "Delhi", "year": 2016, "instrumentKind": "model"}),
+     {"year": 2016, "instrumentKind": "model"}),  # a model text has no jurisdiction (the issuing office's city is not one)
     (["DRAFT\nHaryana Building Code, 2017\nNotification S.O. 1234, dated 07.04.2017"],
      {"jurisdictionState": "Haryana", "notificationNo": "S.O. 1234", "gazetteDate": "2017-04-07", "year": 2017, "instrumentKind": "draft"}),
     (["उत्तराखण्ड शासन\nआवास अनुभाग-2\nप्रारूप\nभवन निर्माण एवं विकास उपविधि, 2025"],
