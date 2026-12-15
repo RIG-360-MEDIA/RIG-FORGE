@@ -59,7 +59,8 @@ test('rows that must not reach the database', () => {
 })
 
 test('enums match the SQL constraints', () => {
-  const sql = readFileSync('prisma/manual/2026-12-08-rag-rules.sql', 'utf8')
+  // 2026-12-10-rules-extracted.sql re-creates the parameter check with far_max
+  const sql = ['2026-12-08-rag-rules.sql', '2026-12-10-rules-extracted.sql'].map((f) => readFileSync(`prisma/manual/${f}`, 'utf8')).join('\n')
   for (const p of PARAMETERS) assert.ok(sql.includes(`'${p}'`), p)
   for (const u of UNITS_SI) assert.ok(sql.includes(`'${u}'`), u)
 })

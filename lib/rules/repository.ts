@@ -1,8 +1,9 @@
 /**
- * Loads approved rule rows for findRule (gap D1). Only rows that are
- * approved, from registry documents that are approved and notified for the
- * state asked (invariant I-5): a proposal, a draft or an unreviewed document
- * never answers. Unqualified table names follow the connection's schema
+ * Loads rule rows for findRule (gap D1). Only rows a person approved or
+ * code verified against the page ('verified', from the table extractor),
+ * from registry documents that are approved, notified and in force today
+ * for the state asked (invariant I-5): a proposal, a draft, a superseded or
+ * an unreviewed document never answers. Unqualified table names follow the connection's schema
  * (production public, sandbox dev_perm).
  */
 import { prisma } from '@/lib/db'
@@ -33,6 +34,11 @@ interface RawRule {
   originalText: string
   effectiveFrom: Date | null
   effectiveTo: Date | null
+  subUse: string | null
+  tableLabel: string | null
+  printedValue: string | null
+  unitPrinted: string | null
+  areaType: string | null
 }
 
 function band(isNull: boolean, lo: string | null, hi: string | null, loInc: boolean | null, hiInc: boolean | null): Band | null {
@@ -49,11 +55,13 @@ export async function loadRules(organizationId: string, state: string, parameter
             lower_inc(r."plotAreaRange") AS pa_lo_inc, upper_inc(r."plotAreaRange") AS pa_hi_inc, r."plotAreaRange" IS NULL AS pa_null,
             lower(r."roadWidthRange")::text AS rw_lo, upper(r."roadWidthRange")::text AS rw_hi,
             lower_inc(r."roadWidthRange") AS rw_lo_inc, upper_inc(r."roadWidthRange") AS rw_hi_inc, r."roadWidthRange" IS NULL AS rw_null,
-            r."value"::text AS value, r."valueText", r."unitSi", r."page", r."originalText", r."effectiveFrom", r."effectiveTo"
+            r."value"::text AS value, r."valueText", r."unitSi", r."page", r."originalText", r."effectiveFrom", r."effectiveTo",
+            r."subUse", r."tableLabel", r."printedValue", r."unitPrinted", r."otherConditions"->>'area' AS "areaType"
        FROM "Rule" r
        JOIN "RagDocument" d ON d."id" = r."documentId"
-      WHERE r."organizationId" = $1 AND r."reviewStatus" = 'approved' AND r."parameter" = $3
-        AND d."reviewStatus" = 'approved' AND d."status" = 'notified' AND d."jurisdictionState" = $2`,
+      WHERE r."organizationId" = $1 AND r."reviewStatus" IN ('approved', 'verified') AND r."parameter" = $3
+        AND d."reviewStatus" = 'approved' AND d."status" = 'notified' AND d."jurisdictionState" = $2
+        AND (d."effectiveTo" IS NULL OR d."effectiveTo" >= CURRENT_DATE)`,
     organizationId, state, parameter,
   )
   return rows.map((r) => ({
@@ -62,5 +70,8 @@ export async function loadRules(organizationId: string, state: string, parameter
     roadWidth: band(r.rw_null, r.rw_lo, r.rw_hi, r.rw_lo_inc, r.rw_hi_inc),
     value: r.value === null ? null : Number(r.value), valueText: r.valueText, unitSi: r.unitSi, page: r.page, originalText: r.originalText,
     effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo),
+    subUse: r.subUse, tableLabel: r.tableLabel, printed: r.printedValue,
+    columnLabel: r.parameter === 'parking' ? null : r.unitPrinted,
+    areaType: r.areaType === 'built_up' || r.areaType === 'non_built_up' ? r.areaType : null,
   }))
 }
