@@ -76,7 +76,10 @@ collections, which are never served, may run without it; they print a warning.
    Store that URL as `DEPLOY_CHECK_DATABASE_URL`. Check it with
    `node scripts/deploy-check.mjs --env <file> --require-lock-table`, which must print OK.
 3. Create the GitHub environment `production`, limit deployment branches to `main`, and
-   put `DEPLOY_CHECK_DATABASE_URL` and `RENDER_DEPLOY_HOOK` in it.
+   put `DEPLOY_CHECK_DATABASE_URL` and `RENDER_DEPLOY_HOOK` in it. For the rollback class, also
+   put `EVAL_SESSION_TOKEN` (the eval account's `forge-token` cookie, OWN-19): the gate reads
+   the live `config_hash` from `/api/config-status` as the eval account; that route refuses a
+   shared secret, so without the token every rollback request is refused (fail closed).
 4. Turn Render auto-deploy off.
 
 The down script is `prisma/manual/down/2026-12-15-forge-build-lock.down.sql`. Apply it by

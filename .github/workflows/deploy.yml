@@ -70,7 +70,7 @@ jobs:
           DEPLOY_CHECK_DATABASE_URL: ${{ secrets.DEPLOY_CHECK_DATABASE_URL }}
           DEPLOY_ALERT_TELEGRAM_TOKEN: ${{ secrets.DEPLOY_ALERT_TELEGRAM_TOKEN }}
           DEPLOY_ALERT_TELEGRAM_CHAT: ${{ secrets.DEPLOY_ALERT_TELEGRAM_CHAT }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          EVAL_SESSION_TOKEN: ${{ secrets.EVAL_SESSION_TOKEN }}
           APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
           GITHUB_TOKEN: ${{ github.token }}
           CI_WAIT_MINUTES: '45'

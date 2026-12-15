@@ -122,6 +122,24 @@ export async function runGate(env, io) {
   return 0
 }
 
+/**
+ * The live config_hash from GET /api/config-status, read as the eval account (OWN-19): the
+ * route accepts only an admin session or the eval account, never a shared secret (#31,
+ * judge-31 R1). EVAL_SESSION_TOKEN is the eval account's forge-token cookie (same
+ * convention as scripts/ops/forge_probes.py). No session, a refusal or a malformed body
+ * gives null, so the rollback class refuses (fail closed). The token is never printed.
+ */
+export async function readLiveConfigHash(env, fetchImpl = fetch) {
+  const token = env.EVAL_SESSION_TOKEN?.trim()
+  if (!token || !env.APP_URL) return null
+  try {
+    const r = await fetchImpl(`${env.APP_URL.replace(/\/$/, '')}/api/config-status`, { headers: { cookie: `forge-token=${token}` }, signal: AbortSignal.timeout(60_000) })
+    if (!r.ok) return null
+    const hash = (await r.json())?.config_hash
+    return typeof hash === 'string' ? hash : null
+  } catch { return null }
+}
+
 // ---------------------------------------------------------------- real I/O
 function realIo(env) {
   const repo = env.GITHUB_REPOSITORY
@@ -146,11 +164,7 @@ function realIo(env) {
       try {
         runs = (await gh(`/repos/${repo}/actions/workflows/${POST_DEPLOY_PATH.split('/').pop()}/runs?branch=main&status=success&head_sha=${sha}&per_page=100`)).workflow_runs ?? []
       } catch (e) { console.error(`deploy-gate: served-history lookup failed: ${e instanceof Error ? e.message : e}`) }
-      let configHash = null
-      try {
-        const r = await fetch(`${env.APP_URL}/api/config-status`, { headers: env.CRON_SECRET ? { 'x-cron-secret': env.CRON_SECRET } : {}, signal: AbortSignal.timeout(60_000) })
-        if (r.ok) configHash = (await r.json())?.config_hash ?? null
-      } catch { configHash = null }
+      const configHash = await readLiveConfigHash(env)
       return { sha, repo, runs, onMain: isOnMain(sha), judgedText: readJudgedFromMain(), codeTreeHash: recomputeCodeTreeHash(sha), configHash }
     },
     triggerHook: async (sha) => {
