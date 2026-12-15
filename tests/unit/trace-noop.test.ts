@@ -34,6 +34,8 @@ process.env.DATABASE_URL = 'postgresql://fixture:fixture@127.0.0.1:1/none'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const GOLDEN = join(here, 'fixtures', 'trace-noop', 'retrieve-golden.json')
+/** The golden as written (a Windows checkout may have turned its line ends into CRLF). */
+const golden = () => readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n')
 
 interface Point { id: string; score: number; payload: Record<string, unknown> }
 /** The same deterministic id as lib/rag/qdrant.ts pointId(), so neighbour reads find the passages. */
@@ -134,7 +136,7 @@ test('with no sink, retrieve() output is byte-identical to the pre-hook golden',
     mkdirSync(dirname(GOLDEN), { recursive: true })
     writeFileSync(GOLDEN, got)
   }
-  assert.equal(got, readFileSync(GOLDEN, 'utf8'))
+  assert.equal(got, golden())
 })
 
 test('with a sink installed, output is unchanged and the hooks report stages', async () => {
@@ -143,7 +145,7 @@ test('with a sink installed, output is unchanged and the hooks report stages', a
   const seen: string[] = []
   trace.setTraceSink((stage) => { seen.push(stage) })
   try {
-    assert.equal(await runAll(), readFileSync(GOLDEN, 'utf8'))
+    assert.equal(await runAll(), golden())
   } finally {
     trace.setTraceSink(null)
   }
@@ -157,7 +159,7 @@ test('a throwing sink never breaks retrieve()', async () => {
   assert.ok(trace, 'lib/rag/trace.ts exists')
   trace.setTraceSink(() => { throw new Error('sink down') })
   try {
-    assert.equal(await runAll(), readFileSync(GOLDEN, 'utf8'))
+    assert.equal(await runAll(), golden())
   } finally {
     trace.setTraceSink(null)
   }
