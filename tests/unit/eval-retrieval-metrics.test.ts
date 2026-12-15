@@ -7,6 +7,7 @@ import {
   allEvidenceRecallAtK, contextRecall, documentRecallAtK, duplicateShareAtK, evidenceRecallAtK, isEmptyResult, mrrAtK, ndcgAtK,
   stageMetrics, type Candidate, type GoldUnit,
 } from '../../lib/eval/retrieval-metrics'
+import type { ResolvedRow } from '../../lib/eval/resolved-gold'
 
 const unit = (n: number, point_ids: string[], extra: Partial<GoldUnit> = {}): GoldUnit =>
   ({ item_id: 'q1', unit: n, class: point_ids.length ? 'intact' : 'text-absent', point_ids, file: 'up.pdf', page: 5, ...extra })
@@ -72,9 +73,9 @@ test('stageMetrics: one row of metrics per stage', () => {
 
 test('harness join: resolved rows keyed by path#chunkIndex, clusters kept, text-absent kept', async () => {
   const { unitsByItem, candidateOf } = await import('../../lib/eval/resolved-gold')
-  const rows = [
-    { item_id: 'q1', unit: 0, class: 'intact' as const, point_ids: ['u1', 'u2'], point_keys: ['/a/up.pdf#4', '/b/copy.pdf#4'], clusters: { u1: 'h', u2: 'h' }, file: 'up.pdf', page: 5 },
-    { item_id: 'q1', unit: 1, class: 'text-absent' as const, point_ids: [], point_keys: [], clusters: {}, file: 'up.pdf', page: 9 },
+  const rows: ResolvedRow[] = [
+    { item_id: 'q1', unit: 0, class: 'intact', point_ids: ['u1', 'u2'], point_keys: ['/a/up.pdf#4', '/b/copy.pdf#4'], clusters: { u1: 'h', u2: 'h' }, file: 'up.pdf', page: 5 },
+    { item_id: 'q1', unit: 1, class: 'text-absent', point_ids: [], point_keys: [], clusters: {}, file: 'up.pdf', page: 9 },
   ]
   const m = unitsByItem(rows)
   const units = m.get('q1')!
