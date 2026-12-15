@@ -100,7 +100,7 @@ test('context prefix: approved fields only, never a raw extracted title', () => 
   assert.equal(contextPrefix(approved, ['Chapter 3']), '[Uttarakhand Building Bye-laws | Uttarakhand | principal | 2016 | Chapter 3]')
   // The registry title (garbled Hindi, never reviewed) does not leak into the prefix.
   const garbled = projectionDocs([row('c', { approved: {} })]).get('c')!
-  assert.ok(!project(base, garbled, [unit(0)])[0]!.contextPrefix.includes('ÁÈ'))
+  assert.ok(!String(project(base, garbled, [unit(0)])[0]!.contextPrefix).includes('ÁÈ'))
 })
 
 test('the Python bridge reads the same contract', () => {
