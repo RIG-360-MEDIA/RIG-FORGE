@@ -16,6 +16,7 @@ import { extractForIndex, isExtractable, INDEX_MAX_TEXT } from '@/lib/nas/extrac
 import { chunkText, substantiveChunks } from './chunk'
 import { embedTexts } from './embeddings'
 import { pruneStaleChunks, upsertChunks } from './qdrant'
+import { mergeProjected, type ProjectionHook } from '@/lib/registry/projection-writer'
 
 /** Files larger than this are skipped (and recorded as FAILED with the reason)
  * instead of being parsed. render.yaml runs Forge on the FREE plan — 512 MB for
@@ -69,6 +70,10 @@ export interface IndexJob extends Key {
   collection: string
   tracker: Tracker
   enabled: boolean
+  /** One writer (plan P2 S2.04/S2.06, FORGE_INGEST_PROJECTION=1): the
+   * payloads come from the registry projection. A document not in the
+   * registry fails here, before anything is written. Absent: as before. */
+  projection?: ProjectionHook
 }
 
 function fileName(path: string): string {
@@ -145,6 +150,10 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
       const kept = chunks.filter((c) => !identityReason(c.text)).map((c, index) => ({ index, text: c.text }))
       chunks.splice(0, chunks.length, ...kept)
     }
+    // Projected payloads first (FORGE_INGEST_PROJECTION=1): a refusal costs no embedding.
+    const projected = job.projection && chunks.length
+      ? mergeProjected({ organizationId, server, path, fileName: name }, chunks, await job.projection({ organizationId, server, path, fileName: name }, chunks, collection))
+      : null
     const vectors = await embedTexts(chunks.map((c) => c.text))
 
     // Upsert FIRST: deterministic point ids mean the new chunks overwrite the
@@ -155,6 +164,7 @@ export async function indexFile(job: IndexJob): Promise<IndexOutcome> {
       chunks.map((c, i) => ({
         organizationId, server, path, fileName: name,
         chunkIndex: c.index, text: c.text, vector: vectors[i]!,
+        ...(projected ? { payload: projected[i]!.payload } : {}),
       })),
       collection,
     )

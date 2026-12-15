@@ -176,3 +176,28 @@ def markdown(table: Table, rows: list | None = None, header: list | None = None)
     for r in rows:
         out.append(line(r))
     return "\n".join(out)
+
+
+def validate_struct(table: Table, header: list, body: list | None = None) -> list:
+    """Struct v2 checks on top of validate() (plan ST2.06.03), each a reason
+    for the review queue:
+      empty_column    a named column with no value in any body row (a
+                      dropped column: the values went to a neighbour or away)
+      header_columns  columns holding values that no header row names
+    """
+    body = table.body if body is None else body
+    issues = []
+    if not header:
+        return issues
+    ncols = max([table.ncols] + [len(r) for r in body])
+    named = [any(c < len(h) and h[c].strip() for h in header) for c in range(ncols)]
+    filled = [any(c < len(r) and r[c].strip() for r in body) for c in range(ncols)]
+    if len(body) >= 3:
+        for c in range(ncols):
+            if named[c] and not filled[c]:
+                label = " / ".join(h[c] for h in header if c < len(h) and h[c].strip())
+                issues.append(f"empty_column: {label[:60]}")
+    unnamed = sum(1 for c in range(ncols) if filled[c] and not named[c])
+    if unnamed:
+        issues.append(f"header_columns: {sum(named)} of {sum(1 for f in filled if f)} filled columns named")
+    return issues

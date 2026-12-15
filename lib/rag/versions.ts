@@ -306,6 +306,8 @@ export async function searchLatestFirst(opts: {
   const only = (keep: (p: string) => boolean): SearchScope => ({
     paths: basePaths.filter(keep),
     preferred: new Set([...(scope?.preferred ?? [])].filter((p) => keep(p) && !copies.has(p))),
+    // collapsed points (one text, several documents) stay reachable by states[] (FORGE_INGEST_PROJECTION=1)
+    ...(scope?.states ? { states: scope.states } : {}),
   })
   const withoutCopies = copies.size ? only(() => true) : scope
   const older = olderVersionPaths(index, basePaths)
