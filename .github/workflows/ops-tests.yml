@@ -47,6 +47,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq age
       - name: Backup encryption tests (ST7.05.02, T7-S4)
         run: bash tests/ops/backup-encryption.test.sh
+      - name: Pre-change dump tests (ST7.05.04, G-S7.05 R-06)
+        run: bash tests/ops/pre-change-dump.test.sh
       - name: Off-site sync tests (ST7.05.02)
         run: bash tests/ops/offsite-sync.test.sh
       - name: Runbook link check and secret scan (ST7.06.01)

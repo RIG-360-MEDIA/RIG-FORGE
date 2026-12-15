@@ -5,6 +5,8 @@ import { ChevronRight, ExternalLink } from 'lucide-react'
 
 import PassageText from '@/components/workspace/PassageText'
 import { quotePhrases, tidy } from '@/lib/rag/highlight'
+import { citationTarget } from '@/lib/ui/p5/citation-link'
+import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 
 interface SourceData {
   passage: string
@@ -59,6 +61,7 @@ export default function SourceDetails({ href }: { href: string }) {
   const path = params.get('p') ?? ''
   const plainPdf = `/api/nas/download?server=${encodeURIComponent(server)}&path=${encodeURIComponent(path)}&inline=1`
 
+  const pageLinks = useP5Features().pageLinks
   const [para, setPara] = useState<SourceData | null>(null)
   const [paraErr, setParaErr] = useState<string | null>(null)
   const [page, setPage] = useState<SourceData | null>(null)
@@ -106,13 +109,13 @@ export default function SourceDetails({ href }: { href: string }) {
       </Section>
 
       <a
-        href={page?.pdfUrl ?? plainPdf}
+        href={pageLinks ? citationTarget(plainPdf, page?.page, href).href : (page?.pdfUrl ?? plainPdf)}
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1 text-xs font-medium"
       >
         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-        {page?.page ? `Open full PDF at page ${page.page}` : 'Open full PDF'}
+        {page?.page ? `Open full PDF at page ${page.page}` : pageLinks ? 'Open passage' : 'Open full PDF'}
       </a>
     </div>
   )

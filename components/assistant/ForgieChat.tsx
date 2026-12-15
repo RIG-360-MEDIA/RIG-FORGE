@@ -49,11 +49,11 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [messages.length, isSending])
 
-  async function handleSend() {
-    const content = input.trim()
+  async function handleSend(override?: string) {
+    const content = (override ?? input).trim()
     if (!content || isSending) return
 
-    setInput('')
+    if (override === undefined) setInput('')
     appendUser(content)
     setSending(true)
     setError(null)
@@ -215,8 +215,8 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
             {messages.length === 0 ? (
               <EmptyState firstName={firstName} />
             ) : (
-              messages.map((m) => (
-                <Message key={m.id} msg={m} conversationId={conversationId} />
+              messages.map((m, i) => (
+                <Message key={m.id} msg={m} conversationId={conversationId} onSend={(t) => void handleSend(t)} isLast={i === messages.length - 1} sending={isSending} />
               ))
             )}
 
@@ -232,7 +232,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
           <Composer
             value={input}
             onChange={setInput}
-            onSubmit={handleSend}
+            onSubmit={() => void handleSend()}
             disabled={isSending}
           />
         </>
