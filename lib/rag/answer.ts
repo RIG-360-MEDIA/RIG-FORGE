@@ -31,6 +31,8 @@ import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
+import { answerModesOn } from './answer-v2/flags'
+import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, p5FinalOn, verifyV2RepairIssues } from './answer-v2/integration'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -559,6 +561,8 @@ export function buildAnswerMessages(
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   orgName: string,
 ): ModelMessage[] {
+  // P5 (plan S5.06): the answer-mode prompt, only with RAG_ANSWER_MODES on.
+  if (answerModesOn()) return modeAnswerMessages({ r, question, history, orgName, subject: SUBJECT[r.source], passagesText: renderPassages(r.passages, r.state, r.area), shown: passagesInContext(r.passages), untrustedRule: UNTRUSTED_RULE })
   const caution = r.missing
     // Several topics asked, some found: answer those, never drop them all.
     ? `\nIMPORTANT: the passages give the rows for the other parts of the question, but none for ${r.missing}. Answer every part they give, in full. For ${r.missing}, give only what a passage states for this case; if none does, write one line that it should be read from the bylaws' own table for it, and never guess or borrow a figure. Do not reply ${NO_ANSWER}.`
@@ -1112,7 +1116,8 @@ async function streamFromPassages(
 
   // Impossible figures in the draft (coverage 500%, FAR 55) are named to the
   // check, and any that still reach the answer are held back line by line.
-  const issues = draftRefused ? [] : impossibleFigures(cleanDraft)
+  // P5 (plan ST5.09.03 c): with RAG_VERIFY_V2 the figure flags are the one repair pass's reasons.
+  const issues = draftRefused ? [] : [...impossibleFigures(cleanDraft), ...verifyV2RepairIssues(cleanDraft, shownPassages(r), question)]
   if (issues.length) console.warn('[rag] draft states impossible figures:', issues.join('; '))
   onStatus?.('Cross-checking the answer against the latest bylaws…')
   // The checked answer is read in full before anything is shown: its figures
@@ -1175,6 +1180,8 @@ export function finalBylawsAnswer(text: string, r: RagRetrieval, question: strin
   guard.push(text)
   guard.end()
   const shown = shownPassages(r)
+  // P5 (plan S5.06, S5.08, S5.09): citations, calculator and verifier v2, each behind its flag.
+  if (p5FinalOn()) return withSourceLines(finalAnswerV2(guard.finish(), shown, question), shown, question)
   const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
   return withSourceLines(verified, shown, question)
 }
@@ -1259,6 +1266,8 @@ export async function answerNeverNotFound(opts: {
       : await opts.second().catch((e) => { console.warn('[rag] second search failed:', e instanceof Error ? e.message : e); return null })
     if (!r || r.passages.length === 0) continue
     lastWithPassages = r
+    // P5 (plan S5.04): an insufficient retrieval is widened once, never answered (RAG_ANSWER_MODES).
+    if (!answerFromRetrieval(r, question)) continue
     if (attempt === 1) opts.onSecond?.(r)
     const out = await streamFromPassages(r, question, history, orgName, emit, opts.onStatus)
     if (out === null) continue
@@ -1269,7 +1278,7 @@ export async function answerNeverNotFound(opts: {
 
   // Gap D2: the documents do not answer. Say so; never answer from memory.
   opts.onNotFound?.()
-  const text = notFoundMessage(first, question, lastWithPassages)
+  const text = answerModesOn() && first.source === 'bylaws' ? abstentionText(first, question, lastWithPassages) : notFoundMessage(first, question, lastWithPassages)
   emit(text)
   return { text, meta: null, retrieval: null, notFound: true }
 }
