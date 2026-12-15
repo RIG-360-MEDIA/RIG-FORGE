@@ -1,4 +1,7 @@
+import { PHASE_PRODUCTION_BUILD } from 'next/constants.js'
+
 import { cspHeaders } from './lib/security/csp.mjs'
+import { bakedBuildInfo } from './scripts/ops/code-tree-hash.mjs'
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -45,4 +48,14 @@ const nextConfig = {
   },
 }
 
-export default nextConfig
+// code_tree_hash of the commit being built (plan ST0.02.05): computed once from git objects
+// during `next build` and inlined into the server bundle, so GET /api/config-status reports
+// the hash of the code it was built from. Never fails the build: without git it bakes
+// nothing and config-status says "unknown".
+let baked
+export default function config(phase) {
+  if (phase !== PHASE_PRODUCTION_BUILD) return nextConfig
+  baked ??= bakedBuildInfo()
+  if (baked.FORGE_CODE_TREE_HASH) console.log(`[code-tree-hash] ${baked.FORGE_CODE_TREE_HASH} (${baked.FORGE_CODE_TREE_FILES} files, ${baked.FORGE_CODE_TREE_COMMIT})`)
+  return { ...nextConfig, env: { ...baked } }
+}

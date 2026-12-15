@@ -50,12 +50,17 @@ PY
 
 echo "[$(date -Is)] copying $STAMP to $HOST:$RDIR"
 "${SSH[@]}" "$HOST" "mkdir -p '$RDIR/$STAMP'" || fail "cannot reach $HOST"
-rsync -a --partial --timeout=900 -e "${SSH[*]}" "$BACKUP_DIR/$STAMP/" "$HOST:$RDIR/$STAMP/" || fail "rsync failed"
-rsync -a --timeout=120 -e "${SSH[*]}" "$FROZEN" "$HOST:$RDIR/$STAMP/backup-status.json" || fail "status copy failed"
+# Owner-only modes on t8 (G-S7.05 R-03/R-05): t3's /mnt/c copies show 777 in WSL and
+# rsync -a would carry that over to an ext4 disk where it is real.
+PERMS=(--chmod=Du=rwx,Dgo=,Fu=rw,Fgo=)
+rsync -a "${PERMS[@]}" --partial --timeout=900 -e "${SSH[*]}" "$BACKUP_DIR/$STAMP/" "$HOST:$RDIR/$STAMP/" || fail "rsync failed"
+rsync -a "${PERMS[@]}" --timeout=120 -e "${SSH[*]}" "$FROZEN" "$HOST:$RDIR/$STAMP/backup-status.json" || fail "status copy failed"
+"${SSH[@]}" "$HOST" "chmod 700 $RDIR $RDIR/$STAMP" || fail "chmod on $HOST failed"
 
-# Verify on t8: every snapshot's SHA-256 must equal the one recorded at backup.
+# Verify on t8: every snapshot's SHA-256 must equal the one recorded at backup
+# (for an encrypted copy, the SHA-256 of the .age file: t8 has no key and needs none).
 expect="$(python3 -c 'import json,sys
-for x in json.load(open(sys.argv[1]))["snapshots"]: print(x["sha256"] + "  " + x["file"].split("/",1)[1])' "$FROZEN")"
+for x in json.load(open(sys.argv[1]))["snapshots"]: print((x.get("sha256Age") or x["sha256"]) + "  " + x["file"].split("/",1)[1])' "$FROZEN")"
 printf '%s\n' "$expect" | "${SSH[@]}" "$HOST" "cd '$RDIR/$STAMP' && sha256sum -c --quiet -" || fail "checksum mismatch on $HOST"
 bytes="$("${SSH[@]}" "$HOST" "du -sb '$RDIR/$STAMP' | cut -f1")" || bytes=0
 
