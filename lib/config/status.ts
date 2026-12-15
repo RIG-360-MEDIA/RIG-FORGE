@@ -15,7 +15,7 @@
  */
 import { hashOf } from './canonical'
 import type { DataHashResult } from './data-hash'
-import { resolveFlags, type FlagValue, type ResolvedFlag } from './flags'
+import { resolveFlags, switchProblems, type FlagValue, type ResolvedFlag } from './flags'
 import { knownValue, observe, REMOTE_TIMEOUT_MS, type FetchJson, type LastSeenStore, type Observed } from './remote'
 import { pickBrain, pickEmbedder, pickRagCore, rerankerModel, servicesHash, type HashPair, type ServicesObserved } from './services'
 
@@ -191,6 +191,8 @@ export async function buildConfigStatus(deps: ConfigStatusDeps) {
     dataHash: data,
     judged: { pairListed: listed, pairsInFile: judgedPairs.length },
     flags,
+    // RT-B-09: switch values outside the one grammar, or read differently by a legacy call site.
+    flagProblems: switchProblems(env),
     providerChain: chain,
     embedder: { model: byName.get('HF_EMBEDDING_MODEL') ?? null, dim: byName.get('HF_EMBEDDING_DIM') ?? null },
     reranker: { model: rerankerModel(services) ?? 'unknown' },
