@@ -72,5 +72,40 @@ class Roots(unittest.TestCase):
         self.assertEqual(bj.find_bylaws_roots(FakeConn({"/": ["x"]}), "s"), [])
 
 
+class SyncPause(unittest.TestCase):
+    """S1.08 / waiver M-15: BYLAWS_SYNC_PAUSED stops the box writer, with the reason logged."""
+
+    def test_grammar(self):
+        self.assertEqual(bj.sync_paused({}), None)
+        self.assertEqual(bj.sync_paused({"BYLAWS_SYNC_PAUSED": "0"}), None)
+        self.assertEqual(bj.sync_paused({"BYLAWS_SYNC_PAUSED": " False "}), None)
+        self.assertIn("BYLAWS_SYNC_PAUSED", bj.sync_paused({"BYLAWS_SYNC_PAUSED": "1"}))
+        self.assertIn("hybrid", bj.sync_paused({"BYLAWS_SYNC_PAUSED": "true", "BYLAWS_SYNC_PAUSED_REASON": "alias on hybrid"}))
+        self.assertIn("not in the flag grammar", bj.sync_paused({"BYLAWS_SYNC_PAUSED": "yes"}))  # fail safe: a typo pauses
+
+    def test_run_skips_while_paused_before_touching_the_index(self):
+        saved = os.environ.get("BYLAWS_SYNC_PAUSED")
+        os.environ["BYLAWS_SYNC_PAUSED"] = "1"
+        called = []
+        real = bj._configure_indexer
+        bj._configure_indexer = lambda: called.append(1)
+        try:
+            out = []
+            real_print = bj._log_pause
+            bj._log_pause = lambda reason: out.append(reason)
+            try:
+                self.assertIsNone(bj.run())
+            finally:
+                bj._log_pause = real_print
+        finally:
+            bj._configure_indexer = real
+            if saved is None:
+                os.environ.pop("BYLAWS_SYNC_PAUSED", None)
+            else:
+                os.environ["BYLAWS_SYNC_PAUSED"] = saved
+        self.assertEqual(called, [], "the indexer (Qdrant writes) must not be set up while paused")
+        self.assertEqual(len(out), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
