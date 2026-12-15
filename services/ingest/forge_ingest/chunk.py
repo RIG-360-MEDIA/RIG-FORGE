@@ -165,7 +165,7 @@ def _header_for(table) -> tuple:
     return [], table.rows
 
 
-def chunk_blocks(blocks: list, meta: dict) -> list:
+def chunk_blocks(blocks: list, meta: dict, min_letters: int = MIN_TEXT_LETTERS) -> list:
     chunks: list = []
     path = _Path()
     buf: list = []  # (page, text)
@@ -183,7 +183,7 @@ def chunk_blocks(blocks: list, meta: dict) -> list:
         first, last = buf[0][0], buf[-1][0]
         buf.clear()
         for piece in split_long(normalise(body)):
-            if letter_count(piece) >= MIN_TEXT_LETTERS:
+            if letter_count(piece) >= min_letters:
                 emit("text", piece, first, last)
 
     n_tables = 0
