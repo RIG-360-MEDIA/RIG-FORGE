@@ -16,9 +16,11 @@ from datetime import datetime, timezone
 
 from . import PARSER_VERSION
 from . import chunk as C
-from . import convert, layout, near_dup, ocr, pdf, store, tables, triage
+from . import convert, layout, ocr, pdf, store, tables, triage
 from .vendor.id_content import identity_reason
 from .vendor.id_documents import is_identity_document
+
+from . import near_dup  # own line: the registry stack (#41) edits the import line above
 
 IMAGE_EXTS = {"jpg", "jpeg", "png", "tif", "tiff"}
 OFFICE_EXTS = {"xlsx", "docx", "pptx", "html", "htm"}
