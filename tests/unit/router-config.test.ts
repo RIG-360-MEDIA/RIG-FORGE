@@ -108,8 +108,8 @@ test('RT-B-08: LLM_ROUTER_V2 is refused while any call site is unclassed, from e
   const defs = { ...FLAG_DEFINITIONS, LLM_ROUTER_V2: { ...FLAG_DEFINITIONS.LLM_ROUTER_V2!, default: 'true' } }
   assert.throws(() => buildRouterConfig({}, { unclassed: list, definitions: defs }), RouterConfigError)
   assert.equal(buildRouterConfig({}, { unclassed: list }).routerV2, false, 'off: nothing to refuse')
-  // the repo's real generated list: the env cannot switch v2 on while it is non-empty
-  assert.throws(() => buildRouterConfig({ LLM_ROUTER_V2: 'true' }), RouterConfigError)
+  // the repo's real generated list is empty since B2a (every call site classed): v2 may start
+  assert.equal(buildRouterConfig({ LLM_ROUTER_V2: 'true' }).routerV2, true)
 })
 
 test('invalid values fail fast; pre-existing breaker env vars keep their lenient default', () => {

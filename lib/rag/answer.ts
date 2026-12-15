@@ -17,7 +17,9 @@ import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { ModelMessage } from 'ai'
 
 import type { ProviderName } from '@/lib/llm/provider'
+import type { DataClass } from '@/lib/llm/egress'
 import { streamPlainAnswer, type StreamMetadata } from '@/lib/llm/stream'
+import { crossCheckPreference } from './crosscheck-provider'
 
 import { getOrgId } from '@/lib/tenant-context'
 
@@ -1040,7 +1042,8 @@ async function gatedStream(
     open = true
     strip.push(held)
   }
-  const { text, meta } = await streamPlainAnswer(messages, options, (d) => gate(cleanCitations(d)))
+  // No class from the caller = NAS (fail closed, RT-B-08), as the router would.
+  const { text, meta } = await streamPlainAnswer(messages, { ...options, dataClass: options.dataClass ?? 'nas' }, (d) => gate(cleanCitations(d)))
   if (refused || (!open && text.includes(NO_ANSWER))) return null
   if (!open && held) strip.push(held)
   strip.end()
@@ -1101,7 +1104,8 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
  *
  * Bylaws answers are cross-checked before they are shown: the draft is
  * written without being streamed, then buildVerifyMessages corrects it,
- * preferring a different provider from the one that wrote it, and only the
+ * preferring a different provider from the one that wrote it (or the same one
+ * with RAG_CROSSCHECK_SAME_PROVIDER, ./crosscheck-provider.ts), and only the
  * checked answer is streamed. If the check gets no reply, the draft is shown.
  */
 async function streamFromPassages(
@@ -1113,11 +1117,15 @@ async function streamFromPassages(
   onStatus?: (status: string) => void,
 ): Promise<{ text: string; meta: StreamMetadata | null } | null> {
   const messages = buildAnswerMessages(r, question, history, orgName)
-  const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS }
+  // What the prompt carries (lib/llm/egress.ts): bylaws passages, or NAS
+  // passages (local host only under router v2, D-08). The cross-check below
+  // inherits the class through settings.
+  const dataClass: DataClass = r.source === 'bylaws' ? 'bylaws' : 'nas'
+  const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS, dataClass }
   if (r.source !== 'bylaws') return gatedStream(messages, settings, emit)
 
   onStatus?.('Reading the bylaws…')
-  const draft = await streamPlainAnswer(messages, settings, () => {})
+  const draft = await streamPlainAnswer(messages, { ...settings, dataClass }, () => {})
   const draftText = cleanCitations(draft.text).trim()
   if (!draftText) return { text: '', meta: null }
   // A draft that says "not in the documents" although the search tied
@@ -1139,7 +1147,7 @@ async function streamFromPassages(
   // are verified in code first (finalBylawsAnswer).
   const checked = await gatedStream(
     buildVerifyMessages(r, question, cleanDraft, orgName, issues),
-    { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
+    { ...settings, temperature: 0, ...crossCheckPreference(draft.meta?.provider) },
     () => {},
   )
   const show = (text: string, meta: StreamMetadata | null) => {

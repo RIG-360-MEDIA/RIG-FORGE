@@ -82,7 +82,7 @@ export async function replyAsForgieInChat(conversationId: string, triggerUserId:
 
     const messages: ModelMessage[] = [{ role: 'system', content: systemPrompt }, ...history]
     const tools = await buildAllToolsAsync({ userId: user.id, role: user.role })
-    const result = await generate(messages, { tools })
+    const result = await generate(messages, { tools, dataClass: 'assistant_chat' })
     const text = (result.text || '').trim()
     if (text) await postForgie(conversationId, text)
   } catch (err) {

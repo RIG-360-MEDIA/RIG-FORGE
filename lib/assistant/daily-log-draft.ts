@@ -167,7 +167,7 @@ export async function draftLogForActivity(
   const result = await generate([
     { role: 'system', content: draftSystem(company) },
     { role: 'user', content: userPrompt },
-  ])
+  ], { dataClass: 'assistant_daily_log' })
 
   if (result.fallback || !result.text.trim()) {
     return { summary: null, provider: null }
