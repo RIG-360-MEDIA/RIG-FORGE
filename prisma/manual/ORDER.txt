@@ -26,3 +26,5 @@
 2026-12-15-rag-trace.sql
 2026-12-15-eval-traffic.sql
 2026-12-15-rag-feedback-reasons.sql
+2026-12-15-rag-registry-v2.sql
+!2026-12-15-rag-registry-v2-backfill.sql

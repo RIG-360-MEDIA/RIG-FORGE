@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 
+import { registryExpandGuard } from '@/lib/registry/expand-guard'
+import type { SchemaProbeClient } from '@/lib/schema-features'
 import { getOrgId, getRequestOrgId, isOrgScopeDisabled } from '@/lib/tenant-context'
 
 /**
@@ -26,6 +28,7 @@ const TENANT_MODELS = new Set<string>([
   'RagTrace', 'EvalAudit', // plan S0.08 (#42); own line so parallel PRs merge cleanly (RT-B-11)
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
   'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory',
+  'RagWork', 'RagFieldValue', 'RagCopyCluster', 'RagTableReview',
 ])
 
 /**
@@ -166,6 +169,8 @@ function makePrisma() {
         },
       },
     })
+    // Expand-then-deploy (RT-B-02): v1 columns for RagDocument reads until the registry v2 SQL is applied.
+    .$extends(registryExpandGuard(base as unknown as SchemaProbeClient))
 }
 
 const globalForPrisma = globalThis as unknown as {
