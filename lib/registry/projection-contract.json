@@ -36,6 +36,8 @@
     "copyClusterId",
     "docIds",
     "states",
+    "isModelCopy",
+    "adoptedBy",
     "page",
     "pageEnd",
     "clausePath",
