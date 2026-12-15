@@ -75,12 +75,13 @@ jobs:
 
   pg-backup:
     # ST7.05.02 TEST / ST7.05.04 L3 (G-S7.05 H-05): the Postgres backup chain against a
-    # throwaway Postgres 16 service (never a real database).
+    # throwaway Postgres service (never a real database). The image is the runner distro's
+    # server major (14 on jammy) so its client tools are never older than the server.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:14
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: forge
@@ -89,10 +90,9 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install age and the Postgres 16 server binaries (initdb / pg_ctl for the scratch clusters)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq age postgresql-16 && (sudo systemctl stop postgresql || true)
+      - name: Install age and the distro Postgres server binaries (initdb / pg_ctl for the scratch clusters)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age postgresql && (sudo systemctl stop postgresql || true)
       - name: Dump as read-only role, 2 recipients, restore drill, row content, refusals, pruner, pre-change dump
         env:
           PG_SU_URL: postgresql://postgres:postgres@localhost:55432/forge
-          PGBIN: /usr/lib/postgresql/16/bin
-        run: bash tests/ops/pg-backup.integration.sh
+        run: PGBIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)" bash tests/ops/pg-backup.integration.sh

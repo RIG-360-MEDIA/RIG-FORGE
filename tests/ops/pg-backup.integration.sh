@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Postgres backup chain against a REAL throwaway Postgres 16 (CI service container; never a
+# Postgres backup chain against a REAL throwaway Postgres (CI service container; never a
 # real database). G-S7.05 H-05 / ST7.05.02 TEST and ST7.05.04 L3:
 #   pg-backup.sh (read-only role, PG_REQUIRE_READONLY=1, 2 age recipients) -> dump readable with
 #   either key -> pg-restore-drill.sh into a scratch cluster -> pg_restore into a fresh database,
@@ -87,7 +87,7 @@ PG_ENV_FILE="$(envf ro)" PG_BACKUP_DIR="$T/pg" PG_KEEP_DAYS=14 PG_REQUIRE_READON
 
 # 6. Pre-change dump on the real server: FK parent added, one snapshot, encrypted, restore check OK.
 PG_ENV_FILE="$(envf ro)" PRE_CHANGE_DIR="$T/pre" RESTORE_AGE_DECRYPT="age -d -i $T/k2" bash "$OPS/pre-change-dump.sh" it-step Chat > "$T/out" 2>&1 \
-  && pass "pre-change-dump.sh on Postgres 16 as the read-only role" || { fail "pre-change dump"; cat "$T/out"; }
+  && pass "pre-change-dump.sh on a real Postgres as the read-only role" || { fail "pre-change dump"; cat "$T/out"; }
 p="$(ls -1d "$T/pre"/it-step-* | tail -1)"
 grep -q 'restore check OK (counts and dump in one snapshot)' "$p/restore-check.log" && grep -q '"User"' "$p/counts.json" && grep -q 'dumped in snapshot' "$p/restore-check.log" \
   && pass "pre-change: FK parent User included, counts and dump in one exported snapshot, restore check OK" || { fail "pre-change details"; cat "$p/restore-check.log"; }
