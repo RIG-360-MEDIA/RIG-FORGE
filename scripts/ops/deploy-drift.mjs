@@ -14,19 +14,21 @@ export function driftVerdict({ served, head, headAt, now, graceMinutes = 90 }) {
   return { ok: false, reason: `production (${served.slice(0, 12)}) is behind main HEAD ${head.slice(0, 12)} for ${behindMin} min: a deploy was refused or failed; re-run the Deploy workflow once the build lock is released` }
 }
 
+async function main(env) {
+  const r = await fetch(`${env.APP_URL}/api/version`, { signal: AbortSignal.timeout(90_000) })
+  const served = r.ok ? String((await r.json())?.commit ?? '') : ''
+  const gh = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/commits/main`, { headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json' } })
+  if (!gh.ok) throw new Error(`GitHub API answered ${gh.status}`)
+  const c = await gh.json()
+  const v = driftVerdict({ served, head: c.sha, headAt: c.commit.committer.date, now: Date.now(), graceMinutes: Number(env.DRIFT_GRACE_MINUTES ?? 90) })
+  ;(v.ok ? console.log : console.error)(`deploy-drift: ${v.reason}`)
+  return v.ok ? 0 : 1
+}
+
+// No top-level await: the unit tests load this file through tsx's CommonJS transform.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const env = process.env
-  try {
-    const r = await fetch(`${env.APP_URL}/api/version`, { signal: AbortSignal.timeout(90_000) })
-    const served = r.ok ? String((await r.json())?.commit ?? '') : ''
-    const gh = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/commits/main`, { headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json' } })
-    if (!gh.ok) throw new Error(`GitHub API answered ${gh.status}`)
-    const c = await gh.json()
-    const v = driftVerdict({ served, head: c.sha, headAt: c.commit.committer.date, now: Date.now(), graceMinutes: Number(env.DRIFT_GRACE_MINUTES ?? 90) })
-    ;(v.ok ? console.log : console.error)(`deploy-drift: ${v.reason}`)
-    process.exitCode = v.ok ? 0 : 1
-  } catch (e) {
+  main(process.env).then((code) => { process.exitCode = code }, (e) => {
     console.error(`deploy-drift: failed: ${e instanceof Error ? e.message : String(e)}`)
     process.exitCode = 2
-  }
+  })
 }

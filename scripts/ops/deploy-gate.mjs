@@ -180,11 +180,10 @@ function realIo(env) {
   }
 }
 
+// No top-level await: the unit tests load this file through tsx's CommonJS transform.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    process.exitCode = await runGate(process.env, realIo(process.env))
-  } catch (e) {
+  runGate(process.env, realIo(process.env)).then((code) => { process.exitCode = code }, (e) => {
     console.error(`deploy-gate: failed: ${e instanceof Error ? e.message : String(e)}`)
     process.exitCode = 2
-  }
+  })
 }
