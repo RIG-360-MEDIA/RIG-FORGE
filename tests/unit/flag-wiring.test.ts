@@ -258,14 +258,17 @@ test('RAG_CROSSCHECK_SAME_PROVIDER: the kill-switch reaches it in the answer pat
   }
 })
 
-test('B2 27B timeouts are 120000 in config/flags.json and are what the LLM calls use', () => {
-  assert.equal(FLAG_DEFINITIONS.LOCAL_LLM_TIMEOUT_MS?.default, 120000)
-  assert.equal(FLAG_DEFINITIONS.ASSISTANT_REQUEST_TIMEOUT_MS?.default, 120000)
-  assert.equal(localLlmTimeoutMs({}), 120000)
-  assert.equal(requestTimeoutMs({}), 120000)
-  // An env value still wins (Render), and garbage falls back to the flags.json value.
-  assert.equal(requestTimeoutMs({ ASSISTANT_REQUEST_TIMEOUT_MS: '45000' }), 45000)
-  assert.equal(localLlmTimeoutMs({ LOCAL_LLM_TIMEOUT_MS: 'abc' }), 120000)
+test('LLM timeouts keep today\'s defaults on merge (chat on gpt-4.1 unchanged); 120000 is a B2 flags-PR value', () => {
+  // Driver decision 16 Dec: the 27B timeouts (120000 each, B2 plan F-8) go into the B2 bundle flags PR only.
+  assert.equal(FLAG_DEFINITIONS.LOCAL_LLM_TIMEOUT_MS?.default, 25000)
+  assert.equal(FLAG_DEFINITIONS.ASSISTANT_REQUEST_TIMEOUT_MS?.default, 45000)
+  assert.equal(localLlmTimeoutMs({}), 25000)
+  assert.equal(requestTimeoutMs({}), 45000)
+  // The B2 bundle (flags.json value, Render env or an override) is what the calls then use; garbage keeps today's default.
+  assert.equal(requestTimeoutMs({ ASSISTANT_REQUEST_TIMEOUT_MS: '120000' }), 120000)
+  assert.equal(localLlmTimeoutMs({ LOCAL_LLM_TIMEOUT_MS: '120000' }), 120000)
+  assert.equal(localLlmTimeoutMs({ LOCAL_LLM_TIMEOUT_MS: 'abc' }), 25000)
+  assert.equal(requestTimeoutMs({ ASSISTANT_REQUEST_TIMEOUT_MS: '-1' }), 45000)
 })
 
 test('ANSWER_PROVIDER_ORDER: whenUnset describes router v2 off and on (PR #74)', () => {
