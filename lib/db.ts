@@ -25,6 +25,7 @@ const TENANT_MODELS = new Set<string>([
   'PaymentPlan', 'PaymentFeeChange', 'PaymentPhase', 'PaymentReceipt', 'PaymentAllocation', 'PaymentAuditLog', 'ProposalSettings', 'Proposal',
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
   'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory',
+  'RagWork', 'RagFieldValue', 'RagCopyCluster', 'RagTableReview', 'PageQuality',
 ])
 
 /**
