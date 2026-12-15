@@ -102,7 +102,7 @@ def report() -> dict:
 def ship(files: dict[str, Path]) -> bool:
     """Copy the files that exist to t8:~/forge-ops/from-t3/ in one ssh call."""
     present = {n: p for n, p in files.items() if p.is_file()}
-    script = "mkdir -p ~/forge-ops/from-t3 && cd ~/forge-ops/from-t3 && python3 -c 'import json,sys\nfor n,t in json.load(sys.stdin).items(): open(n+\".tmp\",\"w\").write(t)' && for f in *.tmp; do mv \"$f\" \"${f%.tmp}\"; done"
+    script = "mkdir -p ~/forge-ops/from-t3/alerts && cd ~/forge-ops/from-t3 && python3 -c 'import json,sys\nfor n,t in json.load(sys.stdin).items(): open(n+\".tmp\",\"w\").write(t)' && for f in *.tmp alerts/*.tmp; do if [ -e \"$f\" ]; then mv \"$f\" \"${f%.tmp}\"; fi; done"
     payload = json.dumps({n: p.read_text(errors="replace") for n, p in present.items()})
     r = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-i", KEY, HOST, script],
@@ -117,7 +117,10 @@ def main() -> int:
     OPS.mkdir(exist_ok=True)
     rep = report()
     (OPS / "box.json").write_text(json.dumps(rep) + "\n")
-    ok = ship({"box.json": OPS / "box.json", **SHIP})
+    # Alert files of the t3 jobs (nightly run, replays, t3-guards; plan D-13) go to
+    # t8's from-t3/alerts/, where forge_monitor.py delivers them.
+    alerts = {f"alerts/{p.name}": p for p in sorted((OPS / "alerts").glob("AL-*.json"))}
+    ok = ship({"box.json": OPS / "box.json", **SHIP, **alerts})
     return 0 if ok else 1
 
 
