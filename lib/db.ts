@@ -23,8 +23,9 @@ const TENANT_MODELS = new Set<string>([
   'Issue', 'CustomRole', 'NasIndexedFile', 'BylawsIndexedFile',
   'BylawsReindexRun', 'NasReindexRun', 'TaskCategory', 'TaskTemplate', 'TaskTemplateItem',
   'PaymentPlan', 'PaymentFeeChange', 'PaymentPhase', 'PaymentReceipt', 'PaymentAllocation', 'PaymentAuditLog', 'ProposalSettings', 'Proposal',
+  'RagTrace', 'EvalAudit', // plan S0.08 (#42); own line so parallel PRs merge cleanly (RT-B-11)
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
-  'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory', 'RagTrace', 'EvalAudit',
+  'RagFeedback', 'NasFolderPolicy', 'NasFolderPolicyHistory',
 ])
 
 /**
