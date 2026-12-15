@@ -195,5 +195,10 @@ class AutoV11(unittest.TestCase):
         self.assertEqual([c for c, _ in violations(out, legacy_ok=True)], [])
 
 
+# The CI eval step runs this file; the gold resolver's tests (plan ST0.04.01)
+# ride along until the workflow lists test_resolve_gold.py itself.
+from test_resolve_gold import Resolve  # noqa: E402,F401
+
+
 if __name__ == "__main__":
     unittest.main()
