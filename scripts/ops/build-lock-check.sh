@@ -25,6 +25,7 @@ PATTERN="${BUILD_LOCK_PROC_PATTERN:-build_hybrid_collection|build-hybrid-collect
 
 shopt -s nullglob
 for f in "$LOCK_DIR"/*.build.lock "$LOCK_DIR"/reindex.lock; do
+  [ -e "$f" ] || continue
   pid="$(awk 'NR==1{print $1}' "$f" 2>/dev/null)"
   case "$pid" in ''|*[!0-9]*) echo "held: unreadable lock file $(basename "$f")"; exit 1 ;; esac
   if kill -0 "$pid" 2>/dev/null; then
