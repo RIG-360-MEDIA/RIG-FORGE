@@ -295,8 +295,9 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
         })
         : Promise.resolve(undefined),
     source === 'bylaws' ? bylawsDocumentYears() : Promise.resolve(new Map<string, number>()),
-    // Registry fields in the index (lib/rag/versions.ts); empty: search as before.
-    source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
+    // Registry fields in the index (lib/rag/versions.ts); empty: search as before. Flag-gated registry
+    // view (lib/registry/query-view.ts: REGISTRY_APPROVAL_V2, RAG_VERSION_RESOLVER); all off = unchanged.
+    source === 'bylaws' ? loadVersionIndex(getOrgId(), collection).then(async (v) => (await import('@/lib/registry/query-view')).registryQueryView(v, query)) : Promise.resolve<VersionIndex>(new Map()),
   ])
   // A state's documents as the registry places them (state, national, city).
   let scope = folderScope

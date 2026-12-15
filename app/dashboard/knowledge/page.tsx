@@ -12,8 +12,11 @@ import PrivacyTools from '@/components/knowledge/PrivacyTools'
 import RegistryReview from '@/components/knowledge/RegistryReview'
 import RulesReview from '@/components/knowledge/RulesReview'
 
+import FieldReview from './_components/FieldReview'
+
 const TABS = [
   { key: 'registry', label: 'Registry', blurb: 'What each bylaws document is: state, type, status, dates. Only approved rows are used for answers.' },
+  { key: 'fields', label: 'Field review', blurb: 'Values read from each document (state, kind, status, dates) with the page they came from. Accept only what the page says.' },
   { key: 'rules', label: 'Rules', blurb: 'Numeric rules from bylaw tables, one approved row per band, each cited to its page.' },
   { key: 'feedback', label: 'Feedback', blurb: 'Thumbs up/down on document answers. Review the thumbs-down every week.' },
   { key: 'folders', label: 'Folder access', blurb: 'Who may open which NAS folders. No policy = company-wide.' },
@@ -80,6 +83,7 @@ function KnowledgeAdmin() {
         <p className="text-xs text-text-secondary">{current.blurb}</p>
         <div role="tabpanel">
           {tab === 'registry' && <RegistryReview />}
+          {tab === 'fields' && <FieldReview />}
           {tab === 'rules' && <RulesReview />}
           {tab === 'feedback' && <FeedbackReview />}
           {tab === 'folders' && <FolderPolicies />}
