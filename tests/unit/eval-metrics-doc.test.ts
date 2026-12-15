@@ -22,7 +22,9 @@ const IDS = [
 ]
 // Implemented by stage code: S0.03 (generation, abstention) and S0.04 (passage-level retrieval).
 const MUST_IMPLEMENT = ['M-GEN-01a', 'M-GEN-01b', 'M-GEN-02', 'M-ABS-01', 'M-ABS-02', 'M-ABS-03', 'M-ABS-06',
-  'M-RET-01', 'M-RET-02', 'M-RET-03', 'M-RET-04', 'M-RET-05', 'M-RET-07', 'M-CTX-01']
+  'M-RET-01', 'M-RET-02', 'M-RET-03', 'M-RET-04', 'M-RET-05', 'M-RET-07', 'M-CTX-01',
+  // CV-06: the statistics stage (context precision, selective accuracy / AURC, ECE).
+  'M-CTX-02', 'M-ABS-04', 'M-ECE']
 
 function rows(): Map<string, string> {
   const out = new Map<string, string>()
@@ -61,4 +63,21 @@ test('every implementation pointer resolves to an exported function', async () =
 test('this stage implements its metrics (no pending or judge mark)', () => {
   const r = rows()
   for (const id of MUST_IMPLEMENT) assert.match(r.get(id) ?? '', /^`/, id)
+})
+
+// Section 7: every statistics method row names the function that implements it (CV-06).
+test('every statistics method in section 7 points to exported functions', async () => {
+  const sec = DOC.split(/^## 7\. Statistics/m)[1]?.split(/^### 7\.1/m)[0] ?? ''
+  const lines = sec.split(/\r?\n/).filter((l) => l.startsWith('|') && !/^\|\s*(Purpose|---)/.test(l))
+  assert.ok(lines.length >= 12, `section 7 rows: ${lines.length}`)
+  for (const line of lines) {
+    const cells = line.split('|').map((c) => c.trim())
+    const impl = cells[cells.length - 2]!
+    assert.match(impl, /^`[^`]+#\w+`(?:,\s*`[^`]+#\w+`)*$|^pending /, `${cells[1]}: "${impl}"`)
+    for (const m of impl.matchAll(/`([^`#]+)#(\w+)`/g)) {
+      const file = path.join(ROOT, m[1]!)
+      assert.ok(fs.existsSync(file), `${cells[1]}: ${m[1]} not found`)
+      assert.equal(typeof (await import(pathToFileURL(file).href))[m[2]!], 'function', `${cells[1]}: ${m[1]}#${m[2]}`)
+    }
+  }
 })
