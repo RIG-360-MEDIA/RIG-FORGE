@@ -97,14 +97,37 @@ def derived(it: dict) -> bool:
     return bool(exp.get("computed")) or it.get("type") in ("text", "boolean") or it.get("category") in DERIVED_CATEGORIES
 
 
+def schema_v2_check(path: str, legacy_ok: bool = False) -> int:
+    """--schema-v2: every item against gold schema v2 (scripts/eval/gold_v2.py); prints counts, exit 1 on any violation."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from gold_v2 import violations
+    counts = collections.Counter()
+    bad = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            v = violations(json.loads(line), legacy_ok=legacy_ok)
+            counts.update(c for c, _ in v)
+            bad += bool(v)
+    print(json.dumps({"items_with_violations": bad, "by_rule": dict(sorted(counts.items()))}))
+    return 1 if bad else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--items", required=True)
-    ap.add_argument("--pack", required=True)
-    ap.add_argument("--cache", required=True)
-    ap.add_argument("--survey", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--schema-v2", action="store_true", help="only check the items against gold schema v2 (no PDFs needed)")
+    ap.add_argument("--by-dev", action="store_true", help="with --schema-v2: BY-DEV v1.1, v1 labelling provenance accepted")
+    ap.add_argument("--pack")
+    ap.add_argument("--cache")
+    ap.add_argument("--survey")
+    ap.add_argument("--out")
     a = ap.parse_args()
+    if a.schema_v2:
+        return schema_v2_check(a.items, legacy_ok=a.by_dev)
+    if not (a.pack and a.cache and a.survey and a.out):
+        ap.error("--pack, --cache, --survey and --out are required without --schema-v2")
     import fitz  # PyMuPDF
 
     pack = json.load(open(a.pack, encoding="utf-8"))

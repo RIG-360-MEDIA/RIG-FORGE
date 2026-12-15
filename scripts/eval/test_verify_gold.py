@@ -151,5 +151,49 @@ class SchemaV2(unittest.TestCase):
             self.assertIn(target, units["units"], alias)
 
 
+class AutoV11(unittest.TestCase):
+    """gold_v11.py auto: only script-fillable fields, every change logged."""
+
+    def run_auto(self, it):
+        from gold_v11 import auto_fields
+        log = []
+        return auto_fields(it, log), log
+
+    def test_far_printed_x100_and_unit_alias(self):
+        it = {"id": "wes-goa-spc-far", "type": "numeric", "category": "table_conditions", "expected_behaviour": "answer",
+              "question": "Goa SPC FAR?", "expected": {"value": "300", "unit": "ratio", "answer": "FAR 300 (3.0)"},
+              "evidence": [{"file": "g.pdf", "page": 80, "quote": "SPC 300"}], "source": {"file": "g.pdf", "page": 80, "status": "notified"}}
+        out, log = self.run_auto(it)
+        self.assertEqual(out["expected"]["alternatives"], [300.0, 3.0])
+        self.assertEqual(out["source"]["legal_status"], "notified")
+        self.assertEqual(out["source"]["legal_status_basis"], "registry")
+        self.assertNotIn("alternatives", it["expected"])          # input not changed
+        yd = dict(it, expected={"value": "125 sq.yd", "unit": "sq yd", "answer": "125 sq yd"})
+        out, _ = self.run_auto(yd)
+        self.assertEqual(out["expected"]["unit"], "sq yd")
+        self.assertEqual(out["expected"]["alternatives"], [125.0])
+        self.assertTrue(any(r["field"] == "overlap" for r in log))
+
+    def test_guidance_source_left_for_labellers(self):
+        it = {"id": "wes-cg-r1-min-plot", "type": "numeric", "category": "fact", "expected_behaviour": "answer", "question": "q?",
+              "expected": {"value": "100", "unit": "sqm", "answer": "100 sq m"}, "source": {"file": "tbp.pdf", "page": 3, "status": "guidance"}}
+        out, _ = self.run_auto(it)
+        self.assertNotIn("legal_status", out["source"])
+
+    def test_false_premise_clarify_and_legacy_labelling(self):
+        from gold_v2 import violations
+        fp = {"id": "eas-fp-x", "type": "abstain", "category": "false_premise", "expected_behaviour": "abstain", "question": "q?"}
+        out, _ = self.run_auto(fp)
+        self.assertEqual(out["expected_behaviour"], "false_premise")
+        cl = {"id": "uka-clar-x", "type": "clarify", "category": "underspecified", "expected_behaviour": "clarify", "question": "q?",
+              "missing": ["plot_area"], "expected": {"answer": "Ask for the plot area."}, "language": "en"}
+        out, _ = self.run_auto(cl)
+        self.assertEqual(out["missing_parameters"], ["plot_area"])
+        self.assertTrue(out["ambiguous"])
+        self.assertIn("LAB", {c for c, _ in violations(out)})
+        self.assertNotIn("LAB", {c for c, _ in violations(out, legacy_ok=True)})
+        self.assertEqual([c for c, _ in violations(out, legacy_ok=True)], [])
+
+
 if __name__ == "__main__":
     unittest.main()
