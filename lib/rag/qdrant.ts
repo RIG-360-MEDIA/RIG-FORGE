@@ -20,6 +20,7 @@ import { aliasTarget } from './aliases'
 import { checkIndexVersion } from './index-version'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
+import { trace, traceEnabled } from './trace'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined // "" (local/no-auth) must not become a real header
@@ -525,6 +526,7 @@ export async function searchChunks(
     const p = guardPayload(r.payload as unknown as ChunkPayload)
     if (p) out.push({ ...p, score: r.score })
   }
+  trace('search.page', () => ({ limit, minScore, scoped: !!paths, scopeSize: paths?.length ?? null, hits: out }))
   return out
 }
 
@@ -638,7 +640,9 @@ export async function searchChunksHybrid(
   const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
   if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
   const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
-  return rerankInScope(candidates, queryText, limit, scope)
+  const ordered = rerankInScope(candidates, queryText, limit, scope)
+  trace('unconstrained.ordered', () => ({ candidates: candidates.length, minScore: MIN_SCORE, hits: ordered }))
+  return ordered
 }
 
 // ── Hybrid path (lib/rag/hybrid.ts, RAG_HYBRID=1) ─────────────────────────────
@@ -833,6 +837,7 @@ async function searchConstrainedInner(
   years?: Map<string, number>,
 ): Promise<ConstrainedSearchResult> {
   const constraints = analyzeQuery(queryText)
+  trace('constrained.constraints', () => ({ constraints, constrained: isConstrained(constraints), scopeSize: scope?.paths.length ?? null, preferred: scope?.preferred.size ?? null }))
   if (!isConstrained(constraints)) {
     return { hits: await searchChunksHybrid(organizationId, vector, queryText, limit, collection, scope), constraints, allMatched: true }
   }
@@ -896,7 +901,9 @@ async function searchConstrainedInner(
       }
     }))
   }
+  trace('constrained.pool', () => ({ hits: pool, floor, hybrid: hybrid?.length ?? null }))
   const candidates = pool.filter((h) => mightMatch(h.text, constraints))
+  trace('constrained.candidates', () => ({ hits: candidates }))
   const around = await neighbourPassages(organizationId, candidates, collection)
   type Passing = ChunkSearchHit & { order: number; tieBreak: number; useScore: number; quality: number; matchedRow?: string; section?: string; values?: string }
   /** The passages with a row (or section) meeting every part of `c`, best first, each row once. */
@@ -916,6 +923,7 @@ async function searchConstrainedInner(
       const shown = !m.shift ? hit : m.shift > 0 ? next ?? hit : prev[prev.length + m.shift] ?? hit
       passing.push({ ...hit, ...shown, score: hit.score, order: rank(m), tieBreak: m.tieBreak ?? 0, useScore: m.useScore, quality: m.quality, matchedRow: m.row, section: m.section, values: m.values })
     }
+    trace('constrained.passing', () => ({ topics: c.topics, hits: passing }))
     if (passing.length === 0) return []
     // The best kind of match first (the asked use, then an exact table row,
     // then a residential table when no use was asked), then meaning +
@@ -948,14 +956,18 @@ async function searchConstrainedInner(
     // ("1200-1500: Front 6.0 m ...") beside the commercial one, an office
     // question on a 1200 sq m plot was answered from the ropeway row.
     const useRow = c.uses.length > 0 && ranked.some((h) => h.quality === 3 && h.useScore === 2)
-    return ranked.filter((h) => {
-      if (stateAnswers && documentPriority(h.fileName) <= 1) return false
-      if (useRow && h.quality === 3 && h.useScore < 2) return false
+    // Only collected for a trace sink; the filter itself is unchanged.
+    const dropped: Array<Passing & { why: string }> | null = traceEnabled() ? [] : null
+    const kept = ranked.filter((h) => {
+      if (stateAnswers && documentPriority(h.fileName) <= 1) { dropped?.push({ ...h, why: 'model-hidden' }); return false }
+      if (useRow && h.quality === 3 && h.useScore < 2) { dropped?.push({ ...h, why: 'other-use-row' }); return false }
       const key = h.matchedRow ? `${h.fileName}\u0000${h.matchedRow.replace(/\s+/g, ' ').toLowerCase()}` : `${h.path}\u0000${h.chunkIndex}`
-      if (seen.has(key)) return false
+      if (seen.has(key)) { dropped?.push({ ...h, why: 'same-row' }); return false }
       seen.add(key)
       return true
     })
+    trace('constrained.filtered', () => ({ topics: c.topics, hits: kept, dropped, stateAnswers, useRow }))
+    return kept
   }
 
   const perTopic = topicSets.map(matchesFor)
@@ -978,6 +990,7 @@ async function searchConstrainedInner(
       }
     }
     const missing = topicSets.length > 1 ? constraints.topics.filter((_, i) => perTopic[i]!.length === 0) : []
+    trace('constrained.merged', () => ({ hits: merged, max, missing }))
     return {
       hits: merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
       constraints,
@@ -991,6 +1004,7 @@ async function searchConstrainedInner(
   const closest = hybrid
     ? hybrid.slice(0, limit).map((h) => ({ ...h, matchType: 'hybrid' as const }))
     : rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
+  trace('constrained.closest', () => ({ hits: closest, hybrid: !!hybrid }))
   return { hits: closest, constraints, allMatched: false }
 }
 

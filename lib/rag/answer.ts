@@ -39,6 +39,7 @@ import { currentAnswerHooks } from './answer-precedence'
 import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
+import { trace } from './trace'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -308,6 +309,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     // Registry fields in the index (lib/rag/versions.ts); empty: search as before.
     source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
   ])
+  trace('retrieve.folderScope', () => ({ source, strict: !!strict, state: state ?? null, area: area ?? null, paths: folderScope?.paths ?? null, preferred: folderScope ? [...folderScope.preferred] : null, versions: versions.size }))
   // A state's documents as the registry places them (state, national, city).
   let scope = folderScope
   if (state && scope && versions.size) {
@@ -318,12 +320,17 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
       scope = { paths: kept, preferred: new Set([...scope.preferred].filter((p) => keep.has(p))) }
     }
   }
+  trace('retrieve.scope', () => ({ paths: scope?.paths ?? null }))
   // Latest version first, in both search paths (client brief step 3).
   const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
   const { hits: found, constraints, allMatched, missingTopics, languageNotice } = await searchLatestFirst({
     index: versions, question: query, scope, allPaths,
-    run: (s) => searchChunksConstrained(getOrgId(), vector, query, limit, collection, s, years),
+    run: (s) => {
+      trace('latest.run', () => ({ paths: s?.paths ?? null }))
+      return searchChunksConstrained(getOrgId(), vector, query, limit, collection, s, years)
+    },
   })
+  trace('retrieve.found', () => ({ hits: found, allMatched, constraints: describeConstraints(constraints), constrained: isConstrained(constraints), missingTopics: missingTopics ?? null }))
   // Every search path already filters on the scope; this second check means
   // a passage from outside it (another state, a central document in a state
   // search, a state's in a central one) can never reach the answer even if
@@ -331,6 +338,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   const inScope = strict && scope ? new Set(scope.paths) : null
   const hits = inScope ? found.filter((h) => inScope.has(h.path)) : found
   if (inScope && hits.length < found.length) console.error(`[rag] ${found.length - hits.length} passage(s) outside the ${state ?? area} scope dropped`)
+  trace('retrieve.inScope', () => ({ hits, dropped: found.length - hits.length }))
   const toPassage = (h: ChunkPayload & { score: number }): RagPassage => {
     const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
     return {
@@ -1113,20 +1121,22 @@ async function streamFromPassages(
   onStatus?: (status: string) => void,
 ): Promise<{ text: string; meta: StreamMetadata | null } | null> {
   const messages = buildAnswerMessages(r, question, history, orgName)
+  trace('answer.context', () => ({ passages: r.passages.length, passageIds: r.passages.map((p) => `${p.path}#${p.chunkIndex}`), shown: passagesInContext(r.passages), promptChars: messages.reduce((n, m) => n + String((m as { content: unknown }).content).length, 0), allMatched: r.allMatched, requirement: r.requirement, missing: r.missing ?? null }))
   const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS }
   if (r.source !== 'bylaws') return gatedStream(messages, settings, emit)
 
   onStatus?.('Reading the bylaws…')
   const draft = await streamPlainAnswer(messages, settings, () => {})
   const draftText = cleanCitations(draft.text).trim()
-  if (!draftText) return { text: '', meta: null }
+  trace('answer.draft', () => ({ text: draftText, meta: draft.meta }))
+  if (!draftText) { trace('answer.path', { path: 'no-provider-draft' }); return { text: '', meta: null } }
   // A draft that says "not in the documents" although the search tied
   // passages to every part of the question gets a second reading by the
   // cross-check, which answers the parts the passages give ("compare the 2011
   // and the current setback" was refused whole because the 2011 row was not
   // found, though the current one was). Otherwise it is final.
   const draftRefused = draftText.startsWith(NO_ANSWER)
-  if (draftRefused && !(r.allMatched && r.passages.length)) return null
+  if (draftRefused && !(r.allMatched && r.passages.length)) { trace('answer.path', { path: 'draft-refused-not-allMatched' }); return null }
   const cleanDraft = draftRefused ? NO_ANSWER : draftText.replace(NO_ANSWER, '').trim()
 
   // Impossible figures in the draft (coverage 500%, FAR 55) are named to the
@@ -1142,6 +1152,7 @@ async function streamFromPassages(
     { ...settings, temperature: 0, ...(draft.meta ? { deprioritize: [draft.meta.provider] } : {}) },
     () => {},
   )
+  trace('answer.checkResult', () => ({ result: checked === null ? 'NO_ANSWER' : checked.text ? 'text' : 'empty', text: checked?.text ?? null, meta: checked?.meta ?? null }))
   const show = (text: string, meta: StreamMetadata | null) => {
     const final = finalBylawsAnswer(text, r, question)
     emit(final)
@@ -1152,8 +1163,10 @@ async function streamFromPassages(
     // in the passage it cites is a correct draft: keep it, never discard it.
     if (!draftRefused && draftVerifies(cleanDraft, r, question)) {
       console.warn('[rag] cross-check said not in the documents, but every figure of the draft is in its cited passages; showing the draft')
+      trace('answer.path', { path: 'check-refused-draft-verifies-shown' })
       return show(cleanDraft, draft.meta)
     }
+    trace('answer.path', { path: draftRefused ? 'draft-refused-check-refused' : 'check-refused-draft-unverified' })
     return null
   }
   if (checked.text) {
@@ -1162,14 +1175,17 @@ async function streamFromPassages(
     // stands in if it verifies, else the documents are taken not to answer.
     if (!keepsAnyFigure(checked.text, r, question)) {
       console.warn('[rag] no figure of the checked answer is in a passage it cites')
-      if (!draftRefused && draftVerifies(cleanDraft, r, question)) return show(cleanDraft, draft.meta)
+      if (!draftRefused && draftVerifies(cleanDraft, r, question)) { trace('answer.path', { path: 'check-no-figure-draft-shown' }); return show(cleanDraft, draft.meta) }
+      trace('answer.path', { path: 'check-no-figure-null' })
       return null
     }
+    trace('answer.path', { path: draftRefused ? 'draft-refused-check-answered' : 'checked-shown' })
     return show(checked.text, checked.meta)
   }
-  if (draftRefused) return null
+  if (draftRefused) { trace('answer.path', { path: 'draft-refused-check-empty' }); return null }
   // The check got no reply: show the draft rather than nothing.
   console.warn('[rag] answer cross-check got no reply; showing the unchecked draft')
+  trace('answer.path', { path: 'check-empty-draft-shown' })
   return show(cleanDraft, draft.meta)
 }
 
@@ -1201,8 +1217,9 @@ export function finalBylawsAnswer(text: string, r: RagRetrieval, question: strin
   // P5 (plan S5.06, S5.08, S5.09): citations, calculator and verifier v2 instead of the v1 figure check.
   if (final.includes('p5-final')) { const shownV2 = shownPassages(r); return withSourceLines(finalAnswerV2(guard.finish(), shownV2, question), shownV2, question) }
   const shown = shownPassages(r)
-  const { text: verified } = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
-  return withSourceLines(verified, shown, question)
+  const checkedNumbers = verifyAnswerNumbers({ answer: guard.finish(), passages: shown, question })
+  trace('answer.final', () => ({ removed: checkedNumbers.removed, verifiedCount: checkedNumbers.verified }))
+  return withSourceLines(checkedNumbers.text, shown, question)
 }
 
 /** Gap D3: the draft cites a passage, states at least one figure, and every figure is in a passage it cites. */
@@ -1283,6 +1300,7 @@ export async function answerNeverNotFound(opts: {
     const r = attempt === 0
       ? first
       : await opts.second().catch((e) => { console.warn('[rag] second search failed:', e instanceof Error ? e.message : e); return null })
+    trace('nnf.attempt', () => ({ attempt, passages: r?.passages.length ?? null }))
     if (!r || r.passages.length === 0) continue
     lastWithPassages = r
     // P5 (plan S5.04): an insufficient retrieval is widened once, never answered (RAG_ANSWER_MODES).
@@ -1296,6 +1314,7 @@ export async function answerNeverNotFound(opts: {
   }
 
   // Gap D2: the documents do not answer. Say so; never answer from memory.
+  trace('nnf.notFound', {})
   opts.onNotFound?.()
   const text = answerModesOn() && first.source === 'bylaws' ? abstentionText(first, question, lastWithPassages) : notFoundMessage(first, question, lastWithPassages)
   emit(text)

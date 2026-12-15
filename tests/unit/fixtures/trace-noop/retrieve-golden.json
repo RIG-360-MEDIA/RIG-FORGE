@@ -1,0 +1,136 @@
+[
+ {
+  "source": "bylaws",
+  "query": "FAR and ground coverage for a 150 sq m residential plot",
+  "requirement": "FAR and ground coverage (residential) for a 150 sq m plot",
+  "allMatched": true,
+  "passages": [
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Uttarakhand/MDDA Building Bye-laws 2016.pdf",
+    "fileName": "MDDA Building Bye-laws 2016.pdf",
+    "chunkIndex": 12,
+    "score": 0.82,
+    "text": "Table 3: Residential plotted. Plot area (sq m) | Ground coverage | FAR\n101-200 | 65% | 1.80\n201-300 | 60% | 1.75",
+    "matchedRow": "101-200 | 65% | 1.80"
+   },
+   {
+    "year": 2008,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Uttar Pradesh/UP Building Bye-laws 2008.pdf",
+    "fileName": "UP Building Bye-laws 2008.pdf",
+    "chunkIndex": 22,
+    "score": 0.666,
+    "text": "FAR for residential plotted development 1.5 up to 150 sq m.",
+    "matchedRow": "up to 150 sq m."
+   }
+  ]
+ },
+ {
+  "source": "bylaws",
+  "query": "setbacks for a 180 sq m residential plot in Uttarakhand",
+  "state": "Uttarakhand",
+  "requirement": "setback (residential) for a 180 sq m plot",
+  "allMatched": false,
+  "passages": [
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Uttarakhand/MDDA Building Bye-laws 2016.pdf",
+    "fileName": "MDDA Building Bye-laws 2016.pdf",
+    "chunkIndex": 12,
+    "score": 0.82,
+    "text": "Table 3: Residential plotted. Plot area (sq m) | Ground coverage | FAR\n101-200 | 65% | 1.80\n201-300 | 60% | 1.75"
+   },
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Uttarakhand/MDDA Building Bye-laws 2016.pdf",
+    "fileName": "MDDA Building Bye-laws 2016.pdf",
+    "chunkIndex": 13,
+    "score": 0.77,
+    "text": "Setbacks for residential plots: front 3.0 m, rear 1.5 m for plots up to 200 sq m."
+   },
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Uttarakhand/MDDA Building Bye-laws 2016.pdf",
+    "fileName": "MDDA Building Bye-laws 2016.pdf",
+    "chunkIndex": 0,
+    "score": 0.71,
+    "text": "Mussoorie Dehradun Development Authority Building Bye-laws 2016"
+   },
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Uttarakhand/MDDA Building Bye-laws 2016.pdf",
+    "fileName": "MDDA Building Bye-laws 2016.pdf",
+    "chunkIndex": 30,
+    "score": 0.58,
+    "text": "Parking: one car space for every 100 sq m of built up area."
+   }
+  ]
+ },
+ {
+  "source": "bylaws",
+  "query": "how many fire exits does a floor need",
+  "area": "central",
+  "requirement": null,
+  "allMatched": true,
+  "passages": [
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Central/NBC 2016 Part 4 Fire.pdf",
+    "fileName": "NBC 2016 Part 4 Fire.pdf",
+    "chunkIndex": 40,
+    "score": 0.74,
+    "text": "Fire exits: every floor shall have at least two exits remote from each other."
+   },
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Central/Model Building Bye-laws 2016.pdf",
+    "fileName": "Model Building Bye-laws 2016.pdf",
+    "chunkIndex": 7,
+    "score": 0.69,
+    "text": "Model table: residential FAR 2.0 for plots above 200 sq m."
+   },
+   {
+    "year": 2016,
+    "dateSource": "estimated",
+    "server": "WD",
+    "path": "/Bylaws/Central/NBC 2016 Part 4 Fire.pdf",
+    "fileName": "NBC 2016 Part 4 Fire.pdf",
+    "chunkIndex": 41,
+    "score": 0.52,
+    "text": "Fire escape staircases shall be at least 1.0 m wide."
+   }
+  ]
+ },
+ {
+  "source": "nas",
+  "query": "parking spaces per built up area",
+  "requirement": "parking",
+  "allMatched": true,
+  "passages": [
+   {
+    "server": "WD",
+    "path": "/Bylaws/Uttarakhand/MDDA Building Bye-laws 2016.pdf",
+    "fileName": "MDDA Building Bye-laws 2016.pdf",
+    "chunkIndex": 30,
+    "score": 0.58,
+    "text": "Parking: one car space for every 100 sq m of built up area."
+   }
+  ]
+ }
+]
