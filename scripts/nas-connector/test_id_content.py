@@ -39,5 +39,15 @@ class IdContent(unittest.TestCase):
         self.assertIsNone(identity_reason(f"शासनादेश के आधार पर खसरा संख्या {GROUPED} पर भवन मानचित्र स्वीकृत"))
 
 
+    def test_ocr_readings_of_id_documents(self):
+        # Plan ST6.06.04: the gate runs on OCR text of scans that used to be
+        # NO_TEXT. OCR spacing, Devanagari digits and dotted groups still match.
+        deva = A.translate(str.maketrans("0123456789", "०१२३४५६७८९"))
+        self.assertEqual(identity_reason(f"GOVERNMENT OF INDIA\nTest Person\nDOB : 01/01/1990\nMALE\n{deva[:4]} {deva[4:8]} {deva[8:]}\nAadhar"), "aadhaar")
+        self.assertEqual(identity_reason(f"Aadhaar\nYear of Birth 1990\n{A[:4]}.{A[4:8]}.{A[8:]}"), "aadhaar")
+        self.assertEqual(identity_reason("income tax department\ngovt of india\npermanent account number card\nABCPE1234F"), "pan_card")
+        self.assertIsNone(identity_reason("Fe 25 §S Bs = =o = Go oo i= ® cr oc ="))
+
+
 if __name__ == "__main__":
     unittest.main()

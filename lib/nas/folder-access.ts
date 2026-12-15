@@ -18,6 +18,7 @@ import { prisma } from '@/lib/db'
 import { getOrgId } from '@/lib/tenant-context'
 
 import { decideAccess, isAdminPrincipal, type AccessDecision, type FolderPolicy, type Principal } from './folder-policy'
+import type { NasAccessRepo } from './search-access'
 
 const POLICY_TTL_MS = 60_000
 const USER_TTL_MS = 30_000
@@ -58,6 +59,30 @@ export async function loadFolderPolicies(orgId = getOrgId()): Promise<FolderPoli
     console.error('[folder-access] policy read failed', err instanceof Error ? err.message.slice(0, 200) : err)
     if (hit) return hit.policies // stale but known
     throw new FolderAccessUnavailableError()
+  }
+}
+
+/**
+ * Uncached reads for the NAS search (lib/nas/search-access.ts, RT-B-06): every
+ * call goes to the database, so revocation applies to the next query. The
+ * caches above serve the older routes only.
+ */
+export function prismaNasAccessRepo(): NasAccessRepo {
+  return {
+    async findUser(userId) {
+      return prisma.user.findUnique({ where: { id: userId }, select: { organizationId: true, role: true, customRoleId: true, isActive: true } })
+    },
+    async findActivePolicies(organizationId) {
+      try {
+        return await prisma.nasFolderPolicy.findMany({
+          where: { organizationId, isActive: true },
+          select: { id: true, server: true, pathPrefix: true, allowRoles: true, allowUserIds: true, denyRoles: true, denyUserIds: true, isActive: true },
+        })
+      } catch (err) {
+        if (isMissingTable(err)) return []
+        throw err
+      }
+    },
   }
 }
 

@@ -72,7 +72,7 @@ def test_vendor_copies_match_connector_originals():
     src = repo / "scripts" / "nas-connector"
     if not src.exists():
         pytest.skip("connector sources not shipped with this release (box deploy)")
-    for name in ("krutidev.py", "id_documents.py", "id_content.py"):
+    for name in ("krutidev.py", "id_documents.py", "id_content.py", "docx_clean.py"):
         a = (src / name).read_bytes().replace(b"\r\n", b"\n")
         b = (HERE.parent / "forge_ingest" / "vendor" / name).read_bytes().replace(b"\r\n", b"\n")
         assert a == b, f"{name} drifted from scripts/nas-connector/{name}"

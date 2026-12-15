@@ -58,7 +58,7 @@ jobs:
 
       - name: Connector and indexer tests
         working-directory: scripts/nas-connector
-        run: for t in test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py; do python "$t" || exit 1; done
+        run: for t in test_qdrant_policy.py test_id_documents.py test_id_content.py test_chunk_text.py test_rag_embed_queue.py test_rag_embed_fallback.py test_docx_clean.py test_file_rescue.py test_indexer_flow.py test_bylaws_job.py test_sheet_regions.py test_verbalise_rows.py test_cells_roundtrip.py test_nas_metadata.py test_metadata_local_only.py test_project_master_load.py test_project_match.py test_acl_projection.py test_dedupe_acl.py test_quarantine_no_text.py; do python "$t" || exit 1; done
 
       - name: Eval tooling tests
         working-directory: scripts/eval
