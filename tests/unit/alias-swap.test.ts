@@ -21,7 +21,7 @@ async function fakeQdrant(collections: string[], aliases: Record<string, string>
     req.on('data', (c) => { raw += c })
     req.on('end', () => {
       const url = new URL(req.url!, 'http://x')
-      const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
+      const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json', connection: 'close' }); res.end(JSON.stringify(body)) }
       if (req.headers['api-key'] !== 'k') return send(403, { status: { error: 'forbidden' } })
       if (req.method === 'GET' && url.pathname === '/collections/aliases') {
         return send(200, { result: { aliases: [...state.aliases].map(([alias_name, collection_name]) => ({ alias_name, collection_name })) } })
@@ -55,7 +55,8 @@ async function fakeQdrant(collections: string[], aliases: Record<string, string>
   return {
     url: `http://127.0.0.1:${port}`,
     get aliases() { return state.aliases }, collections: state.collections, posts: state.posts,
-    close: () => new Promise<void>((r) => server.close(() => r())),
+    // keep-alive sockets closed too: a next server may get the same port
+    close: () => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()) }),
   } as Fake
 }
 
