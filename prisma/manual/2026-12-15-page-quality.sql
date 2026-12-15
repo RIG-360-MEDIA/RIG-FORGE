@@ -57,12 +57,12 @@ BEGIN
   END IF;
 END $$;
 
--- Server-side only: the app connects as the table owner (bypasses RLS); any
--- client role reaching this table through an API sees nothing.
+-- Server-side only: the app connects as the table owner (bypasses RLS); every
+-- other role (the policy applies to all) reaching this table sees nothing.
 ALTER TABLE public.page_quality ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'page_quality' AND policyname = 'page_quality_no_client_access') THEN
-    CREATE POLICY "page_quality_no_client_access" ON public.page_quality FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polname = 'page_quality_no_client_access' AND polrelid = 'public.page_quality'::regclass) THEN
+    CREATE POLICY "page_quality_no_client_access" ON public.page_quality FOR ALL USING (false) WITH CHECK (false);
   END IF;
 END $$;
