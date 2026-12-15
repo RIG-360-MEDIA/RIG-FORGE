@@ -24,11 +24,13 @@ test('parseSwitch: 1/true on, unset/""/0/false off, trimmed and any case; anythi
   for (const v of ['yes', 'on', '2', 'truee', 'off']) assert.throws(() => parseSwitch(v, 'X'), /X=/, v)
 })
 
-test('parseFlagsFile refuses a file without the grammar or with another one', () => {
+test('parseFlagsFile refuses another grammar always, and a missing one for the real file (requireGrammar)', () => {
   const flags = { RAG_X: { kind: 'switch', default: null, onWhen: '1', whenUnset: 'off', readBy: 'x' } }
-  assert.throws(() => parseFlagsFile({ flags }), /flagGrammar/)
+  assert.throws(() => parseFlagsFile({ flags }, { requireGrammar: true }), /flagGrammar/)
   assert.throws(() => parseFlagsFile({ flagGrammar: { on: ['yes'], off: ['no'] }, flags }), /flagGrammar/)
-  assert.ok(parseFlagsFile({ flagGrammar: { on: ['1', 'true'], off: ['', '0', 'false'] }, flags }).RAG_X)
+  assert.ok(parseFlagsFile({ flagGrammar: { on: ['1', 'true'], off: ['', '0', 'false'] }, flags }, { requireGrammar: true }).RAG_X)
+  // A test's synthetic definitions need no grammar block.
+  assert.ok(parseFlagsFile({ flags }).RAG_X)
 })
 
 test('switchProblems: a value outside the grammar, or one a legacy call site reads differently, is reported', () => {
