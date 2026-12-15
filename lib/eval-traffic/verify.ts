@@ -26,6 +26,9 @@
  *   EVAL_SIGNING_KEY              current key (rotated per phase)
  *   EVAL_SIGNING_KEY_PREVIOUS     the key before it, accepted until ...
  *   EVAL_SIGNING_KEY_PREVIOUS_UNTIL  ISO time, at most 24 h after rotation
+ *   EVAL_SIGNING_KEY_ROTATED_AT   ISO time of the rotation (required for the old
+ *                                 key; the old key is never accepted after
+ *                                 ROTATED_AT + 24 h, nor when it is in the future)
  *   EVAL_OWNER_AGE_RECIPIENT      owner's age public key (age1...)
  *   EVAL_NAS_ALLOWED_PATHS        JSON list of NAS document paths the eval account may read (PROBE-24 + MON-PROD)
  * With none of them set, no request can be eval traffic, and a request with
@@ -66,9 +69,14 @@ export function evalConfigFromEnv(env: Record<string, string | undefined> = proc
   if (current) keys.push({ key: current, until: null })
   const previous = env.EVAL_SIGNING_KEY_PREVIOUS?.trim()
   const untilRaw = Date.parse(env.EVAL_SIGNING_KEY_PREVIOUS_UNTIL ?? '')
-  // The old key needs an end, and the end is capped at 24 hours from now so a
-  // forgotten setting cannot keep an old key alive.
-  if (previous && Number.isFinite(untilRaw)) keys.push({ key: previous, until: Math.min(untilRaw, now + MAX_ROTATION_OVERLAP_MS) })
+  const rotatedAt = Date.parse(env.EVAL_SIGNING_KEY_ROTATED_AT ?? '')
+  // RT-B-04: the old key needs an end AND a rotation time. The end is capped at
+  // a FIXED point, rotation + 24 h. (This config is rebuilt on every request, so
+  // a cap based on "now" would slide forward forever.) A rotation time in the
+  // future is refused, so it cannot be used to push the cap out.
+  if (previous && Number.isFinite(untilRaw) && Number.isFinite(rotatedAt) && rotatedAt <= now) {
+    keys.push({ key: previous, until: Math.min(untilRaw, rotatedAt + MAX_ROTATION_OVERLAP_MS) })
+  }
   let nasAllowedPaths: Set<string> | null = null
   try {
     const list = JSON.parse(env.EVAL_NAS_ALLOWED_PATHS ?? 'null') as unknown
