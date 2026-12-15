@@ -1,19 +1,32 @@
 'use client'
 
-import SafeMarkdown from '@/components/markdown/SafeMarkdown'
+import { parseClarifyTurn } from '@/lib/ui/p5/clarify-turn'
+import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import type { ChatMessage } from '@/store/assistantStore'
 import ActionCard from './ActionCard'
 import SourceDetails, { isSourceLink } from './SourceDetails'
 import FeedbackBar from './FeedbackBar'
+import ClarifyTurn from './p5/ClarifyTurn'
+import P5Markdown from './p5/P5Markdown'
 
 export default function Message({
   msg,
   conversationId,
+  onSend,
+  isLast = false,
+  sending = false,
 }: {
   msg: ChatMessage
   conversationId: string | null
+  /** Sends a follow-up (clarify answers); only set where the chat can send. */
+  onSend?: (text: string) => void
+  isLast?: boolean
+  sending?: boolean
 }) {
   const isUser = msg.role === 'user'
+  const features = useP5Features()
+  // P5 clarify turn: only the latest reply, only with RAG_CLARIFY_V2 on.
+  const clarify = !isUser && features.clarifyTurn && isLast && onSend && !sending ? parseClarifyTurn(msg.content) : null
 
   return (
     <div className={['flex flex-col', isUser ? 'items-end' : 'items-start'].join(' ')}>
@@ -27,9 +40,12 @@ export default function Message({
       >
         {isUser ? (
           <p className="whitespace-pre-wrap break-words leading-relaxed">{msg.content}</p>
+        ) : clarify && onSend ? (
+          <ClarifyTurn turn={clarify} onSend={onSend} />
         ) : (
           <div className="prose prose-sm max-w-none prose-headings:font-semibold prose-headings:text-text-primary prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-code:text-text-primary prose-code:bg-black/5 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:before:content-none prose-code:after:content-none prose-pre:bg-[#1A1A1A] prose-pre:text-[#FAFAFA] prose-strong:text-text-primary prose-a:text-emerald-700 prose-a:underline prose-a:underline-offset-2 hover:prose-a:text-emerald-800 [&_a]:[overflow-wrap:anywhere] prose-blockquote:my-1 prose-blockquote:border-l-2 prose-blockquote:border-accent prose-blockquote:pl-2 prose-blockquote:font-normal prose-blockquote:not-italic prose-blockquote:text-text-primary [&_blockquote_p:first-of-type]:before:content-none [&_blockquote_p:last-of-type]:after:content-none [&_blockquote]:[overflow-wrap:anywhere]">
-            <SafeMarkdown
+            <P5Markdown
+              features={features}
               components={{
                 // A document answer's source link (its own paragraph under each
                 // source) becomes the Exact line / Paragraph / Page dropdowns.
@@ -56,7 +72,7 @@ export default function Message({
               }}
             >
               {msg.content}
-            </SafeMarkdown>
+            </P5Markdown>
           </div>
         )}
       </div>

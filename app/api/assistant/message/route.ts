@@ -56,6 +56,7 @@ import {
   type RagRetrieval, type RagSource,
 } from '@/lib/rag/answer'
 import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/lib/rag/understand'
+import { clarifyScope } from '@/lib/assistant/clarify-v2/slots'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
@@ -777,7 +778,7 @@ async function prepareDocumentAnswer(conversationId: string, content: string, us
   }
   let plan: Awaited<ReturnType<typeof planDocumentQuery>>
   try {
-    plan = await planDocumentQuery({ content, previous, available, statesWithBylaws: bylawsStatesWithOwnDocuments })
+    plan = await planDocumentQuery({ content, previous, available, statesWithBylaws: bylawsStatesWithOwnDocuments, clarifyScope: clarifyScope(userId, conversationId) })
   } catch (e) {
     // Only the bylaws state listing can fail while planning.
     return unavailable('bylaws', e)
