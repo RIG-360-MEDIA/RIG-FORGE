@@ -1359,3 +1359,73 @@ model RateLimitCounter {
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
 }
+
+/// Drawing register of a project: one row per sheet (A-101 ...), its current
+/// revision and status. lib/drawings/rules.ts. Table: prisma/manual/2026-12-09-drawing-register.sql.
+model DrawingSheet {
+  id              String   @id @default(cuid())
+  organizationId  String   @default("rig360") // tenancy anchor (auto-scoped, see lib/db.ts)
+  projectId       String
+  number          String
+  title           String
+  discipline      String?
+  currentRevision String?
+  status          String   @default("wip")
+  nasPath         String?
+  createdBy       String
+  updatedBy       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, number], map: "DrawingSheet_project_number_key")
+  @@index([organizationId, projectId], map: "DrawingSheet_org_project_idx")
+}
+
+/// Each revision of a sheet (append-only).
+model DrawingRevision {
+  id             String   @id @default(cuid())
+  organizationId String   @default("rig360")
+  projectId      String
+  sheetId        String
+  code           String
+  date           DateTime @db.Date
+  description    String?
+  nasPath        String?
+  createdBy      String
+  createdAt      DateTime @default(now())
+
+  @@unique([sheetId, code], map: "DrawingRevision_sheet_code_key")
+  @@index([organizationId, projectId], map: "DrawingRevision_org_project_idx")
+}
+
+/// A transmittal: a set of sheets at stated revisions sent to someone (append-only, T-001 per project).
+model Transmittal {
+  id             String    @id @default(cuid())
+  organizationId String    @default("rig360")
+  projectId      String
+  number         String
+  date           DateTime  @db.Date
+  toName         String
+  toCompany      String?
+  purpose        String
+  note           String?
+  acknowledgedOn DateTime? @db.Date
+  createdBy      String
+  createdAt      DateTime  @default(now())
+
+  @@unique([projectId, number], map: "Transmittal_project_number_key")
+  @@index([organizationId, projectId], map: "Transmittal_org_project_idx")
+}
+
+/// One sheet at one revision in a transmittal.
+model TransmittalItem {
+  id             String @id @default(cuid())
+  organizationId String @default("rig360")
+  projectId      String
+  transmittalId  String
+  sheetId        String
+  revision       String
+
+  @@unique([transmittalId, sheetId], map: "TransmittalItem_transmittal_sheet_key")
+  @@index([organizationId, projectId], map: "TransmittalItem_org_project_idx")
+}

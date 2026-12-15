@@ -60,6 +60,8 @@ interface ProjectHeaderProps {
   isAdmin: boolean
   /** ADMIN / SUPER_ADMIN: show the Payments tab. */
   showPayments?: boolean
+  /** Firm accounts of architecture companies: the drawing register. */
+  showDrawings?: boolean
   showTaskList?: boolean
   onEditClick: () => void
   onAddMemberClick: () => void
@@ -69,6 +71,7 @@ export default function ProjectHeader({
   project,
   isAdmin,
   showPayments = false,
+  showDrawings = false,
   showTaskList = false,
   onEditClick,
   onAddMemberClick,
@@ -131,7 +134,7 @@ export default function ProjectHeader({
       </div>
 
       {/* Tabs */}
-      <ProjectTabs showPayments={showPayments} showTaskList={showTaskList} />
+      <ProjectTabs showPayments={showPayments} showTaskList={showTaskList} showDrawings={showDrawings} />
     </header>
   )
 }
