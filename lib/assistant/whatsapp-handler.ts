@@ -304,7 +304,7 @@ export async function handleIncomingWhatsapp(
       ]
 
       // Step 8 — call the LLM.
-      result = await generate(messages, { tools })
+      result = await generate(messages, { tools, dataClass: 'assistant_whatsapp' })
     }
 
     // Step 9 — persist the assistant message + usage. Bookkeeping mistakes

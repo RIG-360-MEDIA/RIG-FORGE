@@ -18,6 +18,7 @@ import {
   selectNextModel,
   reportRateLimit,
   type ProviderName,
+  type SelectedModel,
 } from './provider'
 import { isTimeoutError, providerBreakers } from './circuit-breaker'
 import { effectiveDataClass, type DataClass } from './egress'
@@ -190,6 +191,28 @@ export async function generate(
 // option. Returns undefined when there are none (so we can conditionally
 // spread it). System messages always carry string content in our usage; the
 // typeof guard keeps TypeScript happy against the ModelMessage union.
+/**
+ * One completion, no tools, on a model the caller already chose with
+ * selectNextModel({ dataClass }), which applied the egress gate for that class
+ * (RT-B-08). For callers that keep their own retry loop (proposals), so no
+ * caller outside lib/llm imports the AI SDK's generateText directly and the
+ * call-site scan sees the class at the selection.
+ */
+export async function completeOnce(
+  selection: Pick<SelectedModel, 'model'>,
+  params: { system?: string; messages: ModelMessage[]; temperature?: number; maxOutputTokens?: number; timeoutMs: number },
+): Promise<{ text: string }> {
+  const r = await generateText({
+    model: selection.model,
+    ...(params.system && { system: params.system }),
+    messages: params.messages,
+    temperature: params.temperature,
+    maxOutputTokens: params.maxOutputTokens,
+    abortSignal: AbortSignal.timeout(params.timeoutMs),
+  })
+  return { text: r.text }
+}
+
 function extractSystem(messages: ModelMessage[]): string | undefined {
   const parts = messages
     .filter((m) => m.role === 'system')
