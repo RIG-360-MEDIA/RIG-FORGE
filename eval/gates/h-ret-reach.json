@@ -1,0 +1,13 @@
+{
+  "_comment": "Retrieval-only guard from two H-RET runs on the same split (baseline = current production configuration, candidate = the configuration to switch). Plan 05 TH-28(c) 'reach not down > 2 points' and CV-15 (one run per prefix configuration on BY-DEV). Fill the manifest before the run (Q-02, Q-12): thresholds are fixed here, not after. Usage: npx tsx scripts/eval/gate-report.ts --spec eval/gates/h-ret-reach.json --rows <candidate>.hret.rows.jsonl --baseline <baseline>.hret.rows.jsonl --out <dir>",
+  "gate": "TH-28(c) reach guard, H-RET",
+  "manifest": { "split": "BY-DEV", "candidate_code_sha": "", "candidate_config_hash": "", "baseline_config_hash": "", "data_hash": "", "eval_lock_sha": "" },
+  "slices": ["language", "state"],
+  "criteria": [
+    { "id": "TH-28c", "metric": "M-CTX-01", "label": "reach (context recall), paired, candidate - baseline", "kind": "paired-mean", "field": "context_recall", "better": "higher", "test": "max-drop", "maxDrop": 0.02, "severity": "HARD" },
+    { "id": "TH-28c-all", "metric": "M-CTX-01", "label": "all evidence reached, paired, no significant loss", "kind": "paired-binary", "field": "reached", "better": "higher", "test": "no-increase", "severity": "RELEASE" },
+    { "id": "M-CTX-01", "metric": "M-CTX-01", "label": "reach, candidate", "kind": "mean", "field": "context_recall", "severity": "INFO" },
+    { "id": "M-CTX-02", "metric": "M-CTX-02", "label": "context precision (resolver relevance), candidate", "kind": "mean", "field": "context_precision", "severity": "INFO" },
+    { "id": "M-RET-07", "metric": "M-RET-07", "label": "empty results, candidate", "kind": "proportion", "field": "empty", "severity": "INFO" }
+  ]
+}

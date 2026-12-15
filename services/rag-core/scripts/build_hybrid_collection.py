@@ -11,6 +11,9 @@ here), must differ from SOURCE, and an existing TARGET is only replaced with
 Run on TRIJYA-3 (local Qdrant), from services/rag-core:
   QDRANT_API_KEY=... python scripts/build_hybrid_collection.py dev_trijya_bylaws_e5 dev_trijya_bylaws_e5_hybrid
 Writes ~/forge-rag-core/builds/<TARGET>.json (avgdl, scheme, counts; RAG_BUILDS_DIR overrides).
+Holds a ForgeBuildLock row while it runs when FORGE_BUILD_LOCK_URL is set (plan ST0.02.04;
+deploy-check then refuses production deploys); dev_ targets are never served, so without
+the URL it runs with a warning.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from rag_core import sparse, textnorm  # noqa: E402
+from rag_core import build_lock, sparse, textnorm  # noqa: E402
 
 QDRANT = os.environ.get("QDRANT_LOCAL_URL", "http://127.0.0.1:6333").rstrip("/")
 KEY = os.environ.get("QDRANT_API_KEY", "")
@@ -72,6 +75,12 @@ def main():
     exists = call("GET", f"/collections/{a.target}/exists")["result"]["exists"]
     if exists and not a.recreate:
         raise SystemExit(f"refused: {a.target} exists; --recreate to rebuild it")
+
+    with build_lock.hold(kind=f"hybrid-build {a.target}"):
+        build(a, vec, src_count, exists)
+
+
+def build(a, vec, src_count, exists):
 
     t0 = time.time()
     lengths, n = 0, 0

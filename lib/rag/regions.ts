@@ -211,3 +211,52 @@ export function allStatesScope(paths: string[]): { paths: string[]; preferred: S
   const drop = new Set(hasMaster ? copies : copies.slice(1))
   return { paths: paths.filter((p) => !drop.has(p)), preferred: new Set() }
 }
+
+// ── Scope by states[] (plan P2 ST2.05.02 HOW b; S2.06/S2.07) ────────────────
+//
+// Behind FORGE_INGEST_PROJECTION=1. A struct v2 collection has one point per
+// distinct text: the BIS SP 73 text of 36 state copies is ONE point that keeps
+// one document's path and lists every document (docIds) and state (states)
+// holding it. A path list cannot reach it from the other 35 states, so a
+// state's scope is read from states[]:
+// - the documents whose states[] holds the state (its own law AND its BIS
+//   copy: a model text the state holds is in its scope, ranked below its own
+//   law, which is `preferred`; the authority order in the answer labels it a
+//   model, S5.06). Regression: nor-jk-fact-model-hospital-parking.
+// - a collapsed point (docIds >= 2) enters by states[]; a single-document
+//   point only by its path, so registry narrowing by path still holds.
+// Off: the folder scope above, unchanged.
+
+export function statesScopeEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.FORGE_INGEST_PROJECTION === '1'
+}
+
+/** A document as the index lists it (its first point's payload). */
+export interface DocumentEntry {
+  path: string
+  states?: string[] | null
+  isModelCopy?: boolean | null
+}
+
+/** A state's scope from states[]: its documents, its own law preferred, and the state for collapsed points. */
+export function stateScopeFromEntries(entries: DocumentEntry[], state: string): { paths: string[]; preferred: Set<string>; states: string[] } {
+  const mine = entries.filter((e) => Array.isArray(e.states) && e.states.includes(state))
+  const paths = [...new Set(mine.map((e) => e.path))].sort()
+  return { paths, preferred: new Set(mine.filter((e) => !e.isModelCopy).map((e) => e.path).sort()), states: [state] }
+}
+
+/** Whether a hit is inside a scope: by path, or a collapsed point by states[]. */
+export function inStateScope(hit: { path: string; docIds?: unknown; states?: unknown }, scope: { paths: string[]; states?: string[] }): boolean {
+  if (scope.paths.includes(hit.path)) return true
+  if (!scope.states?.length || !Array.isArray(hit.docIds) || hit.docIds.length < 2 || !Array.isArray(hit.states)) return false
+  return (hit.states as unknown[]).some((s) => typeof s === 'string' && scope.states!.includes(s))
+}
+
+type Condition = Record<string, unknown>
+
+/** The Qdrant scope conditions: without `states` exactly today's path filter. */
+export function scopeConditions(paths?: string[], states?: string[]): Condition[] {
+  if (!states?.length) return paths ? [{ key: 'path', match: { any: paths } }] : []
+  const byStates = { must: [{ key: 'states', match: { any: states } }, { key: 'docIds', values_count: { gte: 2 } }] }
+  return [{ should: [...(paths?.length ? [{ key: 'path', match: { any: paths } }] : []), byStates] }]
+}

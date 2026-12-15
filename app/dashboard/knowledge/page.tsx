@@ -12,14 +12,22 @@ import PrivacyTools from '@/components/knowledge/PrivacyTools'
 import RegistryReview from '@/components/knowledge/RegistryReview'
 import RulesReview from '@/components/knowledge/RulesReview'
 
-const TABS = [
+import { knowledgeTabKeys } from '@/lib/registry/field-review-flag'
+
+import FieldReview from './_components/FieldReview'
+
+const ALL_TABS = [
   { key: 'registry', label: 'Registry', blurb: 'What each bylaws document is: state, type, status, dates. Only approved rows are used for answers.' },
+  { key: 'fields', label: 'Field review', blurb: 'Values read from each document (state, kind, status, dates) with the page they came from. Accept only what the page says.' },
   { key: 'rules', label: 'Rules', blurb: 'Numeric rules from bylaw tables, one approved row per band, each cited to its page.' },
   { key: 'feedback', label: 'Feedback', blurb: 'Thumbs up/down on document answers. Review the thumbs-down every week.' },
   { key: 'folders', label: 'Folder access', blurb: 'Who may open which NAS folders. No policy = company-wide.' },
   { key: 'privacy', label: 'Privacy', blurb: 'DPDP erasure of a person’s search logs, feedback and assistant chats.' },
 ] as const
-type TabKey = (typeof TABS)[number]['key']
+type TabKey = (typeof ALL_TABS)[number]['key']
+// Field review only with NEXT_PUBLIC_REGISTRY_FIELD_REVIEW (RT-B-14).
+const SHOWN = knowledgeTabKeys(ALL_TABS.map((t) => t.key))
+const TABS = ALL_TABS.filter((t) => SHOWN.includes(t.key))
 
 /** Knowledge admin: registry, rules, feedback, folder access, privacy (admins only). */
 export default function KnowledgeAdminPage() {
@@ -80,6 +88,7 @@ function KnowledgeAdmin() {
         <p className="text-xs text-text-secondary">{current.blurb}</p>
         <div role="tabpanel">
           {tab === 'registry' && <RegistryReview />}
+          {tab === 'fields' && SHOWN.includes('fields') && <FieldReview />}
           {tab === 'rules' && <RulesReview />}
           {tab === 'feedback' && <FeedbackReview />}
           {tab === 'folders' && <FolderPolicies />}

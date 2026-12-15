@@ -1,0 +1,61 @@
+{
+ "n": "67",
+ "id": "cen-tr-nbc-mezzanine-one-third--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-tr-nbc-mezzanine-one-third--rom",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi-Latn",
+  "question": "150 m2 plinth area ki shop: kya main NBC ke tahat 60 m2 ka mezzanine add kar sakta hu?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "No",
+   "unit": "none",
+   "computed": true,
+   "answer": "No. The aggregate mezzanine area may not exceed one-third of the plinth area (NBC 2016 Part 3, 12.6.2): 150 / 3 = 50 m2, and 60 m2 is more."
+  },
+  "variant_of": "cen-tr-nbc-mezzanine-one-third",
+  "source": {
+   "file": "NBC_Chapter3.pdf",
+   "page": 45,
+   "clause": "Part 3, 12.6.2",
+   "status": "model",
+   "date": "2016",
+   "same_content": [],
+   "printed_page": "45"
+  },
+  "evidence": [
+   {
+    "file": "NBC_Chapter3.pdf",
+    "page": 45,
+    "quote": "The aggregate area of such mezzanine floor in a building shall in no case exceed one-third the plinth area of the building.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** NBC_MBBL.pdf, year 2016 — latest version in the library [1]\n\n**The answer**\nThe Model Building Bye-Laws (2016) do not provide a specific rule permitting or prohibiting a 60 sq m mezzanine for a shop with a 150 sq m plinth area [1][2][3][4][5][6].\n\n**Details**\n- The passages provided discuss requirements for non-ambulant disabled access, site development, fire safety provisions for shopping complexes, and development controls for socio-cultural facilities [1][2][3][4][5].\n- None of the passages contain clauses regarding mezzanine floors, additional floor area, or specific FAR/coverage calculations for shops of this size [1][2][3][4][5][6].\n- Passage [5] lists development controls for \"Socio-cultural facilities\" (e.g., Community Hall, Banquet hall) with a FAR of 1.20 and height of 26 m, but this does not apply to a general shop [5].\n- Passage [4] lists fire safety requirements for \"Under Ground Shopping complex\" based on plot area and height, but does not address mezzanine permissions [4].\n\n**Related rules**\n- The Model Building Bye-Laws (2016) state that all building requirements for projects in certain categories shall conform to Annex D, Part 3 of NBC 2005 [2].\n- Access paths from plot entry to building entrance must be minimum 1800 mm wide with a slope not greater than 5% [3].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no mezzanine rule found"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": []
+}

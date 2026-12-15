@@ -1,0 +1,72 @@
+{
+ "n": "22",
+ "id": "up-calc-gnida-gh-coverage--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-calc-gnida-gh-coverage--hi",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "hi",
+  "question": "ग्रेटर नोएडा में 20,000 वर्ग मीटर का ग्रुप हाउसिंग भूखंड: वर्ग मीटर में अधिकतम भू-आच्छादन कितना है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "7000",
+   "unit": "sqm",
+   "computed": true,
+   "inputs": {
+    "plot_sqm": 20000,
+    "coverage": 0.35
+   },
+   "result": 7000,
+   "answer": "35% for plots up to 40,000 sq m -> 20,000 x 0.35 = 7,000 sq m (GNIDA reg. 24.2 as substituted by the 2013 Second Amendment; same 35% in the 2010 text)."
+  },
+  "variant_of": "up-calc-gnida-gh-coverage",
+  "source": {
+   "file": "br2010secam.pdf",
+   "page": 1,
+   "printed_page": "2724 (Gazette)",
+   "clause": "reg. 24.2 (दो)(क) (as substituted 2013)",
+   "status": "notified",
+   "date": "2013-11-23",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "br2010secam.pdf",
+    "page": 1,
+    "quote": "(क) भू-आच्छादन 40000 वर्ग मी0 तक 35%",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** uttarpradesh bylaws.pdf, दिनांक 03 जुलाई 2025 — लाइब्रेरी में नवीनतम संस्करण [6]\n\n**उत्तर**\nउत्तर प्रदेश के भवन निर्माण उपविधि, 2025 (दिनांक 03 जुलाई 2025) के अनुसार, 20,000 वर्ग मीटर के ग्रुप हाउसिंग भूखंड के लिए अधिकतम भू-आच्छादन (Ground Coverage) की कोई विशिष्ट प्रतिशत सीमा नहीं दी गई है, बल्कि यह नियम है कि न्यूनतम सेटबैक और अनिवार्य खुली जगह (mandatory open space) की आवश्यकताओं को पूरा करने के बाद अधिकतम भू-आच्छादन अनुमत होगा [6]।\n\n**विवरण**\n- लागू नियम: उपविधि 4.3.5 (i) के अनुसार, प्लॉटेड डेवलपमेंट और ग्रुप हाउसिंग दोनों के लिए, न्यूनतम सेटबैक और अनिवार्य खुली जगह की आवश्यकताओं को सुनिश्चित करने के बाद, अधिकतम भू-आच्छादन अनुमत होगा [6]।\n- यह नियम EWS और LIG आवास के लिए है, जो ग्रुप हाउसिंग के संदर्भ में लागू होता है [6]।\n- दस्तावेज़ में इस विशिष्ट केस के लिए भू-आच्छादन का कोई संख्यात्मक मान (जैसे 35% या 40%) नहीं दिया गया है, बल्कि यह सेटबैक और खुली जगह पर निर्भर करता है [6]।\n\n**संबंधित नियम**\n- अधिकतम एफ.ए.आर. (FAR): ग्रुप हाउसिंग के लिए EWS और LIG आवास की अधिकतम अनुमत FAR अनुच्छेद 4.2.8 के समान होगी [6]।\n- न्यूनतम सेटबैक: EWS और LIG आवास के लिए न्यूनतम सेटबैक के नियम उपविधि 4.3.6 में दिए गए हैं, हालांकि दस्तावेज़ में इसका पूरा विवरण नहीं दिखा [6]।\n- एक्सेस रोड: ग्रुप हाउसिंग के लिए एक्सेस रोड की न्यूनतम चौड़ाई 9.0 मीटर होनी चाहिए [6]।",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "br2010secam.pdf",
+   "upavp building_byelaws_2008.pdf",
+   "Affordable Housing-EWS & LIG.pdf",
+   "Affordable Housing-EWS & LIG.pdf",
+   "Affordable Housing-EWS & LIG.pdf",
+   "uttarpradesh bylaws.pdf",
+   "blawsengpart1.pdf",
+   "upavp building_byelaws_2008.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no specific limit"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

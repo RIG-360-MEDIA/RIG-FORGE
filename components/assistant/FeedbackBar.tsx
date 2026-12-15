@@ -1,16 +1,17 @@
 'use client'
 
 import { useState } from 'react'
+// P5 UI (#52); imported here, above the icons, so #44's reason-list change below merges cleanly (RT-B-11).
+import { P5_REASONS } from '@/lib/ui/p5/feedback-reasons'
+import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 
-// Mirrors lib/feedback/feedback.ts (kept client-side to avoid server imports).
-const REASONS: Array<{ key: string; label: string }> = [
-  { key: 'wrong_figure', label: 'Wrong figure' },
-  { key: 'wrong_state', label: 'Wrong state' },
-  { key: 'old_document', label: 'Old document' },
-  { key: 'not_found_but_exists', label: 'Said not found, but it exists' },
-  { key: 'other', label: 'Other' },
-]
+import { reasonOptions } from '@/lib/feedback/reasons'
+
+// The plan's reasons (ST0.12.02) only with NEXT_PUBLIC_FEEDBACK_REASONS_V2=1
+// (inlined at build); otherwise today's five. Same list as the server's.
+const V2 = process.env.NEXT_PUBLIC_FEEDBACK_REASONS_V2 === '1'
+const REASONS = reasonOptions(V2)
 
 type Phase = 'idle' | 'choosing' | 'saving' | 'saved' | 'error'
 
@@ -25,6 +26,9 @@ export default function FeedbackBar({ queryLogId, compact = false }: { queryLogI
   const [reasons, setReasons] = useState<string[]>([])
   const [comment, setComment] = useState('')
   const [error, setError] = useState<string | null>(null)
+  // With a P5 flag on: the six answer-v2 reasons. Those the server does not accept yet are shown, not selectable.
+  const p5 = useP5Features().feedbackReasons
+  const choices = p5 ? P5_REASONS.map((r) => ({ key: r.key, label: r.label, disabled: !(r.submittable || REASONS.some((x) => x.key === r.key)) })) : REASONS.map((r) => ({ ...r, disabled: false }))
 
   async function send(r: 'up' | 'down', why: string[] = [], text = '') {
     setPhase('saving'); setError(null)
@@ -81,14 +85,16 @@ export default function FeedbackBar({ queryLogId, compact = false }: { queryLogI
         <div className="mt-1.5 rounded-card border border-border-default bg-surface-raised p-2 space-y-2 max-w-md">
           <p className="font-mono text-[10px] uppercase tracking-widest text-text-muted">What was wrong?</p>
           <div className="flex flex-wrap gap-1.5">
-            {REASONS.map((r) => (
+            {choices.map((r) => (
               <button
                 key={r.key}
                 type="button"
+                disabled={r.disabled}
+                title={r.disabled ? 'Recorded once reasons are enabled (S7.03)' : undefined}
                 aria-pressed={reasons.includes(r.key)}
                 onClick={() => toggle(r.key)}
                 className={[
-                  'px-2 py-1 rounded-full border font-mono text-[10px] transition-colors',
+                  'px-2 py-1 rounded-full border font-mono text-[10px] transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
                   reasons.includes(r.key)
                     ? 'border-text-primary bg-text-primary text-background-primary'
                     : 'border-border-default text-text-secondary hover:border-border-strong hover:text-text-primary',
@@ -98,12 +104,12 @@ export default function FeedbackBar({ queryLogId, compact = false }: { queryLogI
               </button>
             ))}
           </div>
-          {reasons.includes('other') || reasons.includes('not_found_but_exists') ? (
+          {V2 || reasons.includes('other') || reasons.includes('not_found_but_exists') ? (
             <textarea
               value={comment}
               onChange={(e) => setComment(e.target.value.slice(0, 1000))}
               rows={2}
-              placeholder={reasons.includes('not_found_but_exists') ? 'Which document has it? (name or folder)' : 'What was wrong?'}
+              placeholder={reasons.includes('not_found_but_exists') ? 'Which document has it? (name or folder)' : reasons.includes('other') ? 'What was wrong?' : 'Anything to add? (optional)'}
               className="w-full rounded-card border border-border-default bg-transparent px-2 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-strong"
             />
           ) : null}

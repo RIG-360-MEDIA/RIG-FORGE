@@ -1,0 +1,82 @@
+{
+ "n": "65",
+ "id": "ukb-ddn-tea-processing-building--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ddn-tea-processing-building--typo",
+  "type": "numeric",
+  "category": "fact",
+  "language": "en",
+  "question": "tea gardn in dehradun: max ground covrage and height for a tea processing building?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "अधिकतम भू-आच्छादन 250.0 वर्ग मीटर एवं ऊँचाई पिच्ड रूफ सहित 12.50 मीटर",
+   "unit": "sqm / m",
+   "answer": "Up to 250 sq m ground coverage and 12.50 m height including the pitched roof, and only with Authority board approval (8.2.2, tea garden, revised regulations 2013).",
+   "numbers": [
+    250,
+    12.5
+   ]
+  },
+  "variant_of": "ukb-ddn-tea-processing-building",
+  "source": {
+   "file": "zoning_amendment.pdf",
+   "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+   "page": 12,
+   "printed_page": null,
+   "clause": "Annexure I, 8.2.2 (चाय बाग - प्राधिकरण बोर्ड के अनुमोदनोपरान्त अनुमन्य)",
+   "status": "notified",
+   "date": "2013-11-20",
+   "same_content": [
+    "zoning_amendment.pdf (cmxeos827001mbg3wibv56i8k, byte-identical)",
+    "zoning_amendment.pdf (cmxeosmqx0022bg3wcmrbapfv, byte-identical)",
+    "ammended_zoning_regulations_and_road_width.pdf (cmxeoh9qj00bspg0zj3s3brpa) p.10 (same annexure pages without the cover notification)"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "zoning_amendment.pdf",
+    "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+    "page": 12,
+    "quote": "चाय प्रोसेसिंग भवन, अधिकतम भू-आच्छादन 250.0 वर्ग मीटर एवं ऊँचाई पिच्ड रूफ सहित 12.50 मीटर तक।",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   },
+   {
+    "file": "masterplan.pdf",
+    "doc_id": "cmxeo70ae001apg0zrk9pm0lv",
+    "page": 131,
+    "quote": "चाय प्रोसेसिंग भवन अधिकतम भू-आच्छादन 250.00 वर्गमीटर एवं उंचाई पिच्ड रूफ सहित 12.50 मीटर ऊंचाई की सीमा तक",
+    "kind": "sentence",
+    "read_from": "page image (Kruti Dev text layer)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** G-O-07-01-2022 (1).pdf, year 2022 [1]\n\n**The answer**\nThe provided documents do not contain specific regulations for a \"tea processing building\" or \"tea garden\" in Dehradun. Therefore, the maximum ground coverage and height for this specific use cannot be determined from the available passages.\n\n**Details**\n- The passages contain tables for \"Residential-Multiple Units,\" \"Commercial/office spaces,\" \"Mall with Multiplex,\" \"Serviced Apartments,\" and \"Hotels\" [1][7][8].\n- No row or clause specifically identifies \"tea processing,\" \"tea garden,\" or \"agricultural processing\" as a distinct category with its own FAR, ground coverage, or height limits [1][7][8].\n- While general height limits based on Right of Way (RoW) are provided for plains and hills [2][3][5], these are linked to specific building categories or general provisions that do not explicitly cover tea processing facilities.\n\n**Related rules**\n- General height limits in plains depend on the RoW width (e.g., 6.0 m, 9.0 m, 12.0 m, 18.0 m) [2][5].\n- In hill areas, the maximum height is less than 15.0 m including stilts or sloping roofs [2].\n- Specific height restrictions apply to Nainital, Mussoorie, and farmhouse areas, but Dehradun is not explicitly listed with a unique tea-processing height cap in these excerpts [1].",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says not in passages"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

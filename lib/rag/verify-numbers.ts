@@ -252,3 +252,13 @@ function capitalise(s: string, lead: string): string {
 export function unverifiedFigures(input: VerifyInput): UnverifiedFigure[] {
   return checkNumbers(input).removed
 }
+
+/** The figures in answer text (citations, dates, clause numbers, years skipped). Shared with verifier v2 (lib/rag/answer-v2/verify-v2.ts). */
+export function answerFigures(text: string): Array<{ raw: string; value: number; decimals: number }> {
+  return figuresIn(text, { skipNonFigures: true, skipYears: true })
+}
+
+/** Every number printed in a text, label digits ("Side-2") left out. Shared with verifier v2. */
+export function printedNumbers(text: string): number[] {
+  return figuresIn(text.replace(LABEL_DIGITS, (m) => ' '.repeat(m.length)), { skipNonFigures: false, skipYears: false }).map((f) => f.value)
+}

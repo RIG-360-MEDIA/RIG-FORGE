@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "about": "Judged (code_tree_hash, config_hash) PAIRS (plan 06 section 1, ST0.02.06). Append-only; each pair is added by a ledger row after its judged measurement. GET /api/config-status reports whether the live pair is listed here; POST /api/admin/flags/override (kill-switch) allows an override set only if (current code_tree_hash, resulting config_hash) is listed (the B0 preset always is). Entries: { code_tree_hash, config_hash, label, ledger, recorded_at }, appended with scripts/ops/judged-pairs.mjs add. Never answer-affecting (outside the answer closure).",
+  "pairs": []
+}

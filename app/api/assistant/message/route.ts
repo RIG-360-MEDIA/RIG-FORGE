@@ -32,6 +32,7 @@ import { verifyActiveToken } from '@/lib/authz'
 import { errorResponse } from '@/lib/api-helpers'
 import { isAssistantEnabled, reportRateLimit, reportProviderExhausted, type ProviderName } from '@/lib/llm/provider'
 import { startStream, consumeStream, streamPlainAnswer } from '@/lib/llm/stream'
+import { historyCarriesNas, type DataClass } from '@/lib/llm/egress'
 import { buildSystemPrompt } from '@/lib/assistant/prompts'
 import { getOrgId } from '@/lib/tenant-context'
 import { getOrgIdentity } from '@/lib/org-branding'
@@ -55,7 +56,9 @@ import {
   type RagRetrieval, type RagSource,
 } from '@/lib/rag/answer'
 import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/lib/rag/understand'
+import { clarifyScope } from '@/lib/assistant/clarify-v2/slots'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
+import { gateEvalTraffic } from '@/lib/eval-traffic/gate'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 const MAX_HISTORY_MESSAGES = 10
@@ -76,9 +79,14 @@ export async function POST(request: NextRequest) {
   }
 
   // ── 2. Parse body ────────────────────────────────────────────────────────
+  const raw = await request.text().catch(() => '')
+  // Eval traffic (plan 03 I-10) fails closed: not served on the chat until its
+  // stored turns are hash-only, so a signed or eval-account request gets a 401.
+  const gate = await gateEvalTraffic({ headers: request.headers, body: raw, userId: claims.userId, route: 'chat_docs' })
+  if ('response' in gate) return gate.response
   let body: unknown
   try {
-    body = await request.json()
+    body = JSON.parse(raw)
   } catch {
     return errorResponse('Request body must be valid JSON', 400)
   }
@@ -310,7 +318,8 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
             { role: 'system', content: sys },
             { role: 'user', content: args.content },
           ]
-          const read = await streamPlainAnswer(readMessages, {}, (d) => write(controller, { type: 'text', delta: d }))
+          // NAS file text: local host only once router v2 is on (D-08, RT-B-08).
+          const read = await streamPlainAnswer(readMessages, { dataClass: 'nas' }, (d) => write(controller, { type: 'text', delta: d }))
           let readText = read.text
           const readMeta = read.meta
           if (!readText.trim()) {
@@ -449,7 +458,8 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
           },
           orderBy: { createdAt: 'desc' },
           take: MAX_HISTORY_MESSAGES,
-          select: { role: true, content: true },
+          // provider/model/toolCalls: did an earlier turn carry NAS text (RT-B-08)?
+          select: { role: true, content: true, provider: true, model: true, toolCalls: true },
         })
         history.reverse()
 
@@ -506,10 +516,15 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         // — silently breaking cross-provider fallback. 11 keys today (1 local +
         // 5 groq + 5 gemini); 16 leaves margin.
         const STREAM_ATTEMPT_BUDGET = 16
+        // What this prompt carries (lib/llm/egress.ts; applied when router v2
+        // is on). The history is sent whole, so an earlier NAS turn makes the
+        // whole call NAS; startStream adds NAS again if a nas_* tool is offered
+        // (RT-B-08).
+        const chatClass: DataClass[] = historyCarriesNas(history) ? ['assistant_chat', 'nas'] : ['assistant_chat']
         const failureLog: Array<{ provider: string; reason: string }> = []
 
         for (let attempt = 0; attempt < STREAM_ATTEMPT_BUDGET; attempt++) {
-          const start = await startStream(messages, { tools, deprioritize })
+          const start = await startStream(messages, { tools, deprioritize, dataClass: chatClass })
 
           if (!start.success) {
             // All providers exhausted (synchronously). Fall through to the
@@ -769,7 +784,7 @@ async function prepareDocumentAnswer(conversationId: string, content: string, us
   }
   let plan: Awaited<ReturnType<typeof planDocumentQuery>>
   try {
-    plan = await planDocumentQuery({ content, previous, available, statesWithBylaws: bylawsStatesWithOwnDocuments })
+    plan = await planDocumentQuery({ content, previous, available, statesWithBylaws: bylawsStatesWithOwnDocuments, clarifyScope: clarifyScope(userId, conversationId) })
   } catch (e) {
     // Only the bylaws state listing can fail while planning.
     return unavailable('bylaws', e)

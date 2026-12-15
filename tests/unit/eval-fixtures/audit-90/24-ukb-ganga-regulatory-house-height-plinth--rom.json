@@ -1,0 +1,81 @@
+{
+ "n": "24",
+ "id": "ukb-ganga-regulatory-house-height-plinth--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ganga-regulatory-house-height-plinth--rom",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "hi-Latn",
+  "question": "Pahadi ilaake me Ganga regulatory zone me ghar: maximum height aur high flood level se upar minimum plinth kitni hogi?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "अधिकतम 6.50 मीटर ऊँचाई; न्यूनतम प्लिन्थ लेवल 1.00 मीटर",
+   "unit": "m",
+   "answer": "Maximum 6.50 m with a sloping roof (sewage disposal compulsory, nothing discharged into the river), and the plinth at least 1.00 m above the High Flood Level.",
+   "numbers": [
+    6.5,
+    1
+   ]
+  },
+  "variant_of": "ukb-ganga-regulatory-house-height-plinth",
+  "source": {
+   "file": "G.O FOR GANGA RIVER BASIN.pdf",
+   "doc_id": "cmxeouv3o004gbg3ww37r3xtu",
+   "page": 2,
+   "printed_page": null,
+   "clause": "(ख)(2)(ii) and point 3",
+   "status": "notified",
+   "date": "2017-11-29",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "G.O FOR GANGA RIVER BASIN.pdf",
+    "doc_id": "cmxeouv3o004gbg3ww37r3xtu",
+    "page": 2,
+    "quote": "(ii) इस क्षेत्र में भवनों का निर्माण राज्य में प्रभावी भवन उपविधि के प्राविधानों के अनुसार अधिकतम 6.50 मीटर ऊँचाई व ढ़ालदार छत के रूप में इस प्रतिबन्ध के साथ अनुमन्य होगा",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   },
+   {
+    "file": "G.O FOR GANGA RIVER BASIN.pdf",
+    "doc_id": "cmxeouv3o004gbg3ww37r3xtu",
+    "page": 3,
+    "quote": "3- निर्माण अनुमन्य होने की स्थिति में High Flood Level से भवन का न्यूनतम प्लिन्थ लेवल 1.00 मीटर होगा।",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** G-O-07-01-2022 (1).pdf, year 2022 [2]\n\n**The answer**\nThe provided passages do not contain specific regulations for the Ganga regulatory zone, nor do they specify the minimum plinth level relative to the High Flood Level (HFL) for residential buildings in hill areas.\n\n**Details**\n- **Maximum Height (Hill Areas):** The bylaws state that the maximum height of a building in hill areas shall be less than 15.0 m, including stilts or sloping roofs [2].\n- **Plinth Level:** The passages provide plinth levels for boundary walls relative to storm water drains (e.g., 0.35 m or 0.50 m above the drain top depending on road width) [1], but they do not specify a minimum plinth height above the High Flood Level for residential plots in the Ganga regulatory zone.\n\n**Related rules**\n- **Sloping Roof:** An extra height of up to 1.5 m may be permissible for a sloping roof up to the ridge level [5].\n- **Boundary Wall:** The height of the boundary wall for all buildings is 2.4 m, with a lower solid portion of 1.5 m and an upper 0.9 m of jali/grill [1].",
+  "numeric": "partial",
+  "outcome": "wrong",
+  "answerFrom": [
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says Ganga zone not in passages"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "partial",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1"
+ ]
+}

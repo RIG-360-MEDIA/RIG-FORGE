@@ -1,0 +1,59 @@
+{
+ "n": "47",
+ "id": "uka-mh-hostel-is-tourism-unit--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-mh-hostel-is-tourism-unit--rom",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "hi-Latn",
+  "question": "Dehradun ke maidani ilaake me 15 m road par 1,000 sqm ke plot par private hostel (80 beds) - FAR kitna?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "2.4",
+   "unit": "ratio",
+   "answer": "Under the G.O. of 07.01.2022 a hostel is a 'tourism unit'; a 1000 sq m tourism unit on a road of 15.0 m and above gets FAR 2.4 (it was 2.00 for hostels of 50-100 beds before)"
+  },
+  "variant_of": "uka-mh-hostel-is-tourism-unit",
+  "source": {
+   "file": "G-O-07-01-2022 (1).pdf",
+   "page": 5,
+   "printed_page": "5",
+   "clause": "Table-2 Tourism Units + Note 1",
+   "status": "notified",
+   "date": "2022-01-07",
+   "same_content": [
+    "G-O-07-01-2022 new bylaws.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "G-O-07-01-2022 (1).pdf",
+    "page": 5,
+    "quote": "Tourism Unit shall mean a hotel or guest house or lodging or boarding house or hostel or cottage or Dharamshala or ashram or tourism unit by any other name.",
+    "kind": "sentence"
+   },
+   {
+    "file": "G-O-07-01-2022 (1).pdf",
+    "page": 5,
+    "quote": "1000 | 12.0 | 2.0 | 15.0 and above | 2.4",
+    "kind": "table_row",
+    "header": "Tourism Units: Min. Plot Size | Min. Existing RoW | FAR"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the Uttarakhand bylaws in the firm's library.\n\nSearched for: \"Dehradun ke maidani ilaake me 15 m road par 1,000 sqm ke plot par private hostel (80 beds) - FAR kitna?\" (needs FAR for a 1,000 sq m plot on a 15 m road).\n\nClosest documents: NEW BYLAWS 2019.pdf. Open them to check.\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "numeric": "missing",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

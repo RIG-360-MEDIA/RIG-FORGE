@@ -1,0 +1,66 @@
+name: Ops tests
+
+# Tests for the box-side ops scripts that the main CI does not run: shell
+# guards of the nightly measurement jobs (plan ST0.11.01, ST0.11.02) and the
+# t8 monitor (forge_monitor.py). Fixtures only: nothing here reaches a box, a
+# database or production. The TypeScript parts of the same jobs are unit-tested
+# in CI "check" (tests/unit/ops/).
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/ops/**'
+      - 'tests/ops/**'
+      - 'docs/runbooks/**'
+      - '.github/workflows/ops-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ops/**'
+      - 'tests/ops/**'
+      - 'docs/runbooks/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-and-monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Nightly guard tests (CI busy, locks, second try, mid-run stop)
+        run: bash tests/ops/nightly-guard.test.sh
+      - name: t3 guard tests (disk, RAM, p95 watchdog, alert files)
+        run: bash tests/ops/t3-guards.test.sh
+      - name: Monitor tests (incl. alert files from the measurement jobs)
+        working-directory: scripts/ops
+        run: python3 test_forge_monitor.py
+      - name: Probe and alert-rule tests (ST7.02.01, ST7.02.02)
+        working-directory: scripts/ops
+        run: python3 test_forge_probes.py
+      - name: Off-site sync tests (ST7.05.02)
+        run: bash tests/ops/offsite-sync.test.sh
+      - name: Runbook link check and secret scan (ST7.06.01)
+        run: bash tests/ops/runbooks.test.sh
+
+  qdrant-backup:
+    # ST7.05.01: alias-aware snapshot against a throwaway Qdrant (never a real one).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.12.6
+        ports: ['6333:6333']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for Qdrant
+        run: for i in $(seq 1 60); do curl -sf http://localhost:6333/collections > /dev/null && exit 0; sleep 1; done; exit 1
+      - name: Backup picks the alias target; empty collection; lock skip; alias swap
+        env:
+          QDRANT_LOCAL_URL: http://localhost:6333
+        run: bash tests/ops/qdrant-backup.integration.sh

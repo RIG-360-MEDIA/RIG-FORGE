@@ -1,0 +1,58 @@
+{
+ "n": "80",
+ "id": "sou-kl-two-staircases-five-floors",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-two-staircases-five-floors",
+  "type": "text",
+  "category": "text_rule",
+  "language": "en",
+  "question": "Does a five floor building in a Kerala municipality need a second staircase?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "Yes. A building with more than four floors including basement or sunken floors needs at least two staircases, one of which may be an external stairway (rule 39(1))."
+  },
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 39,
+   "clause": "r.39(1)",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 39,
+    "quote": "Any building having more than four floors including basement or sunken floors, shall have at least two staircases",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** kmbr_rule.pdf, year 1999 — latest version in the library [2]\n\n**The answer**\nUnder the Kerala Building Rules, 1999, a building with more than four floors (including basements or sunken floors) requires at least two staircases [2]. Therefore, a five-floor building needs a second staircase [2].\n\n**Details**\n- **Rule:** Any building having more than four floors, including basement or sunken floors, shall have at least two staircases [2].\n- **External Stairway Option:** One of the two required staircases may be an external stairway [2].\n- **Fire Escape Exception:** If the second staircase provided as an external stairway conforms to the provisions for a fire escape staircase, a separate fire escape stair need not be provided [2].\n\n**Conditions and exceptions**\n- **Definition of External Stair:** An external stair is defined as one connected to public or common areas on all floors, leading directly to the ground, with at least two sides abutting an external wall (provided as open or with break-open glass) and landing areas accessible from the external side; or it may be wholly open and removed from the main building [2].\n- **Stair Dimensions:** The minimum width of the stair shall be not less than 1.20 metres, the minimum width of the tread shall be 30 cms, and the height of the riser shall not exceed 15 cm [2].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "yes, second staircase needed"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": []
+}

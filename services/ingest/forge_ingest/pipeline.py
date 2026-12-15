@@ -16,9 +16,11 @@ from datetime import datetime, timezone
 
 from . import PARSER_VERSION
 from . import chunk as C
-from . import convert, layout, ocr, pdf, store, tables, triage
+from . import convert, layout, ocr, pdf, projection, store, struct_v2, table_review, tables, triage
 from .vendor.id_content import identity_reason
 from .vendor.id_documents import is_identity_document
+
+from . import near_dup  # own line: the registry stack (#41) edits the import line above
 
 IMAGE_EXTS = {"jpg", "jpeg", "png", "tif", "tiff"}
 OFFICE_EXTS = {"xlsx", "docx", "pptx", "html", "htm"}
@@ -40,6 +42,12 @@ class State:
             server TEXT, path TEXT, sha256 TEXT, status TEXT, chunks INTEGER, error TEXT, updated REAL,
             PRIMARY KEY (server, path))""")
         self.db.commit()
+
+    @property
+    def fingerprints(self) -> "near_dup.Registry":
+        if not hasattr(self, "_fp"):
+            self._fp = near_dup.Registry(self.db)
+        return self._fp
 
     def get(self, server: str, path: str):
         return self.db.execute("SELECT sha256, status, chunks FROM files WHERE server=? AND path=?", (server, path)).fetchone()
@@ -211,13 +219,15 @@ def triage_file(settings, meta: dict, audit_file) -> dict:
             audit_file.flush()
 
 
-def process_pdf(settings, path: str, audit: dict) -> list:
+def process_pdf(settings, path: str, audit: dict, on_pages=None) -> list:
     t = audit["timings"]
     t0 = time.time()
     doc = pdf.open_pdf(path)
     try:
         n = len(doc)
         pages = [pdf.read_page(doc, i) for i in range(n)]
+        if on_pages is not None:
+            on_pages([p.text for p in pages])   # may raise NearDuplicate before the heavy work
         kfonts, routes, texts, page_rec = triage_pages(pages)
         t["triage"] = round(time.time() - t0, 2)
         log(f"  triage {n} pages in {t['triage']}s: {dict(Counter(routes.values()))}")
@@ -378,8 +388,16 @@ def process_office(settings, path: str, audit: dict) -> list:
 
 # ── one file ─────────────────────────────────────────────────────────────────
 
-def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str) -> list:
+def require_projection_for_struct():
+    """Struct v2 (plan S2.06) writes only through the projection (one writer, S2.04)."""
+    if struct_v2.enabled() and not projection.enabled():
+        raise RuntimeError("FORGE_STRUCT_V2=1 needs FORGE_INGEST_PROJECTION=1: struct v2 payloads come only from the registry projection")
+
+
+def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str, chunker: str = C.CHUNKER_VERSION) -> list:
     now = datetime.now(timezone.utc).isoformat()
+    if projection.enabled():  # one writer: the registry projection (plan S2.04)
+        return projection.project(meta, chunks, sha, collection, org, PARSER_VERSION, chunker, now)
     name = meta["path"].rsplit("/", 1)[-1]
     out = []
     for c in chunks:
@@ -395,6 +413,28 @@ def payloads(meta: dict, chunks: list, sha: str, collection: str, org: str) -> l
             "parserVersion": PARSER_VERSION, "chunker": C.CHUNKER_VERSION, "collection": collection, "ingestedAt": now,
         })
     return out
+
+
+class NearDuplicate(Exception):
+    """The document's text is already read (another copy, another cover)."""
+
+    def __init__(self, of: str):
+        super().__init__(of)
+        self.of = of
+
+
+def _near_duplicate_check(state: "State", server: str, path: str, page_texts: list) -> None:
+    match = state.fingerprints.claim_or_match(server, path, near_dup.fingerprints(page_texts))
+    if match:
+        log(f"  near duplicate of {match[0]}:{match[1]} (same page texts): not read again")
+        raise NearDuplicate(f"{match[0]}:{match[1]}")
+
+
+def near_dup_hook(settings, state, server: str, path: str):
+    """The page hook for process_pdf: only with FORGE_NEAR_DUP_SKIP (RT-B-03)."""
+    if not getattr(settings, "near_dup_skip", False):
+        return None
+    return lambda texts: _near_duplicate_check(state, server, path, texts)
 
 
 def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, audit_file, dry: bool = False) -> dict:
@@ -419,7 +459,7 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
             return audit
         ext = path.rsplit(".", 1)[-1].lower()
         if mime == "application/pdf":
-            blocks = process_pdf(settings, tmp, audit)
+            blocks = process_pdf(settings, tmp, audit, on_pages=near_dup_hook(settings, state, server, path))
         elif ext in IMAGE_EXTS or mime.startswith("image/"):
             blocks = process_image(settings, tmp, audit)
         elif ext in OFFICE_EXTS:
@@ -427,22 +467,35 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
         else:
             raise RuntimeError(f"unsupported file type {ext} ({mime})")
         t0 = time.time()
-        doc_meta = {"state": meta.get("jurisdictionState"), "authority": meta.get("authority"),
-                    "title": triage.clean_title(meta.get("title") or "", meta.get("fileName") or path.rsplit("/", 1)[-1])}
-        chunks = C.chunk_blocks(blocks, doc_meta)
+        v2 = struct_v2.enabled()
+        if v2:  # struct index v2 (plan S2.06): no prefix from raw titles; payloads and prefix from the projection
+            require_projection_for_struct()
+            res = struct_v2.chunk_blocks(blocks)
+            chunks = res.units
+            audit["chunker"] = struct_v2.CHUNKER_VERSION
+            audit["table_review"] = table_review.rows(meta.get("id") or "", res.tables, table_review.gold())
+        else:
+            doc_meta = {"state": meta.get("jurisdictionState"), "authority": meta.get("authority"),
+                        "title": triage.clean_title(meta.get("title") or "", meta.get("fileName") or path.rsplit("/", 1)[-1])}
+            chunks = C.chunk_blocks(blocks, doc_meta)
         audit["timings"]["chunk"] = round(time.time() - t0, 2)
         audit["chunks"] = dict(Counter(c.kind for c in chunks))
         if dry:
             audit["status"] = "dry"
             audit["sample_chunks"] = [{"kind": c.kind, "prefix": c.prefix, "text": c.text[:300], "page": c.page} for c in chunks[:5]]
             return audit
+        org = settings.org
+        pls = None
+        if v2:  # payloads first: the embedded prefix is the projection's (approved fields only)
+            pls = payloads(meta, chunks, sha, collection, org, struct_v2.CHUNKER_VERSION)
+            struct_v2.apply_prefixes(chunks, pls)
+            audit["struct"] = struct_v2.stats(chunks, res.tables)
         t0 = time.time()
         vectors = embedder.embed([c.embed_text for c in chunks]) if chunks else []
         audit["timings"]["embed"] = round(time.time() - t0, 2)
         t0 = time.time()
-        org = settings.org
         pts = [{"id": store.point_id(org, server, path, c.index), "vector": v, "payload": p}
-               for c, v, p in zip(chunks, vectors, payloads(meta, chunks, sha, collection, org))]
+               for c, v, p in zip(chunks, vectors, pls if v2 else payloads(meta, chunks, sha, collection, org))]
         qd.delete_doc(collection, {"server": server, "path": path})  # a retry never leaves stale chunks
         qd.upsert(collection, pts)
         written = qd.count(collection, {"must": [{"key": "server", "match": {"value": server}}, {"key": "path", "match": {"value": path}}]})
@@ -451,10 +504,18 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
         audit["timings"]["write"] = round(time.time() - t0, 2)
         audit.update(status="done", points=len(pts))
         state.put(server, path, sha, "done", len(pts))
+        if settings.near_dup_skip:
+            state.fingerprints.finish(server, path, "done")
+        return audit
+    except NearDuplicate as nd:
+        audit.update(status="near_duplicate", duplicate_of=nd.of)
+        state.put(server, path, audit.get("sha256", ""), "near_duplicate", 0, nd.of)
         return audit
     except Exception as e:
         audit.update(status="failed", error=f"{type(e).__name__}: {str(e)[:300]}")
         state.put(server, path, audit.get("sha256", ""), "failed", 0, audit["error"])
+        if settings.near_dup_skip:
+            state.fingerprints.finish(server, path, "failed")
         return audit
     finally:
         audit["timings"]["total"] = round(time.time() - t_all, 2)

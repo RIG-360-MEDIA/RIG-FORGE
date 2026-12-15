@@ -1,0 +1,67 @@
+{
+ "n": "16",
+ "id": "cen-nbc-parking-public-hospital-small-town",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-nbc-parking-public-hospital-small-town",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "en",
+  "question": "Government hospital in a town of 1.5 lakh population. NBC car parking: one space per how many beds?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "25 beds (Public)",
+   "unit": "count",
+   "band": "iii) Institutional (Medical), population between 50 000 and 200 000",
+   "answer": "One car space for every 25 beds for a public hospital (15 beds for a private one) (NBC 2016 Part 3, Table 9, col 4)."
+  },
+  "source": {
+   "file": "NBC_Chapter3.pdf",
+   "page": 60,
+   "clause": "Part 3, Annex A, Table 9",
+   "status": "model",
+   "date": "2016",
+   "same_content": [],
+   "printed_page": "60"
+  },
+  "evidence": [
+   {
+    "file": "NBC_Chapter3.pdf",
+    "page": 60,
+    "quote": "Institutional (Medical) 20 beds (Private) 30 beds (Public) 15 beds (Private) 25 beds (Public)",
+    "kind": "table_row",
+    "header": "Sl No. | Occupancy | One Car Parking Space for Every: Population Less than 50 000 | Between 50 000 and 200 000 | Between 200 000 and 1 000 000 | Between 1 000 000 and 5 000 000 | Above 5 000 000"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** NBC_Vol1.pdf, year 2016 — amended by NBC AMENDMENT.pdf [3]\n\n**The answer**\nThe National Building Code (year 2016) does not provide a car parking requirement expressed as \"one space per X beds\" for a government hospital [3][5].\n\n**Details**\n- The NBC (year 2016) specifies the **capacity** and **area** for hospitals based on population, but not parking ratios per bed [3].\n- Figure not found in the cited document.\n- The NBC lists **area** requirements for hospital components (e.g., patient room, emergency, operating room) in square meters, but these are floor area standards, not parking space counts [5].\n- The BIS model regulations (year 2023), which are not bylaws in force, specify parking for hospitals as **2.0 ECS (Equivalent Car Spaces) per 100 m² of permissible FAR area**, not per bed [7][8].\n\n**Related rules**\n- Figure not found in the cited document.\n- The NBC (year 2016) provides specific floor area standards for hospital functions, such as **Patient room: 7.5 m²** and **Emergency: 29.1 m²** [5].\n- The BIS model regulations (year 2023) require a **lay bay of minimum 5 m width** outside the front boundary wall for visitor parking for hospitals [6].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "NBC_Chapter3.pdf",
+   "NBC_Chapter3.pdf",
+   "NBC_Vol1.pdf",
+   "NBC_Vol1.pdf",
+   "NBC_VOL2.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says NBC gives no ratio, no 25 beds"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

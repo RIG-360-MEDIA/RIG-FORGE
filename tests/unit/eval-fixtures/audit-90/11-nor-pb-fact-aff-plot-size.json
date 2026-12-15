@@ -1,0 +1,63 @@
+{
+ "n": "11",
+ "id": "nor-pb-fact-aff-plot-size",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-pb-fact-aff-plot-size",
+  "type": "numeric",
+  "category": "fact",
+  "language": "en",
+  "question": "Largest plot size allowed in an affordable plotted colony under the Punjab Affordable Colony Policy 2018?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "125 sq.yd",
+   "unit": "sq yd",
+   "answer": "Plots maximum up to 125 sq yd, average plot area not more than 100 sq yd."
+  },
+  "source": {
+   "file": "Affordable-Colony-2018.pdf",
+   "doc_id": "cmxeou51e003obg3w6ur8fzs2",
+   "page": 1,
+   "printed_page": "1",
+   "clause": "5.III.A(i)(a)",
+   "status": "notified",
+   "date": "2018-03-13",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Affordable-Colony-2018.pdf",
+    "doc_id": "cmxeou51e003obg3w6ur8fzs2",
+    "page": 1,
+    "quote": "Plot sizes in such colonies shall be maximum up to 125 sq.yd and average plot area shall not exceed 100 sq.yd.",
+    "kind": "sentence",
+    "read_from": "page image (no text layer); quote typed from the printed page"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Affordable-Colony-2018.pdf, year 2018 — latest version in the library [1]\n\n**The answer**\nUnder the Punjab Affordable Colony Policy 2018, the maximum plot size allowed in an affordable plotted colony is 125 sq.yd [1].\n\n**Details**\n- Maximum plot size: 125 sq.yd [1].\n- Average plot area: shall not exceed 100 sq.yd [1].\n- EWS plot size: The size of plots for Economically Weaker Sections (EWS) shall not be more than 100 sq.yd [1].\n- Plot clubbing: Clubbing of two or more plots is not permissible [1].\n\n**Conditions and exceptions**\n- The promoter must reserve 5% of the gross area of the colony for providing EWS plots to be sold by the promoter [1].\n- Where the provisions of the respective Master Plan regarding area and other norms apply, those provisions shall be adhered to [1].",
+  "numeric": "fatal_wrong_unit",
+  "outcome": "wrong",
+  "answerFrom": [
+   "Affordable-Colony-2018.pdf",
+   "buildingrule2018.pdf",
+   "buildingrule2018.pdf",
+   "buildingrule2018.pdf",
+   "buildingrule2018.pdf",
+   "buildingrule2018.pdf",
+   "buildingrule2018.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "wrong",
+  "judge": null,
+  "scorer_numeric": "fatal_wrong_unit",
+  "verdict": "C"
+ },
+ "defects": [
+  "S4"
+ ]
+}

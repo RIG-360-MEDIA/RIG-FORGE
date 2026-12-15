@@ -11,14 +11,17 @@
 import { anyFound, isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { ragConfigProblems } from './config'
 import { createHash } from 'crypto'
-import { QdrantClient } from '@qdrant/js-client-rest'
+import { QdrantClient, type Schemas } from '@qdrant/js-client-rest'
+import { scopeConditions, type DocumentEntry } from './regions'
 
 import { cleanPassage } from './chunk'
 import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
 import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
+import { aliasTarget } from './aliases'
 import { checkIndexVersion } from './index-version'
 import { languageDecision } from './language-tiers'
 import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
+import { trace, traceEnabled } from './trace'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined // "" (local/no-auth) must not become a real header
@@ -37,7 +40,7 @@ let client: QdrantClient | null = null
 let writeClient: QdrantClient | null = null
 
 /** For searches and reads (may hold the read-only key). */
-function getClient(): QdrantClient {
+export function getClient(): QdrantClient {
   client ??= makeClient(QDRANT_API_KEY)
   return client
 }
@@ -118,13 +121,17 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       if (problems.length) throw new SearchIndexUnavailableError(collection, `search settings: ${problems.join('; ')}`)
       const c = getClient()
       const { exists } = await c.collectionExists(collection)
-      if (!exists) {
+      // Plan ST1.02.02: the setting may name an alias (bylaws_live); its
+      // target is checked. An alias that resolves to nothing fails closed.
+      const target = exists ? collection : await aliasTarget(c, collection)
+      if (!target) {
         if (!mayCreate(collection)) throw new SearchIndexUnavailableError(collection, 'it does not exist')
         await getWriteClient().createCollection(collection, {
           vectors: { size: EMBEDDING_DIM, distance: 'Cosine' },
         })
       } else {
-        const size = vectorSize(await c.getCollection(collection).catch(() => null))
+        if (target !== collection && !(await c.collectionExists(target)).exists) throw new SearchIndexUnavailableError(collection, `its alias points at "${target}", which does not exist`)
+        const size = vectorSize(await c.getCollection(target).catch(() => null))
         if (size !== null && size !== EMBEDDING_DIM) {
           throw new SearchIndexUnavailableError(
             collection,
@@ -133,7 +140,7 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
         }
         // Gap F3: the registry says what built this index; the app must match.
         const prefixes = inputPrefixes()
-        const mismatches = await checkIndexVersion(collection, {
+        const mismatches = await checkIndexVersion(target, {
           embedder: process.env.HF_EMBEDDING_MODEL?.trim() ?? '', dims: EMBEDDING_DIM,
           queryPrefix: prefixes.query, passagePrefix: prefixes.passage,
         })
@@ -147,10 +154,10 @@ export function ensureCollection(collection: string = COLLECTION): Promise<void>
       // also upgrades collections created before these were added.
       const w = getWriteClient()
       await Promise.all([
-        w.createPayloadIndex(collection, { field_name: 'organizationId', field_schema: 'keyword', wait: true }),
-        w.createPayloadIndex(collection, { field_name: 'server', field_schema: 'keyword', wait: true }),
-        w.createPayloadIndex(collection, { field_name: 'path', field_schema: 'keyword', wait: true }),
-        w.createPayloadIndex(collection, { field_name: 'chunkIndex', field_schema: 'integer', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'organizationId', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'server', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'path', field_schema: 'keyword', wait: true }),
+        w.createPayloadIndex(target ?? collection, { field_name: 'chunkIndex', field_schema: 'integer', wait: true }),
       ].map((p) => p.catch(() => {})))
     })().catch((e) => {
       collectionReady.delete(collection) // allow retry on next call
@@ -188,7 +195,7 @@ async function withCollection<T>(collection: string, op: () => Promise<T>): Prom
  * passage are masked, before the text can reach a model, a log or the screen.
  */
 let maskedTotal = 0
-function guardPayload(pl: ChunkPayload): ChunkPayload | null {
+export function guardPayload(pl: ChunkPayload): ChunkPayload | null {
   if (!pl || isIdentityDocument(pl.path) || isIdentityDocument(pl.fileName)) return null
   const masked = maskSensitive(cleanPassage(pl.text ?? ''))
   if (anyFound(masked.found)) {
@@ -220,7 +227,9 @@ export interface ChunkPayload {
 const UPSERT_BATCH = 256
 
 export async function upsertChunks(
-  chunks: Array<ChunkPayload & { vector: number[] }>,
+  /** `payload`: the registry projection's payload (FORGE_INGEST_PROJECTION=1,
+   * lib/registry/projection-writer.ts), written as is; absent: the six keys. */
+  chunks: Array<ChunkPayload & { vector: number[]; payload?: Record<string, unknown> }>,
   collection: string = COLLECTION,
 ): Promise<void> {
   // In order, one batch at a time. Point ids are deterministic, so if a later
@@ -232,7 +241,7 @@ export async function upsertChunks(
       points: batch.map((chunk) => ({
         id: pointId(chunk.organizationId, chunk.server, chunk.path, chunk.chunkIndex),
         vector: chunk.vector,
-        payload: {
+        payload: chunk.payload ?? {
           organizationId: chunk.organizationId,
           server: chunk.server,
           path: chunk.path,
@@ -311,6 +320,15 @@ export interface ChunkSearchHit extends ChunkPayload {
 export interface SearchScope {
   paths: string[]
   preferred: Set<string>
+  /** FORGE_INGEST_PROJECTION=1 (lib/rag/regions.ts scopeConditions): a
+   * collapsed point (one text, several documents) is in scope when its
+   * states[] holds one of these. Absent: the path filter only, as before. */
+  states?: string[]
+}
+
+/** The scope's Qdrant conditions (lib/rag/regions.ts scopeConditions). */
+function scopeFilter(paths?: string[], states?: string[]): Schemas['Condition'][] {
+  return scopeConditions(paths, states) as Schemas['Condition'][]
 }
 
 const documentsCache = new Map<string, { at: number; paths: Promise<string[]> }>()
@@ -353,6 +371,41 @@ export function listDocumentPaths(organizationId: string, collection: string = C
   paths.catch(() => documentsCache.delete(key))
   documentsCache.set(key, { at: Date.now(), paths })
   return paths
+}
+
+/**
+ * Every document of a collection with the states[] its first point lists
+ * (FORGE_INGEST_PROJECTION=1, lib/rag/regions.ts stateScopeFromEntries).
+ * Not cached: called only with the flag on, per state search.
+ */
+export async function listDocumentEntries(organizationId: string, collection: string = COLLECTION): Promise<DocumentEntry[]> {
+  const out = new Map<string, DocumentEntry>()
+  let offset: string | number | undefined
+  for (let page = 0; page < 50; page++) {
+    const res = await withCollection(collection, () => getClient().scroll(collection, {
+      filter: { must: [
+        { key: 'organizationId', match: { value: organizationId } },
+        { key: 'chunkIndex', match: { value: 0 } },
+      ] },
+      with_payload: ['path', 'states', 'isModelCopy'],
+      with_vector: false,
+      limit: 500,
+      ...(offset !== undefined ? { offset } : {}),
+    }))
+    for (const p of res.points) {
+      const pl = (p.payload ?? {}) as { path?: unknown; states?: unknown; isModelCopy?: unknown }
+      if (typeof pl.path !== 'string' || isIdentityDocument(pl.path)) continue
+      out.set(pl.path, {
+        path: pl.path,
+        states: Array.isArray(pl.states) ? pl.states.filter((s): s is string => typeof s === 'string') : null,
+        isModelCopy: pl.isModelCopy === true,
+      })
+    }
+    const next = res.next_page_offset
+    if (next === null || next === undefined || typeof next === 'object') break
+    offset = next
+  }
+  return [...out.values()].sort((a, b) => a.path.localeCompare(b.path))
 }
 
 const passagesCache = new Map<string, { at: number; rows: Promise<ChunkPayload[]> }>()
@@ -502,15 +555,17 @@ export async function searchChunks(
   minScore: number = MIN_SCORE,
   /** Only passages of these documents (see SearchScope). */
   paths?: string[],
+  /** SearchScope.states (FORGE_INGEST_PROJECTION=1); absent: as before. */
+  states?: string[],
 ): Promise<ChunkSearchHit[]> {
   // No documents in scope: nothing to find. Never sent as an empty match-any.
-  if (paths && paths.length === 0) return []
+  if (paths && paths.length === 0 && !states?.length) return []
   const res = await withCollection(collection, () => getClient().search(collection, {
     vector,
     limit,
     filter: { must: [
       { key: 'organizationId', match: { value: organizationId } },
-      ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
+      ...scopeFilter(paths, states),
     ] },
     with_payload: true,
     score_threshold: minScore,
@@ -520,6 +575,7 @@ export async function searchChunks(
     const p = guardPayload(r.payload as unknown as ChunkPayload)
     if (p) out.push({ ...p, score: r.score })
   }
+  trace('search.page', () => ({ limit, minScore, scoped: !!paths, scopeSize: paths?.length ?? null, hits: out }))
   return out
 }
 
@@ -630,10 +686,12 @@ export async function searchChunksHybrid(
   collection: string = COLLECTION,
   scope?: SearchScope,
 ): Promise<HybridChunkSearchHit[]> {
-  const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths)
+  const hybrid = await searchWithRagCore(organizationId, queryText, limit, collection, scope?.paths, scope?.states)
   if (hybrid) return hybrid.map((h) => ({ ...h, matchType: 'hybrid' as const }))
-  const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths)
-  return rerankInScope(candidates, queryText, limit, scope)
+  const candidates = await searchChunks(organizationId, vector, limit * 4, collection, MIN_SCORE, scope?.paths, scope?.states)
+  const ordered = rerankInScope(candidates, queryText, limit, scope)
+  trace('unconstrained.ordered', () => ({ candidates: candidates.length, minScore: MIN_SCORE, hits: ordered }))
+  return ordered
 }
 
 // ── Hybrid path (lib/rag/hybrid.ts, RAG_HYBRID=1) ─────────────────────────────
@@ -656,10 +714,10 @@ function hasSparseVector(collection: string): Promise<boolean> {
   return p
 }
 
-function hybridDeps(organizationId: string, collection: string, paths?: string[]): HybridDeps {
+function hybridDeps(organizationId: string, collection: string, paths?: string[], states?: string[]): HybridDeps {
   const filter = { must: [
     { key: 'organizationId', match: { value: organizationId } },
-    ...(paths ? [{ key: 'path', match: { any: paths } }] : []),
+    ...scopeFilter(paths, states),
   ] }
   return {
     core: httpRagCore,
@@ -697,13 +755,14 @@ export async function searchWithRagCore(
   limit: number,
   collection: string,
   paths?: string[],
+  states?: string[],
 ): Promise<RerankedChunkSearchHit[] | null> {
   if (!hybridEnabled()) return null
-  if (paths && paths.length === 0) return []
+  if (paths && paths.length === 0 && !states?.length) return []
   try {
     await ensureCollection(collection)
     if (!(await hasSparseVector(collection))) return null
-    const r = await hybridSearch(queryText, limit, hybridDeps(organizationId, collection, paths))
+    const r = await hybridSearch(queryText, limit, hybridDeps(organizationId, collection, paths, states))
     return r.hits.map((h) => ({ ...(h.payload as ChunkPayload), score: h.score, rerankScore: h.rerankScore }))
   } catch (e) {
     if (e instanceof SearchIndexUnavailableError) throw e // the index itself is down: not a rag-core problem
@@ -828,6 +887,7 @@ async function searchConstrainedInner(
   years?: Map<string, number>,
 ): Promise<ConstrainedSearchResult> {
   const constraints = analyzeQuery(queryText)
+  trace('constrained.constraints', () => ({ constraints, constrained: isConstrained(constraints), scopeSize: scope?.paths.length ?? null, preferred: scope?.preferred.size ?? null }))
   if (!isConstrained(constraints)) {
     return { hits: await searchChunksHybrid(organizationId, vector, queryText, limit, collection, scope), constraints, allMatched: true }
   }
@@ -835,8 +895,8 @@ async function searchConstrainedInner(
   // Hybrid path (RAG_HYBRID=1): cross-language and keyword candidates join the
   // pool; the row matching below stays the relevance test. null = off or down.
   const [first, hybrid] = await Promise.all([
-    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths),
-    searchWithRagCore(organizationId, queryText, HYBRID_POOL, collection, scope?.paths),
+    searchChunks(organizationId, vector, CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, scope?.states),
+    searchWithRagCore(organizationId, queryText, HYBRID_POOL, collection, scope?.paths, scope?.states),
   ])
   let pool = first
   const merge = (more: ChunkSearchHit[]) => {
@@ -870,7 +930,7 @@ async function searchConstrainedInner(
   // भूखण्ड 500 वर्गमीटर एफ0ए0आर0") and merge, keeping each passage's better score.
   try {
     const other = /\p{Script=Devanagari}/u.test(queryText) ? describeConstraints(constraints) : describeConstraintsHindi(constraints)
-    if (other) merge(await searchChunks(organizationId, await embedQuery(other), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths))
+    if (other) merge(await searchChunks(organizationId, await embedQuery(other), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, scope?.states))
   } catch (e) {
     console.warn('[rag] other-language re-search failed:', (e as Error).message)
   }
@@ -885,13 +945,15 @@ async function searchConstrainedInner(
   if (topicSets.length > 1) {
     await Promise.all(topicSets.flatMap((sub) => [describeConstraints(sub), describeConstraintsHindi(sub)]).filter(Boolean).map(async (text) => {
       try {
-        merge(await searchChunks(organizationId, await embedQuery(text), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths))
+        merge(await searchChunks(organizationId, await embedQuery(text), CONSTRAINED_POOL_SIZE, collection, floor, scope?.paths, scope?.states))
       } catch (e) {
         console.warn('[rag] per-topic re-search failed:', (e as Error).message)
       }
     }))
   }
+  trace('constrained.pool', () => ({ hits: pool, floor, hybrid: hybrid?.length ?? null }))
   const candidates = pool.filter((h) => mightMatch(h.text, constraints))
+  trace('constrained.candidates', () => ({ hits: candidates }))
   const around = await neighbourPassages(organizationId, candidates, collection)
   type Passing = ChunkSearchHit & { order: number; tieBreak: number; useScore: number; quality: number; matchedRow?: string; section?: string; values?: string }
   /** The passages with a row (or section) meeting every part of `c`, best first, each row once. */
@@ -911,6 +973,7 @@ async function searchConstrainedInner(
       const shown = !m.shift ? hit : m.shift > 0 ? next ?? hit : prev[prev.length + m.shift] ?? hit
       passing.push({ ...hit, ...shown, score: hit.score, order: rank(m), tieBreak: m.tieBreak ?? 0, useScore: m.useScore, quality: m.quality, matchedRow: m.row, section: m.section, values: m.values })
     }
+    trace('constrained.passing', () => ({ topics: c.topics, hits: passing }))
     if (passing.length === 0) return []
     // The best kind of match first (the asked use, then an exact table row,
     // then a residential table when no use was asked), then meaning +
@@ -943,14 +1006,18 @@ async function searchConstrainedInner(
     // ("1200-1500: Front 6.0 m ...") beside the commercial one, an office
     // question on a 1200 sq m plot was answered from the ropeway row.
     const useRow = c.uses.length > 0 && ranked.some((h) => h.quality === 3 && h.useScore === 2)
-    return ranked.filter((h) => {
-      if (stateAnswers && documentPriority(h.fileName) <= 1) return false
-      if (useRow && h.quality === 3 && h.useScore < 2) return false
+    // Only collected for a trace sink; the filter itself is unchanged.
+    const dropped: Array<Passing & { why: string }> | null = traceEnabled() ? [] : null
+    const kept = ranked.filter((h) => {
+      if (stateAnswers && documentPriority(h.fileName) <= 1) { dropped?.push({ ...h, why: 'model-hidden' }); return false }
+      if (useRow && h.quality === 3 && h.useScore < 2) { dropped?.push({ ...h, why: 'other-use-row' }); return false }
       const key = h.matchedRow ? `${h.fileName}\u0000${h.matchedRow.replace(/\s+/g, ' ').toLowerCase()}` : `${h.path}\u0000${h.chunkIndex}`
-      if (seen.has(key)) return false
+      if (seen.has(key)) { dropped?.push({ ...h, why: 'same-row' }); return false }
       seen.add(key)
       return true
     })
+    trace('constrained.filtered', () => ({ topics: c.topics, hits: kept, dropped, stateAnswers, useRow }))
+    return kept
   }
 
   const perTopic = topicSets.map(matchesFor)
@@ -973,6 +1040,7 @@ async function searchConstrainedInner(
       }
     }
     const missing = topicSets.length > 1 ? constraints.topics.filter((_, i) => perTopic[i]!.length === 0) : []
+    trace('constrained.merged', () => ({ hits: merged, max, missing }))
     return {
       hits: merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
       constraints,
@@ -986,6 +1054,7 @@ async function searchConstrainedInner(
   const closest = hybrid
     ? hybrid.slice(0, limit).map((h) => ({ ...h, matchType: 'hybrid' as const }))
     : rerankInScope(pool.filter((h) => h.score >= MIN_SCORE), queryText, limit, scope)
+  trace('constrained.closest', () => ({ hits: closest, hybrid: !!hybrid }))
   return { hits: closest, constraints, allMatched: false }
 }
 

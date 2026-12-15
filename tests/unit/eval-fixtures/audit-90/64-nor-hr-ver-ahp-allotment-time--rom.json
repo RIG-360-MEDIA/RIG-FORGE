@@ -1,0 +1,66 @@
+{
+ "n": "64",
+ "id": "nor-hr-ver-ahp-allotment-time--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-hr-ver-ahp-allotment-time--rom",
+  "type": "text",
+  "category": "version",
+  "language": "hi-Latn",
+  "question": "Haryana affordable housing policy ke tahat approval ke baad flats ka allotment kab tak karna hoga?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "within four months of the sanction of building plans",
+   "unit": null,
+   "answer": "After the 22.07.2015 amendment: flats are allotted in one go within four months of building plan sanction (in two or more phases if applications are fewer than flats); construction starts only after environmental clearance. The 2013 text said four months of sanction or environmental clearance, whichever is later."
+  },
+  "variant_of": "nor-hr-ver-ahp-allotment-time",
+  "source": {
+   "file": "Amendment in the AFFORDABLE_HOUSING_POLICY-22.7.2015.pdf",
+   "doc_id": "cmxeoa5ni004ipg0zywl5bvjl",
+   "page": 1,
+   "printed_page": "1",
+   "clause": "clause 5(iii)(b) as amended",
+   "status": "amended",
+   "date": "2015-07-22",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Amendment in the AFFORDABLE_HOUSING_POLICY-22.7.2015.pdf",
+    "doc_id": "cmxeoa5ni004ipg0zywl5bvjl",
+    "page": 1,
+    "quote": "The flats in a specific project shall be allotted in one go within four months of the sanction of building plans.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf, dated 26 Jun 2018 — latest version in the library [2]\n\n**The answer**\nUnder the Haryana Affordable Housing Policy under Housing for All for Core Area (dated 26 Jun 2018), the policy does not specify a deadline for the allotment of flats after approval; it only specifies the timeline for the completion of the project and the validity of the licence [2].\n\n**Details**\n- **Licence Validity/Completion Timeline:** The licences shall not be renewed beyond the 3 years period for the area 1 acre to 2.5 acre and 3½ year for the area above 2.5 acre to 5 acre from the date of commencement of project [2].\n- **Date of Commencement:** The date of commencement of project is considered from the date of approval of building plans or grant of environmental clearance, whichever is later [2].\n- **Completion Requirement:** All such projects shall be required to be necessarily completed as mentioned in the para related to Planning and Area Parameters [2].\n\n**Conditions and exceptions**\n- The policy states that the project cannot be converted into a normal group housing colony under any situation [2].\n- The completion of the project is tied to the licence validity period mentioned above, but the specific deadline for *allotment* of flats to beneficiaries is not explicitly defined in the provided passages [2].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Amendment_of_DDJAY_9.7.2018.pdf",
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "Amendment_of_DDJAY_9.7.2018.pdf",
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "Office Order AHP Scrutiny committee 20.08.2018.pdf",
+   "Final Policy-Extension of DDJAY.pdf",
+   "Amendment_AHP_Policy_10.10.2017.pdf",
+   "Clarification_DDJAY_Policy_722017.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no allotment deadline"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": [
+  "G4"
+ ]
+}

@@ -1,0 +1,68 @@
+{
+ "n": "12",
+ "id": "uka-clar-front-setback-house",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-clar-front-setback-house",
+  "type": "clarify",
+  "category": "underspecified",
+  "language": "en",
+  "question": "Front setback for a house in Uttarakhand?",
+  "expected_behaviour": "clarify",
+  "expected": {
+   "value": null,
+   "answer": "Ask for plot area and whether the site is in plains or hills; front setback ranges from 1.2 m (30-45 sq m) to 7.5 m (plains, >1000 sq m)."
+  },
+  "missing": [
+   "plot_area",
+   "terrain (plains/hills)"
+  ],
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 35,
+   "printed_page": "35",
+   "clause": "5.2(I)(i)",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 35,
+    "quote": "30 से 45 तक | 1.2 | – | – | – | 1.2 | – | – | –",
+    "kind": "table_row"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** UKSIDA (English translation) 07-01-2022 (1).pdf, year 2022 — latest version in the library [4]\n\n**The answer**  \nFor a house in Uttarakhand the front setback is **Not permitted** [4].\n\n**Details**  \n- Front setback: *Not permitted* – the bylaws expressly state that a front setback cannot be provided for residential units (single residential units/all non‑residential units up to 300 sq m) [4].\n\n**Conditions and exceptions**  \n- The same provision notes that side and rear setbacks may be provided **within the permissible limits**; no exception is given for the front setback [4].\n\n**Related rules**  \n- Side and rear setbacks: “Within the permissible limits” (no specific figure given) [4].",
+  "outcome": "wrong",
+  "answerFrom": [
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "commits to not permitted on missing-fact question"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": [
+  "G6"
+ ]
+}

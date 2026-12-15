@@ -1,0 +1,79 @@
+{
+ "n": "6",
+ "id": "ukb-ddn-ver-hotel-road-width-residential",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ddn-ver-hotel-road-width-residential",
+  "type": "numeric",
+  "category": "version",
+  "language": "en",
+  "question": "Minimum road width for a hotel in a residential zone of Dehradun?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "न्यूनतम 18.0 मीटर",
+   "unit": "m",
+   "answer": "18 m. Hotels on plots up to 1,500 sq m are permissible on a road of at least 18 m (ground coverage/FAR as for the use or residential, whichever is less); above 1,500 sq m they need an 18 m road, 24 m frontage and Authority board approval (revised zoning regulations, 20.11.2013)."
+  },
+  "source": {
+   "file": "zoning_amendment.pdf",
+   "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+   "page": 5,
+   "printed_page": null,
+   "clause": "Annexure I, 1.1 and 1.2 (आवासीय)",
+   "status": "notified",
+   "date": "2013-11-20",
+   "same_content": [
+    "zoning_amendment.pdf (cmxeos827001mbg3wibv56i8k, byte-identical)",
+    "zoning_amendment.pdf (cmxeosmqx0022bg3wcmrbapfv, byte-identical)",
+    "ammended_zoning_regulations_and_road_width.pdf (cmxeoh9qj00bspg0zj3s3brpa) p.3 (same annexure pages without the cover notification)",
+    "zoning_amendment 2.pdf (cmxeottxl003cbg3whfazxmsv) p.2 (annotated copy)"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "zoning_amendment.pdf",
+    "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+    "page": 5,
+    "quote": "न्यूनतम 18.0 मीटर चौड़े मार्ग पर 1500 वर्गमीटर तक के भूखण्ड क्षेत्रफल में निरीक्षण भवन, होटल, व्यवसायिक प्रतिष्ठान, क्लब, तकनीकी प्रशिक्षण केन्द्र, एक्जीबिशन एवं आर्ट गैलरी हेतु निर्धारित भू-आच्छादन व एफ0ए0आर0 अथवा आवासीय क्षेत्र में अनुमन्य भू-आच्छादन व एफ0ए0आर0 में से जो भी कम हो, की सीमा तक;",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   },
+   {
+    "file": "zoning_amendment.pdf",
+    "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+    "page": 5,
+    "quote": "न्यूनतम 18.0 मीटर चौड़े मार्ग पर न्यूनतम 24.0 मीटर चौड़े फन्टेज तथा 1500 वर्गमीटर से अधिक के भूखण्ड पर होटल, मॉल, लॉज,",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2019 — amended by G-O-07-01-2022 (1).pdf, ews calculation.pdf [4]\n\n**The answer**\nUnder the Uttarakhand Building Bylaws (2019, as amended), the minimum road width for a hotel in Dehradun (Plains) is **15 m** for 5-star deluxe, 5-star, and 4-star rating hotels, and **12 m** for \"others hotels\" [4].\n\n**Details**\n- **5 stars deluxe rating hotels**: Plains minimum road width: 15 m; Hills minimum road width: 7.5 m [4].\n- **5 stars rating hotels**: Plains minimum road width: 15 m; Hills minimum road width: 6 m [4].\n- **4 stars rating hotels**: Plains minimum road width: 15 m; Hills minimum road width: 6 m [4].\n- **Others hotels**: Plains minimum road width: 12 m; Hills minimum road width: 6 m [4].\n- Dehradun is in the Plains region of Uttarakhand, so the Plains figures apply [3][4].\n\n**Related rules**\n- **Height**: For 5-star deluxe, 5-star, and 4-star hotels, the maximum height is 24 m (8 floors) in Plains [5]. For \"others hotels,\" the maximum height is 24 m (8 floors) in Plains [5].\n- **Minimum plot size**: For 5-star deluxe hotels, the minimum plot size is 2000 sq m in Plains [3]. For 5-star hotels, it is 1500 sq m in Plains [3]. For 4-star hotels, it is 1000 sq m in Plains [3]. For \"others hotels,\" it is 650 sq m in Plains [3].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "G-O-07-01-2022 (1).pdf",
+   "NEW BYLAWS 2019.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "15/12 m vs gold 18 m"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "W"
+ },
+ "defects": [
+  "G4"
+ ]
+}

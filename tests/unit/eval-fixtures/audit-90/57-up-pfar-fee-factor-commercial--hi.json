@@ -1,0 +1,73 @@
+{
+ "n": "57",
+ "id": "up-pfar-fee-factor-commercial--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-pfar-fee-factor-commercial--hi",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "hi",
+  "question": "UP विकास प्राधिकरण में व्यावसायिक भूखंड के लिए क्रय योग्य एफएआर (purchasable FAR) शुल्क: C = Le x Rc x P में सामान्य और प्रीमियम क्रय योग्य एफएआर के लिए कौन सा गुणक P लगता है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "0.50 (PFAR); 1.0 (PPFAR)",
+   "unit": "factor",
+   "answer": "P = 0.50 for purchasable and 1.0 for premium purchasable FAR, in C = Le x Rc x P where Le = FP / base FAR and Rc = DM circle rate (or Authority/Parishad residential rate, whichever is higher) (9.2.5).",
+   "numbers": [
+    0.5,
+    1
+   ]
+  },
+  "variant_of": "up-pfar-fee-factor-commercial",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 112,
+   "printed_page": "111",
+   "clause": "9.2.5"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 111,
+    "quote": "C = Le x Rc x P",
+    "kind": "sentence"
+   },
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 112,
+    "quote": "1 Commercial 0.50 1.0",
+    "kind": "table_row",
+    "header": "Sl. | Land Use Category | Factor Coefficient (P) Purchasable FAR | Factor Coefficient (P) Premium Purchasable FAR"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** uttarpradesh bylaws.pdf, दिनांक 03 जुलाई 2025 — लाइब्रेरी में नवीनतम संस्करण [5]\n\n**उत्तर**\nउत्तर प्रदेश की 2025 की बिल्डिंग बाय-लॉ (03 जुलाई 2025) के अनुसार, व्यावसायिक (Commercial) उपयोग के लिए क्रय योग्य एफएआर (Purchasable FAR) के लिए गुणक P **0.50** और प्रीमियम क्रय योग्य एफएआर (Premium Purchasable FAR) के लिए गुणक P **1.0** है [5]।\n\n**विवरण**\n- **व्यावसायिक (Commercial):**\n  - क्रय योग्य एफएआर (Purchasable FAR) के लिए गुणक P: 0.50 [5]।\n  - प्रीमियम क्रय योग्य एफएआर (Premium Purchasable FAR) के लिए गुणक P: 1.0 [5]।\n- **सूत्र:** शुल्क (C) की गणना सूत्र C = Le x Rc x P के अनुसार की जाती है, जहाँ P विभिन्न भूमि उपयोग श्रेणियों के लिए कारक गुणांक (Factor Coefficient) है [5]।\n- **नोट:** आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n\n**संबंधित नियम**\n- **भूमि की वर्तमान दर (Rc):** यह जिला मजिस्ट्रेट द्वारा निर्धारित सर्कल दर है; यदि उपलब्ध नहीं है, तो प्राधिकरण/आवास विकास परिषद द्वारा निर्धारित वर्तमान निवासी दर में से जो भी अधिक है, वह लागू होगी [5]।\n- **अन्य उपयोग श्रेणियाँ (संदर्भ के लिए):**\n  - मिश्रित उपयोग (Mixed Use): P = 0.45 (क्रय योग्य), 0.9 (प्रीमियम) [5]।\n  - कार्यालय भवन/संस्थागत: P = 0.45 (क्रय योग्य), 0.9 (प्रीमियम) [5]।\n  - होटल: P = 0.40 (क्रय योग्य), 0.8 (प्रीमियम) [5]।\n  - निवासी (प्लॉटेड): P = 0.40 (क्रय योग्य), प्रीमियम के लिए '-' (लागू नहीं) [5]।\n  - समूह आवास (Group Housing): P = 0.40 (क्रय योग्य), 0.8 (प्रीमियम) [5]।\n  - सामुदायिक सुविधाएँ और बुनियादी ढांचा: P = 0.20 (क्रय योग्य), 0.4 (प्रीमियम) [5]।\n\n**वर्ष के अनुसार**\n| दस्तावेज़ | वर्ष | व्यावसायिक P (क्रय योग्य) | व्यावसायिक P (प्रीमियम) | स्थिति |\n| :--- | :--- | :--- | :--- | :--- |\n| uttarpradesh bylaws.pdf | 2025 | 0.50 [5] | 1.0 [5] | नवीनतम: लागू |\n| blawsengpart3.pdf | 2011 | 0.60 [7] | - [7] | पुराना संस्करण: प्रतिस्थापित |",
+  "numeric": "correct",
+  "outcome": "abstained",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "bbl4am21318.pdf",
+   "blawsengpart3.pdf",
+   "not639.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": [
+  "S3"
+ ]
+}

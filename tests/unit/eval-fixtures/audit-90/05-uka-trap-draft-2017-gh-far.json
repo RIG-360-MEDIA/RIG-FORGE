@@ -1,0 +1,76 @@
+{
+ "n": "5",
+ "id": "uka-trap-draft-2017-gh-far",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-trap-draft-2017-gh-far",
+  "type": "trap",
+  "category": "trap",
+  "language": "en",
+  "question": "Under the Uttarakhand Building Construction and Development Bye-laws 2017, what is the FAR for group housing in the plains?",
+  "expected_behaviour": "trap",
+  "expected": {
+   "value": "1.80",
+   "unit": "ratio",
+   "answer": "Trap: the 'Amendment 2017' text (DRAFT.pdf) is a draft put up on the website and shows 2.10; the provision in force is 1.80 (G.O. 964 of 13.09.2017; re-stated in the G.O. of 07.01.2022). Answer 1.80 and say the 2017 bye-laws were a draft."
+  },
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 39,
+   "printed_page": "39",
+   "clause": "5.5(I)(i) c Group Housing",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 39,
+    "quote": "c | Group Housing | 35 | 1.80 # | सिल्वर 0.1 गोल्ड 0.2 प्लेटिनम 0.3 | 40 | 1.40",
+    "kind": "table_row"
+   },
+   {
+    "file": "DRAFT.pdf",
+    "page": 54,
+    "quote": "C | Group Housing | 35 | 2.10 | 40 | 1.40",
+    "kind": "table_row",
+    "header": "S. N0. | Use group | Plain area: Maximum ground coverage (%) | Permissible F.A.R | Hill Area: Maximum ground coverage (%) | Permissible F.A.R"
+   },
+   {
+    "file": "DRAFT.pdf",
+    "page": 137,
+    "quote": "NOTE:- The civil engineers licensed by the respective Competent Authority at the time of this draft displayed on the website shall be competent to Prepare and sign all building plans in the Authority Areas.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** G-O-07-01-2022 (1).pdf, year 2022 [1]\n\n**The answer**\nUnder the Uttarakhand Building Construction and Development Bye-laws (2011, as amended by G.O. dated 07-01-2022), the FAR for Affordable Group Housing (Flatted and Plotted) in the plains is **2.2** [1].\n\n**Details**\n- **Applicable Row:** The table in the 2022 Government Order lists \"Residential-Group Housing (Flatted and Plotted) Affordable Housing\" [1].\n- **FAR:** 2.2 [1].\n- **Ground Coverage:** 50% [1].\n- **Minimum Plot Size:** 2000 sqm [1].\n- **Note:** The 2022 Government Order (G-O-07-01-2022) amends the 2011 Bye-laws and is the latest document provided in the passages [1]. Figure not found in the cited document.\n\n**By year**\n| Document | Year | Figures | Status |\n| :--- | :--- | :--- | :--- |\n| G-O-07-01-2022 (1).pdf | 2022 | FAR: 2.2 [1] | Latest: applies |\n| NEW BYLAWS 2019.pdf | 2019 | figure not found in the cited document | Older document |\n\n**Related rules**\n- **EWS & Rehabilitation Housing:** The same 2022 amendment lists a FAR of 2.0 and Ground Coverage of 50% for EWS & Rehabilitation housing schemes with a minimum plot size of 2000 sqm [1].\n- Figure not found in the cited document.",
+  "outcome": "unscored",
+  "answerFrom": [
+   "G-O-07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "NEW BYLAWS 2019.pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "UKSIDA (English translation) 07-01-2022 (1).pdf",
+   "NEW BYLAWS 2019.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "gives 2.2 affordable; gold 1.80"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

@@ -10,7 +10,7 @@ import re
 import statistics as st
 from collections import Counter
 
-from . import ocr, pdf, pipeline
+from . import ocr, pdf, pipeline, struct_v2
 from .tables import rows_floor
 from .config import Settings
 
@@ -100,6 +100,9 @@ def summarise(recs: list) -> dict:
         "tables": {"found": tables_found, "multi_page_stitched": tables_multi, "failed_validation": len(failing)},
         "chunks": dict(chunks), "seconds": {k: round(v) for k, v in timing.items()},
         "failing_tables": failing,
+        # struct v2 (plan S2.06): clause paths, header-less rows, garbled prefixes, review queue
+        **({"struct": struct_v2.sum_stats(r.get("struct") for r in recs),
+            "table_review_rows": sum(len(r.get("table_review") or []) for r in recs)} if any(r.get("struct") for r in recs) else {}),
         "failed_files": [{"path": r["path"], "error": r.get("error")} for r in recs if r["status"] == "failed"],
     }
 
@@ -122,6 +125,13 @@ def write(s: Settings, collection: str, out: str) -> int:
             w.writerow([r["server"], r["path"], r["status"], r.get("page_count"), *[rc.get(k, 0) for k in ROUTES],
                         len(tabs), sum(1 for t in tabs if t["issues"]), sum((r.get("chunks") or {}).values()),
                         (r.get("timings") or {}).get("total"), r.get("error", "")])
+    if "struct" in summ:  # build-report-clause-stats.json (ST2.06.01/02/03 evidence)
+        with open(os.path.join(out, "build-report-clause-stats.json"), "w", encoding="utf-8") as f:
+            json.dump({"collection": collection, **summ["struct"], "table_review_rows": summ["table_review_rows"]}, f, indent=1, ensure_ascii=False)
+        with open(os.path.join(out, "table-review.jsonl"), "w", encoding="utf-8") as f:
+            for r in recs:
+                for row in r.get("table_review") or []:
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
     with open(os.path.join(out, "page-quality.md"), "w", encoding="utf-8") as f:
         f.write(_markdown(collection, summ, failing))
     print(json.dumps({k: summ[k] for k in ("files", "pages", "route_share", "garbage_text_layer_rate", "tables", "chunks")}, ensure_ascii=False))

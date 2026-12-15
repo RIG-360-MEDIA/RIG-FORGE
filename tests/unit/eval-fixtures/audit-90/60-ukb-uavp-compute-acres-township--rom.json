@@ -1,0 +1,58 @@
+{
+ "n": "60",
+ "id": "ukb-uavp-compute-acres-township--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-uavp-compute-acres-township--rom",
+  "type": "text",
+  "category": "numeric_compute",
+  "language": "hi-Latn",
+  "question": "Mere paas maidani ilaake me 50 acre zameen hai. UAVP ki 2022 ki scheme ke tahat kya ye neighbourhood, township ya special township me aati hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "टाउनशिप (20.23 ha)",
+   "unit": "ha",
+   "computed": true,
+   "inputs": {
+    "acres": 50,
+    "ha_per_acre": 0.404686
+   },
+   "answer": "Township: 50 acres = 20.23 ha, inside the plains township band of 20-40 ha (neighbourhood plains is 6-20 ha; special township plains is above 40 ha)."
+  },
+  "variant_of": "ukb-uavp-compute-acres-township",
+  "source": {
+   "file": "Township Ad.4.pdf",
+   "doc_id": "cmxeo7juv001upg0zg314lkbe",
+   "page": 1,
+   "printed_page": null,
+   "clause": "para 1, टाउनशिप item 3",
+   "status": "notified",
+   "date": "2022-09-24",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Township Ad.4.pdf",
+    "doc_id": "cmxeo7juv001upg0zg314lkbe",
+    "page": 1,
+    "quote": "3. मैदानी क्षेत्र में न्यूनतम 20.00 हे0, अधिकतम 40.00 हे0 क्षेत्रफल",
+    "kind": "table_row",
+    "read_from": "page image (scan)",
+    "header": "टाउनशिप"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the Uttarakhand bylaws in the firm's library.\n\nSearched for: \"Mere paas maidani ilaake me 50 acre zameen hai. UAVP ki 2022 ki scheme ke tahat kya ye neighbourhood, township ya special township me aati hai?\" (needs a 50 acre (2,02,342.8 sq m) plot).\n\nClosest documents: MDDA Compiled_byelaws_uttarakhand.pdf, building_type_relaxation_table_.pdf. Open them to check.\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": []
+}

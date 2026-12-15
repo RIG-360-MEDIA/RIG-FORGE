@@ -5,6 +5,9 @@ name: Post-deploy check
 # the database and search all work on it. A failure e-mails the repository
 # owner; roll back from the Render dashboard (Deploys > the previous one >
 # Rollback) and see docs/runbooks/deploy-and-rollback.md.
+# A SUCCESSFUL run of this file on main is the record that production served that commit:
+# the Deploy workflow's rollback class accepts only such commits (scripts/ops/rollback-verify.mjs).
+# The wait covers the Deploy workflow's CI wait plus the Render build.
 
 on:
   push:
@@ -21,7 +24,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 100
     env:
       APP_URL: ${{ vars.APP_URL || 'https://rig-forge.onrender.com' }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -29,13 +32,13 @@ jobs:
     steps:
       - name: Wait for production to run this commit
         run: |
-          for i in $(seq 1 70); do
+          for i in $(seq 1 180); do
             got=$(curl -s --max-time 30 "$APP_URL/api/version" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
-            if [ -n "$got" ] && [ "${WANT#$got}" != "$WANT" -o "$got" = "$WANT" ]; then echo "live: $got"; exit 0; fi
+            if [ "${#got}" -ge 7 ] && [ "${WANT#$got}" != "$WANT" -o "$got" = "$WANT" ]; then echo "live: $got"; exit 0; fi
             echo "waiting ($i): production reports '${got:-none}'"
             sleep 30
           done
-          echo "Production did not report $WANT within 35 minutes: the deploy failed or is stuck." >&2
+          echo "Production did not report $WANT within 90 minutes: the deploy failed or is stuck." >&2
           exit 1
       - name: App and database
         run: |

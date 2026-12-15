@@ -1,0 +1,70 @@
+{
+ "n": "86",
+ "id": "sou-kl-small-plot-far-limit",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-small-plot-far-limit",
+  "type": "text",
+  "category": "multi_hop",
+  "language": "en",
+  "question": "I have a 100 sq m plot for a house in a Kerala municipality. Does the FAR and coverage limit still apply?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "No. For plots not exceeding 125 sq m (Chapter VIII, small plots) the provisions on FAR and coverage do not apply (rule 63); the building is limited to three floors (rule 61)."
+  },
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 55,
+   "clause": "r.60, r.61, r.63",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 54,
+    "quote": "in plots not exceeding 125 sq. metres of area",
+    "kind": "sentence"
+   },
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 54,
+    "quote": "The number of floors allowed shall be three.",
+    "kind": "sentence"
+   },
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 55,
+    "quote": "Provisions regarding FAR, coverage, distance from central line of road, access width,",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** kmbr_rule.pdf, year 1999 — latest version in the library [3]\n\n**The answer**\nUnder the Kerala Municipality Building Rules, 1999, the general FAR and coverage limits in Table 2 do not apply to a 100 sq m residential plot because it falls under the special provisions for \"Buildings in Small Plots\" (plots not exceeding 125 sq m) [3]. Instead, the total plinth area is restricted to 50 sq m, and the number of floors is limited to two plus a staircase room [2].\n\n**Details**\n- **Applicability:** The rules apply to construction in plots not exceeding 125 sq m, subject to the modifications in Chapter VIII (Buildings in Small Plots) [3].\n- **Plinth Area Limit:** The total plinth area of the building shall not exceed 50 sq m [2].\n- **Floor Limit:** The number of floors is limited to two and a staircase room [2].\n- **General FAR/Coverage:** The general requirement that coverage and FAR shall not exceed the maximum specified in Table 2 is superseded by the specific area and floor restrictions for small plots [1][3].\n\n**Related rules**\n- **Setbacks:**\n    - Minimum distance from plot boundary abutting any street (other than National/State Highways, etc.): 1.50 metres [2].\n    - Front yard: Minimum 1.00 metre width [2].\n    - Sides and rear: Average 60 cm open space for individual developed plots requiring no layout approval; provided that no door is allowed if that portion does not have minimum 1.00 metre open yard [2].\n    - For buildings requiring layout approval, side and rear yards shall be as shown in the building layout, with no encroachment, projection, or overhang [2].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "outpi_pmay guideline_eng.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "FAR and coverage do not apply to small plots"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": []
+}

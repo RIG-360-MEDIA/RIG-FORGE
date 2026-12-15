@@ -1,0 +1,56 @@
+{
+ "n": "81",
+ "id": "sou-kl-parking-24-small-flats",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-parking-24-small-flats",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "en",
+  "question": "A Kerala municipality project has 24 flats, each 90 sq m carpet. How many car parking spaces are required?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "3",
+   "unit": "count",
+   "computed": true,
+   "answer": "24 flats / 8 units per space = 3 car parking spaces (units up to 100 sq m carpet area). Inputs: 24 units, 8 units per space."
+  },
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 37,
+   "clause": "r.34 Table 5 (1)(a)",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 37,
+    "quote": "(a) 8 units (with each unit upto 100 sq. metres of carpet area)",
+    "kind": "table_row",
+    "header": "Occupancy | One parking space for every or fraction of"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** kmbr_rule.pdf, year 1999 — latest version in the library [1]\n\n**The answer**\nFor 24 flats, each with 90 sq m carpet area, the Kerala bylaws (1999) require 3 car parking spaces [1].\n\n**Details**\n- **Applicable row:** Group A1- Residential, Apartment Houses/Flats, sub-category (a) \"8 units (with each unit upto 100 sq. metres of carpet area)\" [1].\n- **Parking requirement:** One parking space for every 8 units or fraction thereof [1].\n- **Calculation basis:** Since each flat is 90 sq m, it falls under the \"upto 100 sq. metres\" category [1].\n- **Total units:** 24 flats [1].\n- **Calculation:** 24 units / 8 units per space = 3 spaces [1].\n\n**Conditions and exceptions**\n- The requirement is for off-street parking spaces for motor cars provided within the plot [1].\n- Each parking space for a motor car shall be not less than 15 sq. mts. area (5.5 mts. x 2.7mts.) [1].\n- The bylaws allow for a reduction in off-street parking space in any or all buildings in that area to the extent not exceeding 50 per cent of the required number of off street parking space [3].\n\n**Related rules**\n- Street parking spaces, if provided, must be not less than 15 sq. mts. area (5.5 mts. x 2.7mts.) for motor cars [1].\n- Scooter and cycle parking spaces are not less than 3 sq. mts. and 1.5 sq. mt. respectively [1].",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

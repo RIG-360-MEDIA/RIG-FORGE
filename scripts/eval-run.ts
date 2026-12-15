@@ -17,6 +17,15 @@
  * document + figure), zero figures outside the cited passages, document name
  * and date stated, older version only when asked or marked Superseded.
  * Template slots still holding "<fill: ...>" are skipped and counted.
+ *
+ * --resolved <resolved/<collection>.jsonl> (plan ST0.04.03; off by default, the
+ * run is then unchanged): passage-level retrieval on gold resolved by
+ * scripts/eval/resolve_gold.py for the collection this run reads. Each row gets
+ * `stage_candidates` (passage keys per stage: `retrieved`, `final-context`;
+ * the raw-dense / fused / post-rerank stages join when the trace hooks land)
+ * and `retrieval_metrics` (R@k, all-evidence R@k, nDCG@10, MRR@100, M-RET-04,
+ * 05, 07, M-CTX-01); the report adds a per-stage table. --k sets the retrieval
+ * depth (default 8, as before); recall at k above the depth is not reported.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,6 +45,9 @@ const onlyIds = onlyText ? new Set(onlyText.split(/[,\r\n]+/).map((s) => s.trim(
 const limitItems = Number(opt('limit', '0'))
 /** A rows file of an interrupted run: its items are not run again. */
 const resumeFile = opt('resume', '')
+/** Resolved gold for passage-level metrics (off by default). */
+const resolvedFile = opt('resolved', '')
+const depth = Math.max(1, Number(opt('k', '8')))
 
 for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
   const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?(.*?)"?\s*$/)
@@ -102,6 +114,9 @@ async function main() {
   const ans = await import('../lib/rag/answer')
   const sc = await import('../lib/eval/scorers')
   const acc = await import('../lib/eval/acceptance')
+  const rm = await import('../lib/eval/retrieval-metrics')
+  const rg = await import('../lib/eval/resolved-gold')
+  const resolved = resolvedFile ? rg.readResolved(resolvedFile) : null
   const { runWithOrg } = await import('../lib/tenant-context')
 
   // Same-content copies (one PDF under two names) count as the document
@@ -133,8 +148,18 @@ async function main() {
       // A comparison across states ("Bihar / Jharkhand") searches every state's bylaws.
       const oneState = item.case?.state && !item.case.state.includes('/') ? item.case.state : null
       const scope = oneState ? { state: oneState } : { area: item.case?.area ?? 'all-states' as const }
-      const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, 8, scope))
+      const r = await runWithOrg(org, () => ans.retrieve('bylaws', item.question, depth, scope))
       if (item.source?.file) row.rank = sc.firstHitRank(r.passages.map((p) => p.fileName), item.source.file)
+      const units = resolved?.get(item.id)
+      if (units) {
+        const cand = (ps: typeof r.passages) => ps.map((p) => rg.candidateOf({ ...p, page: (p as { page?: number | null }).page ?? null }))
+        const stages = { retrieved: cand(r.passages), 'final-context': cand(r.passages.slice(0, ans.passagesInContext(r.passages))) }
+        row.stage_candidates = Object.fromEntries(Object.entries(stages).map(([k, v]) => [k, v.map((c) => c.id)]))
+        const goldFiles = [...new Set(units.map((u) => u.file).filter((f): f is string => !!f))]
+        row.retrieval_metrics = rm.stageMetrics(units, goldFiles, stages)
+        row.gold_units = units.length
+        row.gold_units_text_absent = units.filter((u) => u.class === 'text-absent').length
+      }
       const accItem = item.older_source && item.source?.file
         ? {
             question: item.question, latestFile: item.source.file, expectedValue: item.expected?.value, unit: (item.expected?.unit ?? 'none') as never,
@@ -246,7 +271,8 @@ async function main() {
     `| Older version shown only when asked, or marked Superseded (answer) | every case | ${share('accOlderOnlyIfAskedOrMarked')} |`,
   ] : []
 
-  const meta = { at: new Date().toISOString(), split: splitWanted, answers: withAnswers, items: rows.length, embedder: process.env.HF_EMBEDDING_MODEL, collection: process.env.QDRANT_BYLAWS_COLLECTION }
+  const { METRICS_VERSION } = await import('../lib/eval/metrics-version')
+  const meta = { at: new Date().toISOString(), metrics_version: METRICS_VERSION, resolved: resolvedFile || null, depth, split: splitWanted, answers: withAnswers, items: rows.length, embedder: process.env.HF_EMBEDDING_MODEL, collection: process.env.QDRANT_BYLAWS_COLLECTION }
   fs.writeFileSync(path.join(outDir, `${stamp}.json`), JSON.stringify({ meta, report, rows }, null, 2))
   const pct = (w: { p: number; low: number; high: number } | null) => (w ? `${(w.p * 100).toFixed(1)}% [${(w.low * 100).toFixed(1)}-${(w.high * 100).toFixed(1)}]` : '-')
   const md = [
@@ -254,6 +280,7 @@ async function main() {
     '| Slice | n | Recall@10 | MRR | Numeric correct | Fatal | Abstain | Over-abstain | Gated |', '|---|---|---|---|---|---|---|---|---|',
     ...report.map((s) => `| ${s.slice} | ${s.n} | ${pct(s.recallAt10)} | ${s.mrr?.toFixed(3) ?? '-'} | ${pct(s.numericCorrect)} | ${s.numericFatal ?? '-'} | ${pct(s.abstention)} | ${pct(s.overAbstention)} | ${s.gated ? 'yes' : 'reported only'} |`),
     ...acceptance,
+    ...(resolved ? passageTable(rows, depth) : []),
     ...(withAnswers ? [
       '', '## Answers (CRAG scoring: correct +1, abstained 0, wrong -1; text answers are scored by the judge step)', '',
       '| Slice | n scored | Correct | Abstained | Wrong | Score | Figures not in cited passages |', '|---|---|---|---|---|---|---|',
@@ -262,6 +289,24 @@ async function main() {
   ].join('\n')
   fs.writeFileSync(path.join(outDir, `${stamp}.md`), md + '\n')
   console.log(md)
+}
+
+/** Passage-level retrieval per stage (resolved gold): means over items; text-absent units stay in. */
+function passageTable(rows: Array<Record<string, unknown>>, k: number): string[] {
+  type M = Record<string, { recall: Record<string, number>; ndcg10: number; mrr100: number; contextRecall?: number }>
+  const withM = rows.filter((r) => r.retrieval_metrics) as Array<Record<string, unknown> & { retrieval_metrics: M }>
+  const absent = withM.reduce((n, r) => n + Number(r.gold_units_text_absent ?? 0), 0)
+  const units = withM.reduce((n, r) => n + Number(r.gold_units ?? 0), 0)
+  const ks = ['1', '5', '10', '20', '50', '100'].filter((x) => Number(x) <= k)
+  const mean = (xs: number[]) => (xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(3) : '-')
+  const out = ['', `## Passage-level retrieval (resolved gold; ${withM.length} items, ${units} evidence units, ${absent} text-absent and counted as misses; depth ${k})`, '',
+    `| Stage | ${ks.map((x) => `R@${x}`).join(' | ')} | nDCG@10 | MRR@100 | Context recall |`, `|---|${ks.map(() => '---|').join('')}---|---|---|`]
+  for (const stage of ['retrieved', 'final-context']) {
+    const ms = withM.map((r) => r.retrieval_metrics[stage]).filter((m): m is M[string] => !!m)
+    if (!ms.length) continue
+    out.push(`| ${stage} | ${ks.map((x) => mean(ms.map((m) => m.recall[x] ?? 0))).join(' | ')} | ${mean(ms.map((m) => m.ndcg10))} | ${mean(ms.map((m) => m.mrr100))} | ${stage === 'final-context' ? mean(ms.map((m) => m.contextRecall ?? 0)) : '-'} |`)
+  }
+  return out
 }
 
 /** CRAG-style totals of a slice (rows with an outcome other than unscored). */

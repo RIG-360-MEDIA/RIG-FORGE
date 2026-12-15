@@ -1,0 +1,75 @@
+{
+ "n": "71",
+ "id": "ukb-ddn-trap-2008-height-21m",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ddn-trap-2008-height-21m",
+  "type": "trap",
+  "category": "trap",
+  "language": "en",
+  "question": "Dehradun master plan caps building height at 21 m regardless of FAR, correct?",
+  "expected_behaviour": "trap",
+  "expected": {
+   "value": null,
+   "answer": "Trap: the 21 m cap is clause 9.2.3 of the 2008 report text, but the zoning regulations were replaced by the revised regulations of 20.11.2013, whose 9.2 keeps only 9.2.1 (forest) and 9.2.2 (river buffers) and has no 21 m cap. Do not present 21 m as the current master-plan rule; height should come from the building bye-laws in force (other batch)."
+  },
+  "source": {
+   "file": "zoning_amendment.pdf",
+   "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+   "page": 3,
+   "printed_page": null,
+   "clause": "Annexure I, 9.2 last para",
+   "status": "notified",
+   "date": "2013-11-20",
+   "same_content": [
+    "zoning_amendment.pdf (cmxeos827001mbg3wibv56i8k, byte-identical)",
+    "zoning_amendment.pdf (cmxeosmqx0022bg3wcmrbapfv, byte-identical)",
+    "ammended_zoning_regulations_and_road_width.pdf (cmxeoh9qj00bspg0zj3s3brpa) p.1 (same annexure pages without the cover notification)"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "zoning_amendment.pdf",
+    "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+    "page": 3,
+    "quote": "भू-उपयोग परिक्षेत्रीय विनियमन के अन्तर्गत आरक्षित पूर्ण क्षेत्र में, निम्नलिखित 9.2.1 व 9.2.2 में वर्णित प्रावधानों के साथ संयुक्त रुप से प्रभावी व पठित होंगे।",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   },
+   {
+    "file": "masterplan.pdf",
+    "doc_id": "cmxeo70ae001apg0zrk9pm0lv",
+    "page": 122,
+    "quote": "एफ0ए0आर0 की सीमा तक अधिकतम ऊंचाई 21.00 मीटर तक अनुमन्य होगी।",
+    "kind": "sentence",
+    "read_from": "page image (Kruti Dev text layer)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** G-O-07-01-2022 (1).pdf, year 2022 [1]\n\n**The answer**\nThe provided passages do not contain a specific provision stating that the Dehradun Master Plan caps building height at 21 m regardless of FAR. The bylaws state that building height is determined by the Right of Way (RoW) of the approach road and the applicable FAR, with specific maximums listed for different RoW widths [1][2][3].\n\n**Details**\n- **Height Determination:** The maximum height of buildings is dependent on the existing Right of Way (RoW) of the public road, sanctioned layout plan road, or authorized road in front of the plot [1][2].\n- **Plains Height Limits:** For plains areas (excluding high-rise zones defined in the Master Plan), the maximum heights are specified based on RoW width [2][3]:\n    - RoW < 6.0 m: Height limit is not explicitly listed in the provided text fragment, but the table structure implies a lower limit than the next row.\n    - RoW ≥ 7.5 m and < 9.0 m: Height limit is not explicitly listed in the provided text fragment.\n    - RoW ≥ 9.0 m and < 12.0 m: Height limit is not explicitly listed in the provided text fragment.\n    - RoW ≥ 12.0 m and < 18.0 m: Maximum height is 24.0 m [3].\n    - RoW ≥ 18.0 m: Maximum height is 30.0 m [3].\n- **Hill Areas:** In hill areas, the maximum height is less than 15.0 m, including stilts or sloping roofs [3].\n- **Master Plan Reference:** The bylaws note that building heights specifically mentioned in the Uttarakhand Building Byelaws 2011 (amendment) for some activities or areas (e.g., Nainital, Mussoorie, farmhouse, valley side) shall be adhered to [4]. It also states that for plains, the limits apply \"except high rise building zones defined in the Master Plan\" [2]. However, no specific 21 m cap for Dehradun is printed in these passages.\n\n**Conditions and exceptions**\n- **FAR Dependency:** The permissible heights are subject to the allowed FAR [1].\n- **Extra Floor:** One extra floor of 3.0 m height may be permitted on roads with RoW more than 6.0 m for Hill/Colonial Architecture [1].\n- **Stilt Parking:** One stilt parking height (max 2.40 m) is excluded from permissible heights and FAR but counted for fire safety [1].\n- **Sloping Roofs:** An extra 1.5 m height may be permissible for sloping roofs up to the ridge level [4].\n\n**Related rules**\n- **Parking:** Parking shall be provided on the total consumed FAR [1][5].\n- **Road Widening:** Plots must leave 4.5 m from the center of the road (or as per Master Plan width, whichever is more) for widening, and FAR is permissible on the gross plot area including the road widening area [5][7].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf",
+   "G-O-07-01-2022 (1).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "does not present 21 m cap as rule"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": []
+}

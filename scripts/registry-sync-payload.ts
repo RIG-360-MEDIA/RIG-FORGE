@@ -22,6 +22,13 @@
  * (invariant I-5). --include-proposed (machine proposals too) is for dev
  * collections only, to exercise the search before rows are reviewed.
  * Reads the registry from the database in the env file (read-only).
+ *
+ * FORGE_INGEST_PROJECTION=1 (plan P2 S2.04 one writer, S2.06/S2.07): the
+ * payload written is the projection's document part (lib/registry/projection.ts
+ * documentPayload, via lib/registry/projection-writer.ts syncPayloads), with
+ * the v2 keys and indexes; a collapsed point (one point per distinct text)
+ * keeps its docIds/states/isModelCopy/adoptedBy/copyClusterId. Off: the v1
+ * registry payload, as before.
  */
 import type { QdrantClient } from '@qdrant/js-client-rest'
 
@@ -59,6 +66,11 @@ async function main() {
   const { prisma } = await import('../lib/db')
   const { runWithOrg } = await import('../lib/tenant-context')
   const client = scriptQdrant()
+  const { projectionWriterEnabled } = await import('../lib/registry/projection-writer')
+  if (projectionWriterEnabled()) {
+    await syncProjected(client)
+    return
+  }
 
   const rows = await runWithOrg(org, () => prisma.ragDocument.findMany({
     where: { organizationId: org, collection: 'bylaws', reviewStatus: includeProposed ? { in: ['approved', 'proposed'] } : 'approved' },
@@ -157,6 +169,80 @@ async function main() {
     exact: true,
   }).then((c) => c.count).catch(() => -1)
   console.log(JSON.stringify({ dry, ...counts, documentsWithDocId: missing, failedNames }, null, 2))
+  await prisma.$disconnect()
+  if (counts.failed) process.exit(1)
+}
+
+/**
+ * FORGE_INGEST_PROJECTION=1: the projection is the one writer. Same filters,
+ * guards and checks as the v1 path; the payload is syncPayloads()' (the
+ * projection's document part). Points of a document are written by path;
+ * collapsed points (docIds >= 2) only get the document fields, never a copy
+ * list from one document.
+ */
+async function syncProjected(client: QdrantClient) {
+  const { syncPayloads, COLLAPSED_ONLY_KEYS } = await import('../lib/registry/projection-writer')
+  const { DOCUMENT_KEYS } = await import('../lib/registry/projection')
+  const { BUILD_PAYLOAD_INDEXES } = await import('../lib/registry/collection-build')
+  const { loadRegistryRowsV2 } = await import('../lib/registry/projection-store')
+  const { prisma } = await import('../lib/db')
+  const { runWithOrg } = await import('../lib/tenant-context')
+  const rows = await runWithOrg(org, () => loadRegistryRowsV2(prisma as unknown as Parameters<typeof loadRegistryRowsV2>[0], org, 'bylaws', !includeProposed))
+  const counted = []
+  for (const r of rows) {
+    const n = await withRetry(() => client.count(collection, { filter: { must: [
+      { key: 'organizationId', match: { value: org } }, { key: 'server', match: { value: r.server } }, { key: 'path', match: { value: r.path } },
+    ] }, exact: true })).then((c) => c.count)
+    counted.push({ ...r, indexedPassages: n })
+  }
+  const payloads = syncPayloads(counted)
+  const docFilter = (r: { server: string; path: string }) => [
+    { key: 'organizationId', match: { value: org } }, { key: 'server', match: { value: r.server } }, { key: 'path', match: { value: r.path } },
+  ]
+  const collapsed = { key: 'docIds', values_count: { gte: 2 } }
+  const counts = { collection, projection: true, includeProposed, rows: rows.length, notIndexed: counted.filter((r) => r.indexedPassages === 0).length, written: 0, failed: 0 }
+  if (verifyOnly) {
+    const differs: string[] = []
+    for (const r of counted) {
+      const want = payloads.get(r.id)!.full
+      const got = await withRetry(() => client.scroll(collection, {
+        filter: { must: [...docFilter(r), { key: 'chunkIndex', match: { value: 0 } }], must_not: [collapsed] },
+        with_payload: [...DOCUMENT_KEYS], with_vector: false, limit: 1,
+      }))
+      const have = (got.points[0]?.payload ?? null) as Record<string, unknown> | null
+      if (have && DOCUMENT_KEYS.some((k) => JSON.stringify(have[k] ?? null) !== JSON.stringify(want[k] ?? null))) differs.push(r.fileName)
+    }
+    console.log(JSON.stringify({ verify: true, ...counts, differing: differs.length, differs: differs.slice(0, 20) }, null, 2))
+    await prisma.$disconnect()
+    process.exit(differs.length ? 1 : 0)
+  }
+  if (dry || rollback) {
+    console.log(JSON.stringify({ dry, ...counts, ...(rollback ? { rollback: 'not offered with the projection: rebuild or alias back (scripts/ops/alias-swap.mjs --back)' } : {}) }, null, 2))
+    await prisma.$disconnect()
+    if (rollback) process.exit(1)
+    return
+  }
+  if (viaUpsert) {
+    console.error('refusing: --via-upsert is not offered with the projection')
+    process.exit(1)
+  }
+  for (const [field, schema] of Object.entries(BUILD_PAYLOAD_INDEXES)) {
+    await client.createPayloadIndex(collection, { field_name: field, field_schema: schema, wait: true }).catch((e) => console.warn(`index ${field}:`, (e as Error).message.slice(0, 120)))
+  }
+  const failedNames: string[] = []
+  for (const r of counted) {
+    const p = payloads.get(r.id)!
+    try {
+      await withRetry(() => client.setPayload(collection, { payload: p.full, filter: { must: docFilter(r), must_not: [collapsed] }, wait: true }))
+      await withRetry(() => client.setPayload(collection, { payload: p.collapsed, filter: { must: [...docFilter(r), collapsed] }, wait: true }))
+      counts.written++
+    } catch (e) {
+      counts.failed++
+      failedNames.push(r.fileName)
+      console.warn(`payload not written for ${r.fileName}:`, (e as Error).message.slice(0, 120))
+    }
+  }
+  console.log(JSON.stringify({ ...counts, collapsedKeysKept: COLLAPSED_ONLY_KEYS, failedNames }, null, 2))
   await prisma.$disconnect()
   if (counts.failed) process.exit(1)
 }

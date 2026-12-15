@@ -1,0 +1,63 @@
+{
+ "n": "9",
+ "id": "sou-ap-apartment-parking-percentage--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-ap-apartment-parking-percentage--rom",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "hi-Latn",
+  "question": "AP me Municipal Corporation area me 3200 sq m total built-up area wala apartment complex. Parking ke liye kitna area chahiye?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "640",
+   "unit": "sqm",
+   "computed": true,
+   "answer": "Residential apartment complexes: parking area of 20% of total built-up area in Municipal Corporations: 3200 x 20% = 640 sq m. Table 11."
+  },
+  "variant_of": "sou-ap-apartment-parking-percentage",
+  "source": {
+   "file": "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf",
+   "page": 68,
+   "clause": "Table 11 row 4",
+   "status": "notified",
+   "date": "28-03-2017 (G.O.Ms.No.119)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf",
+    "page": 68,
+    "quote": "Residential Apartment Complexes, Schools, Educational Buildings & Other Buildings 20 20",
+    "kind": "table_row",
+    "header": "Category of building/activity | Parking area as % of total built up area: Municipal Corporations & Selection/Special Grade Municipalities | First/Second Grade Municipalities, Nagar Panchayats, Gram Panchayats"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf, dated 28 Mar 2017 — amended by ntp 401,Dt.15-11-2017-building rules amendaments.pdf [1]\n\n**The answer**\nUnder the Andhra Pradesh Building Rules, 2017, for an apartment complex on a site above 750 sq m, the parking requirement must be fulfilled as per the applicable table; the specific parking area figure is not provided in the retrieved passages [1].\n\n**Details**\n- The applicable rule states that for sites above 750 sq m, such use is permitted subject to fulfillment of the parking requirement as per the table [1].\n- The passages do not contain the specific table or the numerical value for the required parking area for a 3,200 sq m plot [1].\n\n**Conditions and exceptions**\n- For sites up to 750 sq m, the parking requirement is deemed met if the entire stilt floor is left for parking [1].\n- In the stilt floor, a watchman room and 2 toilets (W.C) with a maximum built-up area of 25 sq m may be allowed, provided this space is part of the common facility and not disposed of [1].\n- For parking spaces in basements and upper floors, at least two ramps of minimum 3.6 m width or one ramp of minimum 5.4 m width with a slope of 1 in 8 shall be provided [1].\n- Such ramps shall not be allowed in mandatory setbacks including the building line [1].\n\n**Related rules**\n- Common and continuous basement parking floors between adjoining buildings are allowed depending upon structural safety aspects and mutual agreement between owners [1].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf",
+   "DRAFT-AP Building Rules-2016.PDF",
+   "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf",
+   "Andhra Pradesh G.O.Ms.No.119,Dt.28-03-2017-AP Building Rules-2017.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says figure not provided"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}
