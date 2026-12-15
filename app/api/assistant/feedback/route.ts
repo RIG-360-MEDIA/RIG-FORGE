@@ -5,6 +5,7 @@ import { authenticateActive } from '@/lib/authz'
 import { isMissingTableError } from '@/lib/admin/require-admin'
 import { prisma } from '@/lib/db'
 import { feedbackRecord, feedbackRefusal, validateFeedback } from '@/lib/feedback/feedback'
+import { findFeedbackLog } from '@/lib/feedback/log-lookup'
 import { evalConfigFromEnv } from '@/lib/eval-traffic/verify'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
 
@@ -29,10 +30,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   try {
     // The caller's own question, in this company (auto-scoped).
-    const log = await prisma.ragQueryLog.findFirst({
-      where: { id: v.value.queryLogId, userId: caller.userId },
-      select: { id: true, route: true, isEval: true },
-    })
+    const log = await findFeedbackLog(v.value.queryLogId, caller.userId)
     if (!log) return errorResponse('That answer was not found', 404)
     const onEval = feedbackRefusal({ headers: request.headers, userId: caller.userId, evalAccountId, log })
     if (onEval) return errorResponse(onEval.error, onEval.status)
