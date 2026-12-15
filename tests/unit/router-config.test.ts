@@ -82,7 +82,7 @@ test('RT-B-09: identical parsing: every router flag resolves exactly as #31\'s r
 
 test('RT-B-09: config/flags.json is #31\'s format only (no top-level flag keys), and the defaults equal the code', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'config', 'flags.json'), 'utf8')) as Record<string, unknown>
-  assert.deepEqual(Object.keys(raw).sort(), ['about', 'flags', 'version'], 'a top-level flag (the old #37 format) would be silently ignored')
+  assert.deepEqual(Object.keys(raw).sort(), ['about', 'flagGrammar', 'flags', 'version'], 'a top-level flag (the old #37 format) would be silently ignored')
   parseFlagsFile(raw)
   assert.throws(() => parseFlagsFile({ LLM_ROUTER_V2: true }), /"flags" must be an object/)
   for (const [p, v] of Object.entries(MODEL_VARS)) assert.equal(FLAG_DEFINITIONS[v]!.default, DEFAULT_MODELS[p as keyof typeof MODEL_VARS], v)
