@@ -1,6 +1,11 @@
 {
   "version": 1,
   "about": "Non-secret answer flags (plan D-21, ST0.02.05). 'default' is the value the code uses when the env var is unset, copied from the code on main; null = the code has no literal default (unset means off or derived, see 'whenUnset'). During the transition an env var with the same name overrides the default. Changing a value here changes config_hash. No secrets: a name matching KEY|SECRET|TOKEN|PASSWORD is refused by lib/config/flags.ts unless it is a reviewed count name.",
+  "flagGrammar": {
+    "on": ["1", "true"],
+    "off": ["", "0", "false"],
+    "rule": "The one on/off grammar for every switch flag (red team RT-B-09): trimmed, any case; unset counts as off unless the flag's whenUnset says on. Any other value is refused by lib/config/flags.ts parseSwitch and listed in /api/config-status flagProblems. New flags read through parseSwitch. A legacy entry below with onWhen/offWhen states what its call site checks today; config-status reports an env value that call site would read differently from this grammar."
+  },
   "flags": {
     "ASSISTANT_ENABLED": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/llm/provider.ts" },
     "ASSISTANT_PROVIDER_ORDER": { "kind": "list", "default": "openai,local,groq,gemini,cerebras", "readBy": "lib/llm/provider.ts" },
@@ -36,7 +41,7 @@
     "RAG_CORE_RERANK_TIMEOUT_MS": { "kind": "number", "default": 15000, "readBy": "lib/rag/hybrid.ts" },
     "RAG_ANSWER_MAX_OUTPUT_TOKENS": { "kind": "number", "default": 4000, "readBy": "lib/rag/answer.ts" },
     "RAG_ANSWER_LOCAL_FIRST": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/rag/answer.ts" },
-    "LLM_ROUTER_V2": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/llm/router-config.ts" },
+    "LLM_ROUTER_V2": { "kind": "switch", "default": null, "whenUnset": "off", "readBy": "lib/llm/router-config.ts" },
     "ANSWER_PROVIDER_ORDER": { "kind": "list", "default": null, "whenUnset": "ASSISTANT_PROVIDER_ORDER", "readBy": "lib/llm/router-config.ts" },
     "LLM_PROVIDER_TERMS": { "kind": "string", "default": null, "whenUnset": "every cloud provider tier unknown, no no-training record", "readBy": "lib/llm/router-config.ts" },
     "LLM_DATA_CLASS_POLICY": { "kind": "string", "default": null, "whenUnset": "lib/llm/egress.ts DEFAULT_CLASS_POLICIES", "readBy": "lib/llm/router-config.ts" },

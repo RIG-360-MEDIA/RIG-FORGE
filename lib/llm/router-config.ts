@@ -5,8 +5,10 @@
  * program (lib/config/flags.ts, PR #31, plan ST0.02.05; red team RT-B-09):
  * the same config/flags.json format ({version, about, flags: {NAME: {kind,
  * default, ...}}}), the same precedence (kill-switch override, then the env
- * var of the same name, then the flags.json default), and one switch spelling
- * ("true" / "false"; any other value is refused at start-up, never read as off).
+ * var of the same name, then the flags.json default), and the one switch
+ * grammar of lib/config/flags.ts parseSwitch (config/flags.json "flagGrammar":
+ * on = "1"/"true", off = unset/""/"0"/"false", trimmed, any case; any other
+ * value is refused at start-up, never read as off).
  * The flags.json defaults equal the behaviour before the router existed
  * (LLM_ROUTER_V2 off, same order, same model ids).
  *
@@ -16,7 +18,7 @@
  * source switches it on.
  * Keys are never read here: they stay in env and in lib/llm/provider.ts.
  */
-import { FLAG_DEFINITIONS, resolveFlags, type FlagDefinition, type FlagSource, type FlagValue } from '../config/flags'
+import { FLAG_DEFINITIONS, parseSwitch, resolveFlags, type FlagDefinition, type FlagSource, type FlagValue } from '../config/flags'
 import UNCLASSED_CALL_SITES from './unclassed-call-sites.json'
 
 export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
@@ -123,18 +125,18 @@ export function parseOrder(raw: unknown): ProviderName[] {
 }
 
 /**
- * A switch flag, by its flags.json definition: on only for its onWhen spelling
- * ("true"), off when unset or "false". Anything else ("1", "TRUE", "yes", "")
- * is refused, so a value the owner believes is on can never be silently off.
+ * A switch flag, read through the one grammar (lib/config/flags.ts parseSwitch,
+ * RT-B-09): on = "1"/"true", off = unset/""/"0"/"false" (trimmed, any case).
+ * Anything else ("yes", "on", ...) is refused, so a value the owner believes is
+ * on can never be silently off.
  */
-function toSwitch(raw: FlagValue, name: string, def: FlagDefinition): boolean {
+function toSwitch(raw: FlagValue, name: string): boolean {
   if (raw === null) return false
-  const s = String(raw).trim()
-  const on = def.onWhen ?? 'true'
-  const off = def.offWhen ?? (on === 'true' ? 'false' : undefined)
-  if (s === on) return true
-  if (off !== undefined && s === off) return false
-  throw new RouterConfigError(`${name} must be "${on}"${off ? ` or "${off}"` : ''}, got ${JSON.stringify(raw)}`)
+  try {
+    return parseSwitch(String(raw), name)
+  } catch (e) {
+    throw new RouterConfigError(e instanceof Error ? e.message : String(e))
+  }
 }
 
 function toPositiveInt(raw: unknown, name: string, fallback: number): number {
@@ -224,7 +226,7 @@ export function buildRouterConfig(env: Env = process.env, opts: BuildOptions = {
 
   const v2Raw = resolved.get('LLM_ROUTER_V2')!
   sources.LLM_ROUTER_V2 = v2Raw.source
-  const routerV2 = toSwitch(v2Raw.value, 'LLM_ROUTER_V2', picked.LLM_ROUTER_V2!)
+  const routerV2 = toSwitch(v2Raw.value, 'LLM_ROUTER_V2')
   const unclassed = opts.unclassed ?? (UNCLASSED_CALL_SITES as Readonly<Record<string, number>>)
   if (routerV2 && Object.keys(unclassed).length > 0) {
     const list = Object.entries(unclassed).map(([f, n]) => `${f} (${n})`).join(', ')

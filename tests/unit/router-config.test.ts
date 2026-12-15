@@ -1,8 +1,8 @@
 // Plan ST4.03.01: chain and dated model ids, read through the ONE flags loader
 // of PR #31 (lib/config/flags.ts + config/flags.json, plan D-21, ST0.02.05):
-// same file format, same precedence (override > env > flags.json default), one
-// switch spelling ("true" / "false", anything else refused at start-up)
-// (red team RT-B-09). Defaults equal production before the router; start-up
+// same file format, same precedence (override > env > flags.json default), the
+// one switch grammar (lib/config/flags.ts parseSwitch: on = "1"/"true", off =
+// unset/""/"0"/"false", anything else refused at start-up) (red team RT-B-09). Defaults equal production before the router; start-up
 // warning for dead model ids; chain pins. LLM_ROUTER_V2 is refused while any
 // router call site sends without a data class, however it is switched on
 // (RT-B-08).
@@ -82,22 +82,23 @@ test('RT-B-09: identical parsing: every router flag resolves exactly as #31\'s r
 
 test('RT-B-09: config/flags.json is #31\'s format only (no top-level flag keys), and the defaults equal the code', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'config', 'flags.json'), 'utf8')) as Record<string, unknown>
-  assert.deepEqual(Object.keys(raw).sort(), ['about', 'flags', 'version'], 'a top-level flag (the old #37 format) would be silently ignored')
-  parseFlagsFile(raw)
+  assert.deepEqual(Object.keys(raw).sort(), ['about', 'flagGrammar', 'flags', 'version'], 'a top-level flag (the old #37 format) would be silently ignored')
+  parseFlagsFile(raw, { requireGrammar: true })
   assert.throws(() => parseFlagsFile({ LLM_ROUTER_V2: true }), /"flags" must be an object/)
   for (const [p, v] of Object.entries(MODEL_VARS)) assert.equal(FLAG_DEFINITIONS[v]!.default, DEFAULT_MODELS[p as keyof typeof MODEL_VARS], v)
   assert.equal(FLAG_DEFINITIONS.LLM_ROUTER_V2!.kind, 'switch')
-  assert.equal(FLAG_DEFINITIONS.LLM_ROUTER_V2!.onWhen, 'true')
+  assert.equal(FLAG_DEFINITIONS.LLM_ROUTER_V2!.onWhen, undefined, 'a new flag reads through the one grammar, no legacy onWhen')
   assert.equal(FLAG_DEFINITIONS.LLM_ROUTER_V2!.default, null, 'off unless switched on')
 })
 
-test('RT-B-09: one switch spelling: only "true" turns LLM_ROUTER_V2 on; every other spelling is refused, never silently off', () => {
-  assert.equal(buildRouterConfig({ LLM_ROUTER_V2: 'true' }, NONE).routerV2, true)
-  assert.equal(buildRouterConfig({ LLM_ROUTER_V2: 'false' }, NONE).routerV2, false)
-  for (const v of ['1', 'TRUE', 'yes', 'on', '0', '', ' maybe ']) {
+test('RT-B-09: LLM_ROUTER_V2 reads through the one grammar: 1/true on, ""/0/false off; anything else refused, never silently off', () => {
+  for (const v of ['true', '1', 'TRUE', ' True ']) assert.equal(buildRouterConfig({ LLM_ROUTER_V2: v }, NONE).routerV2, true, JSON.stringify(v))
+  for (const v of ['false', '0', '', 'FALSE']) assert.equal(buildRouterConfig({ LLM_ROUTER_V2: v }, NONE).routerV2, false, JSON.stringify(v))
+  for (const v of ['yes', 'on', '2', ' maybe ']) {
     assert.throws(() => buildRouterConfig({ LLM_ROUTER_V2: v }, NONE), RouterConfigError, JSON.stringify(v))
   }
-  assert.throws(() => buildRouterConfig({}, { ...NONE, overrides: { LLM_ROUTER_V2: '1' } }), RouterConfigError)
+  assert.equal(buildRouterConfig({}, { ...NONE, overrides: { LLM_ROUTER_V2: '1' } }).routerV2, true)
+  assert.throws(() => buildRouterConfig({}, { ...NONE, overrides: { LLM_ROUTER_V2: 'yes' } }), RouterConfigError)
 })
 
 test('RT-B-08: LLM_ROUTER_V2 is refused while any call site is unclassed, from env, override or flags.json alike', () => {

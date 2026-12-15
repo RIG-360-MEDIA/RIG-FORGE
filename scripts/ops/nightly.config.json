@@ -1,0 +1,14 @@
+{
+  "_comment": "Nightly retrieval-only runner (plan ST0.11.01). BY-DEV, BY-VAL, NAS-DEV only: no holdout, NAS-VAL only at its guard gate. {gold} = NIGHTLY_GOLD_DIR on the measurement host. The harness is scripts/eval/h-ret.ts (PR #60, feat/p0-eval-stats): it writes the HarnessResult JSON described in scripts/ops/nightly/series.ts to {out} (M-CTX-01, M-CTX-02, M-RET-01@k, M-RET-02/03/07 as percentages with BCa CIs) and per-item rows to {out} minus .json plus .rows.jsonl. Resolved gold: the manifest field `resolved`, else {gold}/resolved/<QDRANT_BYLAWS_COLLECTION>.jsonl (scripts/eval/resolve_gold.py); a missing file fails the split (AL-12), never a silent 0.",
+  "primaryMetric": "M-CTX-01",
+  "driftSplits": ["BY-DEV", "BY-VAL"],
+  "splits": [
+    { "split": "BY-DEV", "manifest": "{gold}/BY-DEV.manifest.json" },
+    { "split": "BY-VAL", "manifest": "{gold}/BY-VAL.manifest.json" },
+    { "split": "NAS-DEV", "manifest": "{gold}/NAS-DEV.manifest.json" }
+  ],
+  "harness": {
+    "cmd": ["npx", "tsx", "scripts/eval/h-ret.ts", "--manifest", "{manifest}", "--out", "{out}", "--retrieval-only"],
+    "timeoutMin": 120
+  }
+}
