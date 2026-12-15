@@ -1,0 +1,14 @@
+{
+  "_comment": "Nightly retrieval-only runner (plan ST0.11.01). BY-DEV, BY-VAL, NAS-DEV only: no holdout, NAS-VAL only at its guard gate. {gold} = NIGHTLY_GOLD_DIR on the measurement host. The harness must write the HarnessResult JSON described in scripts/ops/nightly/series.ts to {out}.",
+  "primaryMetric": "M-CTX-01",
+  "driftSplits": ["BY-DEV", "BY-VAL"],
+  "splits": [
+    { "split": "BY-DEV", "manifest": "{gold}/BY-DEV.manifest.json" },
+    { "split": "BY-VAL", "manifest": "{gold}/BY-VAL.manifest.json" },
+    { "split": "NAS-DEV", "manifest": "{gold}/NAS-DEV.manifest.json" }
+  ],
+  "harness": {
+    "cmd": ["npx", "tsx", "scripts/eval/h-ret.ts", "--manifest", "{manifest}", "--out", "{out}", "--retrieval-only"],
+    "timeoutMin": 120
+  }
+}

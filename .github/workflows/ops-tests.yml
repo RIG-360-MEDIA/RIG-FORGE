@@ -1,0 +1,42 @@
+name: Ops tests
+
+# Tests for the box-side ops scripts that the main CI does not run: shell
+# guards of the nightly measurement jobs (plan ST0.11.01, ST0.11.02) and the
+# t8 monitor (forge_monitor.py). Fixtures only: nothing here reaches a box, a
+# database or production. The TypeScript parts of the same jobs are unit-tested
+# in CI "check" (tests/unit/ops/).
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/ops/**'
+      - 'tests/ops/**'
+      - 'docs/runbooks/**'
+      - '.github/workflows/ops-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ops/**'
+      - 'tests/ops/**'
+      - 'docs/runbooks/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-and-monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Nightly guard tests (CI busy, locks, second try, mid-run stop)
+        run: bash tests/ops/nightly-guard.test.sh
+      - name: t3 guard tests (disk, RAM, p95 watchdog, alert files)
+        run: bash tests/ops/t3-guards.test.sh
+      - name: Monitor tests (incl. alert files from the measurement jobs)
+        working-directory: scripts/ops
+        run: python3 test_forge_monitor.py
