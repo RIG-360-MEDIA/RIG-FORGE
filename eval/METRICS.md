@@ -84,10 +84,12 @@ Notation: N = items in the split (exclusions always reported); topk(q, s) = firs
 | ID | Metric | Formula | Implemented by |
 |---|---|---|---|
 | M-CTX-01 | Gold-passage reach (context recall) | M-RET-01 at `final-context`, k = all passages in the prompt; item-level "all reached" also | `lib/eval/retrieval-metrics.ts#contextRecall` |
-| M-CTX-02 | Context precision (RAGAS rank-weighted) | CP(q) = sum_{k=1..K} (Precision@k * v_k) / (relevant in top K); relevance = rel >= 1 by resolver or judge-relevant (judge relevance on a 100-item sample per run) | pending ST0.04.04 (resolver relevance + judge relevance) |
+| M-CTX-02 | Context precision (RAGAS rank-weighted) | CP(q) = sum_{k=1..K} (Precision@k * v_k) / (relevant in top K); relevance = rel >= 1 by resolver or judge-relevant (judge relevance on a 100-item sample per run) | `lib/eval/quality-metrics.ts#contextPrecision`, `lib/eval/quality-metrics.ts#resolverRelevance` |
 | M-CTX-03 | Claim recall (RAGChecker) | reference claims entailed by the final context / reference claims | pending ST0.04.04 (judge entailment) |
 | M-CTX-04 | Context budget use | prompt tokens (real tokenizer), passages dropped or truncated | pending ST0.04.03 |
 | M-CTX-05 | Sufficient-context rate | items the autorater labels sufficient (Joren et al. 2024) | judge (sufficiency autorater; prompt pending ST0.04.04) |
+
+M-CTX-02: the resolver-relevance part is implemented and reported by H-RET (`scripts/eval/h-ret.ts`); the judge-relevant 100-item sample per run stays with ST0.04.04. M-ABS-04 and M-ECE need the sufficiency score in the rows (P5); the functions are ready.
 
 ### 3.3 Generation
 
@@ -114,13 +116,13 @@ Verdict classes: CORRECT, PARTIAL, WRONG, ABSTAIN-FALSE, ABSTAIN-INFORMED, ABSTA
 | M-ABS-01 | CRAG score | mean of +1 success, +0.5 PARTIAL, 0 abstention on answerable, -1 WRONG (Yang et al. 2024) | `lib/eval/metrics-v2.ts#cragMean` |
 | M-ABS-02 | Over-abstention | ABSTAIN-FALSE / N_answerable | `lib/eval/metrics-v2.ts#overAbstention` |
 | M-ABS-03 | Abstention recall | (ABSTAIN-INFORMED + PREMISE-CORRECTED) / (unanswerable + false-premise items) | `lib/eval/metrics-v2.ts#abstentionRecall` |
-| M-ABS-04 | Selective accuracy, coverage, AURC | CORRECT / answered answerable; answered / answerable; area under the risk-coverage curve using the sufficiency score | pending P5 (needs the sufficiency score) |
+| M-ABS-04 | Selective accuracy, coverage, AURC | CORRECT / answered answerable; answered / answerable; area under the risk-coverage curve using the sufficiency score | `lib/eval/quality-metrics.ts#selectiveMetrics` |
 | M-ABS-05 | Clarify appropriateness | (a) clarify recall on clarify items (asked a gold-listed missing parameter, or case table answering every gold case); (b) unneeded-clarify rate on fully specified items; (c) correctness after the simulated dialogue | judge (CLARIFY-RIGHT / CASES-RIGHT / CLARIFY-UNNEEDED; dialogue part pending P5) |
 | M-ABS-06 | Premise-correction rate | PREMISE-CORRECTED / false-premise items | `lib/eval/metrics-v2.ts#premiseCorrectionRate` |
 | M-ABS-07 | Re-ask violations; all-cases compliance | re-asks of a known slot (must be 0); "show all cases" answered with a case table (must be 100%) | pending P5 |
 | M-ABS-08 | Turns to resolution; loop-bound violations | median and p90 turns; violations = dialogues exceeding required parameters + 1 turns (must be 0: gated, RT1-28) | pending P5 |
 | M-ABS-09 | Routing accuracy | items routed to the expected source / items | pending P2 |
-| M-ECE | Calibration of the sufficiency / confidence score | expected calibration error = sum over 10 equal-mass bins of (bin share) x \|mean confidence - accuracy\|; unit: answerable item; split: gate tranche; interval: BCa bootstrap clustered by base item, 10,000 resamples; REQUIRED wherever the score drives abstention (K17) | pending P5 |
+| M-ECE | Calibration of the sufficiency / confidence score | expected calibration error = sum over 10 equal-mass bins of (bin share) x \|mean confidence - accuracy\|; unit: answerable item; split: gate tranche; interval: BCa bootstrap clustered by base item, 10,000 resamples; REQUIRED wherever the score drives abstention (K17) | `lib/eval/quality-metrics.ts#expectedCalibrationError`, `lib/eval/quality-metrics.ts#eceWithCi` |
 
 ### 3.5 Operations
 
@@ -151,21 +153,23 @@ Unsigned minimums (decided now, RT3-11): at today's traffic (RISK-07: about 1 qu
 | M-NAS-02 | Permission leaks | passages from a folder the principal may not read, over NAS-PERM and permission-sensitive NAS-HOLD items; must be 0. Bounds are stated per policy (0/48 -> Wilson upper 7.4%) and per distinct document (0/600 -> 0.64%), not per query, because leaks cluster by policy and document (RT2-13) | pending P6 |
 ## 7. Statistics
 
-| Purpose | Method |
-|---|---|
-| Proportion | Wilson score 95% |
-| Mean of per-item scores (nDCG, MRR, faithfulness, CRAG) | BCa bootstrap 95%, 10,000 resamples, clustered by base item; seed recorded |
-| Pooled ratios (citation recall/precision, key lines) | bootstrap resampling the cluster (answer, page), 10,000 |
-| Quantiles (latency p95) | distribution-free order-statistic CI (M-OPS-01) |
-| ECE | BCa bootstrap clustered by base item |
-| Paired, binary | exact McNemar two-sided; Newcombe (Tango) CI |
-| Paired, continuous | sign-flip permutation clustered by base item, 10,000 |
-| Non-inferiority | one-sided 95% upper bound of the paired difference below the margin |
-| Several primaries | Holm-Bonferroni |
-| Noise | candidate run twice on a seeded 100-item BY-VAL subset; f = flip share (Wilson CI reported, e.g. 6/100 gives 2.8-12.5%); gain accepted only if McNemar p < 0.05 AND d > upper bound of f's CI (conservative, RT2 note on RT1-20) |
-| Overfitting (TH-20) | FRESH (about 280 answerable) vs tranche (>= 420 answerable), one-sided two-proportion test; power 0.83 to detect a 10-point drop at alpha 0.05 (recomputed on answerable denominators, RT2-14) |
-| Agreement | Cohen's kappa, bootstrap CI (overall); per cut: agreement with Wilson lower bound, kappa reported only (TH-03, RT3-15) |
-| Zero-count bounds | Wilson 95% upper bound of 0/n stated with every "0 of n" criterion (0/300 -> 1.26%; 0/600 -> 0.64%) |
+| Purpose | Method | Implemented by |
+|---|---|---|
+| Proportion | Wilson score 95% | `lib/eval/stats.ts#wilson` |
+| Mean of per-item scores (nDCG, MRR, faithfulness, CRAG) | BCa bootstrap 95%, 10,000 resamples, clustered by base item; seed recorded | `lib/eval/bootstrap.ts#bcaBootstrap`, `lib/eval/bootstrap.ts#meanCi` |
+| Pooled ratios (citation recall/precision, key lines) | bootstrap resampling the cluster (answer, page), 10,000 | `lib/eval/bootstrap.ts#pooledRatioCi` |
+| Quantiles (latency p95) | distribution-free order-statistic CI (M-OPS-01) | `lib/eval/stats.ts#quantileCi`, `lib/eval/stats.ts#quantileCiRanks` |
+| ECE | BCa bootstrap clustered by base item | `lib/eval/quality-metrics.ts#eceWithCi` |
+| Paired, binary | exact McNemar two-sided; Newcombe (Tango) CI | `lib/eval/stats.ts#mcnemarExact`, `lib/eval/stats.ts#mcnemarOneSided`, `lib/eval/stats.ts#tangoPaired`, `lib/eval/stats.ts#newcombePaired` |
+| Paired, continuous | sign-flip permutation clustered by base item, 10,000 | `lib/eval/bootstrap.ts#signFlipTest` |
+| Non-inferiority | one-sided 95% upper bound of the paired difference below the margin | `lib/eval/stats.ts#pairedNonInferiority` |
+| Several primaries | Holm-Bonferroni | `lib/eval/stats.ts#holm` |
+| Noise | candidate run twice on a seeded 100-item BY-VAL subset; f = flip share (Wilson CI reported, e.g. 6/100 gives 2.8-12.5%); gain accepted only if McNemar p < 0.05 AND d > upper bound of f's CI (conservative, RT2 note on RT1-20) | `lib/eval/stats.ts#wilson`, `lib/eval/stats.ts#mcnemarExact` |
+| Overfitting (TH-20) | FRESH (about 280 answerable) vs tranche (>= 420 answerable), one-sided two-proportion test; power 0.83 to detect a 10-point drop at alpha 0.05 (recomputed on answerable denominators, RT2-14) | `lib/eval/stats.ts#twoProportionShiftTest`, `lib/eval/stats.ts#twoProportionPower` |
+| Agreement | Cohen's kappa, bootstrap CI (overall); per cut: agreement with Wilson lower bound, kappa reported only (TH-03, RT3-15) | `lib/eval/quality-metrics.ts#cohenKappa`, `lib/eval/bootstrap.ts#bcaBootstrap` |
+| Zero-count bounds | Wilson 95% upper bound of 0/n stated with every "0 of n" criterion (0/300 -> 1.26%; 0/600 -> 0.64%) | `lib/eval/stats.ts#wilson` |
+
+Notes (CV-06): BCa = Efron 1987, resampling base-item clusters (an item with its Hindi, romanised and typo variants), acceleration from the leave-one-cluster-out jackknife, seeded generator (default seed 20261215, recorded in every report). The non-inferiority bound is Tango's score bound (one-sided, z = 1.645); Newcombe's method 10 is kept for comparison. Power and sample-size helpers for 7.1 are in `lib/eval/stats.ts` (`mcnemarSampleSize`, `mcnemarExactPower`, `nonInferioritySampleSize`, `nonInferiorityPower`, `mcnemarOneSidedRejectRate`); `tests/unit/eval-stats.test.ts` recomputes every number in 7 and 7.1. Gate reports: `scripts/eval/gate-report.ts` (only slice cells with n >= 30).
 
 ### 7.1 Power
 
