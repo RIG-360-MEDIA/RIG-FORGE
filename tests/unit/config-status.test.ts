@@ -277,7 +277,14 @@ function codeDefault(src: string, name: string): string | number | undefined {
 test('every flags.json default equals the fallback in the code that reads it', () => {
   for (const [name, def] of Object.entries(FLAG_DEFINITIONS)) {
     const src = readFileSync(def.readBy, 'utf8')
-    assert.ok(src.includes(`process.env.${name}`), `${name} is not read by ${def.readBy}`)
+    if (!src.includes(`process.env.${name}`)) {
+      // Read through resolveFlags (e.g. #37 lib/llm/router-config.ts): the flags.json
+      // default is the code's default by construction; a literal fallback must agree.
+      assert.ok(src.includes(`'${name}'`) && src.includes('resolveFlags('), `${name} is not read by ${def.readBy}`)
+      const lit = new RegExp(`'${name}',\\s*([0-9_]+)\\)`).exec(src)
+      if (lit && typeof def.default === 'number') assert.equal(Number(lit[1].replace(/_/g, '')), def.default, `${name}: flags.json default differs from ${def.readBy}`)
+      continue
+    }
     const fromCode = codeDefault(src, name)
     if (def.default === null) assert.equal(fromCode, undefined, `${name}: the code has a default (${String(fromCode)}) but flags.json says null`)
     else assert.equal(fromCode, def.default, `${name}: flags.json default differs from ${def.readBy}`)
