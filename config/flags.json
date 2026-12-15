@@ -49,6 +49,9 @@
     "LLM_BREAKER_OPEN_MS": { "kind": "number", "default": 30000, "readBy": "lib/llm/router-config.ts" },
     "LLM_BREAKER_WINDOW_MS": { "kind": "number", "default": null, "whenUnset": "no sliding window", "readBy": "lib/llm/router-config.ts" },
     "LLM_FIRST_TOKEN_TIMEOUT_MS_LOCAL": { "kind": "number", "default": 20000, "readBy": "lib/llm/router-config.ts" },
-    "LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD": { "kind": "number", "default": 15000, "readBy": "lib/llm/router-config.ts" }
+    "LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD": { "kind": "number", "default": 15000, "readBy": "lib/llm/router-config.ts" },
+    "RAG_RETRIEVAL_V2": { "kind": "switch", "default": "0", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" },
+    "RAG_RERANK_GATE": { "kind": "switch", "default": "0", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" },
+    "RAG_CONTEXT_V2": { "kind": "switch", "default": "0", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" }
   }
 }

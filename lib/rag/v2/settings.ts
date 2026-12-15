@@ -9,6 +9,7 @@
  * stated defaults; where the plan leaves a value to an experiment the default
  * is marked "placeholder until E<n>".
  */
+import { runtimeFlag } from '../../config/overrides'
 
 export type Fusion = 'rrf' | 'dbsf'
 export type FusionSide = 'client' | 'server'
@@ -91,6 +92,18 @@ export interface V2Settings {
 type Env = Record<string, string | undefined>
 
 const on = (v: string | undefined) => v?.trim() === '1' || v?.trim() === 'true'
+
+/**
+ * B1 quality switches (S1.08) are read through runtimeFlag() so the kill-switch
+ * (ST0.02.06) reaches them: override > env > config/flags.json default.
+ */
+export const B1_QUALITY_FLAGS = ['RAG_RETRIEVAL_V2', 'RAG_RERANK_GATE', 'RAG_CONTEXT_V2'] as const
+type B1Flag = (typeof B1_QUALITY_FLAGS)[number]
+function quality(name: B1Flag, env: Env): boolean {
+  if (name === 'RAG_RETRIEVAL_V2') return on(String(runtimeFlag('RAG_RETRIEVAL_V2', env) ?? ''))
+  if (name === 'RAG_RERANK_GATE') return on(String(runtimeFlag('RAG_RERANK_GATE', env) ?? ''))
+  return on(String(runtimeFlag('RAG_CONTEXT_V2', env) ?? ''))
+}
 function num(v: string | undefined, dflt: number, min = -Infinity, max = Infinity): number {
   const n = Number(v?.trim())
   return v?.trim() && Number.isFinite(n) && n >= min && n <= max ? n : dflt
@@ -115,9 +128,9 @@ export function v2Settings(env: Env = process.env, overrides: DeepPartial<V2Sett
   const pool = num(env.RAG_POOL, 150, 10, 500)
   const boosts = jsonNumbers(env.RAG_SOFT_BOOSTS)
   const base: V2Settings = {
-    retrievalV2: on(env.RAG_RETRIEVAL_V2),
-    rerankGate: on(env.RAG_RERANK_GATE),
-    contextV2: on(env.RAG_CONTEXT_V2),
+    retrievalV2: quality('RAG_RETRIEVAL_V2', env),
+    rerankGate: quality('RAG_RERANK_GATE', env),
+    contextV2: quality('RAG_CONTEXT_V2', env),
     absenceRewrite: on(env.RAG_ABSENCE_REWRITE),
     collection: env.RAG_V2_BYLAWS_COLLECTION?.trim() || env.QDRANT_BYLAWS_COLLECTION?.trim() || null,
     denseVector: env.RAG_V2_DENSE_VECTOR?.trim() ?? '',
@@ -172,14 +185,14 @@ function merge<T>(base: T, over: DeepPartial<T>): T {
 
 /** The one flag read for routing (ST1.03.06): bylaws retrieval through v2. */
 export function retrievalV2Enabled(env: Env = process.env): boolean {
-  return on(env.RAG_RETRIEVAL_V2)
+  return quality('RAG_RETRIEVAL_V2', env)
 }
 
 /** Context v2 applies only on the v2 retrieval path. */
 export function contextV2Enabled(env: Env = process.env): boolean {
-  return on(env.RAG_RETRIEVAL_V2) && on(env.RAG_CONTEXT_V2)
+  return quality('RAG_RETRIEVAL_V2', env) && quality('RAG_CONTEXT_V2', env)
 }
 
 export function absenceRewriteEnabled(env: Env = process.env): boolean {
-  return on(env.RAG_RETRIEVAL_V2) && on(env.RAG_ABSENCE_REWRITE)
+  return quality('RAG_RETRIEVAL_V2', env) && on(env.RAG_ABSENCE_REWRITE)
 }

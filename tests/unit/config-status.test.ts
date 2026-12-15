@@ -306,6 +306,8 @@ const LOADER_IMPORT = /from '(?:\.\.\/config|@\/lib\/config)\/flags'/
 test('every flags.json default equals the fallback in the code that reads it', () => {
   for (const [name, def] of Object.entries(FLAG_DEFINITIONS)) {
     const src = readFileSync(def.readBy, 'utf8')
+    // A quality flag read through runtimeFlag() (kill-switch, ST0.02.06) takes the flags.json default by construction.
+    if (def.quality && !src.includes(`process.env.${name}`) && src.includes(`runtimeFlag('${name}'`)) continue
     if (!src.includes(`process.env.${name}`) && LOADER_IMPORT.test(src) && /\bresolveFlags\(/.test(src)) {
       assert.ok(src.includes(`'${name}'`), `${name} is not named by ${def.readBy}, which reads flags through the loader`)
       continue

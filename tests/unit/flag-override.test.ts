@@ -20,7 +20,8 @@ import { addJudgedPair } from '../../scripts/ops/judged-pairs.mjs'
 // C1 = only W2's flag on; W3 = W2 + W3 on; W4 = all on; B0 = all off.
 const DEFS: Record<string, FlagDefinition> = parseFlagsFile({
   flags: {
-    ...Object.fromEntries(Object.entries(FLAG_DEFINITIONS).map(([k, v]) => [k, { ...v }])),
+    // The real flags without their quality marks, so only the three fixture flags are quality flags here.
+    ...Object.fromEntries(Object.entries(FLAG_DEFINITIONS).map(([k, v]) => [k, { ...v, quality: undefined, offValue: undefined }])),
     RAG_RETRIEVAL_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/retrieve.ts' },
     RAG_STRUCTURE_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/structure.ts' },
     RAG_ANSWER_V2: { kind: 'switch', default: '1', quality: true, offValue: '0', readBy: 'lib/rag/answer.ts' },
@@ -193,8 +194,8 @@ test('[T5] the B0 preset is always allowed: no pairs listed, code hash unknown, 
   const expected = { RAG_ANSWER_V2: '0', RAG_RETRIEVAL_V2: '0', RAG_STRUCTURE_V2: '0' }
   assert.deepEqual(b0Preset(DEFS), expected)
   assert.deepEqual(await w.cache.get(w.clock.now()), expected)
-  // With no quality flag defined (today), B0 = no overrides at all = flags.json and env.
-  assert.deepEqual(b0Preset(FLAG_DEFINITIONS), {})
+  // The real flags file: the B1 quality switches (S1.08) all go to their off value.
+  assert.deepEqual(b0Preset(FLAG_DEFINITIONS), { RAG_CONTEXT_V2: '0', RAG_RERANK_GATE: '0', RAG_RETRIEVAL_V2: '0' })
 })
 
 test('[T6] every override writes an audit row and raises an alert (accepted and refused)', async () => {
