@@ -1,0 +1,417 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rig-forge/eval/gold-schema-v2.json",
+  "title": "Gold item v2 (guide: eval/LABEL-GUIDE-v2.md; executable rules: scripts/eval/gold_v2.py)",
+  "description": "Defects G1-G6 of the 13 Dec measurement audit are required fields here. Applies to every new item (BY-VAL, holdout tranches, variants, chat forms, MON-PROD, FRESH, BY-EDITION-N, NAS) and to BY-DEV gold v1.1. Conditional rules that JSON Schema cannot say briefly (G2 for false-premise category, G4 ambiguity only on clarify) are enforced by gold_v2.violations().",
+  "type": "object",
+  "required": [
+    "id",
+    "type",
+    "category",
+    "question",
+    "language",
+    "expected_behaviour",
+    "expected",
+    "ambiguous",
+    "wording",
+    "overlap",
+    "labelling",
+    "author",
+    "created"
+  ],
+  "$defs": {
+    "unit": {
+      "enum": [
+        "ratio",
+        "m",
+        "mm",
+        "ft",
+        "percent",
+        "sqm",
+        "sq yd",
+        "acre",
+        "ha",
+        "count",
+        "storeys",
+        "flats",
+        "rooms",
+        "ECS",
+        "ECS per 100 sqm",
+        "factor",
+        "days",
+        "ppa",
+        "lakh rupees",
+        "mixed",
+        "text",
+        "boolean",
+        "none"
+      ],
+      "description": "eval/units-v2.json; aliases are normalised before validation"
+    },
+    "abstain_evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "family",
+          "why"
+        ],
+        "properties": {
+          "family": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Document family where the answer would be"
+          },
+          "file": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "part": {
+      "type": "object",
+      "required": [
+        "label",
+        "value",
+        "unit",
+        "alternatives"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "alternatives": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z]{2,5}-[a-z0-9-]{3,90}$"
+    },
+    "type": {
+      "enum": [
+        "numeric",
+        "text",
+        "boolean",
+        "abstain",
+        "clarify",
+        "trap",
+        "routing"
+      ]
+    },
+    "category": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 1000
+    },
+    "language": {
+      "type": "string"
+    },
+    "expected_behaviour": {
+      "enum": [
+        "answer",
+        "abstain",
+        "clarify",
+        "trap",
+        "false_premise"
+      ]
+    },
+    "expected": {
+      "type": "object",
+      "required": [
+        "answer"
+      ],
+      "properties": {
+        "answer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "G1: the reference answer for every behaviour, including what the right clarifying question or abstention must say"
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "description": "S4: normalises to a value of $defs.unit"
+        },
+        "alternatives": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number"
+          },
+          "description": "G5: every accepted numeric form (FAR printed 300 and 3.0; 2 and 2.0)"
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/part"
+          },
+          "description": "G5: compound values, one part per figure"
+        },
+        "computed": {
+          "type": "boolean",
+          "description": "Computed figures get 0.5% relative tolerance or the gold's rounding; printed ones are exact"
+        },
+        "abstain_evidence": {
+          "$ref": "#/$defs/abstain_evidence"
+        },
+        "library_has_nothing": {
+          "type": "boolean"
+        },
+        "premise_correction": {
+          "type": "string",
+          "description": "false_premise: the corrected premise, when the library has one"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "legal_status": {
+          "enum": [
+            "notified",
+            "draft",
+            "superseded",
+            "withdrawn",
+            "model",
+            "guidance"
+          ],
+          "description": "G3"
+        },
+        "legal_status_basis": {
+          "enum": [
+            "page",
+            "registry",
+            "page+registry"
+          ]
+        },
+        "same_content": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "page",
+          "quote"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "quote": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ambiguous": {
+      "type": "boolean",
+      "description": "G4: true only on clarify items; scored by behaviour only"
+    },
+    "missing_parameters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "G6: required on clarify items"
+    },
+    "trap_resolution": {
+      "enum": [
+        "answer",
+        "abstain"
+      ],
+      "description": "S6: required on trap items"
+    },
+    "wording": {
+      "enum": [
+        "page",
+        "agent-rewrite",
+        "blind-paraphrase"
+      ]
+    },
+    "overlap": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Token Jaccard question vs evidence quotes, by script"
+    },
+    "labelling": {
+      "type": "object",
+      "required": [
+        "method",
+        "labeller_ids",
+        "page_image_checked"
+      ],
+      "properties": {
+        "method": {
+          "const": "two-blind-agents+adjudicator"
+        },
+        "labeller_ids": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "adjudicated": {
+          "type": "boolean"
+        },
+        "adjudicator_id": {
+          "type": "string"
+        },
+        "page_image_checked": {
+          "const": true
+        }
+      }
+    },
+    "author": {
+      "type": "string"
+    },
+    "created": {
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "expected_behaviour": {
+            "const": "clarify"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "missing_parameters"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "expected_behaviour": {
+            "const": "trap"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "trap_resolution"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "expected_behaviour": {
+            "enum": [
+              "answer",
+              "trap"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "required": [
+              "legal_status",
+              "legal_status_basis"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "expected_behaviour": {
+            "enum": [
+              "abstain",
+              "false_premise"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "required": [
+                  "abstain_evidence"
+                ]
+              },
+              {
+                "properties": {
+                  "library_has_nothing": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "library_has_nothing"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
