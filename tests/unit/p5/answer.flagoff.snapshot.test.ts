@@ -23,13 +23,13 @@ const SNAPSHOT = '47e9c7f8eef0ef3489e9f488950f8066364a2e970a351d8bfc26ad3f273c4b
 
 const hash = () => createHash('sha256').update(JSON.stringify(buildAnswerMessages(FIXTURE, QUESTION, HISTORY, 'Acme'))).digest('hex')
 
-test('answer.flagoff.snapshot: flag unset or not "true" gives the main prompt byte for byte', () => {
+test('answer.flagoff.snapshot: flag unset or off (not "1"/"true") gives the main prompt byte for byte', () => {
   const before = process.env.RAG_ANSWER_MODES
   try {
     for (const v of [undefined, '', 'false', '1', 'TRUE ']) {
       if (v === undefined) delete process.env.RAG_ANSWER_MODES
       else process.env.RAG_ANSWER_MODES = v
-      if (v === 'TRUE ') continue // trimmed and case-folded: that one is on
+      if (v === 'TRUE ' || v === '1') continue // the flag grammar: "1" and "true" (trimmed, any case) are on
       assert.equal(hash(), SNAPSHOT, `RAG_ANSWER_MODES=${JSON.stringify(v)}`)
       const sys = String(buildAnswerMessages(FIXTURE, QUESTION, HISTORY, 'Acme')[0]!.content)
       assert.match(sys, /reply with exactly NOT_IN_DOCUMENTS and nothing else/, 'the P1 caution line is kept')
