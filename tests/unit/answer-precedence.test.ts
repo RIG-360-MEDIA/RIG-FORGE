@@ -14,6 +14,9 @@ const BOTH = {
   RAG_ANSWER_MODES: 'true', RAG_VERIFY_V2: 'true', RAG_CALCULATOR: 'true', RAG_CLARIFY_V2: 'true',
 }
 
+// The B1 quality switches set off explicitly: their default comes from config/flags.json (S1.08).
+const B1_OFF = { RAG_RETRIEVAL_V2: '0', RAG_RERANK_GATE: '0', RAG_CONTEXT_V2: '0' }
+
 function withEnv<T>(env: Record<string, string>, fn: () => T): T {
   const keys = Object.keys(BOTH)
   const before = keys.map((k) => process.env[k])
@@ -23,7 +26,7 @@ function withEnv<T>(env: Record<string, string>, fn: () => T): T {
 }
 
 test('all flags off: the v1 hooks, no conflicts', () => {
-  assert.deepEqual(answerHooks({}), { prompt: 'classic', final: ['verify-v1'], plan: 'v1', conflicts: [] })
+  assert.deepEqual(answerHooks(B1_OFF), { prompt: 'classic', final: ['verify-v1'], plan: 'v1', conflicts: [] })
 })
 
 test('#45 and #47 flags all on: both final stages run, prompt and plan precedence are reported, not silent', () => {
@@ -38,7 +41,7 @@ test('#45 and #47 flags all on: both final stages run, prompt and plan precedenc
 
 test('each side alone keeps its own hooks', () => {
   assert.deepEqual(answerHooks({ RAG_RETRIEVAL_V2: '1', RAG_CONTEXT_V2: '1', RAG_ABSENCE_REWRITE: '1', RAG_PROMPT_VARIANT: 'short' }), { prompt: 'short', final: ['verify-v1', 'absence-rewrite'], plan: 'retrieval-v2', conflicts: [] })
-  assert.deepEqual(answerHooks({ RAG_ANSWER_MODES: 'true', RAG_CLARIFY_V2: 'true' }), { prompt: 'modes', final: ['p5-final'], plan: 'clarify-v2', conflicts: [] })
+  assert.deepEqual(answerHooks({ ...B1_OFF, RAG_ANSWER_MODES: 'true', RAG_CLARIFY_V2: 'true' }), { prompt: 'modes', final: ['p5-final'], plan: 'clarify-v2', conflicts: [] })
 })
 
 test('finalBylawsAnswer with both PRs on: the P5 citation check AND the absence rewrite both apply', () => {
