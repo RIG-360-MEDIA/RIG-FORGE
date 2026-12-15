@@ -20,8 +20,9 @@ const IDS = [
   'M-OPS-01', 'M-OPS-02', 'M-OPS-03', 'M-OPS-04', 'M-OPS-05', 'M-OPS-06', 'M-OPS-07', 'M-OPS-08', 'M-OPS-09', 'M-OPS-10', 'M-OPS-11', 'M-OPS-12',
   'M-NAS-01', 'M-NAS-02',
 ]
-// Implemented by this stage's code (S0.03); retrieval ids join in S0.04.
-const MUST_IMPLEMENT = ['M-GEN-01a', 'M-GEN-01b', 'M-GEN-02', 'M-ABS-01', 'M-ABS-02', 'M-ABS-03', 'M-ABS-06']
+// Implemented by stage code: S0.03 (generation, abstention) and S0.04 (passage-level retrieval).
+const MUST_IMPLEMENT = ['M-GEN-01a', 'M-GEN-01b', 'M-GEN-02', 'M-ABS-01', 'M-ABS-02', 'M-ABS-03', 'M-ABS-06',
+  'M-RET-01', 'M-RET-02', 'M-RET-03', 'M-RET-04', 'M-RET-05', 'M-RET-07', 'M-CTX-01']
 
 function rows(): Map<string, string> {
   const out = new Map<string, string>()
