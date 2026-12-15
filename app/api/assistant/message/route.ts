@@ -56,6 +56,7 @@ import {
 } from '@/lib/rag/answer'
 import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/lib/rag/understand'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
+import { gateEvalTraffic } from '@/lib/eval-traffic/gate'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
 const MAX_HISTORY_MESSAGES = 10
@@ -76,9 +77,14 @@ export async function POST(request: NextRequest) {
   }
 
   // ── 2. Parse body ────────────────────────────────────────────────────────
+  const raw = await request.text().catch(() => '')
+  // Eval traffic (plan 03 I-10) fails closed: not served on the chat until its
+  // stored turns are hash-only, so a signed or eval-account request gets a 401.
+  const gate = await gateEvalTraffic({ headers: request.headers, body: raw, userId: claims.userId, route: 'chat_docs' })
+  if ('response' in gate) return gate.response
   let body: unknown
   try {
-    body = await request.json()
+    body = JSON.parse(raw)
   } catch {
     return errorResponse('Request body must be valid JSON', 400)
   }

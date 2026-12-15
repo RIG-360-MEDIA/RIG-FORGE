@@ -11,6 +11,8 @@ import { randomUUID } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { maskSensitive } from '@/lib/privacy/sensitive'
 
+import type { EvalLogFields } from '@/lib/eval-traffic/verify'
+
 import type { RagRetrieval } from './answer'
 
 /** 'clarify': a clarifying question was asked instead of searching (gap D7). */
@@ -28,6 +30,8 @@ export interface QueryLogEntry {
   provider?: string | null
   model?: string | null
   latencyMs?: number
+  /** Signed eval traffic (plan 03 I-10): the question is stored only as its hash and age ciphertext. */
+  eval?: EvalLogFields | null
 }
 
 function versions() {
@@ -71,11 +75,19 @@ export async function queryLogSelfTest(organizationId: string): Promise<{ ok: bo
  * carry it to the client for feedback (gap G4). The id may name a row that
  * failed to write; feedback on it is then refused as unknown.
  */
+/** Pending writes, so trace rows (which reference the row) are inserted after it. */
+const written = new Map<string, Promise<boolean>>()
+
+/** Whether the row was written (false if it failed or is unknown to this process). */
+export function queryLogWritten(id: string): Promise<boolean> {
+  return written.get(id) ?? Promise.resolve(false)
+}
+
 export function logRagQuery(e: QueryLogEntry): string {
   const id = randomUUID()
   const r = e.retrieval ?? null
   const passages = r?.passages.slice(0, 16).map((p) => ({ path: p.path, chunkIndex: p.chunkIndex, score: Math.round(p.score * 1000) / 1000 })) ?? null
-  prisma.ragQueryLog
+  const write = prisma.ragQueryLog
     .create({
       data: {
         id,
@@ -83,7 +95,8 @@ export function logRagQuery(e: QueryLogEntry): string {
         userId: e.userId ?? null,
         route: e.route,
         source: e.source,
-        question: maskSensitive(e.question.slice(0, 1000)).text,
+        question: e.eval ? null : maskSensitive(e.question.slice(0, 1000)).text,
+        ...(e.eval ? { isEval: true, evalRunId: e.eval.evalRunId, questionSha256: e.eval.questionSha256, questionEnc: e.eval.questionEnc } : {}),
         state: r?.state ?? null,
         area: r?.area ?? null,
         outcome: e.outcome,
@@ -99,12 +112,16 @@ export function logRagQuery(e: QueryLogEntry): string {
     })
     .then(() => {
       writes++
+      return true
     })
     .catch((err: unknown) => {
       // Table not created yet, or the database is down: the answer stands.
       failures++
       lastError = { at: new Date().toISOString(), message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200) }
       if (failures % 50 === 1) console.warn('[rag-query-log] write failed', failures, err instanceof Error ? err.message.slice(0, 160) : err)
+      return false
     })
+  written.set(id, write)
+  setTimeout(() => written.delete(id), 120_000).unref?.()
   return id
 }
