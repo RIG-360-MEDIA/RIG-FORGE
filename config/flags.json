@@ -6,6 +6,11 @@
     "off": ["", "0", "false"],
     "rule": "The one on/off grammar for every switch flag (red team RT-B-09): trimmed, any case; unset counts as off unless the flag's whenUnset says on. Any other value is refused by lib/config/flags.ts parseSwitch and listed in /api/config-status flagProblems. New flags read through parseSwitch. A legacy entry below with onWhen/offWhen states what its call site checks today; config-status reports an env value that call site would read differently from this grammar."
   },
+  "b1Bundle": {
+    "about": "B1 switch-on bundle (plan S1.08 / WP-21, owner waiver 2026-12-15, section C): the three quality switches below go on together; the kill-switch B0 preset sets them back to offValue. Not an answer flag itself: this note is outside config_hash (only the resolved flags are hashed).",
+    "selectionReport": "TODO(S1.01): evidence/S1.01/selection.md does not exist yet. Fill the tuned values it selects (E2 fusion, E3 rerank, E7 context) as their own flags.json entries in THIS PR before it leaves draft: RAG_POOL, RAG_FUSION, RAG_FUSION_SIDE, RAG_RRF_K, RAG_V2_SPARSE_VECTOR, RAG_RERANK_INPUT, RAG_RERANK_POLICY, RAG_RERANK_THRESHOLD, RAG_RERANK_LANG_THRESHOLDS, RAG_RERANK_MAX_PAIRS, RAG_CONTEXT_WINDOW_TOKENS, RAG_CONTEXT_MAX_UNITS, RAG_PROMPT_VARIANT. Until then lib/rag/v2/settings.ts uses its placeholder defaults (rerank threshold 0.3 is marked 'placeholder until E3').",
+    "judgedPair": "TODO(S1.08): the (code_tree_hash, config_hash) pair of this bundle is appended to config/judged-hashes.json by scripts/ops/judged-pairs.mjs only after the judged N1 gate run (ledger row required). Without it the kill-switch can only go to the B0 preset."
+  },
   "flags": {
     "ASSISTANT_ENABLED": { "kind": "switch", "default": null, "onWhen": "true", "whenUnset": "off", "readBy": "lib/llm/provider.ts" },
     "ASSISTANT_PROVIDER_ORDER": { "kind": "list", "default": "openai,local,groq,gemini,cerebras", "readBy": "lib/llm/provider.ts" },
@@ -50,8 +55,8 @@
     "LLM_BREAKER_WINDOW_MS": { "kind": "number", "default": null, "whenUnset": "no sliding window", "readBy": "lib/llm/router-config.ts" },
     "LLM_FIRST_TOKEN_TIMEOUT_MS_LOCAL": { "kind": "number", "default": 20000, "readBy": "lib/llm/router-config.ts" },
     "LLM_FIRST_TOKEN_TIMEOUT_MS_CLOUD": { "kind": "number", "default": 15000, "readBy": "lib/llm/router-config.ts" },
-    "RAG_RETRIEVAL_V2": { "kind": "switch", "default": "0", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" },
-    "RAG_RERANK_GATE": { "kind": "switch", "default": "0", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" },
-    "RAG_CONTEXT_V2": { "kind": "switch", "default": "0", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" }
+    "RAG_RETRIEVAL_V2": { "kind": "switch", "default": "1", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" },
+    "RAG_RERANK_GATE": { "kind": "switch", "default": "1", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" },
+    "RAG_CONTEXT_V2": { "kind": "switch", "default": "1", "quality": true, "offValue": "0", "whenUnset": "off", "readBy": "lib/rag/v2/settings.ts" }
   }
 }
