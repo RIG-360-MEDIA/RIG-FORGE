@@ -22,8 +22,9 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModel } from 'ai'
 
-import { providerBreakers } from './circuit-breaker'
 import { ConcurrencyLimiter, limitedFetch } from './concurrency'
+
+import { providerBreakers } from './circuit-breaker'
 
 export type ProviderName = 'openai' | 'local' | 'groq' | 'gemini' | 'cerebras'
 
