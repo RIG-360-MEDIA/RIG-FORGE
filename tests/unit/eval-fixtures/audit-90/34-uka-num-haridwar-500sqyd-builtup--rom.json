@@ -1,0 +1,77 @@
+{
+ "n": "34",
+ "id": "uka-num-haridwar-500sqyd-builtup--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-num-haridwar-500sqyd-builtup--rom",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "hi-Latn",
+  "question": "Haridwar me 500 sq yd ka house plot. Maximum total built-up area kitna hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "627.1",
+   "unit": "sqm",
+   "computed": true,
+   "inputs": {
+    "plot_sqyd": 500,
+    "sqm_per_sqyd": 0.836127,
+    "plot_sqm": 418.06,
+    "far": 1.5
+   },
+   "band": ">350-450 sq m, plains",
+   "answer": "500 sq yd = 418.06 sq m, band >350-450 sq m (plains): FAR 1.50, so 418.06 x 1.50 = about 627.1 sq m (coverage 55% = about 229.9 sq m)"
+  },
+  "variant_of": "uka-num-haridwar-500sqyd-builtup",
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 39,
+   "printed_page": "39",
+   "clause": "5.5(I)(i) प्लाटेड",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 39,
+    "quote": "4– | >350– 450 तक | 55 | 1.50 | – | 60 | 1.40",
+    "kind": "table_row",
+    "header": "उपयोग समूह | मैदानी: अधिकतम भू-आच्छादन | अनुमन्य एफ0ए0आर0 | ग्रीन बिल्डिंग अतिरिक्त एफ0ए0आर0 | पर्वतीय: अधिकतम भू-आच्छादन | अनुमन्य एफ0ए0आर0"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2019 — amended by G-O-07-01-2022 (1).pdf, ews calculation.pdf [2]\n\n**The answer**\nUnder the Uttarakhand Building Bye-laws (2019, as amended by G.O. 07-01-2022), for a residential plot of 500 sq yd (approx. 418 sq m), the maximum permissible Floor Area Ratio (FAR) is **1.50** for Plains and **1.40** for Hills [2]. Figure not found in the cited document.\n\n**Details**\n- **Plot Size Conversion:** 500 sq yd is approximately 418 sq m. This falls within the **\">350-450 sq m\"** category in the bylaws [2].\n- **Plains FAR:** 1.50 [2].\n- **Hills FAR:** 1.40 [2].\n- **Ground Coverage:** 55% for Plains and 60% for Hills [2].\n\n**Worked example**\n- **Plains:** 418 sq m (plot area) × 1.50 (FAR) = **627 sq m** maximum built-up area [2].\n- **Hills:** 418 sq m (plot area) × 1.40 (FAR) = **585.2 sq m** maximum built-up area [2].\n\n**Conditions and exceptions**\n- **Green Building Rating:** The bylaws allow for extra FAR based on green building ratings, but the specific value is not listed in the provided text for this row [2].\n- **Road Widening:** If the plot is subject to road widening, the FAR is calculated on the gross plot area including the road widening area [1].\n- **Unit Density:** For a plot between 300 and 500 sq m, a maximum of **three** residential units are permitted [6].\n\n**Related rules**\n- **Setbacks (Plains):** Front 4.5 m, Rear 3.0 m, Side-1 1.5 m [3].\n- **Setbacks (Hills):** Front 3.0 m, Rear 2.0 m, Side-1 1.5 m [3].\n- **Parking:** For residential plots >300 sq m, the requirement is **1.0 ECS** (Employee Car Space) per unit or as per the specific residential multiple unit category, which is **1.0 ECS** for 50-75 sq m plinth area and **1.25 ECS** for 150 sq m plinth area [5].\n- **Rainwater Harvesting:** Mandatory for built-up areas of 125 sq m or more. For coverage up to 250 sq m, minimum 2.0 cubic meters storage is required; for 250-400 sq m, 3.5 cubic meters; and for every additional 50 sq m, 0.5 cubic meters extra [4].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "G-O-07-01-2022 (1).pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "FAR 1.50, about 627 sq m"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "correct",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "C"
+ },
+ "defects": [
+  "S1",
+  "S5"
+ ]
+}

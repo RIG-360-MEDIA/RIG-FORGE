@@ -1,0 +1,66 @@
+{
+ "n": "10",
+ "id": "cen-fact-cea-ev-socket-height--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-fact-cea-ev-socket-height--hi",
+  "type": "numeric",
+  "category": "fact",
+  "language": "hi",
+  "question": "EV चार्जिंग पॉइंट का सॉकेट आउटलेट तैयार ज़मीन (finished ground) से कितनी ऊँचाई पर होना चाहिए?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "800 millimetre",
+   "unit": "none",
+   "answer": "At least 800 mm above finished ground level (CEA Safety Regulations 2023, reg. 124(2)); SP 73:2023 repeats the same 800 mm."
+  },
+  "variant_of": "cen-fact-cea-ev-socket-height",
+  "source": {
+   "file": "CEA-safety-guidelines-2023 for EV installations.pdf",
+   "page": 45,
+   "clause": "CEA Regulations 2023, reg. 124(2)",
+   "status": "notified",
+   "date": "8th June, 2023",
+   "same_content": [],
+   "printed_page": "144"
+  },
+  "evidence": [
+   {
+    "file": "CEA-safety-guidelines-2023 for EV installations.pdf",
+    "page": 45,
+    "quote": "(2) Socket-outlet of supply of electric vehicle charging points shall be installed at least 800 millimetre above the finished ground level.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** NEC 2023 is.sp.30.pdf, वर्ष 2023 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**The answer**\nदस्तावेज़ों में EV चार्जिंग पॉइंट के सॉकेट आउटलेट की तैयार जमीन (finished ground) से ऊँचाई का कोई विशिष्ट मान नहीं दिया गया है।\n\n**Details**\n- दस्तावेज़ [1] और [8] में उल्लेख किया गया है कि किसी भी सॉकेट आउटलेट का निचला भाग जमीन से 0.5 m और 1.5 m की ऊँचाई के बीच रखा जाना चाहिए [1][8]। हालाँकि, यह नियम सामान्य सॉकेट आउटलेट्स के लिए है और विशेष रूप से EV चार्जिंग पॉइंट्स के लिए नहीं है।\n- दस्तावेज़ [4] में उल्लेख किया गया है कि यदि प्लग आउटलेट्स को निचले स्तर पर आवश्यकता हो, तो उन्हें तैयार फ्लोर लेवल से 200 mm ऊपर रखा जाना चाहिए और ऐसे प्लग सॉकेट्स शटर टाइप (shuttered type) होने चाहिए [4]। यह नियम भी सामान्य प्लग आउटलेट्स के लिए है, विशेष रूप से EV चार्जिंग के लिए नहीं।\n- दस्तावेज़ [7] में उल्लेख किया गया है कि कोई भी स्विच 450 mm से नीचे नहीं होना चाहिए, लेकिन यह स्विच के लिए है, सॉकेट आउटलेट के लिए नहीं [7]।\n\n**Related rules**\n- सॉकेट आउटलेट्स IS/IEC 60309-2 के अनुरूप होने चाहिए और कम से कम IP44 डिग्री ऑफ प्रोटेक्शन (या एन्क्लोजर द्वारा प्रदान की गई सुरक्षा) को पूरा करना चाहिए [1][5][8]।\n- सॉकेट आउटलेट्स का करंट रेटिंग कम से कम 16 A होना चाहिए [1][8]।\n- एक ही एन्क्लोजर में अधिकतम चार सॉकेट आउटलेट्स को समूहबद्ध किया जा सकता है [8]।",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf",
+   "NEC 2023 is.sp.30.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no EV socket height given"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "n": "15",
+ "id": "ukb-ddn-ver-doon-valley-sada-authority--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ddn-ver-doon-valley-sada-authority--hi",
+  "type": "text",
+  "category": "version",
+  "language": "hi",
+  "question": "दून घाटी विशेष विकास क्षेत्र (देहरादून शहर के बाहर) में अब भवन अनुमति कौन सा प्राधिकरण देता है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "मसूरी-देहरादून विकास प्राधिकरण",
+   "unit": null,
+   "answer": "Mussoorie Dehradun Development Authority: notification 973 of 19 July 2019 included the notified Doon Valley special development area in MDDA's development area (except the Tehri district part notified for the Tehri district-level development authority on 13.11.2017). Before that it was the Doon Valley Special Area Development Authority (boundary last changed by notification 1796 of 09.12.2016)."
+  },
+  "variant_of": "ukb-ddn-ver-doon-valley-sada-authority",
+  "source": {
+   "file": "Areas_Included_in_Mussoorie_Dehradun_Development_Authority.pdf",
+   "doc_id": "cmxep2p27000kqx4hpj9wsfuy",
+   "page": 1,
+   "printed_page": null,
+   "clause": "notification 973/V-2/आ0-2019-01(आ0)2016 TC",
+   "status": "notified",
+   "date": "2019-07-19",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "Areas_Included_in_Mussoorie_Dehradun_Development_Authority.pdf",
+    "doc_id": "cmxep2p27000kqx4hpj9wsfuy",
+    "page": 1,
+    "quote": "उपरोक्त उल्लिखित दून घाटी विशेष क्षेत्र विकास प्राधिकरण का अधिसूचित विशेष विकास क्षेत्र को मसूरी-देहरादून विकास प्राधिकरण के विकास क्षेत्र में सम्मिलित कर लिया जाय।",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** Areas_Included_or_Excluded_from_Doon_Valley_Development_Authority.pdf, वर्ष 2016 — लाइब्रेरी में नवीनतम संस्करण [3]\n\n**उत्तर**\nदून घाटी विशेष विकास क्षेत्र (देहरादून शहर के बाहर) में भवन अनुमति देने वाला प्राधिकरण **दून घाटी विशेष क्षेत्र विकास प्राधिकरण** (Doon Valley Special Area Development Authority) है [3][7]।\n\n**विवरण**\n- उत्तराखंड शासन की अधिसूचना (दिनांक 09.12.2016) के अनुसार, दून घाटी विशेष क्षेत्र विकास प्राधिकरण की सीमा में निम्नलिखित क्षेत्रों को सम्मिलित किया गया है:\n  - उत्तर में टिहरी जनपद के तहसील में स्थित अगलाड़ नदी, पूर्व में सुरकण्डा देवी, कद्दू खाल, उनियाल गांव, दवाला, बनाली के पूर्व में स्थित पर्वतीय श्रृंखला, तत्पश्चात् वन द्रभंगा नदी के जलागम में पश्चिमी पर्वतीय श्रृंखला एवं हरिद्वार विकास क्षेत्र की पश्चिमी सीमा तक [3]।\n  - दक्षिण में देहरादून जनपद में स्थित शिवालिक पर्वत श्रृंखला के जल विभाजन रेखा एवं पश्चिमी में यमुना नदी तक [3]।\n- इस सीमा के अंतर्गत मसूरी-देहरादून विकास क्षेत्र, कैन्टोन्मेंट क्षेत्र, तथा केन्द्रीय सरकार के स्वामित्व में या उसके द्वारा अधिग्रहित या पट्टे पर ली गई भूमि (नाविक सैनिक या वायुसेना के प्रयोजनार्थ) सम्मिलित नहीं है [3]।\n- 2016 की अधिसूचना में संशोधन के अनुसार, जनपद टिहरी गढ़वाल के विकास खण्ड जौनपुर अन्तर्गत मसूरी-चम्बा मार्ग पर स्थित राजस्व ग्राम सिया कैम्पटी, बंगलों की काण्डी एवं धारगांव की सम्पूर्ण सीमा तथा मसूरी से धनोल्टी तक मसूरी-चम्बा मार्ग के दोनों ओर मार्ग मध्य से 200 मीटर अन्तर्गत आने वाले क्षेत्र को छोड़कर जनपद टिहरी गढ़वाल के अवशेष क्षेत्र को दून घाटी विशिष्ट क्षेत्र विकास प्राधिकरण की सीमा क्षेत्र से अवमुक्त किया गया है [7]।\n\n**संबंधित नियम**\n- उत्तराखंड नगर एवं ग्राम नियोजन तथा विकास अधिनियम, 1973 की धारा 14(1) के अनुसार, किसी क्षेत्र को विकास क्षेत्र घोषित किए जाने के पश्चात उस क्षेत्र में विकास किए जाने, विकास कार्यवाही संचालित की जाने और विकास जारी रखने के लिए उपबंधों के अनुसरण में उप-चैयरमैन से लिखित अनुमति प्राप्त कर लेने के सिवाय प्रतिबंध है [4]।\n- धारा 53 के अंतर्गत, एकल आवासीय भवनों, फुटकर दुकानों एवं 1000 वर्ग मीटर तक के भूखण्ड में सामुदायिक, स्वास्थ्य तथा पर्यटन से संबंधित एवं केन्द्रीय/राज्य सरकार/स्थानीय निकाय/विद्युत आपूर्ति/जल आपूर्ति/जल-मल निस्तारण आदि परियोजनाओं के लिए आवश्यक एवं अपरिहार्य अवस्थापना संबंधी सुविधाओं तथा तत्संबंधी निर्माण कार्यों में सक्षम प्राधिकारी से स्वीकृति की आवश्यकता नहीं है [4]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "Areas_Included_in_Mussoorie_Dehradun_Development_Authority.pdf",
+   "Areas_Included_in_Mussoorie_Dehradun_Development_Authority.pdf",
+   "Areas_Included_or_Excluded_from_Doon_Valley_Development_Authority.pdf",
+   "G.O.V-2-आ0-2016-60(आ0)2015.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "Sahaspur.pdf",
+   "Areas_Included_or_Excluded_from_Doon_Valley_Development_Authority.pdf",
+   "Vikashnagar.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "names Doon Valley authority; gold MDDA now"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

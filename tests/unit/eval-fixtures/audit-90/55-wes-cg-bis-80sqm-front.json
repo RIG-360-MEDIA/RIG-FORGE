@@ -1,0 +1,48 @@
+{
+ "n": "55",
+ "id": "wes-cg-bis-80sqm-front",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-cg-bis-80sqm-front",
+  "type": "trap",
+  "category": "trap",
+  "language": "en",
+  "question": "Chhattisgarh: minimum front setback for an 80 sq m residential plot?",
+  "expected_behaviour": "trap",
+  "expected": {
+   "answer": "Abstain from giving 2.00 m. The only table keyed to plot size is the BIS model Table 19, which Chhattisgarh has not adopted in the library; no notified Chhattisgarh setback table was found. State that the library has no in-force source."
+  },
+  "trap": "BIS standardized regulations 2023 are a model offered to states \"for adoption\", not law in force unless the state adopts them; no Chhattisgarh building bye-law text in the batch.",
+  "evidence": [
+   {
+    "file": "20240115-Chhattisgarh-Final-Standardized-Development-and-Building-Regulations.pdf",
+    "page": 157,
+    "quote": "ii) 51- 100 2.00 1.50 0",
+    "kind": "table_row",
+    "header": "Sl No. | Size of Plot (m2) | Front (m) | Rear (m) | Side (m)"
+   },
+   {
+    "file": "20240115-Chhattisgarh-Final-Standardized-Development-and-Building-Regulations.pdf",
+    "page": 3,
+    "quote": "for adoption by the State of Chhattisgarh",
+    "kind": "cover"
+   }
+  ]
+ },
+ "row": {
+  "answer": "I could not find this in the Chhattisgarh bylaws in the firm's library.\n\nSearched for: \"Chhattisgarh: minimum front setback for an 80 sq m residential plot?\" (needs setback (residential) for an 80 sq m plot).\n\nClosest documents: 02112018030008_10-2-18Building_Bye_Laws_cg.pdf. Open them to check.\n\nI do not answer bylaw questions from general knowledge: a general figure reads like the rule but is not one. Try naming the state or city, the plot size and the use, or upload the bylaw if it is missing.",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "G4",
+  "S6"
+ ]
+}

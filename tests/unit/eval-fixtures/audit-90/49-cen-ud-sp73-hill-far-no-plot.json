@@ -1,0 +1,58 @@
+{
+ "n": "49",
+ "id": "cen-ud-sp73-hill-far-no-plot",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-ud-sp73-hill-far-no-plot",
+  "type": "clarify",
+  "category": "underspecified",
+  "language": "en",
+  "question": "FAR for a house plot in a hill town as per SP 73?",
+  "expected_behaviour": "clarify",
+  "expected": {
+   "answer": "Ask the plot area: Table 69 runs from 1.80 (up to 100 m2) down to 1.00 (1001-2000 m2)."
+  },
+  "missing": [
+   "plot_area"
+  ],
+  "source": {
+   "file": "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "page": 277,
+   "clause": "SP 73:2023 Table 69",
+   "status": "model",
+   "date": "2023",
+   "same_content": [
+    "SP-732023-Standardized-Development-and-Building-Regulations-2023 for EV.pdf"
+   ],
+   "printed_page": "253"
+  }
+ },
+ "row": {
+  "answer": "**Source:** SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf, year 2023 — latest version in the library [1]\n\n**The answer**\nThe BIS model regulations (SP 73: 2023), which are not bylaws in force, do not provide a specific Floor Area Ratio (FAR) for a \"house plot\" in a \"hill town\" [1][2][3][4][5][6][7][8].\n\n**Details**\n- The passages provided from SP 73: 2023 list specific FARs for various uses such as guest houses, hostels, and farm houses, but do not contain a general row for residential \"house plots\" or a specific category for \"hill towns\" [1][2][3][4][5].\n- Passage [3] specifies rules for \"Farm Houses,\" stating a maximum permissible FAR of 0.20, but this applies to farm houses permitted in zones specified in the Master Plan, not general house plots [3].\n- Passage [2] lists FARs for non-residential uses like offices, hospitals, and community centers, but does not list a general residential house FAR [2].\n- Passage [6] from the Model Building Bye-Laws (2016) gives a Maximum Floor Area Ratio of 1.20 for \"Guest House, Boarding House and Lodging House, Hostel,\" but this is for specific lodging uses, not general house plots, and is from a different document (NBC_MBBL 2016) [6].\n- Passage [7] from the Model Building Bye-Laws (2016) gives FARs for \"Farm house\" (1.00 or 1.50 depending on size), but again, this is for farm houses, not general house plots, and is from the 2016 model bye-laws [7].\n\n**Conditions and exceptions**\n- SP 73: 2023 is a model regulation offered to states and is not in force as a national bylaw [1][2][3][4][5].\n- The specific FAR for a house plot in a hill town would typically be defined by the local state or municipal bylaws, which are not included in the provided passages.\n\n**Related rules**\n- For farm houses under SP 73: 2023, the maximum permissible FAR is 0.20, maximum ground coverage is 10%, and maximum height is 9 m [3].\n- For guest houses/hostels under SP 73: 2023, the Maximum FAR is 2.50 [2].",
+  "outcome": "wrong",
+  "answerFrom": [
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_Chapter3.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "Ask item; says documents do not provide"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": [
+  "G6"
+ ]
+}

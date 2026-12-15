@@ -1,0 +1,62 @@
+{
+ "n": "88",
+ "id": "up-mall-far-nonbuilt-30m--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-mall-far-nonbuilt-30m--hi",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "hi",
+  "question": "गाज़ियाबाद के नए (नॉन-बिल्ट-अप) सेक्टर में 30 मीटर सड़क पर शॉपिंग मॉल: अधिकतम एफएआर (FAR) क्या है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "9",
+   "unit": "ratio",
+   "band": ">24 – 45m",
+   "answer": "Base FAR 3, maximum FAR 9 (3.2.2.3 row 5(b))."
+  },
+  "variant_of": "up-mall-far-nonbuilt-30m",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 48,
+   "printed_page": "47",
+   "clause": "3.2.2.3 row 5(b)"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 48,
+    "quote": "5(b) Shopping malls (Non-Built up) Max. coverage after ensuring setbacks =>18 – 24m 3 6 >24 – 45m 3 9",
+    "kind": "table_row",
+    "header": "Sl. | Use Types | Ground Coverage (%) | Road Width (m) | Base FAR | Max. FAR"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** uttarpradesh bylaws.pdf, दिनांक 03 जुलाई 2025 — लाइब्रेरी में नवीनतम संस्करण [6]\n\n**उत्तर**\nउत्तर प्रदेश के 2025 (03 जुलाई 2025) बिल्डिंग बाय-लॉ के अनुसार, नॉन-बिल्ट-अप (Non-Built up) क्षेत्र में 30 मीटर चौड़ी सड़क के साथ शॉपिंग मॉल के लिए अधिकतम एफएआर (Max. FAR) 9.0 है [6]।\n\n**विवरण**\n- **उपयोग प्रकार (Use Type):** शॉपिंग मॉल (नॉन-बिल्ट-अप) [6]।\n- **सड़क चौड़ाई (Road Width):** 30 मीटर, जो \">24 – 45m\" श्रेणी में आती है [6]।\n- **बेस एफएआर (Base FAR):** 3.0 [6]।\n- **अधिकतम एफएआर (Max. FAR):** 9.0 [6]।\n- **ग्राउंड कवरेज (Ground Coverage):** \"Max. coverage after ensuring setbacks\" (सेटबैक सुनिश्चित करने के बाद अधिकतम कवरेज) [6]।\n\n**संबंधित नियम**\n- नोट के अनुसार, अधिकतम स्वीकार्य एफएआर (MFAR) की गणना अध्याय-9 (Chapter-9) की खरीद योग्य एफएआर (purchasable FAR) की प्रविधियों के अनुसार की जाती है [6]।\n- अध्याय 9.2.3 के अनुसार, 24-45 मीटर सड़क चौड़ाई के लिए, खरीद योग्य एफएआर (PFAR) बेस एफएआर (B3) के 100% तक और प्रीमियम खरीद योग्य एफएआर (PPFAR) B3 के 150% तक हो सकती है, जिससे कुल अधिकतम स्वीकार्य एफएआर (MFAR) B1 का 350% बनता है [7]। आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

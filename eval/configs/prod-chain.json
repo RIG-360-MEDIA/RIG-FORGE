@@ -1,0 +1,10 @@
+{
+  "$comment": "The production answer chain as the code defaults it (lib/llm/provider.ts, read 15 Dec 2026); env vars may override a model on a box. Used only to refuse a judge of the same family (plan ST0.03.05). `family_candidates` lists the families a member may be when its family is not verified from the code: the local model `forgie` is an Ollama model on t3 whose base is not stated in the repo (docs/DAKSH_RAG_HANDOFF.md names qwen3 and gpt-oss models on that box). Update this file whenever the chain changes.",
+  "members": [
+    { "provider": "local", "model": "forgie", "family": "unverified", "family_candidates": ["qwen", "gpt-oss", "llama"] },
+    { "provider": "openai", "model": "gpt-4.1-mini", "family": "gpt" },
+    { "provider": "groq", "model": "llama-3.3-70b-versatile", "family": "llama" },
+    { "provider": "gemini", "model": "gemini-1.5-flash", "family": "gemini" },
+    { "provider": "cerebras", "model": "llama-3.3-70b", "family": "llama" }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+ "n": "78",
+ "id": "eas-cmp-bih-jh-educational-far-800sqm--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-cmp-bih-jh-educational-far-800sqm--hi",
+  "type": "text",
+  "category": "comparison",
+  "language": "hi",
+  "question": "800 वर्ग मीटर के भूखंड पर स्कूल: बिहार और झारखंड में अनुमन्य अधिकतम एफएआर (FAR) की तुलना करें।",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "Bihar 1.50; Jharkhand 2.0",
+   "unit": "ratio",
+   "answer": "Bihar Building Bye-laws 2014 rule 38(4): 1.50 for plots up to 1000 sq m. Jharkhand Building Bye-laws 2016 rule 39.3: 2.0 for plots up to 1000 sq m."
+  },
+  "variant_of": "eas-cmp-bih-jh-educational-far-800sqm",
+  "source": {
+   "file": "tbp bihar-building-bye-law--december-2014.pdf",
+   "page": 68,
+   "printed_page": "62",
+   "clause": "38(4)",
+   "status": "notified",
+   "date": "December 2014",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "tbp bihar-building-bye-law--december-2014.pdf",
+    "page": 68,
+    "quote": "In case of Educational, Institutional and Assembly building the maximum permissible FAR shall be 1.50 for plots up to 1000 sq. m. and 1.75 for plots above 1000 sq. m.",
+    "kind": "sentence",
+    "read": "visual_scan"
+   },
+   {
+    "file": "building bye laws jharkhand.pdf",
+    "page": 69,
+    "quote": "In case of Educational, Institutional and Assembly building the maximum permissible FAR shall be 2.0 for plots up to 1000 sq. m. and 2.25 for plots above 1000 sq. m.",
+    "kind": "sentence",
+    "read": "visual_scan"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** building bye laws jharkhand.pdf, वर्ष 2016 — संशोधित: Acts.pdf, 12. Jharkhand govt _ FAR incentive for IGBC-rated projects.pdf [2]\n\n**उत्तर**\n800 वर्ग मीटर के भूखंड पर स्कूल (शैक्षणिक संस्था) के लिए, बिहार के नियमों (2014) के अनुसार अधिकतम अनुमत FAR 1.50 है, जबकि झारखंड के नियमों (2016) के अनुसार यह 2.0 है [2][3]।\n\n**विवरण**\n*   **बिहार (2014):** शैक्षणिक, संस्थागत और सभा भवनों के लिए, 1000 वर्ग मीटर तक के भूखंडों पर अधिकतम अनुमत FAR 1.50 निर्धारित है [3]। चूँकि 800 वर्ग मीटर 1000 वर्ग मीटर से कम है, यह पंक्ति लागू होती है [3]।\n*   **झारखंड (2016):** शैक्षणिक, संस्थागत और सभा भवनों के लिए, 1000 वर्ग मीटर तक के भूखंडों पर अधिकतम अनुमत FAR 2.0 निर्धारित है [2]। चूँकि 800 वर्ग मीटर 1000 वर्ग मीटर से कम है, यह पंक्ति लागू होती है [2]।\n\n**गणना उदाहरण**\n*   **बिहार:** 800 वर्ग मीटर × 1.50 = 1,200 वर्ग मीटर कुल निर्मित क्षेत्रफल [3]।\n*   **झारखंड:** 800 वर्ग मीटर × 2.0 = 1,600 वर्ग मीटर कुल निर्मित क्षेत्रफल [2]।\n\n**संबंधित नियम**\n*   **बिहार:** 12 फीट और 16 फीट चौड़ी सड़कों पर निर्माण की अनुमति देते समय, प्राधिकरण को सुनिश्चित करना होगा कि वाहनों के लिए पर्याप्त पार्किंग स्थान भवन के भीतर बनाए गए हैं और वाहन सड़क पर नहीं खड़े किए जा रहे हैं [3]।\n*   **झारखंड:** 3.6 मीटर (12 फीट) और 4.8 मीटर (16 फीट) चौड़ी सड़कों पर निर्माण की अनुमति देते समय, प्राधिकरण को सुनिश्चित करना होगा कि वाहनों के लिए पर्याप्त पार्किंग स्थान भवन/भूखंड के भीतर बनाए गए हैं और वाहन सड़क पर नहीं खड़े किए जा रहे हैं [2]।",
+  "outcome": "unscored",
+  "answerFrom": [
+   "The_Haryana_Building_Code_2017.pdf",
+   "building bye laws jharkhand.pdf",
+   "tbp bihar-building-bye-law--december-2014.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "UDCPR Maharashtra 2022 PDF.pdf",
+   "GDCRbookFinal (2).pdf",
+   "byelaws.pdf",
+   "Delhi building byelaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "Bihar 1.50, Jharkhand 2.0"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "G3"
+ ]
+}

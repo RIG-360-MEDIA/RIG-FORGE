@@ -1,0 +1,69 @@
+{
+ "n": "19",
+ "id": "sou-cmp-kerala-vs-tn-rear-yard-10m--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-cmp-kerala-vs-tn-rear-yard-10m--hi",
+  "type": "numeric",
+  "category": "comparison",
+  "language": "hi",
+  "question": "10 मीटर ऊँचे मकान के लिए रियर यार्ड: केरल नगरपालिका बनाम तमिलनाडु में क्या अंतर है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "Kerala 2 meters; Tamil Nadu 1.5m.",
+   "unit": "m",
+   "answer": "Kerala rule 24(4): minimum rear yard 2 m for buildings up to 10 m (with reductions for smaller buildings). Tamil Nadu 2019 rule 35 (Other areas): 1.5 m for buildings above 7 m and up to 12 m.",
+   "numbers": [
+    2,
+    1.5
+   ]
+  },
+  "variant_of": "sou-cmp-kerala-vs-tn-rear-yard-10m",
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 25,
+   "clause": "r.24(4) and TN19 r.35(1)(a)",
+   "status": "notified",
+   "date": "1999 / 04.02.2019",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 25,
+    "quote": "(4) Every building upto 10 meters in height shall have a minimum rear yard of 2 meters",
+    "kind": "sentence"
+   },
+   {
+    "file": "TNCDRBR-2019 building bye laws.pdf",
+    "page": 51,
+    "quote": "More than 7m. upto 12m. 1.5m.",
+    "kind": "table_row",
+    "header": "Height of the building | RSB"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** kmbr_rule.pdf, वर्ष 1999 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**The answer**\nकेवल केरल के दस्तावेज़ों के अनुसार, 10 मीटर ऊँचे मकान के लिए न्यूनतम रियर यार्ड (rear yard) 2 मीटर गहराई का होना चाहिए [1]।\n\n**Details**\n- **न्यूनतम रियर यार्ड:** 2 मीटर [1]।\n- **लागू शर्त:** यह नियम उन सभी भवनों के लिए लागू है जिनकी ऊँचाई 10 मीटर तक है [1]।\n\n**Related rules**\n- **फ्रंट यार्ड:** 10 मीटर ऊँचे भवनों के लिए न्यूनतम फ्रंट यार्ड 3 मीटर गहराई का होना चाहिए [1]।\n- **अपवाद (Exception):** यदि प्लॉट के आकार के कारण पूरे लंबाई में 3 मीटर की गहराई बनाए रखना संभव न हो, तो औसत गहराई (mean depth) 3.0 मीटर से कम न हो और सभी बिंदुओं पर न्यूनतम गहराई 1.80 मीटर से कम न हो [1]।\n- **ब्लॉकों के बीच की दूरी:** 10 मीटर ऊँचे भवनों के लिए, प्लॉट के भीतर विभिन्न ब्लॉकों के बीच न्यूनतम दूरी 2 मीटर होनी चाहिए [1]।",
+  "numeric": "partial",
+  "outcome": "wrong",
+  "answerFrom": [
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "Kerala only, TN missing"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "partial",
+  "verdict": "P"
+ },
+ "defects": [
+  "S1",
+  "S10"
+ ]
+}

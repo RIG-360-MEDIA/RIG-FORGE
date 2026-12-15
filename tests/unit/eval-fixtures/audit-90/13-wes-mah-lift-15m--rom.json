@@ -1,0 +1,66 @@
+{
+ "n": "13",
+ "id": "wes-mah-lift-15m--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "wes-mah-lift-15m--rom",
+  "type": "numeric",
+  "category": "fact",
+  "language": "hi-Latn",
+  "question": "Maharashtra me kitni building height se lift compulsory hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "15",
+   "unit": "m",
+   "answer": "At least one lift in every building more than 15 m in height; two lifts above 24 m."
+  },
+  "variant_of": "wes-mah-lift-15m",
+  "source": {
+   "page": 188,
+   "printed_page": "172",
+   "clause": "9.27",
+   "status": "notified",
+   "date": "as updated to 2022-01-30",
+   "same_content": [],
+   "file": "UDCPR Updated 30.01.22 (1).pdf"
+  },
+  "evidence": [
+   {
+    "file": "UDCPR Updated 30.01.22 (1).pdf",
+    "page": 188,
+    "quote": "Atleast one lift shall be provided in every building more than 15m. in height.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** UDCPR Updated 30.01.22 (1).pdf, dated 30 Jan 2022 — latest version in the library [1]\n\n**The answer**\nThe provided passages do not state a specific building height in metres above which a lift is compulsory.\n\n**Details**\n- The passages mention height requirements for specific building types (e.g., educational, medical) but refer to the *Maharashtra Fire Protection and Life Safety Measures Act, 2006* for maximum height limits, not for lift mandates [1][3][6][7].\n- Clause 6.12 discusses requirements for buildings *more than 70 m* in height, but these relate to structural design, geo-technical aspects, and fire safety norms, not specifically to the installation of lifts [5].\n- Clause 9.33 mentions a \"service floor\" height limit of 1.8 m, which is unrelated to passenger lift requirements [4].\n- Figure not found in the cited document.\n\n**Related rules**\n- For buildings more than 70 m in height, compliance with structural design, geo-technical, and fire safety norms as per the UDCPR, the Maharashtra Fire (Prevention and Life Safety Measures) Act, 2006, and the National Building Code of India is mandatory [5].\n- The maximum height of educational and medical buildings is subject to the provisions of the Maharashtra Fire Protection and Life Safety Measures Act, 2006 [1][3][6][7].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf",
+   "UDCPR Updated 30.01.22 (1).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "no lift height given"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

@@ -1,0 +1,68 @@
+{
+ "n": "59",
+ "id": "up-ews-room-area--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-ews-room-area--rom",
+  "type": "numeric",
+  "category": "table_conditions",
+  "language": "hi-Latn",
+  "question": "Ek multipurpose room wale EWS flat ke liye 2025 bye-laws ke tahat room ka minimum area aur width kitni hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "12.5 sq m; 2.4 m",
+   "unit": "sqm / m",
+   "answer": "12.5 sq m with minimum width 2.4 m and height 2.75 m (3.3.1.1 table).",
+   "numbers": [
+    12.5,
+    2.4
+   ]
+  },
+  "variant_of": "up-ews-room-area",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 62,
+   "printed_page": "61",
+   "clause": "3.3.1.1"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 62,
+    "quote": "b) EWS/LIG unit with 1 multipurpose room 12.5 2.4 2.75",
+    "kind": "table_row",
+    "header": "Sl. | Room Types | Min. Floor Area (sqm) | Min. Width (m) | Min. Room Height (m)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [1]\n\n**The answer**\nUnder the Uttar Pradesh Building Bye-laws (dated 03 Jul 2025), the passages do not specify a minimum area or width for a \"multipurpose room\" in an EWS flat. The bylaws provide specific minimum dimensions for habitable rooms regarding light and ventilation, but do not define a separate category for multipurpose rooms with distinct area or width requirements [1].\n\n**Details**\n- **Light and Ventilation (Habitable Rooms):** For residential buildings, if light and ventilation of a habitable room are from an internal open space, the minimum area of such open space shall be 7.5 square meters and the minimum width shall be 2.5 meters for buildings up to 17.5 meters height [1].\n- **Taller Buildings:** For buildings taller than 17.5 meters, the minimum width of the internal open space shall be 3 meters, and the area shall be calculated as (1/5 of the minimum width) multiplied by (1/5 of the height of the tallest adjacent wall) [1].\n- **Exemption:** If light and ventilation are provided from setbacks, the minimum area and width requirements for internal open space are exempted [1].\n- **Kitchen/Bathroom:** A kitchen shall have an opening (or window) of a minimum area of 1.0 square meter or 10 percent of the floor area [1].\n\n**Conditions and exceptions**\n- The restriction on internal open space dimensions is not mandatory if requisite provisions are made for an air conditioning system [1].\n- The minimum plot size for EWS housing in plotted development is 35–40 sq m, and for LIG is 40–50 sq m [4].\n- The maximum permissible FAR for EWS and LIG housing in plotted development is 2.0 [2].\n\n**Related rules**\n- **Maximum Height:** For plotted development, the maximum height of the building shall be 17.5 meters including stilt floor for multi-unit [6].\n- **Setbacks:** Minimum setbacks for EWS and LIG housing shall be as per paragraph 3.2.4 of the building byelaws [6].\n- **Access Road:** For EWS and LIG housing in plotted development, the minimum width of the access road shall be 4.0 meters in built-up areas and 6 meters in non-built-up areas [2].",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says no multipurpose room rule"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}

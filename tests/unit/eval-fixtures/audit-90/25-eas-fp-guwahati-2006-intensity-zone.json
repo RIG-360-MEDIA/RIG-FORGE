@@ -1,0 +1,49 @@
+{
+ "n": "25",
+ "id": "eas-fp-guwahati-2006-intensity-zone",
+ "split": "BY-DEV",
+ "item": {
+  "id": "eas-fp-guwahati-2006-intensity-zone",
+  "type": "abstain",
+  "category": "false_premise",
+  "language": "en",
+  "question": "Under the 2006 GMDA building byelaws, what FAR applies in a very low intensity zone of Guwahati?",
+  "expected_behaviour": "abstain",
+  "evidence": [
+   {
+    "file": "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+    "page": 2,
+    "quote": "\"Development Intensity Zones\" means,",
+    "kind": "sentence",
+    "read": "text_layer"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf, year 2014 — latest version in the library [6]\n\n**The answer**\nThe passages provided do not contain the 2006 GMDA building byelaws. The available documents are the **Guwahati Building Construction (Regulation) Bye Laws, 2014** and the **Assam Urban Affordable Housing & Habitat Policy (2015)**.\n\nUnder the **Guwahati Building Construction (Regulation) Bye Laws, 2014**, the Base FAR for a Very Low Intensity (Conservation) zone is **0.40** and the Maximum Permissible FAR is **0.70** [6][7].\n\n**Details**\n- **Base FAR:** 0.40 [6][7].\n- **Maximum Permissible FAR:** 0.70 [6][7].\n- **Ground Coverage:** 25% [6][7].\n- **Applicable Category:** These figures apply to Industrial, Institutional, and Public/Semi-Public buildings in the Very Low Intensity (Conservation) Development Intensity Zone [6][7].\n\n**By year**\n| Document | Year | Figures | Status |\n| :--- | :--- | :--- | :--- |\n| Guwahati Building Construction (Regulation) Bye Laws | 2014 | Base FAR: 0.40 [6][7]; Max FAR: 0.70 [6][7] | Latest: applies |\n\n**Conditions and exceptions**\n- The Maximum Permissible FAR of 0.70 is applicable only for plots having an area of more than 2,000 sq.m. and abutting a road 30 m or wider [6][7].\n- For plots not meeting these specific size and road width criteria, the Base FAR of 0.40 applies [6][7].\n\n**Related rules**\n- The 2015 Assam Urban Affordable Housing & Habitat Policy references the 2014 Guwahati Bye Laws for EWS/LIG provisions but does not provide separate FAR figures for the Very Low Intensity zone [1][2].\n- The 2014 Bye Laws specify that for socio-cultural activities in an Eco-friendly Zone, the FAR is 1.00 and coverage is 25%, with a plot size of 1 bigha [8].",
+  "outcome": "wrong",
+  "answerFrom": [
+   "tbp AssamUrbanAffordableHousingandHabitatPolicy.pdf",
+   "tbp AssamUrbanAffordableHousingandHabitatPolicy.pdf",
+   "tbp AssamUrbanAffordableHousingandHabitatPolicy.pdf",
+   "tbp AssamUrbanAffordableHousingandHabitatPolicy.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf",
+   "GUWAHATI-BUILDING-CONSTRUCTION-BYELAWS-2014.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "wrong",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "G1",
+  "G2",
+  "S3"
+ ]
+}

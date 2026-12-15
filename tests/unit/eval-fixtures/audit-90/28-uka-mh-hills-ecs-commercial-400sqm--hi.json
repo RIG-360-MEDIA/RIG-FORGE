@@ -1,0 +1,72 @@
+{
+ "n": "28",
+ "id": "uka-mh-hills-ecs-commercial-400sqm--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-mh-hills-ecs-commercial-400sqm--hi",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "hi",
+  "question": "नैनीताल जनपद के पहाड़ी क्षेत्र में 400 वर्ग मीटर के भूखंड पर दुकान भवन: प्रति 100 वर्ग मीटर कितने ईसीएस (ECS) पार्किंग चाहिए?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "1.125",
+   "unit": "ECS per 100 sqm covered area",
+   "computed": true,
+   "inputs": {
+    "plains_ecs": 1.5,
+    "hill_reduction_percent": 25
+   },
+   "answer": "Commercial up to 500 sq m needs 1.50 ECS per 100 sq m in plains; hills need 25% less: 1.50 x 0.75 = 1.125 ECS per 100 sq m (5.6(II))"
+  },
+  "variant_of": "uka-mh-hills-ecs-commercial-400sqm",
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 46,
+   "printed_page": "46",
+   "clause": "5.6(II)",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 46,
+    "quote": "विभिन्न अधिभोगों के भवनों हेतु सम्बन्धित भूखण्ड अन्तर्गत वाहन खड़े करने के मानक निम्नानुसार होगें जो पर्वतीय क्षेत्र में निम्नानुसार निर्धारित से 25 प्रतिशत कम मानक आवश्यक होगा:-",
+    "kind": "sentence"
+   },
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 47,
+    "quote": "Upto 500 sqm 1.50",
+    "kind": "table_row",
+    "header": "Category (Commercial) | ECS"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** NEW BYLAWS 2019.pdf, दिनांक 04 फ़रवरी 2019 [3]\n\n**उत्तर**\nउत्तराखंड के 2019 के नवीन नियमों (New Bylaws 2019) के अनुसार, 400 वर्ग मीटर के भूखंड पर दुकान (व्यावसायिक) भवन के लिए प्रति 100 वर्ग मीटर 1.00 ECS (ECS/100 sqm) पार्किंग आवश्यक है [3]।\n\n**विवरण**\n- **उपयुक्त पंक्ति:** आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n- **ECS दर:** 1.00 ECS प्रति 100 वर्ग मीटर [3]।\n- **भूखंड का क्षेत्रफल:** आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n\n**गणना (Worked example)**\n- कुल पार्किंग आवश्यकता = (भूखंड का क्षेत्रफल / 100) × ECS दर\n- 400 वर्ग मीटर / 100 = 4\n- 4 × 1.00 ECS = 4.00 ECS [3]।\n\n**संबंधित नियम**\n- आंकड़ा उद्धृत दस्तावेज़ में नहीं मिला (figure not found in the cited document).\n- 2021 के नियमों में पार्किंग के शमन (waiver) के लिए सर्किल रेट के आधार पर शुल्क जमा करने का प्रावधान है, लेकिन यह पार्किंग की न्यूनतम आवश्यकता (ECS) को कम नहीं करता, बल्कि शमन के लिए अतिरिक्त शुल्क का प्रावधान है [1]।",
+  "numeric": "missing",
+  "outcome": "unscored",
+  "answerFrom": [
+   "ots 2021.pdf",
+   "ots 2021.pdf",
+   "NEW BYLAWS 2019.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "1.00 vs 1.125 ECS"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": "missing",
+  "verdict": "W"
+ },
+ "defects": []
+}

@@ -1,0 +1,65 @@
+{
+ "n": "73",
+ "id": "uka-ver-builtup-min-res-plot--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-ver-builtup-min-res-plot--typo",
+  "type": "numeric",
+  "category": "version",
+  "language": "en",
+  "question": "old city (built-up area) of haldwani: smallest resi plot that can get redevelopmnt permission?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "30",
+   "unit": "sqm",
+   "answer": "Minimum net area 30 sq m for residential (10 sq m for a shop) in built-up areas (7.1(III)(i)); the 2011 original said 40 sq m"
+  },
+  "variant_of": "uka-ver-builtup-min-res-plot",
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 59,
+   "printed_page": "59",
+   "clause": "7.1(III)(i)",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 59,
+    "quote": "आवासीय एवं व्यवसायिक भूखण्ड/दुकान का न्यूनतम नेट क्षेत्रफल क्रमशः 30 वर्गमीटर एवं 10 वर्गमीटर होगा।",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2019 — amended by G-O-07-01-2022 (1).pdf, ews calculation.pdf [6]\n\n**The answer**\nUnder the Uttarakhand Building Bylaws (2019), the minimum plot size for a residential plotted development is 30 sqm in both Plains and Hills [6].\n\n**Details**\n- **Category:** Residential – Plotted [6].\n- **Minimum Plot Size (Plains):** 30 sqm [6].\n- **Minimum Plot Size (Hills):** 30 sqm [6].\n- **Context:** Haldwani is located in the plains of Uttarakhand, so the Plains figure applies, though both are identical in this case [6].\n\n**Related rules**\n- **Setbacks:** figure not found in the cited document. Figure not found in the cited document.\n- **Exemptions:** A Government Order dated 03 Aug 2016 exempts single residential units in plots measuring up to 1000 sqm from requiring permission from the Competent Authority, subject to giving information to the Uttarakhand Housing and Urban Development Authority one month prior to commencement [1]. However, this is an exemption from *permission*, not a definition of the minimum plot size for redevelopment permission itself. The bylaws define the minimum plot size as 30 sqm [6].",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "G.O.V-2-आ0-2016-60(आ0)2015.pdf",
+   "NEW BYLAWS 2019.pdf",
+   "NEW BYLAWS 2019.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": [
+  "G4",
+  "S9"
+ ]
+}

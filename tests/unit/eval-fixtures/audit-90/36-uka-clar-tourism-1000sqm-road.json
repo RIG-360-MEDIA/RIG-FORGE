@@ -1,0 +1,60 @@
+{
+ "n": "36",
+ "id": "uka-clar-tourism-1000sqm-road",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-clar-tourism-1000sqm-road",
+  "type": "clarify",
+  "category": "underspecified",
+  "language": "en",
+  "question": "1,000 sq m hotel plot in the plains - what FAR?",
+  "expected_behaviour": "clarify",
+  "expected": {
+   "value": null,
+   "answer": "Ask for the road width in front: 12.0 m gives FAR 2.0; 15.0 m and above gives 2.4 (G.O. 07.01.2022, Table-2)."
+  },
+  "missing": [
+   "road_width_m"
+  ],
+  "source": {
+   "file": "G-O-07-01-2022 (1).pdf",
+   "page": 5,
+   "printed_page": "5",
+   "clause": "Table-2 Tourism Units",
+   "status": "notified",
+   "date": "2022-01-07",
+   "same_content": [
+    "G-O-07-01-2022 new bylaws.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "G-O-07-01-2022 (1).pdf",
+    "page": 5,
+    "quote": "1000 | 12.0 | 2.0 | 15.0 and above | 2.4",
+    "kind": "table_row"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** MDDA Compiled_byelaws_uttarakhand.pdf, year 2019 — amended by G-O-07-01-2022 (1).pdf, ews calculation.pdf [1]\n\n**The answer**\nFor a hotel on a 1,000 sq m plot in the plains, the applicable row in the Uttarakhand bylaws (2019, as amended) gives a FAR of 2.00 [1].\n\n**Details**\n- **Applicable row:** The table lists plot area categories in square meters. The row for \"≥ 2000\" sq m is not applicable because 1,000 sq m is less than 2,000 sq m. The row for \"> 500-2000\" sq m covers the 1,000 sq m plot [1].\n- **Plains FAR:** 2.00 [1].\n- **Plains Ground Coverage:** 45% [1].\n- **Note:** The passage also lists a specific row for \"होटल\" (Hotel) with plot size \"5000 तक\" (up to 5000) sq m, which gives Plains FAR 2.00 and Ground Coverage 40% [1]. However, the general commercial/office table row for the 500-2000 sq m range is the primary applicable row for a 1,000 sq m plot unless the specific \"Hotel\" category row is intended to override the general commercial row for all hotels. Given the structure, the row \"> 500-2000\" under \"Commercial/ office spaces\" is the direct match for the plot size range. The specific \"Hotel\" row \"5000 तक\" (up to 5000) also applies to 1,000 sq m. The passage presents these as separate categories. The \"Commercial/ office spaces\" table has a row \"> 500-2000\" with Plains FAR 2.00. The \"Hotel\" specific row \"5000 तक\" has Plains FAR 2.00. Both give 2.00 for the FAR in the plains for this plot size. The ground coverage differs (45% vs 40%). The question asks for FAR. Both applicable rows for a 1,000 sq m hotel plot in the plains state a FAR of 2.00 [1].\n\n**Worked example**\n- FAR: 1,000 sq m × 2.00 = 2,000 sq m of built-up area [1].\n\n**Related rules**\n- **Ground Coverage:** The \"Commercial/ office spaces\" row for >500-2000 sq m specifies 45% [1]. The specific \"Hotel\" row for up to 5000 sq m specifies 40% [1]. The applicable ground coverage depends on whether the building is classified under the general commercial category or the specific hotel category in the bylaws' hierarchy, but both rows are present in the document for this plot size.",
+  "outcome": "wrong",
+  "answerFrom": [
+   "MDDA Compiled_byelaws_uttarakhand.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "Ask item; commits to 2.00 without road width"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": [
+  "G6"
+ ]
+}

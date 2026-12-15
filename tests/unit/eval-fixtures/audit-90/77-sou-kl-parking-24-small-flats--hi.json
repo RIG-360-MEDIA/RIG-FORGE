@@ -1,0 +1,56 @@
+{
+ "n": "77",
+ "id": "sou-kl-parking-24-small-flats--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-parking-24-small-flats--hi",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "hi",
+  "question": "केरल की एक नगरपालिका परियोजना में 24 फ्लैट हैं, प्रत्येक 90 वर्ग मीटर कारपेट क्षेत्रफल का। कितने कार पार्किंग स्थान आवश्यक हैं?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "3",
+   "unit": "count",
+   "computed": true,
+   "answer": "24 flats / 8 units per space = 3 car parking spaces (units up to 100 sq m carpet area). Inputs: 24 units, 8 units per space."
+  },
+  "variant_of": "sou-kl-parking-24-small-flats",
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 37,
+   "clause": "r.34 Table 5 (1)(a)",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 37,
+    "quote": "(a) 8 units (with each unit upto 100 sq. metres of carpet area)",
+    "kind": "table_row",
+    "header": "Occupancy | One parking space for every or fraction of"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**स्रोत:** kmbr_rule.pdf, वर्ष 1999 — लाइब्रेरी में नवीनतम संस्करण [1]\n\n**उत्तर**\nकेरल की 1999 की बिल्डिंग बाय-लॉस के अनुसार, 24 फ्लैटों (प्रत्येक 90 वर्ग मीटर कारपेट क्षेत्रफल) के लिए कुल 3 कार पार्किंग स्थान आवश्यक हैं [1]।\n\n**विवरण**\n- लागू पंक्ति: समूह A1 - निवासी अपार्टमेंट हाउस/फ्लैट्स, जहाँ प्रत्येक इकाई 100 वर्ग मीटर तक के कारपेट क्षेत्रफल के लिए 8 इकाइयों पर एक पार्किंग स्थान की आवश्यकता होती है [1]।\n- प्रश्न में दिए गए प्रत्येक फ्लैट का कारपेट क्षेत्रफल 90 वर्ग मीटर है, जो \"100 वर्ग मीटर तक\" (upto 100 sq. metres) श्रेणी में आता है [1]।\n- नियम: 8 इकाइयों (या इसका भिन्न) पर एक पार्किंग स्थान [1]।\n\n**गणना का उदाहरण**\n- कुल इकाइयाँ: 24\n- आवश्यक पार्किंग स्थान: 24 ÷ 8 = 3 [1]।\n\n**संबंधित नियम**\n- प्रत्येक कार पार्किंग स्थान का क्षेत्रफल कम से कम 15 वर्ग मीटर (5.5 मीटर x 2.7 मीटर) होना चाहिए [1]।",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

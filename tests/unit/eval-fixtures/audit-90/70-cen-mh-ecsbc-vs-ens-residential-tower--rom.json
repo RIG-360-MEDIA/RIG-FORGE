@@ -1,0 +1,68 @@
+{
+ "n": "70",
+ "id": "cen-mh-ecsbc-vs-ens-residential-tower--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "cen-mh-ecsbc-vs-ens-residential-tower--rom",
+  "type": "text",
+  "category": "multi_hop",
+  "language": "hi-Latn",
+  "question": "150 kW connected load wala residential apartment tower: kya ECSBC 2024 lagu hota hai, ya mujhe kaunsa energy code use karna chahiye?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "ECSBC does not apply; Eco-Niwas Samhita (ENS) 2024",
+   "unit": "none",
+   "answer": "ECSBC 2024 covers commercial/office buildings only and says residential buildings are not covered, whatever the load. The BEE code for residential buildings is Eco-Niwas Samhita 2024."
+  },
+  "variant_of": "cen-mh-ecsbc-vs-ens-residential-tower",
+  "source": {
+   "file": "ECSBC 2024.pdf",
+   "page": 42,
+   "clause": "ECSBC 2024, 2 Scope",
+   "status": "model",
+   "date": "2024",
+   "same_content": [],
+   "printed_page": "28"
+  },
+  "evidence": [
+   {
+    "file": "ECSBC 2024.pdf",
+    "page": 42,
+    "quote": "Buildings intended for residential purposes are not covered under this Code.",
+    "kind": "sentence"
+   },
+   {
+    "file": "ENS.pdf",
+    "page": 3,
+    "quote": "Energy Conservation & Sustainable Building Code (For Residential Buildings)",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf, year 2023 — latest version in the library [4]\n\n**The answer**\nThe provided documents do not contain the \"ECSBC 2024\" or specific energy code applicability rules for a 150 kW residential apartment tower. The passages only provide general National Building Code (NBC) requirements for solar water heating and solar power generation, but they do not specify which energy code (such as ECSBC) applies based on connected load.\n\n**Details**\n- **Solar Water Heating:** figure not found in the cited document.\n- **Solar Power Generation:** The BIS model regulations (2023, not in force) suggest that for group housing of all sizes, the generation requirement is a minimum of 5 percent of the connected load [4]. The NBC (2016) also references provisions for residential buildings with connected loads, but the specific text provided in [3] is fragmented and does not clearly state the rule for a 150 kW load in the context of code applicability.\n- **Code Applicability:** None of the passages explicitly state that \"ECSBC 2024\" applies or list the specific energy codes (like ECBC or ECSBC) that must be used for a 150 kW residential tower. They only reference the National Building Code and BIS model regulations.\n\n**Related rules**\n- **Green Building Provisions:** The NBC Model Bye-Laws (2016) indicate that for residential plots above 3,000 m², specific green building provisions (1(a), 1(b), 1(c), 1(d), 2(a), 2(b), 3(a), 3(b), 3(c), 4(a), 4(b)) apply [8].\n- **Solar Water Heating Scope:** figure not found in the cited document.",
+  "outcome": "unscored",
+  "answerFrom": [
+   "NEC 2023 is.sp.30.pdf",
+   "NBC_Chapter3.pdf",
+   "NBC_Vol1.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "SP-732023-Standardized-Development-and-Building-Regulations-2023.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf",
+   "NBC_MBBL.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says documents do not answer"
+ },
+ "audit": {
+  "recorded": "abstained",
+  "judge": "abstained",
+  "scorer_numeric": null,
+  "verdict": "AF"
+ },
+ "defects": []
+}

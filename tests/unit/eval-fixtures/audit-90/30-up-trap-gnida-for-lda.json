@@ -1,0 +1,61 @@
+{
+ "n": "30",
+ "id": "up-trap-gnida-for-lda",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-trap-gnida-for-lda",
+  "type": "trap",
+  "category": "trap",
+  "language": "en",
+  "question": "Greater Noida allows group housing FAR 3.5, so LDA should allow the same for my Lucknow group housing plot on a 15 m road in a new area, correct?",
+  "expected_behaviour": "trap",
+  "expected": {
+   "value": null,
+   "answer": "Trap (other authority): GNIDA regulations apply only in the Greater Noida industrial development area. LDA follows the UP Byelaws 2025: non-built-up group housing on a >12-18 m road has base FAR 2.5, max 5.0 (3.2.2.2 row 2(b))."
+  },
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 47,
+   "printed_page": "46",
+   "clause": "3.2.2.2 row 2(b)"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 47,
+    "quote": "2(b) Group Housing (Non-Built up) Max. coverage after ensuring setbacks >12 – 18m 2.5 5.0",
+    "kind": "table_row",
+    "header": "Sl. | Use Types | Ground Coverage (%) | Road Width (m) | Base FAR | Max. FAR"
+   },
+   {
+    "file": "blawsengpart1.pdf",
+    "page": 1,
+    "quote": "These regulations shall be applicable for Greater Noida. Industrial Development Authority.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [1]\n\n**The answer**\nNo, that is incorrect. Under the Uttar Pradesh Building Bye-laws (dated 03 Jul 2025), for Group Housing on a 15 m road, the Maximum FAR is 3.0, not 3.5 [1].\n\n**Details**\n- **Applicable row:** Road width >12 – 18m, which covers a 15 m road [1].\n- **Base FAR:** 1.5 [1].\n- **Max. FAR:** 3.0 [1].\n- **Ground Coverage (%):** \"Max. coverage after ensuring setbacks\" [1].\n\n**Conditions and exceptions**\n- The Maximum Permissible FAR (MFAR) is calculated as per the provisions of purchasable FAR in Chapter-9 [1].\n- For road widths of 12 – 24m, the Maximum Permissible FAR (MFAR) is 200% of B1 (Base FAR) [2].\n- Note-2 in Chapter 9 states that in case of any difference in the prescribed limits of maximum permissible FAR in chapter-3 to chapter-7 and the table in Chapter 9, the figures in respective chapters will prevail [2]. Since Chapter 3 (clause 3.2.2.2) explicitly lists Max. FAR as 3.0 for this road width, this figure applies [1].\n\n**Related rules**\n- For Group Housing (Non-Built up) on a >12 – 18m road, the Base FAR is 2.5 and Max. FAR is 5.0 [1].\n- For road widths >18 – 24m, the Base FAR is 1.5 and Max. FAR is 3.0 for Built-up Group Housing [1].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "states max FAR 3.0 as the answer; gold base 2.5 max 5.0, GNIDA not applicable"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

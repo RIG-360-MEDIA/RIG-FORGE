@@ -1,0 +1,59 @@
+{
+ "n": "85",
+ "id": "sou-kl-two-staircases-five-floors--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-kl-two-staircases-five-floors--rom",
+  "type": "text",
+  "category": "text_rule",
+  "language": "hi-Latn",
+  "question": "Kya Kerala ki municipality me paanch manzil ki building ko doosri staircase ki zarurat hoti hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "answer": "Yes. A building with more than four floors including basement or sunken floors needs at least two staircases, one of which may be an external stairway (rule 39(1))."
+  },
+  "variant_of": "sou-kl-two-staircases-five-floors",
+  "source": {
+   "file": "kmbr_rule.pdf",
+   "page": 39,
+   "clause": "r.39(1)",
+   "status": "notified",
+   "date": "1999 (S.R.O. No. 777/99)",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "kmbr_rule.pdf",
+    "page": 39,
+    "quote": "Any building having more than four floors including basement or sunken floors, shall have at least two staircases",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** kmbr_rule.pdf, year 1999 — latest version in the library [4]\n\n**The answer**\nUnder the Kerala Building Rules (1999), a building with more than four floors (including basement or sunken floors) requires at least two staircases [4]. Therefore, a five-storey building (which is more than four floors) requires a second staircase [4].\n\n**Details**\n- **Rule 39(1):** Any building having more than four floors, including basement or sunken floors, shall have at least two staircases [4].\n- **External Stairway Option:** One of the two staircases may be an external stairway [4].\n- **Fire Escape Exception:** If the second staircase is provided as an external stairway that conforms to the provisions for a fire escape staircase, a separate fire escape stair need not be provided [4].\n\n**Related rules**\n- **Staircase Dimensions:** The minimum width of the stair shall be not less than 1.20 metres; the minimum width of the tread shall be 30 cms; and the height of the riser shall not exceed 15 cm [4].\n- **Fire Escape Staircase:** For residential occupancies exceeding three storeys above ground level, a fire escape staircase shall be provided [6]. The width of the fire escape staircase shall be not less than 75 cm, the tread width not less than 15 cm, the riser height not exceeding 19 cms, and the number of risers not exceeding 16 per flight [6].\n- **Fire Escape Location:** Fire escape stairs shall be constructed only in the exterior of the building and shall be connected directly to the ground [6].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf",
+   "kmbr_rule.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "correct",
+  "reason": "yes, two staircases"
+ },
+ "audit": {
+  "recorded": "correct",
+  "judge": "correct",
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": []
+}

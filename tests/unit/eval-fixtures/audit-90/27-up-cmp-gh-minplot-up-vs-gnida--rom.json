@@ -1,0 +1,76 @@
+{
+ "n": "27",
+ "id": "up-cmp-gh-minplot-up-vs-gnida--rom",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-cmp-gh-minplot-up-vs-gnida--rom",
+  "type": "numeric",
+  "category": "comparison",
+  "language": "hi-Latn",
+  "question": "Group housing ke liye minimum plot area: UP development authority (non-built-up) vs Greater Noida me kitna hai?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "UP DA 2025: 1500 sq m (1000 built-up); GNIDA: 2000 sq m",
+   "unit": "sqm",
+   "answer": "UP Byelaws 2025, 4.2.2: 1000 sq m built-up, 1500 sq m non-built-up. GNIDA reg. 24.2 (as substituted 2013): 2000 sq m (Authority may fix more).",
+   "numbers": [
+    1500,
+    2000
+   ]
+  },
+  "variant_of": "up-cmp-gh-minplot-up-vs-gnida",
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 78,
+   "printed_page": "77",
+   "clause": "4.2.2"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 78,
+    "quote": "The minimum area of the plot for group housing schemes in built-up area shall be 1000 square meters and 1500 square meters in non-built-up areas.",
+    "kind": "sentence"
+   },
+   {
+    "file": "br2010secam.pdf",
+    "page": 1,
+    "quote": "(एक)–न्यूनतम भूखण्ड क्षेत्र-2000 वर्गमीटर",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [1]\n\n**The answer**\nUnder the Uttar Pradesh Building Byelaws (dated 03 Jul 2025), the minimum plot area for group housing in non-built-up areas is 1,500 square meters [1][2]. The provided documents do not contain specific figures for Greater Noida, as they are state-level bylaws applicable to Uttar Pradesh generally.\n\n**Details**\n- **Minimum Plot Size (Non-built-up):** 1,500 square meters [1][2].\n- **Minimum Plot Size (Built-up):** 1,000 square meters [1][2].\n- **Applicable Clause:** Clause 4.2.2 (Minimum Plot Size) and Clause 4.4.1 (Minimum Scheme Area and Plot Size) of the Uttar Pradesh bylaws [1][2].\n\n**Related rules**\n- **Road Width:** The proposed plot for group housing in non-built-up areas must be located on a road of minimum 12-meter width [1].\n- **Scheme Area:** For group housing, the minimum area of the scheme in non-built-up areas is 1,500 square meters [2].",
+  "numeric": "partial",
+  "outcome": "wrong",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "Amendment-in-BBL2016.pdf",
+   "FAR in BBL.pdf",
+   "FAR in BBL.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "UP figures right but Greater Noida 2000 sq m missing"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "partial",
+  "verdict": "P"
+ },
+ "defects": [
+  "G5",
+  "S1",
+  "S10"
+ ]
+}

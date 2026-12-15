@@ -1,0 +1,67 @@
+{
+ "n": "72",
+ "id": "nor-hr-fact-hospital-parking--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "nor-hr-fact-hospital-parking--typo",
+  "type": "numeric",
+  "category": "fact",
+  "language": "en",
+  "question": "parkin norm for a hospitl in haryana, how many ecs per bed?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "1.0 ECS for every 2 beds, plus visitors 1 ECS for every 4 beds",
+   "unit": "ECS",
+   "answer": "1.0 ECS for every 2 beds and visitors parking of 1 ECS for every 4 beds.",
+   "numbers": [
+    1,
+    2,
+    4
+   ]
+  },
+  "variant_of": "nor-hr-fact-hospital-parking",
+  "source": {
+   "file": "The_Haryana_Building_Code_2017.pdf",
+   "doc_id": "cmxep2p28000uqx4h34zc60av",
+   "page": 46,
+   "printed_page": "39",
+   "clause": "7.1(6)",
+   "status": "notified",
+   "date": "2017-03-07",
+   "same_content": []
+  },
+  "evidence": [
+   {
+    "file": "The_Haryana_Building_Code_2017.pdf",
+    "doc_id": "cmxep2p28000uqx4h34zc60av",
+    "page": 46,
+    "quote": "In hospital, parking is to be provided as 1.0 ECS for every 2 beds and visitors parking as 1 ECS for every 4 beds.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** The_Haryana_Building_Code_2017.pdf, dated 07 Mar 2017 — latest version in the library [5]\n\n**The answer**\nUnder the Haryana Building Code, 2017, the parking norm for a hospital is 1.0 Equivalent Car Space (ECS) for every 2 beds [5].\n\n**Details**\n- **Patient/General Parking:** 1.0 ECS for every 2 beds [5].\n- **Visitor Parking:** 1.0 ECS for every 4 beds [5].\n\n**Related rules**\n- The code specifies these rates in Clause 7.1(6) for hospitals [5].",
+  "numeric": "correct",
+  "outcome": "correct",
+  "answerFrom": [
+   "SONIPAT_FDP_2021.pdf",
+   "SONIPAT_FDP_2021.pdf",
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "Affordable Housing Policy under Housing for All for Core Area_Notified on 26.6.2018.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf",
+   "The_Haryana_Building_Code_2017.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "correct",
+  "judge": null,
+  "scorer_numeric": "correct",
+  "verdict": "C"
+ },
+ "defects": []
+}

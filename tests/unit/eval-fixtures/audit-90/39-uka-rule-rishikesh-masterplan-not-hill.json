@@ -1,0 +1,56 @@
+{
+ "n": "39",
+ "id": "uka-rule-rishikesh-masterplan-not-hill",
+ "split": "BY-DEV",
+ "item": {
+  "id": "uka-rule-rishikesh-masterplan-not-hill",
+  "type": "boolean",
+  "category": "text_rule",
+  "language": "en",
+  "question": "Is the part of Tehri district inside the Rishikesh master plan area treated as a hill area under the bye-laws?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "no",
+   "unit": "boolean",
+   "answer": "No. Definition 2.3(1) lists Tehri district as hill area except the Rishikesh master plan area (amended by G.O. 2013 of 08.12.2015)"
+  },
+  "source": {
+   "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+   "page": 7,
+   "printed_page": "7",
+   "clause": "2.3(1)",
+   "status": "amended",
+   "date": "2019",
+   "same_content": [
+    "Compiled_byelaws_I.pdf"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "MDDA Compiled_byelaws_uttarakhand.pdf",
+    "page": 7,
+    "quote": "पिथौरागढ़, अल्मोड़ा, बागेश्वर, चमोली, उत्तरकाशी, टिहरी *(ऋषिकेश महायोजना क्षेत्र को छोड़कर) तथा रूद्रप्रयाग जनपदों के अन्तर्गत आने वाला सम्पूर्ण क्षेत्र",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** bbl_2016 SIDA.pdf, year 2016 — Superseded by MDDA Compiled_byelaws_uttarakhand.pdf [1]\n\n**The answer**\nUnder the Uttarakhand Building Bye-laws, 2016, the entire area of Tehri district is defined as a hill area [1].\n\n**Details**\n- The bylaws define \"Areas, hill\" to include the \"Entire area falling under Pithoragarh, Almora, Bageshwar, Chamoli, Uttarkashi, Tehri and Rudraprayag districts\" [1].\n- The definition of \"Areas, Plain\" is the \"Remaining part of the state in addition to the above mentioned hill areas\" [1].\n- Therefore, any part of Tehri district, including areas within the Rishikesh master plan area, falls under the hill area classification as per this definition [1].\n\n**Conditions and exceptions**\n- The passage notes that this definition is from the 2016 bylaws, which are marked as SUPERSEDED by the MDDA Compiled bylaws [1]. However, as no current document passage is provided to contradict this specific definition, the 2016 definition is the only one available in the provided text [1].\n\n**Related rules**\n- The bylaws also define \"Area, constructed\" as densely populated areas developed horizontally and vertically, defined under a master plan scheme or demarked by the Authority Board [1]. This definition does not override the hill/plain classification but describes the development status of the area [1].",
+  "outcome": "unscored",
+  "answerFrom": [
+   "bbl_2016 SIDA.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "wrong",
+  "reason": "says yes hill; gold no"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "wrong",
+  "scorer_numeric": null,
+  "verdict": "W"
+ },
+ "defects": []
+}

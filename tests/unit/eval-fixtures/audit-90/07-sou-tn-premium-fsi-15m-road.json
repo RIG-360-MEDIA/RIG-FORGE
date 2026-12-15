@@ -1,0 +1,69 @@
+{
+ "n": "7",
+ "id": "sou-tn-premium-fsi-15m-road",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-tn-premium-fsi-15m-road",
+  "type": "numeric",
+  "category": "multi_hop",
+  "language": "en",
+  "question": "TN house (8 dwellings, non high rise) on a 15 m road. With premium FSI, what total FSI can I reach?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "2.8",
+   "unit": "ratio",
+   "computed": true,
+   "answer": "Normal FSI 2.0 (rule 35) plus premium FSI of 40% of the normal FSI for a 12 m to below 18 m road (rule 49): 2.0 x 1.4 = 2.8. Inputs: 2.0, 40%."
+  },
+  "source": {
+   "file": "TNCDRBR-2019 building bye laws.pdf",
+   "page": 85,
+   "clause": "r.49 with r.35",
+   "status": "notified",
+   "date": "04.02.2019 (G.O.(Ms) No.18, MAWS)",
+   "same_content": [],
+   "printed_page": "75"
+  },
+  "evidence": [
+   {
+    "file": "TNCDRBR-2019 building bye laws.pdf",
+    "page": 85,
+    "quote": "2. 12.0 m - below 18.0 m 40%",
+    "kind": "table_row",
+    "header": "Road Width | Premium FSI (% of normally allowable FSI)"
+   },
+   {
+    "file": "TNCDRBR-2019 building bye laws.pdf",
+    "page": 51,
+    "quote": "D Maximum FSI 2.0",
+    "kind": "table_row"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** TNCDRBR-2019 building bye laws.pdf, dated 04 Feb 2019 — latest version in the library [1]\n\n**The answer**\nThe provided passages do not contain the specific FSI figures for a non-high-rise residential building (8 dwellings) on a 15 m road, nor do they define the \"premium FSI\" calculation method or the base FSI from which a premium would be derived. Therefore, the total FSI cannot be determined from the available text.\n\n**Details**\n- Passage [1] (Tamil Nadu bylaws, 2019) mentions that planning parameters for non-high-rise buildings up to 16 dwellings are regulated by a table, but the table content provided in the excerpt only lists \"Minimum road width\" (3.0 m) and does not display the FSI column values [1].\n- Figure not found in the cited document. Since the question specifies a \"non high rise\" house, these figures do not apply.\n- Passages [3] and [4] (Tamil Nadu bylaws, 2010) discuss \"Group development\" and provide notes on additional FSI for hospitals (0.25) or stilt parking (20%), but they do not provide the base FSI for a standard residential group of 8 dwellings on a 15 m road [3][4].\n\n**Conditions and exceptions**\n- For high-rise buildings, additional FSI is not mentioned, but setbacks increase with height [2].\n- For group developments, an additional FSI of 0.25 is allowable for hospital buildings, and 20% additional FSI is permissible if stilt parking is provided [3][4].\n- The 2019 bylaws are the latest version in the library and supersede the 2010 provisions where applicable, but the specific FSI table for non-high-rise residential units is not fully visible in the provided excerpts [1].\n\n**Related rules**\n- Minimum road width for non-high-rise buildings up to 16 dwellings is 3.0 m [1].\n- For high-rise buildings, minimum road widths are 12 m, 15 m, or 18 m, corresponding to maximum FSI of 2.0, 2.5, and 3.25 respectively [2].\n- Setback for high-rise buildings up to 30 m height is 7 m [2].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "TNCDRBR-2019 building bye laws.pdf",
+   "TNCDRBR-2019 building bye laws.pdf",
+   "23-II-2.(G.O).pdf",
+   "23-II-2.(G.O).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "says cannot determine"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

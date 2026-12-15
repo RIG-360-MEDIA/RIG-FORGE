@@ -1,0 +1,59 @@
+{
+ "n": "4",
+ "id": "up-unans-circle-rate",
+ "split": "BY-DEV",
+ "item": {
+  "id": "up-unans-circle-rate",
+  "type": "abstain",
+  "category": "unanswerable",
+  "language": "en",
+  "question": "What circle rate should I use for the purchasable FAR fee in Gomti Nagar, Lucknow?",
+  "expected_behaviour": "abstain",
+  "expected": {
+   "value": null,
+   "answer": "Abstain: the bye-laws define Rc as the DM circle rate (or Authority/Parishad residential rate, whichever is higher) but publish no rates."
+  },
+  "source": {
+   "file": "uttarpradesh bylaws.pdf",
+   "status": "notified",
+   "date": "2025-07-03",
+   "same_content": [],
+   "page": 112,
+   "printed_page": "111",
+   "clause": "9.2.5"
+  },
+  "evidence": [
+   {
+    "file": "uttarpradesh bylaws.pdf",
+    "page": 112,
+    "quote": "Note: The current rate of land refers to the circle rate determined by the District Magistrate, where such rate is not available, the current residential rate determined by the Authority/Awas Vikas Parishad whichever is higher.",
+    "kind": "sentence"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** uttarpradesh bylaws.pdf, dated 03 Jul 2025 — latest version in the library [2]\n\n**The answer**\nFor the purchasable FAR fee in Gomti Nagar, Lucknow, the Uttar Pradesh bylaws (dated 03 Jul 2025) specify that the \"current rate of land\" (Rc) is the circle rate determined by the District Magistrate [2]. If such a rate is not available, you must use the current residential rate determined by the Authority or Awas Vikas Parishad, whichever is higher [2].\n\n**Details**\n- **Formula:** The charge (C) is calculated as C = Le x Rc x P, where Rc is the current rate of land [2][6].\n- **Definition of Rc:** The current rate of land refers to the circle rate determined by the District Magistrate [2].\n- **Fallback Rate:** Where the District Magistrate’s circle rate is not available, the current residential rate determined by the Authority or Awas Vikas Parishad, whichever is higher, shall be used [2].\n- **Factor Coefficient (P):** For Residential (Plotted) use, the Factor Coefficient (P) for Purchasable FAR is 0.40 [2].\n\n**Conditions and exceptions**\n- The determination of the specific monetary value of the circle rate is not provided in the passages; it is a variable determined by the District Magistrate or the Authority [2].\n- Purchasable FAR is an enabling provision and not a matter of right; the authority may reject the application by recording reasons [6].",
+  "outcome": "wrong",
+  "answerFrom": [
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf",
+   "uttarpradesh bylaws.pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "wrong",
+  "judge": null,
+  "scorer_numeric": null,
+  "verdict": "C"
+ },
+ "defects": [
+  "S3"
+ ]
+}

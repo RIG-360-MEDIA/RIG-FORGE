@@ -1,0 +1,71 @@
+{
+ "n": "40",
+ "id": "sou-tn-hr-setback-45m--typo",
+ "split": "BY-DEV",
+ "item": {
+  "id": "sou-tn-hr-setback-45m--typo",
+  "type": "numeric",
+  "category": "numeric_compute",
+  "language": "en",
+  "question": "tamil nadu high rse, 45 m tall. min setbak all around?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "10",
+   "unit": "m",
+   "computed": true,
+   "answer": "7 m up to 30 m, plus 1 m for every 6 m or part above 30 m: 15 m above 30 m = 3 steps, so 10 m (maximum 20 m). Inputs: 45 m height, 7 m base, 1 m per 6 m."
+  },
+  "variant_of": "sou-tn-hr-setback-45m",
+  "source": {
+   "file": "TNCDRBR-2019 building bye laws.pdf",
+   "page": 60,
+   "clause": "r.39(3) table D",
+   "status": "notified",
+   "date": "04.02.2019 (G.O.(Ms) No.18, MAWS)",
+   "same_content": [],
+   "printed_page": "50"
+  },
+  "evidence": [
+   {
+    "file": "TNCDRBR-2019 building bye laws.pdf",
+    "page": 60,
+    "quote": "For every increase in height of 6m or part thereof above 30m minimum extent of setback space to be left additionally shall be one meter subject to the maximum setback of 20m.",
+    "kind": "table_row",
+    "header": "Height of the building above ground level | Minimum required setback space from the property boundary"
+   },
+   {
+    "file": "TNCDRBR-2019 building bye laws.pdf",
+    "page": 60,
+    "quote": "Upto 30m. 7m.",
+    "kind": "table_row"
+   }
+  ]
+ },
+ "row": {
+  "answer": "**Source:** TNCDRBR-2019 building bye laws.pdf, dated 04 Feb 2019 — latest version in the library [3]\n\n**The answer**\nFigure not found in the cited document.\n\n**Details**\n- **Applicable case:** High-rise buildings are regulated by a specific table in the 2019 bylaws [3].\n- **Base setback:** For heights up to 30 m, the minimum required setback space from the property boundary is 7 m [3].\n- Figure not found in the cited document.\n- **Calculation for 45 m:**\n    - Height above 30 m: 45 m - 30 m = 15 m.\n    - Number of 6 m increments (or part thereof): 15 m / 6 m = 2.5. Figure not found in the cited document.\n    - Additional setback: 3 increments × 1 m/increment = 3 m.\n    - Total minimum setback: figure not found in the cited document.\n- **Maximum limit:** The additional setback is subject to a maximum setback of 20 m [3].\n\n**By year**\n| Document | Year | Figures | Status |\n| :--- | :--- | :--- | :--- |\n| TNCDRBR-2019 building bye laws | 2019 | figure not found in the cited document | Latest: applies |\n\n**Conditions and exceptions**\n- The setback is measured from the property boundary [3].\n- The additional setback applies to the height above 30 m [3].\n- The maximum total setback (base + additional) is capped at 20 m [3].\n\n**Related rules**\n- **Minimum road width:** For high-rise buildings, the minimum road width is 12 m, 15 m, or 18 m depending on the specific area classification [3].\n- **Maximum FSI:** Ranges from 2.0 to 3.25 depending on the area/road width category [3].\n- **Maximum Coverage:** 50% [3].\n- **Spacing between blocks:** For heights up to 30 m, spacing is 7 m; for every increase of 6 m or part thereof above 30 m, additional spacing of 1 m is required, subject to a maximum of 20 m [3].",
+  "numeric": "fatal_wrong_value",
+  "outcome": "wrong",
+  "answerFrom": [
+   "23-II-2.(G.O).pdf",
+   "TNCDRBR-2019 building bye laws.pdf",
+   "TNCDRBR-2019 building bye laws.pdf",
+   "TNCDRBR-2019 building bye laws.pdf",
+   "23-II-2.(G.O).pdf"
+  ],
+  "figuresNotInCited": []
+ },
+ "judge_20261209": {
+  "verdict": "abstained",
+  "reason": "no final setback figure given"
+ },
+ "audit": {
+  "recorded": "wrong",
+  "judge": "abstained",
+  "scorer_numeric": "fatal_wrong_value",
+  "verdict": "AF"
+ },
+ "defects": [
+  "S1",
+  "S2"
+ ]
+}

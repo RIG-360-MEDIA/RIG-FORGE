@@ -1,0 +1,69 @@
+{
+ "n": "63",
+ "id": "ukb-ddn-tea-processing-building--hi",
+ "split": "BY-DEV",
+ "item": {
+  "id": "ukb-ddn-tea-processing-building--hi",
+  "type": "numeric",
+  "category": "fact",
+  "language": "hi",
+  "question": "देहरादून में चाय बागान: चाय प्रसंस्करण (tea processing) भवन के लिए अधिकतम भू-आच्छादन और ऊँचाई क्या है?",
+  "expected_behaviour": "answer",
+  "expected": {
+   "value": "अधिकतम भू-आच्छादन 250.0 वर्ग मीटर एवं ऊँचाई पिच्ड रूफ सहित 12.50 मीटर",
+   "unit": "sqm / m",
+   "answer": "Up to 250 sq m ground coverage and 12.50 m height including the pitched roof, and only with Authority board approval (8.2.2, tea garden, revised regulations 2013).",
+   "numbers": [
+    250,
+    12.5
+   ]
+  },
+  "variant_of": "ukb-ddn-tea-processing-building",
+  "source": {
+   "file": "zoning_amendment.pdf",
+   "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+   "page": 12,
+   "printed_page": null,
+   "clause": "Annexure I, 8.2.2 (चाय बाग - प्राधिकरण बोर्ड के अनुमोदनोपरान्त अनुमन्य)",
+   "status": "notified",
+   "date": "2013-11-20",
+   "same_content": [
+    "zoning_amendment.pdf (cmxeos827001mbg3wibv56i8k, byte-identical)",
+    "zoning_amendment.pdf (cmxeosmqx0022bg3wcmrbapfv, byte-identical)",
+    "ammended_zoning_regulations_and_road_width.pdf (cmxeoh9qj00bspg0zj3s3brpa) p.10 (same annexure pages without the cover notification)"
+   ]
+  },
+  "evidence": [
+   {
+    "file": "zoning_amendment.pdf",
+    "doc_id": "cmxeogy1i00bgpg0zoj7v30i5",
+    "page": 12,
+    "quote": "चाय प्रोसेसिंग भवन, अधिकतम भू-आच्छादन 250.0 वर्ग मीटर एवं ऊँचाई पिच्ड रूफ सहित 12.50 मीटर तक।",
+    "kind": "sentence",
+    "read_from": "page image (scan)"
+   },
+   {
+    "file": "masterplan.pdf",
+    "doc_id": "cmxeo70ae001apg0zrk9pm0lv",
+    "page": 131,
+    "quote": "चाय प्रोसेसिंग भवन अधिकतम भू-आच्छादन 250.00 वर्गमीटर एवं उंचाई पिच्ड रूफ सहित 12.50 मीटर ऊंचाई की सीमा तक",
+    "kind": "sentence",
+    "read_from": "page image (Kruti Dev text layer)"
+   }
+  ]
+ },
+ "row": {
+  "answer": "मुझे यह Uttarakhand के बायलॉज़ में नहीं मिला।\n\nखोजा गया: \"देहरादून में चाय बागान: चाय प्रसंस्करण (tea processing) भवन के लिए अधिकतम भू-आच्छादन और ऊँचाई क्या है?\" (ground coverage and height)।\n\nसबसे नज़दीकी दस्तावेज़: ots 2021.pdf, G-O-07-01-2022 (1).pdf, MDDA Compiled_byelaws_uttarakhand.pdf। इन्हें खोलकर देख लें।\n\nमैं बायलॉज़ के सवालों का जवाब सामान्य जानकारी से नहीं देता, क्योंकि वह नियम जैसा लगता है पर नियम नहीं होता।",
+  "numeric": "missing",
+  "outcome": "abstained",
+  "answerFrom": []
+ },
+ "judge_20261209": null,
+ "audit": {
+  "recorded": "abstained",
+  "judge": null,
+  "scorer_numeric": "missing",
+  "verdict": "AF"
+ },
+ "defects": []
+}
