@@ -88,8 +88,8 @@ test('lineage links: 9 older editions superseded into their successor\'s family;
     await db.$executeRawUnsafe(`DELETE FROM "RagDocument" WHERE "id" = ANY($1::text[])`, ids)
     for (const f of FIXTURES) {
       await db.$executeRawUnsafe(
-        `INSERT INTO "RagDocument" ("id", "collection", "server", "path", "fileName", "status", "familyId", "supersedesId", "year", "effectiveFrom", "dateSource", "reviewStatus", "docType")
-         VALUES ($1, 'bylaws', 'WD', $2, $3, $4, $5, $6, $7, $8::date, $9, 'approved', $10)`,
+        `INSERT INTO "RagDocument" ("id", "collection", "server", "path", "fileName", "status", "familyId", "supersedesId", "year", "effectiveFrom", "dateSource", "reviewStatus", "reviewNote", "docType")
+         VALUES ($1, 'bylaws', 'WD', $2, $3, $4, $5, $6, $7, $8::date, $9, 'approved', 'T4 fixture (an approved unknown status needs a note)', $10)`,
         f.id, `/t4-fixture/${f.id}/${f.fileName}`, f.fileName, f.status, f.familyId, f.supersedesId ?? null, f.year, f.effectiveFrom, f.dateSource, f.docType ?? 'bylaw')
     }
     const before = await rows(db)
