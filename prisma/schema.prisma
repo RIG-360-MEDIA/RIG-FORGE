@@ -1281,6 +1281,10 @@ model RagDocument {
   @@index([jurisdictionState, status], map: "RagDocument_state_status_idx")
   @@index([reviewStatus], map: "RagDocument_reviewStatus_idx")
   @@index([familyId], map: "RagDocument_familyId_idx")
+
+  // Step 3 back-relations (no column on RagDocument)
+  canonicalFor    RagExpression[]         @relation("ExprCanonical")
+  expressionLinks RagExpressionDocument[] @relation("ExprDocument")
 }
 
 /// Append-only change log for RagDocument.
@@ -1358,4 +1362,166 @@ model RateLimitCounter {
   expiresAt DateTime
 
   @@index([expiresAt], map: "RateLimitCounter_expiresAt_idx")
+}
+
+// ---------------------------------------------------------------------------
+// Step 3 editions registry (prisma/manual/2026-12-16-rag-editions.sql). Additive: new tables only.
+// Applied by hand, not through `prisma migrate` (this repo has no prisma/migrations folder).
+// ---------------------------------------------------------------------------
+
+/// Jurisdiction tree: India > state/UT > development authority / city. Central bodies hang off India.
+model RagAuthority {
+  id             String             @id // 'IN', 'IN-UT', 'IN-UT:MDDA', 'IN:BIS'
+  organizationId String             @default("trijya")
+  parentId       String?
+  parent         RagAuthority?      @relation("AuthorityTree", fields: [parentId], references: [id])
+  children       RagAuthority[]     @relation("AuthorityTree")
+  name           String
+  type           String // country | state | ut | authority | city
+  note           String?
+  evidence       Json?
+  confidence     String? // high | medium | low
+  source         String             @default("step3")
+  loadedAt       DateTime           @default(now())
+  works          RagWork[]
+  issued         RagExpression[]    @relation("ExprIssuer")
+  scoped         RagExpression[]    @relation("ExprScope")
+  applicability  RagApplicability[]
+
+  @@index([parentId])
+}
+
+/// One legal instrument (or lineage of one instrument) per authority.
+model RagWork {
+  id             String             @id // 'work:IN-UT:...'
+  organizationId String             @default("trijya")
+  authorityId    String
+  authority      RagAuthority       @relation(fields: [authorityId], references: [id])
+  stateCode      String // 'IN' for central instruments
+  title          String
+  familyIds      String[]           @default([]) // existing RagDocument.familyId values
+  inLibrary      Boolean            @default(true)
+  evidence       Json?
+  confidence     String?
+  source         String             @default("step3")
+  loadedAt       DateTime           @default(now())
+  expressions    RagExpression[]
+  applicability  RagApplicability[]
+
+  @@index([authorityId])
+}
+
+/// One edition / content unit of a work. Pending editions (not in library) have inLibrary = false.
+model RagExpression {
+  id                   String                  @id // 'exp:<short doc id>' | 'exp:pending:<state>:<n>'
+  organizationId       String                  @default("trijya")
+  workId               String
+  work                 RagWork                 @relation(fields: [workId], references: [id])
+  authorityId          String
+  issuer               RagAuthority            @relation("ExprIssuer", fields: [authorityId], references: [id])
+  scopeAuthorityId     String
+  scope                RagAuthority            @relation("ExprScope", fields: [scopeAuthorityId], references: [id])
+  kind                 String // base | amendment | consolidated | translation | model | code | master_plan | zoning | order | circular | guidance | gazette | bill | other | draft
+  title                String
+  editionDate          String? // ISO or partial (YYYY, YYYY-MM)
+  editionDatePrecision String                  @default("none") // day | month | year | none
+  editionDateSource    String?
+  language             String?
+  inLibrary            Boolean                 @default(true)
+  flag                 String? // 'not in library'
+  status               String // in_force | in_force_amended | superseded | historical | draft | model_only | not_applicable | unknown
+  statusRegistry       String? // RagDocument.status of the canonical document
+  statusBasis          String?
+  statusGrade          String // fact | claim | n/a
+  statusEvidence       Json?
+  taintedBySpotCheck   String?
+  familyId             String?
+  canonicalDocumentId  String?
+  canonicalDocument    RagDocument?            @relation("ExprCanonical", fields: [canonicalDocumentId], references: [id])
+  processingStatus     String                  @default("text_ready") // text_ready | pending_ocr | pending_font_conversion | partial_ocr_needed | no_pdf | not_ingested
+  officialUrl          String?
+  urlClass             String? // official | third_party | none
+  sourceNote           String?
+  asOfRole             String?
+  priority             Int?
+  needsHuman           Boolean                 @default(false)
+  evidence             Json?
+  confidence           String?
+  source               String                  @default("step3")
+  loadedAt             DateTime                @default(now())
+  documents            RagExpressionDocument[]
+  relationsFrom        RagRelation[]           @relation("RelFrom")
+  relationsTo          RagRelation[]           @relation("RelTo")
+  applicability        RagApplicability[]
+
+  @@index([workId])
+  @@index([authorityId, status])
+  @@index([canonicalDocumentId])
+}
+
+/// Every registry document sits in exactly one expression (documentId is unique).
+model RagExpressionDocument {
+  expressionId     String
+  expression       RagExpression @relation(fields: [expressionId], references: [id])
+  documentId       String        @unique
+  document         RagDocument   @relation("ExprDocument", fields: [documentId], references: [id])
+  organizationId   String        @default("trijya")
+  role             String // canonical | copy_byte_identical | part
+  sha256           String?
+  language         String?
+  pages            Int?
+  textLayer        String?
+  processingStatus String
+  source           String        @default("step3")
+  loadedAt         DateTime      @default(now())
+
+  @@id([expressionId, documentId])
+}
+
+/// Typed, evidenced edge. amends/replaces/draft_of/translation_of/consolidates point from the newer or derived
+/// expression to the older or source one; same_content_as is stored once with from < to.
+model RagRelation {
+  id                 String        @id
+  organizationId     String        @default("trijya")
+  type               String // amends | replaces | consolidates | draft_of | translation_of | same_content_as
+  fromExpressionId   String
+  from               RagExpression @relation("RelFrom", fields: [fromExpressionId], references: [id])
+  toExpressionId     String
+  to                 RagExpression @relation("RelTo", fields: [toExpressionId], references: [id])
+  grade              String // fact | claim
+  confidence         String // high | medium | low (fact needs high or medium)
+  basis              String[]
+  evidence           Json // non-empty array: quote and/or source URLs
+  targetMatch        String?
+  taintedBySpotCheck Boolean       @default(false)
+  notes              String?
+  source             String        @default("step3")
+  loadedAt           DateTime      @default(now())
+
+  @@unique([type, fromExpressionId, toExpressionId])
+  @@index([fromExpressionId, type])
+  @@index([toExpressionId, type])
+}
+
+/// As-of resolution: which expression answers a question for an authority on `asOf`.
+model RagApplicability {
+  id             String         @id
+  organizationId String         @default("trijya")
+  authorityId    String
+  authority      RagAuthority   @relation(fields: [authorityId], references: [id])
+  workId         String?
+  work           RagWork?       @relation(fields: [workId], references: [id])
+  expressionId   String?
+  expression     RagExpression? @relation(fields: [expressionId], references: [id])
+  role           String // principal | amendment | pending_amendment | pending_latest_edition | draft_ignore | superseded_do_not_use | unknown_status | model_fallback | nbc_withdrawn | nbc_successor_pending
+  ordinal        Int            @default(0)
+  asOf           DateTime       @db.Date
+  note           String?
+  evidence       Json?
+  confidence     String?
+  source         String         @default("step3")
+  loadedAt       DateTime       @default(now())
+
+  @@unique([authorityId, workId, expressionId, role, asOf])
+  @@index([authorityId, asOf, role])
 }
