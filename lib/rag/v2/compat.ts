@@ -25,6 +25,7 @@ import { liveDeps } from './qdrant-deps'
 import { retrieveV2, type V2Deps } from './retrieve-v2'
 import { v2Settings } from './settings'
 import type { RetrieveV2Result, UnitPayload } from './types'
+import { hideSupersededUnits } from './versions-v2'
 
 export interface RetrievalV2Info {
   degraded: boolean
@@ -98,7 +99,9 @@ export async function retrieveBylawsV2(
   const state = opts.state
   const area = state ? undefined : opts.area
   const want = s.contextV2 ? Math.max(limit, s.context.maxUnits) : limit
-  const r = await retrieveV2({ organizationId: deps.organizationId(), question: query, limit: want, ...(state ? { state } : {}), ...(area ? { area } : {}) }, deps.v2)
+  const found = await retrieveV2({ organizationId: deps.organizationId(), question: query, limit: want, ...(state ? { state } : {}), ...(area ? { area } : {}) }, deps.v2)
+  // RAG_EDITION_POLICY (owner decision 16 Dec 2026): superseded editions hidden unless history is asked.
+  const r = { ...found, units: hideSupersededUnits(found.units, query) }
   // The collection's registry facts (amendment slips are rarely among the units), plus the units' own.
   const versions: VersionIndex = new Map([
     ...versionIndexFrom(r.units.flatMap((u) => u.members) as unknown as Array<Record<string, unknown>>),

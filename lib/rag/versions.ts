@@ -305,7 +305,24 @@ export async function searchLatestFirst(opts: {
   const policy = editionPolicyEnabled(opts.env ?? process.env)
   const res = await searchLatestFirstCore(opts, policy)
   if (!policy || !opts.index.size || res.versionMode === 'no-registry') return res
-  return withPulledAmendments(res, opts)
+  return withPulledAmendments(hideSuperseded(res, opts.index), opts)
+}
+
+/**
+ * Owner decision 16 Dec 2026 ("Hide them"): outside a history / named-edition
+ * search no passage of a superseded edition is returned, whatever path it
+ * came by (a search without a scope list cannot leave it out beforehand).
+ * Nothing is deleted: the edition stays indexed and is searched when asked for.
+ */
+function hideSuperseded<R extends ConstrainedSearchResult & { versionMode: VersionMode }>(res: R, index: VersionIndex): R {
+  if (res.versionMode === 'history') return res
+  const hits = res.hits.filter((h) => !index.get(h.path)?.superseded)
+  return hits.length === res.hits.length ? res : { ...res, hits }
+}
+
+/** Every superseded edition among `paths` (the policy hides them all, not only those whose current edition is in scope). */
+function supersededPaths(index: VersionIndex, paths: string[]): Set<string> {
+  return new Set(paths.filter((p) => index.get(p)?.superseded))
 }
 
 /**
@@ -340,7 +357,10 @@ async function searchLatestFirstCore(opts: {
   if (!index.size) return { ...(await run(scope)), versionMode: 'no-registry' }
   const order = (r: ConstrainedSearchResult) => ({ ...r, hits: newestFirstInFamily(r.hits, index) })
   const allBase = scope?.paths ?? opts.allPaths
-  if (!allBase) return { ...order(await run(scope)), versionMode: asksForHistory(question) ? 'history' : 'latest' }
+  if (!allBase) {
+    const history = asksForHistory(question) || (policy && namesOlderEdition(question, index, [...index.keys()]))
+    return { ...order(await run(scope)), versionMode: history ? 'history' : 'latest' }
+  }
   const copies = copyPaths(index, allBase)
   const basePaths = copies.size ? allBase.filter((p) => !copies.has(p)) : allBase
   const only = (keep: (p: string) => boolean): SearchScope => ({
@@ -348,8 +368,9 @@ async function searchLatestFirstCore(opts: {
     preferred: new Set([...(scope?.preferred ?? [])].filter((p) => keep(p) && !copies.has(p))),
   })
   const withoutCopies = copies.size ? only(() => true) : scope
-  const older = olderVersionPaths(index, basePaths)
-  // With the edition policy, a year naming a superseded edition in scope asks for it ("under the 2008 bylaws").
+  // With the edition policy every superseded edition is hidden (owner, 16 Dec); a year naming
+  // one in scope asks for it ("under the 2008 bylaws") and then it is searched as history.
+  const older = policy ? supersededPaths(index, basePaths) : olderVersionPaths(index, basePaths)
   if (asksForHistory(question) || (policy && namesOlderEdition(question, index, [...older]))) {
     // Compare / history: the current and the older editions are searched
     // separately, so the older edition's row is not crowded out by the
@@ -378,6 +399,8 @@ async function searchLatestFirstCore(opts: {
 
   const primary = order(await run(only((p) => !older.has(p))))
   if (primary.allMatched && primary.hits.length) return { ...primary, versionMode: 'latest' }
+  // Hidden: no fallback to a superseded edition when the current ones give nothing.
+  if (policy) return { ...primary, versionMode: 'latest' }
 
   // The current editions give no passage (or not for every part asked): the
   // older ones are searched, and what they give is labelled Superseded.

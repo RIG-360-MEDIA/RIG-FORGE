@@ -36,9 +36,24 @@ export function isOlderEdition(p: UnitPayload, env: Env = process.env): boolean 
   return p.superseded === true || (p.latestInFamily === false && !!p.familyId)
 }
 
-/** Multiplier for a unit's score: the penalty for an older edition, 1 otherwise or for history. */
+/**
+ * Multiplier for a unit's score: the penalty for an older edition, 1 otherwise or for history.
+ * With RAG_EDITION_POLICY a superseded edition is hidden (0; owner decision 16 Dec 2026) and
+ * hideSupersededUnits takes it out of the final list.
+ */
 export function editionMultiplier(p: UnitPayload, history: boolean, penalty: number, env: Env = process.env): number {
-  return !history && isOlderEdition(p, env) ? penalty : 1
+  if (history || !isOlderEdition(p, env)) return 1
+  return editionPolicyEnabled(env) ? 0 : penalty
+}
+
+/**
+ * RAG_EDITION_POLICY: units of a superseded edition leave the list unless the
+ * question asks for history (asksForHistoryV2). Off: the list as given.
+ * Nothing is deleted; the edition stays in the index.
+ */
+export function hideSupersededUnits<T extends { payload: UnitPayload }>(units: T[], question: string, env: Env = process.env): T[] {
+  if (!editionPolicyEnabled(env) || asksForHistoryV2(question)) return units
+  return units.filter((u) => !isSupersededEdition(u.payload))
 }
 
 /**
