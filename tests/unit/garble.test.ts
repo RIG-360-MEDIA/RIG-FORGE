@@ -24,7 +24,7 @@ const row = (id: string, over: Partial<RegistryRowV2> = {}): RegistryRowV2 => ({
   ...over,
 })
 
-test('context prefix leaves out a garbled clause-path segment (S2.06: 18 BIS SP 73 copies stopped at unit 1)', () => {
+test('context prefix leaves out a garbled clause-path segment (S2.06: 17 BIS SP 73 copies stopped at unit 1)', () => {
   const d = projectionDocs([row('k')]).get('k')!
   assert.equal(contextPrefix(d, [GARBLED_BIS]), '')
   assert.equal(contextPrefix(d, [GARBLED_BIS, '1 > 1.1 Exits']), '[1 > 1.1 Exits]')

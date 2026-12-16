@@ -204,7 +204,7 @@ const short = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1
  * "[title | state | kind | year | clause > path]" from approved fields and the clause path only.
  * A garbled value or clause-path segment (garble.ts) is left out, never embedded
  * (ST2.06.02 "garbled title input -> prefix without it"): in the S2.06 build the
- * garbled BIS SP 73 Hindi title was a heading in 18 state copies' clause paths.
+ * garbled BIS SP 73 Hindi title was a heading in 17 state copies' clause paths.
  * The clause path itself keeps the source text.
  */
 export function contextPrefix(doc: ProjectionDoc, clausePath: string[]): string {
