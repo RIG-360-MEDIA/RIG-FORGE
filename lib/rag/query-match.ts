@@ -1157,3 +1157,11 @@ export function mightMatch(text: string, c: QueryConstraints): boolean {
   const vals = [c.area, c.height, c.road].filter((x): x is number => x !== null)
   return vals.length > 0 && findTokens(t).some((k) => vals.some((v) => covers(k, v)))
 }
+
+/** True when a passage has table-row structure (a section heading or two or more
+ * band tokens), by the same detectors matchPassage uses. Prose clauses and
+ * provisos have neither. */
+export function hasRowStructure(text: string): boolean {
+  const t = flat(text)
+  return findSections(t).length > 0 || findTokens(t).length >= 2
+}

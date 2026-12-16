@@ -19,7 +19,8 @@ import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type
 import { aliasTarget } from './aliases'
 import { checkIndexVersion } from './index-version'
 import { languageDecision } from './language-tiers'
-import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
+import { keepProseOn, mergeMatchedWithProse, selectProseCandidates } from './matcher-keep-prose'
+import { analyzeQuery, describeConstraints, describeConstraintsHindi, documentPriority, hasRowStructure, isConstrained, matchPassage, mightMatch, rank, type QueryConstraints } from './query-match'
 
 const QDRANT_URL = process.env.QDRANT_URL?.trim()
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined // "" (local/no-auth) must not become a real header
@@ -899,6 +900,7 @@ async function searchConstrainedInner(
   const candidates = pool.filter((h) => mightMatch(h.text, constraints))
   const around = await neighbourPassages(organizationId, candidates, collection)
   type Passing = ChunkSearchHit & { order: number; tieBreak: number; useScore: number; quality: number; matchedRow?: string; section?: string; values?: string }
+  let modelDocsHidden = false
   /** The passages with a row (or section) meeting every part of `c`, best first, each row once. */
   const matchesFor = (c: QueryConstraints): Passing[] => {
     const passing: Passing[] = []
@@ -948,6 +950,7 @@ async function searchConstrainedInner(
     // ("1200-1500: Front 6.0 m ...") beside the commercial one, an office
     // question on a 1200 sq m plot was answered from the ropeway row.
     const useRow = c.uses.length > 0 && ranked.some((h) => h.quality === 3 && h.useScore === 2)
+    if (stateAnswers) modelDocsHidden = true
     return ranked.filter((h) => {
       if (stateAnswers && documentPriority(h.fileName) <= 1) return false
       if (useRow && h.quality === 3 && h.useScore < 2) return false
@@ -977,9 +980,19 @@ async function searchConstrainedInner(
         merged.push(h)
       }
     }
+    // F-06: with RAG_MATCHER_KEEP_PROSE=1, keep the best prose passages (they passed
+    // mightMatch) behind the matched rows so a clause or proviso can surface.
+    const final = keepProseOn()
+      ? mergeMatchedWithProse(
+        merged,
+        selectProseCandidates(candidates, { hasRows: hasRowStructure, hideModelDocs: modelDocsHidden, priorityOf: documentPriority }, (h) => h.text).map((h) => ({ ...h, order: 0, tieBreak: 0, useScore: 0, quality: 0 })) as Passing[],
+        max,
+        (h) => passageKey(h.server, h.path, h.chunkIndex),
+      )
+      : merged
     const missing = topicSets.length > 1 ? constraints.topics.filter((_, i) => perTopic[i]!.length === 0) : []
     return {
-      hits: merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
+      hits: final.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
       constraints,
       allMatched: missing.length === 0,
       ...(missing.length ? { missingTopics: missing } : {}),

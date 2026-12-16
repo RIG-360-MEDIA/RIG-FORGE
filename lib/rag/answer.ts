@@ -27,7 +27,8 @@ import { embedQuery } from './embeddings'
 import { QUOTE_GAP, findSpan, tidy } from './highlight'
 import { BYLAWS_COLLECTION, COLLECTION, listDocumentHeads, listDocumentPassages, listDocumentPaths, searchChunksConstrained, type ChunkPayload } from './qdrant'
 import { analyzeQuery, describeConstraints, documentPriority, isConstrained, isDraftDocument, MAX_FAR, type QueryConstraints } from './query-match'
-import { allStatesOnlyScope, allStatesScope, centralScope, isModelRegulation, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
+import { stateScopeLine, stateVerifyScopeLine } from './state-prompt'
+import { allStatesOnlyScope, allStatesScope, centralScope, isCentralDocument, isModelRegulation, stateIncludesCentral, stateOfPath, stateScope, statesOf, statesWithOwnDocuments } from './regions'
 import { documentYear } from './years'
 import { classifyRoute, sourceOfClass } from './router'
 import { placeOf } from './place'
@@ -478,7 +479,8 @@ export function plotUnits(question: string): string {
 /** Whose rules a passage is. With a state chosen: that state's (the only
  * kind searched then; see stateScope). With "All states": each passage's own
  * state, so figures of different states are never mixed up. */
-function stateLabel(p: RagPassage, state?: string, area?: BylawsArea): string {
+export function stateLabel(p: RagPassage, state?: string, area?: BylawsArea): string {
+  if (state && stateIncludesCentral() && isCentralDocument(p.path)) return ' (central)' // RAG_STATE_INCLUDES_CENTRAL
   if (isModelRegulation(p.path)) return '' // documentKind says what it is
   if (state) return stateOfPath(p.path) === state ? ` (${state} bylaws)` : ''
   if (area === 'all-states') {
@@ -589,7 +591,7 @@ export function buildAnswerMessages(
   // ("for example, a 1,000 sq m plot") and did sums on it.
   const givesArea = analyzeQuery(question).area !== null
   const state = r.state
-    ? `\nThe user chose the state ${r.state}: the question is about ${r.state}, though it may not say so. Every passage below is from ${r.state}'s own documents (its bylaws, development authority regulations or government orders); no national code, BIS model or other state's document was searched. Name ${r.state} and the document in the first sentence. Never add a figure or rule from the NBC, a model regulation or another state, even one you know: only what these ${r.state} passages print.`
+    ? stateScopeLine(r.state)
     : r.area === 'central'
       ? `\nThe user is asking about the central (national) codes. Every passage below is from a national document (the National Building Code, the Model Building Bye-Laws, the BIS model regulations or another central code); no state's bylaws were searched. Answer with the national rule, name the document in the first sentence, and never present it as a particular state's rule.`
       : r.area === 'all-states'
@@ -1063,7 +1065,7 @@ async function gatedStream(
 export function buildVerifyMessages(r: RagRetrieval, question: string, draft: string, orgName: string, issues: string[] = []): ModelMessage[] {
   const latest = Math.max(0, ...r.passages.map((p) => p.year ?? 0))
   const scope = r.state
-    ? `Only ${r.state}'s own documents were searched: the answer must use only them, never the NBC, a model regulation or another state.`
+    ? stateVerifyScopeLine(r.state)
     : r.area === 'central'
       ? 'Only central (national) documents were searched: the answer must never present a figure as a particular state\'s rule.'
       : r.area === 'all-states'

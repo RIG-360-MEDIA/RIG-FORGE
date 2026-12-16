@@ -149,9 +149,28 @@ function isOwnDocument(path: string, state: string): boolean {
  * included), and no other state's documents. A state with none of its own
  * gets an empty scope, which finds nothing: it never widens.
  */
-export function stateScope(paths: string[], state: string): { paths: string[]; preferred: Set<string> } {
+export function stateScope(
+  paths: string[],
+  state: string,
+  includeCentral: boolean = stateIncludesCentral(),
+): { paths: string[]; preferred: Set<string> } {
   const own = paths.filter((p) => isOwnDocument(p, state))
+  // RAG_STATE_INCLUDES_CENTRAL: a state with documents also searches the
+  // central (national) ones, but its own still rank first (preferred). A
+  // state with none of its own stays empty: the flag never widens it.
+  if (includeCentral && own.length) return { paths: [...own, ...paths.filter(isCentralDocument)], preferred: new Set(own) }
   return { paths: own, preferred: new Set(own) }
+}
+
+/**
+ * RAG_STATE_INCLUDES_CENTRAL (default off; on = 1/true): a state search also
+ * covers the central documents (NBC, TCPO MBBL, ECBC ...), labelled as such,
+ * for rules the state bylaws only refer to. Off keeps the state's own
+ * documents only.
+ */
+export function stateIncludesCentral(env: Record<string, string | undefined> = process.env): boolean {
+  const v = env.RAG_STATE_INCLUDES_CENTRAL?.trim().toLowerCase()
+  return v === '1' || v === 'true'
 }
 
 /** The states with documents of their own (not just a BIS model copy), sorted. */

@@ -20,6 +20,7 @@
 import { formatDate, isEstimated } from '@/lib/registry/dates'
 import { REGISTRY_PAYLOAD_KEYS } from '@/lib/registry/payload'
 
+import { isCentralDocument, stateIncludesCentral } from './regions'
 import { listFirstPassagePayloads, type ConstrainedSearchResult, type SearchScope } from './qdrant'
 
 export interface DocVersion {
@@ -169,9 +170,11 @@ const NATIONAL_KINDS = new Set(['national_code', 'model_regulation', 'guidance']
  * Noida's regulations for a Lucknow plot). Documents the registry does not
  * know, or knows without a place, stay. It only ever narrows.
  */
-export function registryStateScope(index: VersionIndex, paths: string[], state: string, city?: string): string[] {
+export function registryStateScope(index: VersionIndex, paths: string[], state: string, city?: string, includeCentral: boolean = stateIncludesCentral()): string[] {
   if (!index.size) return paths
   return paths.filter((p) => {
+    // RAG_STATE_INCLUDES_CENTRAL: a central document is in the scope on purpose, not misfiled.
+    if (includeCentral && isCentralDocument(p)) return true
     const v = index.get(p)
     if (!v) return true
     if (v.docType === 'model_regulation') return false

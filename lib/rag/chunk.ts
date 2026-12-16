@@ -58,16 +58,18 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
   overlapChars = Math.min(Math.max(0, Math.floor(overlapChars)), targetChars - 1)
 
   const paragraphs = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
-  const pieces: string[] = []
+  // `carriesOverlap`: a hard-split continuation already begins with the tail of
+  // the piece before it, so the merge step must not prefix that tail again.
+  const pieces: { text: string; carriesOverlap: boolean }[] = []
   for (const p of paragraphs) {
     if (p.length <= targetChars) {
-      pieces.push(p)
+      pieces.push({ text: p, carriesOverlap: false })
       continue
     }
     for (let i = 0; i < p.length;) {
       let end = boundaryAtOrBefore(p, i + targetChars)
       if (end <= i) end = Math.min(p.length, i + targetChars)
-      pieces.push(p.slice(i, end))
+      pieces.push({ text: p.slice(i, end), carriesOverlap: i > 0 })
       if (end >= p.length) break
       let next = boundaryAtOrBefore(p, end - overlapChars)
       if (next <= i) next = end
@@ -77,12 +79,16 @@ export function chunkText(text: string, targetChars = TARGET_CHARS, overlapChars
 
   const chunks: TextChunk[] = []
   let buf = ''
-  for (const piece of pieces) {
+  for (const { text: piece, carriesOverlap } of pieces) {
     const candidate = buf ? `${buf}\n\n${piece}` : piece
     if (candidate.length > targetChars && buf) {
       chunks.push({ index: chunks.length, text: buf })
-      const tail = buf.slice(boundaryAtOrBefore(buf, Math.max(0, buf.length - overlapChars)))
-      buf = `${tail}\n\n${piece}`
+      if (carriesOverlap) {
+        buf = piece
+      } else {
+        const tail = buf.slice(boundaryAtOrBefore(buf, Math.max(0, buf.length - overlapChars)))
+        buf = `${tail}\n\n${piece}`
+      }
     } else {
       buf = candidate
     }
