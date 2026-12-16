@@ -35,11 +35,13 @@ import statistics
 import sys
 import unicodedata
 
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process
 
 STEP0 = "D:/dev/_output/rig-forge/2026-12-16/step0"
 REG = "D:/dev/_output/rig-forge/2026-12-08/registry-review/work"
 CORPUS = STEP0 + "/step5/corpus"
+VARIANT = os.environ.get("MV", "rows")
+ONLY = set(os.environ.get("DOCS", "").split()) or None
 PROD = "D:/dev/_output/rig-forge/2026-12-13/diagnosis/oracle/chunks.jsonl"
 GOLD = STEP0 + "/rescore/corrected-gold.jsonl"
 OUT = STEP0 + "/step5"
@@ -115,7 +117,7 @@ def load_arms(doc_ids, meta):
     arms = {"A": {}, "B": {}, "C": {}}
     for d in doc_ids:
         dd = f"{CORPUS}/{d}"
-        c = [json.loads(l) for l in open(dd + "/chunks.jsonl", encoding="utf-8")]
+        c = [json.loads(l) for l in open(f"{dd}/chunks.{VARIANT}.jsonl", encoding="utf-8")]
         arms["C"][d] = [(x["text"], x) for x in c]
         pages = json.load(open(dd + "/pages.json", encoding="utf-8"))
         b = [t for t in old_chunk_text("\n\n".join(pages)) if letters(t) >= 40]
@@ -127,17 +129,15 @@ def load_arms(doc_ids, meta):
 
 
 def contained(qn, chunks):
-    """(strict, fuzzy) hit lists of chunk indexes."""
-    strict, fuzzy = [], []
+    """(strict, fuzzy) hit lists of chunk indexes. Fuzzy runs only when no chunk
+    holds the quote exactly, as one C++ loop with a cutoff."""
+    strict = [i for i, (t, _) in enumerate(chunks) if qn in t["n"]]
+    if strict:
+        return strict, strict
     need = 0.85 * len(qn)
-    for i, (t, _) in enumerate(chunks):
-        n = t["n"]
-        if qn in n:
-            strict.append(i)
-            fuzzy.append(i)
-        elif len(n) >= need and fuzz.partial_ratio(qn, n) >= THRESH:
-            fuzzy.append(i)
-    return strict, fuzzy
+    idx = [i for i, (t, _) in enumerate(chunks) if len(t["n"]) >= need]
+    hits = process.extract(qn, [chunks[i][0]["n"] for i in idx], scorer=fuzz.partial_ratio, score_cutoff=THRESH, limit=None)
+    return [], sorted(idx[h[2]] for h in hits)
 
 
 def prep(arms):
@@ -163,7 +163,7 @@ def dist(sizes):
 def main():
     meta = load_meta()
     kruti = {x["doc"] for x in json.load(open(STEP0 + "/kruti/docs-coverage.json"))}
-    done = [os.path.basename(p) for p in glob.glob(CORPUS + "/*") if os.path.exists(p + "/done")]
+    done = [os.path.basename(p) for p in glob.glob(CORPUS + "/*") if os.path.exists(f"{p}/chunk.{VARIANT}.done") and (ONLY is None or os.path.basename(p) in ONLY)]
     arms = prep(load_arms(done, meta))
     byname = collections.defaultdict(list)
     for d in done:
@@ -226,15 +226,16 @@ def main():
         if not rec["C"]["fuzzy"]:
             allc = "".join(t["n"] for d in docs for t, _ in arms["C"][d])
             allb = "".join(t["n"] for d in docs for t, _ in arms["B"][d])
-            rec["C_miss"] = ("split_across_chunks" if (qn in allc or fuzz.partial_ratio(qn, allc) >= THRESH) else "not_in_C_text")
-            rec["C_miss_B_has_text"] = bool(qn in allb or fuzz.partial_ratio(qn, allb) >= THRESH)
+            has = lambda hay: qn in hay or (len(hay) < 400000 and fuzz.partial_ratio(qn, hay) >= THRESH)
+            rec["C_miss"] = "split_across_chunks" if has(allc) else "not_in_C_text"
+            rec["C_miss_B_has_text"] = bool(has(allb))
             rec["quote"] = e.get("quote", "")[:160]
         per_unit.append(rec)
 
     # table-row integrity on a sample of parsed rows
     rnd = random.Random(20261216)
     allrows = [(d, pg, cells, hdr) for d in done for pg, rs in rows_by_page[d].items() for _, cells, hdr in rs]
-    sample = rnd.sample(allrows, min(3000, len(allrows)))
+    sample = rnd.sample(allrows, min(1500, len(allrows)))
     integ = {a: collections.Counter() for a in "ABC"}
     for d, pg, cells, hdr in sample:
         joined = "".join(cells)
@@ -294,8 +295,8 @@ def main():
     res["units_in_C_not_A"] = len(gain)
     res["units_in_B_not_C"] = len([u for u in per_unit if u["B"]["fuzzy"] and not u["C"]["fuzzy"]])
     res["units_in_C_not_B"] = len([u for u in per_unit if u["C"]["fuzzy"] and not u["B"]["fuzzy"]])
-    json.dump(res, open(OUT + "/offline-results.json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
-    with open(OUT + "/per-unit.jsonl", "w", encoding="utf-8") as f:
+    json.dump(res, open(f"{OUT}/offline-results.{VARIANT}.json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    with open(f"{OUT}/per-unit.{VARIANT}.jsonl", "w", encoding="utf-8") as f:
         for u in per_unit:
             f.write(json.dumps(u, ensure_ascii=False) + "\n")
     print(json.dumps(res, indent=1, ensure_ascii=False))

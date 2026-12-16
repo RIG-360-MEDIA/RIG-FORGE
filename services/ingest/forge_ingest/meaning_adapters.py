@@ -171,32 +171,51 @@ def blocks_from_dots(page: dict) -> list:
 
 # -- PyMuPDF (offline evaluation only) --------------------------------------
 
-def _table_plausible(raw: list, bbox: tuple, line_centres: list) -> bool:
-    """Reject a ruling-line table that came out column-major (a few rows whose
-    cells hold many stacked lines) or with far fewer rows than text lines
-    (the tables.py rows_missing check): the page text is kept instead."""
+def _norm_tokens(s: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", digits(s).lower()))
+
+
+def _table_plausible(raw: list, bbox: tuple, lines: list, min_fidelity: float = 0.9) -> bool:
+    """Reject a ruling-line table that does not reproduce the page's own text:
+    column-major output (a few rows whose cells hold many stacked lines), far
+    fewer rows than text lines (tables.py rows_missing), or cell text, read row
+    by row, that disagrees with the PDF text lines inside the box (the table
+    fidelity check; measured: cell grids of tables with split rows lost quotes
+    that the plain text held). The page text then stays text, in line order.
+    lines = [(cx, cy, text)] of the page in PDF order."""
     stacked = sum(1 for r in raw for c in r if c and c.count("\n") >= 3)
     if len(raw) <= 3 and stacked >= 2:
         return False
-    lines = sum(1 for cx, cy in line_centres if bbox[0] <= cx <= bbox[2] and bbox[1] <= cy <= bbox[3])
-    return not (lines >= 12 and len(raw) < max(3.0, 0.15 * lines))
+    inside = [t for cx, cy, t in lines if bbox[0] <= cx <= bbox[2] and bbox[1] <= cy <= bbox[3]]
+    if len(inside) >= 12 and len(raw) < max(3.0, 0.15 * len(inside)):
+        return False
+    if not inside:
+        return True
+    from rapidfuzz import fuzz
+    cells = _norm_tokens(" ".join(c or "" for r in raw for c in r))
+    text = _norm_tokens(" ".join(inside))
+    if not cells or not text:
+        return True
+    return fuzz.ratio(cells, text) >= min_fidelity * 100
 
 
 def blocks_from_fitz_page(page, page_no: int, text_override: str | None = None, tables: bool = True) -> list:
     """A text-layer page with layout: heading by font size / caps, tables by
-    ruling lines. With text_override (Kruti-converted text) the page goes
-    through blocks_from_plain_text (tables are lost on those pages)."""
+    ruling lines. Blocks keep the PDF's own order (re-sorting by position
+    scrambled the rows of unruled tables: measured against the plain text
+    order); a detected table is placed where its first block was. With
+    text_override (Kruti-converted text) the page goes through
+    blocks_from_plain_text (tables are lost on those pages)."""
     if text_override is not None:
         return blocks_from_plain_text(text_override, page_no)
-    out: list = []
-    boxes = []
-    d = page.get_text("dict", sort=True)
-    line_centres = [((l["bbox"][0] + l["bbox"][2]) / 2, (l["bbox"][1] + l["bbox"][3]) / 2)
-                    for b in d["blocks"] if b.get("type") == 0 for l in b["lines"]]
+    d = page.get_text("dict")
+    tblocks = [b for b in d["blocks"] if b.get("type") == 0]
+    line_centres = [((l["bbox"][0] + l["bbox"][2]) / 2, (l["bbox"][1] + l["bbox"][3]) / 2, "".join(sp["text"] for sp in l["spans"]))
+                    for b in tblocks for l in b["lines"]]
+    found: list = []  # (bbox, Block)
     if tables and len(page.get_drawings()) >= 8:  # ruling lines needed; skipping line-free pages is only a speed-up
         try:
-            found = page.find_tables()
-            for t in found.tables:
+            for t in page.find_tables().tables:
                 raw = t.extract()
                 if not _table_plausible(raw, tuple(t.bbox), line_centres):
                     continue  # the page text stays as text (rows in line order)
@@ -206,22 +225,23 @@ def blocks_from_fitz_page(page, page_no: int, text_override: str | None = None, 
                     ncols = max(len(r) for r in rows)
                     rows = [r + [""] * (ncols - len(r)) for r in rows]
                     bb = tuple(t.bbox)
-                    boxes.append(bb)
-                    out.append((bb[1], bb[0], Block(TABLE, page_no, "", bb, 0, Table(page_no, page_no, rows, 0, ncols, "", 1, [(page_no, bb)]))))
+                    found.append((bb, Block(TABLE, page_no, "", bb, 0, Table(page_no, page_no, rows, 0, ncols, "", 1, [(page_no, bb)]))))
         except Exception:
             pass
-    sizes = [s["size"] for b in d["blocks"] if b.get("type") == 0 for l in b["lines"] for s in l["spans"] for _ in s["text"]]
-    sizes.sort()
+    sizes = sorted(s["size"] for b in tblocks for l in b["lines"] for s in l["spans"] for _ in s["text"])
     body = sizes[len(sizes) // 2] if sizes else 10.0
-    for b in d["blocks"]:
-        if b.get("type") != 0:
-            continue
+    out: list = []
+    placed = set()
+    for b in tblocks:
         x0, y0, x1, y1 = b["bbox"]
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        if any(t[0] <= cx <= t[2] and t[1] <= cy <= t[3] for t in boxes):
+        hit = next((i for i, (bb, _) in enumerate(found) if bb[0] <= cx <= bb[2] and bb[1] <= cy <= bb[3]), None)
+        if hit is not None:
+            if hit not in placed:
+                placed.add(hit)
+                out.append(found[hit][1])
             continue
-        lines = []
-        big = bold = n = 0
+        lines, big, bold, n = [], 0, 0, 0
         for l in b["lines"]:
             lines.append("".join(s["text"] for s in l["spans"]))
             for s in l["spans"]:
@@ -236,9 +256,8 @@ def blocks_from_fitz_page(page, page_no: int, text_override: str | None = None, 
             continue
         flat = " ".join(text.split())
         if n and len(flat) <= 100 and (big / n > 0.6 or bold / n > 0.8):
-            out.append((y0, x0, Block(HEADING, page_no, flat, (x0, y0, x1, y1))))
+            out.append(Block(HEADING, page_no, flat, (x0, y0, x1, y1)))
         else:
-            for blk in blocks_from_plain_text(text, page_no, (x0, y0, x1, y1)):
-                out.append((y0, x0, blk))
-    out.sort(key=lambda t: (round(t[0] / 4), t[1]))
-    return [b for _, _, b in out]
+            out.extend(blocks_from_plain_text(text, page_no, (x0, y0, x1, y1)))
+    out.extend(found[i][1] for i in range(len(found)) if i not in placed)
+    return out

@@ -51,6 +51,7 @@ class Config:
     min_lead_chars: int = 160  # shorter than this, a clause leads the next one
     small_table_chars: int = 1000
     small_table_rows: int = 12
+    row_group_chars: int = 0  # 0: one chunk per row. >0: consecutive rows packed up to this size, header repeated once
     row_line_chars: int = 500  # the raw 'Row:' line is written only for rows up to this size
     max_row_chars: int = 2400  # a longer row is split by sentences, flagged
     parent_chars: int = 4500
@@ -84,6 +85,7 @@ class MChunk:
     parent_id: str = ""
     table_id: str = ""
     row_index: int = -1
+    row_end: int = -1
     columns: list = field(default_factory=list)
     caption: str = ""
     lang: str = "en"
@@ -649,14 +651,44 @@ class _Builder:
                      extra_header=extra, table_id=tid, columns=cols, caption=caption, header_missing=not cols)
             self.fix_pages(t)
             return
-        group = ""
+        group, pack, pack_len = "", [], 0
+
+        def flush_pack():
+            nonlocal pack, pack_len
+            if len(pack) == 1:
+                self.row_chunk(pack[0][1], pack[0][0], cols, caption, pack[0][2], tid, labels, boxes, t, extra, carried)
+            elif pack:
+                self.rows_chunk(pack, cols, caption, tid, labels, boxes, t, extra)
+            pack, pack_len = [], 0
+
         for r, row in enumerate(body):
             if _row_skip(row):
                 continue
             if _is_group_row(row, t.ncols):
+                flush_pack()
                 group = " ".join(row[0].split())
                 continue
-            self.row_chunk(row, r, cols, caption, group, tid, labels, boxes, t, extra, carried)
+            rl = len(" | ".join(row)) + 8
+            if self.cfg.row_group_chars <= 0:
+                self.row_chunk(row, r, cols, caption, group, tid, labels, boxes, t, extra, carried)
+                continue
+            if pack and (pack_len + rl > self.cfg.row_group_chars or pack[0][2] != group):
+                flush_pack()
+            pack.append((r, row, group))
+            pack_len += rl
+        flush_pack()
+
+    def rows_chunk(self, pack, cols, caption, tid, labels, boxes, t, extra):
+        """Consecutive short rows in one chunk: caption, group and column names
+        once, then one 'Row:' line per row. Never splits a row."""
+        pre = ([caption] if caption else []) + ([f"Group: {pack[0][2]}"] if pack[0][2] else []) + (["Columns: " + " | ".join(cols)] if cols else [])
+        lines = ["Row: " + " | ".join(" ".join(c.split()) for c in row) for _, row, _ in pack]
+        c = self.add("table_row", "\n".join(pre + lines), labels, [(t.page_start, boxes[0][1] if boxes else ())], parent_id=tid,
+                     extra_header=extra, table_id=tid, row_index=pack[0][0], columns=cols, caption=caption, header_missing=not cols)
+        if c is not None:
+            c.row_end = pack[-1][0]
+            c.page, c.page_end = t.page_start, t.page_end
+            c.anchors = _union(boxes)
 
     def fix_pages(self, t: Table):
         c = self.chunks[-1]

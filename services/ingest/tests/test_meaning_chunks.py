@@ -286,3 +286,16 @@ def test_long_row_is_written_once_not_twice():
     long = [c for c in res.chunks if c.row_index == 3]
     assert len(long) == 1 and long[0].text.count("Shaft running off center") == 40
     assert len(long[0].text) < 2300 and "Row:" not in long[0].text
+
+
+def test_row_groups_pack_consecutive_rows_with_the_header_once():
+    cfg = M.Config(row_group_chars=400)
+    res = M.chunk_blocks([_big_table(30)], META, cfg)
+    rows = [c for c in res.chunks if c.kind == "table_row"]
+    assert 1 < len(rows) < 30
+    assert all(c.text.count("Columns:") == 1 and "Front setback (m)" in c.text for c in rows)
+    seen = [i for c in rows for i in range(c.row_index, c.row_end + 1)] if all(c.row_end >= 0 for c in rows if c.row_end != c.row_index) else None
+    for i in range(30):
+        cell = f">{100 + 50 * i} to {150 + 50 * i} | {3 + i % 3}.0 | 1.{i % 9}5"
+        assert sum(c.text.count(cell) for c in rows) == 1  # each row once, whole
+    assert all(len(c.text) <= 400 + 200 for c in rows)
