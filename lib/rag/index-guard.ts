@@ -55,6 +55,8 @@ export interface WritableChunk {
   chunkIndex: number
   text: string
   vector: number[]
+  /** Extra payload fields of this chunk (e.g. `page`, `reader` for scanned documents). Never overrides the chunk's own fields. */
+  extra?: Record<string, unknown>
 }
 
 export interface WritePoint {
@@ -163,7 +165,7 @@ function densePoint(c: WritableChunk, d: WriteDeps): WritePoint {
   return {
     id: d.idOf(c),
     vector: c.vector,
-    payload: { organizationId: c.organizationId, server: c.server, path: c.path, fileName: c.fileName, chunkIndex: c.chunkIndex, text: c.text },
+    payload: { ...(c.extra ?? {}), organizationId: c.organizationId, server: c.server, path: c.path, fileName: c.fileName, chunkIndex: c.chunkIndex, text: c.text },
   }
 }
 
@@ -255,6 +257,7 @@ export async function writeChunks(chunks: WritableChunk[], collection: string, d
       payload: {
         ...carried,
         ...reg,
+        ...(c.extra ?? {}),
         organizationId: c.organizationId, server: c.server, path: c.path, fileName: c.fileName,
         chunkIndex: c.chunkIndex, text: c.text, textHash: textHashOf(c.text),
       },

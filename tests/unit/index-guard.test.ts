@@ -219,3 +219,15 @@ test('SPARSE PATH: large documents are written in batches of 256', async () => {
   await writeChunks(Array.from({ length: 600 }, (_, i) => chunk(i)), 'c', d)
   assert.deepEqual(writer.upserts.map((u) => u.points.length), [256, 256, 88])
 })
+
+test('extra chunk fields (page) are written on both paths and never override the chunk\'s own fields', async () => {
+  const withExtra = { ...chunk(0), extra: { page: 7, reader: 'ocr-dots', text: 'HIJACK' } }
+  const dense = deps(DENSE_ONLY)
+  await writeChunks([withExtra], 'nas_documents', dense.d)
+  assert.equal(dense.writer.upserts[0]!.points[0]!.payload.page, 7)
+  assert.equal(dense.writer.upserts[0]!.points[0]!.payload.text, 'passage 0 setback rules')
+  const sp = deps(HYBRID, { env: { RAG_INDEX_WRITE_SPARSE: '1', RAG_INDEX_SPARSE_AVGDL: '90' } })
+  await writeChunks([withExtra], 'bylaws_hybrid', sp.d)
+  const pl = sp.writer.upserts[0]!.points[0]!.payload
+  assert.equal(pl.page, 7); assert.equal(pl.reader, 'ocr-dots'); assert.equal(pl.text, 'passage 0 setback rules')
+})
