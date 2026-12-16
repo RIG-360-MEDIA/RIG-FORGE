@@ -25,6 +25,7 @@ import { liveDeps } from './qdrant-deps'
 import { retrieveV2, type V2Deps } from './retrieve-v2'
 import { v2Settings } from './settings'
 import type { RetrieveV2Result, UnitPayload } from './types'
+import { pageFields } from '../citations/page-map'
 
 export interface RetrievalV2Info {
   degraded: boolean
@@ -88,6 +89,7 @@ function toPassage(p: UnitPayload, score: number, versions: VersionIndex, c: Ret
     ...(f.matchedRow ? { matchedRow: f.matchedRow } : {}),
     ...(f.section ? { section: f.section } : {}),
     ...(f.values ? { values: f.values } : {}),
+    ...pageFields(p),
   }
 }
 

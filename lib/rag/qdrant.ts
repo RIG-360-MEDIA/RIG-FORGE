@@ -216,6 +216,11 @@ export interface ChunkPayload {
   fileName: string
   chunkIndex: number
   text: string
+  /** PDF page of the passage, when the index carries it (Step 5 chunker, or lib/rag/citations/page-plan.ts). */
+  page?: number
+  pageEnd?: number
+  /** {pdf, page, bbox} of the passage in the source PDF (Step 5 chunker). */
+  anchor?: unknown
 }
 
 /** Points per upsert request. Qdrant rejects a request body over 32 MB; at

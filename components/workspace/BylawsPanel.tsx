@@ -11,6 +11,7 @@ import { parseClarifyTurn } from '@/lib/ui/p5/clarify-turn'
 import { useP5Features } from '@/lib/ui/p5/use-p5-flags'
 import BylawsDocumentList, { documentDateText } from '@/components/workspace/BylawsDocumentList'
 import PassageText from '@/components/workspace/PassageText'
+import { CitationList, NotFoundCard, type AnswerCitation, type NotFoundInfo } from '@/components/workspace/CitationList'
 import { tidy } from '@/lib/rag/highlight'
 import { stateOfPath } from '@/lib/rag/regions'
 
@@ -134,6 +135,9 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
   const [asked, setAsked] = useState('')
   // The documents the answer cited (the "sources" frame).
   const [sources, setSources] = useState<AnswerSource[]>([])
+  // RAG_CITATIONS: document + edition + page + quote per cited passage, or the not-found card.
+  const [citations, setCitations] = useState<AnswerCitation[]>([])
+  const [notFound, setNotFound] = useState<NotFoundInfo | null>(null)
   // The answer's query log row, for thumbs up/down (gap G4).
   const [queryLogId, setQueryLogId] = useState<string | null>(null)
   // What the server is doing before the answer arrives ("status" frames).
@@ -176,7 +180,7 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
     if (!query) return
     const id = ++searchId.current
     const chosen = central ? '' : state
-    setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setQueryLogId(null); setStatus(''); setSources([]); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
+    setLoading(true); setErr(null); setNotConfigured(false); setAnswer(''); setQueryLogId(null); setStatus(''); setSources([]); setCitations([]); setNotFound(null); setGeneral(false); setMatches(null); setMeta(null); setAsked(query); setAskedState(chosen)
     try {
       const res = await fetch('/api/nas/bylaws/answer', {
         method: 'POST',
@@ -203,6 +207,10 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
           setSources([])
         } else if (f.type === 'sources') {
           setSources(Array.isArray(f.sources) ? (f.sources as AnswerSource[]) : [])
+        } else if (f.type === 'citations') {
+          setCitations(Array.isArray(f.citations) ? (f.citations as AnswerCitation[]) : [])
+        } else if (f.type === 'not_found') {
+          setNotFound({ text: String(f.text ?? ''), suggestion: typeof f.suggestion === 'string' ? f.suggestion : null, searched: (f.searched as NotFoundInfo['searched']) ?? { documents: [], states: [] } })
         } else if (f.type === 'text') {
           setAnswer((a) => a + String(f.delta ?? ''))
         } else if (f.type === 'done') {
@@ -285,9 +293,10 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
               {matches.length} result{matches.length === 1 ? '' : 's'} for “{asked}”
               {central ? <> in the central codes only</> : askedState ? <> in {askedState}&apos;s own bylaws only</> : <> in state bylaws (all states)</>}
             </>}</span>
-            <button onClick={() => { searchId.current++; setMatches(null); setMeta(null); setAnswer(''); setSources([]); setGeneral(false); setAnswering(false) }} className="hover:text-text-primary">✕ clear</button>
+            <button onClick={() => { searchId.current++; setMatches(null); setMeta(null); setAnswer(''); setSources([]); setCitations([]); setNotFound(null); setGeneral(false); setAnswering(false) }} className="hover:text-text-primary">✕ clear</button>
           </div>
-          {(answer || answering) && (
+          {notFound && <div className="px-3 py-3"><NotFoundCard info={notFound} /></div>}
+          {!notFound && (answer || answering) && (
             <div className="px-3 py-3 text-sm text-text-primary space-y-2">
               <p className="text-xs font-medium text-text-secondary">Answer</p>
               {answer ? (
@@ -304,7 +313,8 @@ export default function BylawsPanel({ mode = 'states' }: { mode?: 'states' | 'ce
               ) : (
                 <p className="text-xs text-text-secondary">{status || 'Writing an answer…'}</p>
               )}
-              {!general && sources.length > 0 && (
+              {!general && citations.length > 0 && <CitationList citations={citations} />}
+              {!general && citations.length === 0 && sources.length > 0 && (
                 <div className="space-y-2 pt-1">
                   <p className="text-xs font-medium text-text-secondary">Sources</p>
                   {sources.map((s) => (

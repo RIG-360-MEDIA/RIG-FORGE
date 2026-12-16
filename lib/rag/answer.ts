@@ -41,6 +41,9 @@ import { currentAnswerHooks } from './answer-precedence'
 import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
 import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
+import { citationsOn } from './citations/flag'
+import { CITATIONS_CONTRACT, isNotFoundMarker } from './citations/not-found'
+import { pageFields } from './citations/page-map'
 
 export type RagSource = 'bylaws' | 'nas'
 
@@ -236,6 +239,10 @@ export interface RagPassage extends PassageVersion {
   values?: string
   /** The document's year, when known (lib/rag/years.ts): answers prefer the latest. */
   year?: number
+  /** PDF page (from the index payload) and the passage's anchor in the PDF; absent on today's index (lib/rag/citations). */
+  page?: number
+  pageEnd?: number
+  anchor?: unknown
 }
 
 export interface RagRetrieval {
@@ -341,6 +348,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
       ...('matchedRow' in h && h.matchedRow ? { matchedRow: h.matchedRow as string } : {}),
       ...('section' in h && h.section ? { section: h.section as string } : {}),
       ...('values' in h && h.values ? { values: h.values as string } : {}),
+      ...pageFields(h),
     }
   }
   const passages = hits.map(toPassage)
@@ -568,6 +576,18 @@ export const NO_ANSWER = 'NOT_IN_DOCUMENTS'
  * question as asked.
  */
 export function buildAnswerMessages(
+  r: RagRetrieval,
+  question: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  orgName: string,
+): ModelMessage[] {
+  const messages = buildAnswerMessagesBase(r, question, history, orgName)
+  // RAG_CITATIONS=1 (lib/rag/citations): the citation + NOT_FOUND contract is appended to the system prompt; off: unchanged.
+  if (!citationsOn() || r.source !== 'bylaws') return messages
+  return messages.map((m) => (m.role === 'system' && typeof m.content === 'string' ? { ...m, content: `${m.content}\n${CITATIONS_CONTRACT}` } : m))
+}
+
+function buildAnswerMessagesBase(
   r: RagRetrieval,
   question: string,
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
@@ -1133,7 +1153,7 @@ async function streamFromPassages(
   // cross-check, which answers the parts the passages give ("compare the 2011
   // and the current setback" was refused whole because the 2011 row was not
   // found, though the current one was). Otherwise it is final.
-  const draftRefused = draftText.startsWith(NO_ANSWER)
+  const draftRefused = draftText.startsWith(NO_ANSWER) || (citationsOn() && isNotFoundMarker(draftText))
   if (draftRefused && !(r.allMatched && r.passages.length)) return null
   const cleanDraft = draftRefused ? NO_ANSWER : draftText.replace(NO_ANSWER, '').trim()
 

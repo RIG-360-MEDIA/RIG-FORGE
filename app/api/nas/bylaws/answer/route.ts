@@ -9,7 +9,10 @@ import { getOrgId } from '@/lib/tenant-context'
 import { getOrgIdentity } from '@/lib/org-branding'
 import { isAssistantEnabled } from '@/lib/llm/provider'
 import { isBylawsIndexingEnabled } from '@/lib/rag/index-bylaws-file'
-import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, retrieve, widerRetrieval } from '@/lib/rag/answer'
+import { type RagRetrieval, answerNeverNotFound, answerReferences, bylawsStates, downloadUrl, retrieve, widerRetrieval } from '@/lib/rag/answer'
+import { citationsOn } from '@/lib/rag/citations/flag'
+import { citedPayload } from '@/lib/rag/citations/finalize'
+import { NOT_FOUND_MARKER } from '@/lib/rag/citations/not-found'
 import { logRagQuery } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
 
@@ -25,6 +28,11 @@ export const runtime = 'nodejs'
 //   {"type":"text","delta":"..."}                                          the answer (cross-checked), as it is written
 //   {"type":"sources","sources":[{n,fileName,section,quote,pdfUrl,sourceUrl}]}  the documents it cited
 //   {"type":"done","provider":...,"model":...,"queryLogId":...}            last (queryLogId for feedback)
+//
+// RAG_CITATIONS=1 (lib/rag/citations; default off, then none of this changes): the answer is held until it is
+// checked, and then ONE of
+//   {"type":"citations","citations":[{n,file,edition,page,pageEnd,pageLabel,quote,score,pdfUrl}]}   after the text
+//   {"type":"not_found","reason":...,"text":...,"suggestion":...,"searched":{documents,states,scope}}  instead of the text
 //
 // When neither this search nor a wider second one answers the question, the
 // reply says so and what was searched ("notfound" frame first); it is never
@@ -68,9 +76,14 @@ export async function POST(request: NextRequest): Promise<Response> {
   const orgId = getOrgId()
 
   const encoder = new TextEncoder()
+  const cite = citationsOn()
+  const minScore = Number(process.env.RAG_CITATIONS_MIN_SCORE ?? process.env.RAG_MIN_SCORE ?? 0)
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const write = (frame: object) => controller.enqueue(encoder.encode(JSON.stringify(frame) + '\n'))
+      // With citations the answer is not shown until it has been checked against its passages.
+      let held = ''
+      const emitText = (delta: string) => { if (cite) held += delta; else write({ type: 'text', delta }) }
       try {
         write({ type: 'matches', ...matchesFrame(retrieval) })
         let meta = null
@@ -83,10 +96,10 @@ export async function POST(request: NextRequest): Promise<Response> {
             question: query,
             history: [],
             orgName: brand.appName,
-            emit: (delta) => write({ type: 'text', delta }),
+            emit: emitText,
             // The wider search's passages, which its answer's citations refer to.
             onSecond: (r) => write({ type: 'matches', ...matchesFrame(r) }),
-            onNotFound: () => write({ type: 'notfound' }),
+            onNotFound: () => { if (!cite) write({ type: 'notfound' }) },
             // "Reading the bylaws…", "Cross-checking the answer against the latest bylaws…".
             onStatus: (text) => write({ type: 'status', text }),
           })
@@ -94,7 +107,20 @@ export async function POST(request: NextRequest): Promise<Response> {
           // Written from the documents: the ones it cited, with their exact
           // lines, clause and page. Never sent for an answer written without them.
           let cited = 0
-          if (out.retrieval && out.text.trim()) {
+          let citedOutcome: 'answered' | 'not_found' | null = null
+          const decision = cite && (out.text.trim() || out.notFound)
+            ? citedPayload({ question: query, draft: out.notFound ? NOT_FOUND_MARKER : held || out.text, retrieval: out.retrieval ?? retrieval, minScore, pageMap: null })
+            : null
+          if (decision?.outcome === 'not_found') {
+            citedOutcome = 'not_found'
+            write({ type: 'not_found', reason: decision.reason, text: decision.text, suggestion: decision.suggestion, searched: decision.searched })
+          } else if (decision?.outcome === 'answered') {
+            citedOutcome = 'answered'
+            cited = decision.citations.length
+            write({ type: 'text', delta: decision.text })
+            write({ type: 'citations', citations: decision.citations.map((c) => ({ ...c, pdfUrl: `${downloadUrl({ server: out.retrieval!.passages[c.n - 1]!.server, path: c.path })}${c.page ? `#page=${c.page}` : ''}` })) })
+            write({ type: 'sources', sources: answerReferences(out.text, out.retrieval!.passages, 'bylaws') })
+          } else if (out.retrieval && out.text.trim()) {
             const sources = answerReferences(out.text, out.retrieval.passages, 'bylaws')
             cited = sources.length
             write({ type: 'sources', sources })
@@ -107,7 +133,7 @@ export async function POST(request: NextRequest): Promise<Response> {
           }
           queryLogId = logRagQuery({
             organizationId: orgId, userId: rlClaims.userId, route: 'bylaws_tab', source: 'bylaws', question: query,
-            outcome: out.notFound ? 'not_found' : out.text.trim() ? 'answered' : 'no_provider',
+            outcome: out.notFound || citedOutcome === 'not_found' ? 'not_found' : out.text.trim() ? 'answered' : 'no_provider',
             retrieval: out.retrieval ?? retrieval, cited, provider: meta?.provider ?? null, model: meta?.model ?? null,
             latencyMs: Date.now() - startedAt,
           })
