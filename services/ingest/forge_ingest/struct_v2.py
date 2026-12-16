@@ -46,6 +46,19 @@ class GarbledPrefixError(RuntimeError):
     pass
 
 
+class NoTextError(RuntimeError):
+    """A file with no indexable text: listed with its reason, not indexed (gap E6)."""
+
+
+def require_units(units: list, pages: list):
+    """0 units is a build failure that names why (page routes), before the projection is asked."""
+    if units:
+        return
+    routes = Counter((p or {}).get("r") for p in pages or [])
+    detail = ", ".join(f"{r}: {n}" for r, n in sorted(routes.items(), key=lambda x: (-x[1], str(x[0]))))
+    raise NoTextError(f"0 units: {len(pages or [])} pages ({detail})")
+
+
 def enabled() -> bool:
     return os.environ.get("FORGE_STRUCT_V2", "0").strip() == "1"
 
@@ -251,6 +264,7 @@ def stats(units: list, tables: list) -> dict:
         "tables": len(tables), "tables_review": sum(1 for t in tables if t["issues"]),
         "tables_header_carried": sum(1 for t in tables if t.get("header_carried")),
         "garbled_prefixes": garble.count(u.prefix for u in units),
+        "garbled_clause_units": sum(1 for u in units if any(garble.garbled(c) for c in u.clause_path)),
         "langs": dict(Counter(u.lang for u in units)),
     }
 

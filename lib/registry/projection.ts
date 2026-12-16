@@ -15,6 +15,7 @@
  */
 import { createHash } from 'node:crypto'
 
+import { garbled } from './garble'
 import { REGISTRY_PAYLOAD_KEYS, registryPayloads, type RegistryPayload, type RegistryRow } from './payload'
 
 export class ProjectionInvariantError extends Error {
@@ -199,18 +200,31 @@ export function collapseCopies(points: ProjectedPayload[], docs: Map<string, Pro
 
 const short = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`)
 
-/** "[title | state | kind | year | clause > path]" from approved fields and the clause path only. */
+/**
+ * "[title | state | kind | year | clause > path]" from approved fields and the clause path only.
+ * A garbled value or clause-path segment (garble.ts) is left out, never embedded
+ * (ST2.06.02 "garbled title input -> prefix without it"): in the S2.06 build the
+ * garbled BIS SP 73 Hindi title was a heading in 18 state copies' clause paths.
+ * The clause path itself keeps the source text.
+ */
 export function contextPrefix(doc: ProjectionDoc, clausePath: string[]): string {
   const a = doc.approved
-  const title = a.titleEn?.trim() || a.title?.trim() || null
-  const parts = [
-    title ? short(title, 70) : null,
-    a.jurisdictionState?.trim() || null,
-    a.instrumentKind?.trim() || null,
-    a.year ? String(a.year) : null,
-    clausePath.length ? clausePath.slice(-3).map((c) => short(c.trim(), 50)).join(' > ') : null,
-  ].filter((x): x is string => !!x)
-  return parts.length ? `[${parts.join(' | ')}]` : ''
+  const clean = (v: string | null | undefined) => {
+    const t = v?.trim()
+    return t && !garbled(t) ? t : null
+  }
+  const title = clean(a.titleEn) || clean(a.title)
+  const path = clausePath.filter((c) => !garbled(c)).slice(-3)
+  const fields = [title ? short(title, 70) : null, clean(a.jurisdictionState), clean(a.instrumentKind), a.year ? String(a.year) : null]
+  const render = (parts: Array<string | null>) => {
+    const kept = parts.filter((x): x is string => !!x)
+    return kept.length ? `[${kept.join(' | ')}]` : ''
+  }
+  const full = render([...fields, path.length ? path.map((c) => short(c.trim(), 50)).join(' > ') : null])
+  // Segments clean one by one can still read as garbled together (a repeated run in two segments): then no clause path.
+  if (!garbled(full)) return full
+  const noPath = render(fields)
+  return garbled(noPath) ? '' : noPath
 }
 
 function check(cond: unknown, msg: string): asserts cond {

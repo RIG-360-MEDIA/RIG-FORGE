@@ -37,3 +37,10 @@ test('context prefix leaves out a garbled approved title', () => {
   const d = projectionDocs([row('t', { approved: { title: GARBLED_BIS, jurisdictionState: 'Kerala' } })]).get('t')!
   assert.equal(contextPrefix(d, ['3.4 Setbacks']), '[Kerala | 3.4 Setbacks]')
 })
+
+test('context prefix is never garbled as a whole, even when each segment is clean', () => {
+  const d = projectionDocs([row('w', { approved: { jurisdictionState: 'Kerala' } })]).get('w')!
+  // One repeated run per segment is clean; two in one prefix read as garbled.
+  assert.ok(!garbled('कमलकमल') && garbled('कमलकमल > जलजजलज'))
+  assert.equal(contextPrefix(d, ['कमलकमल', 'जलजजलज']), '[Kerala]')
+})

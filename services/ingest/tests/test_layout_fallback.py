@@ -16,25 +16,25 @@ MAP_TEXT = "LEGEND\n\nResidential  Commercial  Industrial  Recreational green\n\
 
 def test_empty_layout_page_keeps_page_text(monkeypatch):
     monkeypatch.setenv("FORGE_STRUCT_V2", "1")
-    rec = {0: {"p": 1, "r": "keep", "why": "clean text layer"}, 1: {"p": 2, "r": "keep", "why": "clean text layer"}}
+    rec = [{"p": 1, "r": "keep", "why": "clean text layer"}, {"p": 2, "r": "keep", "why": "clean text layer"}]
     got = [Block(TEXT, 2, "Setbacks shall be as in the table below.")]
     out = PL.fill_empty_layout_pages([0, 1], got, {0: MAP_TEXT, 1: "Setbacks shall be as in the table below."}, rec)
     assert [b.page for b in out if b.page == 1], "page 1 had no layout block and must keep its text"
     assert any("Residential" in b.text for b in out if b.page == 1)
-    assert [b for b in out if b.page == 2] == got  # pages with layout blocks are untouched
+    assert [b for b in out if b.page == 2] == []  # only blocks for empty pages are returned; pages with layout blocks get none
     assert "page text used" in rec[0]["why"] and rec[1]["why"] == "clean text layer"
 
 
 def test_no_fallback_for_pages_without_words(monkeypatch):
     monkeypatch.setenv("FORGE_STRUCT_V2", "1")
-    rec = {0: {"p": 1, "r": "keep", "why": "clean text layer"}}
+    rec = [{"p": 1, "r": "keep", "why": "clean text layer"}]
     assert PL.fill_empty_layout_pages([0], [], {0: "52 51 53\n\n50"}, rec) == []
     assert rec[0]["why"] == "clean text layer"
 
 
 def test_fallback_off_without_struct_v2(monkeypatch):
     monkeypatch.delenv("FORGE_STRUCT_V2", raising=False)
-    rec = {0: {"p": 1, "r": "keep", "why": "clean text layer"}}
+    rec = [{"p": 1, "r": "keep", "why": "clean text layer"}]
     assert PL.fill_empty_layout_pages([0], [], {0: MAP_TEXT}, rec) == []
 
 
