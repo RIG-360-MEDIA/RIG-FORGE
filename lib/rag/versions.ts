@@ -20,6 +20,8 @@
 import { formatDate, isEstimated } from '@/lib/registry/dates'
 import { REGISTRY_PAYLOAD_KEYS } from '@/lib/registry/payload'
 
+import { amendsOf, editionPolicyEnabled, insertAmendments, namesOlderEdition, pullTargets, type Env } from './edition/policy'
+
 import { listFirstPassagePayloads, type ConstrainedSearchResult, type SearchScope } from './qdrant'
 
 export interface DocVersion {
@@ -61,6 +63,8 @@ export interface PassageVersion {
   amendedBy?: string[]
   latestInFamily?: boolean
   familyId?: string
+  /** RAG_EDITION_POLICY: the editions in force this document amends (lib/rag/edition/policy.ts amendsOf). */
+  amends?: string[]
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
@@ -295,7 +299,43 @@ export async function searchLatestFirst(opts: {
   scope?: SearchScope
   allPaths?: string[]
   run: (scope?: SearchScope) => Promise<ConstrainedSearchResult>
+  /** Flags (RAG_EDITION_POLICY); process.env by default. */
+  env?: Env
 }): Promise<ConstrainedSearchResult & { versionMode: VersionMode }> {
+  const policy = editionPolicyEnabled(opts.env ?? process.env)
+  const res = await searchLatestFirstCore(opts, policy)
+  if (!policy || !opts.index.size || res.versionMode === 'no-registry') return res
+  return withPulledAmendments(res, opts)
+}
+
+/**
+ * RAG_EDITION_POLICY (lib/rag/edition/policy.ts): a base edition among the
+ * hits whose amendments have none gets their best passage before its own,
+ * from one extra search scoped to those amendments (same question, same
+ * floor). Best effort: on failure the hits stay as found.
+ */
+async function withPulledAmendments<R extends ConstrainedSearchResult>(
+  res: R, opts: { index: VersionIndex; scope?: SearchScope; allPaths?: string[]; run: (scope?: SearchScope) => Promise<ConstrainedSearchResult> },
+): Promise<R> {
+  const base = opts.scope?.paths ?? opts.allPaths
+  const targets = pullTargets(opts.index, res.hits, base ? new Set(base) : undefined)
+  if (!targets.size) return res
+  try {
+    const found = await opts.run({ paths: [...targets], preferred: new Set() })
+    return { ...res, hits: insertAmendments(res.hits, found.hits, opts.index) }
+  } catch (e) {
+    console.warn('[rag] amendment pull-in search failed:', (e as Error).message)
+    return res
+  }
+}
+
+async function searchLatestFirstCore(opts: {
+  index: VersionIndex
+  question: string
+  scope?: SearchScope
+  allPaths?: string[]
+  run: (scope?: SearchScope) => Promise<ConstrainedSearchResult>
+}, policy: boolean): Promise<ConstrainedSearchResult & { versionMode: VersionMode }> {
   const { index, question, scope, run } = opts
   if (!index.size) return { ...(await run(scope)), versionMode: 'no-registry' }
   const order = (r: ConstrainedSearchResult) => ({ ...r, hits: newestFirstInFamily(r.hits, index) })
@@ -309,7 +349,8 @@ export async function searchLatestFirst(opts: {
   })
   const withoutCopies = copies.size ? only(() => true) : scope
   const older = olderVersionPaths(index, basePaths)
-  if (asksForHistory(question)) {
+  // With the edition policy, a year naming a superseded edition in scope asks for it ("under the 2008 bylaws").
+  if (asksForHistory(question) || (policy && namesOlderEdition(question, index, [...older]))) {
     // Compare / history: the current and the older editions are searched
     // separately, so the older edition's row is not crowded out by the
     // current one's neighbours (a "2008 and 2025 FAR" question got four 2025
@@ -376,7 +417,7 @@ export async function searchLatestFirst(opts: {
 }
 
 /** The version facts for a passage of `path`; `fallbackYear` from lib/rag/years.ts when the registry has nothing. */
-export function versionOf(path: string, index: VersionIndex, fallbackYear: number | null): PassageVersion {
+export function versionOf(path: string, index: VersionIndex, fallbackYear: number | null, env: Env = process.env): PassageVersion {
   const v = index.get(path)
   // No registry: the year is the old guess from a name or title page, marked as an estimate.
   if (!v) return fallbackYear ? { year: fallbackYear, dateSource: 'estimated' } : {}
@@ -391,7 +432,14 @@ export function versionOf(path: string, index: VersionIndex, fallbackYear: numbe
     ...(v.amendedByNames.length ? { amendedBy: v.amendedByNames } : {}),
     latestInFamily: v.latestInFamily,
     familyId: v.familyId,
+    ...amendsField(path, index, env),
   }
+}
+
+function amendsField(path: string, index: VersionIndex, env: Env): { amends?: string[] } {
+  if (!editionPolicyEnabled(env)) return {}
+  const amends = amendsOf(index, path)
+  return amends.length ? { amends } : {}
 }
 
 function estimate(p: PassageVersion, hindi = false): string {
@@ -408,7 +456,9 @@ export function versionLabel(p: PassageVersion): string {
     ? ` [SUPERSEDED${p.supersededBy ? ` by ${p.supersededBy}` : ''}: an older version, not in force. Use it only for what no current document gives, and then say it is superseded]`
     : p.amendedBy?.length
       ? ` [AMENDED by ${p.amendedBy.join(', ')}: where that document gives a figure for the same case, its figure applies]`
-      : p.latestInFamily && p.familyId
+      : p.amends?.length
+        ? ` [AMENDMENT of ${p.amends.join(', ')}, in force: where it gives a figure for the same case, its figure applies]`
+        : p.latestInFamily && p.familyId
         ? ' [latest version in the library]'
         : ''
   return `${date}${status}`
@@ -423,6 +473,7 @@ function dateText(p: PassageVersion, hindi: boolean): string {
 function statusText(p: PassageVersion, hindi: boolean): string {
   if (p.superseded) return ` — ${hindi ? 'अधिक्रमित (Superseded)' : 'Superseded'}${p.supersededBy ? ` ${hindi ? 'नया संस्करण:' : 'by'} ${p.supersededBy}` : ''}`
   if (p.amendedBy?.length) return ` — ${hindi ? 'संशोधित:' : 'amended by'} ${p.amendedBy.join(', ')}`
+  if (p.amends?.length) return hindi ? ` — ${p.amends.join(', ')} में संशोधन (लागू)` : ` — amends ${p.amends.join(', ')} (in force)`
   if (p.latestInFamily && p.familyId) return hindi ? ' — लाइब्रेरी में नवीनतम संस्करण' : ' — latest version in the library'
   return ''
 }
