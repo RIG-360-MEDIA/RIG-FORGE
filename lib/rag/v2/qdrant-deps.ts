@@ -19,7 +19,7 @@ export const rerankBreaker = new RerankBreaker({ failures: settings.rerank.break
 const rerankClient: RerankClient = {
   async rerank(query, passages) {
     // The gate applies its own timeout; this call's own (RAG_CORE_RERANK_TIMEOUT_MS) only bounds the socket.
-    return httpRagCore.rerank(query, passages)
+    return httpRagCore.rerank(query, passages, settings.rerank.requireGpu ? { requireGpu: true } : undefined)
   },
 }
 

@@ -125,6 +125,13 @@ XLIT_TIMEOUT_S = float(os.environ.get("RAG_XLIT_TIMEOUT_S", "8"))
 LOAD_TIMEOUT_S = float(os.environ.get("RAG_XLIT_LOAD_TIMEOUT_S", "240"))
 _engine_lock = threading.Lock()
 _engine: dict = {"proc": None, "error": None, "tried": False, "restarts": 0}
+# T1 (16 Dec): per-word cache of the worker's answers (RAG_XLIT_CACHE words,
+# 0 = off, as before). The worker spends 50-150 ms per word (beam 10, rescore)
+# under one lock, so a romanised question of 15 words took up to 2.6 s and
+# queued the next one; bylaw questions reuse a small vocabulary. A word's
+# candidates do not depend on the sentence, so a cached answer is the answer.
+CACHE_WORDS = int(os.environ.get("RAG_XLIT_CACHE", "0"))
+_cache: "dict[tuple[str, int], list[str]]" = {}
 
 
 def _readline(proc, timeout: float):
@@ -179,7 +186,22 @@ def _indicxlit():
 
 def _ask_worker(words: list[str], k: int) -> dict:
     """Never waits for the worker to load: while it loads (or if it cannot),
-    the caller uses the dictionary and rule-based fallback."""
+    the caller uses the dictionary and rule-based fallback. With RAG_XLIT_CACHE
+    only words not seen before go to the worker."""
+    if CACHE_WORDS <= 0:
+        return _ask_worker_uncached(words, k)
+    hit = {w: _cache[(w, k)] for w in words if (w, k) in _cache}
+    todo = [w for w in words if (w, k) not in _cache]
+    got = _ask_worker_uncached(todo, k) if todo else {}
+    for w in todo:
+        if w in got:  # only real worker answers are kept (not the fallback's empty dict)
+            if len(_cache) >= CACHE_WORDS:
+                _cache.pop(next(iter(_cache)))  # oldest first
+            _cache[(w, k)] = got[w]
+    return {**hit, **got}
+
+
+def _ask_worker_uncached(words: list[str], k: int) -> dict:
     import json
     proc = _engine["proc"]
     if proc is not None and proc.poll() is not None:

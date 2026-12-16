@@ -25,8 +25,8 @@ import { isConstrained } from '../query-match'
 import { matchBoost, matchFeatures, questionConstraints } from './boost-features'
 import { channelRequests, fuse, hybridQueryRequest, rrf, type QdrantFilter, type RankedList, type SparseVector } from './fusion'
 import { groupCandidates, type Scored } from './group'
-import { rerankGate, type RerankBreaker, type RerankClient } from './rerank-gate'
-import { buildScopePolicy, softMultiplier, type Area, type ScopePolicy } from './scope-policy'
+import { rerankGate, type GateAdjust, type RerankBreaker, type RerankClient } from './rerank-gate'
+import { buildScopePolicy, isInForceDocType, softMultiplier, type Area, type ScopePolicy } from './scope-policy'
 import { v2Settings, type DeepPartial, type V2Settings } from './settings'
 import type { Candidate, Coverage, RetrievedUnit, RetrieveV2Result, TraceEvent } from './types'
 import { asksForHistoryV2, editionMultiplier, reserveEditionSlots } from './versions-v2'
@@ -164,10 +164,12 @@ export async function retrieveV2(opts: RetrieveV2Options, deps: V2Deps): Promise
   // Gate (or fused order), then the matcher boost.
   const t2 = Date.now()
   const k = Math.max(1, opts.limit)
+  const constraints = questionConstraints(opts.question)
   let ranked: RetrievedUnit[]
   let reranked = false
   if (s.rerankGate) {
-    const gate = await rerankGate(rerankQuery(opts.question, variants), grouped, history ? k + 2 : k, s.rerank, deps.rerank, deps.breaker)
+    const adjust = s.rerank.priors ? gatePriors(s, history, constraints) : undefined
+    const gate = await rerankGate(rerankQuery(opts.question, variants), grouped, history ? k + 2 : k, s.rerank, deps.rerank, deps.breaker, adjust)
     events.push(gate.event)
     if (gate.degraded) degradedReasons.push(`reranker: ${gate.reason}`)
     ranked = gate.units
@@ -176,8 +178,8 @@ export async function retrieveV2(opts: RetrieveV2Options, deps: V2Deps): Promise
     ranked = grouped
   }
   ms.rerank = Date.now() - t2
-  const constraints = questionConstraints(opts.question)
-  if (s.matchBoost > 0 && isConstrained(constraints)) {
+  // With RAG_RERANK_PRIORS the boost is already in the gate's order (before the cut).
+  if (s.matchBoost > 0 && isConstrained(constraints) && !(reranked && s.rerank.priors)) {
     ranked = ranked
       .map((u) => {
         const m = matchBoost(matchFeatures(u.payload.text, constraints), s.matchBoost)
@@ -192,6 +194,24 @@ export async function retrieveV2(opts: RetrieveV2Options, deps: V2Deps): Promise
   if (degradedReasons.length) events.push({ stage: 'degraded', data: { reasons: degradedReasons } })
   ms.total = Date.now() - t0
   return { units, degraded: degradedReasons.length > 0, degradedReasons, collection, coverage, events, ms }
+}
+
+/**
+ * RAG_RERANK_PRIORS (T1, 16 Dec): the gate ranks by the reranker's score times
+ * the priors the fused stage applies, so the reranker cannot undo them: an
+ * older edition stays x RAG_OLDER_EDITION_PENALTY behind its current edition
+ * (unless history is asked), a document in force gets x (1 + priorDocType)
+ * over models and guides, and the matcher boost (RAG_MATCH_BOOST) is added
+ * before the cut, where it can still bring a matching table row into the k.
+ * Measured cause (T1 diagnosis): without it, Maharashtra's superseded UDCPR
+ * edition and the BIS model took the slots of the current UDCPR rows.
+ */
+export function gatePriors(s: V2Settings, history: boolean, c: ReturnType<typeof questionConstraints>): GateAdjust {
+  const constrained = s.matchBoost > 0 && isConstrained(c)
+  return (u, score) => {
+    const prior = editionMultiplier(u.payload, history, s.olderEditionPenalty) * (1 + (isInForceDocType(u.payload.docType) ? s.rerank.priorDocType : 0))
+    return score * prior + (constrained ? matchBoost(matchFeatures(u.payload.text, c), s.matchBoost) : 0)
+  }
 }
 
 /** Coverage (ST1.03.04): the reranker's max score against T, else the matcher's row match. */

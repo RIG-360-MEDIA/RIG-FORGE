@@ -113,6 +113,11 @@ export function buildScopePolicy(input: ScopeInput): ScopePolicy {
 const IN_FORCE_TYPES = new Set(['bylaw', 'zoning_regulation', 'master_plan', 'amendment', 'government_order', 'gazette', 'national_code'])
 const IN_FORCE_STATUS = new Set(['notified'])
 
+/** A document type that is law in force (not a model, guide or reference book). */
+export function isInForceDocType(docType: string | null | undefined): boolean {
+  return !!docType && IN_FORCE_TYPES.has(docType)
+}
+
 /**
  * The soft multiplier for one unit of the SCOPED list (never the unscoped
  * one): 1 + sum of weighted features, times the unverified-other-state

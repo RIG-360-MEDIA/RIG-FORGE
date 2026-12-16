@@ -90,8 +90,14 @@ async def do_rerank(body: dict):
     passages = body.get("passages")
     if not isinstance(passages, list) or any(not isinstance(p, str) or len(p) > MAX_TEXT for p in passages):
         raise HTTPException(400, f"passages must be a list of strings up to {MAX_TEXT} characters")
+    require_gpu = body.get("require_gpu", False)
+    if not isinstance(require_gpu, bool):
+        raise HTTPException(400, "require_gpu must be a boolean")
     try:
-        return await run_in_threadpool(rerank.rerank, query, passages)
+        return await run_in_threadpool(rerank.rerank, query, passages, require_gpu)
+    except rerank.GpuUnavailable as e:
+        # Fast refusal: the app falls back at once instead of waiting for a CPU run.
+        raise HTTPException(503, f"gpu_unavailable: {str(e)[:160]}")
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:

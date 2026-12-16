@@ -254,6 +254,8 @@ export interface RagRetrieval {
   area?: BylawsArea
   /** Gap C8: why a question in this language got no passages, or a caution (hybrid path). */
   languageNotice?: string
+  /** T1: the v2 path's reranker could not score this request and the v1 retrieval (B0 preset) answered (RAG_RERANK_FALLBACK=v1). */
+  fallback?: { to: 'v1'; reason: string }
 }
 
 /** Which bylaws documents a search without a state covers (lib/rag/regions.ts):
@@ -286,7 +288,23 @@ export async function bylawsStatesWithOwnDocuments(): Promise<string[]> {
  */
 export async function retrieve(source: RagSource, query: string, limit = 8, opts: { state?: string; area?: BylawsArea } = {}): Promise<RagRetrieval> {
   // Plan ST1.03.06: bylaws retrieval v2 (lib/rag/v2) when RAG_RETRIEVAL_V2=1; NAS stays v1 until P6.
-  if (source === 'bylaws' && retrievalV2Enabled()) return (await import('./v2/compat')).retrieveBylawsV2(query, limit, opts)
+  if (source === 'bylaws' && retrievalV2Enabled()) {
+    const v2 = await import('./v2/compat')
+    // RAG_RERANK_FALLBACK=v1 (T1): with the reranker known down (breaker open) the v1
+    // retrieval answers at once; when the reranker fails on this request, v1 answers it.
+    const skip = v2.v1FallbackBeforeV2()
+    if (skip) return { ...(await retrieveV1(source, query, limit, opts)), fallback: { to: 'v1', reason: skip } }
+    const r = await v2.retrieveBylawsV2(query, limit, opts)
+    const why = v2.v1FallbackAfterV2(r)
+    if (!why) return r
+    console.warn(`[rag] reranker unavailable (${why}); v1 retrieval used (RAG_RERANK_FALLBACK=v1)`)
+    return { ...(await retrieveV1(source, query, limit, opts)), fallback: { to: 'v1', reason: why } }
+  }
+  return retrieveV1(source, query, limit, opts)
+}
+
+/** The v1 retrieval (B0): every search path below; also the reranker fallback of v2 (RAG_RERANK_FALLBACK=v1). */
+async function retrieveV1(source: RagSource, query: string, limit: number, opts: { state?: string; area?: BylawsArea }): Promise<RagRetrieval> {
   const collection = source === 'bylaws' ? BYLAWS_COLLECTION : COLLECTION
   const state = source === 'bylaws' ? opts.state : undefined
   const area = source === 'bylaws' && !state ? opts.area : undefined

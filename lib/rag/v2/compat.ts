@@ -21,7 +21,8 @@ import { amendingNames, loadVersionIndex, versionIndexFrom, versionOf, withAmend
 import { documentYear } from '../years'
 import { matchFeatures, missingTopics, questionConstraints } from './boost-features'
 import { assembleContext, needsExpansion, passageBudget, sanitizeDocumentText } from './context-v2'
-import { liveDeps } from './qdrant-deps'
+import { liveDeps, rerankBreaker } from './qdrant-deps'
+import type { RerankBreaker } from './rerank-gate'
 import { retrieveV2, type V2Deps } from './retrieve-v2'
 import { v2Settings } from './settings'
 import type { RetrieveV2Result, UnitPayload } from './types'
@@ -89,6 +90,26 @@ function toPassage(p: UnitPayload, score: number, versions: VersionIndex, c: Ret
     ...(f.section ? { section: f.section } : {}),
     ...(f.values ? { values: f.values } : {}),
   }
+}
+
+/**
+ * RAG_RERANK_FALLBACK=v1 (T1): the reason to answer a request from the v1
+ * retrieval (the B0 preset) instead of v2, or null. Before v2 runs: the
+ * reranker's breaker is open (it failed 5 times in 60 s), so v2 would only
+ * reach the fused order, which measured below B0. After: the gate degraded
+ * on this request (timeout, error, GPU unavailable).
+ */
+export function v1FallbackBeforeV2(env: Record<string, string | undefined> = process.env, breaker: Pick<RerankBreaker, 'state'> = rerankBreaker): string | null {
+  const s = v2Settings(env)
+  if (!s.rerankGate || s.rerank.fallback !== 'v1') return null
+  return breaker.state === 'open' ? 'reranker breaker open' : null
+}
+
+export function v1FallbackAfterV2(r: Pick<RetrievalV2Info, 'degradedReasons'> | { retrievalV2: Pick<RetrievalV2Info, 'degradedReasons'> }, env: Record<string, string | undefined> = process.env): string | null {
+  const s = v2Settings(env)
+  if (!s.rerankGate || s.rerank.fallback !== 'v1') return null
+  const reasons = 'retrievalV2' in r ? r.retrievalV2.degradedReasons : r.degradedReasons
+  return reasons.find((x) => x.startsWith('reranker:')) ?? null
 }
 
 export async function retrieveBylawsV2(

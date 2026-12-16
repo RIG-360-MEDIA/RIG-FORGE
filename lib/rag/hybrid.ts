@@ -56,7 +56,8 @@ export function resetRagCorePause(): void {
 export interface RagCore {
   sparse(texts: string[]): Promise<SparseVector[]>
   xlit(text: string, k: number): Promise<string[]>
-  rerank(query: string, passages: string[]): Promise<Array<number | null>>
+  /** requireGpu: rag-core answers 503 at once instead of scoring on the CPU (RAG_RERANK_REQUIRE_GPU). */
+  rerank(query: string, passages: string[], opts?: { requireGpu?: boolean }): Promise<Array<number | null>>
 }
 
 export interface SparseVector {
@@ -104,8 +105,9 @@ export const httpRagCore: RagCore = {
     const r = await post<{ candidates?: unknown }>('/v1/xlit', { text, k }, TIMEOUT.xlit)
     return Array.isArray(r.candidates) ? r.candidates.filter((c): c is string => typeof c === 'string') : []
   },
-  async rerank(query, passages) {
-    const r = await post<{ scores?: Array<{ score: number } | null> }>('/v1/rerank', { query, passages }, TIMEOUT.rerank, false)
+  async rerank(query, passages, opts) {
+    const body = opts?.requireGpu ? { query, passages, require_gpu: true } : { query, passages }
+    const r = await post<{ scores?: Array<{ score: number } | null> }>('/v1/rerank', body, TIMEOUT.rerank, false)
     if (!Array.isArray(r.scores) || r.scores.length !== passages.length) throw new RagCoreUnavailableError('/v1/rerank: bad response')
     return r.scores.map((s) => (s && typeof s.score === 'number' ? s.score : null))
   },

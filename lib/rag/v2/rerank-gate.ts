@@ -134,9 +134,17 @@ export interface GateResult {
   event: TraceEvent
 }
 
+/**
+ * The final score of a kept unit from its reranker score (RAG_RERANK_PRIORS):
+ * registry priors and the matcher boost. Without one the final score is the
+ * reranker's.
+ */
+export type GateAdjust = (u: RetrievedUnit, rerankScore: number) => number
+
 /** The gate. `units` are grouped and in fused order; returns at most `k`. */
 export async function rerankGate(
   query: string, units: RetrievedUnit[], k: number, s: V2Settings['rerank'], client: RerankClient, breaker: RerankBreaker,
+  adjust?: GateAdjust,
 ): Promise<GateResult> {
   const pairs = units.slice(0, s.maxPairs)
   const fused = (reason: string): GateResult => ({
@@ -156,8 +164,11 @@ export async function rerankGate(
   }
   const lang = queryLanguage(query)
   const policy = thresholdPolicy(scores, s, lang === 'hinglish' ? 'hi-Latn' : lang)
-  const kept = policy.keep.map((i) => ({ ...pairs[i]!, scores: { ...pairs[i]!.scores, rerank: scores[i]!, final: scores[i]! } }))
-  const chosen = mmr(kept, kept.map((u) => u.scores.rerank ?? 0), (u) => u.payload.text, s.mmrLambda, k)
+  // The threshold reads the raw score (relevance); the order reads the final score (relevance x priors).
+  const kept = policy.keep
+    .map((i) => ({ ...pairs[i]!, scores: { ...pairs[i]!.scores, rerank: scores[i]!, final: adjust ? adjust(pairs[i]!, scores[i]!) : scores[i]! } }))
+    .sort((a, b) => b.scores.final - a.scores.final)
+  const chosen = mmr(kept, kept.map((u) => u.scores.final), (u) => u.payload.text, s.mmrLambda, k)
   return {
     units: chosen, reranked: true, degraded: false, policy,
     event: {

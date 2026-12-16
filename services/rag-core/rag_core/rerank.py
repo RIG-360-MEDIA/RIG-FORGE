@@ -41,6 +41,24 @@ MAX_LEN_CPU = 256
 # at 4 they fit, 1.69 GB total with the CUDA context, 0.42 s (t3, 8 Dec).
 BATCH = int(os.environ.get("RAG_RERANK_BATCH", "4"))
 MAX_PASSAGES = 100
+# T1 (16 Dec), every switch off by default (behaviour as before):
+# RAG_RERANK_SORT=1        batches of passages of similar length (less padding,
+#                          the same scores; measured faster on t3).
+# RAG_RERANK_OOM_RETRY=1   a GPU run that fails is retried once on the GPU one
+#                          pair at a time before the GPU copy is dropped (the
+#                          1600 MiB arena fails on some 4 x 512-token batches).
+# RAG_RERANK_WARMUP_MAX=1  the start-up warm-up runs a full batch of full-length
+#                          pairs, so the arena reaches its peak at start and
+#                          holds it (ORT's arena does not shrink): the VRAM is
+#                          taken while it is free, not mid-request.
+# RAG_RERANK_IDLE_S=0      never unload after idle (keep the VRAM reserved).
+SORT = os.environ.get("RAG_RERANK_SORT", "0").strip() == "1"
+OOM_RETRY = os.environ.get("RAG_RERANK_OOM_RETRY", "0").strip() == "1"
+WARMUP_MAX = os.environ.get("RAG_RERANK_WARMUP_MAX", "0").strip() == "1"
+
+
+class GpuUnavailable(RuntimeError):
+    """The request asked for the GPU (require_gpu) and the GPU copy is not available."""
 
 _lock = threading.Lock()
 _state: dict = {"gpu": None, "cpu": None, "last_used": 0.0, "gpu_refused": None, "fallbacks": 0,
@@ -128,28 +146,44 @@ def _load_cpu():
     return {"session": _session("onnx/model_int8.onnx", cuda=False), "tok": _tokenizer(MAX_LEN_CPU), "max": CPU_MAX}
 
 
-def _run(s, query: str, passages: list[str]) -> list[float]:
+def _order(s, query: str, passages: list[str]) -> list[int]:
+    """Indexes in the order they are batched: as given, or (SORT) by token
+    length, so a batch pads to a similar length instead of the longest."""
+    if not SORT or len(passages) <= BATCH:
+        return list(range(len(passages)))
+    # Real tokens only: the tokenizer pads every pair of one call to the longest.
+    lengths = [sum(e.attention_mask) for e in s["tok"].encode_batch([(query, p) for p in passages])]
+    return sorted(range(len(passages)), key=lambda i: (lengths[i], i))
+
+
+def _run(s, query: str, passages: list[str], batch: int | None = None) -> list[float]:
     import numpy as np
-    scores: list[float] = []
+    batch = batch or BATCH
     names = {i.name for i in s["session"].get_inputs()}
-    for i in range(0, len(passages), BATCH):
-        enc = s["tok"].encode_batch([(query, p) for p in passages[i:i + BATCH]])
+    order = _order(s, query, passages)
+    scores: list[float | None] = [None] * len(passages)
+    for i in range(0, len(order), batch):
+        idx = order[i:i + batch]
+        enc = s["tok"].encode_batch([(query, passages[j]) for j in idx])
         feed = {"input_ids": np.array([e.ids for e in enc], dtype=np.int64),
                 "attention_mask": np.array([e.attention_mask for e in enc], dtype=np.int64)}
         if "token_type_ids" in names:
             feed["token_type_ids"] = np.zeros_like(feed["input_ids"])
         logits = s["session"].run(None, feed)[0]
-        scores.extend(float(x) for x in np.asarray(logits, dtype=np.float32).reshape(-1))
-    return scores
+        for j, x in zip(idx, np.asarray(logits, dtype=np.float32).reshape(-1)):
+            scores[j] = float(x)
+    return scores  # type: ignore[return-value]
 
 
 def _sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x)) if x > -60 else 0.0
 
 
-def rerank(query: str, passages: list[str]) -> dict:
+def rerank(query: str, passages: list[str], require_gpu: bool = False) -> dict:
     """Scores for every passage, in input order: logit and sigmoid (0-1).
-    Passages the CPU path did not score get score None (keep fused order)."""
+    Passages the CPU path did not score get score None (keep fused order).
+    require_gpu: raise GpuUnavailable instead of scoring on the CPU (the
+    caller has a faster fallback than a 9 s CPU run)."""
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query is required")
     if not isinstance(passages, list) or not all(isinstance(p, str) for p in passages):
@@ -167,7 +201,15 @@ def rerank(query: str, passages: list[str]) -> dict:
             _state["gpu"] = _load_gpu()
         if _state["gpu"] is not None:
             try:
-                logits = _run(_state["gpu"], query, passages)
+                try:
+                    logits = _run(_state["gpu"], query, passages)
+                except Exception:
+                    if not OOM_RETRY:
+                        raise
+                    # One retry on the GPU, one pair at a time (the arena is
+                    # already allocated; a smaller batch fits where 4 did not).
+                    _state["oom_retries"] = _state.get("oom_retries", 0) + 1
+                    logits = _run(_state["gpu"], query, passages, batch=1)
                 device = "cuda"
                 if fresh:
                     # The CUDA arena grows on the first run, so measure after it.
@@ -179,8 +221,10 @@ def rerank(query: str, passages: list[str]) -> dict:
                 # Out of memory or a driver error: drop the GPU copy (frees its
                 # VRAM) and answer from the CPU instead.
                 _state["gpu"] = None
-                _state["gpu_refused"] = f"run failed: {type(e).__name__}"
+                _state["gpu_refused"] = f"run failed: {type(e).__name__}: {str(e)[:120]}"
                 _state["fallbacks"] += 1
+        if logits is None and require_gpu:
+            raise GpuUnavailable(_state["gpu_refused"] or "GPU copy not loaded")
         if logits is None:
             if _state["cpu"] is None:
                 _state["cpu"] = _load_cpu()
@@ -193,15 +237,27 @@ def rerank(query: str, passages: list[str]) -> dict:
 
 def warm_up() -> None:
     """Load the GPU copy at service start (if VRAM allows), so the first
-    search does not pay the load. Errors are recorded in status(), not raised."""
+    search does not pay the load. With WARMUP_MAX the warm-up is a full
+    batch of full-length pairs, so the arena grows to its peak now and keeps
+    that VRAM. Errors are recorded in status(), not raised."""
     try:
-        rerank("warm up", ["warm up"])
+        if WARMUP_MAX:
+            # A short query (truncation cuts only the passage) and passages
+            # longer than MAX_LEN_GPU tokens: every row of the batch is full.
+            long = " ".join(["regulation"] * (MAX_LEN_GPU * 2))
+            rerank("maximum floor space index on a 12 m road", [long] * BATCH, require_gpu=True)
+            _state["warmed_max"] = True
+        else:
+            rerank("warm up", ["warm up"])
     except Exception as e:
-        _state["gpu_refused"] = f"warm-up failed: {type(e).__name__}"
+        _state["gpu_refused"] = f"warm-up failed: {type(e).__name__}: {str(e)[:120]}"
 
 
 def unload_if_idle() -> bool:
-    """Free the GPU copy after IDLE_S without requests. Returns True if unloaded."""
+    """Free the GPU copy after IDLE_S without requests (IDLE_S <= 0: never).
+    Returns True if unloaded."""
+    if IDLE_S <= 0:
+        return False
     with _lock:
         if _state["gpu"] is not None and time.time() - _state["last_used"] > IDLE_S:
             _state["gpu"] = None
@@ -218,4 +274,6 @@ def status() -> dict:
         "gpu_cap_mb": GPU_MB, "gpu_reserve_mb": GPU_RESERVE_MB, "gpu_refused": _state["gpu_refused"],
         "vram_delta_mb_at_load": _state["vram_delta_mb"], "gpu_free_mb": gpu.free_mb(),
         "fallbacks": _state["fallbacks"], "idle_unload_s": IDLE_S,
+        "oom_retries": _state.get("oom_retries", 0), "warmed_max": bool(_state.get("warmed_max")),
+        "sort": SORT, "batch": BATCH,
     }

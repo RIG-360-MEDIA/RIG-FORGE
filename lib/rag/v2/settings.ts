@@ -70,6 +70,25 @@ export interface V2Settings {
     mmrLambda: number
     /** At most this many units go to the reranker (default: the pool). */
     maxPairs: number
+    /**
+     * RAG_RERANK_PRIORS (T1, 16 Dec): the gate's final order is the reranker's
+     * score times the registry priors the fused stage already applies (older
+     * edition x RAG_OLDER_EDITION_PENALTY unless history is asked; documents in
+     * force x (1 + priorDocType)), plus the matcher boost before the cut. The
+     * threshold still reads the raw score. Off: the order is the raw score (as before).
+     */
+    priors: boolean
+    /** RAG_RERANK_PRIOR_DOCTYPE: weight of the in-force document-type prior after the gate (0 = none). */
+    priorDocType: number
+    /**
+     * RAG_RERANK_FALLBACK: what a request gets when the reranker cannot score
+     * it (timeout, error, breaker open, GPU unavailable). fused = the fused
+     * order (as before); v1 = the v1 retrieval (the B0 preset), because the
+     * fused order alone measured below B0 (E2, T1).
+     */
+    fallback: 'fused' | 'v1'
+    /** RAG_RERANK_REQUIRE_GPU: ask rag-core to refuse (503) instead of scoring on the CPU. */
+    requireGpu: boolean
     breakerFailures: number
     breakerWindowMs: number
     breakerOpenMs: number
@@ -141,6 +160,10 @@ export function v2Settings(env: Env = process.env, overrides: DeepPartial<V2Sett
       langThresholds: jsonNumbers(env.RAG_RERANK_LANG_THRESHOLDS),
       mmrLambda: num(env.RAG_MMR_LAMBDA, 0.7, 0, 1),
       maxPairs: num(env.RAG_RERANK_MAX_PAIRS, pool, 1, 500),
+      priors: on(env.RAG_RERANK_PRIORS),
+      priorDocType: num(env.RAG_RERANK_PRIOR_DOCTYPE, 0, 0, 5),
+      fallback: oneOf(env.RAG_RERANK_FALLBACK, ['fused', 'v1'] as const, 'fused'),
+      requireGpu: on(env.RAG_RERANK_REQUIRE_GPU),
       breakerFailures: 5,
       breakerWindowMs: 60_000,
       breakerOpenMs: 60_000,
