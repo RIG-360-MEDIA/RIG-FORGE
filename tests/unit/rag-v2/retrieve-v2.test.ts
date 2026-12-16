@@ -8,6 +8,9 @@ import { retrievalV2Enabled, v2Settings, contextV2Enabled, absenceRewriteEnabled
 import { asksForHistoryV2, reserveEditionSlots } from '../../../lib/rag/v2/versions-v2'
 import { buildAnswerMessages, type RagRetrieval } from '../../../lib/rag/answer'
 import { fakeDeps, pt, type FixturePoint } from './fake-qdrant'
+import { gatePriors } from '../../../lib/rag/v2/retrieve-v2'
+import { v1FallbackAfterV2, v1FallbackBeforeV2 } from '../../../lib/rag/v2/compat'
+import { questionConstraints } from '../../../lib/rag/v2/boost-features'
 
 const S = { collection: 'trijya_bylaws_e5', pool: 50 }
 const BIS = 'Parking for hospitals: one equivalent car space for every 100 sq m of floor area, plus ambulance parking as per Table 9.'
@@ -134,4 +137,49 @@ test('the prompt on the v2 path is byte-identical to v1 apart from the passages;
   } finally {
     delete process.env.RAG_RETRIEVAL_V2
   }
+})
+
+// T1 (16 Dec): the gate kept the reranker's raw order, so a superseded edition the reranker
+// liked took the current edition's slot (Maharashtra UDCPR 2020 vs 2022). RAG_RERANK_PRIORS.
+const likesOld = { async rerank(_q: string, passages: string[]) { return passages.map((p) => (p.includes('2011') ? 0.95 : p.includes('2022') ? 0.8 : 0.1)) } }
+
+test('T1 priors: with RAG_RERANK_PRIORS the current edition stays ahead of an older one the reranker scores higher', async () => {
+  const { deps } = fakeDeps(index(), { rerank: likesOld })
+  const ask = (priors: boolean) => retrieveV2({ organizationId: 'trijya', question: 'FAR for a hotel in Uttarakhand', limit: 2, settings: { ...S, rerankGate: true, rerank: { priors } } }, deps)
+  const ids = async (priors: boolean) => (await ask(priors)).units.map((u) => u.payload.docId)
+  assert.deepEqual(await ids(false), ['ukold', 'uk'])
+  assert.deepEqual(await ids(true), ['uk', 'ukold'])
+})
+
+test('T1 priors: a history question keeps the raw order (no edition penalty); doc-type prior favours documents in force', () => {
+  const s = v2Settings({}, { olderEditionPenalty: 0.5, rerank: { priors: true, priorDocType: 0.25 } })
+  const u = (extra: Record<string, unknown>) => ({ pointId: 'x', payload: { text: 'x', ...extra } }) as never
+  const c = questionConstraints('FAR for a hotel')
+  const now = gatePriors(s, false, c), hist = gatePriors(s, true, c)
+  assert.equal(now(u({ superseded: true, docType: 'bylaw' }), 0.8), 0.8 * 0.5 * 1.25)
+  assert.equal(hist(u({ superseded: true, docType: 'bylaw' }), 0.8), 0.8 * 1.25)
+  assert.equal(now(u({ docType: 'model_regulation' }), 0.8), 0.8)
+  assert.equal(now(u({ docType: 'bylaw' }), 0.8), 1)
+})
+
+test('T1 settings: priors, require-GPU and the v1 fallback are off by default', () => {
+  const r = v2Settings({}).rerank
+  assert.deepEqual([r.priors, r.priorDocType, r.fallback, r.requireGpu], [false, 0, 'fused', false])
+  const on = v2Settings({ RAG_RERANK_PRIORS: '1', RAG_RERANK_PRIOR_DOCTYPE: '0.25', RAG_RERANK_FALLBACK: 'v1', RAG_RERANK_REQUIRE_GPU: '1' }).rerank
+  assert.deepEqual([on.priors, on.priorDocType, on.fallback, on.requireGpu], [true, 0.25, 'v1', true])
+  assert.equal(v2Settings({ RAG_RERANK_FALLBACK: 'bogus' }).rerank.fallback, 'fused')
+})
+
+test('T1 fallback: v1 answers only with the gate on and RAG_RERANK_FALLBACK=v1, when the reranker failed or its breaker is open', () => {
+  const env = { RAG_RERANK_GATE: '1', RAG_RERANK_FALLBACK: 'v1' }
+  const failed = { degradedReasons: ['reranker: reranker timed out after 3000 ms'] }
+  const sparseOnly = { degradedReasons: ['sparse encoder unavailable: down'] }
+  assert.equal(v1FallbackAfterV2(failed, env), 'reranker: reranker timed out after 3000 ms')
+  assert.equal(v1FallbackAfterV2({ retrievalV2: failed }, env), 'reranker: reranker timed out after 3000 ms')
+  assert.equal(v1FallbackAfterV2(sparseOnly, env), null)
+  assert.equal(v1FallbackAfterV2(failed, { RAG_RERANK_GATE: '1' }), null)
+  assert.equal(v1FallbackAfterV2(failed, { RAG_RERANK_FALLBACK: 'v1' }), null)
+  assert.equal(v1FallbackBeforeV2(env, { state: 'open' }), 'reranker breaker open')
+  assert.equal(v1FallbackBeforeV2(env, { state: 'half_open' }), null)
+  assert.equal(v1FallbackBeforeV2({ RAG_RERANK_GATE: '1' }, { state: 'open' }), null)
 })

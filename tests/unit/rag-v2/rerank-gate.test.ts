@@ -114,3 +114,16 @@ test('with the gate on, coverage comes from the reranker max score against T', a
   assert.equal(r.coverage.covered, false)
   assert.equal(r.units.length, 1) // kept by the floor, but not "covered"
 })
+
+test('T1 adjust: the threshold reads the raw reranker score, the order reads the adjusted score', async () => {
+  const units = [unit('old', 'older edition text'), unit('cur', 'current edition text'), unit('low', 'barely relevant')]
+  const scores = client([0.9, 0.7, 0.2])
+  const halveOld = (u: RetrievedUnit, s: number) => (u.pointId === 'old' ? s * 0.5 : s)
+  const plain = await rerankGate('q', units, 3, { ...R, threshold: 0.3 }, scores, breaker())
+  assert.deepEqual(plain.units.map((u) => u.pointId), ['old', 'cur'])
+  const adjusted = await rerankGate('q', units, 3, { ...R, threshold: 0.3 }, scores, breaker(), halveOld)
+  // 'low' stays out (raw 0.2 < T), 'old' (raw 0.9 passes T) now ranks after 'cur' (0.45 < 0.7).
+  assert.deepEqual(adjusted.units.map((u) => u.pointId), ['cur', 'old'])
+  assert.equal(adjusted.units[1]!.scores.rerank, 0.9)
+  assert.equal(adjusted.units[1]!.scores.final, 0.45)
+})
