@@ -232,10 +232,12 @@ model Task {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  assignee User?         @relation(fields: [assigneeId], references: [id])
-  project  Project       @relation(fields: [projectId], references: [id])
-  category TaskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  thread   TaskThread?
+  assignee     User?         @relation(fields: [assigneeId], references: [id])
+  project      Project       @relation(fields: [projectId], references: [id])
+  category     TaskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  thread       TaskThread?
+  /// Set when this task follows a payment stage (lib/payment-tasks.ts).
+  paymentPhase PaymentPhase?
 
   @@index([projectId])
   @@index([assigneeId])
@@ -1096,10 +1098,13 @@ model PaymentPhase {
   note           String?
   sortOrder      Int       @default(0)
   isActive       Boolean   @default(true)
+  /// The 5-mark task that follows this stage (lib/payment-tasks.ts); null until made.
+  taskId         String?   @unique
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   project     Project             @relation(fields: [projectId], references: [id])
+  task        Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
   allocations PaymentAllocation[]
 
   @@index([projectId])
