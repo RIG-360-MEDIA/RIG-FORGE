@@ -302,6 +302,7 @@ def process_pdf(settings, path: str, audit: dict) -> list:
                 ddoc = layout.convert_pdf_window(path, run[0] + 1, run[-1] + 1, settings.docling_threads)
                 got = layout.blocks_from_doc(ddoc, cell_text, item_text)
                 got = [b for b in got if (b.page - 1) in set(run)]
+                got = got + fill_empty_layout_pages(run, got, texts, page_rec)
                 blocks.extend(got)
                 log(f"  layout pages {run[0] + 1}-{run[-1] + 1}: {len(got)} blocks, {sum(1 for b in got if b.kind == layout.TABLE)} tables")
             except Exception as e:  # fall back to the page text, recorded
@@ -331,6 +332,28 @@ def process_pdf(settings, path: str, audit: dict) -> list:
         return blocks
     finally:
         doc.close()
+
+
+def fill_empty_layout_pages(run: list, got: list, texts: dict, page_rec: list) -> list:
+    """Struct v2 only: page-text blocks for the pages of a layout window where
+    Docling returned no block although the page has text (S2.06 build: 10
+    one-page zonal maps, 1,371-3,065 letters each, came out with 0 units).
+    The page record says so. Pages without words (numbers only) stay empty."""
+    if not struct_v2.enabled():
+        return []
+    have = {b.page for b in got}
+    out = []
+    for i in run:
+        text = texts.get(i, "")
+        if i + 1 in have or triage.text_stats(text)["letters"] < triage.MIN_TEXT_CHARS:
+            continue
+        added = layout.text_blocks(text, i + 1)
+        if added:
+            out.extend(added)
+            rec = page_rec[i] if 0 <= i < len(page_rec) else None
+            if rec is not None:
+                rec["why"] = f"{rec.get('why', '')}; layout found no block, page text used".lstrip("; ")
+    return out
 
 
 def process_image(settings, path: str, audit: dict) -> list:
@@ -455,6 +478,7 @@ def run_file(settings, meta: dict, collection: str, qd, embedder, state: State, 
         org = settings.org
         pls = None
         if v2:  # payloads first: the embedded prefix is the projection's (approved fields only)
+            struct_v2.require_units(chunks, audit.get("pages") or [])
             pls = payloads(meta, chunks, sha, collection, org, struct_v2.CHUNKER_VERSION)
             struct_v2.apply_prefixes(chunks, pls)
             audit["struct"] = struct_v2.stats(chunks, res.tables)

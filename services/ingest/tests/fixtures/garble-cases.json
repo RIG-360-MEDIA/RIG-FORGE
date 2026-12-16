@@ -1,0 +1,21 @@
+{
+ "_about": "Garble detector cases shared by services/ingest/tests/test_prefix_clean.py and tests/unit/garble.test.ts (the TS port must agree). Real strings from the S2.06 build (16 Dec 2026).",
+ "garbled": [
+  "मानकीकृत वनमााण एिं भिन वनयमािली",
+  "[मानकीकृत वनमााण एिं भिन वनयमािली | Uttarakhand]",
+  "भिन वनयमािली",
+  "कककककक खखखखखख"
+ ],
+ "clean": [
+  "(5) विभिन्‍न मनौरंजन एवं पर्यटन सम्बन्धी कियाकलापों के पारस्परिक",
+  "2.4.8 लाभुक मिशन के विभिन्न घटकों में से केवल",
+  "(ii) परियोजना में सम्मिलित विभिन्‍न अभिकरणों की भूमिका।",
+  "3.2.10.1 1 राज्य सरकार विभिन्न राज्यों आैर राश्ट्रीय स्तर",
+  "(a) आवासीय भवन से भिन्‍न भवनों में डार्करूम,कोषकक्ष, बैंक",
+  "(7) मैदानी क्षेत्रों में विभिन्‍न प्रकृति के भवनों में",
+  "भिन्न",
+  "[उत्तराखण्ड भवन उपविधि | Uttarakhand]",
+  "[Uttarakhand Building Bye-laws | Uttarakhand | principal | 2016 | 3.2 Setbacks]",
+  ""
+ ]
+}

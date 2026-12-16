@@ -49,3 +49,18 @@ def test_lang_and_script_per_unit():
                           Block(HEADING, 2, "5.1 ऊँचाई"), Block(TEXT, 2, "भवन की अधिकतम ऊँचाई सड़क की चौड़ाई के डेढ़ गुना से अधिक नहीं होगी।")])
     langs = [(u.lang, u.script) for u in res.units]
     assert langs == [("en", "Latn"), ("hi", "Deva")]
+
+
+def _cases():
+    import json
+    import pathlib
+    return json.loads((pathlib.Path(__file__).parent / "fixtures" / "garble-cases.json").read_text(encoding="utf-8"))
+
+
+def test_detector_shared_cases():
+    """The S2.06 build stopped 26 Hindi files on real words: "भिन\\b" matched
+    inside "विभिन्न"/"भिन्न" because a virama is not a word character. The same
+    cases drive the TS port (tests/unit/garble.test.ts)."""
+    c = _cases()
+    assert [s for s in c["garbled"] if not garble.garbled(s)] == []
+    assert [s for s in c["clean"] if garble.garbled(s)] == []
