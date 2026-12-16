@@ -39,7 +39,8 @@ import { contextV2Enabled, retrievalV2Enabled } from './v2/settings'
 import { answerModesOn } from './answer-v2/flags'
 import { currentAnswerHooks } from './answer-precedence'
 import { abstentionText, answerFromRetrieval, finalAnswerV2, modeAnswerMessages, verifyV2RepairIssues } from './answer-v2/integration'
-import { amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
+import { applyApplicability, applicabilityEnabled, demoteHits } from './applicability'
+import { asksForHistory, amendingNames, loadVersionIndex, registryStateScope, searchLatestFirst, versionLabel, versionOf, withAmendingPassages, withSourceLines, type PassageVersion, type VersionIndex } from './versions'
 import { verifyAnswerNumbers } from './verify-numbers'
 
 export type RagSource = 'bylaws' | 'nas'
@@ -320,6 +321,14 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
       scope = { paths: kept, preferred: new Set([...scope.preferred].filter((p) => keep.has(p))) }
     }
   }
+  // Step 3 data (RAG_APPLICABILITY=1): the principal edition and its amendments; superseded editions, drafts and copies out.
+  let demoted = new Map<string, number>()
+  if (source === 'bylaws' && scope && (state || area) && applicabilityEnabled()) {
+    const everything = await listDocumentPaths(getOrgId(), collection).catch(() => undefined)
+    const applied = applyApplicability(scope, { state, area, history: asksForHistory(query), allPaths: everything })
+    scope = applied.scope
+    demoted = applied.demote
+  }
   // Latest version first, in both search paths (client brief step 3).
   const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
   const { hits: found, constraints, allMatched, missingTopics, languageNotice } = await searchLatestFirst({
@@ -331,7 +340,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
   // search, a state's in a central one) can never reach the answer even if
   // one of them stops doing so.
   const inScope = strict && scope ? new Set(scope.paths) : null
-  const hits = inScope ? found.filter((h) => inScope.has(h.path)) : found
+  const hits = demoteHits(inScope ? found.filter((h) => inScope.has(h.path)) : found, demoted)
   if (inScope && hits.length < found.length) console.error(`[rag] ${found.length - hits.length} passage(s) outside the ${state ?? area} scope dropped`)
   const toPassage = (h: ChunkPayload & { score: number }): RagPassage => {
     const year = source === 'bylaws' ? years.get(h.path) ?? documentYear(h.path) : null
