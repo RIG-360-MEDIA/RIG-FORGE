@@ -41,7 +41,7 @@ export function ragCoreBase(): string | null {
   return nas ? `${nas}/rag` : null
 }
 
-function ragCoreHeaders(): Record<string, string> {
+export function ragCoreHeaders(): Record<string, string> {
   const id = process.env.CF_ACCESS_CLIENT_ID?.trim()
   const secret = process.env.CF_ACCESS_CLIENT_SECRET?.trim()
   return { 'Content-Type': 'application/json', ...(id && secret ? { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret } : {}) }

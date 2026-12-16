@@ -87,6 +87,13 @@ WALK_MAX_RECONNECTS = int(os.environ.get("NAS_INDEXER_WALK_MAX_RECONNECTS", "50"
 EMBED_BATCH = 64
 UPSERT_BATCH = 256
 
+# Hybrid collections (dense + sparse "bm25"): see the guard below. Same names as lib/rag/index-guard.ts.
+WRITE_SPARSE = os.environ.get("RAG_INDEX_WRITE_SPARSE", "").strip().lower() in ("1", "true")
+SPARSE_AVGDL = os.environ.get("RAG_INDEX_SPARSE_AVGDL", "").strip()
+RAG_CORE_URL = os.environ.get("RAG_CORE_URL", "http://127.0.0.1:8790").rstrip("/")
+SPARSE_BATCH = 64
+INFO_TTL = 300  # seconds a collection's vector config is cached
+
 # Text formats only. Images and drawings carry no indexable text.
 EXTS = {"pdf", "doc", "docx", "xlsx", "xls", "txt", "csv", "tsv", "md", "rtf"}
 # The bylaws folder belongs to the bylaws pipeline (its own collection),
@@ -228,14 +235,88 @@ def embed(texts):
     return out
 
 
+class WriteRefused(RuntimeError):
+    """The write would leave points without a vector the collection holds. Nothing was written."""
+
+
+class SparseWriteFailed(RuntimeError):
+    """The sparse-aware path could not build a complete point. Nothing was written."""
+
+
+_INFO = {}  # collection -> (fetched_at, info)
+
+
+def collection_info(force=False):
+    """The target collection's config, cached for INFO_TTL seconds. A failed read is never cached."""
+    hit = _INFO.get(COLLECTION)
+    if hit and not force and time.time() - hit[0] < INFO_TTL:
+        return hit[1]
+    r = qdrant("GET", f"/collections/{COLLECTION}")
+    info = r.get("result", r) if isinstance(r, dict) else {}
+    _INFO[COLLECTION] = (time.time(), info)
+    return info
+
+
+def sparse_names(info):
+    sv = (((info or {}).get("config") or {}).get("params") or {}).get("sparse_vectors")
+    return list(sv) if isinstance(sv, dict) else []
+
+
+def write_plan():
+    """("dense", None) | ("sparse", avgdl). Raises WriteRefused / SparseWriteFailed BEFORE anything is written."""
+    def refuse(reason):
+        log(f"[index-guard] REFUSED write to {COLLECTION}: {reason}")
+        raise WriteRefused(f'Index write to "{COLLECTION}" REFUSED: {reason}')
+    try:
+        info = collection_info()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:  # not created yet: ensure_collection makes a dense-only one
+            return ("dense", None)
+        refuse(f"its vector config could not be read (HTTP {e.code}), so a dense-only write cannot be ruled out as damaging")
+    except Exception as e:
+        refuse(f"its vector config could not be read ({type(e).__name__}: {str(e)[:100]}), so a dense-only write cannot be ruled out as damaging")
+    names = sparse_names(info)
+    if not names:
+        return ("dense", None)
+    how = f"it has sparse vector(s) [{', '.join(names)}]"
+    if not WRITE_SPARSE:
+        refuse(f"{how} and this writer supplies none; a dense-only upsert would silently drop the sparse vector and the registry fields. "
+               "Set RAG_INDEX_WRITE_SPARSE=1 (with RAG_INDEX_SPARSE_AVGDL) or use the hybrid build script")
+    if names != ["bm25"]:
+        refuse(f'{how}; this writer can only supply "bm25"')
+    try:
+        avgdl = float(SPARSE_AVGDL)
+    except ValueError:
+        avgdl = 0.0
+    if not avgdl > 0:
+        log(f"[index-guard] sparse write to {COLLECTION} not possible: RAG_INDEX_SPARSE_AVGDL is not set")
+        raise SparseWriteFailed(f'Sparse-aware index write to "{COLLECTION}" failed, nothing written: RAG_INDEX_SPARSE_AVGDL is not set '
+                                "(the collection's avgdl, from its build manifest)")
+    return ("sparse", avgdl)
+
+
+def sparse_documents(texts, avgdl):
+    """rag-core /v1/sparse, kind=document (the scheme the build script used). Tests replace this."""
+    r = _http("POST", RAG_CORE_URL + "/v1/sparse", {"texts": texts, "kind": "document", "avgdl": avgdl}, timeout=60)
+    return r.get("vectors")
+
+
+def text_hash(text):
+    """Same as lib/rag/v2/group.ts textHashOf and rag-core collection_build.text_hash."""
+    t = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "")).strip().lower()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()
+
+
 def ensure_collection():
     try:
-        qdrant("GET", f"/collections/{COLLECTION}")
+        collection_info(force=True)
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
         qdrant("PUT", f"/collections/{COLLECTION}", {"vectors": {"size": DIM, "distance": "Cosine"}})
         log(f"created collection {COLLECTION}")
+        collection_info(force=True)
+    write_plan()  # refuses (loudly) at start-up when this writer cannot write the collection safely
     # The payload indexes Forge's ensureCollection creates (idempotent).
     for field, schema in (("organizationId", "keyword"), ("server", "keyword"), ("path", "keyword"), ("chunkIndex", "integer")):
         try:
@@ -255,16 +336,63 @@ def _file_filter(server, path, min_index=None):
     return {"must": must}
 
 
+_CHUNK_KEYS = {"organizationId", "server", "path", "fileName", "chunkIndex", "text", "textHash", "contentFlags"}
+
+
+def _sparse_for(chunks, avgdl):
+    out = []
+    try:
+        for i in range(0, len(chunks), SPARSE_BATCH):
+            part = chunks[i:i + SPARSE_BATCH]
+            got = sparse_documents(part, avgdl)
+            if not isinstance(got, list) or len(got) != len(part):
+                raise RuntimeError(f"rag-core returned {len(got) if isinstance(got, list) else 'no'} vectors for {len(part)} texts")
+            for k, v in enumerate(got):
+                if not v or not v.get("indices") or len(v["indices"]) != len(v.get("values") or []):
+                    raise RuntimeError(f"empty or malformed sparse vector for chunk {i + k}")
+            out.extend(got)
+    except Exception as e:
+        log(f"[index-guard] sparse vectors failed ({len(chunks)} chunks): {e}; nothing written to {COLLECTION}")
+        raise SparseWriteFailed(f'Sparse-aware index write to "{COLLECTION}" failed, nothing written: {e}')
+    return out
+
+
+def _existing_payloads(ids):
+    found = {}
+    try:
+        for i in range(0, len(ids), UPSERT_BATCH):
+            r = qdrant("POST", f"/collections/{COLLECTION}/points", {"ids": ids[i:i + UPSERT_BATCH], "with_payload": True, "with_vector": False})
+            for p in r.get("result", []):
+                found[str(p["id"])] = p.get("payload") or {}
+    except Exception as e:
+        why = f"existing payloads could not be read ({type(e).__name__}); a rewrite would drop the registry fields"
+        log(f"[index-guard] {why}; nothing written to {COLLECTION}")
+        raise SparseWriteFailed(f'Sparse-aware index write to "{COLLECTION}" failed, nothing written: {why}')
+    return found
+
+
 def upsert(server, path, chunks, vectors, flags=None):
     name = path.rsplit("/", 1)[-1]
     extra = {"contentFlags": flags} if flags else {}  # gap E9: hidden content was removed
+    mode, avgdl = write_plan()  # raises before any write when the collection has a sparse vector this writer would drop
+    ids = [point_id(server, path, j) for j in range(len(chunks))]
+    sparse, existing = None, {}
+    if mode == "sparse":
+        # Everything that can fail comes first, so a failure writes nothing.
+        sparse = _sparse_for(chunks, avgdl)
+        existing = _existing_payloads(ids)
     for i in range(0, len(chunks), UPSERT_BATCH):
-        pts = [{
-            "id": point_id(server, path, j),
-            "vector": vectors[j],
-            "payload": {"organizationId": ORG, "server": server, "path": path, "fileName": name,
-                        "chunkIndex": j, "text": chunks[j], **extra},
-        } for j in range(i, min(i + UPSERT_BATCH, len(chunks)))]
+        pts = []
+        for j in range(i, min(i + UPSERT_BATCH, len(chunks))):
+            payload = {"organizationId": ORG, "server": server, "path": path, "fileName": name,
+                       "chunkIndex": j, "text": chunks[j], **extra}
+            if mode == "sparse":
+                carried = {k: v for k, v in existing.get(ids[j], {}).items() if k not in _CHUNK_KEYS}
+                payload = {**carried, **payload, "textHash": text_hash(chunks[j])}
+                vector = {"": vectors[j], "bm25": sparse[j]}
+            else:
+                vector = vectors[j]
+            pts.append({"id": ids[j], "vector": vector, "payload": payload})
         qdrant("PUT", f"/collections/{COLLECTION}/points?wait=true", {"points": pts})
 
 

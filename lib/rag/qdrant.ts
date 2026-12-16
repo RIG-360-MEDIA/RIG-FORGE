@@ -15,7 +15,8 @@ import { QdrantClient } from '@qdrant/js-client-rest'
 
 import { cleanPassage } from './chunk'
 import { EMBEDDING_DIM, embedQueries, embedQuery, inputPrefixes } from './embeddings'
-import { httpRagCore, hybridEnabled, hybridSearch, RagCoreUnavailableError, type HybridDeps } from './hybrid'
+import { httpRagCore, hybridEnabled, hybridSearch, ragCoreBase, ragCoreHeaders, RagCoreUnavailableError, type HybridDeps } from './hybrid'
+import { createCollectionInfoCache, httpSparseClient, writeChunks, type WriteDeps } from './index-guard'
 import { aliasTarget } from './aliases'
 import { checkIndexVersion } from './index-version'
 import { languageDecision } from './language-tiers'
@@ -218,36 +219,37 @@ export interface ChunkPayload {
   text: string
 }
 
-/** Points per upsert request. Qdrant rejects a request body over 32 MB; at
- * 384 dims plus ~1.2 KB of text a point is ~5 KB of JSON, so a whole large
- * document (5,000+ chunks) in one request gets close to that. 256 points is
- * ~1.3 MB, comfortably under it at any dimension we use (1024 for e5-large). */
-const UPSERT_BATCH = 256
+const writeInfo = createCollectionInfoCache({ getCollection: (name) => getClient().getCollection(name) })
+const sparseWriter = httpSparseClient({ base: ragCoreBase, headers: ragCoreHeaders })
 
+/** The live wiring of lib/rag/index-guard.ts: each Qdrant call goes through withCollection, as before. */
+function liveWriteDeps(collection: string): WriteDeps {
+  return {
+    info: {
+      get: (c) => withCollection(c, () => writeInfo.get(c)),
+      forget: (c) => writeInfo.forget(c),
+    },
+    writer: {
+      upsert: (c, points) => withCollection(c, () => getWriteClient().upsert(c, { wait: true, points: points as never }).then(() => {})),
+      retrieve: (c, ids) => withCollection(c, () => getClient().retrieve(c, { ids, with_payload: true, with_vector: false })),
+    },
+    sparse: sparseWriter,
+    idOf: (c) => pointId(c.organizationId, c.server, c.path, c.chunkIndex),
+  }
+}
+
+/**
+ * Write chunks. In order, one batch at a time; point ids are deterministic, so
+ * if a later batch fails, re-indexing the file simply overwrites what was
+ * written. A collection with a sparse vector (the hybrid bylaws collection) is
+ * NEVER written dense-only: see lib/rag/index-guard.ts (refuses, or with
+ * RAG_INDEX_WRITE_SPARSE=1 writes dense + bm25 together).
+ */
 export async function upsertChunks(
   chunks: Array<ChunkPayload & { vector: number[] }>,
   collection: string = COLLECTION,
 ): Promise<void> {
-  // In order, one batch at a time. Point ids are deterministic, so if a later
-  // batch fails, re-indexing the file simply overwrites what was written.
-  for (let i = 0; i < chunks.length; i += UPSERT_BATCH) {
-    const batch = chunks.slice(i, i + UPSERT_BATCH)
-    await withCollection(collection, () => getWriteClient().upsert(collection, {
-      wait: true,
-      points: batch.map((chunk) => ({
-        id: pointId(chunk.organizationId, chunk.server, chunk.path, chunk.chunkIndex),
-        vector: chunk.vector,
-        payload: {
-          organizationId: chunk.organizationId,
-          server: chunk.server,
-          path: chunk.path,
-          fileName: chunk.fileName,
-          chunkIndex: chunk.chunkIndex,
-          text: chunk.text,
-        },
-      })),
-    }))
-  }
+  await writeChunks(chunks, collection, liveWriteDeps(collection))
 }
 
 /**

@@ -42,6 +42,8 @@ class FakeQdrant:
         self.calls.append((method, path))
         m = re.match(r"/collections/([^/?]+)(/.*)?", path)
         coll, rest = m.group(1), (m.group(2) or "")
+        if method == "GET" and rest == "":  # the writer guard reads the collection config: a dense-only one
+            return {"result": {"config": {"params": {"vectors": {"size": 1024, "distance": "Cosine"}}}}}
         if rest.startswith("/points?"):
             for p in body["points"]:
                 pl = p["payload"]
