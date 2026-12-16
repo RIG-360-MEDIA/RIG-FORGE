@@ -20,6 +20,8 @@
 import { formatDate, isEstimated } from '@/lib/registry/dates'
 import { REGISTRY_PAYLOAD_KEYS } from '@/lib/registry/payload'
 
+import { amendsOf, editionPolicyEnabled, insertAmendments, namesOlderEdition, pullTargets, type Env } from './edition/policy'
+
 import { listFirstPassagePayloads, type ConstrainedSearchResult, type SearchScope } from './qdrant'
 
 export interface DocVersion {
@@ -61,6 +63,8 @@ export interface PassageVersion {
   amendedBy?: string[]
   latestInFamily?: boolean
   familyId?: string
+  /** RAG_EDITION_POLICY: the editions in force this document amends (lib/rag/edition/policy.ts amendsOf). */
+  amends?: string[]
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
@@ -295,12 +299,68 @@ export async function searchLatestFirst(opts: {
   scope?: SearchScope
   allPaths?: string[]
   run: (scope?: SearchScope) => Promise<ConstrainedSearchResult>
+  /** Flags (RAG_EDITION_POLICY); process.env by default. */
+  env?: Env
 }): Promise<ConstrainedSearchResult & { versionMode: VersionMode }> {
+  const policy = editionPolicyEnabled(opts.env ?? process.env)
+  const res = await searchLatestFirstCore(opts, policy)
+  if (!policy || !opts.index.size || res.versionMode === 'no-registry') return res
+  return withPulledAmendments(hideSuperseded(res, opts.index), opts)
+}
+
+/**
+ * Owner decision 16 Dec 2026 ("Hide them"): outside a history / named-edition
+ * search no passage of a superseded edition is returned, whatever path it
+ * came by (a search without a scope list cannot leave it out beforehand).
+ * Nothing is deleted: the edition stays indexed and is searched when asked for.
+ */
+function hideSuperseded<R extends ConstrainedSearchResult & { versionMode: VersionMode }>(res: R, index: VersionIndex): R {
+  if (res.versionMode === 'history') return res
+  const hits = res.hits.filter((h) => !index.get(h.path)?.superseded)
+  return hits.length === res.hits.length ? res : { ...res, hits }
+}
+
+/** Every superseded edition among `paths` (the policy hides them all, not only those whose current edition is in scope). */
+function supersededPaths(index: VersionIndex, paths: string[]): Set<string> {
+  return new Set(paths.filter((p) => index.get(p)?.superseded))
+}
+
+/**
+ * RAG_EDITION_POLICY (lib/rag/edition/policy.ts): a base edition among the
+ * hits whose amendments have none gets their best passage before its own,
+ * from one extra search scoped to those amendments (same question, same
+ * floor). Best effort: on failure the hits stay as found.
+ */
+async function withPulledAmendments<R extends ConstrainedSearchResult>(
+  res: R, opts: { index: VersionIndex; scope?: SearchScope; allPaths?: string[]; run: (scope?: SearchScope) => Promise<ConstrainedSearchResult> },
+): Promise<R> {
+  const base = opts.scope?.paths ?? opts.allPaths
+  const targets = pullTargets(opts.index, res.hits, base ? new Set(base) : undefined)
+  if (!targets.size) return res
+  try {
+    const found = await opts.run({ paths: [...targets], preferred: new Set() })
+    return { ...res, hits: insertAmendments(res.hits, found.hits, opts.index) }
+  } catch (e) {
+    console.warn('[rag] amendment pull-in search failed:', (e as Error).message)
+    return res
+  }
+}
+
+async function searchLatestFirstCore(opts: {
+  index: VersionIndex
+  question: string
+  scope?: SearchScope
+  allPaths?: string[]
+  run: (scope?: SearchScope) => Promise<ConstrainedSearchResult>
+}, policy: boolean): Promise<ConstrainedSearchResult & { versionMode: VersionMode }> {
   const { index, question, scope, run } = opts
   if (!index.size) return { ...(await run(scope)), versionMode: 'no-registry' }
   const order = (r: ConstrainedSearchResult) => ({ ...r, hits: newestFirstInFamily(r.hits, index) })
   const allBase = scope?.paths ?? opts.allPaths
-  if (!allBase) return { ...order(await run(scope)), versionMode: asksForHistory(question) ? 'history' : 'latest' }
+  if (!allBase) {
+    const history = asksForHistory(question) || (policy && namesOlderEdition(question, index, [...index.keys()]))
+    return { ...order(await run(scope)), versionMode: history ? 'history' : 'latest' }
+  }
   const copies = copyPaths(index, allBase)
   const basePaths = copies.size ? allBase.filter((p) => !copies.has(p)) : allBase
   const only = (keep: (p: string) => boolean): SearchScope => ({
@@ -308,8 +368,10 @@ export async function searchLatestFirst(opts: {
     preferred: new Set([...(scope?.preferred ?? [])].filter((p) => keep(p) && !copies.has(p))),
   })
   const withoutCopies = copies.size ? only(() => true) : scope
-  const older = olderVersionPaths(index, basePaths)
-  if (asksForHistory(question)) {
+  // With the edition policy every superseded edition is hidden (owner, 16 Dec); a year naming
+  // one in scope asks for it ("under the 2008 bylaws") and then it is searched as history.
+  const older = policy ? supersededPaths(index, basePaths) : olderVersionPaths(index, basePaths)
+  if (asksForHistory(question) || (policy && namesOlderEdition(question, index, [...older]))) {
     // Compare / history: the current and the older editions are searched
     // separately, so the older edition's row is not crowded out by the
     // current one's neighbours (a "2008 and 2025 FAR" question got four 2025
@@ -337,6 +399,8 @@ export async function searchLatestFirst(opts: {
 
   const primary = order(await run(only((p) => !older.has(p))))
   if (primary.allMatched && primary.hits.length) return { ...primary, versionMode: 'latest' }
+  // Hidden: no fallback to a superseded edition when the current ones give nothing.
+  if (policy) return { ...primary, versionMode: 'latest' }
 
   // The current editions give no passage (or not for every part asked): the
   // older ones are searched, and what they give is labelled Superseded.
@@ -376,7 +440,7 @@ export async function searchLatestFirst(opts: {
 }
 
 /** The version facts for a passage of `path`; `fallbackYear` from lib/rag/years.ts when the registry has nothing. */
-export function versionOf(path: string, index: VersionIndex, fallbackYear: number | null): PassageVersion {
+export function versionOf(path: string, index: VersionIndex, fallbackYear: number | null, env: Env = process.env): PassageVersion {
   const v = index.get(path)
   // No registry: the year is the old guess from a name or title page, marked as an estimate.
   if (!v) return fallbackYear ? { year: fallbackYear, dateSource: 'estimated' } : {}
@@ -391,7 +455,14 @@ export function versionOf(path: string, index: VersionIndex, fallbackYear: numbe
     ...(v.amendedByNames.length ? { amendedBy: v.amendedByNames } : {}),
     latestInFamily: v.latestInFamily,
     familyId: v.familyId,
+    ...amendsField(path, index, env),
   }
+}
+
+function amendsField(path: string, index: VersionIndex, env: Env): { amends?: string[] } {
+  if (!editionPolicyEnabled(env)) return {}
+  const amends = amendsOf(index, path)
+  return amends.length ? { amends } : {}
 }
 
 function estimate(p: PassageVersion, hindi = false): string {
@@ -408,7 +479,9 @@ export function versionLabel(p: PassageVersion): string {
     ? ` [SUPERSEDED${p.supersededBy ? ` by ${p.supersededBy}` : ''}: an older version, not in force. Use it only for what no current document gives, and then say it is superseded]`
     : p.amendedBy?.length
       ? ` [AMENDED by ${p.amendedBy.join(', ')}: where that document gives a figure for the same case, its figure applies]`
-      : p.latestInFamily && p.familyId
+      : p.amends?.length
+        ? ` [AMENDMENT of ${p.amends.join(', ')}, in force: where it gives a figure for the same case, its figure applies]`
+        : p.latestInFamily && p.familyId
         ? ' [latest version in the library]'
         : ''
   return `${date}${status}`
@@ -423,6 +496,7 @@ function dateText(p: PassageVersion, hindi: boolean): string {
 function statusText(p: PassageVersion, hindi: boolean): string {
   if (p.superseded) return ` — ${hindi ? 'अधिक्रमित (Superseded)' : 'Superseded'}${p.supersededBy ? ` ${hindi ? 'नया संस्करण:' : 'by'} ${p.supersededBy}` : ''}`
   if (p.amendedBy?.length) return ` — ${hindi ? 'संशोधित:' : 'amended by'} ${p.amendedBy.join(', ')}`
+  if (p.amends?.length) return hindi ? ` — ${p.amends.join(', ')} में संशोधन (लागू)` : ` — amends ${p.amends.join(', ')} (in force)`
   if (p.latestInFamily && p.familyId) return hindi ? ' — लाइब्रेरी में नवीनतम संस्करण' : ' — latest version in the library'
   return ''
 }
