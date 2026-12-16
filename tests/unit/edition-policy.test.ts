@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import {
   amendersOf, amendsOf, editionPolicyEnabled, insertAmendments, namedYears, namesOlderEdition, pullTargets,
 } from '../../lib/rag/edition/policy'
-import { editionMultiplier, isOlderEdition, reserveEditionSlots } from '../../lib/rag/v2/versions-v2'
+import { editionMultiplier, hideSupersededUnits, isOlderEdition, reserveEditionSlots } from '../../lib/rag/v2/versions-v2'
 import { searchLatestFirst, sourceLines, versionIndexFrom, versionLabel, versionOf } from '../../lib/rag/versions'
 import type { RetrievedUnit, UnitPayload } from '../../lib/rag/v2/types'
 
@@ -49,7 +49,7 @@ test('flag: unset, 0 and garbage are off; 1 and true are on', () => {
   assert.equal(editionPolicyEnabled({ RAG_EDITION_POLICY: ' TRUE ' }), true)
 })
 
-test('B1 penalty: off keeps main (an amendment counts as older); on, only a superseded edition is older', () => {
+test('B1: off keeps main (an amendment counts as older, penalty 0.5); on, only a superseded edition is older and it is hidden (0)', () => {
   const amendment = payload({ familyId: 'nbc', latestInFamily: false, superseded: false })
   const superseded = payload({ familyId: 'up', latestInFamily: false, superseded: true })
   const base = payload({ familyId: 'nbc', latestInFamily: true, superseded: false })
@@ -58,7 +58,8 @@ test('B1 penalty: off keeps main (an amendment counts as older); on, only a supe
   assert.equal(isOlderEdition(amendment, ON), false)
   assert.equal(editionMultiplier(amendment, false, 0.5, ON), 1)
   assert.equal(isOlderEdition(superseded, ON), true)
-  assert.equal(editionMultiplier(superseded, false, 0.5, ON), 0.5)
+  assert.equal(editionMultiplier(superseded, false, 0.5, ON), 0, 'hidden, owner decision 16 Dec')
+  assert.equal(editionMultiplier(superseded, false, 0.5, OFF), 0.5)
   assert.equal(editionMultiplier(superseded, true, 0.5, ON), 1)
   assert.equal(isOlderEdition(base, ON), false)
 })
@@ -181,4 +182,68 @@ test('labels on: an amendment says what it amends and that it is in force; off: 
   assert.equal(line, '**Source:** NBC AMENDMENT.pdf, year 2021 — amends NBC_Vol1.pdf (in force) [1]')
   // Hindi
   assert.match(sourceLines('हाँ [1]', [{ ...on, fileName: 'NBC AMENDMENT.pdf' }], 'क्या सीढ़ी'), /NBC_Vol1\.pdf में संशोधन \(लागू\)/)
+})
+
+// Owner decision 16 Dec 2026 (program/decisions/2026-12-16-owner-hide-superseded-editions.md): "Hide them".
+// A superseded edition is out of default search and answers, reachable when the question names its
+// year or asks for history; a partly amended base stays searchable; nothing is deleted.
+
+test('hide: a superseded edition is excluded by default even when its family\'s current edition is out of scope (on)', async () => {
+  const idx = index()
+  const before = JSON.stringify([...idx])
+  const seen: string[][] = []
+  // Only the 2008 edition answers: main falls back to it (labelled); the policy keeps it hidden.
+  const run = async (s?: { paths: string[] }) => { seen.push(s!.paths); return s!.paths.includes('/u/up2008.pdf') ? result([hit('/u/up2008.pdf')]) : result([]) }
+  const all = ['/u/up2008.pdf', '/u/up2025.pdf', '/x/other.pdf']
+  const on = await searchLatestFirst({ index: idx, question: 'ground coverage for a 300 sq m plot', scope: { paths: all, preferred: new Set(all) }, env: ON, run })
+  assert.deepEqual(on.hits, [])
+  assert.ok(seen.every((p) => !p.includes('/u/up2008.pdf')), 'never searched')
+  // Family's current edition NOT in scope: main searches the superseded one; the policy does not.
+  seen.length = 0
+  const onlyOld = ['/u/up2008.pdf', '/x/other.pdf']
+  const on2 = await searchLatestFirst({ index: idx, question: 'ground coverage', scope: { paths: onlyOld, preferred: new Set(onlyOld) }, env: ON, run })
+  assert.deepEqual(on2.hits, [])
+  assert.ok(seen.every((p) => !p.includes('/u/up2008.pdf')))
+  const off = await searchLatestFirst({ index: idx, question: 'ground coverage for a 300 sq m plot', scope: { paths: all, preferred: new Set(all) }, env: OFF, run })
+  assert.equal(off.versionMode, 'older-fallback')
+  assert.equal(off.hits[0]?.path, '/u/up2008.pdf')
+  assert.equal(JSON.stringify([...idx]), before, 'nothing removed from the registry index')
+})
+
+test('hide: a search with no scope list drops superseded hits (on), keeps them (off)', async () => {
+  const idx = index()
+  const run = async () => result([hit('/u/up2008.pdf'), hit('/u/up2025.pdf')])
+  const on = await searchLatestFirst({ index: idx, question: 'ground coverage', env: ON, run })
+  assert.deepEqual(on.hits.map((h) => h.path), ['/u/up2025.pdf'])
+  const off = await searchLatestFirst({ index: idx, question: 'ground coverage', env: OFF, run })
+  assert.deepEqual(off.hits.map((h) => h.path), ['/u/up2025.pdf', '/u/up2008.pdf'])
+})
+
+test('hide: a question naming the superseded edition\'s year reaches it, labelled superseded', async () => {
+  const idx = index()
+  const all = ['/u/up2008.pdf', '/u/up2025.pdf']
+  const res = await searchLatestFirst({
+    index: idx, question: 'ground coverage under the UP bylaws 2008', scope: { paths: all, preferred: new Set(all) }, env: ON,
+    run: async (s) => result(s!.paths.includes('/u/up2008.pdf') ? [hit('/u/up2008.pdf')] : [hit('/u/up2025.pdf')]),
+  })
+  assert.deepEqual(res.hits.map((h) => h.path), ['/u/up2025.pdf', '/u/up2008.pdf'])
+  assert.match(versionLabel(versionOf('/u/up2008.pdf', idx, null, ON)), /SUPERSEDED by up2025\.pdf/)
+})
+
+test('hide: a partly amended base edition is still returned, its amendment first', async () => {
+  const idx = index()
+  const all = ['/t/TBR-2017_0.pdf', '/t/Tripura-Amend-2019.pdf']
+  const res = await searchLatestFirst({
+    index: idx, question: 'front open space for a shop', scope: { paths: all, preferred: new Set(all) }, env: ON,
+    run: async (s) => result(s!.paths.length === 1 ? [hit('/t/Tripura-Amend-2019.pdf', 4)] : [hit('/t/TBR-2017_0.pdf', 5), hit('/t/TBR-2017_0.pdf', 6), hit('/x/z.pdf')]),
+  })
+  assert.deepEqual(res.hits.map((h) => `${h.path.split('/').pop()}#${h.chunkIndex}`), ['Tripura-Amend-2019.pdf#4', 'TBR-2017_0.pdf#5', 'TBR-2017_0.pdf#6'])
+})
+
+test('hide (v2): superseded units leave the list unless history is asked; off keeps them', () => {
+  const u = (pointId: string, p: Partial<UnitPayload>) => ({ pointId, payload: payload(p) }) as unknown as RetrievedUnit
+  const units = [u('cur', { familyId: 'f', latestInFamily: true }), u('old', { familyId: 'f', superseded: true }), u('am', { familyId: 'f', latestInFamily: false })]
+  assert.deepEqual(hideSupersededUnits(units, 'ground coverage', ON).map((x) => x.pointId), ['cur', 'am'])
+  assert.deepEqual(hideSupersededUnits(units, 'compare with the previous bylaws', ON).map((x) => x.pointId), ['cur', 'old', 'am'])
+  assert.deepEqual(hideSupersededUnits(units, 'ground coverage', OFF).map((x) => x.pointId), ['cur', 'old', 'am'])
 })
