@@ -44,7 +44,7 @@ export function getClient(): QdrantClient {
 }
 
 /** For writes only (gap A15). */
-function getWriteClient(): QdrantClient {
+export function getWriteClient(): QdrantClient {
   writeClient ??= QDRANT_WRITE_API_KEY === QDRANT_API_KEY ? getClient() : makeClient(QDRANT_WRITE_API_KEY)
   return writeClient
 }

@@ -7,9 +7,11 @@
  * is in WHERE results are stored, not in a second copy of the logic.
  */
 import { prisma } from '@/lib/db'
+import { runWithOrg } from '@/lib/tenant-context'
 import { isEmbeddingConfigured } from './embeddings'
 import { recordIngestDate } from '@/lib/registry/ingest'
-import { getPassage, isQdrantConfigured, BYLAWS_COLLECTION } from './qdrant'
+import { stampAfterIndex, type DocKey } from '@/lib/registry/index-stamp'
+import { getClient, getPassage, getWriteClient, isQdrantConfigured, BYLAWS_COLLECTION } from './qdrant'
 import { indexFile, type IndexOutcome, type PreExtracted, type Tracker } from './index-core'
 
 export function isBylawsIndexingEnabled(): boolean {
@@ -50,7 +52,23 @@ export function indexBylawsFile(
   }).then((outcome) => {
     // Real dates at ingest (lib/registry/ingest.ts): from the title page just indexed. Never blocks or fails indexing.
     if (outcome.status === 'indexed') void recordDateAfterIndex(organizationId, server, path)
+    // Registry fields onto the fresh points (RAG_INDEX_STAMP_REGISTRY=1; off by default). Never blocks or fails indexing.
+    if (outcome.status === 'indexed') void stampRegistryAfterIndex({ organizationId, server, path })
     return outcome
+  })
+}
+
+async function stampRegistryAfterIndex(key: DocKey): Promise<void> {
+  const filter = (k: DocKey) => ({ must: [
+    { key: 'organizationId', match: { value: k.organizationId } }, { key: 'server', match: { value: k.server } }, { key: 'path', match: { value: k.path } },
+  ] })
+  await stampAfterIndex(key, {
+    loadRows: (org) => runWithOrg(org, () => prisma.ragDocument.findMany({
+      where: { organizationId: org, collection: 'bylaws' },
+      select: { id: true, server: true, path: true, fileName: true, status: true, familyId: true, supersedesId: true, amendsId: true, effectiveFrom: true, year: true, dateSource: true, reviewStatus: true, evidence: true, jurisdictionState: true, jurisdictionCity: true, docType: true },
+    })),
+    countPassages: (k) => getClient().count(BYLAWS_COLLECTION, { filter: filter(k), exact: true }).then((c) => c.count),
+    writePayload: async (k, payload) => { await getWriteClient().setPayload(BYLAWS_COLLECTION, { payload, filter: filter(k), wait: true }) },
   })
 }
 

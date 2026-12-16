@@ -4,7 +4,8 @@
  * year, dateSource, superseded (+ by what), amendedByNames, latestInFamily,
  * registryReview (lib/registry/payload.ts). Payload only: no re-embedding.
  * Creates payload indexes on the fields search filters by. Run again after
- * a document is re-indexed (re-indexing rewrites its payload).
+ * a document is re-indexed (re-indexing rewrites its payload), unless the
+ * app runs with RAG_INDEX_STAMP_REGISTRY=1, which stamps the same fields at index time.
  *
  *   npx tsx scripts/registry-sync-payload.ts [--collection dev_trijya_bylaws_e5] [--env .env.local]
  *        [--org trijya] [--include-proposed] [--via-upsert] [--dry] [--verify] [--rollback]
@@ -56,6 +57,7 @@ if (viaUpsert && !collection.startsWith('dev_')) {
 async function main() {
   const { scriptQdrant } = await import('./lib/qdrant-script')
   const { registryPayloads, REGISTRY_PAYLOAD_INDEXES, REGISTRY_PAYLOAD_KEYS } = await import('../lib/registry/payload')
+  const { normalizeRegistryRows } = await import('../lib/registry/index-stamp')
   const { prisma } = await import('../lib/db')
   const { runWithOrg } = await import('../lib/tenant-context')
   const client = scriptQdrant()
@@ -79,17 +81,9 @@ async function main() {
   }
   // Family links to rows that are not copied (e.g. proposed rows on a live
   // collection) are dropped, so nothing is superseded by an unapproved row.
-  const ids = new Set(rows.map((r) => r.id))
-  const usable = rows.map(({ evidence, ...r }) => ({
-    ...r,
-    // Same-content copy (registry review), so amendments and search treat the copies as one document.
-    duplicateOfPath: (() => {
-      const d = (evidence as { review?: { duplicateOf?: unknown } } | null)?.review?.duplicateOf
-      return typeof d === 'string' && ids.has(rows.find((x) => x.path === d)?.id ?? '') ? d : null
-    })(),
-    supersedesId: r.supersedesId && ids.has(r.supersedesId) ? r.supersedesId : null,
-    amendsId: r.amendsId && ids.has(r.amendsId) ? r.amendsId : null,
-  }))
+  // One function for this script and for the index path (lib/registry/index-stamp.ts, RAG_INDEX_STAMP_REGISTRY): same-content copy from
+  // the registry review, links to rows not copied dropped.
+  const usable = normalizeRegistryRows(rows)
   // Passages per document: of same-content copies, the one indexed in full stands for the others.
   const counted = []
   for (const r of usable) {
