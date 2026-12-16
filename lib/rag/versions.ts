@@ -167,14 +167,18 @@ const NATIONAL_KINDS = new Set(['national_code', 'model_regulation', 'guidance']
  * model or guidance filed in the state's folder), and, when the question names a
  * city or authority, a document that applies to a different city (Greater
  * Noida's regulations for a Lucknow plot). Documents the registry does not
- * know, or knows without a place, stay. It only ever narrows.
+ * know, or knows without a place, stay. It only ever narrows. A BIS model
+ * copy is dropped too, unless `allowModelCopy` (the state has nothing else).
  */
-export function registryStateScope(index: VersionIndex, paths: string[], state: string, city?: string): string[] {
+export function registryStateScope(index: VersionIndex, paths: string[], state: string, city?: string, allowModelCopy = false): string[] {
   if (!index.size) return paths
   return paths.filter((p) => {
     const v = index.get(p)
     if (!v) return true
-    if (v.docType === 'model_regulation') return false
+    if (v.docType === 'model_regulation') {
+      // Only the state's own BIS copy of a state with no bylaws (RAG_STATE_BIS_FALLBACK); never a copy placed in another state.
+      return allowModelCopy && (!v.jurisdictionState || v.jurisdictionState === state)
+    }
     if (v.jurisdictionState && v.jurisdictionState !== state) return false
     // Reviewed as national (no state, and a national kind): a CPWD compendium or an MoUD model in a state's folder.
     // A row with no state and no national kind (fields not recorded) stays.
