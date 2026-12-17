@@ -20,6 +20,7 @@ import type { ProviderName } from '@/lib/llm/provider'
 import type { DataClass } from '@/lib/llm/egress'
 import { streamPlainAnswer, type StreamMetadata } from '@/lib/llm/stream'
 import { crossCheckPreference } from './crosscheck-provider'
+import { BUDGET_EXCEEDED, crossCheckBudgetMs, withBudget } from './crosscheck-budget'
 
 import { getOrgId } from '@/lib/tenant-context'
 
@@ -1154,16 +1155,26 @@ async function streamFromPassages(
   onStatus?.('Cross-checking the answer against the latest bylaws…')
   // The checked answer is read in full before anything is shown: its figures
   // are verified in code first (finalBylawsAnswer).
-  const checked = await gatedStream(
-    buildVerifyMessages(r, question, cleanDraft, orgName, issues),
-    { ...settings, temperature: 0, ...crossCheckPreference(draft.meta?.provider) },
-    () => {},
+  const checkedOrLate = await withBudget(
+    gatedStream(
+      buildVerifyMessages(r, question, cleanDraft, orgName, issues),
+      { ...settings, temperature: 0, ...crossCheckPreference(draft.meta?.provider) },
+      () => {},
+    ),
+    crossCheckBudgetMs(),
   )
   const show = (text: string, meta: StreamMetadata | null) => {
     const final = finalBylawsAnswer(text, r, question)
     emit(final)
     return { text: final, meta }
   }
+  if (checkedOrLate === BUDGET_EXCEEDED) {
+    // The check did not answer within RAG_CROSSCHECK_BUDGET_MS: show the draft (figures still checked in show()).
+    console.warn(`[rag] answer cross-check exceeded ${crossCheckBudgetMs()} ms; showing the draft`)
+    if (draftRefused) return null
+    return show(cleanDraft, draft.meta)
+  }
+  const checked = checkedOrLate
   if (checked === null) {
     // Gap D3: the check found no support, but a draft whose every figure is
     // in the passage it cites is a correct draft: keep it, never discard it.
