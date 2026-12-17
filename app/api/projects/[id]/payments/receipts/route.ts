@@ -3,9 +3,10 @@ import { type NextRequest } from 'next/server'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { BUSY_MESSAGE, isBusyError } from '@/lib/task-categories'
 import {
-  PAYMENT_MODE_VALUES, audit, checkAllocations, cleanText, loadPaymentsSummary, parseDay, parseRupees, paymentsGuard,
+  PAYMENT_MODE_VALUES, audit, checkAllocations, cleanText, parseDay, parseRupees, paymentsGuard,
   withProjectPaymentsLock,
 } from '@/lib/payments'
+import { summaryAfterChange } from '@/lib/payment-tasks'
 import { formatInr, type PaymentMode, type PaymentsSummary } from '@/lib/payment-types'
 
 // ─── POST /api/projects/[id]/payments/receipts ───────────────────────────────
@@ -91,7 +92,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       }
       return errorResponse(result.error as string, result.status as number)
     }
-    return successResponse<PaymentsSummary>(await loadPaymentsSummary(g.project.id), 201)
+    return successResponse<PaymentsSummary>(await summaryAfterChange(g.project.id, g.payload.userId), 201)
   } catch (error) {
     console.error('[POST /api/projects/[id]/payments/receipts]', error)
     if (isBusyError(error)) return errorResponse(BUSY_MESSAGE, 503)

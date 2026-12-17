@@ -6,6 +6,7 @@ import {
   amountForArea, cleanText, createPaymentPlan, loadPaymentsSummary, parseArea, parseGstBp, parsePercentBp, parseRupees,
   paymentsGuard, percentOf, withProjectPaymentsLock, type PlanStage,
 } from '@/lib/payments'
+import { summaryAfterChange } from '@/lib/payment-tasks'
 import type { PaymentsSummary } from '@/lib/payment-types'
 
 interface Ctx { params: { id: string } }
@@ -108,7 +109,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     const done = await withProjectPaymentsLock(g.project.id, (tx) =>
       createPaymentPlan(tx, g.project.id, g.payload.userId, { basis, fee, percentBp, estimatedCost, area, gstBp, stages }))
     if (!done) return errorResponse('This project already has a fee. Record a fee change instead.', 409)
-    return successResponse<PaymentsSummary>(await loadPaymentsSummary(g.project.id), 201)
+    return successResponse<PaymentsSummary>(await summaryAfterChange(g.project.id, g.payload.userId), 201)
   } catch (error) {
     console.error('[POST /api/projects/[id]/payments]', error)
     if (isBusyError(error)) return errorResponse(BUSY_MESSAGE, 503)
