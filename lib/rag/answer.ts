@@ -13,6 +13,7 @@
  * instructions to answer from them only, citing each one. The source list is
  * built from the passages, not by the model, so links are always real.
  */
+import { registryAdditions, registryScopeAddOn } from './registry-scope-add'
 import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { ModelMessage } from 'ai'
 
@@ -323,6 +324,14 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
       const keep = new Set(kept)
       scope = { paths: kept, preferred: new Set([...scope.preferred].filter((p) => keep.has(p))) }
     }
+  }
+  // RAG_REGISTRY_SCOPE_ADD=1 (lib/rag/registry-scope-add.ts): the registry
+  // also adds documents the folder names missed (a state's rules in a
+  // neutral folder; national codes in folders without "national" in them).
+  if (scope && versions.size && (state || area === 'central') && registryScopeAddOn()) {
+    const all = await listDocumentPaths(getOrgId(), collection).catch(() => [] as string[])
+    const extra = registryAdditions(versions, all, new Set(scope.paths), state ? { state } : { central: true })
+    if (extra.length) scope = { ...scope, paths: [...scope.paths, ...extra] }
   }
   // Latest version first, in both search paths (client brief step 3).
   const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
