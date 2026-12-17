@@ -5,9 +5,11 @@ import type { TaskSummary } from '@/lib/types'
 import TaskFormModal from './tasks/TaskFormModal'
 import DeleteTaskDialog from './tasks/DeleteTaskDialog'
 import { useProjectTasks } from './tasks/useProjectTasks'
+import { useRememberedSort } from './tasks/useRememberedSort'
+import { TASK_SORT_KEYS, TASK_SORT_LABELS, isTaskSortKey, taskComparator } from '@/lib/task-sort'
 import {
   PAYMENT_POINTS, POINTS_LABELS, PRIORITY_STYLES, STATUS_LABELS,
-  compareByDue, formatDate, isOverdue, optionClass, type Priority, type TaskStatus,
+  formatDate, isOverdue, optionClass, type Priority, type TaskStatus,
 } from './tasks/shared'
 
 // The work already handed out: every task that has someone on it, by status,
@@ -135,6 +137,7 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
   const [filter, setFilter]             = useState<FilterMode>(canManage ? 'all' : 'mine')
   const [person, setPerson]             = useState('')
   const [search, setSearch]             = useState('')
+  const [sort, setSort]                 = useRememberedSort('tasks', 'due')
   const [showModal, setShowModal]       = useState(false)
   const [editingTask, setEditingTask]   = useState<TaskSummary | null>(null)
   const [deletingTask, setDeletingTask] = useState<TaskSummary | null>(null)
@@ -163,10 +166,11 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
     return true
   })
 
+  const byChosen = taskComparator(sort)
   const grouped: Record<TaskStatus, TaskSummary[]> = {
-    TODO:        filtered.filter((t) => t.status === 'TODO').sort(compareByDue),
-    IN_PROGRESS: filtered.filter((t) => t.status === 'IN_PROGRESS').sort(compareByDue),
-    DONE:        filtered.filter((t) => t.status === 'DONE').sort(compareByDue),
+    TODO:        filtered.filter((t) => t.status === 'TODO').sort(byChosen),
+    IN_PROGRESS: filtered.filter((t) => t.status === 'IN_PROGRESS').sort(byChosen),
+    DONE:        filtered.filter((t) => t.status === 'DONE').sort(byChosen),
   }
 
   async function handleStatusChange(taskId: string, status: TaskStatus) {
@@ -213,12 +217,20 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
             {people.map(([id, name]) => <option key={id} value={id} className={optionClass}>{name}</option>)}
           </select>
         )}
+        <select
+          value={sort}
+          onChange={(e) => { if (isTaskSortKey(e.target.value)) setSort(e.target.value) }}
+          aria-label="Sort tasks"
+          className="ml-auto text-xs bg-surface-raised border border-border-default rounded px-2 py-1.5 text-primary focus:outline-none focus:border-accent [color-scheme:light]"
+        >
+          {TASK_SORT_KEYS.filter((k) => k !== 'plan').map((k) => <option key={k} value={k} className={optionClass}>Sort: {TASK_SORT_LABELS[k]}</option>)}
+        </select>
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search tasks…"
-          className="ml-auto bg-surface-raised border border-border-default rounded px-3 py-1.5 text-xs focus:outline-none focus:border-accent w-48"
+          className="bg-surface-raised border border-border-default rounded px-3 py-1.5 text-xs focus:outline-none focus:border-accent w-48"
         />
         {canCreate && (
           <button type="button" onClick={() => setShowModal(true)} className="px-3 py-1.5 text-xs font-medium rounded bg-accent text-white hover:bg-accent/80 transition-colors">
