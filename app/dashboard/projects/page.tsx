@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { useAuth } from '@/hooks/useAuth'
+import { loadViewPrefs, saveViewPrefs, viewPrefsKey } from '@/lib/view-prefs'
 import { userCan } from '@/lib/permissions'
 import ProjectFilters from '@/components/projects/ProjectFilters'
 import ProjectListRow from '@/components/projects/ProjectListRow'
@@ -94,6 +95,15 @@ function ColumnHeaders({ isAdmin }: { isAdmin: boolean }) {
   )
 }
 
+// Status, priority and sort are remembered per person in this browser
+// (Trijya, 10 Dec 2026: "these settings should not be changed on its own").
+// Values mirror ProjectFilters and the ORDER_BY allow-list in app/api/projects/route.ts.
+const PROJECT_VIEW = {
+  status: ['', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED'],
+  priority: ['', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'],
+  sort: ['recent', 'client', 'name', 'deadline'],
+} as const
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ProjectsPage() {
@@ -113,6 +123,9 @@ export default function ProjectsPage() {
   const [statusFilter, setStatusFilter] = useState('')
   const [priorityFilter, setPriorityFilter] = useState('')
   const [sortBy, setSortBy] = useState('recent')
+  // The first fetch waits until saved settings are applied, so the list does
+  // not load twice (once unfiltered, then filtered).
+  const [prefsReady, setPrefsReady] = useState(false)
 
   // ── UI state ───────────────────────────────────────────────────────────────
   const [showModal, setShowModal] = useState(false)
@@ -126,6 +139,22 @@ export default function ProjectsPage() {
   useEffect(() => {
     if (!authLoading && !user) router.push('/login')
   }, [authLoading, user, router])
+
+  // ── Remembered settings: restore once the user is known, then save changes ──
+  const prefsKey = user ? viewPrefsKey('projects', user.id) : null
+  useEffect(() => {
+    if (!prefsKey || prefsReady) return
+    const saved = loadViewPrefs(prefsKey, PROJECT_VIEW)
+    // Archived is only offered to people who can manage projects.
+    if (saved.status && !(saved.status === 'ARCHIVED' && !isAdmin)) setStatusFilter(saved.status)
+    if (saved.priority) setPriorityFilter(saved.priority)
+    if (saved.sort) setSortBy(saved.sort)
+    setPrefsReady(true)
+  }, [prefsKey, prefsReady, isAdmin])
+  useEffect(() => {
+    if (!prefsKey || !prefsReady) return
+    saveViewPrefs(prefsKey, { status: statusFilter, priority: priorityFilter, sort: sortBy })
+  }, [prefsKey, prefsReady, statusFilter, priorityFilter, sortBy])
 
   // ── Debounce search ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -163,7 +192,7 @@ export default function ProjectsPage() {
   }, [debouncedSearch, statusFilter, priorityFilter, sortBy])
 
   useEffect(() => {
-    if (authLoading || !user) return
+    if (authLoading || !user || !prefsReady) return
     setLoading(true)
     setFetchError(null)
     fetchProjects()
@@ -171,7 +200,7 @@ export default function ProjectsPage() {
         setFetchError(e instanceof Error ? e.message : 'Fetch failed'),
       )
       .finally(() => setLoading(false))
-  }, [fetchProjects, authLoading, user])
+  }, [fetchProjects, authLoading, user, prefsReady])
 
   // ── Load more ──────────────────────────────────────────────────────────────
   async function handleLoadMore(): Promise<void> {

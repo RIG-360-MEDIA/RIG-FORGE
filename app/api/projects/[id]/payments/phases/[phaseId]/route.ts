@@ -3,9 +3,10 @@ import { type NextRequest } from 'next/server'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { BUSY_MESSAGE, isBusyError } from '@/lib/task-categories'
 import {
-  allocatedByPhase, amountForArea, audit, cleanText, loadPaymentsSummary, parseDay, parseRupees, paymentsGuard, percentOf,
+  allocatedByPhase, amountForArea, audit, cleanText, parseDay, parseRupees, paymentsGuard, percentOf,
   withProjectPaymentsLock,
 } from '@/lib/payments'
+import { summaryAfterChange } from '@/lib/payment-tasks'
 import type { PaymentsSummary } from '@/lib/payment-types'
 
 // ─── PATCH /api/projects/[id]/payments/phases/[phaseId] ──────────────────────
@@ -96,7 +97,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
       return { ok: true as const }
     })
     if ('error' in result) return errorResponse(result.error as string, result.status as number)
-    return successResponse<PaymentsSummary>(await loadPaymentsSummary(g.project.id))
+    return successResponse<PaymentsSummary>(await summaryAfterChange(g.project.id, g.payload.userId))
   } catch (error) {
     console.error('[PATCH /api/projects/[id]/payments/phases/[phaseId]]', error)
     if (isBusyError(error)) return errorResponse(BUSY_MESSAGE, 503)

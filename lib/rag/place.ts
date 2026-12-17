@@ -20,6 +20,7 @@
  * Dwarka (Delhi and Gujarat), Aurangabad (two states).
  */
 import { ABBREVIATIONS, PLACES, STATES } from './regions'
+import { CONTEXT_ABBREVIATIONS, EXTRA_CITIES } from './place-extra'
 
 export type PlaceKind = 'state' | 'city' | 'authority' | 'abbreviation'
 
@@ -88,7 +89,7 @@ const STATE_NAMES: Array<[string, string[]]> = [
 ]
 
 /** [canonical city or authority, state, kind, every spelling]. */
-const CITIES: Array<[string, string, 'city' | 'authority', string[]]> = [
+const BASE_CITIES: Array<[string, string, 'city' | 'authority', string[]]> = [
   // Uttarakhand
   ['Dehradun', 'Uttarakhand', 'city', ['dehradun', 'dehra dun', 'dehradoon', 'deharadun', 'dehardun', 'dehradn', 'ddun', 'd dun', 'd.dun', 'doon', 'देहरादून', 'देहरादुन', 'देहारादून', 'दून']],
   ['Mussoorie', 'Uttarakhand', 'city', ['mussoorie', 'mussorie', 'masoorie', 'mussourie', 'मसूरी']],
@@ -210,12 +211,16 @@ const CASED_CITIES: Array<[string, string, RegExp]> = [
   ['Surat', 'Gujarat', /(?<![\p{L}\p{M}])Surat(?![\p{L}\p{M}])/gu],
 ]
 
+/** The hand-made list first (its spellings win), then districts, authorities and localities (place-extra.ts). */
+const CITIES = [...BASE_CITIES, ...EXTRA_CITIES]
 const CITY_RES = CITIES.map(([name, state, kind, forms]) => ({ name, state, kind, re: anyOf(forms) }))
 const STATE_NAME_RES = STATE_NAMES.map(([state, forms]) => ({ state, re: anyOf(forms) }))
 const globalCopy = (re: RegExp) => new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)
 const REGION_STATE_RES = STATES.map(([state, re]) => ({ state, re: globalCopy(re) }))
 const REGION_PLACE_RES = PLACES.map(([state, re]) => ({ state, re: globalCopy(re) }))
 const ABBR_RES = ABBREVIATIONS.map(([state, re]) => ({ state, re: globalCopy(re) }))
+/** A place name followed by one of these is a road, not a place. */
+const ROAD_AFTER = /^\s*(?:road|rd\b|bypass|by-pass|highway|marg\b|chowk\b|crossing|रोड|मार्ग)/iu
 /** "J&K", "J & K", "JK" is too loose; "J and K" too. */
 const JK = /(?<![\p{L}])J\s*(?:&|and)\s*K(?![\p{L}])/gu
 
@@ -239,6 +244,8 @@ export function placesIn(question: string): PlacesInQuestion {
     const at = m.index ?? 0
     const end = at + m[0].length
     if (taken(at, end)) return
+    // "Raipur road", "Saharanpur bypass" in a Dehradun question: a road named after a town, not the town.
+    if (kind !== 'state' && ROAD_AFTER.test(text.slice(end))) return
     found.push({ state, kind, at, end, text: text.slice(at, end).trim(), ...(city ? { city } : {}) })
   }
   for (const c of CITY_RES) for (const m of low.matchAll(c.re)) add(m, c.state, c.kind, c.name)
@@ -257,6 +264,8 @@ export function placesIn(question: string): PlacesInQuestion {
       add(m, a.state, 'abbreviation')
     }
   }
+  // "AP high-rise", "TN building rules": capitals only, next to a word about rules or a place.
+  for (const [state, re, capsOnly] of CONTEXT_ABBREVIATIONS) for (const m of text.matchAll(re)) { if (capsOnly && m[0] !== m[0].toUpperCase()) continue; add(m, state, 'abbreviation') }
   found.sort((x, y) => x.at - y.at)
   const matches = found.map(({ at: _a, end: _e, ...rest }) => rest)
   return { states: [...new Set(matches.map((m) => m.state))], matches }

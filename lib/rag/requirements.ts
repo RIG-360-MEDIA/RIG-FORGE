@@ -16,6 +16,7 @@
  */
 import { parseAreas, type ParsedArea } from '@/lib/rules/units'
 import type { QueryConstraints, TopicKey } from './query-match'
+import { nationalCue, scopeReaderOn } from './scope-reader'
 
 export type Requirement = 'state' | 'area' | 'use'
 
@@ -77,7 +78,9 @@ export function isNumericBylawQuestion(question: string, c: QueryConstraints): b
 export function checkRequirements(question: string, c: QueryConstraints, state: string | null, severalStates = false): RequirementCheck {
   if (!isNumericBylawQuestion(question, c)) return { numeric: false, missing: [] }
   const missing: Requirement[] = []
-  if (!state && !severalStates && !STATE_WAIVED.test(question)) missing.push('state')
+  // RAG_SCOPE_READER=1: a question on a national instrument (SP 73, IRC:46, CEA rules ...) needs no state either.
+  const national = scopeReaderOn() && nationalCue(question) !== null
+  if (!state && !severalStates && !national && !STATE_WAIVED.test(question)) missing.push('state')
   const regional = parseAreas(question).find((a) => a.needsRegion)
   // Height rules are keyed on road width as often as on plot area.
   const sized = c.area !== null || (c.topics.includes('height') && c.road !== null)

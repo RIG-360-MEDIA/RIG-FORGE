@@ -21,6 +21,7 @@
 import { isFollowUp, questionForAnswer, ragSourceFor, RAG_TOOL, searchQueryFor, type RagAvailability, type RagSource } from './answer'
 import { condenseQuery } from './condense'
 import { placesIn } from './place'
+import { nationalCue, scopeReaderOn } from './scope-reader'
 import { analyzeQuery, type QueryConstraints, type TopicKey, type UseKey } from './query-match'
 import { checkRequirements, clarifyingQuestion, stateNotIndexedMessage, type Requirement } from './requirements'
 import { clarifyV2On } from './answer-v2/flags'
@@ -75,6 +76,8 @@ export type DocumentQueryPlan =
     query: string
     /** Limit the bylaws search to this state. */
     state?: string
+    /** No state, a national instrument asked: search the national (central) documents only. */
+    area?: 'central'
     /** The question for the model. */
     question: string
     condensed: boolean
@@ -235,8 +238,10 @@ export async function planDocumentQuery(input: PlanInput): Promise<DocumentQuery
   }
 
   const long = condenseQuery(merged)
+  // RAG_SCOPE_READER=1: no state named or carried, and a national instrument asked: the central documents.
+  const central = !state && here.states.length === 0 && scopeReaderOn() && nationalCue(content) !== null
   return {
-    kind: 'search', source, query: long.text, ...(state ? { state } : {}),
+    kind: 'search', source, query: long.text, ...(state ? { state } : central ? { area: 'central' as const } : {}),
     question: long.condensed ? content.trim() : questionForAnswer(content, merged),
     condensed: long.condensed,
     toolArgs: { query: long.text, filters: filtersOf(full, state, placeCity) },
