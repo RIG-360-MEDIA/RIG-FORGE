@@ -7,6 +7,9 @@ import ManageCategoriesModal from './tasks/ManageCategoriesModal'
 import DeleteTaskDialog from './tasks/DeleteTaskDialog'
 import ApplyTemplateModal from './tasks/ApplyTemplateModal'
 import { useProjectTasks } from './tasks/useProjectTasks'
+import { useRememberedSort } from './tasks/useRememberedSort'
+import { quickAddChoices } from '@/lib/category-quick-add'
+import { TASK_SORT_KEYS, TASK_SORT_LABELS, isTaskSortKey, taskComparator } from '@/lib/task-sort'
 import {
   NONE, PAYMENT_POINTS, PRIORITIES, PRIORITY_STYLES, STATUS_LABELS, SUGGESTED_CATEGORIES,
   fieldClass, formatDate, isOverdue, optionClass, pastedLines, shortDate, toDateInput,
@@ -450,6 +453,7 @@ export default function TaskListTab({ projectId, canManage, canManageCategories 
 
   const [filter, setFilter]         = useState<PlanFilter>('all')
   const [search, setSearch]         = useState('')
+  const [sort, setSort]             = useRememberedSort('task-list', 'plan')
   const [collapsed, setCollapsed]   = useState<Set<string>>(new Set())
   const [selected, setSelected]     = useState<Set<string>>(new Set())
   const [bulkBusy, setBulkBusy]     = useState(false)
@@ -523,22 +527,30 @@ export default function TaskListTab({ projectId, canManage, canManageCategories 
     if (byKey.has(NONE) || out.length === 0) {
       out.push({ key: NONE, label: out.length === 0 ? 'Items' : 'No category', categoryId: null })
     }
+    // Done items stay at the end whatever the sort, as in plan order.
+    const byChosen = taskComparator(sort)
+    const shownOrder = (a: TaskSummary, b: TaskSummary) =>
+      (Number(a.status === 'DONE') - Number(b.status === 'DONE')) || byChosen(a, b)
     return out.map((g) => {
-      // Numbers follow the plan's own order and do not change with the filter.
+      // Numbers follow the plan's own order and do not change with the filter or the sort.
       const all = [...(byKey.get(g.key) ?? [])].sort(planOrder)
       const number = new Map(all.map((t, i) => [t.id, i + 1]))
       return {
         ...g,
         all,
         number,
-        visible: filtered.filter((t) => (t.categoryId ?? NONE) === g.key).sort(planOrder),
+        visible: filtered.filter((t) => (t.categoryId ?? NONE) === g.key).sort(shownOrder),
       }
     })
-  }, [tasks, filtered, categories, shownEmpty])
+  }, [tasks, filtered, categories, shownEmpty, sort])
 
   const filtering = filter !== 'all' || search.trim() !== ''
-  const unusedSuggestions = SUGGESTED_CATEGORIES.filter(
-    (s) => !categories.some((c) => c.name.toLowerCase() === s.toLowerCase()),
+  // Quick add: the company's own categories this project is not showing yet
+  // (made on any project), then the starter suggestions it does not have.
+  const quickAdd = quickAddChoices(
+    categories,
+    groups.flatMap((g) => (g.categoryId ? [g.categoryId] : [])),
+    SUGGESTED_CATEGORIES,
   )
 
   function toggleSelect(id: string) {
@@ -579,6 +591,11 @@ export default function TaskListTab({ projectId, canManage, canManageCategories 
   async function handleAddCategory(name: string) {
     const cat = await addCategory(name)
     if (!cat) return
+    showCategory(cat)
+  }
+
+  /** Show a company category in this project (empty until items are added) and focus its add box. */
+  function showCategory(cat: TaskCategorySummary) {
     setShownEmpty((prev) => (prev.includes(cat.id) ? prev : [...prev, cat.id]))
     setCollapsed((prev) => { const next = new Set(prev); next.delete(cat.id); return next })
     setCategoryDraft('')
@@ -643,12 +660,20 @@ export default function TaskListTab({ projectId, canManage, canManageCategories 
               </button>
             ))}
           </div>
+          <select
+            value={sort}
+            onChange={(e) => { if (isTaskSortKey(e.target.value)) setSort(e.target.value) }}
+            aria-label="Sort items"
+            className="ml-auto text-xs bg-surface-raised border border-border-default rounded-lg px-2 py-2 text-primary focus:outline-none focus:border-accent [color-scheme:light]"
+          >
+            {TASK_SORT_KEYS.map((k) => <option key={k} value={k} className={optionClass}>Sort: {TASK_SORT_LABELS[k]}</option>)}
+          </select>
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search items, people or categories"
-            className="ml-auto w-full sm:w-64 bg-surface-raised border border-border-default rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-accent"
+            className="w-full sm:w-64 bg-surface-raised border border-border-default rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-accent"
           />
         </div>
       )}
@@ -673,10 +698,20 @@ export default function TaskListTab({ projectId, canManage, canManageCategories 
             <button type="button" onClick={() => void handleAddCategory(categoryDraft)} className="px-3 py-1.5 text-xs rounded bg-accent text-white hover:bg-accent-hover">Add</button>
             <button type="button" onClick={() => setAddingCategory(false)} className="px-2 py-1.5 text-xs text-secondary hover:text-primary">Cancel</button>
           </div>
-          {unusedSuggestions.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted mr-1">Quick add:</span>
-              {unusedSuggestions.map((s) => (
+          {quickAdd.existing.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="quick-add-existing">
+              <span className="text-xs text-muted mr-1">Your categories:</span>
+              {quickAdd.existing.map((c) => (
+                <button key={c.id} type="button" onClick={() => showCategory(c)} className="text-xs px-2 py-0.5 rounded-full border border-accent/50 text-primary hover:border-accent">
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {quickAdd.suggested.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="quick-add-suggested">
+              <span className="text-xs text-muted mr-1">{quickAdd.existing.length > 0 ? 'Suggestions:' : 'Quick add:'}</span>
+              {quickAdd.suggested.map((s) => (
                 <button key={s} type="button" onClick={() => void handleAddCategory(s)} className="text-xs px-2 py-0.5 rounded-full border border-border-default text-secondary hover:text-primary hover:border-accent">
                   {s}
                 </button>
