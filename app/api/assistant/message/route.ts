@@ -794,7 +794,7 @@ async function prepareDocumentAnswer(conversationId: string, content: string, us
       const access = await folderAccessFor(userId)
       restrict = (r) => ({ ...r, passages: access.filter(r.passages, (p) => p.server, (p) => p.path) })
     }
-    retrieval = restrict(await retrieve(plan.source, plan.query, 8, plan.state ? { state: plan.state } : {}))
+    retrieval = restrict(await retrieve(plan.source, plan.query, 8, plan.state ? { state: plan.state } : plan.area ? { area: plan.area } : {}))
   } catch (e) {
     return unavailable(plan.source, e)
   }
