@@ -41,7 +41,9 @@ const CHUNK_KEYS = new Set(['organizationId', 'server', 'path', 'fileName', 'chu
 type Env = Record<string, string | undefined>
 
 export function writeSparseEnabled(env: Env = process.env): boolean {
-  const v = env[WRITE_SPARSE_FLAG]?.trim().toLowerCase()
+  // The process's own variable is named literally (config/flags.json readBy; tests/unit/config-status.test.ts reads this file for it).
+  const raw = env === process.env ? process.env.RAG_INDEX_WRITE_SPARSE : env[WRITE_SPARSE_FLAG]
+  const v = raw?.trim().toLowerCase()
   return v === '1' || v === 'true'
 }
 
@@ -153,7 +155,7 @@ async function plan(collection: string, d: WriteDeps, log: (m: string) => void):
   if (names.length !== 1 || names[0] !== SPARSE_NAME) {
     return refuse(`${how}; this writer can only supply "${SPARSE_NAME}"`)
   }
-  const avgdl = Number(env[SPARSE_AVGDL_ENV])
+  const avgdl = Number(env === process.env ? process.env.RAG_INDEX_SPARSE_AVGDL : env[SPARSE_AVGDL_ENV])
   if (!Number.isFinite(avgdl) || avgdl <= 0) {
     log(`[index-guard] sparse write to ${collection} not possible: ${SPARSE_AVGDL_ENV} is not set to the collection's average passage length`)
     throw new SparseWriteFailedError(collection, `${SPARSE_AVGDL_ENV} is not set (the collection's avgdl, from its build manifest, is needed to weight documents like the build did)`)
