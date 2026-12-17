@@ -8,6 +8,7 @@
  * the separate Trijya bylaws index) — every function takes an optional
  * `collection` override and defaults to the general-purpose one.
  */
+import { matcherMixKeep, mixWithPlain } from './mix-plain'
 import { anyFound, isIdentityDocument, maskSensitive } from '@/lib/privacy/sensitive'
 import { ragConfigProblems } from './config'
 import { createHash } from 'crypto'
@@ -980,8 +981,21 @@ async function searchConstrainedInner(
       }
     }
     const missing = topicSets.length > 1 ? constraints.topics.filter((_, i) => perTopic[i]!.length === 0) : []
+    // RAG_MATCHER_MIX_PLAIN=N (lib/rag/mix-plain.ts): the first N matched rows,
+    // then the plain search's order, so a sentence or proviso that answers
+    // the question is not dropped because a table row also matched.
+    const mixKeep = matcherMixKeep()
+    const shown: ChunkSearchHit[] = mixKeep > 0 && hybrid && hybrid.length > 0
+      ? mixWithPlain<ChunkSearchHit>(
+        merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => h),
+        hybrid,
+        mixKeep,
+        max,
+        (h) => passageKey(h.server, h.path, h.chunkIndex),
+      )
+      : merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => h)
     return {
-      hits: merged.map(({ order: _o, tieBreak: _t, useScore: _u, quality: _q, ...h }) => ({ ...h, matchType: 'hybrid' as const })),
+      hits: shown.map((h) => ({ ...h, matchType: 'hybrid' as const })),
       constraints,
       allMatched: missing.length === 0,
       ...(missing.length ? { missingTopics: missing } : {}),
