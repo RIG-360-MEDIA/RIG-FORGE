@@ -149,9 +149,22 @@ function isOwnDocument(path: string, state: string): boolean {
  * included), and no other state's documents. A state with none of its own
  * gets an empty scope, which finds nothing: it never widens.
  */
-export function stateScope(paths: string[], state: string): { paths: string[]; preferred: Set<string> } {
+export function stateScope(paths: string[], state: string): { paths: string[]; preferred: Set<string>; modelOnly?: true } {
   const own = paths.filter((p) => isOwnDocument(p, state))
+  if (own.length === 0 && stateBisFallbackEnabled()) {
+    // RAG_STATE_BIS_FALLBACK=1: the state has no bylaws of its own (Ladakh,
+    // J&K, Lakshadweep, Puducherry, Andaman and Nicobar, DNH and DD), only its
+    // BIS model copy. Search that copy and nothing else, and say so
+    // (modelOnly): it is a model offered for adoption, not the state's law.
+    const model = paths.filter((p) => stateOfPath(p) === state && isModelRegulation(p))
+    if (model.length) return { paths: model, preferred: new Set(model), modelOnly: true }
+  }
   return { paths: own, preferred: new Set(own) }
+}
+
+/** RAG_STATE_BIS_FALLBACK=1 (off by default; see stateScope). */
+export function stateBisFallbackEnabled(): boolean {
+  return process.env.RAG_STATE_BIS_FALLBACK?.trim() === '1'
 }
 
 /** The states with documents of their own (not just a BIS model copy), sorted. */
