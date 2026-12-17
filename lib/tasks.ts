@@ -100,6 +100,9 @@ export type TaskForSummary = {
   updatedAt: Date
   project: { name: string }
   assignee: { name: string; avatarUrl: string | null } | null
+  /** The second person, who checks the work. Optional like category, for older call sites. */
+  checkerId?: string | null
+  checker?: { name: string } | null
   /** Optional so older call sites that do not include it still compile; they report no category. */
   categoryId?: string | null
   category?: { name: string } | null
@@ -109,6 +112,7 @@ export type TaskForSummary = {
 export const TASK_SUMMARY_INCLUDE = {
   project: { select: { name: true } },
   assignee: { select: { name: true, avatarUrl: true } },
+  checker: { select: { name: true } },
   category: { select: { name: true } },
 } as const
 
@@ -128,6 +132,8 @@ export function buildTaskSummary(task: TaskForSummary): TaskSummary {
     assigneeId: task.assigneeId,
     assigneeName: task.assignee?.name ?? null,
     assigneeAvatar: task.assignee?.avatarUrl ?? null,
+    checkerId: task.checkerId ?? null,
+    checkerName: task.checker?.name ?? null,
     categoryId: task.categoryId ?? null,
     categoryName: task.category?.name ?? null,
     expectedOutput: task.expectedOutput,

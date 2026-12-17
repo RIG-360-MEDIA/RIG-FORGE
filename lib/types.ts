@@ -242,6 +242,9 @@ export interface TaskSummary {
   assigneeId: string | null
   assigneeName: string | null
   assigneeAvatar: string | null
+  /** A second person who checks the work; null when the task has none. */
+  checkerId: string | null
+  checkerName: string | null
   /** The kind of work (Electrical, Plumbing...); null when the task has none. */
   categoryId: string | null
   categoryName: string | null

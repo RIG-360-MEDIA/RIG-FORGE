@@ -56,6 +56,11 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
         where: { projectId, assigneeId: userId },
         data: { assigneeId: null },
       }),
+      // ...and as checker, for the same reason.
+      prisma.task.updateMany({
+        where: { projectId, checkerId: userId },
+        data: { checkerId: null },
+      }),
       prisma.projectMember.delete({
         where: { userId_projectId: { userId, projectId } },
       }),

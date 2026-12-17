@@ -240,6 +240,7 @@ function PlanRow({
               </span>
               <span className="min-w-0 leading-tight">
                 <span className="block truncate text-xs text-primary">{task.assigneeName ?? 'Someone'}</span>
+                {task.checkerName && <span className="block truncate text-[11px] text-muted" title={`Checked by ${task.checkerName}`}>Checks: {task.checkerName}</span>}
                 <span className={`block text-[11px] ${overdue ? 'text-status-danger' : 'text-muted'}`}>
                   {task.dueDate ? `${overdue ? 'Overdue, ' : 'Due '}${shortDate(task.dueDate)}` : 'No deadline'}
                 </span>
@@ -270,6 +271,7 @@ function PlanRow({
           {task.description && <p className="text-secondary whitespace-pre-line">{task.description}</p>}
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted">
             <span>Assigned to: <span className="text-primary">{task.assigneeName ?? 'Nobody yet'}</span></span>
+            <span>Checker: <span className="text-primary">{task.checkerName ?? 'None'}</span></span>
             <span>Deadline: <span className="text-primary">{formatDate(task.dueDate)}</span></span>
             <span>Priority: <span className="text-primary">{priority.charAt(0) + priority.slice(1).toLowerCase()}</span></span>
             <span>Status: <span className="text-primary">{STATUS_LABELS[task.status as TaskStatus] ?? task.status}</span></span>
@@ -503,6 +505,7 @@ export default function TaskListTab({ projectId, canManage, canManageCategories 
       const q = search.toLowerCase()
       return t.title.toLowerCase().includes(q)
         || (t.assigneeName?.toLowerCase().includes(q) ?? false)
+        || (t.checkerName?.toLowerCase().includes(q) ?? false)
         || (t.categoryName?.toLowerCase().includes(q) ?? false)
     }
     return true

@@ -8,6 +8,7 @@ import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { canBeAssigned } from '@/lib/projects'
 import { buildTaskSummary, parseTaskCategory, parseTaskPoints, priorityForPoints, TASK_SUMMARY_INCLUDE, VALID_TASK_POINTS, MAX_TASK_TEXT_LENGTH } from '@/lib/tasks'
 import { notifyTasksAssigned } from '@/lib/task-notify'
+import { canChangeTaskStatus, parseCheckerId, sameDoerAndChecker } from '@/lib/task-checker'
 
 const VALID_TASK_STATUSES: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'DONE']
 const VALID_PRIORITIES: Priority[]      = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
@@ -18,6 +19,7 @@ type LoadedTask = {
   id: string
   projectId: string
   assigneeId: string | null
+  checkerId: string | null
   status: TaskStatus
   // Both loaded so the payment rule can be evaluated against the task's final
   // state when a PATCH changes only one of points or priority.
@@ -39,6 +41,7 @@ async function loadTask(id: string): Promise<LoadedTask | null> {
       id: true,
       projectId: true,
       assigneeId: true,
+      checkerId: true,
       status: true,
       priority: true,
       points: true,
@@ -56,7 +59,7 @@ async function loadTask(id: string): Promise<LoadedTask | null> {
  * Edit a task.
  *
  * Permissions:
- *   - Status-only changes  → admin / super_admin / project lead / the task's assignee
+ *   - Status-only changes  → admin / super_admin / project lead / the task's assignee or checker
  *   - Any other field      → admin / super_admin / project lead
  *
  * Other fields: title, description, expectedOutput, priority, assigneeId,
@@ -84,13 +87,12 @@ export async function PATCH(
 
     const isAdmin    = tokenCan(payload, 'tasks.manage')
     const isLead     = task.project.leadId === payload.userId
-    const isAssignee = task.assigneeId === payload.userId
 
     // Decide which keys are present. If the request *only* touches `status`,
     // we use the looser status-change permissions; otherwise the caller must
     // be an admin or the project lead.
     const writableKeys = ['title', 'description', 'expectedOutput', 'priority', 'points',
-                          'assigneeId', 'startDate', 'dueDate', 'status', 'categoryId'] as const
+                          'assigneeId', 'checkerId', 'startDate', 'dueDate', 'status', 'categoryId'] as const
     const touched = writableKeys.filter((k) => k in data)
     if (touched.length === 0) {
       return errorResponse('No editable fields provided', 400)
@@ -98,8 +100,8 @@ export async function PATCH(
     const statusOnly = touched.length === 1 && touched[0] === 'status'
 
     if (statusOnly) {
-      if (!isAdmin && !isLead && !isAssignee) {
-        return errorResponse('Only the assignee, project lead, or an admin can change task status', 403)
+      if (!canChangeTaskStatus({ ...task, leadId: task.project.leadId }, payload.userId, isAdmin)) {
+        return errorResponse('Only the assignee, the checker, the project lead, or an admin can change task status', 403)
       }
     } else {
       if (!isAdmin && !isLead) {
@@ -181,6 +183,24 @@ export async function PATCH(
       }
     }
 
+    if ('checkerId' in data) {
+      const checkerId = parseCheckerId(data.checkerId)
+      if (checkerId === 'invalid') return errorResponse('checkerId must be a user ID or null', 400)
+      // Sending the current checker back is no change (the Edit form sends every field).
+      if (checkerId && checkerId !== task.checkerId && !(await canBeAssigned(checkerId, task.projectId))) {
+        return errorResponse('checker must be an active member of the project', 400)
+      }
+      update.checkerId = checkerId ?? null
+    }
+    // Never the same person twice, whichever of the two this edit changed.
+    {
+      const nextAssignee = ('assigneeId' in update ? update.assigneeId : task.assigneeId) as string | null
+      const nextChecker = ('checkerId' in update ? update.checkerId : task.checkerId) as string | null
+      if (sameDoerAndChecker(nextAssignee, nextChecker)) {
+        return errorResponse('The checker must be someone other than the person doing the task', 400)
+      }
+    }
+
     // Sending the task's own category back is no change, even when that
     // category has since been archived (the Edit form sends every field).
     if ('categoryId' in data && data.categoryId !== task.categoryId) {
@@ -239,13 +259,14 @@ export async function PATCH(
       where: { id: task.id },
       include: TASK_SUMMARY_INCLUDE,
     })
-    // Tell the new assignee, only when the task changed hands.
-    if (full.assigneeId && full.assigneeId !== task.assigneeId) {
-      await notifyTasksAssigned(
-        [{ title: full.title, projectId: full.projectId, projectName: full.project.name, assigneeId: full.assigneeId }],
-        { userId: payload.userId },
-      )
-    }
+    // Tell the new assignee and the new checker, only when that person changed.
+    const told = [
+      ...(full.assigneeId && full.assigneeId !== task.assigneeId
+        ? [{ title: full.title, projectId: full.projectId, projectName: full.project.name, assigneeId: full.assigneeId }] : []),
+      ...(full.checkerId && full.checkerId !== task.checkerId
+        ? [{ title: full.title, projectId: full.projectId, projectName: full.project.name, assigneeId: full.checkerId, as: 'checker' as const }] : []),
+    ]
+    if (told.length > 0) await notifyTasksAssigned(told, { userId: payload.userId })
     return successResponse(buildTaskSummary(full))
   } catch (error) {
     console.error('[PATCH /api/tasks/[id]]', error)

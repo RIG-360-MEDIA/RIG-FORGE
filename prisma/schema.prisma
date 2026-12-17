@@ -101,7 +101,8 @@ model User {
 
   projects          ProjectMember[]
   projectsLed       Project[]               @relation("ProjectLead")
-  tasks             Task[]
+  tasks             Task[] @relation("TaskAssignee")
+  tasksToCheck      Task[] @relation("TaskChecker")
   threads           ThreadMessage[]
   notifications     Notification[]
   ticketsRaised     Ticket[]                @relation("TicketsRaised")
@@ -216,6 +217,9 @@ model Task {
   status         TaskStatus
   priority       Priority
   assigneeId     String?
+  // A second person who checks the work (Trijya, 10 Dec 2026). Optional;
+  // must differ from the assignee (enforced in the API). See lib/task-checker.ts.
+  checkerId      String?
   projectId      String
   // Effort/importance marking, chosen from a fixed set: 1 (small), 2 (bigger),
   // 5 (payment related). Optional — existing tasks and anyone who does not want
@@ -232,7 +236,8 @@ model Task {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  assignee     User?         @relation(fields: [assigneeId], references: [id])
+  assignee     User?         @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  checker      User?         @relation("TaskChecker", fields: [checkerId], references: [id], onDelete: SetNull)
   project      Project       @relation(fields: [projectId], references: [id])
   category     TaskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   thread       TaskThread?
@@ -241,6 +246,7 @@ model Task {
 
   @@index([projectId])
   @@index([assigneeId])
+  @@index([checkerId])
   @@index([categoryId])
   @@index([organizationId])
 }
