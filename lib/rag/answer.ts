@@ -313,7 +313,8 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     source === 'bylaws' ? loadVersionIndex(getOrgId(), collection) : Promise.resolve<VersionIndex>(new Map()),
   ])
   // A state's documents as the registry places them (state, national, city).
-  let scope = folderScope
+  // modelOnly: set by stateScope when a state has only a BIS model copy (RAG_STATE_BIS_FALLBACK).
+  let scope: { paths: string[]; preferred: Set<string>; modelOnly?: boolean } | undefined = folderScope
   if (state && scope && versions.size) {
     const named = placeOf(query)
     const kept = registryStateScope(versions, scope.paths, state, named?.state === state ? named.city : undefined, !!scope.modelOnly)
