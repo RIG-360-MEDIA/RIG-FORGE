@@ -126,7 +126,7 @@ export async function PATCH(request: NextRequest) {
     const tasks = await prisma.task.findMany({
       // Tasks of an archived project count as gone, as in PATCH /api/tasks/[id].
       where: { id: { in: ids }, isActive: true, project: { isActive: true } },
-      select: { id: true, projectId: true, assigneeId: true, status: true, points: true, startDate: true },
+      select: { id: true, projectId: true, assigneeId: true, checkerId: true, status: true, points: true, startDate: true },
     })
     if (tasks.length !== ids.length) return errorResponse('Some of these tasks no longer exist', 404)
 
@@ -147,6 +147,11 @@ export async function PATCH(request: NextRequest) {
           if (!(await canBeAssigned(set.assigneeId, pid))) {
             return errorResponse('That person is not on every project these tasks are in', 400)
           }
+        }
+        // The doer and the checker are always two people (lib/task-checker.ts).
+        const checks = tasks.filter((t) => t.checkerId === set.assigneeId).length
+        if (checks > 0) {
+          return errorResponse(`That person is the checker on ${checks} of these ${checks === 1 ? 'task' : 'tasks'}, so they cannot also be doing ${checks === 1 ? 'it' : 'them'}`, 400)
         }
         update.assigneeId = set.assigneeId
       } else {
