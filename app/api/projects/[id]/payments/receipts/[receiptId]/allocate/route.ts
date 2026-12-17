@@ -2,7 +2,8 @@ import { type NextRequest } from 'next/server'
 
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { BUSY_MESSAGE, isBusyError } from '@/lib/task-categories'
-import { audit, checkAllocations, loadPaymentsSummary, paymentsGuard, withProjectPaymentsLock } from '@/lib/payments'
+import { audit, checkAllocations, paymentsGuard, withProjectPaymentsLock } from '@/lib/payments'
+import { summaryAfterChange } from '@/lib/payment-tasks'
 import type { PaymentsSummary } from '@/lib/payment-types'
 
 // ─── POST /api/projects/[id]/payments/receipts/[receiptId]/allocate ─────────
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return { ok: true as const }
     })
     if ('error' in result) return errorResponse(result.error as string, result.status as number)
-    return successResponse<PaymentsSummary>(await loadPaymentsSummary(g.project.id))
+    return successResponse<PaymentsSummary>(await summaryAfterChange(g.project.id, g.payload.userId))
   } catch (error) {
     console.error('[POST /api/projects/[id]/payments/receipts/[receiptId]/allocate]', error)
     if (isBusyError(error)) return errorResponse(BUSY_MESSAGE, 503)

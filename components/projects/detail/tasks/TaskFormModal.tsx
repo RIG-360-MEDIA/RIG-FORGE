@@ -39,6 +39,8 @@ export default function TaskFormModal({ mode, projectId, members, categories, de
     return d ? `${d}\n\nExpected output: ${eo}` : `Expected output: ${eo}`
   })
   const [assigneeId, setAssigneeId]     = useState(task?.assigneeId ?? '')
+  // A second person who checks the work; never the same as the assignee.
+  const [checkerId, setCheckerId]       = useState(task?.checkerId ?? '')
   const [categoryId, setCategoryId]     = useState(task?.categoryId ?? defaultCategoryId ?? '')
   const [priority, setPriority]         = useState<Priority>((task?.priority as Priority) ?? 'MEDIUM')
   const [points, setPoints]             = useState<string>(task?.points != null ? String(task.points) : '')
@@ -70,6 +72,7 @@ export default function TaskFormModal({ mode, projectId, members, categories, de
         // Folded into the description above (see the initial value).
         expectedOutput: null,
         assigneeId: assigneeId || null,
+        checkerId: checkerId || null,
         // Only when changed: an archived category the task already has must
         // not block saving other edits.
         ...(!isEdit || (categoryId || null) !== (task?.categoryId ?? null) ? { categoryId: categoryId || null } : {}),
@@ -148,7 +151,11 @@ export default function TaskFormModal({ mode, projectId, members, categories, de
               <label className="text-xs text-muted uppercase tracking-wider">Assignee</label>
               <select
                 value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
+                onChange={(e) => {
+                  setAssigneeId(e.target.value)
+                  // Picking the checker as the doer takes them off as checker.
+                  if (e.target.value && e.target.value === checkerId) setCheckerId('')
+                }}
                 className={fieldClass}
               >
                 <option value="" className="bg-background-primary text-primary">Unassigned</option>
@@ -157,6 +164,29 @@ export default function TaskFormModal({ mode, projectId, members, categories, de
                     {m.name}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs text-muted uppercase tracking-wider">Checker</label>
+              <select
+                value={checkerId}
+                onChange={(e) => setCheckerId(e.target.value)}
+                aria-label="Checker"
+                className={fieldClass}
+              >
+                <option value="" className="bg-background-primary text-primary">No checker</option>
+                {members.filter((m) => m.userId !== assigneeId).map((m) => (
+                  <option key={m.userId} value={m.userId} className="bg-background-primary text-primary">
+                    {m.name}
+                  </option>
+                ))}
+                {/* Someone no longer on the project stays shown until changed. */}
+                {task?.checkerId && !members.some((m) => m.userId === task.checkerId) && (
+                  <option value={task.checkerId} className="bg-background-primary text-primary">
+                    {task.checkerName ?? 'Former member'}
+                  </option>
+                )}
               </select>
             </div>
 

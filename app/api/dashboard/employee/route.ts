@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyToken, getTokenFromCookies } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
 import type { EmployeeDashboardData } from '@/lib/types'
+import { onTaskWhere } from '@/lib/task-checker'
 
 export async function GET(request: NextRequest) {
   const token = getTokenFromCookies(request)
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
       // myOpenTasksCount
       prisma.task.count({
         where: {
-          assigneeId: userId,
+          ...onTaskWhere(userId),
           status: { in: ['TODO', 'IN_PROGRESS'] },
         },
       }),
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
               status: true,
               leadId: true,
               tasks: {
-                where: { assigneeId: userId },
+                where: onTaskWhere(userId),
                 select: { id: true },
               },
             },
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
       // myUpcomingTasks: not DONE, ordered by dueDate asc, limit 5
       prisma.task.findMany({
         where: {
-          assigneeId: userId,
+          ...onTaskWhere(userId),
           status: { not: 'DONE' },
         },
         orderBy: [{ dueDate: 'asc' }],

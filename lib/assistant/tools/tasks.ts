@@ -12,6 +12,7 @@ import { isAdminRole } from '@/lib/auth'
 import { assertNoHtml } from '@/lib/sanitize'
 import type { Prisma } from '@prisma/client'
 import type { ToolUser } from './projects'
+import { isOnTask, onTaskWhere } from '@/lib/task-checker'
 
 // ─── list_tasks ──────────────────────────────────────────────────────────────
 
@@ -40,7 +41,7 @@ export async function listTasks(caller: ToolUser, args: ListTasksArgs = {}) {
     ...(args.status && { status: args.status }),
     ...(args.priority && { priority: args.priority }),
     ...(args.assigneeId && { assigneeId: args.assigneeId }),
-    ...(args.mineOnly && { assigneeId: caller.userId }),
+    ...(args.mineOnly && { AND: [onTaskWhere(caller.userId)] }),
     ...(args.overdue && {
       status: { not: 'DONE' },
       dueDate: { lt: new Date() },
@@ -50,6 +51,7 @@ export async function listTasks(caller: ToolUser, args: ListTasksArgs = {}) {
     ...(!isAdmin && {
       OR: [
         { assigneeId: caller.userId },
+        { checkerId: caller.userId },
         { project: { members: { some: { userId: caller.userId } } } },
       ],
     }),
@@ -177,16 +179,17 @@ export async function updateTaskStatus(
     where: { id: taskId, isActive: true },
     select: {
       assigneeId: true,
+      checkerId: true,
       project: { select: { leadId: true } },
     },
   })
   if (!task) throw new Error('Task not found')
 
-  // Only the task's assignee, the project lead, or an admin may change status.
+  // Only the task's assignee or checker, the project lead, or an admin may change status.
   // Bare project membership is intentionally NOT sufficient — otherwise any
   // member could flip the status of a teammate's task.
   const isAdmin = isAdminRole(caller.role)
-  const isAssignee = task.assigneeId === caller.userId
+  const isAssignee = isOnTask(task, caller.userId)
   const isLead = task.project.leadId === caller.userId
 
   if (!isAdmin && !isAssignee && !isLead) {

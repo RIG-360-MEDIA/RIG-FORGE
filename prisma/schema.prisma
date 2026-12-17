@@ -101,7 +101,8 @@ model User {
 
   projects          ProjectMember[]
   projectsLed       Project[]               @relation("ProjectLead")
-  tasks             Task[]
+  tasks             Task[] @relation("TaskAssignee")
+  tasksToCheck      Task[] @relation("TaskChecker")
   threads           ThreadMessage[]
   notifications     Notification[]
   ticketsRaised     Ticket[]                @relation("TicketsRaised")
@@ -216,6 +217,9 @@ model Task {
   status         TaskStatus
   priority       Priority
   assigneeId     String?
+  // A second person who checks the work (Trijya, 10 Dec 2026). Optional;
+  // must differ from the assignee (enforced in the API). See lib/task-checker.ts.
+  checkerId      String?
   projectId      String
   // Effort/importance marking, chosen from a fixed set: 1 (small), 2 (bigger),
   // 5 (payment related). Optional — existing tasks and anyone who does not want
@@ -232,13 +236,17 @@ model Task {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  assignee User?         @relation(fields: [assigneeId], references: [id])
-  project  Project       @relation(fields: [projectId], references: [id])
-  category TaskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  thread   TaskThread?
+  assignee     User?         @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  checker      User?         @relation("TaskChecker", fields: [checkerId], references: [id], onDelete: SetNull)
+  project      Project       @relation(fields: [projectId], references: [id])
+  category     TaskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  thread       TaskThread?
+  /// Set when this task follows a payment stage (lib/payment-tasks.ts).
+  paymentPhase PaymentPhase?
 
   @@index([projectId])
   @@index([assigneeId])
+  @@index([checkerId])
   @@index([categoryId])
   @@index([organizationId])
 }
@@ -1096,10 +1104,13 @@ model PaymentPhase {
   note           String?
   sortOrder      Int       @default(0)
   isActive       Boolean   @default(true)
+  /// The 5-mark task that follows this stage (lib/payment-tasks.ts); null until made.
+  taskId         String?   @unique
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   project     Project             @relation(fields: [projectId], references: [id])
+  task        Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
   allocations PaymentAllocation[]
 
   @@index([projectId])

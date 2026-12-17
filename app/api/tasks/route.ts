@@ -8,6 +8,7 @@ import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { isMemberOfProject, canBeAssigned } from '@/lib/projects'
 import { buildTaskSummary, parseTaskCategory, parseTaskPoints, priorityForPoints, TASK_SUMMARY_INCLUDE, VALID_TASK_POINTS, MAX_TASK_TEXT_LENGTH } from '@/lib/tasks'
 import { notifyTasksAssigned } from '@/lib/task-notify'
+import { parseCheckerId, sameDoerAndChecker } from '@/lib/task-checker'
 import { BUSY_MESSAGE, isBusyError } from '@/lib/task-categories'
 import type { PaginatedResponse, TaskSummary } from '@/lib/types'
 
@@ -177,6 +178,18 @@ export async function POST(request: NextRequest) {
       assigneeId = data.assigneeId
     }
 
+    // The checker: a second person, same membership rule, never the assignee.
+    const checkerId = parseCheckerId(data.checkerId)
+    if (checkerId === 'invalid') return errorResponse('checkerId must be a user ID or null', 400)
+    if (checkerId) {
+      if (!(await canBeAssigned(checkerId, projectId))) {
+        return errorResponse('checker must be an active member of the project', 400)
+      }
+      if (sameDoerAndChecker(assigneeId, checkerId)) {
+        return errorResponse('The checker must be someone other than the person doing the task', 400)
+      }
+    }
+
     const categoryId = await parseTaskCategory(data.categoryId)
     if (categoryId === 'invalid') return errorResponse('categoryId is not an active task category', 400)
 
@@ -218,6 +231,7 @@ export async function POST(request: NextRequest) {
           points: points ?? null,
           projectId,
           assigneeId,
+          checkerId: checkerId ?? null,
           startDate,
           dueDate,
           completedAt,
@@ -230,12 +244,11 @@ export async function POST(request: NextRequest) {
       include: TASK_SUMMARY_INCLUDE,
     })
 
-    if (full.assigneeId) {
-      await notifyTasksAssigned(
-        [{ title: full.title, projectId: full.projectId, projectName: full.project.name, assigneeId: full.assigneeId }],
-        { userId: payload.userId },
-      )
-    }
+    const told = [
+      ...(full.assigneeId ? [{ title: full.title, projectId: full.projectId, projectName: full.project.name, assigneeId: full.assigneeId }] : []),
+      ...(full.checkerId ? [{ title: full.title, projectId: full.projectId, projectName: full.project.name, assigneeId: full.checkerId, as: 'checker' as const }] : []),
+    ]
+    if (told.length > 0) await notifyTasksAssigned(told, { userId: payload.userId })
 
     return successResponse(buildTaskSummary(full), 201)
   } catch (error) {

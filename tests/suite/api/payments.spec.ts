@@ -197,6 +197,102 @@ test.describe('races', () => {
   })
 })
 
+test.describe('payment stages become 5-mark tasks', () => {
+  test.describe.configure({ mode: 'serial' })
+  let pid = ''
+  let summary: any
+  const tasksOf = async () => (await db().task.findMany({
+    where: { projectId: pid, points: 5 }, orderBy: { createdAt: 'asc' },
+    select: { id: true, title: true, status: true, priority: true, assigneeId: true, isActive: true, dueDate: true, category: { select: { name: true } } },
+  }))
+  const taskOf = async (phaseId: string) => {
+    const ph = await db().paymentPhase.findUnique({ where: { id: phaseId }, select: { taskId: true } })
+    return ph?.taskId ? db().task.findUnique({ where: { id: ph.taskId } }) : null
+  }
+
+  test('setting up the schedule makes one red, high-priority task per stage, assigned to the admin, no amounts', async () => {
+    test.setTimeout(240_000)
+    pid = await project()
+    const adm = await as(ORG, 'admin')
+    const r = await call(adm, 'POST', P(pid), { basis: 'PER_SQFT', area: '4,000', gstPercent: '18', stages: STD.slice(0, 4) })
+    expect(r.status, r.error ?? '').toBe(201)
+    summary = r.data
+    const tasks = await tasksOf()
+    expect(tasks).toHaveLength(4)
+    for (const t of tasks) {
+      expect(t.title).toMatch(/^Collect payment: /)
+      expect(t.title, 'no amounts in a task the whole team sees').not.toMatch(/\d|Rs|₹/)
+      expect(t).toMatchObject({ status: 'TODO', priority: 'HIGH', assigneeId: fx(ORG).users.admin.id, isActive: true })
+      expect(t.category?.name).toBe('Payments')
+    }
+    // The admin was not on the team; they are now, so the tasks can be theirs.
+    expect(await db().projectMember.count({ where: { projectId: pid, userId: fx(ORG).users.admin.id } })).toBe(1)
+  })
+
+  test('the team sees the tasks but not the money', async () => {
+    const emp = await as(ORG, 'emp')
+    const list = await call(emp, 'GET', `/api/tasks?projectId=${pid}&limit=500`)
+    expect(list.status).toBe(200)
+    const pay = list.data.items.filter((t: { points: number | null }) => t.points === 5)
+    expect(pay).toHaveLength(4)
+    for (const t of pay) {
+      expect(`${t.title} ${t.description ?? ''}`, 'no money figures in what the team sees').not.toMatch(/\d|₹|\bRs\b|INR/)
+    }
+    expect((await call(emp, 'GET', P(pid))).status, 'payments stay admin-only').toBe(403)
+  })
+
+  test('paying a stage in full ticks its task off; a reversal reopens it', async () => {
+    const adm = await as(ORG, 'admin')
+    const ph = summary.phases[0]
+    const pay = await call(adm, 'POST', P(pid, '/receipts'), {
+      receivedOn: today, amount: String(ph.gross / L), mode: 'BANK', reference: `STAGE-${Date.now()}`, allocations: [{ phaseId: ph.id, amount: String(ph.gross / L) }],
+    })
+    expect(pay.status, pay.error ?? '').toBe(201)
+    expect((await taskOf(ph.id))?.status).toBe('DONE')
+    expect((await taskOf(ph.id))?.completedAt).not.toBeNull()
+    const part = summary.phases[1]
+    await call(adm, 'POST', P(pid, '/receipts'), { receivedOn: today, amount: '1,000', mode: 'UPI', reference: `PART-${Date.now()}`, allocations: [{ phaseId: part.id, amount: '1,000' }] })
+    expect((await taskOf(part.id))?.status, 'part payment leaves it open').toBe('TODO')
+    const rc = pay.data.receipts.find((x: { reference: string | null }) => x.reference?.startsWith('STAGE-'))
+    const rev = await call(adm, 'POST', P(pid, `/receipts/${rc.id}/reverse`), { reason: 'Bounced cheque' })
+    expect(rev.status, rev.error ?? '').toBe(200)
+    expect((await taskOf(ph.id))?.status).toBe('TODO')
+  })
+
+  test('renaming, re-dating, archiving and adding stages follow into the tasks', async () => {
+    const adm = await as(ORG, 'admin')
+    const ph = summary.phases[2]
+    expect((await call(adm, 'PATCH', P(pid, `/phases/${ph.id}`), { name: 'Sanction drawings', dueDate: '2027-02-15' })).status).toBe(200)
+    const t = await taskOf(ph.id)
+    expect(t?.title).toBe('Collect payment: Sanction drawings')
+    expect(t?.dueDate?.toISOString().slice(0, 10)).toBe('2027-02-15')
+    const last = summary.phases[3]
+    expect((await call(adm, 'PATCH', P(pid, `/phases/${last.id}`), { isActive: false })).status).toBe(200)
+    expect((await taskOf(last.id))?.isActive).toBe(false)
+    expect((await call(adm, 'PATCH', P(pid, `/phases/${last.id}`), { isActive: true })).status).toBe(200)
+    expect((await taskOf(last.id))?.isActive).toBe(true)
+    const added = await call(adm, 'POST', P(pid, '/phases'), { name: 'Site supervision', rate: '5' })
+    expect(added.status, added.error ?? '').toBe(201)
+    const newPhase = added.data.phases.find((p: { name: string }) => p.name === 'Site supervision')
+    expect((await taskOf(newPhase.id))?.title).toBe('Collect payment: Site supervision')
+  })
+
+  test('accepting a proposal gives the new project its payment tasks', async () => {
+    test.setTimeout(420_000)
+    const adm = await as(ORG, 'admin')
+    const made = await call(adm, 'POST', '/api/proposals', {
+      client: { salutation: 'Sir', name: 'Stage Task Client', city: 'Delhi' }, projectType: 'Villa', location: 'Dehradun', disciplines: ['Architecture'],
+    }, { timeoutMs: 400_000 })
+    expect(made.status, made.error ?? '').toBe(201)
+    const acc = await call(adm, 'POST', `/api/proposals/${made.data.id}/accept`, { area: '2,000', projectName: tag('Stage tasks villa') })
+    expect(acc.status, acc.error ?? '').toBe(200)
+    const n = await db().task.count({ where: { projectId: acc.data.projectId, points: 5, isActive: true } })
+    const stages = await db().paymentPhase.count({ where: { projectId: acc.data.projectId, isActive: true } })
+    expect(n).toBe(stages)
+    expect(n).toBeGreaterThan(0)
+  })
+})
+
 test.describe('database guards (append-only money records)', () => {
   const S = `"${SCHEMA}"`
   async function attempt(sql: string): Promise<string | null> {

@@ -5,9 +5,12 @@ import type { TaskSummary } from '@/lib/types'
 import TaskFormModal from './tasks/TaskFormModal'
 import DeleteTaskDialog from './tasks/DeleteTaskDialog'
 import { useProjectTasks } from './tasks/useProjectTasks'
+import { useRememberedSort } from './tasks/useRememberedSort'
+import { isOnTask } from '@/lib/task-checker'
+import { TASK_SORT_KEYS, TASK_SORT_LABELS, isTaskSortKey, taskComparator } from '@/lib/task-sort'
 import {
   PAYMENT_POINTS, POINTS_LABELS, PRIORITY_STYLES, STATUS_LABELS,
-  compareByDue, formatDate, isOverdue, optionClass, type Priority, type TaskStatus,
+  formatDate, isOverdue, optionClass, type Priority, type TaskStatus,
 } from './tasks/shared'
 
 // The work already handed out: every task that has someone on it, by status,
@@ -45,8 +48,8 @@ function TaskRow({ task, currentUserId, canManage, onStatusChange, onEdit, onDel
   const [expanded, setExpanded] = useState(false)
   const [updating, setUpdating] = useState(false)
   const overdue = isOverdue(task)
-  // Status can be changed by admin/lead or the task's assignee; others read it.
-  const canChangeStatus = canManage || task.assigneeId === currentUserId
+  // Status can be changed by admin/lead or the task's assignee or checker; others read it.
+  const canChangeStatus = canManage || isOnTask(task, currentUserId)
 
   return (
     <div className="border-b border-border-default">
@@ -60,7 +63,10 @@ function TaskRow({ task, currentUserId, canManage, onStatusChange, onEdit, onDel
             </span>
           )}
         </button>
-        <span className="w-32 shrink-0 text-xs text-muted truncate">{task.assigneeName ?? 'Unassigned'}</span>
+        <span className="w-32 shrink-0 text-xs text-muted min-w-0">
+          <span className="block truncate">{task.assigneeName ?? 'Unassigned'}</span>
+          {task.checkerName && <span className="block truncate text-[11px]" title={`Checked by ${task.checkerName}`}>Checks: {task.checkerName}</span>}
+        </span>
         <span className="w-36 shrink-0 whitespace-nowrap">
           <span className={`text-xs ${overdue ? 'text-status-danger' : 'text-muted'}`}>{formatDate(task.dueDate)}</span>
           {overdue && <span className="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-status-danger/20 text-status-danger">OVERDUE</span>}
@@ -116,6 +122,7 @@ function TaskRow({ task, currentUserId, canManage, onStatusChange, onEdit, onDel
             </div>
           )}
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted pt-1">
+            <span>Checker: <span className="text-foreground">{task.checkerName ?? 'None'}</span></span>
             <span>Category: <span className="text-foreground">{task.categoryName ?? 'None'}</span></span>
             <span>Marks: <span className={task.points === PAYMENT_POINTS ? 'text-status-danger' : 'text-foreground'}>{task.points != null ? (POINTS_LABELS[task.points] ?? task.points) : '—'}</span></span>
             <span>Start: <span className="text-foreground">{formatDate(task.startDate)}</span></span>
@@ -135,6 +142,7 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
   const [filter, setFilter]             = useState<FilterMode>(canManage ? 'all' : 'mine')
   const [person, setPerson]             = useState('')
   const [search, setSearch]             = useState('')
+  const [sort, setSort]                 = useRememberedSort('tasks', 'due')
   const [showModal, setShowModal]       = useState(false)
   const [editingTask, setEditingTask]   = useState<TaskSummary | null>(null)
   const [deletingTask, setDeletingTask] = useState<TaskSummary | null>(null)
@@ -144,29 +152,35 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
   const notAssigned = useMemo(() => tasks.filter((t) => !t.assigneeId && t.status !== 'DONE').length, [tasks])
   const people = useMemo(() => {
     const m = new Map<string, string>()
-    for (const t of assigned) m.set(t.assigneeId!, t.assigneeName ?? 'Someone')
+    for (const t of assigned) {
+      m.set(t.assigneeId!, t.assigneeName ?? 'Someone')
+      if (t.checkerId) m.set(t.checkerId, t.checkerName ?? 'Someone')
+    }
     return [...m].sort((a, b) => a[1].localeCompare(b[1]))
   }, [assigned])
 
   // With a Task List (Trijya) unassigned items wait there; without one (RIG 360)
   // this tab is the only list, so it shows every task, assigned or not.
   const filtered = (hasTaskList ? assigned : tasks).filter((t) => {
-    if (filter === 'mine' && t.assigneeId !== currentUserId) return false
+    // Mine and one person's: the tasks they do or check.
+    if (filter === 'mine' && !isOnTask(t, currentUserId)) return false
     if ((filter === 'TODO' || filter === 'IN_PROGRESS' || filter === 'DONE') && t.status !== filter) return false
-    if (person && t.assigneeId !== person) return false
+    if (person && !isOnTask(t, person)) return false
     if (search.trim()) {
       const q = search.toLowerCase()
       return t.title.toLowerCase().includes(q)
         || (t.assigneeName?.toLowerCase().includes(q) ?? false)
+        || (t.checkerName?.toLowerCase().includes(q) ?? false)
         || (t.categoryName?.toLowerCase().includes(q) ?? false)
     }
     return true
   })
 
+  const byChosen = taskComparator(sort)
   const grouped: Record<TaskStatus, TaskSummary[]> = {
-    TODO:        filtered.filter((t) => t.status === 'TODO').sort(compareByDue),
-    IN_PROGRESS: filtered.filter((t) => t.status === 'IN_PROGRESS').sort(compareByDue),
-    DONE:        filtered.filter((t) => t.status === 'DONE').sort(compareByDue),
+    TODO:        filtered.filter((t) => t.status === 'TODO').sort(byChosen),
+    IN_PROGRESS: filtered.filter((t) => t.status === 'IN_PROGRESS').sort(byChosen),
+    DONE:        filtered.filter((t) => t.status === 'DONE').sort(byChosen),
   }
 
   async function handleStatusChange(taskId: string, status: TaskStatus) {
@@ -213,12 +227,20 @@ export default function TasksTab({ projectId, canManage, currentUserId, canCreat
             {people.map(([id, name]) => <option key={id} value={id} className={optionClass}>{name}</option>)}
           </select>
         )}
+        <select
+          value={sort}
+          onChange={(e) => { if (isTaskSortKey(e.target.value)) setSort(e.target.value) }}
+          aria-label="Sort tasks"
+          className="ml-auto text-xs bg-surface-raised border border-border-default rounded px-2 py-1.5 text-primary focus:outline-none focus:border-accent [color-scheme:light]"
+        >
+          {TASK_SORT_KEYS.filter((k) => k !== 'plan').map((k) => <option key={k} value={k} className={optionClass}>Sort: {TASK_SORT_LABELS[k]}</option>)}
+        </select>
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search tasks…"
-          className="ml-auto bg-surface-raised border border-border-default rounded px-3 py-1.5 text-xs focus:outline-none focus:border-accent w-48"
+          className="bg-surface-raised border border-border-default rounded px-3 py-1.5 text-xs focus:outline-none focus:border-accent w-48"
         />
         {canCreate && (
           <button type="button" onClick={() => setShowModal(true)} className="px-3 py-1.5 text-xs font-medium rounded bg-accent text-white hover:bg-accent/80 transition-colors">
