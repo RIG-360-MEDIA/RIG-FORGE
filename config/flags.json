@@ -37,6 +37,7 @@
     "RAG_RERANK_MIN": { "kind": "number", "default": 0, "readBy": "lib/rag/hybrid.ts" },
     "RAG_INDEX_WRITE_SPARSE": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/index-guard.ts" },
     "RAG_INDEX_SPARSE_AVGDL": { "kind": "number", "default": null, "whenUnset": "none (the sparse write path refuses without it)", "readBy": "lib/rag/index-guard.ts" },
+    "RAG_CROSSCHECK_BUDGET_MS": { "kind": "number", "default": 30000, "readBy": "lib/rag/crosscheck-budget.ts" },
     "RAG_RRF_K": { "kind": "number", "default": 60, "readBy": "lib/rag/hybrid.ts" },
     "RAG_CORE_TIMEOUT_MS": { "kind": "number", "default": 4000, "readBy": "lib/rag/hybrid.ts" },
     "RAG_CORE_XLIT_TIMEOUT_MS": { "kind": "number", "default": 4000, "readBy": "lib/rag/hybrid.ts" },
