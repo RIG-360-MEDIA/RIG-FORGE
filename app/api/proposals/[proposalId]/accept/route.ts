@@ -5,6 +5,7 @@ import { successResponse, errorResponse } from '@/lib/api-helpers'
 import { getOrgId } from '@/lib/tenant-context'
 import { BUSY_MESSAGE, TX_OPTIONS, isBusyError } from '@/lib/task-categories'
 import { amountForArea, createPaymentPlan, parseArea, type PlanStage } from '@/lib/payments'
+import { syncPaymentTasks } from '@/lib/payment-tasks'
 import { proposalsGuard, toViews } from '@/lib/proposals'
 import { suggestedProjectName, type ProposalContent, type ProposalView } from '@/lib/proposal-types'
 
@@ -96,6 +97,7 @@ export async function POST(request: NextRequest, { params }: { params: { proposa
       return { ok: true as const, paymentsCreated, projectId, projectCreated }
     }, TX_OPTIONS)
     if ('error' in result) return errorResponse(result.error as string, result.status as number)
+    if (result.paymentsCreated) await syncPaymentTasks(result.projectId, g.payload.userId)
     const fresh = await prisma.proposal.findFirstOrThrow({ where: { id: params.proposalId } })
     return successResponse<{ proposal: ProposalView; paymentsCreated: boolean; projectId: string; projectCreated: boolean }>({
       proposal: (await toViews([fresh]))[0]!, paymentsCreated: result.paymentsCreated, projectId: result.projectId, projectCreated: result.projectCreated,
