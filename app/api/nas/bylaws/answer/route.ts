@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server'
 import { getTokenFromCookies } from '@/lib/auth'
 import { verifyActiveToken } from '@/lib/authz'
 import { rateLimitResponse } from '@/lib/security/rate-limit-response'
+import { bylawsPassageLimit } from '@/lib/rag/bylaws-passages'
 import { errorResponse } from '@/lib/api-helpers'
 import { isNasEnabled } from '@/lib/nas/client'
 import { getOrgId } from '@/lib/tenant-context'
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   let retrieval
   try {
     if (state && !(await bylawsStates()).includes(state)) return errorResponse('No bylaws are indexed for that state', 400)
-    retrieval = await retrieve('bylaws', query, 8, state ? { state } : { area: area ?? 'all-states' })
+    retrieval = await retrieve('bylaws', query, bylawsPassageLimit(), state ? { state } : { area: area ?? 'all-states' })
   } catch (error) {
     // Detail server-side only: Qdrant/embedding errors can include internal URLs.
     console.error('[POST /api/nas/bylaws/answer]', error)
