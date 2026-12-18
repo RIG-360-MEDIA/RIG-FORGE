@@ -13,6 +13,7 @@
  * instructions to answer from them only, citing each one. The source list is
  * built from the passages, not by the model, so links are always real.
  */
+import { bisNamedOn, namesBisModel, stateBisCopies } from './bis-named'
 import { registryAdditions, registryScopeAddOn } from './registry-scope-add'
 import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
 import type { ModelMessage } from 'ai'
@@ -254,6 +255,8 @@ export interface RagRetrieval {
   state?: string
   /** RAG_STATE_BIS_FALLBACK: the state has no bylaws of its own; the passages are its BIS model copy, not its law. */
   modelFallback?: boolean
+  /** RAG_BIS_NAMED: the question named the BIS model regulations and the state's BIS copy was searched too. */
+  bisNamed?: boolean
   /** Without a state: the Central tab ('central') or the Bylaws tab's "All states" ('all-states'). */
   area?: BylawsArea
   /** Gap C8: why a question in this language got no passages, or a caution (hybrid path). */
@@ -333,6 +336,15 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     const extra = registryAdditions(versions, all, new Set(scope.paths), state ? { state } : { central: true })
     if (extra.length) scope = { ...scope, paths: [...scope.paths, ...extra] }
   }
+  // RAG_BIS_NAMED=1 (lib/rag/bis-named.ts): the question names the BIS
+  // Standardized Regulations, so the state's BIS copy is searched too.
+  let bisNamed = false
+  if (state && scope && !scope.modelOnly && bisNamedOn() && namesBisModel(query)) {
+    const all = await listDocumentPaths(getOrgId(), collection).catch(() => [] as string[])
+    const have = new Set(scope.paths)
+    const extra = stateBisCopies(all, state, stateOfPath, isModelRegulation).filter((p) => !have.has(p))
+    if (extra.length) { scope = { ...scope, paths: [...scope.paths, ...extra] }; bisNamed = true }
+  }
   // Latest version first, in both search paths (client brief step 3).
   const allPaths = !scope && versions.size ? await listDocumentPaths(getOrgId(), collection).catch(() => undefined) : undefined
   const { hits: found, constraints, allMatched, missingTopics, languageNotice } = await searchLatestFirst({
@@ -362,6 +374,7 @@ export async function retrieve(source: RagSource, query: string, limit = 8, opts
     query,
     ...(state ? { state } : {}),
     ...(state && scope?.modelOnly ? { modelFallback: true } : {}),
+    ...(bisNamed ? { bisNamed: true } : {}),
     ...(area ? { area } : {}),
     requirement: isConstrained(constraints) ? describeConstraints(constraints) : null,
     allMatched,
@@ -493,7 +506,7 @@ export function plotUnits(question: string): string {
  * kind searched then; see stateScope). With "All states": each passage's own
  * state, so figures of different states are never mixed up. */
 function stateLabel(p: RagPassage, state?: string, area?: BylawsArea, modelFallback = false): string {
-  if (modelFallback && state && isModelRegulation(p.path) && stateOfPath(p.path) === state) return ` (BIS model regulation offered to ${state}: not ${state}'s own notified rules)`
+  if (state && isModelRegulation(p.path) && stateOfPath(p.path) === state) return ` (BIS model regulation offered to ${state}: not ${state}'s own notified rules)`
   if (isModelRegulation(p.path)) return '' // documentKind says what it is
   if (state) return stateOfPath(p.path) === state ? ` (${state} bylaws)` : ''
   if (area === 'all-states') {
@@ -606,7 +619,7 @@ export function buildAnswerMessages(
   const state = r.state && r.modelFallback
     ? `\nThe user chose the state ${r.state}: the question is about ${r.state}, though it may not say so. ${r.state} has no bylaws of its own in the library. Every passage below is from the BIS model regulations (Standardized Development and Building Regulations, 2023) that BIS offers ${r.state} to adopt: a model, not ${r.state}'s own notified rules, and not law in force in ${r.state} unless it has adopted them. Say so in the first sentence ("The BIS model regulations offered to ${r.state}, not ${r.state}'s own notified rules, say ..."), name the document, and never present anything as ${r.state}'s law. Never add a figure or rule from the NBC or another state, even one you know: only what these passages print.`
     : r.state
-    ? `\nThe user chose the state ${r.state}: the question is about ${r.state}, though it may not say so. Every passage below is from ${r.state}'s own documents (its bylaws, development authority regulations or government orders); no national code, BIS model or other state's document was searched. Name ${r.state} and the document in the first sentence. Never add a figure or rule from the NBC, a model regulation or another state, even one you know: only what these ${r.state} passages print.`
+    ? `\nThe user chose the state ${r.state}: the question is about ${r.state}, though it may not say so. Every passage below is from ${r.state}'s own documents (its bylaws, development authority regulations or government orders); no national code, BIS model or other state's document was searched. Name ${r.state} and the document in the first sentence. Never add a figure or rule from the NBC, a model regulation or another state, even one you know: only what these ${r.state} passages print.${r.bisNamed ? ` Exception: the user named the BIS Standardized Development and Building Regulations, so passages labelled "BIS model regulation" are that model for ${r.state}; answer from them when asked, and say plainly they are a model BIS offers ${r.state}, not ${r.state}'s own notified rules.` : ''}`
     : r.area === 'central'
       ? `\nThe user is asking about the central (national) codes. Every passage below is from a national document (the National Building Code, the Model Building Bye-Laws, the BIS model regulations or another central code); no state's bylaws were searched. Answer with the national rule, name the document in the first sentence, and never present it as a particular state's rule.`
       : r.area === 'all-states'
@@ -1082,7 +1095,7 @@ export function buildVerifyMessages(r: RagRetrieval, question: string, draft: st
   const scope = r.state && r.modelFallback
     ? `${r.state} has no bylaws of its own in the library: only the BIS model regulations offered to ${r.state} were searched. The answer must say these are a model, not ${r.state}'s own notified rules, and must never present them as ${r.state}'s law or use the NBC or another state.`
     : r.state
-    ? `Only ${r.state}'s own documents were searched: the answer must use only them, never the NBC, a model regulation or another state.`
+    ? `Only ${r.state}'s own documents were searched: the answer must use only them, never the NBC, a model regulation or another state.${r.bisNamed ? ` Exception: the user named the BIS Standardized Development and Building Regulations; passages labelled "BIS model regulation" may be used if the answer says they are a model, not ${r.state}'s notified rules.` : ''}`
     : r.area === 'central'
       ? 'Only central (national) documents were searched: the answer must never present a figure as a particular state\'s rule.'
       : r.area === 'all-states'
