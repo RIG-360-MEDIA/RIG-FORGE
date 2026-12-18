@@ -41,6 +41,7 @@
     "RAG_RRF_K": { "kind": "number", "default": 60, "readBy": "lib/rag/hybrid.ts" },
     "RAG_VERIFY_EQUIV": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/verify-numbers.ts" },
     "RAG_BYLAWS_PASSAGES": { "kind": "number", "default": 8, "readBy": "lib/rag/bylaws-passages.ts" },
+    "RAG_BIS_NAMED": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/bis-named.ts" },
     "RAG_MATCHER_MIX_PLAIN": { "kind": "number", "default": null, "whenUnset": "off (0: only matched rows are shown)", "readBy": "lib/rag/mix-plain.ts" },
     "RAG_REGISTRY_SCOPE_ADD": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/registry-scope-add.ts" },
     "RAG_CORE_TIMEOUT_MS": { "kind": "number", "default": 4000, "readBy": "lib/rag/hybrid.ts" },
