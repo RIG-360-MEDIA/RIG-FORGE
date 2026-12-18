@@ -936,6 +936,30 @@ const PERCENT = /(\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(?:%|per\s*cent|percent|प्�
 const COVERAGE_WORD = /coverage|आच्छादन/iu
 const FAR_HEADER = new RegExp(String.raw`(?<![\p{L}])${FAR_WORD}(?![\p{L}])`, 'iu')
 const num = (s: string) => Number(s.replace(/,/g, ''))
+
+/**
+ * RAG_FAR_PERCENT_OK=1 (default off): some states print the FAR as a
+ * percentage (Haryana "130 %", Chandigarh), which the guard below takes for a
+ * misread column and holds back, leaving the headline of a correct answer
+ * blank (live 2026-12-18, Haryana 300 sq m). With it on, a FAR figure written
+ * with a % sign is allowed when a shown passage that has a FAR header prints
+ * the same figure with a % sign.
+ */
+export function farPercentOk(raw: string | undefined = process.env.RAG_FAR_PERCENT_OK): boolean {
+  const v = raw?.trim().toLowerCase()
+  return v === '1' || v === 'true'
+}
+
+/** Figures that shown passages with a FAR header print as percentages. */
+export function farPercentFigures(passages: ReadonlyArray<{ text: string; matchedRow?: string; values?: string }>): Set<number> {
+  const out = new Set<number>()
+  for (const p of passages) {
+    const t = `${p.text}\n${p.values ?? ''}\n${p.matchedRow ?? ''}`
+    if (!FAR_HEADER.test(t)) continue
+    for (const m of t.matchAll(PERCENT)) out.add(num(m[1]!))
+  }
+  return out
+}
 const isYear = (s: string) => /^(?:19|20)\d{2}$/.test(s)
 
 const tableCells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
@@ -944,7 +968,7 @@ const isSeparator = (line: string) => isTableLine(line) && tableCells(line).ever
 
 /** The impossible figures in one line of an answer; `header` is the cells of
  * the markdown table the line is a row of, if any. */
-function impossibleInLine(line: string, header: string[] | null): string[] {
+function impossibleInLine(line: string, header: string[] | null, farPct: ReadonlySet<number> = new Set()): string[] {
   const l = line.replace(/\*\*|__|`/g, '').replace(/\[\d{1,2}\]/g, ' ')
   const out: string[] = []
   if (header && isTableLine(l) && !isSeparator(l)) {
@@ -953,17 +977,17 @@ function impossibleInLine(line: string, header: string[] | null): string[] {
       const v = /(\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%?)/.exec(cell)
       if (!v || isYear(v[1]!)) return
       if (COVERAGE_WORD.test(h) && num(v[1]!) > 100) out.push(`${h} ${v[1]}${v[2]}`)
-      else if (FAR_HEADER.test(h) && !/\barea\b(?!\s*ratio)|sq|built/i.test(h) && (v[2] === '%' || num(v[1]!) > MAX_FAR)) out.push(`${h} ${v[1]}${v[2]}`)
+      else if (FAR_HEADER.test(h) && !/\barea\b(?!\s*ratio)|sq|built/i.test(h) && (v[2] === '%' || num(v[1]!) > MAX_FAR) && !(v[2] === '%' && farPct.has(num(v[1]!)))) out.push(`${h} ${v[1]}${v[2]}`)
     })
   }
   for (const m of l.matchAll(FAR_FIGURE)) {
-    if (!isYear(m[1]!) && num(m[1]!) > MAX_FAR) out.push(`FAR ${m[1]}`)
+    if (!isYear(m[1]!) && num(m[1]!) > MAX_FAR && !(farPct.has(num(m[1]!)) && /^\s*(?:%|per\s*cent|percent)/i.test(l.slice((m.index ?? 0) + m[0].length)))) out.push(`FAR ${m[1]}`)
   }
   if (FAR_HEADER.test(l) || /floor\s*area|built[\s-]*up/i.test(l)) {
     for (const m of l.matchAll(TIMES_FIGURE)) if (!m[2] && num(m[1]!) > MAX_FAR) out.push(`FAR ${m[1]} (worked example)`)
   }
   if (COVERAGE_WORD.test(l)) {
-    for (const m of l.matchAll(PERCENT)) if (num(m[1]!) > 100) out.push(`ground coverage ${m[1]}%`)
+    for (const m of l.matchAll(PERCENT)) if (num(m[1]!) > 100 && !(farPct.has(num(m[1]!)) && FAR_HEADER.test(l))) out.push(`ground coverage ${m[1]}%`)
   }
   return [...new Set(out)]
 }
@@ -985,7 +1009,7 @@ export const UNREADABLE_NOTE = '_Some figures were left out because the table ro
  * line; `finish` adds UNREADABLE_NOTE when a line was held back and returns
  * the text that was shown.
  */
-export function figureGuard(emit: (delta: string) => void) {
+export function figureGuard(emit: (delta: string) => void, farPct: ReadonlySet<number> = new Set()) {
   let buf = ''
   let shown = ''
   let header: string[] | null = null
@@ -995,7 +1019,7 @@ export function figureGuard(emit: (delta: string) => void) {
     if (isSeparator(l)) header = isTableLine(prev) ? tableCells(prev) : null
     else if (!isTableLine(l)) header = null
     prev = l
-    const bad = impossibleInLine(l, header)
+    const bad = impossibleInLine(l, header, farPct)
     if (bad.length) { dropped.push(...bad); return }
     shown += l
     emit(l)
@@ -1241,7 +1265,7 @@ const shownPassages = (r: RagRetrieval) => r.passages.slice(0, passagesInContext
  * date and status (lib/rag/versions.ts).
  */
 export function finalBylawsAnswer(text: string, r: RagRetrieval, question: string): string {
-  const guard = figureGuard(() => {})
+  const guard = figureGuard(() => {}, farPercentOk() ? farPercentFigures(shownPassages(r)) : new Set())
   // One precedence (lib/rag/answer-precedence.ts), every stage that is on: the absence rewrite (PR-C,
   // RAG_RETRIEVAL_V2 + RAG_ABSENCE_REWRITE) on the draft, then the figure check (P5 v2 or v1), then
   // source lines. The v1 lines below stay as on main so the trace hooks (#33) merge cleanly (RT-B-10).

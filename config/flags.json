@@ -39,6 +39,7 @@
     "RAG_INDEX_SPARSE_AVGDL": { "kind": "number", "default": null, "whenUnset": "none (the sparse write path refuses without it)", "readBy": "lib/rag/index-guard.ts" },
     "RAG_CROSSCHECK_BUDGET_MS": { "kind": "number", "default": 30000, "readBy": "lib/rag/crosscheck-budget.ts" },
     "RAG_RRF_K": { "kind": "number", "default": 60, "readBy": "lib/rag/hybrid.ts" },
+    "RAG_FAR_PERCENT_OK": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/answer.ts" },
     "RAG_VERIFY_EQUIV": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/verify-numbers.ts" },
     "RAG_BYLAWS_PASSAGES": { "kind": "number", "default": 8, "readBy": "lib/rag/bylaws-passages.ts" },
     "RAG_BIS_NAMED": { "kind": "switch", "default": null, "onWhen": "1", "whenUnset": "off", "readBy": "lib/rag/bis-named.ts" },
