@@ -13,6 +13,7 @@
  * instructions to answer from them only, citing each one. The source list is
  * built from the passages, not by the model, so links are always real.
  */
+import { contextTokenBudget, estimateTokens } from './context-tokens'
 import { bisNamedOn, namesBisModel, stateBisCopies } from './bis-named'
 import { registryAdditions, registryScopeAddOn } from './registry-scope-add'
 import { wrapUntrusted, UNTRUSTED_RULE } from '@/lib/security/untrusted'
@@ -527,6 +528,8 @@ export function renderPassages(passages: RagPassage[], state?: string, area?: By
 
 function renderPassageBlocks(passages: RagPassage[], state?: string, area?: BylawsArea, modelFallback = false): string[] {
   let total = 0
+  let tokens = 0
+  const tokenBudget = contextTokenBudget()
   const out: string[] = []
   // Context v2 (plan ST1.05.03): the token budget chose the passages already; no character caps.
   const capped = !contextV2Enabled()
@@ -541,6 +544,9 @@ function renderPassageBlocks(passages: RagPassage[], state?: string, area?: Byla
     lines.push(wrapUntrusted(body.join('\n')))
     const block = lines.join('\n')
     if (capped && total + block.length > CONTEXT_CHARS && out.length > 0) return
+    // RAG_ANSWER_CONTEXT_BUDGET (lib/rag/context-tokens.ts): also keep inside a token budget, for providers with a small per-request limit.
+    if (capped && tokenBudget !== null && out.length > 0 && tokens + estimateTokens(block) > tokenBudget) return
+    tokens += estimateTokens(block)
     total += block.length
     out.push(block)
   })
