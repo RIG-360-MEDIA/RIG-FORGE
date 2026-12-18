@@ -82,6 +82,7 @@ function prepare(text: string): string {
 
 function figuresIn(text: string, opts: { skipNonFigures: boolean; skipYears: boolean }): Fig[] {
   let t = prepare(text)
+  if (opts.skipNonFigures && verifyEquivOn()) t = t.replace(FILE_NAMES, (m) => ' '.repeat(m.length))
   if (opts.skipNonFigures) for (const re of NOT_FIGURES) t = t.replace(re, (m) => ' '.repeat(m.length))
   const out: Fig[] = []
   for (const m of t.matchAll(FIGURE)) {
@@ -107,6 +108,38 @@ function passageValues(p: NumberSource): number[] {
 }
 
 const LABEL_DIGITS = /(?<=[\p{L}])-?\d+(?:\.\d+)?/gu
+
+/**
+ * RAG_VERIFY_EQUIV=1 (default off): the same quantity written another way is
+ * the same figure. A table's "130 %" may be written as the ratio 1.3 (FAR),
+ * and "1 car space for every 2 flats" as 0.5 per flat. Without it the whole
+ * sentence was replaced with "figure not found" although the figure was right
+ * (diagnosis 2026-12-18: 4 of 27 live written answers had a blank or
+ * "figure not found" headline above the correct figures).
+ */
+export function verifyEquivOn(raw: string | undefined = process.env.RAG_VERIFY_EQUIV): boolean {
+  const v = raw?.trim().toLowerCase()
+  return v === '1' || v === 'true'
+}
+
+/** Figures a passage prints as a percentage ("130 %", "50%", "50 प्रतिशत"), as values. */
+function passagePercents(p: NumberSource): number[] {
+  const text = `${p.text}\n${p.values ?? ''}\n${p.matchedRow ?? ''}`
+  const out: number[] = []
+  for (const m of prepare(text).matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s*(?:%|per\s?cent|percent|प्रतिशत)/giu)) out.push(Number(m[1]))
+  return out
+}
+
+/** File names hold digits that are not figures ("News20170615_172947.pdf"): only with RAG_VERIFY_EQUIV. */
+const FILE_NAMES = /\S+\.(?:pdf|docx?|xlsx?|jpe?g|png)\b/gi
+
+/** The sentence converts units ("50 acres, about 20.23 ha"): only with RAG_VERIFY_EQUIV. */
+const CONVERTS = /≈|~|\bapprox|\babout\b|\bconvert|\bacres?\b|\bhectares?\b|\bha\b|\bsq\.?\s?ft\b|\bfe+t\b|\bfoot\b|\bsq\.?\s?yd\b|\byards?\b|\bsqm\b|एकड़|हेक्टेयर|फुट|वर्ग\s?गज/iu
+/** Exact unit factors, both ways (acre-hectare, foot-metre, sq ft-sq m, sq yd-sq m). */
+const UNIT_FACTORS = [0.40468564224, 1 / 0.40468564224, 0.3048, 1 / 0.3048, 0.09290304, 1 / 0.09290304, 0.83612736, 1 / 0.83612736, 0.9144, 1 / 0.9144]
+
+/** The sentence shows a division or a restatement ("i.e. 0.5 per flat"): only with RAG_VERIFY_EQUIV. */
+const RESTATES = /÷|\bdivid|\bi\.e\b|\bthat is\b|\bper\b|\+|\bplus\b|\bsum\b|\btotal\b|\bequivalent\b|\bor\b|के बराबर|यानी/iu
 
 /** The sentence shows a sum: only then can a figure be arithmetic on others. */
 const ARITHMETIC = /[×*=]|(?<![\p{L}])x(?=\s*\d)|%\s*of\b|\btimes\b|गुणा|प्रतिशत\s*(?:का|की)/iu
@@ -151,6 +184,10 @@ const isSeparator = (line: string) => isTableLine(line) && line.replace(/[|\s:-]
 
 interface Context {
   passages: number[][]
+  /** Per passage: figures printed as a percentage (RAG_VERIFY_EQUIV: 130 % is also 1.3). */
+  percents: number[][]
+  /** Figures shown to be computed from verified ones in this answer (RAG_VERIFY_EQUIV); a headline may repeat them. */
+  learned: number[]
   /** Passages cited anywhere in the answer. */
   answerCited: number[]
   global: number[]
@@ -164,15 +201,25 @@ function unverifiedIn(unit: string, cited: number[], ctx: Context): { bad: Fig[]
   const pool: number[] = []
   for (const n of from) for (const v of ctx.passages[n - 1] ?? []) pool.push(v)
   pool.push(...ctx.global)
+  const equiv = verifyEquivOn()
+  if (equiv) for (const n of from) for (const pc of ctx.percents[n - 1] ?? []) pool.push(pc / 100)
+  if (equiv) pool.push(...ctx.learned)
   const ok = (f: Fig) => pool.some((v) => same(v, f.value))
   const good = figs.filter(ok)
   // Arithmetic on allowed figures of this unit or the question: a × b, a% of b.
   // Only where the sentence shows a sum ("×", "=", "% of"): otherwise "rear
   // 6.0 m" would pass as 3.0 × 2.
-  const operands = [...new Set([...good.map((f) => f.value), ...ctx.global])]
+  const operands = [...new Set([...good.map((f) => f.value), ...ctx.global, ...(equiv ? ctx.learned : [])])]
   const sums = ARITHMETIC.test(unit)
-  const derived = (c: Fig) => sums && operands.some((a, i) => operands.some((b, j) => i !== j && (roundsTo(c, a * b) || roundsTo(c, (a * b) / 100))))
+  const restates = equiv && RESTATES.test(unit)
+  const converts = equiv && CONVERTS.test(unit)
+  const derived = (c: Fig) =>
+    (sums && operands.some((a, i) => operands.some((b, j) => i !== j && (roundsTo(c, a * b) || roundsTo(c, (a * b) / 100))))) ||
+    (restates && operands.some((a, i) => operands.some((b, j) => i !== j && b !== 0 && (roundsTo(c, a / b) || roundsTo(c, a + b))))) ||
+    (converts && operands.some((a) => UNIT_FACTORS.some((k) => roundsTo(c, a * k))))
   const bad = figs.filter((f) => !ok(f) && !derived(f))
+  // Remember what was computed from verified figures: the headline may state it without the sum.
+  if (equiv) for (const f of figs) if (!ok(f) && !bad.includes(f)) ctx.learned.push(f.value)
   return { bad, good: figs.length - bad.length }
 }
 
@@ -195,10 +242,19 @@ export function verifyAnswerNumbers(input: VerifyInput): VerifyResult {
 }
 
 function checkNumbers(input: VerifyInput): VerifyResult {
+  if (!verifyEquivOn()) return checkOnce(input, [])
+  // RAG_VERIFY_EQUIV: a first pass learns which figures are computed from verified ones (the worked
+  // example), a second lets the headline state them without repeating the sum.
+  return checkOnce(input, checkOnce(input, []).learned)
+}
+
+function checkOnce(input: VerifyInput, learned: number[]): VerifyResult & { learned: number[] } {
   const hindi = /\p{Script=Devanagari}/u.test(input.question)
   const notFound = hindi ? FIGURE_NOT_FOUND_HI : FIGURE_NOT_FOUND
   const ctx: Context = {
     passages: input.passages.map(passageValues),
+    percents: input.passages.map(passagePercents),
+    learned: [...learned],
     answerCited: [...new Set(citationsIn(input.answer))].filter((n) => n >= 1 && n <= input.passages.length),
     global: [...questionValues(input.question), ...(input.ruleValues ?? [])],
   }
@@ -240,7 +296,7 @@ function checkNumbers(input: VerifyInput): VerifyResult {
     })
     return changed ? fixed.join('') : line
   })
-  return { text: out.join('\n'), removed, verified }
+  return { text: out.join('\n'), removed, verified, learned: ctx.learned }
 }
 
 /** Capitalised at the start of a sentence, lower case after a label. */
