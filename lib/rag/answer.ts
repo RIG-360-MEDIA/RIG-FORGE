@@ -672,7 +672,7 @@ export function buildAnswerMessages(
     plainsOrHills(question),
     plotUnits(question),
     // RAG_LAND_AREA_READER: the scheme's land in the table's unit, computed in code.
-    landAreaHint(question) ? `- The land in the question is ${landAreaHint(question)} (computed exactly). Tables for townships and neighbourhoods give ranges in hectares: compare the hectare figure with each range and name the one it falls in. Never compare the acre number with a hectare range.` : '',
+    ...(landAreaHint(question) ? [`- The land in the question is ${landAreaHint(question)} (computed exactly). Tables for townships and neighbourhoods give ranges in hectares: compare the hectare figure with each range and name the one it falls in. Never compare the acre number with a hectare range.`] : []),
     '- Put the passage number in square brackets after each fact it supports, e.g. [1] or [2][3]. Never cite a number that is not below.',
     '- If documents differ (a local bylaw and the NBC, or two years of a bylaw), say which document says what. Local bylaws apply over the NBC.',
     // The user asked for the latest bylaws: a 2022 G.O. amending a table
