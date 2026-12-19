@@ -43,3 +43,19 @@ describe('analyzeQuery with RAG_LAND_AREA_READER', () => {
     assert.equal(analyzeQuery('rear setback for a 250 sq m plot').area, 250)
   })
 })
+
+import { landAreaHint } from '../../lib/rag/query-match'
+describe('landAreaHint', () => {
+  it('gives the exact conversion in a township question, only with the switch on', () => {
+    assert.equal(landAreaHint(roman), '')
+    process.env.RAG_LAND_AREA_READER = '1'
+    assert.equal(landAreaHint(roman), '50 acres = 20.23 hectares')
+    assert.equal(landAreaHint(hindi), '50 acres = 20.23 hectares')
+    assert.equal(landAreaHint('25 hectares township plains?'), '25 hectares = 61.78 acres')
+  })
+  it('is empty without a township word or without an area', () => {
+    process.env.RAG_LAND_AREA_READER = '1'
+    assert.equal(landAreaHint('FAR for a school on a 2 acre plot?'), '')
+    assert.equal(landAreaHint('township rules?'), '')
+  })
+})
