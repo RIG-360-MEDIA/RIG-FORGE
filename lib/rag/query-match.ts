@@ -193,8 +193,27 @@ const HINDI_SUBUSE: Record<string, string[]> = {
 const RATE_AREA = new RegExp(String.raw`(?:\bper|\bevery|\beach|\bfor\s+each|प्रति|/|@)\s*(?:${NUMQ.replace('(', '(?:')}\s*)?(?:${AREA_UNITS.map((u) => u.re).join('|')})(?![\p{L}\p{M}])`, 'giu')
 export const withoutRateAreas = (s: string): string => s.replace(RATE_AREA, (m) => ' '.repeat(m.length))
 
+/**
+ * RAG_LAND_AREA_READER=1 (default off): in a question about a land scheme
+ * (township, neighbourhood), "50 acres" is the size of the whole scheme, which
+ * the rules give in hectares, not a plot size. Read as a plot, it limited the
+ * search to setback and FAR rows for 5,000+ sq m plots and the township rule
+ * came 6th to 9th (live 2026-12-19: the Hindi and Hinglish "50 acres, which
+ * UAVP category?" questions refused or answered wrongly). With it on, an acre
+ * or hectare area in such a question is not read as a plot.
+ */
+export function landAreaReaderOn(raw: string | undefined = process.env.RAG_LAND_AREA_READER): boolean {
+  const v = raw?.trim().toLowerCase()
+  return v === '1' || v === 'true'
+}
+const SCHEME_WORDS = /township|टाउनशिप|neighbou?rhood|नेबरहुड/iu
+const LAND_AREA = new RegExp(String.raw`${NUMQ}\s*(?:acres?|एकड़|hectares?|हेक्टेयर|हे0)(?![\p{L}\p{M}])`, 'giu')
+export const withoutSchemeLandAreas = (s: string): string =>
+  SCHEME_WORDS.test(s) ? s.replace(LAND_AREA, (m) => ' '.repeat(m.length)) : s
+
 export function analyzeQuery(query: string): QueryConstraints {
   query = withoutRateAreas(query.normalize('NFC'))
+  if (landAreaReaderOn()) query = withoutSchemeLandAreas(query)
   let f = fold(query)
   for (const [re, to] of FRACTION_WORDS) f = f.replace(re, to)
   let area: number | null = null, areaAsAsked: string | null = null
