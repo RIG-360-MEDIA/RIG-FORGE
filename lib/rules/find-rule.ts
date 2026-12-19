@@ -10,7 +10,7 @@
  */
 
 export type RuleParameter =
-  | 'far' | 'ground_coverage' | 'setback_front' | 'setback_rear' | 'setback_side1' | 'setback_side2'
+  | 'far' | 'far_max' | 'ground_coverage' | 'setback_front' | 'setback_rear' | 'setback_side1' | 'setback_side2'
   | 'height' | 'floors' | 'parking' | 'other'
 
 /** A numeric band. lower/upper null = unbounded on that side. */
@@ -37,7 +37,19 @@ export interface RuleRow {
   originalText: string
   effectiveFrom: string | null // YYYY-MM-DD
   effectiveTo: string | null
+  /** The row's own label when it names a sub-use ("Hospital", "Plotted"). */
+  subUse?: string | null
+  /** The table as printed ("Table 24 Development Controls for Different Uses"). */
+  tableLabel?: string | null
+  /** The value as printed ("1.80"), when it differs from the number. */
+  printed?: string | null
+  /** The column header the value sits under ("Base FAR"). */
+  columnLabel?: string | null
+  /** The row is for built-up (old) or non-built-up (new) areas only (UP 2025). */
+  areaType?: AreaType | null
 }
+
+export type AreaType = 'built_up' | 'non_built_up'
 
 export interface RuleQuery {
   parameter: RuleParameter
