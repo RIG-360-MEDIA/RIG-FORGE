@@ -211,6 +211,25 @@ const LAND_AREA = new RegExp(String.raw`${NUMQ}\s*(?:acres?|एकड़|hectare
 export const withoutSchemeLandAreas = (s: string): string =>
   SCHEME_WORDS.test(s) ? s.replace(LAND_AREA, (m) => ' '.repeat(m.length)) : s
 
+/**
+ * With RAG_LAND_AREA_READER=1: the land of a township question in the other unit,
+ * computed here so the writer does not do the arithmetic ("50 acres" was
+ * compared with hectare ranges as 50, or converted to 5 ha). '' otherwise.
+ */
+export function landAreaHint(question: string): string {
+  if (!landAreaReaderOn() || !SCHEME_WORDS.test(question)) return ''
+  const m = new RegExp(LAND_AREA.source, 'iu').exec(question.normalize('NFC'))
+  if (!m) return ''
+  const v = Number(m[1]!.replace(/,/g, ''))
+  if (!Number.isFinite(v) || v <= 0) return ''
+  const acres = /acre|एकड़/iu.test(m[0])
+  const other = acres ? v * 0.40468564224 : v / 0.40468564224
+  const fmt = (x: number) => (Math.round(x * 100) / 100).toLocaleString('en-IN')
+  return acres
+    ? `${fmt(v)} acres = ${fmt(other)} hectares`
+    : `${fmt(v)} hectares = ${fmt(other)} acres`
+}
+
 export function analyzeQuery(query: string): QueryConstraints {
   query = withoutRateAreas(query.normalize('NFC'))
   if (landAreaReaderOn()) query = withoutSchemeLandAreas(query)
