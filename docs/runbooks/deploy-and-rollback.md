@@ -28,6 +28,17 @@ nightly drift check against the deployed commit). Never edit code on the box.
 
 ## Roll back
 
+Order (RB-01): kill-switch first, rollback-class deploy second.
+
+- Kill-switch (no deploy, works with a build lock held or CI red; plan
+  ST0.02.06): as an admin, `POST /api/admin/flags/override` with
+  `{ "preset": "B0", "reason": "..." }` (every quality flag off; always
+  allowed) or `{ "set": { "<FLAG>": "<value>" }, "reason": "..." }` (allowed
+  only if the resulting configuration is a judged pair in
+  `config/judged-hashes.json` for the running code). Takes effect in every
+  server process within 60 s; audited and alerted. Needs
+  `FORGE_KILL_SWITCH=1` and `prisma/manual/2026-12-15-flag-override.sql`.
+  Turning a flag back on goes through the normal flags-file PR.
 - App: Render dashboard > the service > Deploys > the last good deploy >
   Rollback. Then revert the merge on main with a PR so main matches.
 - Schema: manual SQL is additive; leave new tables in place (old code ignores

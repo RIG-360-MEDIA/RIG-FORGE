@@ -22,6 +22,9 @@ export interface FlagDefinition {
   onWhen?: string
   offWhen?: string
   whenUnset?: string
+  /** A quality flag (S1.08 onward): the kill-switch B0 preset sets it to offValue. */
+  quality?: boolean
+  offValue?: string
 }
 
 export interface ResolvedFlag {
@@ -76,6 +79,8 @@ export function parseFlagsFile(raw: unknown, opts: { requireGrammar?: boolean } 
     const okDefault = d.default === null || (d.kind === 'number' ? typeof d.default === 'number' && Number.isFinite(d.default) : typeof d.default === 'string')
     if (!okDefault) problems.push(`${name}: default does not match kind ${String(d.kind)}`)
     if (typeof d.readBy !== 'string' || !d.readBy) problems.push(`${name}: readBy (the file that reads it) is required`)
+    if (d.quality !== undefined && typeof d.quality !== 'boolean') problems.push(`${name}: quality must be true or false`)
+    if (d.quality && (typeof d.offValue !== 'string' || d.offValue === '')) problems.push(`${name}: a quality flag needs an offValue (the B0 preset value)`)
     out[name] = d as FlagDefinition
   }
   if (problems.length) throw new Error(`flags.json is invalid:\n${problems.join('\n')}`)
@@ -107,6 +112,14 @@ export function resolveFlags(
     if (raw !== undefined) return { name, value: fromEnv(def, raw), source: 'env' as const }
     return { name, value: def.default, source: 'flags.json' as const }
   })
+}
+
+/** Whether a raw override value fits the flag's kind (numbers must parse; lists and switches are text). */
+export function validOverrideValue(def: FlagDefinition, raw: string): boolean {
+  if (raw.length > 500) return false
+  if (def.kind !== 'number') return true
+  const v = raw.trim()
+  return v !== '' && Number.isFinite(Number(v))
 }
 
 /** One flag's resolved value (null when unset and without a default). */
