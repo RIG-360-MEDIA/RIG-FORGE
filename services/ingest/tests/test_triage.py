@@ -15,8 +15,8 @@ def _page(text, font="Arial", image_coverage=0.0, invisible=False):
     return PageData(0, 595, 842, text, spans, image_coverage)
 
 
-def route(page, kfonts=frozenset()):
-    return triage.decide(triage.page_metrics(page, set(kfonts)))[0]
+def route(page, kfonts=frozenset(), noise_rules=False):
+    return triage.decide(triage.page_metrics(page, set(kfonts)), noise_rules=noise_rules)[0]
 
 
 def test_clean_english_is_kept():
@@ -102,3 +102,57 @@ def test_space_before_vowel_sign_removed_after_conversion():
     from forge_ingest import convert
 
     assert convert._tidy("हेत \u0941 अपेक्षाए \u0902 के लिए") == "हेतु अपेक्षाएं के लिए"
+
+
+# 9 Dec 2026: NBC 2016 VOL1/VOL 2 text layers are a font cipher ("GB !JURGLI_GHIJK*JY*NPTIOK")
+# that passed as "keep" (dictionary hits 0.15-0.3, some all-caps garbage even 0.8+).
+NBC_CIPHER = ("GB !JURGLI_GHIJK*JY*NPTIOK*XUIPY*IK*QJKTMLHGHIJK ZIHS*HSP*JZKPU] XB +IHP*TMUWP^*GKN*TJIL*IKWPTHIOGHIJK] "
+              "QB -UP\GUGHIJK* JY* GLHPUKGHIWP* QJKQP\H* NPTIOKT: SIOSLIOSHIKO*XJHS*H !22).\"#\"<\"=#(Z\ !22).\";+?)\"#\"<\"=#(Z\\")
+
+
+def test_font_cipher_text_layer_goes_to_ocr():
+    page = _page(NBC_CIPHER)
+    m = triage.page_metrics(page, set())
+    assert m.noise_share >= triage.NOISE_SHARE_MAX
+    assert route(page, noise_rules=True) == triage.OCR
+
+
+def test_clean_table_page_with_some_symbols_is_kept():
+    table = ENGLISH + " Sl No. (1) Type of Building (2) Fire Extinguisher (3) R R 10 m and above but not exceeding 15 m [Note 2] 50% / 1.5 m"
+    assert route(_page(table), noise_rules=True) == triage.KEEP
+
+
+def test_latin_page_with_few_dictionary_words_goes_to_ocr():
+    junk = " ".join(["Qwvx Zrrp Kjtt Plmn Brrq Vcxz Hjkq Wvtz Nmbx Lkjh Gfds Poiu the of and shall be for with building plot"] * 3)
+    assert route(_page(junk), noise_rules=True) == triage.OCR
+
+
+# RT-B-03: the noise and Latin-dictionary rules change production routing, so
+# they are behind FORGE_TRIAGE_NOISE_RULES (default off) until measured on
+# OCR-GT and held-out pages. Off: decide() routes exactly as v1 did.
+JUNK_LATIN = " ".join(["Qwvx Zrrp Kjtt Plmn Brrq Vcxz Hjkq Wvtz Nmbx Lkjh Gfds Poiu the of and shall be for with building plot"] * 3)
+
+
+def _v1_reason(text):
+    return triage.decide(triage.page_metrics(_page(text), set()))[1]
+
+
+def test_noise_rules_are_off_by_default(monkeypatch):
+    monkeypatch.delenv("FORGE_TRIAGE_NOISE_RULES", raising=False)
+    for text in (NBC_CIPHER, JUNK_LATIN):
+        why = _v1_reason(text)
+        assert "stray symbols" not in why and "Latin text layer" not in why, why
+
+
+def test_noise_rules_follow_the_flag(monkeypatch):
+    monkeypatch.setenv("FORGE_TRIAGE_NOISE_RULES", "1")
+    assert triage.decide(triage.page_metrics(_page(NBC_CIPHER), set()))[0] == triage.OCR
+    monkeypatch.setenv("FORGE_TRIAGE_NOISE_RULES", "0")
+    assert "stray symbols" not in _v1_reason(NBC_CIPHER)
+
+
+def test_a_flag_value_outside_the_grammar_is_refused(monkeypatch):
+    import pytest
+    monkeypatch.setenv("FORGE_TRIAGE_NOISE_RULES", "yes")
+    with pytest.raises(ValueError):
+        _v1_reason(ENGLISH)

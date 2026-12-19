@@ -21,6 +21,7 @@ const TENANT_MODELS = new Set<string>([
   'GoogleIntegration', 'StandupDigest', 'Conversation', 'ConversationMember',
   'ChatMessage', 'MessageReaction', 'MessageStar', 'Block', 'PushSubscription',
   'Issue', 'CustomRole', 'NasIndexedFile', 'BylawsIndexedFile',
+  'PageQuality', // plan S3.01 (#39); own line so parallel PRs merge cleanly (RT-B-11)
   'BylawsReindexRun', 'NasReindexRun', 'TaskCategory', 'TaskTemplate', 'TaskTemplateItem',
   'PaymentPlan', 'PaymentFeeChange', 'PaymentPhase', 'PaymentReceipt', 'PaymentAllocation', 'PaymentAuditLog', 'ProposalSettings', 'Proposal',
   'RagQueryLog', 'RagDocument', 'RagDocumentHistory',
