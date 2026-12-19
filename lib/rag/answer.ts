@@ -39,6 +39,8 @@ import { placeOf } from './place'
 import { withoutAbsenceClaims } from './v2/absence'
 import { shortSystemHead } from './v2/prompts/answer-v2'
 import { contextV2Enabled, retrievalV2Enabled } from './v2/settings'
+import { runtimeFlag, runtimeSwitch } from '@/lib/config/overrides'
+import { primeFlagOverrides } from '@/lib/config/runtime-flags'
 // Answer v2 (#45) and the one precedence for both (RT-B-10); above the versions/verify imports for the same reason.
 import { answerModesOn } from './answer-v2/flags'
 import { currentAnswerHooks } from './answer-precedence'
@@ -293,6 +295,8 @@ export async function bylawsStatesWithOwnDocuments(): Promise<string[]> {
  * - neither (the chat): every document but the per-state BIS copies.
  */
 export async function retrieve(source: RagSource, query: string, limit = 8, opts: { state?: string; area?: BylawsArea } = {}): Promise<RagRetrieval> {
+  // S1.08: the kill-switch overrides are read before the first flag read of this request.
+  await primeFlagOverrides()
   // Plan ST1.03.06: bylaws retrieval v2 (lib/rag/v2) when RAG_RETRIEVAL_V2=1; NAS stays v1 until P6.
   if (source === 'bylaws' && retrievalV2Enabled()) return (await import('./v2/compat')).retrieveBylawsV2(query, limit, opts)
   const collection = source === 'bylaws' ? BYLAWS_COLLECTION : COLLECTION
@@ -439,18 +443,21 @@ const CONTEXT_CHARS = 12_000
  * hundred tokens reasoning before it writes, and they count against this:
  * at 1,200 the longer answers (FAR across several tables, staircase widths
  * by building type) were cut off mid-sentence. */
-export const ANSWER_MAX_OUTPUT_TOKENS = Number(process.env.RAG_ANSWER_MAX_OUTPUT_TOKENS ?? 4000)
+export function answerMaxOutputTokens(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(runtimeFlag('RAG_ANSWER_MAX_OUTPUT_TOKENS', env))
+  return Number.isFinite(n) && n > 0 ? n : 4000
+}
 
 /**
  * Which models may write a document answer. By default the cloud models
  * only: the small local model (qwen2.5 3B) misreads tables ("a >12 - 24 m
  * road" became "12 - 24 m from the road"), and a wrong figure about a
  * regulation is worse than none; with no cloud model available the
- * matching passages are shown instead. RAG_ANSWER_LOCAL_FIRST=true keeps
+ * matching passages are shown instead. RAG_ANSWER_LOCAL_FIRST on (one grammar: 1/true) keeps
  * document text on the local model (docs/RAG_CHANGES_OCT_2026.md, issue 3).
  */
-export function answerProviders(): { exclude?: ProviderName[] } {
-  return process.env.RAG_ANSWER_LOCAL_FIRST === 'true' ? {} : { exclude: ['local'] }
+export function answerProviders(env: Record<string, string | undefined> = process.env): { exclude?: ProviderName[] } {
+  return runtimeSwitch('RAG_ANSWER_LOCAL_FIRST', env) ? {} : { exclude: ['local'] }
 }
 
 /** What kind of document a passage is from, for the model (see documentPriority). */
@@ -1183,7 +1190,7 @@ async function streamFromPassages(
   // passages (local host only under router v2, D-08). The cross-check below
   // inherits the class through settings.
   const dataClass: DataClass = r.source === 'bylaws' ? 'bylaws' : 'nas'
-  const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS, dataClass }
+  const settings = { ...answerProviders(), temperature: 0.2, maxOutputTokens: answerMaxOutputTokens(), dataClass }
   if (r.source !== 'bylaws') return gatedStream(messages, settings, emit)
 
   onStatus?.('Reading the bylaws…')

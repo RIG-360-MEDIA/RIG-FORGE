@@ -19,6 +19,7 @@
  * a minute so a down service costs one timeout, not one per search.
  */
 import { describeConstraints, describeConstraintsHindi, analyzeQuery, isConstrained } from './query-match'
+import { runtimeFlag } from '../config/overrides'
 
 export function hybridEnabled(): boolean {
   return process.env.RAG_HYBRID?.trim() === '1'
@@ -226,10 +227,14 @@ export function rerankQuery(query: string, variants: QueryVariant[]): string {
 
 // ── Fusion ───────────────────────────────────────────────────────────────────
 
-export const RRF_K = Number(process.env.RAG_RRF_K ?? 60)
+/** RRF k (RAG_RRF_K, config/flags.json default 60), read per call through the flag loader. */
+export function rrfK(): number {
+  const n = Number(runtimeFlag('RAG_RRF_K'))
+  return Number.isFinite(n) && n > 0 ? n : 60
+}
 
 /** Reciprocal rank fusion: score(d) = sum over lists of 1 / (k + rank), rank from 1. */
-export function rrfFuse(lists: Array<Array<string | number>>, k = RRF_K): Array<{ id: string; score: number; lists: number }> {
+export function rrfFuse(lists: Array<Array<string | number>>, k = rrfK()): Array<{ id: string; score: number; lists: number }> {
   const acc = new Map<string, { score: number; lists: number; first: number }>()
   let order = 0
   for (const list of lists) {

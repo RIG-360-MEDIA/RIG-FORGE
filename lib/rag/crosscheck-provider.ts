@@ -10,24 +10,41 @@
  *
  * RAG_CROSSCHECK_SAME_PROVIDER (switch, default off; the one flag grammar of
  * lib/config/flags.ts parseSwitch: on = 1/true, off = unset/""/0/false, any
- * other value refused):
+ * other value off, fail closed; a quality flag in config/flags.json, so the
+ * kill-switch reaches it):
  *   off  the draft's provider goes to the back (today, unchanged)
  *   on   the draft's provider stays first; every other member goes behind it,
  *        so the check moves on only when that provider fails or is unavailable
  */
 import { parseSwitch } from '@/lib/config/flags'
+import { runtimeSwitch } from '@/lib/config/overrides'
 import { PROVIDER_NAMES, type ProviderName } from '@/lib/llm/router-config'
 
 export const CROSSCHECK_SAME_PROVIDER_FLAG = 'RAG_CROSSCHECK_SAME_PROVIDER'
 
-export function crossCheckSameProviderOn(raw: string | undefined = process.env.RAG_CROSSCHECK_SAME_PROVIDER): boolean {
-  return parseSwitch(raw, CROSSCHECK_SAME_PROVIDER_FLAG)
+type Env = Record<string, string | undefined>
+
+/**
+ * Whether the cross-check stays on the draft's provider. With no raw value
+ * (the answer path) the flag is read through runtimeSwitch('RAG_CROSSCHECK_SAME_PROVIDER'):
+ * kill-switch override > env > config/flags.json, so the kill-switch reaches
+ * it. A value outside the grammar is OFF (fail closed: today's cross-check),
+ * logged, and never breaks a bylaws answer.
+ */
+export function crossCheckSameProviderOn(raw?: string, env: Env = process.env): boolean {
+  if (raw === undefined) return runtimeSwitch('RAG_CROSSCHECK_SAME_PROVIDER', env)
+  try {
+    return parseSwitch(raw, CROSSCHECK_SAME_PROVIDER_FLAG)
+  } catch (e) {
+    console.error(`[flags] ${(e as Error).message}; treated as off`)
+    return false
+  }
 }
 
 /** The deprioritize option for the cross-check call, given the provider that wrote the draft. */
 export function crossCheckPreference(
   draftProvider: ProviderName | null | undefined,
-  raw: string | undefined = process.env.RAG_CROSSCHECK_SAME_PROVIDER,
+  raw?: string,
 ): { deprioritize?: ProviderName[] } {
   if (!draftProvider) return {}
   if (!crossCheckSameProviderOn(raw)) return { deprioritize: [draftProvider] }
