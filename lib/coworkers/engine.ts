@@ -28,10 +28,12 @@ export interface EngineInput {
 export interface EngineDoors {
   askModel: (requestKey: string, ask: ModelAsk) => Promise<DoorAnswer>
   act: (requestKey: string, tool: string, action: string, args: unknown) => Promise<GateAnswer>
+  /** What the person wrote, to be read before this step. The same step always gives the same messages. */
+  hear?: (turn: number, answer: string | null) => Promise<readonly string[]>
 }
 
 export type EngineResult =
-  | { state: 'done'; answer: string }
+  | { state: 'done'; answer: string; turn: number }
   | { state: 'waiting'; actionId: string }
   | { state: 'waiting-helper'; jobIds: string[] }
   | { state: 'stopped'; why: 'going-in-circles' | 'no-progress' | 'too-many-turns' | 'empty-answers' }
@@ -68,16 +70,37 @@ export async function runEngine(input: EngineInput, doors: EngineDoors): Promise
     { role: 'system', text: `${HOUSE_RULES}\n\n${input.instructions}` },
     { role: 'user', text: input.goal },
   ]
-  const watch = new ProgressWatch()
+  let watch = new ProgressWatch()
   let empty = 0
-  for (let turn = 1; turn <= (input.maxTurns ?? MAX_TURNS); turn++) {
+  let left = input.maxTurns ?? MAX_TURNS
+  /** The person's words start a fresh count: they are why the coworker goes on. */
+  const heard = async (turn: number, answer: string | null): Promise<boolean> => {
+    const said = (await doors.hear?.(turn, answer)) ?? []
+    if (said.length === 0) return false
+    messages = [...messages, ...said.map((text): ModelMessage => ({ role: 'user', text }))]
+    watch = new ProgressWatch()
+    empty = 0
+    left = input.maxTurns ?? MAX_TURNS
+    return true
+  }
+  /** Asked where the job would otherwise end. The messages themselves are read at the start of the next step. */
+  const willHear = async (turn: number, answer: string): Promise<boolean> => ((await doors.hear?.(turn + 1, answer)) ?? []).length > 0
+  for (let turn = 1; ; turn++) {
+    // At the last allowed step an empty outcome settles nothing, so the person can still say "go on" later.
+    await heard(turn, left > 0 ? null : '')
+    if (left <= 0) return { state: 'stopped', why: 'too-many-turns' }
+    left -= 1
     const said = await doors.askModel(`t${turn}`, { messages: shorten(messages), tools, maxOutput: input.maxOutput ?? MAX_OUTPUT })
     if (!said.ok) return { state: 'blocked', why: said.why, message: said.message }
     const { text, toolCalls } = said.reply
     if (toolCalls.length === 0) {
-      if (text.trim() !== '' && said.reply.finish !== 'length') return { state: 'done', answer: text.trim() }
+      if (text.trim() !== '' && said.reply.finish !== 'length') {
+        if (!(await willHear(turn, text.trim()))) return { state: 'done', answer: text.trim(), turn: turn + 1 }
+        messages = [...messages, { role: 'assistant', text: text.trim() }]
+        continue
+      }
       empty += 1
-      if (empty > EMPTY_LIMIT) return { state: 'stopped', why: 'empty-answers' }
+      if (empty > EMPTY_LIMIT && !(await willHear(turn, ''))) return { state: 'stopped', why: 'empty-answers' }
       messages = [...messages, { role: 'assistant', text: text || '(nothing)' }, { role: 'user', text: 'That answer was empty or cut off. Use a tool, or give a short, complete answer.' }]
       continue
     }
@@ -100,9 +123,8 @@ export async function runEngine(input: EngineInput, doors: EngineDoors): Promise
       }
     }
     const stop = watch.verdict()
-    if (stop) return { state: 'stopped', why: stop }
+    if (stop && !(await willHear(turn, ''))) return { state: 'stopped', why: stop }
   }
-  return { state: 'stopped', why: 'too-many-turns' }
 }
 
 type StepOut = { text: string; helper?: string } | { end: EngineResult }

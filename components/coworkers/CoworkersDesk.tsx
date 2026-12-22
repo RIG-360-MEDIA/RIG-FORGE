@@ -1,16 +1,27 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Menu, Square } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
-import Button from '@/components/ui/Button'
-import PageShell from '@/components/ui/PageShell'
 import { cn } from '@/components/ui/cn'
 
 import { addDevice, api, ApiError, type Choices, type Job, type Line, type Waiting } from './api'
-import JobPanel, { isOpen, STATE } from './JobPanel'
+import Composer from './Composer'
+import css from './coworkers.module.css'
+import Face from './Face'
+import SideBar, { isOpen, STATE } from './SideBar'
+import Talk from './Talk'
 import YesCard from './YesCard'
 
 const REFRESH_MS = 2000
+const MAX_TEXT = 8000
+/** Real first jobs for an office, one tap away. They fill the box; the person still sends them. */
+const IDEAS: Record<string, string[]> = {
+  w01: ['Fill in the permit form from the project details', 'Find three fire door suppliers and compare them', 'Work out the plot area from these sizes: '],
+  w02: ['Fill in this form for me: ', 'Look at this form and tell me what it needs: '],
+  w03: ['Find the latest parking rules for my city, with sources', 'Compare three suppliers of: '],
+  w10: ['Read the open Word document and list what is missing', 'Put these figures in the open Excel sheet: '],
+}
 
 export default function CoworkersDesk() {
   const [choices, setChoices] = useState<Choices | null>(null)
@@ -18,6 +29,10 @@ export default function CoworkersDesk() {
   const [forOthers, setForOthers] = useState<Waiting[]>([])
   const [chosen, setChosen] = useState<string | null>(null)
   const [job, setJob] = useState<Job | null>(null)
+  const [mate, setMate] = useState('')
+  const [model, setModel] = useState('')
+  const [idea, setIdea] = useState<{ text: string } | null>(null)
+  const [side, setSide] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
   const latest = useRef(0)
@@ -49,78 +64,68 @@ export default function CoworkersDesk() {
     return () => clearInterval(timer)
   }, [refresh, off])
 
-  const run = async (fn: () => Promise<unknown>) => {
-    try {
-      await fn()
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
-    }
+  const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    let failed: string | null = null
+    await fn().catch((e: unknown) => { failed = e instanceof Error ? e.message : 'Something went wrong.' })
     await refresh()
+    // After the refresh, which clears old errors: this one must stay readable.
+    if (failed) setError(failed)
+    return failed === null
   }
+  const show = (id: string | null) => { setChosen(id); setJob(null); setIdea(null); setSide(false); setError(null) }
   const newDevice = () => void run(async () => { await addDevice(); await loadChoices() })
   const hasDevice = (choices?.devices.length ?? 0) > 0
-
-  if (off) return <PageShell><p className="text-text-secondary">Coworkers is not turned on for your company yet.</p></PageShell>
-  return (
-    <PageShell className="grid gap-8 lg:grid-cols-[18rem_1fr]">
-      <nav aria-label="Jobs" className="flex flex-col gap-3">
-        <Button variant="subtle" onClick={() => { setChosen(null); setJob(null) }}>New job</Button>
-        <ul className="flex max-h-60 flex-col gap-1 overflow-auto lg:max-h-none">
-          {jobs.map((j) => (
-            <li key={j.id}>
-              <button type="button" onClick={() => { setChosen(j.id); setJob(null) }} aria-current={j.id === chosen}
-                className={cn('w-full rounded-card px-3 py-2 text-left hover:bg-surface-raised', j.id === chosen && 'bg-surface-raised')}>
-                <span className="line-clamp-2 text-sm text-text-primary">{j.goal}</span>
-                <span className={cn('text-xs', j.needsYes > 0 ? 'font-semibold text-text-primary' : 'text-text-secondary')}>{j.needsYes > 0 ? 'Needs your yes' : STATE[j.status] ?? j.status}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="flex min-w-0 flex-col gap-5">
-        {error && <p role="alert" className="text-sm text-status-danger">{error}</p>}
-        {!chosen && forOthers.map((w) => <YesCard key={w.id} card={w} hasDevice={hasDevice} onDone={() => void refresh()} onAddDevice={newDevice} />)}
-        {!chosen && <StartBox choices={choices} onStart={(b) => run(async () => setChosen((await api<{ id: string }>('jobs', b)).id))} />}
-        {chosen && job && <JobPanel job={job} hasDevice={hasDevice} onAddDevice={newDevice} onChanged={() => void refresh()} onStop={() => void run(() => api(`jobs/${encodeURIComponent(chosen)}/stop`, {}))} />}
-        {chosen && !job && !error && <p className="text-sm text-text-secondary">Opening</p>}
-      </div>
-    </PageShell>
-  )
-}
-
-interface StartBoxProps { choices: Choices | null; onStart: (b: { goal: string; coworkerId: string; modelId: string }) => Promise<void> }
-
-function StartBox({ choices, onStart }: StartBoxProps) {
-  const [goal, setGoal] = useState('')
-  const [who, setWho] = useState('')
-  const [model, setModel] = useState('')
-  const [busy, setBusy] = useState(false)
-  const coworkerId = who || choices?.coworkers[0]?.id || ''
+  const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]
   const modelId = model || choices?.models[0]?.id || ''
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    await onStart({ goal, coworkerId, modelId })
-    setBusy(false)
-  }
-  const field = 'h-9 rounded-card border border-border-strong bg-surface-raised px-2 text-sm text-text-primary'
+  const open = job ? isOpen(job.status) : false
+  const start = (goal: string) => run(async () => show((await api<{ id: string }>('jobs', { goal, coworkerId: who?.id ?? '', modelId })).id))
+
+  if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
-    <form onSubmit={(e) => void submit(e)} className="flex max-w-3xl flex-col gap-4">
-      <label htmlFor="goal" className="text-2xl font-semibold text-text-primary">What should get done?</label>
-      <textarea id="goal" value={goal} onChange={(e) => setGoal(e.target.value)} rows={5} maxLength={8000} required placeholder="Fill in the permit form for Lotus Court using the details file"
-        className="rounded-card border border-border-strong bg-surface-raised p-3 text-text-primary placeholder:text-text-muted" />
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1 text-xs text-text-secondary">Coworker
-          <select className={field} value={coworkerId} onChange={(e) => setWho(e.target.value)}>{choices?.coworkers.map((c) => <option key={c.id} value={c.id}>{c.name}: {c.does}</option>)}</select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-text-secondary">AI model
-          <select className={field} value={modelId} onChange={(e) => setModel(e.target.value)}>{choices?.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.private ? ' (stays inside RIG)' : ' (outside company)'}</option>)}</select>
-        </label>
-        <Button type="submit" variant="primary" disabled={busy || goal.trim() === '' || !modelId}>Start job</Button>
-      </div>
-      {choices?.models.length === 0 && <p className="text-sm text-text-secondary">No AI model is available yet. Ask your admin to turn one on.</p>}
-      <p className="text-sm text-text-secondary">Nothing is sent, submitted or deleted until you say yes.</p>
-    </form>
+    <div className={css.page}>
+      <SideBar choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} shown={side} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <section aria-label={chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
+        <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
+          <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
+          {job && <span className="flex min-w-0 items-center gap-2 rounded-full bg-[color:var(--hover)] py-1.5 pl-2 pr-4 text-sm font-semibold"><Face id={job.coworkerId} size={24} busy={job.status === 'working'} />{job.coworker}<span className="truncate font-normal text-[color:var(--soft)]">{job.waiting.length > 0 ? 'Needs your OK' : STATE[job.status] ?? job.status}</span></span>}
+          <span className="flex flex-1 justify-end">
+            {job && open && <button type="button" className={css.pill} onClick={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/stop`, {}))}><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button>}
+            {!chosen && choices && choices.models.length > 0 && (
+              <select aria-label="AI model" className={cn(css.pill, 'max-w-[14rem] bg-[color:var(--panel)]')} value={modelId} onChange={(e) => setModel(e.target.value)}>
+                {choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.private ? ' · stays inside RIG' : ' · outside company'}</option>)}
+              </select>
+            )}
+          </span>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} onChanged={() => void refresh()} onAddDevice={newDevice} />}
+          {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
+          {!chosen && (
+            <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
+              {forOthers.map((w) => <YesCard key={w.id} card={w} showGoal hasDevice={hasDevice} onDone={() => void refresh()} onAddDevice={newDevice} />)}
+              {who && (
+                <div className={cn('flex flex-col items-center gap-4 text-center', css.come)} key={who.id}>
+                  <Face id={who.id} size={88} />
+                  <h2 className="text-balance text-3xl font-medium tracking-tight md:text-[2.5rem] md:leading-tight">What should get done?</h2>
+                  <p className="-mt-2 text-[color:var(--soft)]">{who.name}. {who.does}.</p>
+                </div>
+              )}
+              <div className="flex flex-col gap-2">
+                <Composer label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} disabled={!modelId} onSend={start} start={idea} />
+                {choices?.models.length === 0 && <p className="px-5 text-sm">No AI model is available yet. Ask your admin to turn one on.</p>}
+                <ul className="flex flex-col pt-1">
+                  {(IDEAS[who?.id ?? ''] ?? []).map((i) => <li key={i}><button type="button" className={css.idea} onClick={() => setIdea({ text: i })}>{i.replace(/:\s*$/, '…')}</button></li>)}
+                </ul>
+              </div>
+            </div>
+          )}
+        </div>
+        <footer className="mx-auto w-full max-w-3xl px-4 pb-4 pt-1 md:px-6">
+          {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
+          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} onSend={(text) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text }))} />}
+          <p className="pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.</p>
+        </footer>
+      </section>
+    </div>
   )
 }

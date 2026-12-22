@@ -17,7 +17,8 @@ import { defFor, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
 import { Runner } from '../../lib/coworkers/runner'
 import { teamTool } from '../../lib/coworkers/team'
 import { ToolRegistry } from '../../lib/coworkers/tools'
-import { staffOf, Worker } from '../../lib/coworkers/worker'
+import { staffOf } from '../../lib/coworkers/staff'
+import { Worker } from '../../lib/coworkers/worker'
 import { freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { emptyOffice, officeTools, type Effect } from './book/office'
 
@@ -91,6 +92,7 @@ after(async () => {
 function script(who: string, goal: string, turn: number, last: string): ModelReply {
   const say = (text: string): ModelReply => ({ text, toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 })
   const use = (name: string, args: unknown): ModelReply => ({ text: '', finish: 'tool-calls', tokensIn: 1, tokensOut: 1, toolCalls: [{ id: 'x', name, args: JSON.stringify(args) }] })
+  if (/What is next/.test(last)) return say('Next is the drawing set. Send me the plot number and I will start.')
   if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
   if (turn === 0) return use('forms__look', { form: 'permit' })
   if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
@@ -107,11 +109,18 @@ async function signIn(id: string): Promise<{ page: Page; ctx: BrowserContext }> 
   assert.equal(res.status(), 200, await res.text())
   return { page, ctx }
 }
-const shot = (page: Page, name: string) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }) : null)
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return
+  for (const dark of [false, true]) {
+    await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark})`)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${dark ? 'dark' : 'light'}.png`) })
+  }
+}
 async function begin(page: Page, goal: string) {
   await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
   await page.getByLabel('What should get done?').fill(goal)
-  await page.getByRole('button', { name: 'Start job' }).click()
+  await page.getByRole('button', { name: 'Send message' }).click()
 }
 
 test('from the page to a sent form: ask, see everything, add a device, say yes, sent once', { skip, timeout: 240_000 }, async () => {
@@ -120,10 +129,10 @@ test('from the page to a sent form: ask, see everything, add a device, say yes, 
   await page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
   await shot(page, '1-start')
   await begin(page, 'Submit the permit form')
-  const card = page.getByRole('region', { name: 'Needs your yes' })
+  const card = page.getByRole('region', { name: 'Needs your OK' })
   await card.waitFor({ timeout: 60_000 })
   assert.match(await card.innerText(), /P-412/)
-  assert.match(await card.innerText(), /needs your yes: Submit a web form[\s\S]*Your job: Submit the permit form/)
+  assert.match(await card.innerText(), /Needs your OK · Browser\s+Submit a web form/)
   assert.ok((await card.innerText()).includes(VALUES.owner), 'shown whole, as text')
   assert.equal(await page.title().then((x) => x.includes('hacked')), false)
   assert.equal(effects.length, 0, 'nothing sent before the yes')
@@ -134,9 +143,16 @@ test('from the page to a sent form: ask, see everything, add a device, say yes, 
   await card.getByRole('button', { name: 'Send it' }).click()
   await page.getByText('The permit form is submitted.').waitFor({ timeout: 60_000 })
   assert.deepEqual(effects, [{ action: 'forms.submit', args: { form: 'permit', values: VALUES } }])
+  // The talk goes on after the answer.
+  await page.getByLabel('Message Head').fill('Thank you. What is next?')
+  await page.keyboard.press('Enter')
+  await page.locator('p', { hasText: 'Thank you. What is next?' }).waitFor({ timeout: 30_000 })
+  await page.getByText('Next is the drawing set.').waitFor({ timeout: 60_000 })
   await shot(page, '3-finished')
   await page.setViewportSize({ width: 390, height: 800 })
   await shot(page, '4-phone')
+  const gap = await page.evaluate(`(() => { const m = document.querySelector('[aria-label="Conversation"]').getBoundingClientRect(); return { page: document.documentElement.scrollHeight - innerHeight, bottom: innerHeight - m.bottom } })()`)
+  console.log('# layout', JSON.stringify(gap))
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scrolling on a phone')
 })
 
@@ -147,10 +163,10 @@ test("Don't: nothing is sent and the coworker carries on; Stop: the job ends", {
   await page.getByRole('button', { name: "Don't" }).click({ timeout: 60_000 })
   await page.getByText('The form was not submitted').waitFor({ timeout: 60_000 })
   await begin(page, 'Then stop')
-  await page.getByRole('region', { name: 'Needs your yes' }).waitFor({ timeout: 60_000 })
+  await page.getByRole('region', { name: 'Needs your OK' }).waitFor({ timeout: 60_000 })
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await page.getByText('You stopped it.').waitFor()
-  assert.equal(await page.getByRole('region', { name: 'Needs your yes' }).count(), 0, 'no card is left behind')
+  assert.equal(await page.getByRole('region', { name: 'Needs your OK' }).count(), 0, 'no card is left behind')
   assert.equal(effects.length, 0)
 })
 

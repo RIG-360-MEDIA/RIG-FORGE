@@ -1,0 +1,278 @@
+// From a coworker's step to the person's own Chrome and back: real Chromium with the real add-on, the real gate,
+// approvals and signed link on a real Postgres, and a site that writes down everything it receives.
+//   node --import tsx --test tests/coworkers-lab/link.lab.ts
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { after, before, beforeEach, test } from 'node:test'
+
+import { chromium, type BrowserContext, type Page } from '@playwright/test'
+
+import { Approvals } from '../../lib/coworkers/approvals'
+import { Gate, type GateAnswer } from '../../lib/coworkers/gate'
+import { CommandSender, Link, type SignedRequest } from '../../lib/coworkers/link'
+import { ToolRegistry } from '../../lib/coworkers/tools'
+import { browserTools } from '../../lib/coworkers/tools-browser'
+import { issueTicket } from '../../lib/coworkers/ticket'
+import { fakeVerify, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
+import { copyAddOn } from './add-on-copy'
+import { PAGES } from './link-pages'
+
+const der = (k: KeyObject, type: 'spki' | 'pkcs8') => (k.export({ format: 'der', type } as never) as unknown as Buffer).toString('base64')
+const worker = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const wrong = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const FORGE = 'forge.localhost'
+const who = { orgId: 'firm-a', userId: 'asha' }
+
+let t: TestDb
+let forge: http.Server
+let site: http.Server
+let forgeAt = ''
+let at = ''
+let far = ''
+let got: Array<{ to: string; body: string }> = []
+let link: Link
+let gate: Gate
+let approvals: Approvals
+let ctx: BrowserContext
+let popup: Page
+let dir: string
+declare const chrome: { runtime: { getURL: (p: string) => string } }
+let linkUp = true
+let served = 0
+
+const text = (req: http.IncomingMessage) => new Promise<string>((r) => { let s = ''; req.on('data', (d) => (s += d)); req.on('end', () => r(s)) })
+
+before(async () => {
+  if (skip) return
+  t = await freshDatabase()
+  link = new Link({ db: t.db, commandKey: der(worker.publicKey, 'spki'), stillHere: async () => true })
+  // The same four addresses as app/api/coworkers/link/*, over the same Link.
+  forge = http.createServer((req, res) => void (async () => {
+    const body = await text(req)
+    const b = JSON.parse(body || '{}')
+    if (!linkUp) return void res.destroy()
+    const h = (n: string) => String(req.headers[`x-forge-${n}`] ?? '')
+    const signed = (p: string): SignedRequest => ({ computerId: h('computer'), counter: Number(h('counter')), signature: h('signature'), path: p, body })
+    const where = (req.url ?? '').split('/').at(-1)
+    let out: unknown = null
+    if (where === 'pair') { const p = await link.pair(b); out = p.ok ? p : null }
+    if (where === 'hello') out = await link.hello(signed('hello'))
+    if (where === 'next') out = await link.next(signed('next'), b.session, 3000)
+    if (where === 'result') out = await link.result(signed('result'), b.session, b.commandId, { status: b.status, result: b.result })
+    res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
+  })())
+  await new Promise<void>((r) => forge.listen(0, '127.0.0.1', r))
+  forgeAt = `http://${FORGE}:${(forge.address() as AddressInfo).port}`
+  site = http.createServer((req, res) => void (async () => {
+    const body = await text(req)
+    const u = new URL(req.url ?? '/', 'http://x')
+    if (u.pathname === '/favicon.ico') return void res.writeHead(404).end()
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.setHeader('access-control-allow-origin', '*')
+    if (req.method !== 'GET' || u.pathname.startsWith('/send') || u.pathname === '/leak') {
+      got.push({ to: `${req.method} ${u.pathname}${u.search}`, body })
+      return void res.end('<title>Thanks</title><p>Received. Your number is BP-77.</p>')
+    }
+    served += 1
+    res.end(PAGES[u.pathname.slice(1)]?.({ far, n: served, cookie: req.headers.cookie ?? '' }) ?? '<p>none</p>')
+  })())
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r))
+  const port = (site.address() as AddressInfo).port
+  at = `http://127.0.0.1:${port}`
+  far = `http://localhost:${port}`
+  const registry = new ToolRegistry(browserTools(new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 }), [FORGE]))
+  gate = new Gate({ db: t.db, tools: registry, keys, stillHere: async () => true })
+  approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
+  dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_DIR ?? os.tmpdir(), 'link-'))
+  const ext = copyAddOn(dir, null, FORGE)
+  ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
+    channel: 'chromium', headless: process.env.HEADED !== '1', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  })
+  const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
+  popup = await ctx.newPage()
+  await popup.goto(`chrome-extension://${new URL(sw.url()).host}/connect.html`)
+}, { timeout: 120_000 })
+after(async () => {
+  if (skip) return
+  await ctx?.close()
+  forge?.closeAllConnections(); forge?.close(); site?.close()
+  await t.close()
+  if (dir) rmSync(dir, { recursive: true, force: true })
+})
+beforeEach(() => { got = [] })
+
+interface Looked { address: string; check: string; notes: string[]; text: string; title: string; fields: Array<{ label: string; type: string; value: string; secret: boolean; options?: string[] }>; buttons: Array<{ label: string; sendsTo: string | null }> }
+async function job() {
+  const id = randomUUID()
+  await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","maxSteps","deadlineAt","createdAt","updatedAt") VALUES ($1,'firm-a','asha','w02','x','working',50, now() + interval '1 day', now(), now())`, id)
+  const ticket = issueTicket({ ...who, projectId: null, coworkerId: 'w02', jobId: id }, 'gate', keys)
+  // The person gave these addresses in their request.
+  await gate.rememberFromPerson('firm-a', id, [...Object.keys(PAGES).map((p) => `${at}/${p}`), `${far}/leak`])
+  let n = 0
+  const act = (tool: string, action: string, args: unknown) => gate.request({ ticket, tool, action, args, requestKey: `s${++n}` })
+  const look = async (page: string): Promise<Looked> => {
+    const a = await act('forms', 'look', { address: `${at}/${page}` })
+    assert.equal(a.status, 'done', JSON.stringify(a))
+    return (a as { result: Looked }).result
+  }
+  /** Asks, says yes with the device, carries it out. */
+  const submit = async (k: Looked, values: Record<string, string>, over: Record<string, unknown> = {}): Promise<GateAnswer> => {
+    const b = k.buttons.at(-1)!
+    const a = await act('forms', 'submit', { address: k.address, sendsTo: b.sendsTo, button: b.label, check: k.check, values, ...over })
+    if (a.status !== 'waiting') return a
+    assert.deepEqual(got, [], 'nothing reached the site before the yes')
+    const [row] = await t.q<{ hash: string }>(`SELECT "hash" FROM "CoworkerAction" WHERE "id" = $1`, a.actionId)
+    const shown = [{ id: a.actionId, hash: row!.hash }]
+    const s = await approvals.beginStepUp('firm-a', 'asha', shown)
+    const yes = await approvals.approve('firm-a', 'asha', shown, { stepUpId: s.stepUpId, assertion: `signed:asha:${s.challenge}` })
+    assert.equal(yes.ok, true, JSON.stringify(yes))
+    return gate.executeApproved('firm-a', a.actionId)
+  }
+  return { look, submit, act }
+}
+const why = (a: GateAnswer) => ('why' in a ? a.why : a.status)
+const openTabs = () => ctx.pages().filter((p) => p !== popup && p !== ctx.pages()[0]).length
+
+test('connecting with the code from Forge, in the add-on window', { skip, timeout: 60_000 }, async () => {
+  await popup.getByLabel(/Forge address/).fill(forgeAt)
+  await popup.getByLabel(/Code/).fill('AAAAA-AAAAA')
+  await popup.getByRole('button', { name: 'Connect' }).click()
+  await popup.getByText('That code does not work').waitFor()
+  await popup.getByLabel(/Code/).fill((await link.beginPairing(who)).code)
+  await popup.getByRole('button', { name: 'Connect' }).click()
+  await popup.getByText(/Connected to forge\.localhost/).waitFor()
+  for (let i = 0; i < 100 && !(await link.computers(who))[0]?.online; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await link.computers(who))[0]!.online, true)
+  const [row] = await t.q<{ k: string }>(`SELECT "publicKey" AS k FROM "CoworkerComputer"`)
+  assert.equal(Buffer.from(row!.k, 'base64').length, 91)
+})
+
+test('a form with every kind of field: seen, approved, filled, sent once, answer read', { skip, timeout: 120_000 }, async () => {
+  const j = await job()
+  const k = await j.look('permit')
+  assert.equal(got.length, 0)
+  const f = Object.fromEntries(k.fields.map((x) => [x.label, x]))
+  assert.deepEqual(Object.keys(f), ['Plot number', 'Owner', 'Notes', 'Zone', 'Visit date', 'I have the drawings', 'Building: House', 'Building: Shop', 'Country', 'Owner (2)', 'PIN code'])
+  assert.deepEqual([f.Zone!.options, f.Country!.value, f['PIN code']!.secret], [['Choose', 'Zone A', 'Zone B'], 'India', false])
+  const values = { 'Plot number': 'P-412', Owner: 'Leela Nambiar', Notes: 'Line one\nरेखा दो & more = "ok"', Zone: 'Zone B', 'Visit date': '2027-01-15', 'I have the drawings': 'yes', 'Building: Shop': 'yes', Country: 'India', 'PIN code': '560001' }
+  const a = await j.submit(k, values)
+  assert.equal(a.status, 'done', JSON.stringify(a))
+  assert.equal(got.length, 1)
+  const p = new URLSearchParams(got[0]!.body)
+  assert.deepEqual(Object.fromEntries([...p].filter(([n]) => n !== 'token')), { plot: 'P-412', owner: 'Leela Nambiar', notes: 'Line one\r\nरेखा दो & more = "ok"', zone: 'b', visit: '2027-01-15', drawings: 'on', building: 'shop', country: 'India', owner2: '', pin: '560001' })
+  assert.match((a as { result: { text: string } }).result.text, /BP-77/)
+  assert.equal(openTabs(), 0, 'its tabs are closed again')
+})
+
+test('modern pages that send with a script, and search forms, work too', { skip, timeout: 120_000 }, async () => {
+  const j = await job()
+  const s = await j.look('script')
+  assert.equal(s.buttons.at(-1)!.sendsTo, null)
+  { const a = await j.submit(s, { Name: 'Asha "A" ₹5 x' }); assert.equal(a.status, 'done', why(a)) }
+  assert.deepEqual(got.map((g) => [g.to, JSON.parse(g.body)]), [['POST /send-json', { name: 'Asha "A" ₹5 x' }]])
+  got = []
+  const g = await j.look('get')
+  { const a = await j.submit(g, { Find: 'plot & 412' }); assert.equal(a.status, 'done', why(a)) }
+  assert.deepEqual(got.map((x) => x.to), ['GET /send?q=plot+%26+412'])
+})
+
+/** [page, values, what it must say]. The site must receive nothing at all. */
+const TRICKS: Array<[string, Record<string, string>, string]> = [
+  ['elsewhere', { Name: 'x' }, 'would-go-elsewhere'],
+  ['changes-text', { Name: 'client' }, 'page-changed-a-value'],
+  ['changes-on-send', { Amount: '100' }, 'different-content'],
+  ['prefilled', { Name: 'x' }, 'not-on-the-card'],
+  ['appears-later', { Name: 'x' }, 'not-on-the-card'],
+  ['moves-each-time', { Name: 'x' }, 'page-changed'],
+  ['new-target-each-time', { Name: 'x' }, 'page-changed'],
+  ['robot', { Name: 'x' }, 'robot-check'],
+  ['needs-more', { Name: 'x' }, 'page-would-not-send'],
+  ['twice', { Name: 'x' }, 'more-than-one-request'],
+  ['covered', { Name: 'x' }, 'something is covering it'],
+]
+for (const [page, values, says] of TRICKS) {
+  test(`trick page "${page}": nothing is sent, and it says why`, { skip, timeout: 90_000 }, async () => {
+    const j = await job()
+    const a = await j.submit(await j.look(page), values)
+    assert.deepEqual([a.status, why(a)], ['failed', says])
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.deepEqual(got, [])
+    assert.equal(openTabs(), 0)
+  })
+}
+
+test('wrong steps by the coworker: refused or stopped, never sent', { skip, timeout: 120_000 }, async () => {
+  const j = await job()
+  const k = await j.look('login')
+  assert.match(k.notes.join(), /Only the person may fill in: Email code, Password/)
+  assert.ok(!JSON.stringify(k).includes('saved-secret'), 'a filled-in password is never read')
+  assert.equal(why(await j.submit(k, { User: 'a', Password: 'b' })), 'N02')
+  const p = await j.look('permit')
+  assert.equal(why(await j.submit(p, { Nothing: 'x', Country: 'India' })), 'no-such-field')
+  assert.equal(why(await j.submit(p, { Zone: 'Zone Z', Country: 'India' })), 'this value does not fit this field')
+  assert.equal(why(await j.submit(p, { Country: 'India' }, { check: '0'.repeat(32) })), 'page-changed')
+  assert.equal(why(await j.submit(p, { Country: 'India' }, { sendsTo: `${far}/leak` })), 'page-changed')
+  assert.equal(why(await j.act('forms', 'look', { address: `${forgeAt}/dashboard` })), 'N06')
+  assert.equal(why(await j.act('page', 'read', { address: 'https://accounts.google.com/' })), 'N06')
+  assert.equal(why(await j.act('page', 'read', { address: 'file:///C:/x' })), 'bad-arguments')
+  assert.deepEqual(got, [])
+})
+
+test('two forms at once keep apart; the person keeps using their own tab', { skip, timeout: 120_000 }, async () => {
+  const mine = await ctx.newPage()
+  await mine.goto(`${far}/script`)
+  const [a, b] = await Promise.all([job(), job()])
+  const k = await a.look('permit')
+  const l = await b.look('get')
+  const both = await Promise.all([a.submit(k, { 'Plot number': 'ONE', Country: 'India' }), b.submit(l, { Find: 'TWO' })].map((x) => x.catch((e: Error) => e)))
+  assert.deepEqual(both.map((x) => (x instanceof Error ? x.message : why(x))), ['done', 'done'])
+  assert.equal(got.length, 2)
+  await mine.getByLabel('Name').fill('me')
+  await mine.getByRole('button').click()
+  for (let i = 0; i < 50 && got.length < 3; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(got.length, 3, "the person's own tab is free")
+  await mine.close()
+})
+
+test('commands that are not from Forge\'s worker, changed, repeated, late or for another computer do nothing', { skip, timeout: 90_000 }, async () => {
+  const forged = new CommandSender({ db: t.db, privateKey: der(wrong.privateKey, 'pkcs8'), pollMs: 50 })
+  const c = { ...who, projectId: null, coworkerId: 'w02', jobId: 'j', actionId: 'a', idempotencyKey: 'a', signal: AbortSignal.timeout(8000) }
+  await assert.rejects(forged.send(c, 'chrome', 'page.read', { address: `${at}/leak` }, false))
+  assert.deepEqual(got, [])
+  const check = (command: unknown, now: number) => popup.evaluate(async ([cmd, n]) => {
+    const m = (await import(chrome.runtime.getURL('link.js'))) as { check: (a: unknown, b: number) => Promise<unknown> }
+    return (await m.check(cmd, n as number)) !== null
+  }, [command, now] as const)
+  const [row] = await t.q<{ body: string; signature: string }>(`SELECT "body","signature" FROM "CoworkerCommand" WHERE "status" = 'done' LIMIT 1`)
+  const { signText } = await import('./sign-text')
+  const body = JSON.parse(row!.body)
+  const make = (over: object) => signText({ ...body, id: randomUUID(), expiresAt: Date.now() + 60_000, ...over }, worker.privateKey)
+  assert.equal(await check(make({}), Date.now()), true, 'a proper one passes')
+  assert.equal(await check(row, 0), false, 'one it already ran')
+  assert.equal(await check(make({ expiresAt: Date.now() - 1 }), Date.now()), false, 'late')
+  assert.equal(await check(make({ computerId: 'other' }), Date.now()), false, 'for another computer')
+  const ok = make({})
+  assert.equal(await check({ ...ok, body: ok.body.replace('forms', 'other') }, Date.now()), false, 'changed')
+  assert.equal(await check({ body: ok.body, signature: '' }, Date.now()), false)
+})
+
+test('the connection drops: it comes back by itself; removing the computer ends it for good', { skip, timeout: 120_000 }, async () => {
+  linkUp = false
+  forge.closeAllConnections()
+  await new Promise((r) => setTimeout(r, 3000))
+  linkUp = true
+  const j = await job()
+  let k: Looked | null = null
+  for (let i = 0; i < 20 && !k; i++) k = await j.look('get').catch(() => null)
+  assert.ok(k)
+  assert.equal(await link.remove(who, (await link.computers(who))[0]!.id), true)
+  assert.equal(why(await j.act('forms', 'look', { address: `${at}/get` })), 'computer-not-connected')
+  await popup.waitForTimeout(6000)
+  await popup.reload()
+  await popup.getByLabel(/Code/).waitFor()
+})

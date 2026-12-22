@@ -1,0 +1,109 @@
+// ST0.6: nothing in the coworkers code can act without the gate. This reads the source, so a new way round fails here
+// before it can run. To allow something new, it must be added below, on purpose, in review.
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import ts from 'typescript'
+
+const LIB = 'lib/coworkers'
+/** Outside things each file may use. Not named here = none. */
+const ALLOWED: Record<string, readonly string[]> = {
+  'link.ts': ['node:crypto'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
+  'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
+  'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
+  'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
+  'web.ts': ['@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
+  // The only file that may open a connection: the model door and web tools go through its address checks.
+  'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
+}
+/** Names that reach the world, run code from text, or read settings. */
+const REACH = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'eval', 'Function', 'require', 'process', 'globalThis', 'global'])
+const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'] }
+
+interface Facts { values: string[]; types: string[]; reach: string[]; dynamic: boolean }
+function read(file: string): Facts {
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+  const facts: Facts = { values: [], types: [], reach: [], dynamic: false }
+  const visit = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) {
+      if (n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) {
+        const named = ts.isImportDeclaration(n) ? n.importClause?.namedBindings : undefined
+        const onlyTypes = ts.isImportDeclaration(n)
+          ? n.importClause?.isTypeOnly || (!n.importClause?.name && named && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every((e) => e.isTypeOnly))
+          : n.isTypeOnly
+        ;(onlyTypes ? facts.types : facts.values).push(n.moduleSpecifier.text)
+      }
+      return
+    }
+    if (ts.isImportEqualsDeclaration(n) || (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) || ts.isMetaProperty(n)) facts.dynamic = true
+    if (ts.isIdentifier(n) && REACH.has(n.text)) {
+      const p = n.parent
+      const onlyAName = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ts.isPropertySignature(p) || ts.isMethodSignature(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isTypeReferenceNode(p)
+      if (!onlyAName) facts.reach.push(n.text)
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(source)
+  return facts
+}
+const files = readdirSync(LIB).filter((f) => f.endsWith('.ts'))
+const facts = new Map(files.map((f) => [f, read(path.join(LIB, f))]))
+const local = (f: string): string[] => facts.get(f)!.values.filter((v) => v.startsWith('./')).map((v) => `${v.slice(2)}.ts`)
+/** Everything a file can run, through its own imports. */
+function reaches(start: string, seen = new Set<string>()): Set<string> {
+  for (const f of local(start)) if (!seen.has(f)) { seen.add(f); reaches(f, seen) }
+  return seen
+}
+
+test('every file uses only the outside things it is allowed', () => {
+  for (const [f, k] of facts) {
+    const outside = k.values.filter((v) => !v.startsWith('./'))
+    assert.deepEqual(outside.filter((v) => !(ALLOWED[f] ?? []).includes(v)), [], `${f} uses something new`)
+    assert.deepEqual([...new Set(k.reach)].filter((r) => !(REACH_ALLOWED[f] ?? []).includes(r)), [], `${f} reaches out by itself`)
+    assert.equal(k.dynamic, false, `${f} loads code while running`)
+  }
+})
+
+test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
+  assert.deepEqual([...reaches('engine.ts')], [])
+  assert.deepEqual(facts.get('engine.ts')!.values, [])
+})
+
+test('only the gate runs a tool', () => {
+  // The model door's own queue also has a run(): that one starts model calls.
+  const callers = files.filter((f) => /\.run\(/.test(readFileSync(path.join(LIB, f), 'utf8').replace(/\/\/.*$/gm, '').replace(/(queue|this)\.run\(/g, '')))
+  assert.deepEqual(callers, ['gate.ts'])
+})
+
+test('giving a yes is not reachable from the engine side; the web app cannot run tools or models', () => {
+  for (const f of ['engine.ts', 'gate.ts', 'team.ts', 'tools.ts', 'model-door.ts', 'policy.ts', 'people.ts']) assert.ok(!reaches(f).has('passkeys.ts') && !reaches(f).has('web.ts'), f)
+  const routes = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? routes(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+  const all = [...routes('app/api/coworkers'), ...routes('app/dashboard/coworkers'), ...routes('components/coworkers')]
+  assert.ok(all.length >= 12)
+  for (const r of all) {
+    const k = read(r)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    assert.equal(k.dynamic, false, r)
+  }
+})
+
+test('this test would notice: planted ways round are found', () => {
+  const planted: Array<[string, (k: Facts) => boolean]> = [
+    [`import { exec } from 'node:child_process'`, (k) => k.values.includes('node:child_process')],
+    [`import fs, { type Stats } from 'fs'`, (k) => k.values.includes('fs')],
+    [`export * from 'node:fs'`, (k) => k.values.includes('node:fs')],
+    [`const f = fetch; void f('x')`, (k) => k.reach.includes('fetch')],
+    [`void globalThis['fet' + 'ch']('x')`, (k) => k.reach.includes('globalThis')],
+    [`void import('node:' + 'fs')`, (k) => k.dynamic],
+    [`const r = require('fs')`, (k) => k.reach.includes('require')],
+    [`new Function('return 1')()`, (k) => k.reach.includes('Function')],
+    [`process.getBuiltinModule('fs')`, (k) => k.reach.includes('process')],
+  ]
+  for (const [code, found] of planted) assert.ok(found(readText(code)), code)
+})
+function readText(code: string): Facts {
+  const file = path.join(process.env.TEMP ?? '.', `planted-${process.pid}.ts`)
+  writeFileSync(file, code)
+  try { return read(file) } finally { rmSync(file) }
+}

@@ -2,10 +2,10 @@
 import { cpSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-export function copyAddOn(to: string, background: string, forgeHost: string): string {
+export function copyAddOn(to: string, background: string | null, forgeHost: string): string {
   const ext = path.join(to, 'add-on')
   cpSync(path.resolve('coworkers/extension'), ext, { recursive: true })
-  writeFileSync(path.join(ext, 'background.js'), background)
+  if (background !== null) writeFileSync(path.join(ext, 'background.js'), background)
   writeFileSync(path.join(ext, 'config.js'), `export const FORGE_HOSTS = ['${forgeHost}']`)
   // Set only by scripts/coworkers/guard-breaks.mjs: breaks one part on purpose, to see that a test notices.
   const spoil = process.env.COWORKERS_LAB_BREAK

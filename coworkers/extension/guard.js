@@ -65,7 +65,28 @@ function hostOf(url) {
 export async function take(tabId) {
   await ready
   const tab = await chrome.tabs.get(tabId)
-  const host = hostOf(tab.url ?? '')
+  await attach(tabId, hostOf(tab.url ?? ''))
+  const loaded = nextLoad(tabId)
+  await send(tabId, 'Page.reload')
+  await loaded
+}
+
+/** A new tab, guarded before the site is asked for anything. It stays behind the tab the person is using. */
+export async function openNew(url) {
+  await ready
+  const host = hostOf(url)
+  const tab = await chrome.tabs.create({ url: 'about:blank', active: false })
+  try {
+    await attach(tab.id, host)
+    await open(tab.id, url)
+  } catch (e) {
+    await chrome.tabs.remove(tab.id).catch(() => {})
+    throw e
+  }
+  return tab.id
+}
+
+async function attach(tabId, host) {
   tabs.set(tabId, { hosts: [host], state: 'free', typed: [], blocked: [], release: null })
   await save()
   await rules({ removeRuleIds: ids.all(tabId), addRules: baseRules(tabId, [host]) })
@@ -75,9 +96,6 @@ export async function take(tabId) {
   await send(tabId, 'Runtime.enable')
   await earlyConnections(false)
   await watch(tabId)
-  const loaded = nextLoad(tabId)
-  await send(tabId, 'Page.reload')
-  await loaded
 }
 
 /** Hands the tab back to the person: rules off. Refused while unapproved text is on the page. */
@@ -134,6 +152,35 @@ export async function choose(tabId, selector, value) {
   await seal(tabId)
   t.typed.push(String(value))
   await inPage(tabId, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', {bubbles:true})); e.dispatchEvent(new Event('change', {bubbles:true})) })()`)
+}
+
+/** Puts one value in one field, whatever kind it is. Text is typed; the rest is chosen. */
+export async function setField(tabId, selector, value) {
+  const t = active(tabId)
+  await seal(tabId)
+  t.typed.push(String(value))
+  const how = await inPage(tabId, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e || e.disabled || e.readOnly) return 'no';
+    const v = ${JSON.stringify(String(value))}, told = () => { e.dispatchEvent(new Event('input', {bubbles:true})); e.dispatchEvent(new Event('change', {bubbles:true})) };
+    if (e.type === 'checkbox' || e.type === 'radio') return e.checked === (v === 'yes') ? 'done' : 'click';
+    if (e.tagName === 'SELECT') { const o = [...e.options].find((x) => x.text.trim() === v) ?? [...e.options].find((x) => x.value === v); if (!o || o.disabled) return 'no'; e.value = o.value; told(); return 'done' }
+    if (['date','time','month','week','datetime-local','number','color','range'].includes(e.type)) { e.value = v; if (e.value !== v) return 'no'; told(); return 'done' }
+    e.value = ''; return 'type' })()`)
+  if (how === 'no') throw new Error('this value does not fit this field')
+  if (how === 'click') await click(tabId, selector)
+  if (how === 'type') { await focus(tabId, selector); await send(tabId, 'Input.insertText', { text: String(value) }) }
+}
+
+/** Runs a read-only look at the page, in a world the page's scripts cannot touch. For this add-on's own code only. */
+export async function lookAt(tabId, expression) {
+  active(tabId)
+  return inPage(tabId, expression)
+}
+
+/** Closes a tab this add-on opened. Text nobody approved goes first, while everything is still shut. */
+export async function close(tabId) {
+  const t = tabs.get(tabId)
+  if (t && t.state === 'sealed') await discard(tabId, false).catch(() => {})
+  await chrome.tabs.remove(tabId).catch(() => {})
 }
 
 export async function attachFiles(tabId, selector, files) {
@@ -203,7 +250,7 @@ export async function release(tabId, selector, approved, mayChange = []) {
 }
 
 /** Throws the typed text away by leaving the page while everything is still shut. */
-export async function discard(tabId) {
+export async function discard(tabId, comeBack = true) {
   const t = active(tabId)
   const { url } = await chrome.tabs.get(tabId)
   const blank = nextLoad(tabId)
@@ -214,7 +261,7 @@ export async function discard(tabId) {
   t.typed = []
   t.state = 'free'
   await rules({ removeRuleIds: ids.seal(tabId) })
-  await open(tabId, url)
+  if (comeBack) await open(tabId, url)
 }
 
 export async function open(tabId, url) {
@@ -295,6 +342,12 @@ async function onPaused(at, p) {
     r.resolve({ sent: true, method: a.method, url: a.url })
     return
   }
+  // Before sending JSON, Chrome asks the dead end "may this page send to you?". Yes, so the real attempt arrives here
+  // with its content and can be shown. It goes no further: this address does not exist.
+  if (a.turned && a.method === 'OPTIONS') {
+    await send(at, 'Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 204, responseHeaders: preflightYes(p.request.headers) })
+    return
+  }
   const changes = !['GET', 'HEAD', 'OPTIONS'].includes(a.method)
   if (t && t.state === 'free' && !a.turned && !changes) {
     // A site shown in a frame may start its own background helper: shut that before its first script runs.
@@ -320,6 +373,14 @@ async function noteHost(tabId, url) {
   t.hosts = [...hosts]
   await rules({ removeRuleIds: ids.workers(tabId), addRules: workerRules(tabId, t.hosts) })
   await save()
+}
+
+function preflightYes(headers) {
+  const asked = (name) => Object.entries(headers).find(([n]) => n.toLowerCase() === name)?.[1] ?? ''
+  return [
+    ['access-control-allow-origin', asked('origin') || 'null'], ['access-control-allow-credentials', 'true'],
+    ['access-control-allow-methods', asked('access-control-request-method')], ['access-control-allow-headers', asked('access-control-request-headers')],
+  ].filter(([, value]) => value !== '').map(([name, value]) => ({ name, value }))
 }
 
 async function stop(at, p) {

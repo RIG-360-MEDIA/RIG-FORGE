@@ -1,0 +1,11 @@
+import { z } from 'zod'
+
+import { MAX_MESSAGE, say } from '@/lib/coworkers/chat'
+import { refused, route } from '@/lib/coworkers/web'
+
+export const dynamic = 'force-dynamic'
+
+export const POST = route(async (c, body, { id = '' }) => {
+  const r = await say(c.db, c.who, id, body.text)
+  return r.ok ? { reopened: r.reopened } : refused(r.why)
+}, z.object({ text: z.string().min(1).max(MAX_MESSAGE) }).strict())

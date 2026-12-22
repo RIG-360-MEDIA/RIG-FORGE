@@ -17,11 +17,12 @@ export interface Coworker {
 const HEAD: Coworker = {
   id: 'w01', name: 'Head', does: 'Plans the work, shares it out and checks it',
   instructions: 'You are the head coworker. Do simple things yourself. Give a part to a specialist only when it needs their tools: give the full task, because they see nothing else. Check what comes back before you answer.',
-  tools: ['math.sum', 'web.*', 'team.*'], asks: ['w02', 'w03'],
+  tools: ['math.sum', 'web.*', 'team.*'], asks: ['w02', 'w03', 'w10'],
 }
 const SPECIALISTS: readonly Coworker[] = [
-  { id: 'w02', name: 'Browser', does: 'Fills in web forms and portals', instructions: 'You fill in web forms. Look at the form first. Use only values you were given or found in the files. Leave out passwords and codes: the person fills those in.', tools: ['forms.*', 'files.list', 'files.read'], asks: [] },
+  { id: 'w02', name: 'Browser', does: 'Fills in web forms and portals', instructions: 'You fill in web forms. Look at the form first. Use only values you were given or found in the files. Leave out passwords and codes: the person fills those in.', tools: ['forms.*', 'page.read', 'files.list', 'files.read'], asks: [] },
   { id: 'w03', name: 'Research', does: 'Finds facts on the web, with sources', instructions: 'You find facts on the web. Give the page address for every fact. If sources disagree, say so.', tools: ['web.*', 'math.sum'], asks: [] },
+  { id: 'w10', name: 'Desktop', does: 'Works the Windows programs on your PC', instructions: 'You work programs on the person’s PC. List the windows first, then look at one before you type or press. Look again after every change. Read back what you typed before you ask for a press.', tools: ['apps.*', 'math.sum'], asks: [] },
 ]
 
 export const COWORKERS: readonly Coworker[] = [HEAD, ...SPECIALISTS]

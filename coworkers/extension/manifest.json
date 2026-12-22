@@ -6,5 +6,6 @@
   "minimum_chrome_version": "128",
   "permissions": ["alarms", "debugger", "declarativeNetRequest", "privacy", "storage", "tabs", "webNavigation"],
   "host_permissions": ["<all_urls>"],
+  "action": { "default_title": "Forge Coworkers", "default_popup": "connect.html" },
   "background": { "service_worker": "background.js", "type": "module" }
 }

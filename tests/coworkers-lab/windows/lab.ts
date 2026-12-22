@@ -35,7 +35,9 @@ export class Lab {
     return (this.first = await this.next())
   }
   private async next(): Promise<Answer> {
-    const l = await this.lines!.next()
+    const slow = new Promise<null>((r) => { setTimeout(() => r(null), 60_000).unref() })
+    const l = await Promise.race([this.lines!.next(), slow])
+    if (!l) throw new Error('the guard did not answer within a minute')
     return l.done ? { ok: false, why: 'guard-ended' } : (JSON.parse(l.value) as Answer)
   }
   async ask(r: Record<string, unknown> | string): Promise<Answer> {
@@ -80,8 +82,10 @@ export class Lab {
     return to
   }
   close(): void {
-    this.child?.stdin?.end()
+    const c = this.child
     this.child = null
+    c?.stdin?.end()
+    setTimeout(() => c?.kill(), 5000).unref()
   }
   async clean(): Promise<void> {
     this.close()

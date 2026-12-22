@@ -368,6 +368,9 @@ function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result'>): Ga
       return { status: 'unsure', actionId: a.id }
     case 'refused':
       return refusal(a.id, why, why in REFUSALS ? `Never allowed: ${REFUSALS[why as RefusalId]}.` : 'Not allowed.')
+    // Not "job-…": the person may have gone on with the job since, and then the coworker must simply hear of it.
+    case 'cancelled':
+      return refusal(a.id, a.reason === 'job-stopped' ? 'person-stopped' : why, 'The person stopped this step. Nothing was done.')
     default:
       return refusal(a.id, why, `The person's answer: ${a.status}. Nothing was done.`)
   }
@@ -447,7 +450,7 @@ async function countUnknown(q: Query, job: JobRow, values: readonly string[]): P
   return hashes.length - known.length
 }
 
-async function rememberKnown(q: Query, orgId: string, jobId: string, values: readonly string[]): Promise<void> {
+export async function rememberKnown(q: Query, orgId: string, jobId: string, values: readonly string[]): Promise<void> {
   if (values.length === 0) return
   const hashes = [...new Set(values.slice(0, 1000).map(knownHash))]
   await q(

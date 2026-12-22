@@ -1,2 +1,22 @@
-// Starts the browser guard. Commands from Forge arrive signed (plan ST4.1); nothing on a page can call it.
+// Starts the browser guard and the link to Forge. Commands arrive signed (link.js); nothing on a page can call it.
 import './guard.js'
+import { look, readOnly, submit } from './forms.js'
+import { connect, disconnect, linked, run } from './link.js'
+
+const DOERS = { 'forms.look': look, 'forms.submit': submit, 'page.read': readOnly }
+const go = () => void run(DOERS)
+
+// Only this add-on's own window may talk to it.
+chrome.runtime.onMessage.addListener((m, from, reply) => {
+  if (from.id !== chrome.runtime.id || from.url !== chrome.runtime.getURL('connect.html')) return
+  const act = { connect: () => connect(m.address, m.code, m.name).then(go), disconnect, linked }[m.do]
+  if (!act) return
+  act().then((value) => reply({ ok: true, value }), (e) => reply({ ok: false, why: String(e.message) }))
+  return true
+})
+chrome.runtime.onStartup.addListener(go)
+chrome.runtime.onInstalled.addListener(go)
+// Chrome puts this page to sleep now and then; the alarm wakes it so the link comes back.
+void chrome.alarms.create('forge-link', { periodInMinutes: 0.5 })
+chrome.alarms.onAlarm.addListener(({ name }) => { if (name === 'forge-link') go() })
+go()

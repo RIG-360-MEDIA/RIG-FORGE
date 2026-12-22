@@ -5,20 +5,22 @@ import path from 'node:path'
 
 const CSC = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'
 
-export function compile(source, out, { lab = false, window = false, link = [] } = {}) {
-  const args = ['-nologo', '-optimize', '-warn:4', '-platform:x64', window ? '-target:winexe' : '-target:exe', ...(lab ? ['-define:LAB'] : []), `-out:${path.resolve(out)}`, ...link.map((l) => `-link:${path.resolve(l)}`), '-r:System.Web.Extensions.dll', path.resolve(source)]
+export function compile(source, out, { lab = false, window = false, link = [], main = null } = {}) {
+  const args = ['-nologo', '-optimize', '-warn:4', '-platform:x64', window ? '-target:winexe' : '-target:exe', ...(lab ? ['-define:LAB'] : []), ...(main ? [`-main:${main}`] : []), `-out:${path.resolve(out)}`, ...link.map((l) => `-link:${path.resolve(l)}`), '-r:System.Web.Extensions.dll', ...[source].flat().map((s) => path.resolve(s))]
   const r = spawnSync(CSC, args, { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(r.stdout + r.stderr)
 }
 
-export function buildGuard(out, lab = false, source = 'coworkers/windows/Guard.cs') {
+export function buildGuard(out, lab = false, source = 'coworkers/windows/Guard.cs', helper = null) {
   const tmp = mkdtempSync(path.join(path.dirname(path.resolve(out)), 'build-'))
   try {
     compile('coworkers/windows/Interop.cs', path.join(tmp, 'Interop.exe'))
     execFileSync(path.join(tmp, 'Interop.exe'), [tmp])
-    compile(source, out, { lab, link: [path.join(tmp, 'UIA.dll')] })
+    const link = [path.join(tmp, 'UIA.dll')]
+    compile(source, out, { lab, link })
+    if (helper) compile([source, 'coworkers/windows/Helper.cs'], helper, { lab, link, main: 'Start', window: !lab })
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
 }
-if (process.argv[1]?.endsWith('build.mjs')) buildGuard(process.argv[2] ?? 'Guard.exe')
+if (process.argv[1]?.endsWith('build.mjs')) buildGuard(process.argv[2] ?? 'Guard.exe', false, undefined, process.argv[3] ?? null)

@@ -11,6 +11,7 @@ class OnDesktop {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string n);
   [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
   [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr j, uint c);
+  [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr j, int kind, byte[] info, int size);
   [DllImport("kernel32.dll")] static extern int ResumeThread(IntPtr t);
   [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int m, int f);
   static int Main(string[] a) {
@@ -21,6 +22,9 @@ class OnDesktop {
     PI pi;
     if (!CreateProcess(null, "\"" + a[1] + "\" \"" + a[2] + "\"", IntPtr.Zero, IntPtr.Zero, true, 4 | 0x08000000, IntPtr.Zero, null, ref si, out pi)) return 4;
     var job = CreateJobObject(IntPtr.Zero, null); // everything started here is ended together
+    var limits = new byte[144];
+    limits[17] = 0x20; // "end all of it when the last handle closes", so nothing is left when this is stopped from outside
+    SetInformationJobObject(job, 9, limits, limits.Length);
     AssignProcessToJobObject(job, pi.p);
     ResumeThread(pi.t);
     WaitForSingleObject(pi.p, -1);

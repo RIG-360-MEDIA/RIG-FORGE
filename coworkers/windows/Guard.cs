@@ -203,14 +203,15 @@ class Guard {
 
   public object Start(string id, string file) {
     var p = cfg.programs.FirstOrDefault(x => x.id == id);
-    if (p == null) throw new Refused("program-not-allowed");
+    if (p == null || Never.Is(p.path)) throw new Refused("program-not-allowed"); // read again: the file may have been swapped
     var args = "";
     if (file != null) { var f = Folders.Check(file, cfg.folders); if (!File.Exists(f)) throw new Refused("no-such-file"); args = "\"" + f + "\""; }
     var proc = Process.Start(new ProcessStartInfo(p.path, args) { UseShellExecute = false, WorkingDirectory = cfg.folders[0] });
     return new { started = proc.Id };
   }
 
-  public object Windows() {
+  public object Windows() { return new { windows = OpenWindows() }; }
+  List<object> OpenWindows() {
     var list = new List<object>();
     foreach (var h in Win.Tops()) {
       int pid;
@@ -218,7 +219,7 @@ class Guard {
       try { list.Add(new { program = Allowed(pid).id, window = h.ToInt32(), title = Win.Title(h) }); }
       catch (Refused) { } // not on the list: its title is not told either
     }
-    return new { windows = list };
+    return list;
   }
 
   IntPtr Open(int handle, out Program_ p) {
@@ -281,12 +282,58 @@ class Guard {
     if (!i.content && (p.free ?? new string[0]).Contains(tested) && all.Count(o => !o.content && o.role + ":" + o.id + ":" + o.name == tested) == 1) return "free";
     return same > 1 ? "person" : "yes"; // two that look the same: the person who says yes could not tell which
   }
+  static readonly HashSet<string> Holds = new HashSet<string> { "edit", "document", "combobox", "spinner" };
+  /// Everything filled in, by the name on the screen. A yes covers exactly this.
+  static Dictionary<string, string> Filled(List<Item> items) {
+    var f = new Dictionary<string, string>();
+    foreach (var i in items) {
+      var text = i.password ? null : Holds.Contains(i.role) ? i.value : null;
+      if (string.IsNullOrEmpty(text)) continue;
+      var name = i.name.Trim() == "" ? "(no name)" : i.name.Trim();
+      var label = name;
+      for (var n = 2; f.ContainsKey(label); n++) label = name + " (" + n + ")";
+      f[label] = Norm(text);
+    }
+    return f;
+  }
+
+  /// One command from Forge. `effect` is true only for a press the person said yes to, just now, on a card.
+  public object Carry(string what, Dictionary<string, object> a, bool effect) {
+    Func<string, string> s = k => { object o; return a.TryGetValue(k, out o) ? o as string : null; };
+    Func<int> win = () => { object o; if (!a.TryGetValue("window", out o) || !(o is int)) throw new Refused("bad-request"); return (int)o; };
+    if (what != "apps.press" && effect) throw new Refused("bad-request");
+    switch (what) {
+      case "apps.list": return new { programs = cfg.programs.Select(p => p.id).ToArray(), windows = OpenWindows() };
+      case "apps.open": return Start(s("program"), s("file"));
+      case "apps.look": return Look(win());
+      case "apps.type": Named(win(), s("key"), s("seen"), s("field")); return Type(win(), s("key"), s("seen"), s("text"));
+      case "apps.click": Named(win(), s("key"), s("seen"), s("control")); return Press(win(), s("key"), s("seen"), false);
+      case "apps.press":
+        if (!effect) throw new Refused("needs-a-yes");
+        Named(win(), s("key"), s("seen"), s("control"));
+        OnCard(win(), s("program"), s("title"), a.ContainsKey("filled") ? a["filled"] as Dictionary<string, object> : null);
+        return Press(win(), s("key"), s("seen"), true);
+      default: throw new Refused("not-known-here");
+    }
+  }
+  /// The name the person read must be the name of the very control that is used.
+  void Named(int handle, string key, string seen, string name) {
+    IntPtr w; List<Item> items; Program_ p;
+    if (name == null || Find(handle, key, seen, out w, out items, out p).name != name) throw new Refused("not-on-the-card");
+  }
+  void OnCard(int handle, string program, string title, Dictionary<string, object> filled) {
+    Program_ p;
+    var items = Read(Open(handle, out p));
+    var now = Filled(items);
+    if (p.id != program || items[0].name != title || filled == null || filled.Count != now.Count || now.Any(f => !filled.ContainsKey(f.Key) || Norm(filled[f.Key] as string) != f.Value)) throw new Refused("not-on-the-card");
+  }
+
   public object Look(int handle) {
     Program_ p;
     var w = Open(handle, out p);
     var items = Read(w);
     return new {
-      program = p.id, title = items[0].name, seen = Print(w, items),
+      program = p.id, title = items[0].name, seen = Print(w, items), filled = Filled(items),
       items = items.Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.password ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content }).ToArray()
     };
   }

@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
+import { addMessage, hear, unread } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { runEngine, type EngineInput, type EngineResult, type EngineTool } from './engine'
 import type { Gate, JobRow } from './gate'
@@ -137,6 +138,7 @@ export class Runner {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
       askModel: (key, ask) => this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask),
       act: (requestKey, tool, action, args) => this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args }),
+      hear: (turn, answer) => hear(this.cfg.db, job.organizationId, job.id, turn, answer, new Date(this.now())),
     })
   }
 
@@ -148,7 +150,15 @@ export class Runner {
         job.organizationId, job.id, claim,
       )
       if (!mine) return
-      if (r.state === 'done') return this.end(q, mine, 'done', null, r.answer)
+      // Written while it was finishing: it goes on instead of ending.
+      if ((r.state === 'done' || r.state === 'stopped') && (await unread(q, mine.organizationId, mine.id))) {
+        await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id)
+        return
+      }
+      if (r.state === 'done') {
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.turn, new Date(this.now()))
+        return this.end(q, mine, 'done', null, r.answer)
+      }
       if (r.state === 'stopped') return this.end(q, mine, 'stopped', REASONS[r.why] ?? r.why, null)
       if (r.state === 'blocked') return this.end(q, mine, 'failed', r.message, null)
       const ready = r.state === 'waiting' ? await answered(q, mine.organizationId, r.actionId) : await helpersDone(q, mine.organizationId, r.jobIds)
@@ -166,6 +176,7 @@ export class Runner {
       `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "answer" = $5, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $6::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
       job.organizationId, job.id, status, reason, answer, now.toISOString(),
     )
+    if (reason) await addMessage(q, job.organizationId, job.id, 'note', reason, null, now)
     await appendRecord(q, { orgId: job.organizationId, event: `job-${status}`, jobId: job.id, actorId: job.coworkerId, summary: reason ?? 'finished' }, now)
     if (job.parentJobId) await wake(q, job.organizationId, job.parentJobId, 'waiting-for-helper', now)
   }
@@ -226,6 +237,7 @@ export async function stopJob(db: CoworkerDb, orgId: string, userId: string, job
       orgId, rows.map((j) => j.id), now.toISOString(),
     )
     for (const a of dropped) await appendRecord(q, { orgId, event: 'cancelled', jobId: a.jobId, actionId: a.id, actorId: userId, summary: a.summary, contentHash: a.hash }, now)
+    if (rows.some((j) => j.id === jobId)) await addMessage(q, orgId, jobId, 'note', 'You stopped it.', null, now)
     for (const j of rows) await appendRecord(q, { orgId, event: 'job-stopped', jobId: j.id, actorId: userId, summary: 'stopped by the person' }, now)
     return rows.some((j) => j.id === jobId)
   })

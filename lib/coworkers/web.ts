@@ -13,22 +13,26 @@ import { prisma } from '@/lib/db'
 import { Approvals } from './approvals'
 import { prismaCoworkerDb, type CoworkerDb } from './db'
 import { Desk } from './desk'
+import { Link, type SignedRequest } from './link'
 import { Passkeys, type Person } from './passkeys'
+import { staffOf } from './staff'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
+const MAX_RESULT_BODY = 1024 * 1024
 
-export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; db: CoworkerDb }
+export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb }
 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
-const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS) })
+const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '' })
+const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
 
 type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>) => Promise<NextResponse | unknown>
 
 /** Every Coworkers route goes through here, so none can forget a check. */
 export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>) {
   return async (request: NextRequest, ctx?: { params?: Record<string, string> }): Promise<NextResponse> => {
-    const { orgs, siteId, origins } = settings()
+    const { orgs, siteId, origins, commandKey } = settings()
     if (orgs.length === 0 || !siteId || origins.length === 0) return errorResponse('Not found', 404)
     const token = getTokenFromCookies(request)
     const claims = token ? verifyToken(token) : null
@@ -55,8 +59,9 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>)
     }
     const db = prismaCoworkerDb(prisma as never)
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
-    const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => Date.now() - signedInAt < FRESH_SIGN_IN_MS })
-    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, db }
+    const fresh = Date.now() - signedInAt < FRESH_SIGN_IN_MS
+    const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
+    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db }
     try {
       const out = await handler(c, body, ctx?.params ?? {})
       const res = out instanceof Response ? (out as NextResponse) : successResponse(out)
@@ -66,6 +71,38 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>)
       // The type only: a database message can hold the content of a job.
       console.error('[coworkers] request failed:', error instanceof Error ? error.name : 'unknown')
       return errorResponse('Something went wrong. Nothing was approved or sent.', 500)
+    }
+  }
+}
+
+/**
+ * The add-on's way in. It has no login: each request is signed with the computer's own key instead. No cookies are
+ * read here, so nothing on a web page can use the person's sign-in to get in.
+ */
+export function linkRoute<B>(schema: z.ZodType<B>, handler: (link: Link, signed: (path: string) => SignedRequest, body: B) => Promise<unknown | null>) {
+  return async (request: NextRequest): Promise<NextResponse> => {
+    const { orgs, commandKey } = settings()
+    if (orgs.length === 0 || !commandKey) return errorResponse('Not found', 404)
+    const text = await request.text()
+    if (text.length > MAX_RESULT_BODY) return errorResponse('That is too long.', 413)
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch {
+      return errorResponse('Send JSON.', 400)
+    }
+    const parsed = schema.safeParse(raw)
+    if (!parsed.success) return errorResponse('Something is missing or wrong in this request.', 400)
+    const h = (n: string): string => (request.headers.get(`x-forge-${n}`) ?? '').slice(0, 500)
+    const signed = (path: string): SignedRequest => ({ computerId: h('computer'), counter: Number(h('counter')), signature: h('signature'), path, body: text })
+    try {
+      const out = await handler(linkOf(prismaCoworkerDb(prisma as never), orgs, commandKey), signed, parsed.data)
+      const res = out === null ? errorResponse('This computer is not connected.', 401) : successResponse(out)
+      res.headers.set('cache-control', 'no-store')
+      return res
+    } catch (error) {
+      console.error('[coworkers] link failed:', error instanceof Error ? error.name : 'unknown')
+      return errorResponse('Something went wrong.', 500)
     }
   }
 }

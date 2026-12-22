@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Forge Coworkers</title>
+<style>
+  body { width: 300px; margin: 16px; font: 14px/1.4 system-ui, sans-serif; color: #1a1a1a; background: #fff }
+  h1 { font-size: 16px; margin: 0 0 12px } label { display: block; margin: 0 0 10px } input { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 4px; font: inherit; border: 1px solid #999; border-radius: 6px }
+  button { padding: 8px 14px; font: inherit; border: 0; border-radius: 6px; background: #1a1a1a; color: #fff; cursor: pointer } button:focus-visible, input:focus-visible { outline: 3px solid #5a9; outline-offset: 1px }
+  @media (prefers-color-scheme: dark) { body { color: #eee; background: #1c1c1c } input { background: #2a2a2a; color: #eee; border-color: #777 } button { background: #eee; color: #111 } }
+</style>
+<h1>Forge Coworkers</h1>
+<form id="join" hidden>
+  <label>Your Forge address <input id="address" required autocomplete="off" placeholder="forge.yourfirm.com"></label>
+  <label>Code from the Coworkers page <input id="code" required autocomplete="off" spellcheck="false"></label>
+  <label>Name for this computer <input id="name" required maxlength="60" value="My computer"></label>
+  <button>Connect</button>
+</form>
+<div id="on" hidden><p id="where"></p><button id="off">Disconnect</button></div>
+<p id="said" role="status"></p>
+<script type="module" src="connect.js"></script>
+</html>

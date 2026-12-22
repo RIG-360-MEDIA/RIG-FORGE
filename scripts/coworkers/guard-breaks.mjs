@@ -26,6 +26,9 @@ const BREAKS = [
   ['covered button pressed', LAB, G, "  if (b.covered) throw new Error('something is covering it')\n", ''],
   ['lost guard does not lock', LAB, G, "void lock(source.tabId, `debugger-${reason}`)", 'void 0'],
   ['restart does not lock', LAB, G, "    await lock(g.tabId, 'add-on-restarted')\n", ''],
+  ['repeated fields: only the last is compared', LAB, G, "return [...new URLSearchParams(body)]", "return [...Object.entries(Object.fromEntries(new URLSearchParams(body)))]"],
+  ['content that cannot be read passes', LAB, G, "if (!a || !b || a.length !== b.length) return ['(content)']", "if (!a || !b) return []\n  if (a.length !== b.length) return ['(content)']"],
+  ['quiet frame starts its own helper', LAB, G, "if (p.resourceType === 'Document') await noteHost(tabId, a.url)", ''],
   ['early connections left on', LAB, G, '  await earlyConnections(false)\n', ''],
 ]
 const only = process.argv.slice(2).join(' ')

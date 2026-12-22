@@ -42,6 +42,7 @@
     "diff": "^8.0.4",
     "google-auth-library": "^10.6.2",
     "googleapis": "^172.0.0",
+    "htmlparser2": "10.0.0",
     "jsonwebtoken": "9.0.2",
     "lucide-react": "^1.7.0",
     "mammoth": "^1.13.0",

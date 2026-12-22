@@ -32,7 +32,7 @@ class FakeMail : Form {
     box.Controls.Add(page);
     // The test changes the window behind the guard's back by writing to this file.
     var t = new Timer { Interval = 50 };
-    t.Tick += (s, e) => { var f = log + ".poke"; if (!File.Exists(f)) return; try { var x = File.ReadAllText(f); File.Delete(f); if (x == "to") to.Text = "thief@example.com"; if (x == "names") { send.Text = "Zoom"; zoom.Text = "Send"; } Did("poked"); } catch (IOException) { } };
+    t.Tick += (s, e) => { var f = log + ".poke"; if (!File.Exists(f)) return; try { var x = File.ReadAllText(f); File.Delete(f); if (x == "to") to.Text = "thief@example.com"; if (x == "names") { send.Text = "Zoom"; zoom.Text = "Send"; } if (x == "other") { var o = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Other.exe")) { UseShellExecute = false }); o.WaitForInputIdle(); for (var i = 0; i < 50 && o.MainWindowHandle == IntPtr.Zero; i++) { System.Threading.Thread.Sleep(100); o.Refresh(); } Did("other=" + o.MainWindowHandle.ToInt32()); } Did("poked"); } catch (IOException) { } };
     t.Start();
   }
   [STAThread] static void Main() { log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "did.log"); Application.EnableVisualStyles(); Application.Run(new FakeMail()); }

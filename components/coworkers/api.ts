@@ -11,6 +11,8 @@ export interface Choices {
   devices: Array<{ id: string; name: string }>
 }
 
+export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }
+
 export class ApiError extends Error {
   constructor(readonly why: string, readonly status: number) {
     super(explain(why))
@@ -35,9 +37,11 @@ const WORDS: Record<string, string> = {
   'check-failed': 'Your device could not confirm it was you. Nothing was sent.',
   'check-needed': 'Confirm with your fingerprint, face or PIN.',
   'not-your-decision': 'Someone else has to decide this.',
-  'sign-in-again': 'To add a device, sign out and sign in again first. This keeps a stolen login from adding one.',
+  'sign-in-again': 'Sign out and sign in again first. This keeps a stolen login from adding a device or computer.',
   'existing-device-needed': 'Confirm with a device you already added.',
   'too-many-jobs': 'You have 20 jobs open. Finish or stop one first.',
+  'too-many-messages': 'This talk has become very long. Start a new job.',
+  'not-set-up': 'Connecting a computer is not set up here yet.',
   'no-such-model': 'That model is no longer available. Choose another.',
   unreachable: 'Forge could not be reached. Check your connection.',
 }

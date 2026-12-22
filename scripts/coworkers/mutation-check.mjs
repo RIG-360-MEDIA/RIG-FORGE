@@ -60,7 +60,7 @@ const MUTATIONS = [
   ['policy: refusals ignored', P, 'if (i.refusal)', 'if (false)'],
   ['policy: delete does not ask', P, `i.risk === 'S' || i.risk === 'X'`, `i.risk === 'S'`],
   ['policy: send does not ask', P, `i.risk === 'S' || i.risk === 'X'`, `i.risk === 'X'`],
-  ['policy: send needs no fingerprint', P, `why: i.risk === 'S' ? 'send' : 'delete', needsStepUp: true`, `why: i.risk === 'S' ? 'send' : 'delete', needsStepUp: false`],
+  ['policy: send needs no fingerprint', P, `: i.risk === 'S' ? 'send' : 'delete', needsStepUp: true`, `: i.risk === 'S' ? 'send' : 'delete', needsStepUp: false`],
   ['policy: change that leaves the firm is mild', P, `i.risk === 'C' && i.outsideFirm`, 'false'],
   ['policy: leaving check off', P, 'if (leaving)', 'if (false)'],
   ['policy: allow rule survives outside text', P, 'i.allowRule && !i.sawOutsideText', 'i.allowRule'],

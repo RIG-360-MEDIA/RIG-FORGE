@@ -106,6 +106,8 @@ test('saving: only into approved folders, checked again when Save is pressed', a
   assert.equal((await press(k, by(k, 'Save as...'), true)).ok, true)
   w = await l.window(/Save As/i)
   let d = await l.look(w)
+  // The box fills its file list for a moment; until then a type or press is rightly refused as "changed".
+  for (let same = 0; same < 4; await sleep(250)) { const again = await l.look(w); same = again.seen === d.seen ? same + 1 : 0; d = again }
   const name = (x: Look) => x.items.find((i) => i.fileBox && i.role === 'edit' && i.id === '1001') ?? x.items.find((i) => i.fileBox && i.role === 'edit' && /file name/i.test(i.name))!
   assert.ok(name(d), d.items.map((i) => `${i.role}:${i.id}:${i.name}:${i.fileBox}`).join('\n'))
   for (const bad of [path.join(outside, 'a.txt'), path.join(l.folder, '..', 'other', 'a.txt'), path.join(l.folder, 'link', 'a.txt'), '\\\\server\\share\\a.txt', 'a.txt', path.join(l.folder, 'a.txt:hidden'), path.join(l.folder, 'run.bat'), path.join(l.folder, 'x.docm'), path.join(l.folder, 'a.txt.'), `${l.folder}-2\\a.txt`, `\\\\?\\${l.folder}\\a.txt`]) {
@@ -152,6 +154,11 @@ test('browsers, terminals, settings, remote tools: never, even on the list, even
   for (const [i, p] of [path.join(WIN, 'cmd.exe'), path.join(WIN, 'WindowsPowerShell\\v1.0\\powershell.exe'), 'C:\\Windows\\regedit.exe', chrome].filter(existsSync).entries()) {
     assert.match((await l.open([{ id: 'x', path: l.copy(p, `letter${i}.exe`), level: 'full' }])).why ?? '', /^never-allowed/, `renamed ${p}`)
   }
+  // Swapped after the list was read: read again before starting.
+  const swap = l.copy(l.mail, 'swap.exe')
+  assert.equal((await l.open([{ id: 'x', path: swap, level: 'full' }])).ok, true)
+  l.copy(path.join(WIN, 'cmd.exe'), 'swap.exe')
+  assert.equal((await l.ask({ do: 'start', program: 'x' })).why, 'program-not-allowed')
   assert.match((await l.open([{ id: 'x', path: path.join(l.dir, 'missing.exe'), level: 'full' }])).why ?? '', /^never-allowed/)
 })
 
@@ -168,6 +175,13 @@ test('a program not on the list is not seen, read or started; made-up requests a
   }
   assert.equal((await l.ask({ do: 'windows' })).ok, true, 'still working')
   assert.deepEqual(l.did(), [])
+  l.copy(l.mail, 'Other.exe')
+  await l.poke('other')
+  const other = Number(/^other=(\d+)$/.exec(l.did()[0] ?? '')?.[1])
+  assert.ok(other > 0, l.did().join())
+  const seen = (await l.ask({ do: 'windows' })).result as { windows: Array<{ window: number }> }
+  assert.ok(!seen.windows.some((x) => x.window === other) && seen.windows.some((x) => x.window === listed))
+  for (const r of [{ do: 'look' }, { do: 'type', key: '2', seen: 'x', text: 'x' }, { do: 'press', key: '2', seen: 'x', approved: true }]) assert.equal((await l.ask({ ...r, window: other })).why, 'program-not-allowed', r.do)
 })
 
 test('the version people get refuses programs anyone could swap', async () => {
