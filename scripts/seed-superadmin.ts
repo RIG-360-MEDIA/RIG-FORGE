@@ -1,77 +1,54 @@
 /**
- * Seed script: Creates the Super Admin account for Rohit Gandhi.
+ * Creates one company's Super Admin, or upgrades an existing account to it.
  *
- * Run ONCE after migrating the DB schema:
- *   npx tsx scripts/seed-superadmin.ts
+ *   SUPERADMIN_EMAIL=... SUPERADMIN_PASSWORD=... SUPERADMIN_NAME="..." SUPERADMIN_ORG=<company id> \
+ *     npx tsx scripts/seed-superadmin.ts
  *
- * ⚠️  Keep the preset password private. It is NEVER stored in temp password
- *     and cannot be seen or reset by anyone else in the system.
+ * The password comes from the environment only, is never printed, and must be
+ * changed at first sign-in. An account that is already a Super Admin is left alone.
  */
-
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
+import { readSeedLogin } from './lib/seed-login'
+
 const prisma = new PrismaClient()
 
-// ─── Super Admin credentials ──────────────────────────────────────────────────
-const SUPER_ADMIN_NAME = 'Rohit Gandhi'
-const SUPER_ADMIN_EMAIL = 'rohit@rigforge.com'
-// Change this password AFTER running the seed if you prefer a different one.
-// This password is never stored in tempPassword — only the bcrypt hash is kept.
-const SUPER_ADMIN_PASSWORD = 'RigForge@Rohit#2024'
+async function main(): Promise<void> {
+  const { email, password } = readSeedLogin(process.env, 'SUPERADMIN')
+  const organizationId = process.env.SUPERADMIN_ORG?.trim()
+  if (!organizationId) throw new Error('Set SUPERADMIN_ORG to the company id this Super Admin belongs to')
+  const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { id: true } })
+  if (!org) throw new Error(`No company with id "${organizationId}"`)
 
-async function main() {
-  console.log('🔑  Seeding Super Admin account...')
-
-  const existing = await prisma.user.findUnique({
-    where: { email: SUPER_ADMIN_EMAIL },
-  })
-
-  if (existing) {
-    if (existing.role === 'SUPER_ADMIN') {
-      console.log('✅  Super Admin already exists — nothing to do.')
-    } else {
-      // Upgrade existing account to SUPER_ADMIN
-      const hash = await bcrypt.hash(SUPER_ADMIN_PASSWORD, 12)
-      await prisma.user.update({
-        where: { email: SUPER_ADMIN_EMAIL },
-        data: {
-          role: 'SUPER_ADMIN',
-          passwordHash: hash,
-          mustChangePassword: false,
-          tempPassword: null,
-          isOnboarding: false,
-          isActive: true,
-        },
-      })
-      console.log('✅  Existing account upgraded to SUPER_ADMIN.')
-    }
+  const existing = await prisma.user.findUnique({ where: { email }, select: { role: true, organizationId: true } })
+  if (existing && existing.organizationId !== organizationId) {
+    throw new Error('That email belongs to an account in another company')
+  }
+  if (existing?.role === 'SUPER_ADMIN') {
+    console.log('Super Admin already exists; nothing changed.')
     return
   }
 
-  const hash = await bcrypt.hash(SUPER_ADMIN_PASSWORD, 12)
-
+  const access = {
+    role: 'SUPER_ADMIN' as const,
+    passwordHash: await bcrypt.hash(password, 12),
+    mustChangePassword: true,
+    tempPassword: null,
+    isOnboarding: false,
+    isActive: true,
+  }
+  if (existing) {
+    await prisma.user.update({ where: { email }, data: access })
+    console.log(`Upgraded to Super Admin: ${email}`)
+    return
+  }
   await prisma.user.create({
-    data: {
-      name: SUPER_ADMIN_NAME,
-      email: SUPER_ADMIN_EMAIL,
-      passwordHash: hash,
-      role: 'SUPER_ADMIN',
-      isOnboarding: false,
-      isActive: true,
-      currentStatus: 'NOT_WORKING',
-      mustChangePassword: false,  // Super Admin password is preset — no forced change
-      tempPassword: null,         // Never stored for Super Admin
-    },
+    data: { ...access, email, organizationId, name: process.env.SUPERADMIN_NAME?.trim() || 'Super Admin', currentStatus: 'NOT_WORKING' },
   })
-
-  console.log(`✅  Super Admin created:`)
-  console.log(`    Name:  ${SUPER_ADMIN_NAME}`)
-  console.log(`    Email: ${SUPER_ADMIN_EMAIL}`)
-  console.log(`    Password: ${SUPER_ADMIN_PASSWORD}`)
-  console.log(`\n⚠️  Keep this password private — delete this log from your terminal history.`)
+  console.log(`Super Admin created: ${email}`)
 }
 
 main()
-  .catch((e) => { console.error('❌  Seed failed:', e); process.exit(1) })
+  .catch((e) => { console.error('Seed failed:', e instanceof Error ? e.message : e); process.exitCode = 1 })
   .finally(() => void prisma.$disconnect())

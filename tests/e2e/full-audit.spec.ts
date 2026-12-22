@@ -19,12 +19,12 @@ import {
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
 const BASE = 'http://localhost:3000'
-const ADMIN_EMAIL = 'pranavv@rigforge.com'
-const ADMIN_PASS = 'Forge@2026'
-const EMP1_EMAIL = 'abhyam@rigforge.com'
-const EMP1_PASS = 'Forge@2026'
-const EMP2_EMAIL = 'rhadesh@rigforge.com'
-const EMP2_PASS = 'Forge@2026'
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? ''
+const ADMIN_PASS = process.env.E2E_ADMIN_PASSWORD ?? ''
+const EMP1_EMAIL = process.env.E2E_EMP1_EMAIL ?? ''
+const EMP1_PASS = process.env.E2E_EMP1_PASSWORD ?? ''
+const EMP2_EMAIL = process.env.E2E_EMP2_EMAIL ?? ''
+const EMP2_PASS = process.env.E2E_EMP2_PASSWORD ?? ''
 
 // ─── Shared helpers ────────────────────────────────────────────────────────────
 

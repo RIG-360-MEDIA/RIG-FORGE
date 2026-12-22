@@ -140,10 +140,10 @@ pnpm db:push        # Sync the Prisma schema to the database
 pnpm db:generate    # Generate the Prisma client
 ```
 
-Optionally seed an initial admin (creates `admin@forge.dev` / `Admin1234!`; rotate immediately):
+Optionally seed an initial admin. Choose the login yourself; nothing is built in:
 
 ```bash
-pnpm tsx prisma/seed.ts
+SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='<at least 12 characters>' pnpm tsx prisma/seed.ts
 ```
 
 ### Running Locally

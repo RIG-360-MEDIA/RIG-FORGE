@@ -62,3 +62,7 @@ scripts/nas-connector/extract-cache/
 tests/suite/.results/
 .next-suite/
 .next-suite-dev-*/
+
+# Playwright output: screenshots can show real people and data
+tests/e2e/artifacts/
+tests/e2e/report/
