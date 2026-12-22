@@ -6,6 +6,7 @@
  *   free -> sealed (typed text not approved) -> releasing (one approved request) -> free
  *   any  -> locked (guard lost: the tab can do nothing until a person takes it back)
  */
+import { isNever } from './never.js'
 import { baseRules, DEAD_END, ids, releaseRule, restoreSlot, sealRules, slotOf } from './rules.js'
 
 const PROTOCOL = '1.3'
@@ -55,9 +56,8 @@ async function save() {
 }
 
 function hostOf(url) {
-  const u = new URL(url)
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('this page cannot be used')
-  return u.hostname
+  if (isNever(url)) throw new Error('this page cannot be used')
+  return new URL(url).hostname
 }
 
 /** Starts guarding a tab. Rules go in first; the reload closes live channels opened before. */
@@ -139,6 +139,7 @@ export async function attachFiles(tabId, selector, files) {
   const t = active(tabId)
   await seal(tabId)
   t.typed.push(...files)
+  await inPage(tabId, '1')
   const { root } = await send(tabId, 'DOM.getDocument')
   const { nodeId } = await send(tabId, 'DOM.querySelector', { nodeId: root.nodeId, selector })
   await send(tabId, 'DOM.setFileInputFiles', { nodeId, files })
@@ -318,6 +319,11 @@ function nextLoad(tabId) {
 async function inPage(tabId, expression) {
   // An isolated world: the page's own scripts cannot change what we read.
   const { frameTree } = await send(tabId, 'Page.getFrameTree')
+  // Checked before every single read, key and click: "back" can show an old page without any request.
+  if (frameTree.frame.url !== 'about:blank' && isNever(frameTree.frame.url)) {
+    await lock(tabId, 'forbidden-page')
+    throw new Error('this page cannot be used')
+  }
   const { executionContextId } = await send(tabId, 'Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'forge-guard' })
   const { result, exceptionDetails } = await send(tabId, 'Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true })
   if (exceptionDetails) throw new Error(`page read failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`)
@@ -373,9 +379,10 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   if (source.tabId !== undefined) void lock(source.tabId, `debugger-${reason}`)
 })
 // Remembers every site that was ever shown in the tab: one that has gone may still have a helper running.
-chrome.webNavigation.onCommitted.addListener(({ tabId, url }) => {
+chrome.webNavigation.onCommitted.addListener(({ tabId, url, frameId }) => {
   const t = tabs.get(tabId)
   if (!t) return
+  if (frameId === 0 && /^https?:/.test(url) && isNever(url)) void lock(tabId, 'forbidden-page')
   const hosts = new Set(t.hosts)
   addHost(hosts, url)
   t.hosts = [...hosts]

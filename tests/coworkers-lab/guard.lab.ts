@@ -3,13 +3,14 @@
 // a page that cannot leak even when unguarded would prove nothing.
 //   node --import tsx --test tests/coworkers-lab/guard.lab.ts
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 
 import { chromium, type BrowserContext, type Page, type Worker } from '@playwright/test'
 
+import { copyAddOn } from './add-on-copy'
 import { PAGE_NAMES, startFakeSite } from './fake-site.mjs'
 
 const SECRET = 'Plot 14 fee 12 lakh'
@@ -47,14 +48,12 @@ before(async () => {
   file = path.join(dir, 'drawing.pdf')
   writeFileSync(file, 'secret drawing content')
   // A copy of the real add-on plus a way for the test to call it. The hooks exist only in this copy.
-  const ext = path.join(dir, 'add-on')
-  cpSync(path.resolve('coworkers/extension'), ext, { recursive: true })
-  writeFileSync(path.join(ext, 'background.js'), `import * as guard from './guard.js'
+  const ext = copyAddOn(dir, `import * as guard from './guard.js'
 globalThis.forgeGuard = guard
 chrome.runtime.onMessage.addListener(({ fn, args }, _from, reply) => {
   Promise.resolve().then(() => guard[fn](...args)).then((value) => reply({ value }), (e) => reply({ error: String(e) }))
   return true
-})`)
+})`, 'forge.localhost')
   writeFileSync(path.join(ext, 'lab.html'), '<title>lab</title>')
   ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
     channel: 'chromium', headless: process.env.HEADED !== '1',

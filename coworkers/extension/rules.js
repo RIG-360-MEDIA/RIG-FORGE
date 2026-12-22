@@ -3,16 +3,20 @@
  * cancelled, DevTools opens, or this add-on's background page is asleep or has crashed.
  */
 
+import { neverHosts, PERMISSION_PATH } from './never.js'
+
 const ALL_TYPES = [
   'main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object', 'xmlhttprequest', 'ping', 'csp_report', 'media',
   'websocket', 'webtransport', 'webbundle', 'other',
 ]
 const CHANGING_METHODS = ['post', 'put', 'patch', 'delete', 'connect', 'other']
-const PER_TAB = 10
+const PER_TAB = 20
 /** Offsets inside a tab's block of rule numbers. */
-const OFFSET = { changes: 0, live: 1, workerChanges: 2, workerLive: 3, everything: 4, siteEverything: 5, release: 6, changesShown: 7, everythingShown: 8, deadEnd: 9 }
+const OFFSET = { changes: 0, live: 1, workerChanges: 2, workerLive: 3, everything: 4, siteEverything: 5, release: 6, changesShown: 7, everythingShown: 8, deadEnd: 9, never: 10, neverShown: 11, neverPath: 12 }
 
 const PRIORITY = { block: 10, redirect: 15, allow: 20 }
+/** Above `allow`: not even an approved action may reach a forbidden site. */
+const NEVER_PRIORITY = { block: 30, redirect: 35 }
 
 /**
  * Where stopped page loads and page requests are sent instead: a name that can never exist. The guard reads the
@@ -53,11 +57,22 @@ function rule(tabId, name, condition, action = { type: 'block' }) {
   return { id: ruleId(tabId, name), priority: PRIORITY[action.type], action, condition }
 }
 
+function neverRules(tabId) {
+  const requestDomains = neverHosts()
+  const never = (name, condition, action = { type: 'block' }) => ({ ...rule(tabId, name, { tabIds: [tabId], ...condition }, action), priority: NEVER_PRIORITY[action.type] })
+  return [
+    never('never', { requestDomains, resourceTypes: ALL_TYPES }),
+    never('neverShown', { requestDomains, regexFilter: '^https?://.*', resourceTypes: SHOWN_TYPES }, TO_DEAD_END),
+    never('neverPath', { regexFilter: PERMISSION_PATH, isUrlFilterCaseSensitive: false, resourceTypes: SHOWN_TYPES }),
+  ]
+}
+
 /** Always on while the tab is driven: nothing that changes something, and no live channels. */
 export function baseRules(tabId, hosts) {
   // Background workers have no tab (-1), so they are matched by the site that started them.
   const worker = { tabIds: [-1], initiatorDomains: hosts }
   return [
+    ...neverRules(tabId),
     rule(tabId, 'changes', { tabIds: [tabId], resourceTypes: ALL_TYPES, requestMethods: CHANGING_METHODS }),
     rule(tabId, 'changesShown', { tabIds: [tabId], regexFilter: '^https?://.*', resourceTypes: SHOWN_TYPES, requestMethods: CHANGING_METHODS }, TO_DEAD_END),
     // The dead end itself must not be turned again. Exact name only: words in front of it would be looked up.

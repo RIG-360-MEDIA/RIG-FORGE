@@ -61,14 +61,14 @@ export function fieldKind(f: FieldFacts): FieldKind {
   return ORDINARY_TYPES.has(type) && texts.length > 0 ? 'ordinary' : 'unknown'
 }
 
-const PASSWORD_MANAGER_HOSTS = [
+export const PASSWORD_MANAGER_HOSTS = [
   'passwords.google.com', '1password.com', 'lastpass.com', 'bitwarden.com', 'dashlane.com', 'keepersecurity.com', 'nordpass.com',
 ]
-const PERMISSION_HOSTS = [
+export const PERMISSION_HOSTS = [
   'myaccount.google.com', 'accounts.google.com', 'admin.google.com', 'account.microsoft.com', 'myaccount.microsoft.com',
   'myapps.microsoft.com', 'mysignins.microsoft.com', 'login.microsoftonline.com', 'account.live.com', 'login.live.com', 'appleid.apple.com',
 ]
-const PAYMENT_HOSTS = [
+export const PAYMENT_HOSTS = [
   'razorpay.com', 'paytm.com', 'payu.in', 'billdesk.com', 'ccavenue.com', 'paypal.com', 'checkout.stripe.com', 'phonepe.com',
   'cashfree.com', 'instamojo.com', 'onlinesbi.sbi', 'netbanking.hdfcbank.com',
 ]

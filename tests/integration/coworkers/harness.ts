@@ -33,7 +33,8 @@ export async function freshDatabase(): Promise<TestDb> {
   const url = PG_URL.replace(/\/[^/?]*(\?.*)?$/, `/${name}?connection_limit=20`)
   const cli = path.resolve('node_modules/prisma/build/index.js')
   // Applied twice: the files promise to be safe to run again.
-  for (const file of ['0001-coworkers.sql', '0002-models.sql', '0003-runner.sql', '0001-coworkers.sql', '0002-models.sql', '0003-runner.sql']) {
+  const files = ['0001-coworkers.sql', '0002-models.sql', '0003-runner.sql', '0004-passkeys.sql']
+  for (const file of [...files, ...files]) {
     const sql = path.resolve('lib/coworkers/sql', file)
     const r = spawnSync(process.execPath, [cli, 'db', 'execute', '--file', sql, '--url', url], { encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`schema failed: ${r.stderr}`)

@@ -2,7 +2,7 @@
 // notices ("survived") means the suite would not catch that mistake in real life.
 //   node scripts/coworkers/mutation-check.mjs [text to filter by]      exit 1 if any break survives
 // Works in a throwaway copy, so the real files are never touched.
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -22,6 +22,7 @@ const Q = 'lib/coworkers/queue.ts'
 const E = 'lib/coworkers/engine.ts'
 const N = 'lib/coworkers/runner.ts'
 const M = 'lib/coworkers/team.ts'
+const K = 'lib/coworkers/passkeys.ts'
 const S2 = 'lib/coworkers/sql/0002-models.sql'
 
 /** [name, file, exact text, replacement] */
@@ -157,6 +158,24 @@ const MUTATIONS = [
   ['team: helper answer called inside text', M, 'outsideText: child.sawOutsideText,', 'outsideText: false,'],
   ['team: other jobs helper read', M, `AND "id" = $2 AND "parentJobId" = $3\`, ctx.orgId, a.jobId, ctx.jobId`, `AND "id" = $2 AND $3::text IS NOT NULL\`, ctx.orgId, a.jobId, ctx.jobId`],
   ['team: unfinished helper read', M, 'if (!FINISHED.includes(child.status))', 'if (false)'],
+  ['device: no finger or PIN needed', K, 'counter: Number(key.counter) }, requireUserVerification: true,', 'counter: Number(key.counter) }, requireUserVerification: false,'],
+  ['device: another person or firm', K, 'WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "removedAt" IS NULL FOR UPDATE', 'WHERE "id" = $1 AND $2::text IS NOT NULL AND $3::text IS NOT NULL AND "removedAt" IS NULL FOR UPDATE'],
+  ['device: removed one still works', K, 'AND "userId" = $3 AND "removedAt" IS NULL FOR UPDATE', 'AND "userId" = $3 FOR UPDATE'],
+  ['device: any number signed', K, 'expectedChallenge: bytesToText(challenge)', 'expectedChallenge: () => true'],
+  ['device: copy not noticed', K, 'out.authenticationInfo.newCounter', '0'],
+  ['device: old login adds one', K, "if (!(await this.cfg.signedInRecently(who)))", 'if (false)'],
+  ['device: second needs no proof', K, 'if (had.length > 0 && !(await this.verify(who, setupId, proof)))', 'if (false)'],
+  ['device: two first ones at once', K, 'if (keys.length !== had.length)', 'if (false)'],
+  ['device: two first ones, no lock', K, "await q(`SELECT pg_advisory_xact_lock(7204, hashtext($1))::text`, `${who.orgId}\\n${who.userId}`)", 'void who; void q'],
+  ['device: set-up used by another person', K, 'WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "usedAt" IS NULL', 'WHERE "id" = $1 AND $2::text IS NOT NULL AND $3::text IS NOT NULL AND "usedAt" IS NULL'],
+  ['device: set-up used twice', K, '"usedAt" IS NULL AND "expiresAt"', '"expiresAt"'],
+  ['device: old set-up works', K, '"expiresAt" > $4::timestamptz AND', '$4::timestamptz IS NOT NULL AND'],
+  ['device: add proof used to remove', K, '"kind" = $5', '$5::text IS NOT NULL'],
+  ['device: last one removed', K, 'if ((await live(q, who)).length <= 1)', 'if (false)'],
+  ['device: remove without proof', K, "|| !(await this.verify(who, proof.setupId, proof.assertion))", ''],
+  ['device: admin resets own', K, 'if (adminId === who.userId)', 'if (false)'],
+  ['device: address without https', K, "|| (u.protocol !== 'https:' && !local)", ''],
+  ['device: look-alike address', K, "&& !u.hostname.endsWith(`.${cfg.siteId}`)", '&& !u.hostname.endsWith(cfg.siteId)'],
   ['sql: firm calls its model private', S2, `CHECK (NOT "isPrivate" OR "organizationId" = '*'),`, ''],
   ['sql: outside model without https', S2, `,\n  CHECK ("isPrivate" OR "address" LIKE 'https://%')`, ''],
 ]
@@ -170,7 +189,7 @@ if (!/@(localhost|127\.0\.0\.1):/.test(env.COWORKERS_TEST_DATABASE_URL ?? '')) {
 
 // tsx keeps a cache by content, so a restored file is never mistaken for a broken one.
 const copy = mkdtempSync(path.join(os.tmpdir(), 'break-it-'))
-for (const dir of ['lib/coworkers', 'tests/unit/coworkers', 'tests/integration/coworkers']) {
+for (const dir of ['lib/coworkers', 'coworkers/extension', 'tests/unit/coworkers', 'tests/integration/coworkers', 'tests/coworkers-lab']) {
   mkdirSync(path.dirname(path.join(copy, dir)), { recursive: true })
   cpSync(dir, path.join(copy, dir), { recursive: true })
 }
@@ -182,14 +201,42 @@ process.on('exit', () => {
   rmSync(copy, { recursive: true, force: true })
 })
 
-function suitePasses() {
-  const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', 'tests/unit/coworkers/*.test.ts', 'tests/integration/coworkers/*.test.ts'], { encoding: 'utf8', env, cwd: copy, timeout: 240_000 })
-  return r.status === 0
+const UNIT = 'tests/unit/coworkers/core.test.ts'
+const GATE = 'tests/integration/coworkers/gate-pg.test.ts'
+const DOOR = 'tests/integration/coworkers/model-door-pg.test.ts'
+const FETCH = 'tests/unit/coworkers/queue-outbound.test.ts'
+const ENGINE = 'tests/integration/coworkers/engine-pg.test.ts'
+const DEVICE = 'tests/coworkers-lab/passkey.lab.ts'
+/** Which tests must notice a break in which file. */
+function testsFor(file) {
+  if (/passkeys/.test(file)) return [DEVICE]
+  if (/engine|runner|team/.test(file)) return [ENGINE]
+  if (/model-|0002|queue|outbound/.test(file)) return [DOOR, FETCH]
+  return [UNIT, GATE, ENGINE, DOOR]
+}
+
+/** 'passed', 'failed' (stops at the first failed test) or 'hung'. */
+function suite(tests) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', ...tests], { env, cwd: copy })
+    let out = ''
+    let end = null
+    const stop = (how) => { end ??= how; p.kill() }
+    const timer = setTimeout(() => stop('hung'), 240_000)
+    p.stdout.on('data', (d) => {
+      out += d
+      if (/^\s*not ok /m.test(out)) stop('failed')
+    })
+    p.on('close', (code) => {
+      clearTimeout(timer)
+      resolve(end ?? (code === 0 ? 'passed' : 'failed'))
+    })
+  })
 }
 
 process.on('SIGINT', () => process.exit(130))
 
-if (!suitePasses()) {
+if ((await suite([UNIT, GATE, DOOR, FETCH, ENGINE, DEVICE])) !== 'passed') {
   console.error('the suite fails before any break: fix that first')
   process.exit(2)
 }
@@ -205,9 +252,10 @@ for (const [name, file, from, to] of chosen) {
     continue
   }
   writeFileSync(target, unix.replace(from, () => to))
-  const passed = suitePasses()
+  const how = await suite(testsFor(file))
+  const passed = how === 'passed'
   writeFileSync(target, text)
-  console.log(`${passed ? 'SURVIVED' : 'caught'}  ${name}`)
+  console.log(`${passed ? 'SURVIVED' : how === 'hung' ? 'caught (hung)' : 'caught'}  ${name}`)
   if (passed) survived.push(name)
 }
 console.log(`${chosen.length - survived.length} of ${chosen.length} breaks caught`)
