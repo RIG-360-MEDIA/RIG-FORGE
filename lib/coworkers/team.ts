@@ -19,8 +19,8 @@ type FullJob = JobRow & { parentJobId: string | null; modelId: string | null; an
 
 export const FINISHED = ['done', 'stopped', 'failed']
 
-/** `mayAsk` says which coworkers can be asked by which. */
-export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => boolean, now: () => number = Date.now): ToolDef {
+/** `mayAsk` says which coworkers can be asked by which; `nameOf` is what people see. */
+export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => boolean, now: () => number = Date.now, nameOf: (id: string) => string = (id) => id): ToolDef {
   return {
     id: 'team',
     name: 'Coworkers',
@@ -28,7 +28,8 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
       ask: defineAction({
         risk: 'D',
         args: z.object({ coworker: z.string().min(1).max(100), task: z.string().min(1).max(8000) }).strict(),
-        summary: (a) => `Ask ${a.coworker}: ${a.task}`,
+        describe: 'Ask another coworker to do a part of the job. Give the full task; it sees nothing else.',
+        summary: (a) => `Ask ${nameOf(a.coworker)}: ${a.task}`,
         run: async (a, ctx) => {
           if (!mayAsk(ctx.coworkerId, a.coworker)) throw new NotDoneError('that coworker cannot be asked')
           const jobId = await db.tx(async (q) => {

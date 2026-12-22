@@ -19,19 +19,25 @@ export const hasPg = /@(localhost|127\.0\.0\.1):\d+\//.test(PG_URL)
 export const skip = hasPg ? false : 'no local COWORKERS_TEST_DATABASE_URL'
 
 export interface TestDb {
+  url: string
   prisma: PrismaClient
   db: CoworkerDb
   q: Query
   close: () => Promise<void>
 }
 
-export async function freshDatabase(): Promise<TestDb> {
+/** `withForge` also makes Forge's own tables, for tests that run the real app. */
+export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<TestDb> {
   if (!hasPg) throw new Error('refusing to run against a database that is not on this computer')
   const name = `cw_${randomBytes(6).toString('hex')}`
   const admin = new PrismaClient({ datasourceUrl: PG_URL })
   await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`)
   const url = PG_URL.replace(/\/[^/?]*(\?.*)?$/, `/${name}?connection_limit=20`)
   const cli = path.resolve('node_modules/prisma/build/index.js')
+  if (o.withForge) {
+    const r = spawnSync(process.execPath, [cli, 'db', 'push', '--skip-generate', '--accept-data-loss'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: url, DIRECT_URL: url } })
+    if (r.status !== 0) throw new Error(`Forge tables failed: ${r.stderr}`)
+  }
   // Applied twice: the files promise to be safe to run again.
   const files = ['0001-coworkers.sql', '0002-models.sql', '0003-runner.sql', '0004-passkeys.sql']
   for (const file of [...files, ...files]) {
@@ -41,6 +47,7 @@ export async function freshDatabase(): Promise<TestDb> {
   }
   const prisma = new PrismaClient({ datasourceUrl: url })
   return {
+    url,
     prisma,
     db: prismaCoworkerDb(prisma),
     q: (s, ...p) => prisma.$queryRawUnsafe(s, ...p),

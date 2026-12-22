@@ -163,6 +163,7 @@ test('Stop wins at any moment: nothing new starts, helpers stop too, and only th
   const [a] = await w.waiting()
   assert.equal(await w.main.stop(j.orgId, 'asha', j.jobId), true)
   assert.equal((await w.row(a!.jobId)).status, 'stopped')
+  assert.equal((await w.waiting()).length, 0, 'nothing is left asking for a yes')
   assert.equal((await w.s.yes(j.orgId, 'asha', [a!.id])).ok, false, 'a yes after Stop does nothing')
   await w.drain()
   assert.equal(w.s.world.effects.length, 0)

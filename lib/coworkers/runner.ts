@@ -164,27 +164,11 @@ export class Runner {
 
   /** Call after an approved action ran, or was rejected, expired or cancelled: the job can go on. */
   async wakeAfterAnswer(orgId: string, actionId: string): Promise<void> {
-    await this.cfg.db.tx(async (q) => {
-      const [a] = await q<{ jobId: string }>(`SELECT "jobId" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId)
-      if (a && (await answered(q, orgId, actionId))) await wake(q, orgId, a.jobId, 'needs-a-yes', new Date(this.now()))
-    })
+    await wakeAfterAnswer(this.cfg.db, orgId, actionId, new Date(this.now()))
   }
 
-  /** The person's Stop (B04). Helpers stop too. Nothing new starts; what already went out is in the record. */
-  async stop(orgId: string, userId: string, jobId: string): Promise<boolean> {
-    return this.cfg.db.tx(async (q) => {
-      const now = new Date(this.now())
-      const rows = await q<Job>(
-        `WITH RECURSIVE tree AS (
-           SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
-           UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-         UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = 'You stopped it.', "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $4::timestamptz
-         WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND "status" NOT IN ('done','stopped','failed') RETURNING *`,
-        orgId, jobId, userId, now.toISOString(),
-      )
-      for (const j of rows) await appendRecord(q, { orgId, event: 'job-stopped', jobId: j.id, actorId: userId, summary: 'stopped by the person' }, now)
-      return rows.some((j) => j.id === jobId)
-    })
+  stop(orgId: string, userId: string, jobId: string): Promise<boolean> {
+    return stopJob(this.cfg.db, orgId, userId, jobId, new Date(this.now()))
   }
 
   /** Wakes jobs whose wake-up call was lost, e.g. a crash between the yes and the wake. */
@@ -200,6 +184,37 @@ export class Runner {
       return rows.length
     })
   }
+}
+
+/** The web app uses this after a no, so the coworker goes on at once. */
+export async function wakeAfterAnswer(db: CoworkerDb, orgId: string, actionId: string, now = new Date()): Promise<void> {
+  await db.tx(async (q) => {
+    const [a] = await q<{ jobId: string }>(`SELECT "jobId" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId)
+    if (a && (await answered(q, orgId, actionId))) await wake(q, orgId, a.jobId, 'needs-a-yes', now)
+  })
+}
+
+/** The person's Stop (B04). Helpers stop too. Nothing new starts; what already went out is in the record. */
+export async function stopJob(db: CoworkerDb, orgId: string, userId: string, jobId: string, now = new Date()): Promise<boolean> {
+  return db.tx(async (q) => {
+    const rows = await q<Job>(
+      `WITH RECURSIVE tree AS (
+         SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
+         UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
+       UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = 'You stopped it.', "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $4::timestamptz
+       WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND "status" NOT IN ('done','stopped','failed') RETURNING *`,
+      orgId, jobId, userId, now.toISOString(),
+    )
+    // Nothing may be left asking for a yes, or waiting to be carried out.
+    const dropped = await q<{ id: string; jobId: string; summary: string; hash: string }>(
+      `UPDATE "CoworkerAction" SET "status" = 'cancelled', "reason" = 'job-stopped', "finishedAt" = $3::timestamptz
+       WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "status" IN ('waiting','approved') RETURNING "id","jobId","summary","hash"`,
+      orgId, rows.map((j) => j.id), now.toISOString(),
+    )
+    for (const a of dropped) await appendRecord(q, { orgId, event: 'cancelled', jobId: a.jobId, actionId: a.id, actorId: userId, summary: a.summary, contentHash: a.hash }, now)
+    for (const j of rows) await appendRecord(q, { orgId, event: 'job-stopped', jobId: j.id, actorId: userId, summary: 'stopped by the person' }, now)
+    return rows.some((j) => j.id === jobId)
+  })
 }
 
 async function answered(q: Query, orgId: string, actionId: string): Promise<boolean> {

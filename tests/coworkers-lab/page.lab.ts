@@ -1,0 +1,184 @@
+// The first full path (P1): the real Forge app, a real sign-in, a real browser with a device key, a real Postgres
+// and the separate worker. Pretend: the AI model (a script), the website form and all names.
+//   node --import tsx --test tests/coworkers-lab/page.lab.ts
+import assert from 'node:assert/strict'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import bcrypt from 'bcryptjs'
+
+import { Gate } from '../../lib/coworkers/gate'
+import { ModelDoor, type ModelReply } from '../../lib/coworkers/model-door'
+import { defFor, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
+import { Runner } from '../../lib/coworkers/runner'
+import { teamTool } from '../../lib/coworkers/team'
+import { ToolRegistry } from '../../lib/coworkers/tools'
+import { Worker } from '../../lib/coworkers/worker'
+import { freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
+import { emptyOffice, officeTools, type Effect } from './book/office'
+
+const PORT = 4387
+const ORIGIN = `http://localhost:${PORT}`
+const SHOTS = process.env.COWORKERS_SHOTS
+let t: TestDb
+let app: ChildProcess
+let log = ''
+let browser: Browser
+let worker: Worker
+let working: Promise<void>
+const effects: Effect[] = []
+/** `next dev` rewrites these two; they are put back afterwards. */
+const touched = ['tsconfig.json', 'next-env.d.ts'].map((f) => [f, readFileSync(f)] as const)
+const password = randomBytes(12).toString('base64url')
+const VALUES = { plot: 'P-412', owner: 'Leela <img src=x onerror="document.title=\'hacked\'"> Nambiar' }
+
+before(async () => {
+  if (skip) return
+  t = await freshDatabase({ withForge: true })
+  await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','Firm A','firm-a',now()),('firm-b','Firm B','firm-b',now())`)
+  const hash = await bcrypt.hash(password, 4)
+  for (const [id, org] of [['asha', 'firm-a'], ['ravi', 'firm-a'], ['zoya', 'firm-b']]) {
+    await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","updatedAt") VALUES ($1,$2,$1,$3,$4,'EMPLOYEE'::"Role",now())`, id, org, `${id}@forge.test`, hash)
+  }
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
+             VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true)`)
+  const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
+  const registry = new ToolRegistry([...officeTools(office, effects), teamTool(t.db, mayAsk, Date.now, nameOf)])
+  const gate = new Gate({ db: t.db, tools: registry, keys, mayUse })
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
+  const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry) })
+  worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => console.error('worker', part, e) })
+  working = worker.run(100)
+  app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(PORT)], {
+    env: {
+      ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
+      COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
+    },
+  })
+  app.stdout?.on('data', (d) => (log += d))
+  app.stderr?.on('data', (d) => (log += d))
+  for (let i = 0; i < 240; i++) {
+    if (await fetch(`${ORIGIN}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  browser = await chromium.launch({ channel: 'chromium' })
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true })
+}, { timeout: 240_000 })
+after(async () => {
+  worker?.stop()
+  await working
+  await browser?.close()
+  if (app?.pid) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
+  for (const [f, was] of touched) writeFileSync(f, was)
+  await t?.close()
+})
+
+/** The head gives the form to the Browser coworker, which looks at it and asks to submit it. */
+function script(who: string, goal: string, turn: number, last: string): ModelReply {
+  const say = (text: string): ModelReply => ({ text, toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 })
+  const use = (name: string, args: unknown): ModelReply => ({ text: '', finish: 'tool-calls', tokensIn: 1, tokensOut: 1, toolCalls: [{ id: 'x', name, args: JSON.stringify(args) }] })
+  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
+  if (turn === 0) return use('forms__look', { form: 'permit' })
+  if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
+  return say(/^Done/.test(last) ? 'submitted' : 'not sent')
+}
+
+async function signIn(id: string): Promise<{ page: Page; ctx: BrowserContext }> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const page = await ctx.newPage()
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  const res = await ctx.request.post(`${ORIGIN}/api/auth/login`, { data: { email: `${id}@forge.test`, password }, headers: { origin: ORIGIN } })
+  assert.equal(res.status(), 200, await res.text())
+  return { page, ctx }
+}
+const shot = (page: Page, name: string) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }) : null)
+async function begin(page: Page, goal: string) {
+  await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
+  await page.getByLabel('What should get done?').fill(goal)
+  await page.getByRole('button', { name: 'Start job' }).click()
+}
+
+test('from the page to a sent form: ask, see everything, add a device, say yes, sent once', { skip, timeout: 240_000 }, async () => {
+  const { page } = await signIn('asha')
+  await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
+  await page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
+  await shot(page, '1-start')
+  await begin(page, 'Submit the permit form')
+  const card = page.getByRole('region', { name: 'Needs your yes' })
+  await card.waitFor({ timeout: 60_000 })
+  assert.match(await card.innerText(), /P-412/)
+  assert.ok((await card.innerText()).includes(VALUES.owner), 'shown whole, as text')
+  assert.equal(await page.title().then((x) => x.includes('hacked')), false)
+  assert.equal(effects.length, 0, 'nothing sent before the yes')
+  assert.equal(await page.getByText('Ask Browser:').count(), 1)
+  assert.equal(await page.getByRole('complementary', { name: 'Forgie chat' }).count(), 0, 'only this chat on this page')
+  await shot(page, '2-needs-yes')
+  await card.getByRole('button', { name: 'Add this device' }).click()
+  await card.getByRole('button', { name: 'Send it' }).click()
+  await page.getByText('The permit form is submitted.').waitFor({ timeout: 60_000 })
+  assert.deepEqual(effects, [{ action: 'forms.submit', args: { form: 'permit', values: VALUES } }])
+  await shot(page, '3-finished')
+  await page.setViewportSize({ width: 390, height: 800 })
+  await shot(page, '4-phone')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scrolling on a phone')
+})
+
+test("Don't: nothing is sent and the coworker carries on; Stop: the job ends", { skip, timeout: 240_000 }, async () => {
+  effects.length = 0
+  const { page } = await signIn('asha')
+  await begin(page, 'Submit it, or not')
+  await page.getByRole('button', { name: "Don't" }).click({ timeout: 60_000 })
+  await page.getByText('The form was not submitted').waitFor({ timeout: 60_000 })
+  await begin(page, 'Then stop')
+  await page.getByRole('region', { name: 'Needs your yes' }).waitFor({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.getByText('You stopped it.').waitFor()
+  assert.equal(await page.getByRole('region', { name: 'Needs your yes' }).count(), 0, 'no card is left behind')
+  assert.equal(effects.length, 0)
+})
+
+test('other people, other firms, other websites and stale screens get nothing', { skip, timeout: 240_000 }, async () => {
+  effects.length = 0
+  const asha = await signIn('asha')
+  const ravi = await signIn('ravi')
+  const zoya = await signIn('zoya')
+  const call = async (who: { ctx: BrowserContext }, method: 'get' | 'post', p: string, data?: unknown, headers: Record<string, string> = { origin: ORIGIN }) => {
+    const r = await who.ctx.request[method](`${ORIGIN}/api/coworkers/${p}`, { ...(data === undefined ? {} : { data }), headers })
+    return { status: r.status(), body: (await r.json()) as { data: never; error: string | null } }
+  }
+  const made = await call(asha, 'post', 'jobs', { goal: 'private goal 77', coworkerId: 'w02', modelId: 'qwen' })
+  const id = (made.body.data as { id: string }).id
+  let waiting: Array<{ id: string; hash: string }> = []
+  for (let i = 0; i < 100 && waiting.length === 0; i++) {
+    await new Promise((r) => setTimeout(r, 200))
+    waiting = ((await call(asha, 'get', `jobs/${id}`)).body.data as { waiting: typeof waiting }).waiting
+  }
+  const shown = waiting.map((w) => ({ id: w.id, hash: w.hash }))
+  assert.equal(shown.length, 1)
+  assert.equal((await call(ravi, 'get', `jobs/${id}`)).status, 404)
+  assert.ok(!JSON.stringify((await call(ravi, 'get', 'jobs')).body).includes('77'))
+  assert.equal((await call(ravi, 'post', `jobs/${id}/stop`, {})).status, 409)
+  assert.deepEqual((await call(ravi, 'post', 'yes', { shown })).body.error, 'not-your-decision')
+  assert.equal((await call(ravi, 'post', 'no', { id: shown[0]!.id })).status, 409)
+  for (const p of ['jobs', `jobs/${id}`, 'choices']) assert.equal((await call(zoya, 'get', p)).status, 404, 'a firm without the feature')
+  assert.equal((await call(zoya, 'post', 'yes', { shown })).status, 404)
+  assert.equal((await fetch(`${ORIGIN}/api/coworkers/jobs`)).status, 401)
+  for (const origin of ['https://evil.example', 'null', '', `${ORIGIN}.evil.example`]) assert.equal((await call(asha, 'post', 'no', { id: shown[0]!.id }, { origin })).status, 403, origin)
+  assert.equal((await asha.ctx.request.post(`${ORIGIN}/api/coworkers/no`, { data: JSON.stringify({ id: shown[0]!.id }), headers: { origin: ORIGIN, 'content-type': 'text/plain' } })).status(), 415)
+  assert.equal((await call(asha, 'post', 'yes', { shown })).body.error, 'check-needed', 'a login alone is not a yes')
+  assert.equal((await call(asha, 'post', 'yes', { shown: [{ ...shown[0], hash: 'old' }] })).body.error, 'content-changed')
+  for (const bad of [{}, { shown: [] }, { shown, approvedBy: 'asha' }, { shown: 'all' }]) assert.equal((await call(asha, 'post', 'yes', bad)).status, 400)
+  assert.equal((await call(asha, 'post', 'jobs', { goal: 'x', coworkerId: 'w99', modelId: 'qwen' })).body.error, 'no-such-coworker')
+  assert.equal((await call(asha, 'post', 'jobs', { goal: 'x', coworkerId: 'w01', modelId: 'gpt' })).body.error, 'no-such-model')
+  assert.equal((await call(asha, 'post', 'jobs', { goal: 'x', coworkerId: 'w01', modelId: 'qwen', userId: 'ravi' })).status, 400)
+  await t.q(`UPDATE "User" SET "isActive" = false WHERE "id" = 'asha'`)
+  assert.equal((await call(asha, 'get', 'jobs')).status, 401, 'someone who left')
+  assert.equal(effects.length, 0)
+  assert.ok(!log.includes('private goal 77'), 'job text is not in the server log')
+})

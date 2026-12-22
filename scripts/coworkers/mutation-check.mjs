@@ -23,6 +23,9 @@ const E = 'lib/coworkers/engine.ts'
 const N = 'lib/coworkers/runner.ts'
 const M = 'lib/coworkers/team.ts'
 const K = 'lib/coworkers/passkeys.ts'
+const D = 'lib/coworkers/desk.ts'
+const W = 'lib/coworkers/worker.ts'
+const P = 'lib/coworkers/people.ts'
 const S2 = 'lib/coworkers/sql/0002-models.sql'
 
 /** [name, file, exact text, replacement] */
@@ -145,9 +148,10 @@ const MUTATIONS = [
   ['runner: firms do not take turns', N, 't.firm_at ASC NULLS FIRST, ', ''],
   ['runner: people do not take turns', N, 't.person_at ASC NULLS FIRST, ', ''],
   ['runner: anyone can stop a job', N, `AND "id" = $2 AND "userId" = $3
-           UNION`, `AND "id" = $2 AND $3::text IS NOT NULL
-           UNION`],
+         UNION`, `AND "id" = $2 AND $3::text IS NOT NULL
+         UNION`],
   ['runner: helpers go on after Stop', N, `UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`, ')'],
+  ['runner: Stop leaves a card behind', N, `"status" IN ('waiting','approved') RETURNING`, `"status" IN ('nothing') RETURNING`],
   ['runner: lost wake-ups stay lost', N, 'SET "status" = \'queued\' WHERE j."organizationId" = $1 AND', 'SET "status" = \'queued\' WHERE false AND j."organizationId" = $1 AND'],
   ['team: forbidden coworker asked', M, 'if (!mayAsk(ctx.coworkerId, a.coworker))', 'if (false)'],
   ['team: helpers without end', M, 'if (depth > MAX_DEPTH)', 'if (false)'],
@@ -176,6 +180,17 @@ const MUTATIONS = [
   ['device: admin resets own', K, 'if (adminId === who.userId)', 'if (false)'],
   ['device: address without https', K, "|| (u.protocol !== 'https:' && !local)", ''],
   ['device: look-alike address', K, "&& !u.hostname.endsWith(`.${cfg.siteId}`)", '&& !u.hostname.endsWith(cfg.siteId)'],
+  ['desk: another person reads a job', D, 'WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL', 'WHERE "organizationId" = $1 AND "id" = $2 AND $3::text IS NOT NULL AND "parentJobId" IS NULL'],
+  ['desk: another person lists jobs', D, 'WHERE j."organizationId" = $1 AND j."userId" = $2 AND', 'WHERE j."organizationId" = $1 AND $2::text IS NOT NULL AND'],
+  ['desk: asker sees the senior card', D, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(j."userId" = $3)'],
+  ['desk: anyone sees cards', D, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(a."seniorUserId" IS NULL)'],
+  ['desk: too many jobs, no lock', D, "await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\\n${who.userId}`)", ''],
+  ['desk: model of another firm', D, `WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, 'WHERE $1::text IS NOT NULL AND "id" = $2 AND "enabled"'],
+  ['desk: model turned off', D, `AND "id" = $2 AND "enabled"`, 'AND "id" = $2'],
+  ['desk: any coworker name', D, 'if (!findCoworker(input.coworkerId))', 'if (false)'],
+  ['people: tool names that only start the same', P, "name.startsWith(pattern.slice(0, -1))", "name.startsWith(pattern.slice(0, -2))"],
+  ['people: collect offered to the model', P, "n !== 'team.collect' && ", ''],
+  ['worker: one fault stops everything', W, "this.cfg.onError?.(part, error)\n      return null", "this.cfg.onError?.(part, error)\n      throw error"],
   ['sql: firm calls its model private', S2, `CHECK (NOT "isPrivate" OR "organizationId" = '*'),`, ''],
   ['sql: outside model without https', S2, `,\n  CHECK ("isPrivate" OR "address" LIKE 'https://%')`, ''],
 ]
@@ -206,10 +221,12 @@ const GATE = 'tests/integration/coworkers/gate-pg.test.ts'
 const DOOR = 'tests/integration/coworkers/model-door-pg.test.ts'
 const FETCH = 'tests/unit/coworkers/queue-outbound.test.ts'
 const ENGINE = 'tests/integration/coworkers/engine-pg.test.ts'
+const DESK = 'tests/integration/coworkers/desk-pg.test.ts'
 const DEVICE = 'tests/coworkers-lab/passkey.lab.ts'
 /** Which tests must notice a break in which file. */
 function testsFor(file) {
   if (/passkeys/.test(file)) return [DEVICE]
+  if (/desk|worker\.ts|people/.test(file)) return [DESK]
   if (/engine|runner|team/.test(file)) return [ENGINE]
   if (/model-|0002|queue|outbound/.test(file)) return [DOOR, FETCH]
   return [UNIT, GATE, ENGINE, DOOR]
@@ -236,7 +253,7 @@ function suite(tests) {
 
 process.on('SIGINT', () => process.exit(130))
 
-if ((await suite([UNIT, GATE, DOOR, FETCH, ENGINE, DEVICE])) !== 'passed') {
+if ((await suite([UNIT, GATE, DOOR, FETCH, ENGINE, DESK, DEVICE])) !== 'passed') {
   console.error('the suite fails before any break: fix that first')
   process.exit(2)
 }
