@@ -1,5 +1,6 @@
 // Files in a job (F13) on a real Postgres, with the real gate and the real document box. Only the model is a script.
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { PDFDocument } from 'pdf-lib'
@@ -31,7 +32,7 @@ before(async () => {
   if (skip) return
   t = await freshDatabase()
   desk = new Desk({ db: t.db })
-  const office = new Office({ box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.join(root, p, '*')) })
+  const office = new Office({ box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.join(root, p, '*'), path.join(realpathSync(path.join(root, p)), '*')]) })
   registry = new ToolRegistry([...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf)])
   gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: async () => true })
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','q','q','http://x',true,1000000,4000,0,0,'{tools}',true)`)

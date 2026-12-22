@@ -1,0 +1,107 @@
+/**
+ * Forge's own data as tools (F09, F10, T12 to T15, T19). Reading is free; every change asks. A card always shows names:
+ * the tool takes the name together with the id, and refuses if they do not belong together.
+ */
+import { z } from 'zod'
+
+import type { CoworkerDb } from './db'
+import { keep } from './files'
+import type { ForgeDoor } from './forge'
+import { defineAction, NotDoneError, type ToolDef, type ToolOutcome } from './tools'
+
+const id = z.string().min(1).max(60)
+const label = z.string().min(1).max(200)
+const named = (what: string) => z.strictObject({ id, name: label }).describe(`${what}: its id and exact name, as listed`)
+const project = named('The project')
+const person = named('The person')
+const day = z.iso.date().describe('YYYY-MM-DD')
+const priority = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'])
+const taskStatus = z.enum(['TODO', 'IN_PROGRESS', 'DONE'])
+const WORDS: Record<string, string> = { TODO: 'to do', IN_PROGRESS: 'in progress', DONE: 'done' }
+/** Dates as text, as the page gets them. */
+const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as unknown
+/** Written by people of the firm. */
+const own = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
+
+const stage = z.strictObject({ group: z.string().max(80), name: z.string().max(160), rate: z.number().min(0).describe('Rupees per sq ft') })
+const fees = z.strictObject({
+  stages: z.array(stage).max(60).optional(), areaSqft: z.string().max(30).optional(), landscapePerAcre: z.number().nullable().optional(), gstPercent: z.number().optional(),
+  siteVisitsIncluded: z.number().nullable().optional(), extraVisitRate: z.number().nullable().optional(), outstationPerDay: z.number().nullable().optional(),
+  exclusions: z.array(z.string().max(300)).max(40).optional(), offerValidMonths: z.number().optional(), engagementMonths: z.number().optional(),
+}).describe('Only fees the person gave you')
+const scope = z.array(z.strictObject({ discipline: z.string().max(80), items: z.array(z.string().max(400)).min(1).max(40) })).min(1).max(8)
+const proposal = z.strictObject({ id, refNo: z.string().max(100) }).describe('The proposal: its id and refNo, as listed')
+const client = z.strictObject({ salutation: z.string().max(30), name: z.string().min(1).max(120), city: z.string().max(80) })
+
+export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
+  return [
+    {
+      id: 'projects', name: 'Projects',
+      actions: {
+        list: defineAction({ risk: 'R', describe: 'Projects the person can see, with task progress.', args: z.strictObject({ status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']).nullable() }), summary: () => 'Look through projects', run: async (a, c) => own(await f.projects.list(c, a)) }),
+        get: defineAction({ risk: 'R', describe: 'One project: team, tasks, deadline.', args: z.strictObject({ project: id }), summary: () => 'Read a project', run: async (a, c) => own(await f.projects.get(c, a.project)) }),
+        health: defineAction({ risk: 'R', describe: 'How a project is going: late tasks, open tickets, last activity.', args: z.strictObject({ project: id }), summary: () => 'Check how a project is going', run: async (a, c) => own(await f.projects.health(c, a.project)) }),
+        create: defineAction({ risk: 'C', describe: 'Create a project. Admins only.', args: z.strictObject({ name: z.string().min(1).max(100), description: z.string().max(500), lead: person, members: z.array(person).max(30), priority, deadline: day.nullable() }), summary: (a) => `Create the project "${a.name}", led by ${a.lead.name}`, run: async (a, c) => own(await f.projects.create(c, a)) }),
+        update: defineAction({
+          risk: 'C', describe: 'Change a project. Give only what changes.', args: z.strictObject({ project, change: z.strictObject({ name: z.string().min(1).max(100).optional(), description: z.string().max(500).optional(), status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED']).optional(), priority: priority.optional(), deadline: day.optional(), lead: person.optional() }).refine((x) => Object.keys(x).length > 0, 'nothing to change') }),
+          summary: (a) => `Change ${Object.keys(a.change).join(', ')} of "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.update(c, a)),
+        }),
+        'add-member': defineAction({ risk: 'C', describe: 'Add a person to a project.', args: z.strictObject({ project, person }), summary: (a) => `Add ${a.person.name} to "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.addMember(c, a)) }),
+        archive: defineAction({ risk: 'X', describe: 'Archive a project. Admins only.', args: z.strictObject({ project }), summary: (a) => `Archive the project "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.archive(c, a)) }),
+      },
+    },
+    {
+      id: 'tasks', name: 'Tasks',
+      actions: {
+        list: defineAction({ risk: 'R', describe: 'Tasks, soonest first. isOverdue marks late ones. `project` and `person` are ids or null.', args: z.strictObject({ project: id.nullable(), status: taskStatus.nullable(), person: id.nullable() }), summary: () => 'Look through tasks', run: async (a, c) => own(await f.tasks.list(c, a)) }),
+        create: defineAction({ risk: 'C', describe: 'Create a task.', args: z.strictObject({ project, title: z.string().min(1).max(200), description: z.string().max(2000), person: person.nullable().describe('Who does it, or null'), due: day.nullable(), priority }), summary: (a) => `Create the task "${a.title}" in "${a.project.name}"${a.person ? ` for ${a.person.name}` : ''}`, place: (a) => a.project.id, run: async (a, c) => own(await f.tasks.create(c, a)) }),
+        status: defineAction({ risk: 'C', describe: 'Mark a task as to do, in progress or done.', args: z.strictObject({ task: named('The task (name = its title)'), status: taskStatus }), summary: (a) => `Mark "${a.task.name}" as ${WORDS[a.status]}`, run: async (a, c) => own(await f.tasks.setStatus(c, a)) }),
+      },
+    },
+    { id: 'people', name: 'People', actions: { list: defineAction({ risk: 'R', describe: 'People in the firm. `project` is an id or null.', args: z.strictObject({ words: z.string().max(100).nullable().describe('Part of a name, or null'), project: id.nullable() }), summary: () => 'Look through the team', run: async (a, c) => own(await f.people.list(c, a)) }) } },
+    {
+      id: 'tickets', name: 'Tickets',
+      actions: {
+        list: defineAction({ risk: 'R', describe: 'Help tickets.', args: z.strictObject({ project: id.nullable(), status: z.enum(['OPEN', 'ACCEPTED', 'COMPLETED', 'CANCELLED']).nullable() }), summary: () => 'Look through tickets', run: async (a, c) => own(await f.tickets.list(c, a)) }),
+        create: defineAction({ risk: 'C', describe: 'Ask the team for help with a ticket.', args: z.strictObject({ project, title: z.string().min(5).max(200), description: z.string().min(20).max(4000) }), summary: (a) => `Create the ticket "${a.title}" in "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.tickets.create(c, a)) }),
+      },
+    },
+    { id: 'bylaws', name: 'Bylaws', actions: { search: defineAction({ risk: 'R', describe: 'Search the firm’s bylaws and building codes. Give the full question with plot size and place.', args: z.strictObject({ question: z.string().min(3).max(500) }), summary: (a) => `Look in the bylaws: ${a.question}`, run: async (a, c) => ({ result: await f.bylaws.search(c, a.question), label: 'work', outsideText: true }) }) } },
+    {
+      id: 'proposals', name: 'Proposals',
+      actions: {
+        list: defineAction({ risk: 'R', describe: 'Fee proposals, newest first. Admins only.', args: z.strictObject({}), summary: () => 'Look through proposals', run: async (_a, c) => own(await f.proposals.list(c)) }),
+        read: defineAction({ risk: 'R', describe: 'One proposal in full.', args: z.strictObject({ proposal: id }), summary: () => 'Read a proposal', run: async (a, c) => own(await f.proposals.read(c, a.proposal)) }),
+        create: defineAction({
+          risk: 'C', describe: 'Save a new draft proposal in Forge. It takes the next reference number. fees null = the firm’s standard rates.',
+          args: z.strictObject({ client, projectType: z.string().min(1).max(80), location: z.string().min(1).max(120), disciplines: z.array(z.enum(['Architecture', 'Structural', 'MEP and fire safety', 'Interior'])).min(1), date: day.nullable(), fees: fees.nullable(), wording: z.strictObject({ subject: z.string().min(1).max(300), intro: z.string().max(4000), briefTitle: z.string().max(160), scopeSummary: z.array(z.string().max(200)).max(10), scope, exclusions: z.array(z.string().max(300)).max(20), closing: z.string().max(800) }) }),
+          summary: (a) => `Save a draft ${a.projectType} proposal for ${a.client.name}`, run: async (a, c) => own(await f.proposals.create(c, a)),
+        }),
+        edit: defineAction({
+          risk: 'C', describe: 'Change a draft proposal. Give only the parts that change, each part in full. `seen` comes from proposals.read.',
+          args: z.strictObject({ proposal, seen: z.string().max(40), change: z.strictObject({ client: client.optional(), subject: z.string().min(1).max(300).optional(), intro: z.string().max(4000).optional(), brief: z.strictObject({ title: z.string().max(160), scopeSummary: z.array(z.string().max(200)).max(10) }).optional(), scope: scope.optional(), closing: z.string().max(800).optional() }).refine((x) => Object.keys(x).length > 0, 'nothing to change') }),
+          summary: (a) => `Change ${Object.keys(a.change).join(', ')} of proposal ${a.proposal.refNo}`, run: async (a, c) => own(await f.proposals.edit(c, a)),
+        }),
+        'mark-sent': defineAction({ risk: 'C', describe: 'Mark a proposal as sent, after it was sent. This does not send it.', args: z.strictObject({ proposal }), summary: (a) => `Mark proposal ${a.proposal.refNo} as sent`, run: async (a, c) => own(await f.proposals.markSent(c, a)) }),
+        pdf: defineAction({
+          risk: 'D', describe: 'Make the PDF of a proposal as a file in this job.', args: z.strictObject({ proposal }), summary: (a) => `Make the PDF of ${a.proposal.refNo}`,
+          run: async (a, c) => {
+            const p = await f.proposals.pdf(c, a)
+            const k = await keep(db, c, 'coworker', p.name, p.bytes)
+            if (!k.ok) throw new NotDoneError(k.why)
+            return own({ file: k.file.id, name: k.file.name, bytes: k.file.size })
+          },
+        }),
+      },
+    },
+    { id: 'payments', name: 'Payments', actions: { view: defineAction({ risk: 'R', describe: 'Fee, stages, received and still due for a project. Admins only. Nothing here moves money.', args: z.strictObject({ project: id }), summary: () => 'Look at what is paid and due', run: async (a, c) => own(await f.payments.view(c, a.project)) }) } },
+    {
+      id: 'chats', name: 'Forge messages',
+      actions: {
+        list: defineAction({ risk: 'R', describe: 'The person’s chats in Forge.', args: z.strictObject({}), summary: () => 'Look through your chats', run: async (_a, c) => own(await f.chats.list(c)) }),
+        read: defineAction({ risk: 'R', describe: 'The last 50 messages of one chat.', args: z.strictObject({ chat: id }), summary: () => 'Read a chat', run: async (a, c) => ({ result: await f.chats.read(c, a.chat), label: 'private', outsideText: true }) }),
+        send: defineAction({ risk: 'S', describe: 'Send a message in Forge, as the person.', args: z.strictObject({ to: z.strictObject({ kind: z.enum(['person', 'group']), id, name: label }), text: z.string().min(1).max(5000) }), summary: (a) => `Send a Forge message to ${a.to.name}`, run: async (a, c) => own(await f.chats.send(c, a)) }),
+      },
+    },
+  ]
+}

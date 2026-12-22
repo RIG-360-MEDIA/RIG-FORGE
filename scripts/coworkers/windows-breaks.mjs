@@ -35,7 +35,7 @@ const tmp = mkdtempSync(path.join(process.env.COWORKERS_LAB_TMP ?? os.tmpdir(), 
 
 function run(file, test = TEST, helper = '') {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', test], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file, COWORKERS_HELPER_SOURCE: helper } })
+    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', test], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file, COWORKERS_HELPER_SOURCE: helper, COWORKERS_FILES_SOURCE: helper ? path.join(tmp, 'Files.cs') : '' } })
     let out = ''
     const timer = setTimeout(() => p.kill(), 400_000)
     p.stdout.on('data', (d) => { out += d })
@@ -46,7 +46,8 @@ function run(file, test = TEST, helper = '') {
 
 /** The same for the helper and the link: judged by the end-to-end test. A third item names the file. */
 const APPS_TEST = 'tests/coworkers-lab/windows/apps.lab.ts'
-const HELPER = readFileSync('coworkers/windows/Helper.cs', 'utf8')
+const HELPER = readFileSync('coworkers/windows/Helper.cs', 'utf8').replace(/\r\n/g, '\n')
+const FILES = readFileSync('coworkers/windows/Files.cs', 'utf8').replace(/\r\n/g, '\n')
 const APPS_BREAKS = [
   ['helper: signature not checked', 'if (!k.VerifyData(', 'if (false && !k.VerifyData('],
   ['helper: runs a command twice', 'if (s.done.Contains(id)) return null;', ''],
@@ -59,16 +60,28 @@ const APPS_BREAKS = [
   ['guard: a missing field is not noticed', '|| filled.Count != now.Count', '', 'guard'],
   ['guard: the button name is not compared', '.name != name) throw new Refused("not-on-the-card")', '.name == null) throw new Refused("not-on-the-card")', 'guard'],
   ['guard: the free door presses anything', 'return Press(win(), s("key"), s("seen"), false);', 'return Press(win(), s("key"), s("seen"), true);', 'guard'],
+  ['guard: links out of a folder are followed', '& FileAttributes.ReparsePoint) != 0) throw', '& FileAttributes.ReparsePoint) == (FileAttributes)(-1)) throw', 'guard'],
+  ['guard: any folder is a ticked one', 'if (!allowed.Any(a =>', 'if (false && !allowed.Any(a =>', 'guard'],
+  ['guard: hidden streams and server paths pass', '|| raw.IndexOf(\':\', 2) >= 0) throw', ') throw', 'guard'],
+  ['files: an old card still counts', 'if (Seen(f) != S(a, "seen")) throw', 'if (false) throw', 'files'],
+  ['files: a taken name is written over', 'if (File.Exists(to) || Directory.Exists(to)) throw new Refused("name-is-taken");', 'if (File.Exists(to)) File.Delete(to);', 'files'],
+  ['files: a saved file is not compared', 'if (hash != S(a, "sha256")) throw', 'if (false) throw', 'files'],
+  ['files: a file can become a program', 'if (!string.Equals(Path.GetExtension(to), f.Extension, StringComparison.OrdinalIgnoreCase)) throw', 'if (to == null) throw', 'files'],
+  ['files: search follows links', 'if (!Plain(x.Attributes)) continue;\n        var f', 'var f', 'files'],
+  ['files: parts are left behind', '} finally { File.Delete(part); }', '} finally { }', 'files'],
+  ['files: one bad file hides the rest', 'if (done == 0) throw', 'if (not.Count > 0) throw', 'files'],
+  ['files: parts land in the wrong place', 'FileAccess.Write)) { s.Seek((long)part * Part, SeekOrigin.Begin); s.Write', 'FileAccess.Write)) { s.Write', 'files'],
 ]
 
 let missed = 0
 const all = [...BREAKS.map((b) => [...b, 'old']), ...APPS_BREAKS.map((b) => (b.length === 4 ? b : [...b, 'helper']))]
 for (const [name, from, to, kind] of all.filter((b) => b[0].includes(only))) {
-  const base = kind === 'helper' ? HELPER : source
+  const base = kind === 'helper' ? HELPER : kind === 'files' ? FILES : source
   const found = base.split(from).length - 1
   const file = path.join(tmp, 'Guard.cs')
   const helper = path.join(tmp, 'Helper.cs')
-  writeFileSync(file, kind === 'helper' ? source : source.replace(from, () => to))
+  writeFileSync(file, kind === 'helper' || kind === 'files' ? source : source.replace(from, () => to))
+  writeFileSync(path.join(tmp, 'Files.cs'), kind === 'files' ? FILES.replace(from, () => to) : FILES)
   writeFileSync(helper, kind === 'helper' ? HELPER.replace(from, () => to) : HELPER)
   const out = found === 1 ? await run(file, kind === 'old' ? TEST : APPS_TEST, helper) : ''
   const first = /^not ok \d+ - (.*)$/m.exec(out)?.[1]

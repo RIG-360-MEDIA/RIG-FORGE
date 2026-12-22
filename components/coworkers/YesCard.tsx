@@ -15,13 +15,26 @@ function Plain({ text }: { text: string }) {
   return <bdi>{visible(text).map((p, i) => (p.mark ? <mark key={i} className="rounded bg-status-warning/30 px-1 text-xs text-[color:var(--ink)]">{p.text}</mark> : <span key={i}>{p.text}</span>))}</bdi>
 }
 
+/** A thing with only an id and a name reads as its name. */
+const named = (v: unknown): { id: string; name: string } | null => {
+  if (!v || typeof v !== 'object' || Object.keys(v).length !== 2) return null
+  const { id, name } = v as Record<string, unknown>
+  return typeof id === 'string' && typeof name === 'string' ? { id, name } : null
+}
+
 /** Shows everything a yes covers, in full, never cut and never inside a scrolling box: the buttons come after all of it. */
 function Details({ value, inside = false }: { value: unknown; inside?: boolean }) {
+  if (Array.isArray(value) && value.length > 0) {
+    return <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm marker:text-[color:var(--faint)]">{value.map((v, i) => <li key={i}><Details value={v} inside /></li>)}</ol>
+  }
+  const ref = named(value)
+  if (ref) return <span className="break-words text-sm"><Plain text={ref.name} /> <span className="text-xs text-[color:var(--faint)]">(id <Plain text={ref.id} />)</span></span>
+  if (value === null || (Array.isArray(value) && value.length === 0)) return <span className="text-sm text-[color:var(--faint)]">(none)</span>
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return (
       <dl className={inside ? 'flex flex-col gap-1.5 pt-1' : 'flex flex-col gap-1.5'}>
         {Object.entries(value).map(([k, v]) => {
-          const group = v !== null && typeof v === 'object' && !Array.isArray(v)
+          const group = v !== null && typeof v === 'object' && !Array.isArray(v) && !named(v)
           return (
             <div key={k} className={group ? 'pt-1' : 'grid gap-x-4 sm:grid-cols-[7.5rem_1fr]'}>
               <dt className="min-w-0 break-words text-[13px] text-[color:var(--faint)] sm:pt-px"><Plain text={k} /></dt>

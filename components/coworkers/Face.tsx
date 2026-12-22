@@ -10,9 +10,13 @@ const FACES: Record<string, { colour: string; d: string; look: [number, number] 
   w02: { colour: '#5b7cfa', d: 'M23 7l60 8a12 12 0 0 1 10 13l-8 55a12 12 0 0 1-13 10l-55-8A12 12 0 0 1 7 72l5-54A12 12 0 0 1 23 7z', look: [-3, 0] },
   // A quatrefoil: looks in four directions.
   w03: { colour: '#2fa37c', d: 'M50 4a24 24 0 0 1 23.5 23A24 24 0 0 1 96 50a24 24 0 0 1-22.5 23A24 24 0 0 1 50 96a24 24 0 0 1-23.5-23A24 24 0 0 1 4 50a24 24 0 0 1 22.5-23A24 24 0 0 1 50 4z', look: [5, -4] },
-  // A wide screen, softly rounded.
+  // A folder, a sheet with a cut corner, a stepped tower, an arch, an envelope, a hexagon, a wide screen.
   w04: { colour: '#8f6be8', d: 'M12 24c0-7 4-11 11-11h14c4 0 6 1 8 4l5 6h27c7 0 11 4 11 11v40c0 8-4 12-12 12H24c-8 0-12-4-12-12z', look: [2, 6] },
   w05: { colour: '#e0a526', d: 'M30 10h30c4 0 7 1 10 4l12 12c3 3 4 6 4 10v40c0 9-5 14-14 14H30c-9 0-14-5-14-14V24c0-9 5-14 14-14z', look: [-2, 6] },
+  w06: { colour: '#17a3b8', d: 'M40 8h20c6 0 9 3 9 9v14h14c6 0 9 3 9 9v44c0 6-3 9-9 9H17c-6 0-9-3-9-9V40c0-6 3-9 9-9h14V17c0-6 3-9 9-9z', look: [-3, 10] },
+  w07: { colour: '#c2554d', d: 'M50 5c25 0 41 17 41 41v39c0 6-4 10-10 10H19c-6 0-10-4-10-10V46C9 22 25 5 50 5z', look: [3, 0] },
+  w08: { colour: '#4b9be8', d: 'M22 20c8-2 14 1 20 6 5 4 11 4 16 0 6-5 12-8 20-6 9 1 14 6 15 14 2 11 2 22 0 32-1 9-6 14-15 15-19 2-37 2-56 0-9-1-14-6-15-15-2-10-2-21 0-32 1-8 6-13 15-14z', look: [-3, 4] },
+  w09: { colour: '#7f9b3c', d: 'M43 6c5-3 9-3 14 0l27 15c5 3 7 6 7 12v34c0 6-2 9-7 12L57 94c-5 3-9 3-14 0L16 79c-5-3-7-6-7-12V33c0-6 2-9 7-12z', look: [4, -2] },
   w10: { colour: '#d9548f', d: 'M20 17c20-5 40-5 60 0 9 2 15 9 16 18 2 10 2 20 0 30-1 9-7 16-16 18-20 5-40 5-60 0-9-2-15-9-16-18-2-10-2-20 0-30 1-9 7-16 16-18z', look: [-4, -2] },
 }
 const OTHER = { colour: '#b0762c', d: 'M50 6c30 0 44 16 44 44S80 94 50 94 6 78 6 50 20 6 50 6z', look: [0, 0] as [number, number] }

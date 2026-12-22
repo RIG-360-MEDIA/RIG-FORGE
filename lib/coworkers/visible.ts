@@ -58,6 +58,11 @@ function words(text: string, add: (t: string, mark: boolean) => void): void {
 /** What each action is, in words this code owns. The model never chooses them. */
 const ACTIONS: Record<string, string> = {
   'pc.save': 'Save a file on your PC', 'pc.copy': 'Copy files on your PC', 'pc.move': 'Move files on your PC', 'pc.folder': 'Make a folder on your PC', 'pc.bin': 'Put files in the bin',
+  'projects.create': 'Create a project', 'projects.update': 'Change a project', 'projects.add-member': 'Add someone to a project', 'projects.archive': 'Archive a project',
+  'tasks.create': 'Create a task', 'tasks.status': 'Change a task', 'tickets.create': 'Create a ticket', 'chats.send': 'Send a Forge message',
+  'proposals.create': 'Save a draft proposal', 'proposals.edit': 'Change a proposal', 'proposals.mark-sent': 'Mark a proposal as sent',
+  'calendar.add': 'Add to your calendar', 'calendar.invite': 'Send an invitation', 'calendar.move': 'Move an event', 'calendar.cancel': 'Cancel an event',
+  'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program',
   'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`

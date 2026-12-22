@@ -15,7 +15,7 @@ type Step = Job['steps'][number]
 type File_ = Job['files'][number]
 type Part = { at: string; key: string } & ({ kind: 'said'; role: 'person' | 'coworker' | 'note'; text: string; read: boolean; files: File_[] } | { kind: 'made'; file: File_ } | { kind: 'steps'; steps: Step[] })
 
-const DOING: Record<string, string> = { web: 'Searching the web', apps: 'Using a program on your PC', page: 'Reading a page', forms: 'Working on the form', files: 'Going through files', docs: 'Making a document', pdf: 'Working on a PDF', pc: 'Going through your folders', team: 'Working with the team', mail: 'Working on the email', math: 'Working it out' }
+const DOING: Record<string, string> = { web: 'Searching the web', apps: 'Using a program on your PC', page: 'Reading a page', forms: 'Working on the form', files: 'Going through files', docs: 'Making a document', pdf: 'Working on a PDF', pc: 'Going through your folders', team: 'Working with the team', mail: 'Working on the email', calendar: 'Looking at the calendar', contacts: 'Looking up a contact', drive: 'Looking in Drive', projects: 'Looking at projects', tasks: 'Looking at tasks', people: 'Looking at the team', tickets: 'Looking at tickets', chats: 'Looking at messages', bylaws: 'Reading the bylaws', proposals: 'Working on the proposal', payments: 'Looking at payments', math: 'Working it out' }
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
 const GAP_MS = 60 * 60_000
 

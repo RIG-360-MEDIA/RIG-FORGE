@@ -22,6 +22,10 @@ const IDEAS: Record<string, string[]> = {
   w03: ['Find the latest parking rules for my city, with sources', 'Compare three suppliers of: '],
   w04: ['Find the latest site plan in my folders', 'Tidy my drawings folder by project'],
   w05: ['Turn this file into a clean Word document', 'Join these PDFs and add page numbers', 'Make a fee table in Excel from: '],
+  w06: ['Which tasks are late, and who has them?', 'How is this project going: ', 'Draft reminders for this week’s deadlines'],
+  w07: ['What setback does this plot need: ', 'Check this design against the bylaws: '],
+  w08: ['Find a free hour this week with: ', 'Write an email to: ', 'What is in my unread email?'],
+  w09: ['Make a proposal like our last resort one, for: ', 'Which proposals are still waiting for an answer?'],
   w10: ['Read the open Word document and list what is missing', 'Put these figures in the open Excel sheet: '],
 }
 

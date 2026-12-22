@@ -3,7 +3,7 @@
 //   node --import tsx --test tests/coworkers-lab/windows/apps.lab.ts
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -35,6 +35,7 @@ let l: Lab
 let home = ''
 let link: Link
 let gate: Gate
+let sender: CommandSender
 let approvals: Approvals
 let child: ChildProcess
 let said: string[] = []
@@ -84,7 +85,7 @@ before(async () => {
   home = path.join(l.dir, 'home')
   mkdirSync(home)
   writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ link: null, counter: 0, done: [], programs: [], folders: [l.folder], lab: [{ id: 'mail', path: l.mail, level: 'full', free: ['button:zoom:Zoom'], never: [] }] }))
-  const sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
+  sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
   gate = new Gate({ db: t.db, tools: new ToolRegistry([...appTools(sender), ...pcTools({ db: t.db, sender })]), keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
 })
@@ -204,6 +205,18 @@ test('saving: waits for the yes, arrives whole, never replaces, never makes a pr
   assert.equal(existsSync(path.join(l.dir, 'b.txt')), false)
   const other = await job()
   assert.match(why(await agreed(other, 'save', { ...args, path: P('c.txt') })), /no-such-file/, 'a file of another job')
+})
+
+test('a file that was damaged on the way is not saved', { skip, timeout: 120_000 }, async () => {
+  const j = await job()
+  const ctx = { ...who, projectId: null, coworkerId: 'w04', jobId: j.jobId, actionId: randomUUID(), idempotencyKey: 'x', signal: new AbortController().signal }
+  // The same steps the tool takes, with one part changed on the way.
+  await t.q(`INSERT INTO "CoworkerAction" SELECT * FROM jsonb_populate_record(null::"CoworkerAction", (SELECT to_jsonb(a) || jsonb_build_object('id', $1::text, 'requestKey', $1::text, 'jobId', $2::text) FROM "CoworkerAction" a LIMIT 1))`, ctx.actionId, j.jobId)
+  const id = randomUUID()
+  await sender.send(ctx, 'windows', 'pc.part', { id, part: 0, data: Buffer.from('damaged').toString('base64') }, false)
+  await assert.rejects(sender.send(ctx, 'windows', 'pc.save', { id, path: P('damaged.txt'), sha256: createHash('sha256').update('whole').digest('hex') }, true), /file-changed/)
+  assert.equal(existsSync(P('damaged.txt')), false)
+  assert.deepEqual(readdirSync(path.join(home, 'parts')), [])
 })
 
 test('tidying: one yes for the whole list; a changed, taken or renamed-to-a-program file is left alone', { skip, timeout: 240_000 }, async () => {

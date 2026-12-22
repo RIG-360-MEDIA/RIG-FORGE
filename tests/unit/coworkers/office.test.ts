@@ -1,7 +1,7 @@
 // The boxed program that opens and makes documents. Every made file is opened again with a different reader where there is
 // one, and hostile files must end the box, never the program that started it.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import JSZip from 'jszip'
@@ -12,7 +12,7 @@ import { cleanName, typeOf } from '../../../lib/coworkers/files'
 import { Office, type OfficeWork } from '../../../lib/coworkers/office'
 
 const root = process.cwd()
-export const officeConfig = { box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.join(root, p, '*')) }
+export const officeConfig = { box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.join(root, p, '*'), path.join(realpathSync(path.join(root, p)), '*')]) }
 const office = new Office(officeConfig)
 const ok = async (w: OfficeWork) => { const a = await office.open(w); assert.ok(a.ok, JSON.stringify(a)); return a.value }
 const why = async (w: OfficeWork, o = office) => { const a = await o.open(w); assert.equal(a.ok, false, 'should be refused'); return a.ok ? '' : a.why }

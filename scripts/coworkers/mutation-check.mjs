@@ -29,7 +29,23 @@ const TEAMLIST = 'lib/coworkers/people.ts'
 const S2 = 'lib/coworkers/sql/0002-models.sql'
 
 /** [name, file, exact text, replacement] */
+const FILES = 'lib/coworkers/files.ts'
+const BOX = 'coworkers/office/box.mjs'
 const MUTATIONS = [
+  ['office: formulas may reach outside', BOX, 'if (OUTSIDE.test(v.formula))', 'if (false)'],
+  ['office: hidden sheets not told', BOX, 'if (book.Workbook?.Sheets?.[n]?.Hidden)', 'if (false)'],
+  ['office: the box may open anything', 'lib/coworkers/office.ts', `execArgv: ['--permission', ...this.cfg.readable.map((p) => \`--allow-fs-read=\${p}\`), `, 'execArgv: ['],
+  ['files: another job reads it', FILES, `"jobId" = $2 AND "id" = $3\`, orgId, root, id)`, `$2::text IS NOT NULL AND "id" = $3\`, orgId, root, id)`],
+  ['files: another firm reads it', FILES, `FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3\`, who.orgId`, `FROM "CoworkerFile" WHERE $1::text IS NOT NULL AND "userId" = $2 AND "id" = $3\`, who.orgId`],
+  ['files: another person downloads it', FILES, `AND "userId" = $2 AND "id" = $3\`, who.orgId, who.userId, id)`, `AND $2::text IS NOT NULL AND "id" = $3\`, who.orgId, who.userId, id)`],
+  ['files: attaching another person’s file', FILES, `"userId" = $2 AND "jobId" IS NULL AND "id" = ANY`, `$2::text IS NOT NULL AND "jobId" IS NULL AND "id" = ANY`],
+  ['files: a file is pulled out of its job', FILES, `AND "jobId" IS NULL AND "id" = ANY`, `AND "id" = ANY`],
+  ['files: some of the files are enough', FILES, 'rows.length !== wanted.length ||', ''],
+  ['files: no limit for a job', FILES, '|| Number(have!.size) + bytes > MAX_JOB_BYTES', ''],
+  ['files: no limit on waiting files', FILES, 'if (Number(n!.n) >= MAX_LOOSE)', 'if (false)'],
+  ['files: old waiting files stay', FILES, `AND "createdAt" < $3::timestamptz\``, `AND "createdAt" < $3::timestamptz AND false\``],
+  ['files: macros accepted', FILES, `if (b.includes('vbaProject.bin'))`, 'if (false)'],
+  ['files: type taken from the name', FILES, `if (!wide && b.includes(0)) return { why: 'unknown-type' }`, ''],
   ['ticket: signature not checked', T, 'if (given.length !== want.length || !timingSafeEqual(given, want))', 'if (false)'],
   ['ticket: expiry not checked', T, 'now >= c.exp ||', ''],
   ['ticket: future tickets accepted', T, 'c.iat > now + CLOCK_SKEW_MS ||', ''],
@@ -222,7 +238,7 @@ if (!/@(localhost|127\.0\.0\.1):/.test(env.COWORKERS_TEST_DATABASE_URL ?? '')) {
 
 // tsx keeps a cache by content, so a restored file is never mistaken for a broken one.
 const copy = mkdtempSync(path.join(os.tmpdir(), 'break-it-'))
-for (const dir of ['lib/coworkers', 'coworkers/extension', 'tests/unit/coworkers', 'tests/integration/coworkers', 'tests/coworkers-lab']) {
+for (const dir of ['lib/coworkers', 'lib/fonts', 'coworkers/extension', 'coworkers/office', 'tests/unit/coworkers', 'tests/integration/coworkers', 'tests/coworkers-lab']) {
   mkdirSync(path.dirname(path.join(copy, dir)), { recursive: true })
   cpSync(dir, path.join(copy, dir), { recursive: true })
 }
@@ -243,6 +259,7 @@ const DESK = 'tests/integration/coworkers/desk-pg.test.ts'
 const DEVICE = 'tests/coworkers-lab/passkey.lab.ts'
 /** Which tests must notice a break in which file. */
 function testsFor(file) {
+  if (/office|files/.test(file)) return ['tests/unit/coworkers/office.test.ts', 'tests/integration/coworkers/files-pg.test.ts']
   if (/passkeys/.test(file)) return [DEVICE]
   if (/desk|worker\.ts|people/.test(file)) return [DESK]
   if (/engine|runner|team/.test(file)) return [ENGINE]
@@ -250,6 +267,7 @@ function testsFor(file) {
   return [UNIT, GATE, ENGINE, DOOR]
 }
 
+let why = ''
 /** 'passed', 'failed' (stops at the first failed test) or 'hung'. */
 function suite(tests) {
   return new Promise((resolve) => {
@@ -260,7 +278,7 @@ function suite(tests) {
     const timer = setTimeout(() => stop('hung'), 240_000)
     p.stdout.on('data', (d) => {
       out += d
-      if (/^\s*not ok /m.test(out)) stop('failed')
+      if (/^\s*not ok /m.test(out)) { why = out.slice(-1500); stop('failed') }
     })
     p.on('close', (code) => {
       clearTimeout(timer)
@@ -271,8 +289,8 @@ function suite(tests) {
 
 process.on('SIGINT', () => process.exit(130))
 
-if ((await suite([UNIT, GATE, DOOR, FETCH, ENGINE, DESK, DEVICE])) !== 'passed') {
-  console.error('the suite fails before any break: fix that first')
+if ((await suite([UNIT, GATE, DOOR, FETCH, ENGINE, DESK, DEVICE, ...testsFor('files')])) !== 'passed') {
+  console.error('the suite fails before any break: fix that first', why)
   process.exit(2)
 }
 const survived = []
