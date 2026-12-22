@@ -1,0 +1,151 @@
+"""Search over the library: the place, the day and the standing are set before searching, and the database has the last word."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("qdrant_client")
+
+from qdrant_client import QdrantClient  # noqa: E402
+
+from forge_memory.db import admin  # noqa: E402
+from forge_memory.index.store import IndexStore  # noqa: E402
+from forge_memory.index.worker import Worker, home_of  # noqa: E402
+from forge_memory.search.find import Ask, Finder, join_lists  # noqa: E402
+from test_paper_cards import Papers, part  # noqa: E402
+
+
+class WordEmbedder:
+    """Meaning by shared words: enough to test the rules around the search without a graphics card."""
+
+    name, dims = "words", 256
+
+    def _one(self, text: str) -> list[float]:
+        vector = [0.001] * self.dims
+        for word in text.lower().split():
+            vector[int(hashlib.md5(word.encode()).hexdigest(), 16) % self.dims] += 1
+        return vector
+
+    def passages(self, texts):
+        return [self._one(t) for t in texts]
+
+    def question(self, text):
+        return self._one(text)
+
+
+@pytest.fixture(scope="module")
+def lib(settings, library) -> Papers:
+    return Papers(settings, library)
+
+
+class World:
+    def __init__(self, lib: Papers, client: QdrantClient) -> None:
+        self.lib = lib
+        self.state, self.other = lib.place("Search state"), lib.place("Search other state")
+        with lib.login("loader") as con:
+            self.city = con.execute("SELECT add_place('Search city', %s, 'made up')", (self.state,)).fetchone()[0]
+            self.town = con.execute("SELECT add_place('Search town', %s, 'made up')", (self.state,)).fetchone()[0]
+        self.old = self.rule(self.state, "state rules", "main", "2014-01-01", "front setback is 2 metres")
+        self.new = self.rule(self.state, "state rules", "main", "2024-01-01", "front setback is 3 metres")
+        self.draft = self.rule(self.state, "state rules", "main", "2026-01-01", "front setback is 9 metres", stage="draft")
+        self.change = self.rule(self.state, "state rules", "change", "2025-01-01", "in clause 1 the words 3 metres become 4 metres",
+                                touches=[{"clause": "1", "action": "replace", "page": 1}])
+        self.city_rule = self.rule(self.city, "city rules", "main", "2020-01-01", "front setback in the old quarter is 1 metre")
+        self.elsewhere = self.rule(self.other, "other rules", "main", "2022-01-01", "front setback is 7 metres")
+        self.con = lib.login("worker")
+        with admin(lib.settings, lib.database) as con:
+            self.build = con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES ('search', 'words', 'x') RETURNING id").fetchone()[0]
+        self.store = IndexStore(client, f"{lib.database}__search", home_of(self.con))
+        self.store.make(256)
+        Worker(self.con, self.store, WordEmbedder(), self.build).run_until_quiet()
+        self.chat = lib.login("chat")
+        self.finder = Finder(self.chat, self.store, WordEmbedder())
+
+    def rule(self, place, family, role, dated, words, **more) -> str:
+        file_hash = self.lib.paper(1)
+        with self.lib.login("worker") as con, con.transaction():
+            recipe = self.lib.recipe()
+            piece = con.execute("SELECT p.id FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s", (file_hash,)).fetchone()[0]
+            con.execute("INSERT INTO view (piece_id, kind, body, body_hash, recipe_id) VALUES (%s, 'text', %s, %s, %s)",
+                        (piece, words, hashlib.sha256((file_hash + words).encode()).hexdigest(), recipe))
+        self.lib.sort(file_hash, part(place, family, role, dated, 1, **more))
+        return file_hash
+
+    def seal(self) -> str:
+        with self.lib.login("app") as con:
+            return con.execute("SELECT make_pass('{user:1,group:everyone}', 5)").fetchone()[0]
+
+    def files(self, place, *, day=None, question="front setback metres") -> list[str]:
+        return [hit.file for hit in self.finder.find(self.seal(), Ask(question, place=place, day=day)).hits]
+
+
+@pytest.fixture(scope="module")
+def world(lib):
+    url = os.environ.get("FORGE_QDRANT_URL")
+    if not url:
+        pytest.skip("no test search engine is set")
+    one = World(lib, QdrantClient(url=url, api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(), check_compatibility=False))
+    yield one
+    one.store.drop()
+    one.con.close()
+    one.chat.close()
+
+
+def test_only_current_papers_of_the_asked_place_are_found(world):
+    assert set(world.files(world.state)) == {world.new, world.change, world.city_rule}
+    assert set(world.files(world.town)) == {world.new, world.change}
+    assert set(world.files(world.city)) == {world.new, world.change, world.city_rule}
+    assert world.files(world.other) == [world.elsewhere]
+
+
+def test_a_rule_of_a_city_inside_the_asked_state_says_which_city(world):
+    found = world.finder.find(world.seal(), Ask("front setback metres", place=world.state))
+    marked = {hit.file: hit.only_in for hit in found.hits}
+    assert marked[world.city_rule].startswith("Search city")
+    assert marked[world.new] is None
+
+
+def test_a_question_about_an_earlier_day_gets_the_rule_of_that_day(world):
+    assert set(world.files(world.town, day="2020-06-01")) == {world.old}
+
+
+def test_without_a_place_nothing_is_searched(world):
+    with pytest.raises(ValueError, match="which place"):
+        world.finder.find(world.seal(), Ask("front setback", place=None))
+
+
+def test_a_known_draft_is_named_but_its_words_are_not_used(world):
+    found = world.finder.find(world.seal(), Ask("front setback metres", place=world.town))
+    assert [d.file for d in found.drafts] == [world.draft]
+    assert "9 metres" not in str(found.hits)
+
+
+def test_the_change_of_a_clause_comes_with_the_clause(world):
+    found = world.finder.find(world.seal(), Ask("front setback metres", place=world.town, how_many=1))
+    assert found.hits[0].file == world.new
+    assert world.change in [hit.file for hit in found.hits], "the later change must come along even when only one hit is asked for"
+
+
+def test_a_stale_index_can_not_bring_a_draft_back(world):
+    """Someone marks the rule as a draft; the index has not heard of it yet."""
+    asha = world.lib.person("asha")
+    with world.lib.login("checker") as con:
+        con.execute("SELECT person_says(%s, part_at(%s, 1), 'draft', 'the cover says draft')", (asha, world.elsewhere))
+    assert world.files(world.other) == []
+
+
+def test_a_person_without_rights_gets_nothing(world):
+    with world.lib.login("app") as con:
+        stranger = con.execute("SELECT make_pass('{user:77}', 5)").fetchone()[0]
+    assert world.finder.find(stranger, Ask("front setback", place=world.town)).hits == []
+
+
+def test_joining_adds_and_never_pushes_out():
+    first, second = [1, 2, 3, 4], [9, 2, 8]
+    joined = join_lists(first, second, keep_first=4, at_most=6)
+    assert set(first) <= set(joined) and len(joined) == 6
+    assert joined.index(2) == 0, "found by both comes first"

@@ -1,0 +1,79 @@
+"""Read all papers of a state into the library. Safe to stop and start again: a paper that is read is skipped."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import multiprocessing as mp
+import os
+import time
+from pathlib import Path
+
+from ..config import Settings
+from ..db import login
+from . import save
+from .cut import cut, keep_lost_text
+from .paper import READER, READER_VERSION, read_pdf
+from .vault import Found, papers
+
+log = logging.getLogger("forge.read")
+
+
+def _read_one(job: tuple[Settings, str, Found, int, bool]) -> str:
+    settings, database, found, threads, again = job
+    start = time.monotonic()
+    more = {"site": found.site, "state": found.state, "printed_date": found.printed_date}
+    with login(settings, database, "loader", autocommit=True) as con:
+        file_hash = save.add_paper(con, found.file, title=found.title, address=found.address,
+                                   more={k: v for k, v in more.items() if v}, who=["group:in-house"] if found.in_house else ["group:everyone"])
+    if file_hash != found.fingerprint:
+        return f"FAILED {found.fingerprint[:10]} the file is not what the collector saved"
+    with login(settings, database, "worker", autocommit=True) as con:
+        done = con.execute("SELECT 1 FROM reading WHERE hash = %s AND live AND reader = %s AND reader_version = %s",
+                           (file_hash, READER, READER_VERSION)).fetchone()
+        if done and not again:
+            return f"skipped {file_hash[:10]} already read"
+        if found.file.suffix.lower() != ".pdf":
+            return f"FAILED {file_hash[:10]} not a PDF: {found.file.suffix}"
+        paper = read_pdf(found.file, threads=threads)
+        pieces, share = keep_lost_text(cut(paper.blocks), {page.n: page.text for page in paper.pages})
+        save.save_reading(con, file_hash, paper.pages, pieces)
+    low = [n for n, kept in share.items() if kept < 0.85]
+    kinds = {how: sum(p.how == how for p in paper.pages) for how in ("text", "font_fixed", "scan_read", "not_read")}
+    return (f"read {file_hash[:10]} pages {len(paper.pages)} {({k: v for k, v in kinds.items() if v})} pieces {len(pieces)} "
+            f"tables {sum(p.kind == 'table' for p in pieces)} pages kept whole {low[:12]} problems {list(paper.problems)[:3]} "
+            f"{time.monotonic() - start:.0f}s")
+
+
+def _guarded(job: tuple) -> str:
+    try:
+        return _read_one(job)
+    except Exception as problem:  # one bad paper must not stop the others; the line in the log names it
+        log.exception("paper failed")
+        return f"FAILED {job[2].fingerprint[:10]} {type(problem).__name__}: {str(problem)[:200]}"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("database")
+    parser.add_argument("states", nargs="+")
+    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--threads", type=int, default=6)
+    parser.add_argument("--again", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.WARNING)
+    settings, vault = Settings.from_env(), Path(os.environ["FORGE_PAPERS_DIR"])
+    extra = [Path(p) for p in os.environ.get("FORGE_PAPERS_MORE", "").split(":") if p]
+    jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)]
+    jobs.sort(key=lambda job: -job[2].file.stat().st_size)
+    failed = 0
+    with mp.get_context("spawn").Pool(args.workers) as pool:
+        for line in pool.imap_unordered(_guarded, jobs):
+            failed += line.startswith("FAILED")
+            print(line, flush=True)
+    print(f"DONE {len(jobs)} papers, {failed} failed", flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

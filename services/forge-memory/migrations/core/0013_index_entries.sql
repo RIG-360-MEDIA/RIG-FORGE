@@ -35,7 +35,7 @@ CREATE FUNCTION index_entries (h text)
     WHERE a.item_id IN (SELECT id FROM tops) AND a.allow),
   care_now AS (SELECT ai_limit (h) AS may, open_ok (h) AS open)
   SELECT w.id, p.id, w.kind, w.look, w.body_hash,
-    jsonb_build_object('items', held.items, 'roles', held.roles, 'who', seen_by.who, 'lang', COALESCE(w.lang, p.lang),
+    jsonb_build_object('piece', p.id, 'items', held.items, 'roles', held.roles, 'who', seen_by.who, 'lang', COALESCE(w.lang, p.lang),
       'page', (SELECT min(l.page) FROM piece_place l WHERE l.piece_id = p.id)) || index_extra (h, p.id)
   FROM reading r
     JOIN piece p ON p.reading_id = r.id

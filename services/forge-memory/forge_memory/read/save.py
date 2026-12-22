@@ -24,7 +24,8 @@ def fingerprint(file: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def add_paper(con: psycopg.Connection, file: Path, *, title: str, address: str, more: dict[str, str] | None = None) -> str:
+def add_paper(con: psycopg.Connection, file: Path, *, title: str, address: str, more: dict[str, str] | None = None,
+              who: Sequence[str] = ("group:everyone",)) -> str:
     """The same bytes are the same paper, whatever the site calls them. Returns the fingerprint."""
     file_hash = fingerprint(file)
     with con.transaction():
@@ -34,7 +35,7 @@ def add_paper(con: psycopg.Connection, file: Path, *, title: str, address: str, 
         if new:
             item = con.execute("INSERT INTO item (type_id, title, details) VALUES ('rules.paper', %s, %s) RETURNING id",
                                (title[:500], Jsonb({"address": address, **(more or {})}))).fetchone()[0]
-            con.execute("SELECT source_access(%s, %s)", (item, ["group:everyone"]))  # official, public papers
+            con.execute("SELECT source_access(%s, %s)", (item, list(who)))
             con.execute("INSERT INTO item_version (item_id, hash) VALUES (%s, %s)", (item, file_hash))
     return file_hash
 
