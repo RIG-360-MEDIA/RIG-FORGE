@@ -1,0 +1,112 @@
+/** What a tool must declare before the gate will run it. An action with no valid risk label cannot be registered. */
+import { z } from 'zod'
+
+import type { Label } from './labels'
+import type { RefusalId } from './refusals'
+
+/** R read, D draft, C change, S send, X delete. */
+export const RISKS = ['R', 'D', 'C', 'S', 'X'] as const
+export type Risk = (typeof RISKS)[number]
+
+export interface ToolContext {
+  orgId: string
+  userId: string
+  projectId: string | null
+  coworkerId: string
+  jobId: string
+  actionId: string
+  /** Pass to services that can drop a repeated request. */
+  idempotencyKey: string
+  signal: AbortSignal
+}
+
+export interface ToolOutcome {
+  result: unknown
+  /** What the result contains. Missing counts as private. */
+  label?: Label
+  /** True when the result holds text written by someone outside the firm. Missing counts as true. */
+  outsideText?: boolean
+  /** Addresses a search returned, which may be opened unchanged later. */
+  known?: readonly string[]
+}
+
+export interface OutgoingValue {
+  kind: 'address' | 'search-words' | 'upload' | 'message'
+  value: string
+}
+
+export interface ActionDef<A = unknown> {
+  risk: Risk
+  /** What the model is told about this action. */
+  describe?: string
+  args: z.ZodType<A>
+  /** One plain line for the approval card and the record. */
+  summary: (args: A) => string
+  /** True when the effect reaches someone outside the firm. */
+  outsideFirm?: (args: A) => boolean
+  /** Everything in the request that leaves Forge, including in a "read". */
+  outgoing?: (args: A) => readonly OutgoingValue[]
+  /** Where it acts, for an admin's narrow allow rule (one folder, one project). */
+  place?: (args: A) => string | null
+  refuse?: (args: A) => RefusalId | null
+  /** Looks again just before an approved action runs. 'changed' asks the person afresh. */
+  recheck?: (args: A, ctx: ToolContext) => Promise<'same' | 'changed'>
+  run: (args: A, ctx: ToolContext) => Promise<ToolOutcome>
+}
+
+export interface ToolDef {
+  id: string
+  name: string
+  actions: Readonly<Record<string, ActionDef<never>>>
+}
+
+/** Thrown by a tool when it is certain the action did NOT happen. Any other error leaves a change or send "not sure". */
+export class NotDoneError extends Error {
+  override readonly name = 'NotDoneError'
+}
+
+export function defineAction<A>(def: ActionDef<A>): ActionDef<never> {
+  return def as unknown as ActionDef<never>
+}
+
+const NAME = /^[a-z][a-z0-9_-]{0,63}$/
+
+export class ToolRegistry {
+  private readonly tools: ReadonlyMap<string, ToolDef>
+
+  constructor(defs: readonly ToolDef[]) {
+    const map = new Map<string, ToolDef>()
+    for (const t of defs) {
+      if (!NAME.test(t.id)) throw new Error(`bad tool name: ${t.id}`)
+      if (map.has(t.id)) throw new Error(`tool registered twice: ${t.id}`)
+      for (const [name, a] of Object.entries(t.actions)) {
+        if (!NAME.test(name)) throw new Error(`bad action name: ${t.id}.${name}`)
+        if (!(RISKS as readonly unknown[]).includes(a.risk)) throw new Error(`action has no risk label: ${t.id}.${name}`)
+      }
+      map.set(t.id, t)
+    }
+    this.tools = map
+  }
+
+  find(tool: string, action: string): ActionDef<unknown> | null {
+    const t = this.tools.get(tool)
+    if (!t || !Object.prototype.hasOwnProperty.call(t.actions, action)) return null
+    return t.actions[action] as unknown as ActionDef<unknown>
+  }
+
+  list(): readonly ToolDef[] {
+    return [...this.tools.values()]
+  }
+}
+
+/** The same definition the gate checks is what the model is shown, so the two can never drift apart. */
+export function toolsForModel(registry: ToolRegistry, names: readonly string[]): Array<{ gateName: string; description: string; parameters: Record<string, unknown> }> {
+  return names.map((gateName) => {
+    const [tool = '', action = ''] = gateName.split('.')
+    const def = registry.find(tool, action)
+    if (!def) throw new Error(`no such action: ${gateName}`)
+    const asks = def.risk === 'S' || def.risk === 'X' ? ' Forge asks the person before this happens.' : ''
+    const { $schema: _unused, ...parameters } = z.toJSONSchema(def.args, { io: 'input' }) as Record<string, unknown>
+    return { gateName, description: `${def.describe ?? gateName}${asks}`, parameters }
+  })
+}

@@ -1,0 +1,40 @@
+/** The gate's decision, as a pure function: allow, ask or refuse. No input combination may fall through to allow. */
+import { labelRank, type Label } from './labels'
+import type { RefusalId } from './refusals'
+import { RISKS, type Risk } from './tools'
+
+export interface PolicyInput {
+  risk: Risk
+  refusal: RefusalId | null
+  label: Label
+  sawOutsideText: boolean
+  outsideFirm: boolean
+  /** Outgoing values the person did not give and search did not return. */
+  unknownOutgoing: number
+  /** An admin's live allow rule matches this person, tool, action and place. */
+  allowRule: boolean
+  seniorUserId: string | null
+}
+
+export type PolicyDecision =
+  | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' }
+  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior'; needsStepUp: boolean; seniorUserId: string | null }
+  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' }
+
+export function decide(i: PolicyInput): PolicyDecision {
+  if (i.refusal) return { kind: 'refuse', why: i.refusal }
+  if (!RISKS.includes(i.risk)) return { kind: 'refuse', why: 'unknown-risk' }
+  const senior = i.seniorUserId
+  if (i.risk === 'S' || i.risk === 'X') return { kind: 'ask', why: i.risk === 'S' ? 'send' : 'delete', needsStepUp: true, seniorUserId: senior }
+  // Something leaves for outside the firm: treated as a send whatever the tool's label says.
+  if (i.risk === 'C' && i.outsideFirm) return { kind: 'ask', why: 'send', needsStepUp: true, seniorUserId: senior }
+  if (senior) return { kind: 'ask', why: 'senior', needsStepUp: true, seniorUserId: senior }
+  const leaving = labelRank(i.label) >= labelRank('private') && i.sawOutsideText && i.unknownOutgoing > 0
+  if (leaving) return { kind: 'ask', why: 'leaving-check', needsStepUp: true, seniorUserId: null }
+  if (i.risk === 'C') {
+    return i.allowRule && !i.sawOutsideText
+      ? { kind: 'allow', why: 'allow-rule' }
+      : { kind: 'ask', why: 'change', needsStepUp: false, seniorUserId: null }
+  }
+  return { kind: 'allow', why: i.risk === 'R' ? 'read' : 'draft' }
+}

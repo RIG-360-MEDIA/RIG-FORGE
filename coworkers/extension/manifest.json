@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Forge Coworkers",
+  "version": "0.0.1",
+  "description": "Lets a coworker use a tab you share, and stops anything from being sent before you say yes.",
+  "minimum_chrome_version": "128",
+  "permissions": ["alarms", "debugger", "declarativeNetRequest", "privacy", "storage", "tabs", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" }
+}

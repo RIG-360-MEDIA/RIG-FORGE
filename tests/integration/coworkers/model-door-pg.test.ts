@@ -1,0 +1,286 @@
+// The model door on a real Postgres (plan ST2.1, ST2.2). Judged by what the fake models received.
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { after, before, test } from 'node:test'
+
+import { openAiStyleCaller } from '../../../lib/coworkers/model-client'
+import { ModelDoor, mostTokens, type DoorAnswer, type ModelCaller, type ModelRow } from '../../../lib/coworkers/model-door'
+import { FairQueue } from '../../../lib/coworkers/queue'
+import { issueTicket, type TicketSubject } from '../../../lib/coworkers/ticket'
+import { freshDatabase, keys, setup, skip, type Setup, type TestDb } from './harness'
+
+let t: TestDb
+before(async () => { if (!skip) t = await freshDatabase() })
+after(async () => { if (!skip) await t.close() })
+
+type ModelOver = Partial<Record<keyof ModelRow | 'enabled', unknown>>
+let n = 0
+/** A firm of its own per test, with a private model, an outside one and a trusted outside one. */
+async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; timeoutMs?: number; queue?: FairQueue } = {}) {
+  const s = await setup(t)
+  const org = `m${++n}`
+  const got: Array<{ model: string; text: string }> = []
+  const call: ModelCaller = async (m, ask) => {
+    const mode = opts.mode?.(m) ?? 'ok'
+    got.push({ model: m.id, text: JSON.stringify(ask.messages) })
+    if (mode === 'hang') await new Promise((r) => setTimeout(r, 3000))
+    if (mode === 'fail') throw new Error('service broke')
+    await new Promise((r) => setTimeout(r, 5))
+    return { text: 'hello', toolCalls: [], finish: 'stop', tokensIn: 10, tokensOut: 5 }
+  }
+  const door = new ModelDoor({ db: t.db, keys, call, now: () => s.clock.ms, timeoutMs: opts.timeoutMs, queueFor: opts.queue ? () => opts.queue! : undefined })
+  const add = (id: string, over: ModelOver = {}, orgId = org) => {
+    const m = { isPrivate: false, workAllowed: false, paidNoTraining: false, contextTokens: 64000, maxOutput: 4000, inMicros: 1000, outMicros: 1000, marks: ['chat', 'tools'], backupId: null, enabled: true, ...over }
+    return t.q(
+      `INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","backupId","enabled")
+       VALUES ($1,$2,$2,$2,'https://model.example/v1',$3,$4,$5,$6::int,$7::int,$8::bigint,$9::bigint,$10::text[],$11,$12) ON CONFLICT DO NOTHING`,
+      orgId, id, m.isPrivate, m.workAllowed, m.paidNoTraining, m.contextTokens, m.maxOutput, m.inMicros, m.outMicros, m.marks, m.backupId, m.enabled,
+    )
+  }
+  await add('qwen', { isPrivate: true, inMicros: 0, outMicros: 0 }, '*')
+  await add('open')
+  await add('trusted', { workAllowed: true, paidNoTraining: true })
+  const budget = (scope: string, limit: number, target = '*') =>
+    t.q(`INSERT INTO "CoworkerBudget" VALUES ($1,$2,$3,$4::bigint) ON CONFLICT ("organizationId","scope","target") DO UPDATE SET "limitMicros" = $4::bigint`, org, scope, target, limit)
+  await budget('firm', 1_000_000_000)
+  const job = async (model: string | null, label = 0, over: Parameters<Setup['job']>[0] = {}) => {
+    const j = await s.job({ orgId: org, ...over })
+    await t.q(`UPDATE "CoworkerJob" SET "modelId" = $2, "label" = $3::smallint WHERE "id" = $1`, j.jobId, model, label)
+    return j
+  }
+  const ticket = (j: TicketSubject) => issueTicket(j, 'model-door', keys, s.clock.ms)
+  const ask = (j: TicketSubject, key = 'k', text = 'hi', extra: object = {}, on = door): Promise<DoorAnswer> =>
+    on.ask(ticket(j), key, { messages: [{ role: 'user', text }], maxOutput: 100, ...extra })
+  const spent = async () => Number((await t.q<{ x: bigint }>(`SELECT COALESCE(SUM(COALESCE("costMicros","reservedMicros")),0)::bigint AS x FROM "CoworkerModelCall" WHERE "organizationId" = $1`, org))[0]!.x)
+  return { s, org, got, door, add, budget, job, ticket, ask, spent }
+}
+const why = (a: DoorAnswer) => (a.ok ? `ok:${a.modelId}` : a.why)
+
+test('which content may reach which model: every pair', { skip }, async () => {
+  const w = await world()
+  const expected: Record<string, string[]> = {
+    qwen: ['ok:qwen', 'ok:qwen', 'ok:qwen', 'identity-content'],
+    open: ['ok:open', 'work-content-not-allowed', 'private-content', 'identity-content'],
+    trusted: ['ok:trusted', 'ok:trusted', 'private-content', 'identity-content'],
+  }
+  await w.add('free', { workAllowed: true, paidNoTraining: false })
+  expected.free = ['ok:free', 'work-content-not-allowed', 'private-content', 'identity-content']
+  for (const [model, row] of Object.entries(expected)) {
+    for (const [label, want] of row.entries()) {
+      const before = w.got.length
+      assert.equal(why(await w.ask(await w.job(model, label))), want, `${model} label ${label}`)
+      assert.equal(w.got.length - before, want.startsWith('ok') ? 1 : 0)
+    }
+  }
+})
+
+test('a job that turns private in the middle: the outside model sees nothing more', { skip }, async () => {
+  const w = await world()
+  const j = await w.job('trusted')
+  assert.equal(why(await w.ask(j, '1', 'public question')), 'ok:trusted')
+  const read = await w.s.gate.request({ ticket: w.s.ticket(j), requestKey: 'r', tool: 'mail', action: 'read', args: { id: '1' } })
+  assert.equal(read.status, 'done')
+  assert.equal(why(await w.ask(j, '2', 'fee is 12 lakh')), 'private-content')
+  assert.equal(w.got.some((g) => g.text.includes('12 lakh')), false)
+})
+
+test('the engine cannot choose a model, label, identity or price, nor use a gate ticket', { skip }, async () => {
+  const w = await world()
+  const j = await w.job('qwen', 2)
+  const msgs = [{ role: 'user', text: 'x' }]
+  for (const extra of [{ model: 'open' }, { modelId: 'open' }, { label: 'public' }, { orgId: 'z' }]) {
+    assert.equal(why(await w.door.ask(w.ticket(j), 'a', { messages: msgs, maxOutput: 10, ...extra })), 'bad-request')
+  }
+  for (const bad of [null, {}, { messages: [], maxOutput: 1 }, { messages: msgs, maxOutput: 0 }, { messages: [{ role: 'root', text: 'x' }], maxOutput: 1 }]) assert.equal(why(await w.door.ask(w.ticket(j), 'a', bad)), 'bad-request')
+  assert.equal(why(await w.door.ask(w.ticket(j), 'bad key!', { messages: msgs, maxOutput: 1 })), 'bad-request')
+  const ok = { messages: msgs, maxOutput: 10 }
+  assert.equal(why(await w.door.ask(w.s.ticket(j), 'a', ok)), 'ticket-wrong-audience')
+  const forged = issueTicket(j, 'model-door', { current: { kid: 'k1', secret: randomBytes(32) } }, w.s.clock.ms)
+  assert.equal(why(await w.door.ask(forged, 'a', ok)), 'ticket-bad-signature')
+  for (const swap of [{ userId: 'ravi' }, { projectId: 'p9' }, { coworkerId: 'w09' }, { orgId: 'other' }]) {
+    assert.equal(why(await w.ask({ ...j, ...swap })), 'ticket-does-not-match-job', JSON.stringify(swap))
+  }
+  assert.equal(w.got.length, 0)
+})
+
+test('no model chosen, unknown, switched off or untested, stopped or late job: refused', { skip }, async () => {
+  const w = await world()
+  assert.equal(why(await w.ask(await w.job(null))), 'no-model-chosen')
+  assert.equal(why(await w.ask(await w.job('ghost'))), 'model-not-available')
+  await w.add('off', { enabled: false })
+  assert.equal(why(await w.ask(await w.job('off'))), 'model-not-available')
+  await w.add('elsewhere', {}, 'another-firm')
+  assert.equal(why(await w.ask(await w.job('elsewhere'))), 'model-not-available')
+  await w.add('chatonly', { marks: ['chat'] })
+  const tools = { tools: [{ name: 'web_open', description: 'd', parameters: {} }] }
+  assert.equal(why(await w.ask(await w.job('chatonly'), 'k', 'hi', tools)), 'not-tested-for-tools')
+  assert.equal(why(await w.ask(await w.job('open'), 'k', 'hi', tools)), 'ok:open')
+  await w.add('small', { contextTokens: 1000 })
+  assert.equal(why(await w.ask(await w.job('small'), 'k', 'word '.repeat(3000))), 'too-long')
+  assert.equal(why(await w.ask(await w.job('open'), 'k', 'hi', { maxOutput: 4001 })), 'too-long')
+  for (const status of ['stopped', 'paused', 'waiting', 'done']) assert.equal(why(await w.ask(await w.job('open', 0, { status }))), 'job-not-active', status)
+  const late = await w.job('open', 0, { deadlineMs: 1000 })
+  w.s.clock.ms += 1000
+  assert.equal(why(await w.ask(late)), 'job-not-active')
+  for (const [scope, target] of [['all', '*'], ['coworker', 'w03'], ['tool', 'model:open']] as const) {
+    await t.q(`INSERT INTO "CoworkerSwitch" VALUES ($1,$2,$3,'admin',now())`, w.org, scope, target)
+    assert.equal(why(await w.ask(await w.job('open'))), 'switched-off', scope)
+    await t.q(`DELETE FROM "CoworkerSwitch"`)
+  }
+  assert.equal(w.got.length, 1)
+})
+
+test('a firm cannot call its own model private, nor use an insecure address', { skip }, async () => {
+  const w = await world()
+  await assert.rejects(w.add('sneaky', { isPrivate: true }))
+  await assert.rejects(t.prisma.$executeRawUnsafe(`UPDATE "CoworkerModel" SET "address" = 'http://10.0.0.1/' WHERE "id" = 'open'`))
+})
+
+test('money: 40 calls at once never pass the limit, for job, person and firm', { skip }, async () => {
+  const one = (text: string) => mostTokens({ messages: [{ role: 'user', text }], tools: [], maxOutput: 100 }) + 100
+  for (const scope of ['job', 'user', 'firm'] as const) {
+    const w = await world({ mode: () => 'hang', timeoutMs: 1500 })
+    const limit = one('hi') * 7 + 3
+    await w.budget(scope, limit)
+    const j = await w.job('open')
+    const jobs = await Promise.all(Array.from({ length: 40 }, async (_, i) => (scope === 'job' ? j : w.job('open', 0, { userId: scope === 'user' ? 'asha' : `u${i}` }))))
+    const all = await Promise.all(jobs.map((x, i) => w.ask(x, `k${i}`)))
+    assert.equal(w.got.length, 7, `${scope}: only seven fit`)
+    assert.equal(all.filter((a) => why(a) === 'money-limit').length, 33)
+    assert.ok((await w.spent()) <= limit)
+  }
+})
+
+test('money: real cost replaces the amount set aside; failures stay counted; no firm limit means no paid model', { skip }, async () => {
+  const w = await world({ mode: (m) => (m.id === 'trusted' ? 'fail' : 'ok') })
+  await w.ask(await w.job('open'))
+  assert.equal(await w.spent(), 15)
+  await w.ask(await w.job('trusted'))
+  assert.ok((await w.spent()) > 100, 'a call that broke may still be billed')
+  await t.q(`DELETE FROM "CoworkerBudget" WHERE "organizationId" = $1`, w.org)
+  assert.equal(why(await w.ask(await w.job('open'))), 'money-limit')
+  assert.equal(why(await w.ask(await w.job('qwen'))), 'ok:qwen', 'our own model costs nothing and still works')
+})
+
+test('money: warns from 80%; one person at the limit does not stop another; a new month starts again', { skip }, async () => {
+  const w = await world()
+  const need = mostTokens({ messages: [{ role: 'user', text: 'hi' }], tools: [], maxOutput: 100 }) + 100
+  await w.budget('user', need + 10)
+  const a = await w.ask(await w.job('open'))
+  assert.equal(a.ok && a.nearLimit, true)
+  assert.equal(why(await w.ask(await w.job('open'))), 'money-limit')
+  assert.equal(why(await w.ask(await w.job('open', 0, { userId: 'ravi' }))), 'ok:open')
+  w.s.clock.ms = Date.UTC(2027, 0, 1, 0, 0, 1)
+  assert.equal(why(await w.ask(await w.job('open'))), 'ok:open')
+  await w.budget('user', need * 100)
+  const b = await w.ask(await w.job('open'))
+  assert.equal(b.ok && b.nearLimit, false)
+})
+
+test('the same step asked again: one call, same answer; 20 at once: one call', { skip }, async () => {
+  const w = await world()
+  const j = await w.job('open')
+  const a = await w.ask(j, 'same')
+  assert.deepEqual(await w.ask(j, 'same'), a)
+  assert.equal(why(await w.ask(j, 'same', 'different words')), 'request-key-reused')
+  assert.equal(w.got.length, 1)
+  const many = await Promise.all(Array.from({ length: 20 }, () => w.ask(j, 'burst')))
+  assert.equal(w.got.length, 2)
+  assert.ok(many.every((m) => why(m) === 'ok:open' || why(m) === 'still-running'))
+})
+
+test('when a model fails: allowed backup only, never from private to outside, and the person is told', { skip }, async () => {
+  const w = await world({ mode: (m) => (m.id.startsWith('bad') ? 'fail' : 'ok') })
+  await w.add('bad-a', { backupId: 'trusted', workAllowed: true, paidNoTraining: true })
+  const moved = await w.ask(await w.job('bad-a', 1))
+  assert.deepEqual(moved.ok && [moved.modelId, moved.movedFrom], ['trusted', 'bad-a'])
+  await w.add('bad-b', { backupId: 'open', workAllowed: true, paidNoTraining: true })
+  assert.equal(why(await w.ask(await w.job('bad-b', 1))), 'model-failed', 'backup may not read work content')
+  await w.add('bad-c')
+  assert.equal(why(await w.ask(await w.job('bad-c'))), 'model-failed', 'no backup')
+  await w.add('bad-loop', { backupId: 'bad-loop' })
+  assert.equal(why(await w.ask(await w.job('bad-loop'))), 'model-failed')
+  await w.add('bad-qwen', { isPrivate: true, inMicros: 0, outMicros: 0, backupId: 'trusted' }, '*')
+  const before = w.got.length
+  assert.equal(why(await w.ask(await w.job('bad-qwen', 0))), 'model-failed', 'even for public content')
+  assert.deepEqual(w.got.slice(before).map((g) => g.model), ['bad-qwen'])
+  // The failed step can be tried again and then succeeds.
+  const j = await w.job('bad-c')
+  await w.ask(j, 'retry')
+  await t.q(`UPDATE "CoworkerJob" SET "modelId" = 'open' WHERE "id" = $1`, j.jobId)
+  assert.equal(why(await w.ask(j, 'retry')), 'ok:open')
+})
+
+test('a hanging model is cut off; a crash leaves a call that the clean-up closes with its money still counted', { skip }, async () => {
+  const w = await world({ mode: () => 'hang', timeoutMs: 120 })
+  const at = Date.now()
+  assert.equal(why(await w.ask(await w.job('open'))), 'model-failed')
+  assert.ok(Date.now() - at < 1500)
+  const spent = await w.spent()
+  assert.ok(spent > 100)
+  await t.q(`UPDATE "CoworkerModelCall" SET "status" = 'running' WHERE "organizationId" = $1`, w.org)
+  assert.equal(await w.door.sweep(w.org), 0)
+  w.s.clock.ms += 10_000
+  assert.equal(await w.door.sweep('someone-else'), 0)
+  assert.equal(await w.door.sweep(w.org), 1)
+  assert.equal(await w.spent(), spent)
+})
+
+test('waiting in line and given up: nothing sent, nothing charged', { skip }, async () => {
+  const queue = new FairQueue(1)
+  const w = await world({ queue, timeoutMs: 200 })
+  let open = (): void => {}
+  const holder = queue.run({ kind: 'coworker', orgId: 'x', userId: 'x' }, new AbortController().signal, () => new Promise<void>((r) => (open = r)))
+  assert.equal(why(await w.ask(await w.job('open'))), 'model-failed')
+  assert.equal(w.got.length, 0)
+  assert.equal(await w.spent(), 0)
+  open()
+  await holder
+})
+
+test('every ask and refusal is in the record, without the words', { skip }, async () => {
+  const w = await world()
+  await w.ask(await w.job('trusted', 1), 'k', 'the secret plan')
+  await w.ask(await w.job('trusted', 2), 'k', 'the secret plan')
+  const rows = await w.s.records(w.org)
+  assert.deepEqual(rows.map((r) => r.event), ['model-asked', 'model-refused'])
+  assert.equal(JSON.stringify(rows, (_k, v: unknown) => (typeof v === 'bigint' ? Number(v) : v)).includes('secret'), false)
+  assert.equal((await w.s.chain(w.org)).ok, true)
+})
+
+test('the client speaks the common format, keeps keys to the right place, and refuses odd answers', { skip }, async () => {
+  const seen: Array<{ auth?: string; body: Record<string, unknown> }> = []
+  let answer: { status: number; body: string } = { status: 200, body: '' }
+  const server = http.createServer((q, r) => {
+    let b = ''
+    q.on('data', (c) => (b += c))
+    q.on('end', () => { seen.push({ auth: q.headers.authorization, body: JSON.parse(b) as Record<string, unknown> }); r.writeHead(answer.status).end(answer.body) })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const model: ModelRow = { organizationId: '*', id: 'q', name: 'q', remoteModel: 'qwen', address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`, keyRef: null, isPrivate: true, workAllowed: false, paidNoTraining: false, contextTokens: 1000, maxOutput: 100, inMicros: BigInt(0), outMicros: BigInt(0), marks: [], backupId: null }
+  const call = openAiStyleCaller({ keyFor: async (ref) => (ref === 'good' ? 'sk-test' : null) })
+  const sig = new AbortController().signal
+  const ask = {
+    messages: [{ role: 'system' as const, text: 's' }, { role: 'assistant' as const, text: '', toolCalls: [{ id: 'c1', name: 'open', args: '{}' }] }, { role: 'tool' as const, callId: 'c1', text: 'page' }],
+    tools: [{ name: 'open', description: 'd', parameters: {} }], maxOutput: 50,
+  }
+  answer = { status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'c2', type: 'function', function: { name: 'open', arguments: '{"a":1}' } }] } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }) }
+  assert.deepEqual(await call(model, ask, sig), { text: '', toolCalls: [{ id: 'c2', name: 'open', args: '{"a":1}' }], finish: 'tool-calls', tokensIn: 7, tokensOut: 3 })
+  assert.equal(seen[0]!.auth, undefined)
+  assert.deepEqual((seen[0]!.body.messages as unknown[])[2], { role: 'tool', tool_call_id: 'c1', content: 'page' })
+  await call({ ...model, keyRef: 'good' }, ask, sig)
+  assert.equal(seen[1]!.auth, 'Bearer sk-test')
+  await assert.rejects(call({ ...model, keyRef: 'lost' }, ask, sig), /key for this model is missing/)
+  // An outside model with an inside address never connects.
+  const count = seen.length
+  await assert.rejects(call({ ...model, isPrivate: false }, ask, sig), /not-secure/)
+  await assert.rejects(call({ ...model, isPrivate: false, address: model.address.replace('http:', 'https:') }, ask, sig), /inside-address/)
+  assert.equal(seen.length, count)
+  for (const bad of [{ status: 500, body: '' }, { status: 200, body: 'not json' }, { status: 200, body: '{"choices":[]}' }, { status: 200, body: '{"choices":[{"message":{"content":"x"}}]}' }]) {
+    answer = bad
+    await assert.rejects(call(model, ask, sig))
+  }
+  server.close()
+})
