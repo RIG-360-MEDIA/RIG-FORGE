@@ -6,7 +6,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { after, before, test } from 'node:test'
+import { after, afterEach, before, test } from 'node:test'
 
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import bcrypt from 'bcryptjs'
@@ -17,7 +17,7 @@ import { defFor, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
 import { Runner } from '../../lib/coworkers/runner'
 import { teamTool } from '../../lib/coworkers/team'
 import { ToolRegistry } from '../../lib/coworkers/tools'
-import { Worker } from '../../lib/coworkers/worker'
+import { staffOf, Worker } from '../../lib/coworkers/worker'
 import { freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { emptyOffice, officeTools, type Effect } from './book/office'
 
@@ -31,6 +31,7 @@ let browser: Browser
 let worker: Worker
 let working: Promise<void>
 const effects: Effect[] = []
+const problems: string[] = []
 /** `next dev` rewrites these two; they are put back afterwards. */
 const touched = ['tsconfig.json', 'next-env.d.ts'].map((f) => [f, readFileSync(f)] as const)
 const password = randomBytes(12).toString('base64url')
@@ -48,10 +49,10 @@ before(async () => {
              VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true)`)
   const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
   const registry = new ToolRegistry([...officeTools(office, effects), teamTool(t.db, mayAsk, Date.now, nameOf)])
-  const gate = new Gate({ db: t.db, tools: registry, keys, mayUse })
+  const gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry) })
-  worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => console.error('worker', part, e) })
+  worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => problems.push(`${part}: ${String(e)}`) })
   working = worker.run(100)
   app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(PORT)], {
     env: {
@@ -68,6 +69,15 @@ before(async () => {
   browser = await chromium.launch({ channel: 'chromium' })
   if (SHOTS) mkdirSync(SHOTS, { recursive: true })
 }, { timeout: 240_000 })
+afterEach(async (ctx) => {
+  // What the page and the database said, when something fails.
+  if (!(ctx as unknown as { error?: unknown }).error || !SHOTS) return
+  const pages = browser.contexts().flatMap((c) => c.pages())
+  for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(SHOTS, `failed-${i}.png`) }).catch(() => {})
+  const rows = await t.q(`SELECT "goal","coworkerId","status","statusReason","leaseUntil","runs","steps","maxSteps" FROM "CoworkerJob" ORDER BY "createdAt"`)
+  const acts = await t.q(`SELECT "tool","action","status","reason" FROM "CoworkerAction" ORDER BY "createdAt"`)
+  writeFileSync(path.join(SHOTS, 'failed.txt'), JSON.stringify({ rows, acts, problems }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + log.slice(-6000))
+})
 after(async () => {
   worker?.stop()
   await working
@@ -113,6 +123,7 @@ test('from the page to a sent form: ask, see everything, add a device, say yes, 
   const card = page.getByRole('region', { name: 'Needs your yes' })
   await card.waitFor({ timeout: 60_000 })
   assert.match(await card.innerText(), /P-412/)
+  assert.match(await card.innerText(), /needs your yes: Submit a web form[\s\S]*Your job: Submit the permit form/)
   assert.ok((await card.innerText()).includes(VALUES.owner), 'shown whole, as text')
   assert.equal(await page.title().then((x) => x.includes('hacked')), false)
   assert.equal(effects.length, 0, 'nothing sent before the yes')
@@ -179,6 +190,14 @@ test('other people, other firms, other websites and stale screens get nothing', 
   assert.equal((await call(asha, 'post', 'jobs', { goal: 'x', coworkerId: 'w01', modelId: 'qwen', userId: 'ravi' })).status, 400)
   await t.q(`UPDATE "User" SET "isActive" = false WHERE "id" = 'asha'`)
   assert.equal((await call(asha, 'get', 'jobs')).status, 401, 'someone who left')
+  await t.q(`UPDATE "User" SET "isActive" = true WHERE "id" = 'asha'`)
+  for (const [who, sql] of [['wrong firm', `"organizationId" = 'firm-b'`], ['inactive', `"isActive" = false`], ['new', `"isOnboarding" = true`]] as const) {
+    await t.q(`UPDATE "User" SET "organizationId" = 'firm-a', "isActive" = true, "isOnboarding" = false WHERE "id" = 'ravi'`)
+    const here = () => t.db.tx((q) => staffOf(['firm-a'])(q, 'firm-a', 'ravi'))
+    assert.equal(await here(), true)
+    await t.q(`UPDATE "User" SET ${sql} WHERE "id" = 'ravi'`)
+    assert.equal(await here(), false, who)
+  }
   assert.equal(effects.length, 0)
   assert.ok(!log.includes('private goal 77'), 'job text is not in the server log')
 })

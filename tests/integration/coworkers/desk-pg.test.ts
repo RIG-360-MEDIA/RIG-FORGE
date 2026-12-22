@@ -62,7 +62,7 @@ test('a job, its steps and its cards are seen only by its owner; a named senior 
 })
 
 test('every coworker gets only its own tools, and none is offered team.collect', () => {
-  const registry = new ToolRegistry(fakeTools({ effects: [], mode: 'ok', page: '', runs: 0 }))
+  const registry = new ToolRegistry(fakeTools({ effects: [], mode: 'ok', page: '', runs: 0, left: new Set() }))
   for (const c of COWORKERS) {
     const names = defFor(c.id, registry)!.tools.map((x) => x.gateName)
     assert.ok(names.every((n) => { const [a, b] = n.split('.'); return mayUse(c.id, a!, b!) }), c.id)

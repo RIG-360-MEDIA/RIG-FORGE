@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 import type { CoworkerDb } from '../../../lib/coworkers/db'
 import { checkChain } from '../../../lib/coworkers/record'
 import { issueTicket } from '../../../lib/coworkers/ticket'
+import { stopJob } from '../../../lib/coworkers/runner'
 import { freshDatabase, keys, setup, skip, type Setup, type TestDb } from './harness'
 
 let t: TestDb
@@ -341,4 +342,56 @@ test('the record chain shows a change, a gap, and (with an outside fingerprint) 
   assert.equal(checkChain(rows.filter((_, i) => i !== 5)).ok, false)
   assert.equal(checkChain(rows.slice(0, 20)).ok, true, 'a cut end cannot be seen from inside the chain')
   assert.equal(checkChain(rows.slice(0, 20), anchor).ok, false, 'the outside fingerprint shows it')
+})
+
+test('an awkward character at any place in the text cannot jam Stop, No, Yes or the clean-up', { skip }, async () => {
+  const s = await setup(t)
+  const ids: string[] = []
+  const j = await s.job({ orgId: 'firm-emoji' })
+  for (const odd of ['\u{1F600}', '\uFFFF', 'a\u0300']) for (let at = 470; at <= 500; at++) {
+    const text = 'x'.repeat(at - 26) + odd.repeat(3) + 'y'.repeat(600)
+    const a = await s.gate.request({ ticket: s.ticket(j), requestKey: `e${ids.length}`, tool: 'mail', action: 'send', args: { to: 'c@example.com', text } })
+    if (a.status === 'waiting') ids.push(a.actionId)
+    if (ids.length >= 55) break
+  }
+  assert.ok(ids.length >= 55)
+  assert.equal((await s.approvals.reject(j.orgId, 'asha', ids[0]!)).ok, true)
+  assert.equal((await s.yes(j.orgId, 'asha', [ids[1]!])).ok, true)
+  assert.equal((await s.gate.executeApproved(j.orgId, ids[1]!)).status, 'done')
+  assert.equal(await stopJob(t.db, j.orgId, 'asha', j.jobId), true)
+  const left = await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "status" = 'waiting'`, j.jobId)
+  assert.equal(left.length, 0)
+  assert.equal((await s.chain(j.orgId)).ok, true)
+})
+
+test('one action that cannot be closed does not keep the others open', { skip }, async () => {
+  const s = await setup(t)
+  const j = await s.job({ orgId: 'firm-jam' })
+  for (let i = 0; i < 5; i++) await s.gate.request({ ticket: s.ticket(j), requestKey: `j${i}`, tool: 'mail', action: 'send', args: { to: 'c@example.com', text: i === 0 ? 'jam-now' : `jam ${i}` } })
+  await t.q(`CREATE OR REPLACE FUNCTION jam() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW."summary" LIKE '%jam-now%' THEN RAISE EXCEPTION 'jam'; END IF; RETURN NEW; END $f$`)
+  await t.q(`CREATE TRIGGER jam BEFORE INSERT ON "CoworkerRecord" FOR EACH ROW EXECUTE FUNCTION jam()`)
+  try {
+    s.clock.ms += 25 * 3_600_000
+    await assert.rejects(s.gate.sweep(j.orgId), AggregateError)
+    const rows = await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "jobId" = $1`, j.jobId)
+    assert.deepEqual(rows.map((r) => r.status).sort(), ['expired', 'expired', 'expired', 'expired', 'waiting'])
+  } finally {
+    await t.q(`DROP TRIGGER jam ON "CoworkerRecord"`)
+  }
+})
+
+test('asking for the same change or send twice always asks, says so, and an allow rule does not skip it', { skip }, async () => {
+  const s = await setup(t)
+  const j = await s.job({ orgId: 'firm-twice' })
+  await t.q(`INSERT INTO "CoworkerRule" ("id","organizationId","kind","userId","tool","action","place","createdBy","expiresAt") VALUES ('r-twice','firm-twice','allow','asha','files','move','A','boss','2030-01-01')`)
+  const move = (key: string, name = 'n') => s.gate.request({ ticket: s.ticket(j), requestKey: key, tool: 'files', action: 'move', args: { folder: 'A', name } })
+  assert.equal((await move('1')).status, 'done')
+  assert.deepEqual(await move('2').then((a) => [a.status, 'why' in a && a.why]), ['waiting', 'repeat'])
+  assert.equal((await move('3', 'other')).status, 'done', 'a different one is not a repeat')
+  s.world.mode = 'crash-after'
+  const send = (key: string) => s.gate.request({ ticket: s.ticket(j), requestKey: key, tool: 'mail', action: 'send', args: { to: 'c@example.com', text: 'x' } })
+  const a = await send('4')
+  await s.yes(j.orgId, 'asha', [(a as { actionId: string }).actionId])
+  assert.equal((await s.gate.executeApproved(j.orgId, (a as { actionId: string }).actionId)).status, 'unsure')
+  assert.deepEqual(await send('5').then((x) => [x.status, 'why' in x && x.why]), ['waiting', 'repeat'])
 })

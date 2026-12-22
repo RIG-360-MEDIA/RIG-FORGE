@@ -120,6 +120,7 @@ export class Runner {
   private async engine(job: Job): Promise<EngineResult> {
     const def = await this.cfg.coworker(job.organizationId, job.coworkerId)
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
+    if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const done = await this.cfg.db.tx((q) =>
       q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "status" = ANY($3::text[])`, job.organizationId, job.id, FINISHED),
@@ -197,11 +198,17 @@ export async function wakeAfterAnswer(db: CoworkerDb, orgId: string, actionId: s
 /** The person's Stop (B04). Helpers stop too. Nothing new starts; what already went out is in the record. */
 export async function stopJob(db: CoworkerDb, orgId: string, userId: string, jobId: string, now = new Date()): Promise<boolean> {
   return db.tx(async (q) => {
-    const rows = await q<Job>(
-      `WITH RECURSIVE tree AS (
+    const tree = `WITH RECURSIVE tree AS (
          SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
-         UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-       UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = 'You stopped it.', "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $4::timestamptz
+         UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
+    // A helper may be on its way in while we wait for a job's lock. Look again until nobody new turns up.
+    for (let known = -1; ; ) {
+      const held = await q(`${tree} SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) ORDER BY "createdAt", "id" FOR UPDATE`, orgId, jobId, userId)
+      if (held.length === known) break
+      known = held.length
+    }
+    const rows = await q<Job>(
+      `${tree} UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = 'You stopped it.', "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $4::timestamptz
        WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND "status" NOT IN ('done','stopped','failed') RETURNING *`,
       orgId, jobId, userId, now.toISOString(),
     )

@@ -1,0 +1,62 @@
+/**
+ * Text as a person can trust it. A yes covers exact characters, so anything that would hide, reorder or push
+ * characters out of sight is shown as a mark instead. Only the screen uses this; what is carried out is unchanged.
+ */
+export interface Piece { text: string; mark: boolean }
+
+const NAMES: Record<string, string> = { '\u00A0': 'special space', '\u200B': 'invisible space', '\u200E': 'direction mark', '\u200F': 'direction mark', '\uFEFF': 'invisible space', '\u00AD': 'hidden hyphen' }
+/** Control, invisible and direction-changing characters, odd spaces, and half characters. Newline and tab are handled apart. */
+const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\p{Cf}\p{Cs}\p{Co}\p{Cn}\u115F\u1160\u3164\uFFA0\u2800\u{E0100}-\u{E01EF}]/u
+const LONG_GAP = /(?:[ \t]*\n){3,}|[ \t]{12,}/
+/** One word that mixes Latin with letters that look the same in another alphabet. */
+const LOOKALIKE = /(?=[^\s]*\p{Script=Latin})(?=[^\s]*[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\uFF01-\uFF5E])[^\s]+/u
+/** Joiners are part of normal Hindi, Telugu, Tamil, Kannada, ... spelling and of joined emoji, but only between such characters. */
+const JOINER_OK = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Arabic}\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]/u
+
+const ALL = new RegExp(`${LONG_GAP.source}|${HIDDEN.source}`, 'gu')
+
+export function visible(text: string): Piece[] {
+  const out: Piece[] = []
+  const add = (t: string, mark: boolean): void => {
+    if (t === '') return
+    const last = out.at(-1)
+    if (last && !last.mark && !mark) last.text += t
+    else out.push({ text: t, mark })
+  }
+  let at = 0
+  for (const m of text.matchAll(ALL)) {
+    const c = m[0]
+    if (c === '\u200C' || c === '\u200D') {
+      const before = [...text.slice(Math.max(0, m.index - 2), m.index)].at(-1) ?? ''
+      if (JOINER_OK.test(before)) continue
+    }
+    words(text.slice(at, m.index), add)
+    add(nameOf(c), true)
+    if (c.includes('\n')) add('\n', false)
+    at = m.index + c.length
+  }
+  words(text.slice(at), add)
+  return out
+}
+
+function nameOf(c: string): string {
+  if (c.includes('\n')) return `[${c.split('\n').length - 1} line breaks]`
+  if (c.length > 1 && c.trim() === '' && /^[ \t]+$/.test(c)) return `[${c.length} spaces]`
+  return `[${NAMES[c] ?? `hidden character ${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`}]`
+}
+
+function words(text: string, add: (t: string, mark: boolean) => void): void {
+  let at = 0
+  for (const m of text.matchAll(new RegExp(LOOKALIKE.source, 'gu'))) {
+    add(text.slice(at, m.index + m[0].length), false)
+    add('[look-alike letters]', true)
+    at = m.index + m[0].length
+  }
+  add(text.slice(at), false)
+}
+
+/** What each action is, in words this code owns. The model never chooses them. */
+const ACTIONS: Record<string, string> = {
+  'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
+}
+export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`

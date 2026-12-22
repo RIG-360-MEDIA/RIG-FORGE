@@ -13,25 +13,28 @@ export interface PolicyInput {
   unknownOutgoing: number
   /** An admin's live allow rule matches this person, tool, action and place. */
   allowRule: boolean
+  /** The same change or send was already asked for, done, or may have been done, in this job. */
+  repeat: boolean
   seniorUserId: string | null
 }
 
 export type PolicyDecision =
   | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' }
-  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior'; needsStepUp: boolean; seniorUserId: string | null }
+  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat'; needsStepUp: boolean; seniorUserId: string | null }
   | { kind: 'refuse'; why: RefusalId | 'unknown-risk' }
 
 export function decide(i: PolicyInput): PolicyDecision {
   if (i.refusal) return { kind: 'refuse', why: i.refusal }
   if (!RISKS.includes(i.risk)) return { kind: 'refuse', why: 'unknown-risk' }
   const senior = i.seniorUserId
-  if (i.risk === 'S' || i.risk === 'X') return { kind: 'ask', why: i.risk === 'S' ? 'send' : 'delete', needsStepUp: true, seniorUserId: senior }
+  if (i.risk === 'S' || i.risk === 'X') return { kind: 'ask', why: i.repeat ? 'repeat' : i.risk === 'S' ? 'send' : 'delete', needsStepUp: true, seniorUserId: senior }
   // Something leaves for outside the firm: treated as a send whatever the tool's label says.
-  if (i.risk === 'C' && i.outsideFirm) return { kind: 'ask', why: 'send', needsStepUp: true, seniorUserId: senior }
+  if (i.risk === 'C' && i.outsideFirm) return { kind: 'ask', why: i.repeat ? 'repeat' : 'send', needsStepUp: true, seniorUserId: senior }
   if (senior) return { kind: 'ask', why: 'senior', needsStepUp: true, seniorUserId: senior }
   const leaving = labelRank(i.label) >= labelRank('private') && i.sawOutsideText && i.unknownOutgoing > 0
   if (leaving) return { kind: 'ask', why: 'leaving-check', needsStepUp: true, seniorUserId: null }
   if (i.risk === 'C') {
+    if (i.repeat) return { kind: 'ask', why: 'repeat', needsStepUp: false, seniorUserId: null }
     return i.allowRule && !i.sawOutsideText
       ? { kind: 'allow', why: 'allow-rule' }
       : { kind: 'ask', why: 'change', needsStepUp: false, seniorUserId: null }

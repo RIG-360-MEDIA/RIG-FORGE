@@ -8,7 +8,7 @@ import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide } from './policy'
-import { appendRecord } from './record'
+import { appendRecord, cutText } from './record'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
@@ -21,6 +21,8 @@ export interface GateConfig {
   /** How long a waiting question stays open (B09). */
   approvalTtlMs?: number
   toolTimeoutMs?: number
+  /** Is this person still in the firm, with coworkers turned on? Asked before every step, so a leaver's jobs stop. */
+  stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
   /** Each coworker has its own tools. Without this every coworker may use every tool (tests only). */
   mayUse?: (coworkerId: string, tool: string, action: string) => boolean
 }
@@ -72,6 +74,7 @@ export interface ActionRow {
   expiresAt: Date | null
   result: unknown
   startedAt: Date | null
+  approvedBy: string | null
 }
 
 export const DEFAULT_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000
@@ -156,6 +159,7 @@ export class Gate {
       outsideFirm: def.outsideFirm?.(args) ?? false,
       unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
       allowRule: rules.allow,
+      repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args)),
       seniorUserId: rules.senior,
     })
     const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
@@ -183,8 +187,9 @@ export class Gate {
       const def = this.cfg.tools.find(action.tool, action.action)
       const blocked = await this.blockedState(q, job, action.tool, now, EXECUTE_STATES)
       const late = action.expiresAt !== null && now >= action.expiresAt
-      if (!def || def.risk !== action.risk || blocked || late) {
-        const why = late ? 'expired' : blocked?.why ?? 'tool-changed'
+      const left = action.approvedBy !== null && !(await this.cfg.stillHere(q, orgId, action.approvedBy))
+      if (!def || def.risk !== action.risk || blocked || late || left) {
+        const why = late ? 'expired' : blocked?.why ?? (left ? 'person-left' : 'tool-changed')
         await setStatus(q, action, late ? 'expired' : 'cancelled', why, now)
         await appendRecord(q, { orgId, event: late ? 'expired' : 'cancelled', jobId: job.id, actionId, actorId: 'gate', summary: `${action.summary} (${why})`, contentHash: action.hash }, now)
         return { answer: refusal(actionId, why, 'Nothing was done. It needs a new yes.') }
@@ -260,6 +265,7 @@ export class Gate {
 
   private async blockedState(q: Query, job: JobRow, tool: string, now: Date, states: readonly string[]): Promise<{ why: string; message: string } | null> {
     if (!states.includes(job.status)) return { why: `job-${job.status}`, message: 'This job is not running.' }
+    if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
     const off = await q(
@@ -289,8 +295,9 @@ export class Gate {
       ),
     )
     const count = { expired: 0, failed: 0, unsure: 0 }
+    const broken: unknown[] = []
     for (const o of open) {
-      await this.cfg.db.tx(async (q) => {
+      const one = this.cfg.db.tx(async (q) => {
         const now = new Date(this.now())
         await lockJob(q, orgId, o.jobId)
         const a = await lockAction(q, orgId, o.id)
@@ -303,8 +310,16 @@ export class Gate {
         await appendRecord(q, { orgId, event: to, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: a.summary, contentHash: a.hash }, now)
         count[to] += 1
       })
+      // One that cannot be closed must not keep the others open.
+      await one.catch((e: unknown) => broken.push(e))
     }
+    if (broken.length > 0) throw new AggregateError(broken, `${broken.length} actions could not be closed`)
     return count
+  }
+
+  /** Asked by the runner before a job starts or goes on, so nothing is spent for someone who has left. */
+  async personMayWork(orgId: string, userId: string): Promise<boolean> {
+    return this.cfg.db.tx((q) => this.cfg.stillHere(q, orgId, userId))
   }
 
   /** Values the person typed, or attached, that may be used in addresses later. Called by Forge, never by the engine. */
@@ -358,6 +373,14 @@ function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result'>): Ga
   }
 }
 
+/** `root` is the job the person started ($2 may be any helper in it); `family` is that job and every helper. */
+export const JOB_FAMILY = `WITH RECURSIVE up AS (
+    SELECT "id","parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2
+    UNION SELECT p."id", p."parentJobId" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1
+  ), root AS (SELECT "id" FROM up WHERE "parentJobId" IS NULL
+  ), family AS (
+    SELECT "id" FROM root UNION SELECT c."id" FROM "CoworkerJob" c JOIN family f ON c."parentJobId" = f."id" WHERE c."organizationId" = $1)`
+
 export async function lockJob(q: Query, orgId: string, jobId: string): Promise<JobRow | null> {
   const [j] = await q<JobRow>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, orgId, jobId)
   return j ?? null
@@ -384,7 +407,7 @@ async function insertAction(q: Query, a: NewAction): Promise<ActionRow> {
   const [row] = await q<ActionRow>(
     `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt")
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz) RETURNING *`,
-    randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, a.summary.slice(0, 2000), a.status, a.reason,
+    randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, cutText(a.summary, 2000), a.status, a.reason,
     a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null,
   )
   if (!row) throw new Error('action was not stored')
@@ -402,6 +425,16 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
     allow: place !== null && rows.some((r) => r.kind === 'allow' && r.userId === userId && r.place === place),
     senior: senior?.seniorUserId ?? null,
   }
+}
+
+/** Same tool, action and details anywhere in this job or its helpers, unless it certainly did not happen. */
+async function askedBefore(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
+  const rows = await q(
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND "args" = $5::jsonb
+       AND "status" IN ('waiting','approved','running','done','unsure') LIMIT 1`,
+    job.organizationId, job.id, tool, action, JSON.stringify(args),
+  )
+  return rows.length > 0
 }
 
 async function countUnknown(q: Query, job: JobRow, values: readonly string[]): Promise<number> {

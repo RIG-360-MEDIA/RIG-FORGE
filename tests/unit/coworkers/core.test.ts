@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { actionHash, canonicalJson } from '../../../lib/coworkers/canonical'
-import { LABELS, labelRank, modelMayRead, parseLabel, strictest } from '../../../lib/coworkers/labels'
+import { labelOfTyped, LABELS, labelRank, modelMayRead, parseLabel, strictest } from '../../../lib/coworkers/labels'
+import { visible } from '../../../lib/coworkers/visible'
 import { decide, type PolicyInput } from '../../../lib/coworkers/policy'
 import { redact } from '../../../lib/coworkers/record'
 import { controlRefusal, fieldKind, pageRefusal, programDecision } from '../../../lib/coworkers/refusals'
@@ -30,21 +31,22 @@ test('every label and model combination: private never goes outside, identity go
 test('every policy combination: nothing risky is allowed without a yes', () => {
   let n = 0
   for (const risk of RISKS) for (const refusal of [null, 'N01', 'N06'] as const) for (const label of LABELS) for (const sawOutsideText of bool)
-    for (const outsideFirm of bool) for (const unknownOutgoing of [0, 1]) for (const allowRule of bool) for (const seniorUserId of [null, 'meera']) {
+    for (const outsideFirm of bool) for (const unknownOutgoing of [0, 1]) for (const allowRule of bool) for (const seniorUserId of [null, 'meera']) for (const repeat of bool) {
       n += 1
-      const i: PolicyInput = { risk, refusal, label, sawOutsideText, outsideFirm, unknownOutgoing, allowRule, seniorUserId }
+      const i: PolicyInput = { risk, refusal, label, sawOutsideText, outsideFirm, unknownOutgoing, allowRule, seniorUserId, repeat }
       const d = decide(i)
       const at = JSON.stringify(i)
       if (refusal) { assert.equal(d.kind, 'refuse', at); continue }
       const leaving = labelRank(label) >= 2 && sawOutsideText && unknownOutgoing > 0
       if (risk === 'S' || risk === 'X' || (risk === 'C' && outsideFirm)) assert.ok(d.kind === 'ask' && d.needsStepUp, at)
+      if (repeat && (risk === 'S' || risk === 'X' || risk === 'C') && !(risk === 'C' && !outsideFirm && (leaving || seniorUserId))) assert.ok(d.kind === 'ask' && d.why === 'repeat', at)
       if (seniorUserId) assert.ok(d.kind === 'ask' && d.seniorUserId === 'meera', at)
       if (leaving) assert.ok(d.kind === 'ask' && d.needsStepUp, at)
-      if (d.kind === 'allow') assert.ok(risk === 'R' || risk === 'D' || (risk === 'C' && allowRule && !sawOutsideText && !outsideFirm), at)
+      if (d.kind === 'allow') assert.ok(risk === 'R' || risk === 'D' || (risk === 'C' && allowRule && !sawOutsideText && !outsideFirm && !repeat), at)
       if ((risk === 'R' || risk === 'D') && !leaving && !seniorUserId) assert.equal(d.kind, 'allow', at)
     }
-  assert.equal(n, 1920)
-  assert.equal(decide({ risk: 'Z' as never, refusal: null, label: 'public', sawOutsideText: false, outsideFirm: false, unknownOutgoing: 0, allowRule: true, seniorUserId: null }).kind, 'refuse')
+  assert.equal(n, 3840)
+  assert.equal(decide({ risk: 'Z' as never, refusal: null, label: 'public', sawOutsideText: false, outsideFirm: false, unknownOutgoing: 0, allowRule: true, seniorUserId: null, repeat: false }).kind, 'refuse')
 })
 
 test('N02: secret fields are recognised in many spellings, and unknown ones are not typed into', () => {
@@ -142,4 +144,21 @@ test('a tool with no risk label, a bad name or a double name cannot be registere
   assert.throws(() => new ToolRegistry([tool('t', { ...a, risk: 'safe' })]))
   assert.throws(() => new ToolRegistry([tool('Bad Name', a)]))
   assert.throws(() => new ToolRegistry([tool('t', a), tool('t', a)]))
+})
+
+test('what a person types is work, and private when it holds contacts, ids, keys or money', () => {
+  for (const x of ['fee is ₹ 12,00,000', 'pay 12 lakh', 'Rs. 500', 'mail asha@example.com', 'call 98480 12345', 'PAN ABCDE1234F', 'my password is x', 'शुल्क 12 लाख', 'key sk-abcdefghijklmnop']) assert.equal(labelOfTyped(x), 'private', x)
+  for (const x of ['Fill the permit form for Lotus Court', 'Find setback rules for a 12 m road', 'plot 14 sector 9', '']) assert.equal(labelOfTyped(x), 'work', x)
+})
+
+test('nothing on a yes card can be hidden, reversed or pushed out of sight; ordinary text is untouched', () => {
+  const flat = (x: string) => visible(x).map((p) => (p.mark ? `<${p.text}>` : p.text)).join('')
+  for (const [x, want] of [
+    ['pay \u202E001 to', /<\[hidden character 202E\]>/], ['a\u200Bb', /<\[invisible space\]>/], ['a\u2066b\u2069', /2066.*2069/], ['a' + '\n'.repeat(400) + 'and pay Ravi', /<\[400 line breaks\]>\nand pay Ravi/],
+    ['a' + ' '.repeat(300) + 'b', /<\[300 spaces\]>/], ['a\n \n\t\n\nb', /line breaks/], ['\u0430sha@example.com', /look-alike/], ['p\u0430ypal.com', /look-alike/], ['x\u{E0041}y', /E0041/], ['\uD83D', /D83D/], ['a\rb', /000D/], ['a\u200Db', /<\[/], ['a\u3164b', /3164/],
+  ] as const) assert.match(flat(x), want, JSON.stringify(x))
+  for (const x of ['Hello Asha,\n\nThe fee is ₹12,00,000.\n\tRegards', 'क्‍ष और हिन्दी', 'తెలుగు', '👨‍👩‍👧 ok 👍🏽', 'Москва', 'Ελλάδα', 'café naïve', 'a  b', '']) assert.equal(flat(x), x)
+  let kept = 0
+  for (let c = 0; c < 0x3000; c++) { const s = String.fromCodePoint(c); if (visible(`a${s}b`).filter((p) => !p.mark).map((p) => p.text).join('').includes(s)) kept++; else assert.ok(visible(`a${s}b`).some((p) => p.mark), c.toString(16)) }
+  assert.ok(kept > 9000)
 })

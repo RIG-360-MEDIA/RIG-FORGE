@@ -7,10 +7,11 @@
  *   any  -> locked (guard lost: the tab can do nothing until a person takes it back)
  */
 import { isNever } from './never.js'
-import { baseRules, DEAD_END, ids, releaseRule, restoreSlot, sealRules, slotOf } from './rules.js'
+import { baseRules, DEAD_END, ids, releaseRule, restoreSlot, sealRules, slotOf, workerRules } from './rules.js'
 
 const PROTOCOL = '1.3'
 const RELEASE_MS = 8_000
+const SLOW_PRESS_MS = 1_000
 const DISCARD_SETTLE_MS = 1_000
 const LINGER = 'forge-linger-'
 
@@ -150,6 +151,8 @@ export async function press(tabId, selector, waitMs = 400) {
   const t = active(tabId)
   const from = t.blocked.length
   await click(tabId, selector)
+  // A slow PC may need longer before the attempt shows; once one shows, others may follow.
+  for (let waited = 0; waited < SLOW_PRESS_MS && t.blocked.length === from; waited += 50) await new Promise((r) => setTimeout(r, 50))
   await new Promise((r) => setTimeout(r, waitMs))
   return t.blocked.slice(from)
 }
@@ -240,25 +243,29 @@ function bodyOf(request) {
   return entries.map((e) => (e.bytes ? new TextDecoder().decode(Uint8Array.from(atob(e.bytes), (c) => c.charCodeAt(0))) : '[file]')).join('')
 }
 
-/** Field name -> value, for form content. Anything else is one field called "(content)". */
+/**
+ * [name, value] for every field in order, repeats included. Null when any part cannot be read with certainty:
+ * then only exactly the same content may go out.
+ */
 function fieldsOf(body) {
   const boundary = /^--([^\r\n]+)\r?\n/.exec(body)?.[1]
   if (boundary) {
-    const out = new Map()
-    for (const part of body.split(`--${boundary}`)) {
-      const m = /name="([^"]*)"([\s\S]*)$/.exec(part)
-      if (m) out.set(m[1], (out.get(m[1]) ?? '') + m[2])
-    }
-    return out
+    const parts = body.split(`--${boundary}`)
+    if (parts[0] !== '' || !/^--\s*$/.test(parts.at(-1))) return null
+    const out = parts.slice(1, -1).map((part) => /^\r?\nContent-Disposition: form-data; name="([^"\r\n]*)"([\s\S]*)$/i.exec(part)?.slice(1, 3))
+    return out.every(Boolean) ? out : null
   }
-  if (/^[^=&\s{}]+=[^&]*(&[^=&]+=[^&]*)*$/.test(body)) return new Map(new URLSearchParams(body))
-  return new Map([['(content)', body]])
+  if (/^[^=&\s{}]+=[^&]*(&[^=&]+=[^&]*)*$/.test(body)) return [...new URLSearchParams(body)]
+  return null
 }
 
 function changedFields(before, after) {
+  if (before === after) return []
+  // A form with files gets a new random divider each time, which is not a change.
   const a = fieldsOf(before)
   const b = fieldsOf(after)
-  return [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k))
+  if (!a || !b || a.length !== b.length) return ['(content)']
+  return a.flatMap(([name, value], i) => (b[i][0] !== name ? ['(content)'] : b[i][1] !== value ? [name] : []))
 }
 
 /** The attempt as the page made it, even when Chrome already turned it to the dead end. */
@@ -290,6 +297,8 @@ async function onPaused(at, p) {
   }
   const changes = !['GET', 'HEAD', 'OPTIONS'].includes(a.method)
   if (t && t.state === 'free' && !a.turned && !changes) {
+    // A site shown in a frame may start its own background helper: shut that before its first script runs.
+    if (p.resourceType === 'Document') await noteHost(tabId, a.url)
     await send(at, 'Fetch.continueRequest', { requestId: p.requestId })
     return
   }
@@ -300,6 +309,17 @@ async function onPaused(at, p) {
   }
   if (t) t.blocked.push({ method: a.method, url: a.url, type: a.type, body: a.body })
   await stop(at, p)
+}
+
+/** Every site shown in the tab gets the always-on rules for background helpers too. */
+async function noteHost(tabId, url) {
+  const t = tabs.get(tabId)
+  const hosts = new Set(t.hosts)
+  addHost(hosts, url)
+  if (hosts.size === t.hosts.length) return
+  t.hosts = [...hosts]
+  await rules({ removeRuleIds: ids.workers(tabId), addRules: workerRules(tabId, t.hosts) })
+  await save()
 }
 
 async function stop(at, p) {
@@ -383,9 +403,7 @@ chrome.webNavigation.onCommitted.addListener(({ tabId, url, frameId }) => {
   const t = tabs.get(tabId)
   if (!t) return
   if (frameId === 0 && /^https?:/.test(url) && isNever(url)) void lock(tabId, 'forbidden-page')
-  const hosts = new Set(t.hosts)
-  addHost(hosts, url)
-  t.hosts = [...hosts]
+  void noteHost(tabId, url).catch((e) => lock(tabId, `site-rules-failed: ${String(e)}`))
 })
 /**
  * A closing page may still send a last message, a moment after its tab is gone. If it held text nobody approved,

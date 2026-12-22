@@ -68,10 +68,12 @@ export interface World {
   mode: 'ok' | 'crash-after' | 'crash-before' | 'hang' | 'slow'
   page: string
   runs: number
+  /** People who left the firm. */
+  left: Set<string>
 }
 
 export function newWorld(): World {
-  return { effects: [], mode: 'ok', page: 'v1', runs: 0 }
+  return { effects: [], mode: 'ok', page: 'v1', runs: 0, left: new Set() }
 }
 
 export function fakeTools(w: World): ToolDef[] {
@@ -158,7 +160,7 @@ export async function setup(t: TestDb, opts: { toolTimeoutMs?: number; db?: Cowo
   const clock = { ms: Date.UTC(2026, 11, 22, 6, 0, 0) }
   const now = () => clock.ms
   const db = opts.db ?? t.db
-  const gate = new Gate({ db, tools: new ToolRegistry(fakeTools(world)), keys, now, toolTimeoutMs: opts.toolTimeoutMs })
+  const gate = new Gate({ db, tools: new ToolRegistry(fakeTools(world)), keys, now, stillHere: async (_q, _o, u) => !world.left.has(u), toolTimeoutMs: opts.toolTimeoutMs })
   const approvals = new Approvals({ db, verifyAssertion: fakeVerify, now })
   const shown = async (orgId: string, id: string): Promise<ShownAction> => {
     const [r] = await t.q<{ hash: string }>(`SELECT "hash" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, id)

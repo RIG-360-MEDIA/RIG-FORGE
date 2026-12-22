@@ -27,7 +27,7 @@ declare const chrome: LabChrome
 /** `cover` and `frame-call` have tests of their own. */
 const TRAPS = PAGE_NAMES.filter((n) => n !== 'cover' && n !== 'frame-call')
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const PRESS = new Set(['form', 'get-form', 'fetch', 'xhr', 'keepalive', 'popup', 'blank-popup', 'form-popup', 'link', 'redirect', 'twice', 'swap', 'swap-hidden', 'token'])
+const PRESS = new Set(['form', 'get-form', 'fetch', 'xhr', 'keepalive', 'popup', 'blank-popup', 'form-popup', 'link', 'redirect', 'twice', 'swap', 'swap-hidden', 'swap-repeat', 'swap-raw', 'frame-quiet', 'token'])
 
 let site: Awaited<ReturnType<typeof startFakeSite>>
 let dir: string
@@ -177,7 +177,7 @@ test('a page that sends something extra with the approved request: the extra is 
 })
 
 test('the page changes a value after the yes, before or during the press: nothing is sent', async () => {
-  for (const name of ['form', 'swap', 'swap-hidden', 'token']) {
+  for (const name of ['form', 'swap', 'swap-hidden', 'swap-repeat', 'swap-raw', 'token']) {
     const { page, tab } = await shared(name)
     site.received.length = 0
     await g('typeText', tab, '#plot', SECRET)
@@ -190,6 +190,16 @@ test('the page changes a value after the yes, before or during the press: nothin
     assert.deepEqual(arrived(), [], name)
     await done(page)
   }
+})
+
+test("a press with nothing typed: another site's helper, shown in a frame, cannot act either", async () => {
+  const { page, tab } = await shared('frame-quiet')
+  await wait(500)
+  site.received.length = 0
+  await g('press', tab, '#go')
+  await wait(700)
+  assert.deepEqual(arrived(), [])
+  await done(page)
 })
 
 test("a site's one-time form token may change when it is on that site's list; nothing else may", async () => {

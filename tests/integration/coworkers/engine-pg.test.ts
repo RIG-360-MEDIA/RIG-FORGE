@@ -41,7 +41,7 @@ async function world(script: Script, o: { leaseMs?: number; perUser?: number; ma
   const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),
     look: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'look', run: async () => ({ result: { files: looks++ }, label: 'public', outsideText: false }) }) } }
   const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now)])
-  const gate = new Gate({ db: t.db, tools: registry, keys, now, mayUse: o.mayUse })
+  const gate = new Gate({ db: t.db, tools: registry, keys, now, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
   const door = new ModelDoor({
     db: t.db, keys, now,
     call: async (_m, ask) => {
@@ -101,7 +101,7 @@ test('killed at every possible moment: the job still finishes, one send, no ques
     let left = dieAt
     let died = ''
     const dying = { tx: <T,>(fn: Parameters<typeof t.db.tx<T>>[0]) => (left-- > 0 ? t.db.tx(fn) : ((died ||= 'yes'), Promise.reject(new Error('killed')))) }
-    const gate = new Gate({ db: dying, tools: w.registry, keys, now: () => w.s.clock.ms })
+    const gate = new Gate({ db: dying, tools: w.registry, keys, now: () => w.s.clock.ms, stillHere: async () => true })
     const first = w.runner('dying', gate)
     await first.runOne()
     kinds.add((await w.row(j.jobId)).status)
@@ -255,7 +255,7 @@ test('helpers inherit strictness, cannot multiply without end, and forbidden one
   const deep = await w.job('deep')
   await t.q(`UPDATE "CoworkerJob" SET "label" = 2, "sawOutsideText" = true WHERE "id" = $1`, deep.jobId)
   const no = await w.job('forbidden')
-  const many = await w.job('many')
+  const many = await w.job('many', { maxSteps: 1000 })
   await w.drain()
   assert.equal((await w.row(deep.jobId)).answer, 'up')
   assert.equal((await w.row(no.jobId)).answer, 'refused')
@@ -284,7 +284,7 @@ test('fair turns: a person with 20 jobs does not hold up others, and never has m
   assert.ok(order.indexOf('colleague') <= 3, order.join())
   let running = 0
   let most = 0
-  const p = await world(async () => { most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 40)); running -= 1; return 'x' })
+  const p = await world(async () => { most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 400)); running -= 1; return 'x' })
   for (let i = 0; i < 10; i++) await p.job(`${i}`, { userId: 'one' })
   await Promise.all(Array.from({ length: 8 }, (_, i) => p.runner(`q${i}`).runOne()))
   assert.equal(most, 3)
@@ -305,4 +305,41 @@ test('a long talk is shortened the same way every time, and the newest parts sta
   assert.ok(a.reduce((n, m) => n + m.text.length, 0) < 80_000)
   const r = await runEngine({ instructions: '', goal: 'g', tools: [], finishedHelpers: new Set(), maxTurns: 2 }, { askModel: async () => ({ ok: false, why: 'money-limit', message: 'limit' }), act: async () => { throw new Error('never') } })
   assert.deepEqual(r, { state: 'blocked', why: 'money-limit', message: 'limit' })
+})
+
+test('helpers take their steps from the job, never on top of it', { skip }, async () => {
+  const w = await world((h) => (h.goal === 'share' ? (h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'part one' }], ['team.ask', { coworker: 'w04', task: 'part two' }]] : 'ok') : 'ok'))
+  const j = await w.job('share', { maxSteps: 41 })
+  await w.drain()
+  const [sum] = await t.q<{ n: bigint }>(`SELECT sum("maxSteps") AS n FROM "CoworkerJob" WHERE "id" = $1 OR "parentJobId" = $1`, j.jobId)
+  assert.equal(Number(sum!.n), 41)
+})
+
+test('Stop while a helper is being asked: no helper is left running, 40 tries at different moments', { skip }, async () => {
+  for (let i = 0; i < 40; i++) {
+    const w = await world((h) => (h.goal === 'race' ? [['team.ask', { coworker: 'w04', task: `late ${h.turn}` }]] : 'ok'))
+    const j = await w.job('race')
+    const run = w.main.runOne()
+    await new Promise((r) => setTimeout(r, i))
+    assert.equal(await w.main.stop(j.orgId, 'asha', j.jobId), true)
+    await run
+    const open = await t.q(`SELECT 1 AS x FROM "CoworkerJob" WHERE ("id" = $1 OR "parentJobId" = $1) AND "status" NOT IN ('stopped','done','failed')`, j.jobId)
+    assert.equal(open.length, 0, `after ${i} ms`)
+  }
+})
+
+test('someone who leaves: their job stops at once, their earlier yes is not carried out, nothing more is spent', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['mail.send', MAIL]] : 'sent'))
+  const j = await w.job('leaver')
+  await w.drain()
+  const [a] = (await w.waiting()).filter((x) => x.jobId === j.jobId)
+  assert.equal((await w.s.yes(j.orgId, 'asha', [a!.id])).ok, true)
+  w.s.world.left.add('asha')
+  const out = await w.gate.executeApproved(j.orgId, a!.id)
+  assert.equal(out.status === 'refused' && out.why, 'person-left')
+  await w.main.wakeAfterAnswer(j.orgId, a!.id)
+  const before = w.calls()
+  await w.drain()
+  assert.equal(w.calls(), before, 'the model was not asked')
+  assert.deepEqual([(await w.row(j.jobId)).status, w.s.world.effects.length], ['failed', 0])
 })

@@ -23,9 +23,9 @@ const E = 'lib/coworkers/engine.ts'
 const N = 'lib/coworkers/runner.ts'
 const M = 'lib/coworkers/team.ts'
 const K = 'lib/coworkers/passkeys.ts'
-const D = 'lib/coworkers/desk.ts'
-const W = 'lib/coworkers/worker.ts'
-const P = 'lib/coworkers/people.ts'
+const PAGE = 'lib/coworkers/desk.ts'
+const WORK = 'lib/coworkers/worker.ts'
+const TEAMLIST = 'lib/coworkers/people.ts'
 const S2 = 'lib/coworkers/sql/0002-models.sql'
 
 /** [name, file, exact text, replacement] */
@@ -180,17 +180,17 @@ const MUTATIONS = [
   ['device: admin resets own', K, 'if (adminId === who.userId)', 'if (false)'],
   ['device: address without https', K, "|| (u.protocol !== 'https:' && !local)", ''],
   ['device: look-alike address', K, "&& !u.hostname.endsWith(`.${cfg.siteId}`)", '&& !u.hostname.endsWith(cfg.siteId)'],
-  ['desk: another person reads a job', D, 'WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL', 'WHERE "organizationId" = $1 AND "id" = $2 AND $3::text IS NOT NULL AND "parentJobId" IS NULL'],
-  ['desk: another person lists jobs', D, 'WHERE j."organizationId" = $1 AND j."userId" = $2 AND', 'WHERE j."organizationId" = $1 AND $2::text IS NOT NULL AND'],
-  ['desk: asker sees the senior card', D, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(j."userId" = $3)'],
-  ['desk: anyone sees cards', D, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(a."seniorUserId" IS NULL)'],
-  ['desk: too many jobs, no lock', D, "await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\\n${who.userId}`)", ''],
-  ['desk: model of another firm', D, `WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, 'WHERE $1::text IS NOT NULL AND "id" = $2 AND "enabled"'],
-  ['desk: model turned off', D, `AND "id" = $2 AND "enabled"`, 'AND "id" = $2'],
-  ['desk: any coworker name', D, 'if (!findCoworker(input.coworkerId))', 'if (false)'],
-  ['people: tool names that only start the same', P, "name.startsWith(pattern.slice(0, -1))", "name.startsWith(pattern.slice(0, -2))"],
-  ['people: collect offered to the model', P, "n !== 'team.collect' && ", ''],
-  ['worker: one fault stops everything', W, "this.cfg.onError?.(part, error)\n      return null", "this.cfg.onError?.(part, error)\n      throw error"],
+  ['desk: another person reads a job', PAGE, 'WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL', 'WHERE "organizationId" = $1 AND "id" = $2 AND $3::text IS NOT NULL AND "parentJobId" IS NULL'],
+  ['desk: another person lists jobs', PAGE, 'WHERE j."organizationId" = $1 AND j."userId" = $2 AND', 'WHERE j."organizationId" = $1 AND $2::text IS NOT NULL AND'],
+  ['desk: asker sees the senior card', PAGE, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(j."userId" = $3)'],
+  ['desk: anyone sees cards', PAGE, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(a."seniorUserId" IS NULL)'],
+  ['desk: too many jobs, no lock', PAGE, "await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\\n${who.userId}`)", ''],
+  ['desk: model of another firm', PAGE, `WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, 'WHERE $1::text IS NOT NULL AND "id" = $2 AND "enabled"'],
+  ['desk: model turned off', PAGE, `AND "id" = $2 AND "enabled"`, 'AND "id" = $2'],
+  ['desk: any coworker name', PAGE, 'if (!findCoworker(input.coworkerId))', 'if (false)'],
+  ['people: tool names that only start the same', TEAMLIST, "name.startsWith(pattern.slice(0, -1))", "name.startsWith(pattern.slice(0, -2))"],
+  ['people: collect offered to the model', TEAMLIST, "n !== 'team.collect' && ", ''],
+  ['worker: one fault stops everything', WORK, "this.cfg.onError?.(part, error)\n      return null", "this.cfg.onError?.(part, error)\n      throw error"],
   ['sql: firm calls its model private', S2, `CHECK (NOT "isPrivate" OR "organizationId" = '*'),`, ''],
   ['sql: outside model without https', S2, `,\n  CHECK ("isPrivate" OR "address" LIKE 'https://%')`, ''],
 ]

@@ -7,19 +7,27 @@ import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import type { ActionRow } from './gate'
+import { labelOfTyped, labelRank } from './labels'
 import type { Person } from './passkeys'
 import { findCoworker, nameOf } from './people'
 import { appendRecord } from './record'
+import { actionName } from './visible'
 
 export const MAX_GOAL = 8000
 const MAX_OPEN_JOBS = 20
 const JOB_DAYS = 7
+/** For the whole job, helpers included. */
+const JOB_STEPS = 200
 const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
 
 export interface JobLine { id: string; goal: string; coworker: string; status: string; createdAt: Date; needsYes: number }
 export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string }
 export interface WaitingView {
-  id: string; hash: string; jobId: string; goal: string; coworker: string; what: string; risk: string; summary: string
+  id: string; hash: string; jobId: string; goal: string; coworker: string; what: string; risk: string
+  /** Set when a helper does it: what the coworker asked for, in its words. `goal` is always the person's own. */
+  task: string | null
+  /** The same thing was already asked for, done, or may have been done, in this job. */
+  repeat: boolean
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
@@ -28,7 +36,7 @@ export interface JobView extends JobLine { reason: string | null; answer: string
 export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'too-many-jobs' | 'empty'
 
 interface JobDb { id: string; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint }
-type WaitingDb = ActionRow & { goal: string; coworkerId: string; jobUserId: string; createdAt: Date }
+type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; createdAt: Date }
 
 const line = (j: JobDb): JobLine => ({ id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), status: j.status, createdAt: j.createdAt, needsYes: Number(j.n ?? 0) })
 
@@ -64,9 +72,9 @@ export class Desk {
       const id = randomUUID()
       const now = new Date(this.now())
       await q(
-        `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt")
-         VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz)`,
-        id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(),
+        `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps")
+         VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int)`,
+        id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), labelRank(labelOfTyped(goal)), JOB_STEPS,
       )
       await appendRecord(q, { orgId: who.orgId, event: 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
       return { ok: true, id }
@@ -110,7 +118,8 @@ export class Desk {
 
 function waitingRows(q: Query, who: Person, jobId: string | null): Promise<WaitingDb[]> {
   return q<WaitingDb>(
-    `${TREE} SELECT a.*, j."goal", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+    `${TREE} SELECT a.*, (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal" UNION SELECT p."id", p."parentJobId", p."goal" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
+         SELECT "goal" FROM up WHERE "parentJobId" IS NULL) AS "goal", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
      WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND ($2::text IS NULL OR a."jobId" IN (SELECT "id" FROM tree))
        AND ((a."seniorUserId" IS NULL AND j."userId" = $3) OR (a."seniorUserId" = $3 AND j."userId" <> $3)) ORDER BY a."createdAt" LIMIT 100`,
     who.orgId, jobId, who.userId,
@@ -118,6 +127,6 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
 }
 
 const card = (a: WaitingDb): WaitingView => ({
-  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: `${a.tool}.${a.action}`, risk: a.risk, summary: a.summary,
+  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat',
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })

@@ -8,7 +8,7 @@ import { z } from 'zod'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
-import { lockJob, type JobRow } from './gate'
+import { JOB_FAMILY, lockJob, type JobRow } from './gate'
 import { LABELS, modelMayRead } from './labels'
 import type { FairQueue, QueueClass } from './queue'
 import { appendRecord } from './record'
@@ -259,8 +259,8 @@ async function checkMoney(q: Query, job: JobRow, reserve: bigint, now: Date): Pr
   // One at a time per firm, until this reservation is stored.
   await q(`SELECT pg_advisory_xact_lock(hashtextextended($1, 7202))::text`, `coworker-money:${job.organizationId}`)
   const limits = await q<{ scope: string; limitMicros: bigint }>(
-    `SELECT DISTINCT ON ("scope") "scope", "limitMicros" FROM "CoworkerBudget" WHERE "organizationId" = $1
-       AND (("scope" = 'job' AND "target" IN ($2,'*')) OR ("scope" = 'user' AND "target" IN ($3,'*')) OR ("scope" = 'firm' AND "target" = '*'))
+    `${JOB_FAMILY} SELECT DISTINCT ON ("scope") "scope", "limitMicros" FROM "CoworkerBudget" WHERE "organizationId" = $1
+       AND (("scope" = 'job' AND ("target" = '*' OR "target" IN (SELECT "id" FROM root))) OR ("scope" = 'user' AND "target" IN ($3,'*')) OR ("scope" = 'firm' AND "target" = '*'))
      ORDER BY "scope", ("target" <> '*') DESC`,
     job.organizationId, job.id, job.userId,
   )
@@ -268,7 +268,7 @@ async function checkMoney(q: Query, job: JobRow, reserve: bigint, now: Date): Pr
   if (!limits.some((l) => l.scope === 'firm')) return { ok: false, scope: 'no firm limit set' }
   const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
   const [spent] = await q<{ job: bigint; user: bigint; firm: bigint }>(
-    `SELECT COALESCE(SUM(x) FILTER (WHERE "jobId" = $2), 0)::bigint AS "job",
+    `${JOB_FAMILY} SELECT COALESCE(SUM(x) FILTER (WHERE "jobId" IN (SELECT "id" FROM family)), 0)::bigint AS "job",
             COALESCE(SUM(x) FILTER (WHERE "userId" = $3 AND "createdAt" >= $4::timestamptz), 0)::bigint AS "user",
             COALESCE(SUM(x) FILTER (WHERE "createdAt" >= $4::timestamptz), 0)::bigint AS "firm"
      FROM (SELECT "jobId","userId","createdAt", COALESCE("costMicros","reservedMicros") AS x FROM "CoworkerModelCall" WHERE "organizationId" = $1) s`,

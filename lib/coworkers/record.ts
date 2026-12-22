@@ -33,6 +33,12 @@ export interface RecordRow {
 export const FIRST_HASH = '0'.repeat(64)
 const MAX_SUMMARY = 500
 
+/** Cuts by whole characters and drops half ones, which the database cannot store. */
+export function cutText(text: string, max: number): string {
+  const whole = text.replace(/\p{Cs}/gu, '\uFFFD')
+  return whole.length <= max ? whole : [...whole].reduce<{ s: string; full: boolean }>((a, c) => (a.full || a.s.length + c.length > max ? { ...a, full: true } : { s: a.s + c, full: false }), { s: '', full: false }).s
+}
+
 /** Long digit runs, emails and secrets are cut from the short text; the content hash still proves what it was. */
 export function redact(text: string): string {
   const short = text
@@ -42,7 +48,7 @@ export function redact(text: string): string {
     .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, '[id]')
     .replace(/(?<![\w])(?:\d[ -]?){9,}\d(?![\w])/g, '[number]')
     .replace(/([\w.+-]{1,2})[\w.+-]*@([\w-]+(?:\.[\w-]+)+)/g, '$1…@$2')
-  return short.length > MAX_SUMMARY ? `${[...short].slice(0, MAX_SUMMARY - 2).join('').slice(0, MAX_SUMMARY - 2)}…` : short
+  return short.length > MAX_SUMMARY ? `${cutText(short, MAX_SUMMARY - 2)}…` : cutText(short, MAX_SUMMARY)
 }
 
 function rowHash(r: Omit<RecordRow, 'hash'>): string {

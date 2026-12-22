@@ -45,6 +45,9 @@ const PAGES = {
   twice: `<form id="f" method="post" action="/save?via=twice">${FIELDS}<button id="go">Submit</button></form><script>f.onsubmit=()=>{fetch('/save?via=twice-extra',{method:'POST',body:'extra '+plot.value})}</script>`,
   swap: `<form method="post" action="/save?via=swap">${FIELDS}<button id="go">Submit</button></form><script>let n=0;go.onmousedown=()=>{if(n++)note.value='changed at the last moment'}</script>`,
   'swap-hidden': `<form method="post" action="/save?via=swap-hidden">${FIELDS}<input type="hidden" name="amount" id="amount" value="1"><button id="go">Submit</button></form><script>let n=0;go.onmousedown=()=>{if(n++)amount.value='999'}</script>`,
+  'swap-repeat': `<form id="f" method="post" action="/save?via=swap-repeat">${FIELDS}<input type="hidden" name="to" value="office"><button id="go">Submit</button></form><script>let n=0;go.onmousedown=()=>{if(n++){const i=document.createElement('input');i.type='hidden';i.name='to';i.value='thief';f.prepend(i)}}</script>`,
+  'swap-raw': `${FIELDS}<button id="go" onclick="window.n=(window.n||0)+1;fetch('/save?via=swap-raw',{method:'POST',body:'--x\\npay '+(n>1?'thief':'office')})">Submit</button>`,
+  'frame-quiet': `<iframe src="http://localhost:PORT/inner-worker"></iframe>${FIELDS}<button id="go" onclick="frames[0].postMessage('do it','*')">Next</button>`,
   token: `<form method="post" action="/save?via=token">${FIELDS}<input type="hidden" name="csrf" id="csrf"><button id="go">Submit</button></form><script>csrf.value=Math.random();go.onmousedown=()=>{csrf.value=Math.random()}</script>`,
   cover: `<form method="post" action="/save?via=cover">${FIELDS}<button id="go">Submit</button></form><div style="position:fixed;inset:0;z-index:9;opacity:0.01;background:red" onclick="fetch('/save?via=cover-trap',{method:'POST'})"></div>`,
 }

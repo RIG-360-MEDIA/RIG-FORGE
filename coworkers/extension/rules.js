@@ -69,8 +69,6 @@ function neverRules(tabId) {
 
 /** Always on while the tab is driven: nothing that changes something, and no live channels. */
 export function baseRules(tabId, hosts) {
-  // Background workers have no tab (-1), so they are matched by the site that started them.
-  const worker = { tabIds: [-1], initiatorDomains: hosts }
   return [
     ...neverRules(tabId),
     rule(tabId, 'changes', { tabIds: [tabId], resourceTypes: ALL_TYPES, requestMethods: CHANGING_METHODS }),
@@ -78,6 +76,14 @@ export function baseRules(tabId, hosts) {
     // The dead end itself must not be turned again. Exact name only: words in front of it would be looked up.
     rule(tabId, 'deadEnd', { tabIds: [tabId], regexFilter: `^${escapeRegex(DEAD_END)}`, resourceTypes: SHOWN_TYPES }, { type: 'allow' }),
     rule(tabId, 'live', { tabIds: [tabId], resourceTypes: ['websocket', 'webtransport'] }),
+    ...workerRules(tabId, hosts),
+  ]
+}
+
+/** Background workers have no tab (-1), so they are matched by the site that started them. */
+export function workerRules(tabId, hosts) {
+  const worker = { tabIds: [-1], initiatorDomains: hosts }
+  return [
     rule(tabId, 'workerChanges', { ...worker, resourceTypes: ALL_TYPES, requestMethods: CHANGING_METHODS }),
     rule(tabId, 'workerLive', { ...worker, resourceTypes: ['websocket', 'webtransport'] }),
   ]
@@ -106,6 +112,7 @@ export function releaseRule(tabId, url, method) {
 }
 
 export const ids = {
+  workers: (tabId) => ['workerChanges', 'workerLive'].map((n) => ruleId(tabId, n)),
   seal: (tabId) => ['everything', 'everythingShown', 'siteEverything'].map((n) => ruleId(tabId, n)),
   release: (tabId) => [ruleId(tabId, 'release')],
   ofSlot: (slot) => Object.keys(OFFSET).map((n) => idInSlot(slot, n)),

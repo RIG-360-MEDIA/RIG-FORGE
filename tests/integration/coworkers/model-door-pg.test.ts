@@ -284,3 +284,19 @@ test('the client speaks the common format, keeps keys to the right place, and re
   }
   server.close()
 })
+
+test('money: helpers spend from the job that asked, not on top of it', { skip }, async () => {
+  const w = await world({ mode: () => 'hang', timeoutMs: 1500 })
+  const one = mostTokens({ messages: [{ role: 'user', text: 'hi' }], tools: [], maxOutput: 100 }) + 100
+  await w.budget('job', one * 7 + 3)
+  const root = await w.job('open')
+  const kids = await Promise.all([1, 2, 3].map(() => w.job('open')))
+  for (const k of kids) await t.q(`UPDATE "CoworkerJob" SET "parentJobId" = $2 WHERE "id" = $1`, k.jobId, root.jobId)
+  const all = [root, ...kids]
+  const out = (await Promise.all(Array.from({ length: 24 }, (_, i) => w.ask(all[i % 4]!, `k${i}`)))).map(why)
+  assert.equal(out.filter((o) => o === 'money-limit').length, 17, out.join())
+  assert.equal(w.got.length, 7, 'only seven fit, whoever asks')
+  await w.budget('job', one * 8 + 3, root.jobId)
+  assert.equal(why(await w.ask(kids[0]!, 'z')), 'model-failed', "the job's own limit covers its helpers: one more fits")
+  assert.equal(why(await w.ask(kids[1]!, 'z')), 'money-limit')
+})

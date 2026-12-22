@@ -20,6 +20,14 @@ export function strictest(...labels: readonly unknown[]): Label {
   return labels.map(parseLabel).reduce<Label>((a, b) => (labelRank(b) > labelRank(a) ? b : a), 'public')
 }
 
+/**
+ * What a person types is never public. It is "work", and "private" when it holds contact details, id numbers,
+ * keys or money. A first rule, on the careful side; the firm's own table of private content comes later.
+ */
+export function labelOfTyped(text: string): Label {
+  return /[\w.+-]+@[\w-]+\.\w|(?:\d[ -]?){9,}\d|\b[A-Z]{5}\d{4}[A-Z]\b|\b(?:sk|pk|ghp|gho|xox[abp]|AKIA|AIza|ya29)[-_A-Za-z0-9.]{12,}|(?:₹|\$|€|£|\bRs\.?|\bINR\b)\s*\d|\d\s*(?:lakhs?|crores?|लाख|करोड़)|password|passcode|aadhaar|aadhar|\bPAN\b|\bOTP\b/iu.test(text) ? 'private' : 'work'
+}
+
 export interface ModelPlacement {
   /** Set by RIG only: the model runs on RIG or firm machines. */
   isPrivate: boolean

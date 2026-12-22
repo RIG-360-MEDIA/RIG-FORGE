@@ -14,6 +14,7 @@ import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 const MAX_HELPERS_PER_JOB = 10
 const MAX_DEPTH = 2
+const MAX_HELPER_STEPS = 30
 
 type FullJob = JobRow & { parentJobId: string | null; modelId: string | null; answer: string | null }
 
@@ -35,6 +36,8 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
           const jobId = await db.tx(async (q) => {
             const parent = (await lockJob(q, ctx.orgId, ctx.jobId)) as FullJob | null
             if (!parent) throw new NotDoneError('job not found')
+            // The person may have pressed Stop between the gate's check and this lock.
+            if (!['planning', 'working'].includes(parent.status)) throw new NotDoneError('this job has ended')
             let depth = 1
             for (let up = parent.parentJobId; up; depth++) {
               const [row] = await q<{ parentJobId: string | null }>(`SELECT "parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, up)
@@ -45,12 +48,15 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
             if (Number(n?.n ?? 0) >= MAX_HELPERS_PER_JOB) throw new NotDoneError('too many helpers')
             const at = new Date(now()).toISOString()
             const id = randomUUID()
-            const steps = Math.max(1, Math.floor((parent.maxSteps - parent.steps) / 2))
+            const steps = Math.min(MAX_HELPER_STEPS, Math.floor((parent.maxSteps - parent.steps) / 2))
+            if (steps < 1) throw new NotDoneError('not enough steps left')
             await q(
               `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","createdAt","updatedAt","deadlineAt")
                VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12::timestamptz,$12::timestamptz,$13::timestamptz)`,
               id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, a.task, parent.label, parent.sawOutsideText, steps, parent.modelId, at, parent.deadlineAt.toISOString(),
             )
+            // The helper's steps come out of the job's own, so helpers never add to what a job may do.
+            await q(`UPDATE "CoworkerJob" SET "maxSteps" = GREATEST(1, "maxSteps" - $3::int) WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, parent.id, steps)
             await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked', jobId: id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${a.coworker}: ${a.task}` }, new Date(now()))
             return id
           })
