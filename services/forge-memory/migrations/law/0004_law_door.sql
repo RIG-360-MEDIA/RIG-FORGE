@@ -10,6 +10,15 @@ CREATE FUNCTION asked_place ()
     NULLIF (current_setting('forge.place', TRUE), '')::bigint
 $$;
 
+-- What to say about a law paper that is not in the register. The paper cards replace this with what they know.
+CREATE FUNCTION unsigned_words (h text, pid bigint, d date)
+  RETURNS text
+  LANGUAGE sql
+  STABLE
+  AS $$
+  SELECT 'not checked: not in the register'
+$$;
+
 ALTER FUNCTION state_of (text[], text, bigint, date) RENAME TO state_of_core;
 
 CREATE FUNCTION state_of (
@@ -32,7 +41,7 @@ CREATE FUNCTION state_of (
     c.title,
     CASE WHEN l.id IS NULL THEN
       CASE WHEN y.authority = 'law' THEN
-        'not checked: not in the register'
+        unsigned_words (h, pid, COALESCE(as_of, CURRENT_DATE))
       ELSE
         c.state
     END
