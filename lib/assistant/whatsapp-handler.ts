@@ -169,7 +169,7 @@ export async function handleIncomingWhatsapp(
   // A webhook has no signed-in user, so the company is unknown until the sender
   // is found: look across every company (whatsappNumber is unique across all of
   // them), then do everything else inside the sender's own company.
-  const select = { id: true, name: true, role: true, organizationId: true } as const
+  const select = { id: true, name: true, role: true, organizationId: true, customRole: { select: { isExternal: true } } } as const
   let user = await withoutOrgScope(() => prisma.user.findFirst({
     where: { isActive: true, whatsappNumber: e164 },
     select,
@@ -188,6 +188,9 @@ export async function handleIncomingWhatsapp(
     console.log(`[wa-handler] unknown sender ${e164} ("${msg.pushName}") — ignoring`)
     return { processed: false, reason: 'unknown-sender' }
   }
+
+  // Outside clients may not use Forgie on the web (middleware.ts), so not here either.
+  if (user.customRole?.isExternal) return { processed: false, reason: 'external-user' }
 
   const sender = user
   return runWithOrg(sender.organizationId, () => replyToSender(msg, sender))

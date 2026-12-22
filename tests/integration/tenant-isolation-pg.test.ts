@@ -43,10 +43,13 @@ after(async () => {
       await prisma.assistantMessage.deleteMany({})
       await prisma.assistantConversation.deleteMany({})
       await prisma.assistantUsage.deleteMany({})
+      await prisma.ticket.deleteMany({})
+      await prisma.task.deleteMany({})
       await prisma.projectThread.deleteMany({})
       await prisma.projectMember.deleteMany({})
       await prisma.project.deleteMany({})
       await prisma.user.deleteMany({})
+      await prisma.customRole.deleteMany({})
     })
     await prisma.organization.delete({ where: { id: org } })
   }
@@ -83,6 +86,30 @@ test('Forgie refuses to add another firm\'s person or touch its project', opts, 
     await assert.rejects(addProjectMember(caller, { projectId: ids[B]!.project, userId: ids[A]!.emp }), /not found/)
     await assert.rejects(setProjectLead(caller, { projectId: ids[A]!.project, newLeadId: ids[B]!.admin }), /active user/)
   })
+})
+
+test('an admin cannot put a task or ticket into another firm\'s project through Forgie', opts, async () => {
+  const { createTask } = await import('../../lib/assistant/tools/tasks')
+  const { createTicket } = await import('../../lib/assistant/tools/tickets')
+  await runWithOrg(A, async () => {
+    const caller = { userId: ids[A]!.admin, role: 'ADMIN' }
+    const projectId = ids[B]!.project
+    await assert.rejects(createTask(caller, { title: 'planted', projectId }), /not found/)
+    await assert.rejects(createTicket(caller, { title: 'planted ticket', description: 'x'.repeat(30), projectId }), /not found/)
+    assert.equal((await createTask(caller, { title: 'own', projectId: ids[A]!.project })).title, 'own')
+  })
+})
+
+test('an outside client gets nothing from Forgie on WhatsApp', opts, async () => {
+  const { handleIncomingWhatsapp } = await import('../../lib/assistant/whatsapp-handler')
+  const phone = `+9180${String(Date.now()).slice(-8)}`
+  await runWithOrg(B, async () => {
+    const role = await prisma.customRole.create({ data: { name: 'Client', baseRole: 'EMPLOYEE', permissions: [], isExternal: true } })
+    await prisma.user.create({ data: { name: 'client', email: `client@${B}.test`, passwordHash: 'x', role: 'EMPLOYEE', isOnboarding: false, whatsappNumber: phone, customRoleId: role.id } })
+  })
+  const jid = `${phone.slice(1)}@c.us`
+  const r = await handleIncomingWhatsapp({ from: jid, chatJid: jid, body: 'list all projects', isGroup: false, pushName: 'x', timestamp: 0, msgId: `c-${stamp}` })
+  assert.deepEqual(r, { processed: false, reason: 'external-user' })
 })
 
 test('a WhatsApp message is handled inside the sender\'s own firm', opts, async () => {
