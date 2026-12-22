@@ -101,3 +101,13 @@ a.file:hover { background: var(--hover); }
 .dots span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes dot { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .come, .eyes, .busy, .dots span { animation: none; } }
+
+.newMate {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: var(--bubble, rgb(127 127 127 / 0.14));
+  color: var(--soft);
+}
+.small { width: 28px; height: 28px; background: transparent; border-color: transparent; }

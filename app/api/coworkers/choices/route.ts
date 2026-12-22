@@ -1,11 +1,14 @@
+import { Mates } from '@/lib/coworkers/mates'
+import { Notes } from '@/lib/coworkers/notes'
 import { COWORKERS } from '@/lib/coworkers/people'
 import { route } from '@/lib/coworkers/web'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = route(async (c) => ({
-  coworkers: COWORKERS.map(({ id, name, does }) => ({ id, name, does })),
+  coworkers: [...COWORKERS, ...(await new Mates({ db: c.db }).list(c.who))].map(({ id, name, does }) => ({ id, name, does })),
   models: await c.desk.models(c.who.orgId),
   projects: await c.desk.projects(c.who),
+  isAdmin: await new Notes({ db: c.db }).isAdmin(c.who),
   devices: await c.passkeys.list(c.who),
 }))

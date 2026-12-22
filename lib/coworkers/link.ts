@@ -9,6 +9,7 @@ import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verif
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { appendRecord } from './record'
+import { keepShown, type ShownIn } from './shown'
 import { NotDoneError, type ToolContext } from './tools'
 
 export type ComputerKind = 'chrome' | 'windows'
@@ -144,6 +145,11 @@ export class Link {
       )
       return { kept: rows.length === 1 }
     })
+  }
+
+  /** What the person showed on this computer. They started it there; Forge cannot. */
+  async shown(r: SignedRequest, s: ShownIn): Promise<{ kept: boolean } | null> {
+    return this.signed(r, async (q, c, now) => ({ kept: (await keepShown(q, { orgId: c.organizationId, userId: c.userId, computerId: c.id }, s, now)) !== null }))
   }
 
   /** Null = refused, always for the same unexplained reason. */

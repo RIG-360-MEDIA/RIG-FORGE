@@ -18,7 +18,7 @@ const JOB_DAYS = 7
 const MAX_OPEN_JOBS = 20
 const ENDED = ['done', 'stopped', 'failed']
 
-export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'empty' | 'no-such-job' | 'too-many-messages' | 'too-many-jobs' | 'files-not-found' }
+export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'empty' | 'no-such-job' | 'too-many-messages' | 'too-old' | 'too-many-jobs' | 'files-not-found' }
 
 class NoFiles extends Error {}
 
@@ -33,9 +33,10 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
   return db.tx(async (q): Promise<SayResult> => {
     await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
-    const [job] = await q<{ status: string }>(
-      `SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
+    const [job] = await q<{ status: string; skillId: string | null; method: string | null }>(
+      `SELECT "status","skillId","method" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
     if (!job) return { ok: false, why: 'no-such-job' }
+    if (job.skillId?.startsWith('shown:') && job.method === null) return { ok: false, why: 'too-old' }
     const said = await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, jobId)
     if (said.length >= MAX_MESSAGES) return { ok: false, why: 'too-many-messages' }
     const reopened = ENDED.includes(job.status)

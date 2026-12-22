@@ -3,6 +3,10 @@ const ask = (m) => chrome.runtime.sendMessage(m)
 
 async function show() {
   const { value } = await ask({ do: 'linked' })
+  const { value: w } = await ask({ do: 'watching' })
+  $('idle').hidden = !!w
+  $('live').hidden = !w
+  if (w) $('count').textContent = `Watching ${w.place}. ${w.steps} ${w.steps === 1 ? 'step' : 'steps'} so far.`
   $('join').hidden = !!value
   $('on').hidden = !value
   if (value) $('where').textContent = `Connected to ${new URL(value.origin).host} as "${value.name}".`
@@ -15,4 +19,15 @@ $('join').addEventListener('submit', async (e) => {
   await show()
 })
 $('off').addEventListener('click', async () => { await ask({ do: 'disconnect' }); $('said').textContent = 'Disconnected.'; await show() })
+const WHY = { 'never-here': 'Not on this page. Open a normal website first.', 'nothing-shown': 'Nothing was noted, so nothing was sent.', full: 'You have 20 of these in Forge already. Delete some there first.' }
+$('begin').addEventListener('click', async () => {
+  const r = await ask({ do: 'begin' })
+  $('said').textContent = r.ok ? 'Close this and do your work. Open it again to finish.' : WHY[r.why] ?? `Could not start: ${r.why}.`
+  await show()
+})
+for (const [id, keep] of [['finish', true], ['drop', false]]) $(id).addEventListener('click', async () => {
+  const r = await ask({ do: 'end', keep })
+  $('said').textContent = r.ok ? (keep ? 'Sent. Read it in Forge, under Skills, before a coworker sees it.' : 'Thrown away.') : WHY[r.why] ?? `Could not send: ${r.why}. It is still here.`
+  await show()
+})
 void show()

@@ -1,5 +1,8 @@
 import type { JobLine, JobView, WaitingView } from '@/lib/coworkers/desk'
+import type { MateView } from '@/lib/coworkers/mates'
 import type { NoteView } from '@/lib/coworkers/notes'
+import type { PluginView } from '@/lib/coworkers/plugins'
+import type { ShownView } from '@/lib/coworkers/shown'
 import type { ScheduleView } from '@/lib/coworkers/schedules'
 
 /** Dates arrive as text. */
@@ -8,6 +11,10 @@ export type Job = Sent<JobView>
 export type Line = Sent<JobLine>
 export type Note = Sent<NoteView>
 export interface SkillLists { forge: Array<{ id: string; name: string; useWhen: string; coworker: string; steps: string }>; own: Note[]; isAdmin: boolean }
+export type AddedTool = PluginView
+export type Mate = Omit<MateView, 'tools'> & { tools: string[] }
+export interface Mates { mine: Mate[]; groups: Array<{ id: string; name: string }> }
+export type ShownRow = Sent<ShownView>
 export interface ChosenSkill { id: string; name: string; coworker: string | null }
 export type Repeat = Omit<Sent<ScheduleView>, 'rule'>
 export type Waiting = Sent<WaitingView>
@@ -16,6 +23,7 @@ export interface Choices {
   models: Array<{ id: string; name: string; private: boolean }>
   devices: Array<{ id: string; name: string }>
   projects: Array<{ id: string; name: string }>
+  isAdmin: boolean
 }
 
 export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }
@@ -67,6 +75,13 @@ const WORDS: Record<string, string> = {
   'not-set-up': 'Connecting a computer is not set up here yet.',
   'holds-a-secret': 'This looks like it holds a password, code, card or id number. Coworkers never keep those.',
   'holds-private-details': 'This still holds names, numbers or amounts from one job. Take them out first.',
+  'bad-tool': 'Something here cannot be used safely. Check the address starts with https:// and the action is right.',
+  'name-taken': 'That name is already in use. Choose another.',
+  'no-lock': 'Forge has no lock for keys set up yet, so this key was not stored. Ask whoever runs Forge.',
+  'too-many-tools': 'You have as many tools as you can have. Remove one first.',
+  'too-many-coworkers': 'You have made as many coworkers as you can. Remove one first.',
+  'no-such-coworker': 'This coworker is gone. Choose another.',
+  'too-old': 'What you showed was deleted after seven days, so this talk has ended. Start a new job.',
   'no-such-skill': 'This skill is gone. Choose another.',
   'too-many-notes': 'This list is full. Delete some first.',
   'not-allowed': 'You cannot change this one.',

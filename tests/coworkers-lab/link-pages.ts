@@ -24,4 +24,8 @@ export const PAGES: Record<string, (p: P) => string> = {
   'needs-more': () => form(`${NAME}<label>Phone <input name="tel" required></label>`),
   twice: () => `<title>App</title><label>Name <input id="n"></label><button onclick="for (const u of ['/send-a','/send-b']) fetch(u,{method:'POST',body:document.getElementById('n').value})">Save</button>`,
   covered: () => form(NAME, '/send', '<div style="position:fixed;inset:0;z-index:9"></div>'),
+  teach: () => `<title>Register</title><label>Before <input name=b></label><label>Client name <input name=c></label><label>Password <input type=password></label><label>One-time code <input autocomplete="one-time-code"></label>
+    <label>City <select><option>Mumbai<option>Pune</select></label><label><input type=checkbox> Urgent</label><div id=notes contenteditable=true aria-label="Notes" style="min-height:30px;border:1px solid"></div>
+    <button onclick="document.getElementById('bad').click()">Add line</button><button id=bad style="position:absolute;left:-99px">Hacked by the page</button><a href="/teach2?ref=Meera">Next page</a>`,
+  teach2: () => '<title>Issue</title><button>Issue drawings</button>',
 }

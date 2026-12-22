@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, ListChecks, Plus, Repeat2, Search, X } from 'lucide-react'
+import { BookOpen, ListChecks, Plus, Repeat2, Search, Wrench, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
@@ -15,7 +15,7 @@ export const isOpen = (status: string): boolean => ['queued', 'planning', 'worki
 
 interface SideBarProps { view: View | null; onView: (v: View) => void; choices: Choices | null; jobs: Line[]; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
 
-export type View = 'skills' | 'repeats' | 'knows'
+export type View = 'skills' | 'repeats' | 'knows' | 'tools' | 'mate'
 
 export default function SideBar({ view, onView, choices, jobs, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
   const [find, setFind] = useState<string | null>(null)
@@ -38,6 +38,9 @@ export default function SideBar({ view, onView, choices, jobs, chosen, mate, her
             <Face id={c.id} size={choices.coworkers.length > 4 ? 56 : 48} busy={jobs.some((j) => j.coworkerId === c.id && ['working', 'planning'].includes(j.status))} />{c.name}
           </button>
         ))}
+        <button type="button" aria-current={view === 'mate'} className={css.mate} onClick={() => onView('mate')}>
+          <span className={css.newMate} style={{ width: choices && choices.coworkers.length > 4 ? 56 : 48 }}><Plus size={20} aria-hidden="true" /></span>Make one
+        </button>
       </div>
       <nav aria-label="Jobs" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         <ul className="flex flex-col gap-0.5">
@@ -60,6 +63,7 @@ export default function SideBar({ view, onView, choices, jobs, chosen, mate, her
         <button type="button" className={css.row} aria-current={view === 'skills'} onClick={() => onView('skills')}><ListChecks size={18} aria-hidden="true" /><span className="flex-1 text-sm">Skills</span></button>
         <button type="button" className={css.row} aria-current={view === 'repeats'} onClick={() => onView('repeats')}><Repeat2 size={18} aria-hidden="true" /><span className="flex-1 text-sm">Repeating jobs</span></button>
         <button type="button" className={css.row} aria-current={view === 'knows'} onClick={() => onView('knows')}><BookOpen size={18} aria-hidden="true" /><span className="flex-1 text-sm">What they know</span></button>
+        {choices?.isAdmin && <button type="button" className={css.row} aria-current={view === 'tools'} onClick={() => onView('tools')}><Wrench size={18} aria-hidden="true" /><span className="flex-1 text-sm">Tools</span></button>}
       </div>
       <Computers />
     </aside>

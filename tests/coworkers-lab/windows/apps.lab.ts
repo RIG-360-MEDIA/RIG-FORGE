@@ -16,6 +16,7 @@ import { Approvals } from '../../../lib/coworkers/approvals'
 import { Gate, type GateAnswer } from '../../../lib/coworkers/gate'
 import { CommandSender, Link, type SignedRequest } from '../../../lib/coworkers/link'
 import { issueTicket } from '../../../lib/coworkers/ticket'
+import { shownSchema } from '../../../lib/coworkers/shown'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { appTools } from '../../../lib/coworkers/tools-apps'
 import { keep, openFile } from '../../../lib/coworkers/files'
@@ -75,6 +76,7 @@ before(async () => {
     if (where === 'pair') { const p = await link.pair(b); out = p.ok ? p : null }
     if (where === 'hello') out = await link.hello(signed('hello'))
     if (where === 'next') out = await link.next(signed('next'), b.session, 2000)
+    if (where === 'shown') out = await link.shown(signed('shown'), shownSchema.parse(b))
     if (where === 'result') out = await link.result(signed('result'), b.session, b.commandId, { status: b.status, result: b.result })
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
   })())
@@ -350,6 +352,29 @@ test('a command signed by someone else, one that is too late, and one sent twice
   await put(worker.privateKey, {}, 'same-one')
   await put(worker.privateKey, {}, 'same-one')
   assert.deepEqual((await l.soon(n + 1)).slice(n), ['zoom'], 'the good one ran once')
+})
+
+test('showing how in a program: what was pressed is noted, never the words typed; nothing leaves before Finish', { skip, timeout: 180_000 }, async () => {
+  const j = await job()
+  const w = await open(j)
+  assert.equal((await tell({ do: 'watch', program: 'notepad' })).ok, false, 'only a ticked program')
+  assert.deepEqual(await tell({ do: 'watch', program: 'mail' }), { ok: true })
+  await sleep(1500)
+  await fill(j, w, 'To', 'client@example.com')
+  // The mouse is the owner's: the test only says where it would have been pressed.
+  for (const name of ['Archive', 'Password', 'To', 'Zoom']) assert.deepEqual(await tell({ do: 'point', window: String(w), name }), { ok: true }, name)
+  await sleep(1500)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerShown"`)).length, 0)
+  assert.deepEqual(await tell({ do: 'finish' }), { ok: true })
+  assert.ok(said.some((x) => /Sent\. Read it in Forge/.test(x)), said.slice(-4).join())
+  const [row] = await t.q<{ place: string; steps: Array<{ how: string; what: string }> }>(`SELECT * FROM "CoworkerShown"`)
+  assert.equal(row!.place, 'Mail')
+  assert.deepEqual(row!.steps.map((x) => [x.how, x.what]), [['open', ''], ['fill', 'To'], ['press', 'Archive'], ['press', 'Zoom']])
+  assert.ok(!JSON.stringify(row).includes('client@example.com') && !JSON.stringify(row).includes('do-not-read'))
+  assert.deepEqual(await tell({ do: 'watch', program: 'mail' }), { ok: true })
+  await sleep(800)
+  await tell({ do: 'drop' })
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerShown"`)).length, 1)
 })
 
 test('pause on the PC stops everything at once; go on lets it work again', { skip, timeout: 120_000 }, async () => {

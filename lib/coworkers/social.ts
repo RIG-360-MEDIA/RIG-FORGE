@@ -3,16 +3,11 @@ import { z } from 'zod'
 
 import { OutboundError } from './outbound'
 import type { PluginFetcher } from './plugin-client'
+import { PLATFORMS, SOCIAL_ADDRESS, type Platform } from './platforms'
 import { keyOf, type Plugin } from './plugins'
 import { NotDoneError } from './tools'
 
-export const PLATFORMS = {
-  facebook: { name: 'Facebook page', chars: 5000, publish: true },
-  // Instagram only takes a picture from a public web address, and Forge does not put firm files on one.
-  instagram: { name: 'Instagram', chars: 2200, publish: false },
-} as const
-export type Platform = keyof typeof PLATFORMS
-export const SOCIAL_ADDRESS = 'https://graph.facebook.com/v23.0/'
+export { PLATFORMS }
 
 export interface Post { id: string; text: string; at: string; link: string | null; likes: number | null; comments: number | null; shares: number | null }
 export interface Comment { id: string; by: string | null; text: string; at: string }

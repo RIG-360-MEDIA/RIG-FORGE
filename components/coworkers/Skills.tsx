@@ -7,16 +7,17 @@ import { cn } from '@/components/ui/cn'
 import { MAX_SKILL, MAX_TOPIC, MAX_WHEN } from '@/lib/coworkers/sizes'
 import { readSkillFile } from '@/lib/coworkers/skill-file'
 
-import { api, type ChosenSkill, type SkillLists } from './api'
+import { api, type ChosenSkill, type ShownRow, type SkillLists } from './api'
 import css from './coworkers.module.css'
 import Face from './Face'
 import { Plain } from './Knows'
+import ShownList from './ShownList'
 
 interface Draft { name: string; useWhen: string; steps: string; old: boolean; scope: 'me' | 'firm' }
 const EMPTY: Draft = { name: '', useWhen: '', steps: '', old: false, scope: 'me' }
 
 /** Ways of working: Forge's, the person's and the company's. Pick one to start a job with it. */
-export default function Skills({ onUse }: { onUse: (s: ChosenSkill) => void }) {
+export default function Skills({ onUse, onMake }: { onUse: (s: ChosenSkill) => void; onMake: (s: ShownRow) => void }) {
   const [data, setData] = useState<SkillLists | null>(null)
   const [words, setWords] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -75,6 +76,7 @@ export default function Skills({ onUse }: { onUse: (s: ChosenSkill) => void }) {
           <span className="flex gap-2"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy}>Save</button><button type="button" className={css.pill} onClick={() => setDraft(null)}>Cancel</button></span>
         </form>
       )}
+      {!draft && <ShownList onMake={onMake} />}
       {asked.map((s) => (
         <article key={s.id} className={cn(css.card, css.wide, 'mt-4')}>
           <p className="pb-1 text-[13px] text-[color:var(--soft)]">{s.scope === 'firm' ? `${s.by} suggests this for the company` : 'A coworker wrote this down'}{s.fromOutside && '. It had read text from a website, file or email, so check it'}</p>

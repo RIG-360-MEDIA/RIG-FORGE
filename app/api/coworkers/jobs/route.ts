@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export const GET = route(async (c) => ({ jobs: await c.desk.jobs(c.who), waiting: await c.desk.waiting(c.who) }))
 
-const start = z.object({ goal: z.string().min(1).max(MAX_GOAL), coworkerId: z.string().max(100), modelId: z.string().max(200), projectId: z.string().max(60).nullable().optional(), skillId: z.string().max(60).nullable().optional(), files: z.array(z.string().max(60)).max(MAX_PER_MESSAGE).optional() }).strict()
+const start = z.object({ goal: z.string().min(1).max(MAX_GOAL), coworkerId: z.string().max(100), modelId: z.string().max(200), projectId: z.string().max(60).nullable().optional(), skillId: z.string().max(60).nullable().optional(), shownId: z.string().max(60).nullable().optional(), files: z.array(z.string().max(60)).max(MAX_PER_MESSAGE).optional() }).strict()
 export const POST = route(async (c, body) => {
   const r = await c.desk.start(c.who, body)
   return r.ok ? { id: r.id } : refused(r.why)

@@ -10,10 +10,12 @@ import Composer from './Composer'
 import css from './coworkers.module.css'
 import Face from './Face'
 import Knows from './Knows'
+import MateForm from './MateForm'
 import Repeats from './Repeats'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
 import Talk from './Talk'
+import Tools from './Tools'
 import YesCard from './YesCard'
 
 const REFRESH_MS = 2000
@@ -29,6 +31,7 @@ const IDEAS: Record<string, string[]> = {
   w07: ['What setback does this plot need: ', 'Check this design against the bylaws: '],
   w08: ['Find a free hour this week with: ', 'Write an email to: ', 'What is in my unread email?'],
   w09: ['Make a proposal like our last resort one, for: ', 'Which proposals are still waiting for an answer?'],
+  w11: ['Draft a post about a finished project', 'What are people saying under our latest post?', 'Which posts did best this month?'],
   w10: ['Read the open Word document and list what is missing', 'Put these figures in the open Excel sheet: '],
 }
 
@@ -43,6 +46,7 @@ export default function CoworkersDesk() {
   const [idea, setIdea] = useState<{ text: string } | null>(null)
   const [side, setSide] = useState(false)
   const [view, setView] = useState<View | null>(null)
+  const [edit, setEdit] = useState<string | null>(null)
   const [project, setProject] = useState('')
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -97,7 +101,7 @@ export default function CoworkersDesk() {
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
     <div className={css.page}>
-      <SideBar view={view} onView={(v) => { show(null); setView(v) }} choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setView(v) }} choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
       <section aria-label={view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
@@ -110,7 +114,9 @@ export default function CoworkersDesk() {
           {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} onChanged={() => void refresh()} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
-          {view === 'skills' && <Skills onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
+          {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
+          {view === 'tools' && <Tools />}
+          {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
           {view === 'repeats' && choices && <Repeats choices={choices} onJob={show} />}
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
@@ -119,7 +125,7 @@ export default function CoworkersDesk() {
                 <div className={cn('flex flex-col items-center gap-3 text-center', css.come)} key={who.id}>
                   <Face id={who.id} size={88} />
                   <h2 className="text-balance pt-1 text-[2rem] font-medium leading-tight tracking-tight">What should get done?</h2>
-                  <p className="text-[color:var(--soft)]">{who.name}. {who.does}.</p>
+                  <p className="text-[color:var(--soft)]">{who.name}. {who.does}.{who.id.startsWith('own-') && <> <button type="button" className={css.text} onClick={() => { setEdit(who.id); setView('mate') }}>Change</button></>}</p>
                   <ul className="flex flex-wrap justify-center gap-2 pt-3">
                     {(IDEAS[who.id] ?? []).map((i) => <li key={i}><button type="button" className={css.idea} onClick={() => setIdea({ text: i })}>{i.replace(/:\s*$/, '…')}</button></li>)}
                   </ul>

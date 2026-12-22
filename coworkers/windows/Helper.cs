@@ -117,6 +117,22 @@ class Link {
     Save();
   }
 
+  /// Learning by watching: started and ended by the person here. Kept until Forge has it, so a lost connection loses nothing.
+  public Watch watch; Step[] shown; string shownPlace;
+  public void Show_(string id, string name) { if (watch != null) throw new Refused("already-watching"); shown = null; watch = new Watch(Rules(), id, name); }
+  public string Finish(bool keep) {
+    if (watch != null) { shown = watch.End(); shownPlace = watch.place; watch = null; }
+    if (!keep || shown == null || shown.Length < 2) { var none = keep; shown = null; return none ? "Nothing was noted, so nothing was sent." : "Thrown away."; }
+    var body = new { place = shownPlace, steps = shown };
+    Dictionary<string, object> got;
+    // The other link may have used a later number at the same moment; a second try gets a newer one.
+    try { got = Ask(s.link, "shown", body); } catch (Refused401) { got = Ask(s.link, "shown", body); }
+    if (!true.Equals(got["kept"])) return "You have 20 of these in Forge already. Delete some there, then press Finish again.";
+    shown = null;
+    return "Sent. Read it in Forge, under Skills, before a coworker sees it.";
+  }
+  public bool Waiting { get { return watch != null || shown != null; } }
+
   static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
 
   Dictionary<string, object> Ask(LinkInfo l, string path, object body) {
@@ -268,7 +284,23 @@ class Screen_ : Form {
     foreach (var c in Catalog.All) {
       var id = c.Item2.id; var there = File.Exists(c.Item2.path);
       var box = Put(new CheckBox { Text = there ? c.Item1 : c.Item1 + " (not on this PC)", AutoSize = true, Enabled = there, Checked = there && link.s.programs.Contains(id) }, 4);
-      box.CheckedChanged += (a, b) => { link.s.programs = box.Checked ? link.s.programs.Concat(new[] { id }).Distinct().ToList() : link.s.programs.Where(x => x != id).ToList(); link.Save(); };
+      box.CheckedChanged += (a, b) => { link.s.programs = box.Checked ? link.s.programs.Concat(new[] { id }).Distinct().ToList() : link.s.programs.Where(x => x != id).ToList(); link.Save(); if (!link.Waiting) BeginInvoke((Action)Fill); };
+    }
+    Say("Show a coworker how", true, 4).Margin = new Padding(0, 16, 0, 4);
+    if (link.Waiting) {
+      var n = Say("");
+      Action count = () => { n.Text = link.watch == null ? "Not sent yet." : "Watching " + link.watch.place + ". Steps noted: " + link.watch.Count; };
+      count();
+      if (link.watch != null) link.watch.onStep = () => { if (IsHandleCreated) BeginInvoke(count); };
+      Action<bool> end = keep => { string x; try { x = link.Finish(keep); } catch (Exception) { x = "Forge cannot be reached. Nothing is lost: press Finish again."; } Fill(); MessageBox.Show(this, x, "Forge Helper"); };
+      Press_("Finish", () => end(true));
+      Press_("Throw away", () => end(false));
+    } else {
+      Say("It notes what you press and which boxes you fill in that one program, never what you type.");
+      foreach (var c in Catalog.All.Where(x => link.s.programs.Contains(x.Item2.id) && File.Exists(x.Item2.path))) {
+        var it = c;
+        Press_("Show how in " + it.Item1, () => { try { link.Show_(it.Item2.id, it.Item1); } catch (Refused e) { MessageBox.Show(this, e.Message, "Forge Helper"); } Fill(); });
+      }
     }
     Say("Folders they may look in and save to", true, 4).Margin = new Padding(0, 16, 0, 4);
     foreach (var f in link.s.folders.ToArray()) { var dir = f; Say(dir, false, 2); Press_("Remove", () => { link.s.folders = link.s.folders.Where(x => x != dir).ToList(); link.Save(); Fill(); }); }
@@ -298,6 +330,9 @@ static class Start {
         if (r["do"] == "connect") { lab.Connect(r["address"], r["code"], r["name"]); worker.Start(); }
         if (r["do"] == "pause") lab.paused = true;
         if (r["do"] == "go") lab.paused = false;
+        if (r["do"] == "watch") lab.Show_(r["program"], "Mail");
+        if (r["do"] == "point") { var h = new IntPtr(int.Parse(r["window"])); var e = new UIA.CUIAutomation8().ElementFromHandle(h).FindFirst(UIA.TreeScope.TreeScope_Subtree, new UIA.CUIAutomation8().CreatePropertyCondition(Fact.Name, r["name"])); var b = e.CurrentBoundingRectangle; lab.watch.PressAt((b.left + b.right) / 2, (b.top + b.bottom) / 2); }
+        if (r["do"] == "finish" || r["do"] == "drop") Console.WriteLine(j.Serialize(new { said = lab.Finish(r["do"] == "finish") }));
         if (r["do"] == "forget") lab.Forget();
         Console.WriteLine(j.Serialize(new { ok = true }));
       } catch (Exception e) { Console.WriteLine(j.Serialize(new { ok = false, why = e.Message })); }

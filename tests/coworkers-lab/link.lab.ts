@@ -15,6 +15,7 @@ import { chromium, type BrowserContext, type Page } from '@playwright/test'
 import { Approvals } from '../../lib/coworkers/approvals'
 import { Gate, type GateAnswer } from '../../lib/coworkers/gate'
 import { CommandSender, Link, type SignedRequest } from '../../lib/coworkers/link'
+import { shownSchema } from '../../lib/coworkers/shown'
 import { ToolRegistry } from '../../lib/coworkers/tools'
 import { browserTools } from '../../lib/coworkers/tools-browser'
 import { issueTicket } from '../../lib/coworkers/ticket'
@@ -63,6 +64,7 @@ before(async () => {
     if (where === 'pair') { const p = await link.pair(b); out = p.ok ? p : null }
     if (where === 'hello') out = await link.hello(signed('hello'))
     if (where === 'next') out = await link.next(signed('next'), b.session, 3000)
+    if (where === 'shown') out = await link.shown(signed('shown'), shownSchema.parse(b))
     if (where === 'result') out = await link.result(signed('result'), b.session, b.commandId, { status: b.status, result: b.result })
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
   })())
@@ -205,6 +207,52 @@ for (const [page, values, says] of TRICKS) {
     assert.equal(openTabs(), 0)
   })
 }
+
+test('showing how: presses and boxes are noted, never what was typed, never a password box or a press by the page itself', { skip, timeout: 120_000 }, async () => {
+  const page = await ctx.newPage()
+  await page.goto(`${at}/teach?client=Meera`)
+  const begin = async () => { await popup.reload(); await page.bringToFront(); await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click()); await popup.waitForFunction(() => /do your work|page/.test(document.getElementById('said')!.textContent ?? '')) }
+  await page.getByLabel('Before').fill('not watched yet')
+  await page.keyboard.press('Tab')
+  await begin()
+  await page.getByLabel('Client name').fill('Meera Joshi')
+  await page.getByLabel('Password').fill('Lotus99')
+  await page.getByLabel('One-time code').fill('482913')
+  await page.getByLabel('City').focus()
+  await page.keyboard.press('P')
+  await page.getByLabel('Urgent').check()
+  await page.locator('#notes').click()
+  await page.keyboard.type('Secret remark')
+  await page.getByRole('button', { name: 'Add line' }).click()
+  await page.getByRole('link', { name: 'Next page' }).click()
+  await page.waitForURL(/teach2/)
+  await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Issue drawings' }).click()
+  const other = await ctx.newPage()
+  await other.goto(`${at}/teach`)
+  await other.getByRole('button', { name: 'Add line' }).click()
+  await other.close()
+  await page.waitForTimeout(300)
+  await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''))
+  const [row] = await t.q<{ place: string; steps: Array<{ how: string; what: string; where: string }> }>(`SELECT * FROM "CoworkerShown"`)
+  assert.deepEqual(row!.steps.map((s) => [s.how, s.what]), [['open', ''], ['fill', 'Client name'], ['choose', 'City'], ['tick', 'Urgent'], ['fill', 'Notes'], ['press', 'Add line'], ['press', 'Next page'], ['open', ''], ['press', 'Issue drawings']])
+  const all = JSON.stringify(row)
+  for (const w of ['Meera', 'Lotus99', '482913', 'Pune', 'Secret remark', 'client=', 'Hacked', 'not watched']) assert.ok(!all.includes(w), `${w} was sent`)
+  // Ended: nothing is noted any more, and nothing is left on this computer.
+  await page.getByRole('button', { name: 'Issue drawings' }).click()
+  assert.equal(await popup.evaluate(() => (globalThis as unknown as { chrome: { storage: { session: { get: (k: string) => Promise<object> } } } }).chrome.storage.session.get('watch').then((x) => JSON.stringify(x))), '{}')
+  // Thrown away: Forge hears nothing. A forbidden site cannot be shown at all.
+  await begin()
+  await page.getByRole('button', { name: 'Issue drawings' }).click()
+  await popup.evaluate(() => (document.getElementById('drop') as HTMLButtonElement).click())
+  await popup.waitForFunction(() => /Thrown/.test(document.getElementById('said')!.textContent ?? ''))
+  await page.goto(`${forgeAt}/x`).catch(() => {})
+  await begin()
+  assert.match(await popup.locator('#said').innerText(), /Not on this page/)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerShown"`)).length, 1)
+  await page.close()
+})
 
 test('wrong steps by the coworker: refused or stopped, never sent', { skip, timeout: 120_000 }, async () => {
   const j = await job()

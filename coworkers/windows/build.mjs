@@ -18,7 +18,7 @@ export function buildGuard(out, lab = false, source = 'coworkers/windows/Guard.c
     execFileSync(path.join(tmp, 'Interop.exe'), [tmp])
     const link = [path.join(tmp, 'UIA.dll')]
     compile(source, out, { lab, link })
-    if (helper) compile([source, process.env.COWORKERS_HELPER_SOURCE || 'coworkers/windows/Helper.cs', process.env.COWORKERS_FILES_SOURCE || 'coworkers/windows/Files.cs'], helper, { lab, link, main: 'Start', window: !lab })
+    if (helper) compile([source, process.env.COWORKERS_HELPER_SOURCE || 'coworkers/windows/Helper.cs', process.env.COWORKERS_FILES_SOURCE || 'coworkers/windows/Files.cs', process.env.COWORKERS_WATCH_SOURCE || 'coworkers/windows/Watch.cs'], helper, { lab, link, main: 'Start', window: !lab })
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

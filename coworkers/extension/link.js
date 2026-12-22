@@ -60,6 +60,9 @@ export async function disconnect() {
 }
 export const linked = async () => { const l = await saved(); return l ? { origin: l.origin, name: l.name } : null }
 
+/** Sends what the person showed on this computer. */
+export const sendShown = (shown) => ask('shown', shown)
+
 let turn = Promise.resolve()
 /** Requests go one at a time, so their numbers arrive in order. */
 function ask(path, body) {
