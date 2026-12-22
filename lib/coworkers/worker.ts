@@ -68,7 +68,7 @@ export class Worker {
     this.stopping = true
   }
 
-  async run(idleMs = 1000): Promise<void> {
+  async keepGoing(idleMs = 1000): Promise<void> {
     while (!this.stopping) if (!(await this.tick())) await new Promise((r) => setTimeout(r, idleMs))
   }
 }

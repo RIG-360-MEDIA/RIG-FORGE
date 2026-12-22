@@ -1,0 +1,67 @@
+/** The worker's settings, checked before it starts. A missing one stops it with its name, never its value. */
+import { createPrivateKey, createPublicKey } from 'node:crypto'
+
+import type { TicketKey, TicketKeys } from './ticket'
+
+export interface WorkerSettings {
+  orgIds: string[]
+  keys: TicketKeys
+  commandKey: string
+  forgeHosts: string[]
+  /** Our own search service. Null: searching says it is not set up. */
+  searchUrl: string | null
+  atOnce: number
+  modelPlaces: number
+  /** A stored key by its name, such as "openai" for COWORKERS_KEY_OPENAI. */
+  modelKey: (ref: string) => string | null
+}
+
+const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+
+export function readSettings(env: Readonly<Record<string, string | undefined>>): { ok: true; settings: WorkerSettings } | { ok: false; problems: string[] } {
+  const problems: string[] = []
+  const need = (name: string, ok: boolean, why: string): void => { if (!ok) problems.push(`${name} ${why}`) }
+  /** `name:base64` */
+  const ticketKey = (v: string): TicketKey | null => {
+    const [kid, secret] = [v.slice(0, v.indexOf(':')), Buffer.from(v.slice(v.indexOf(':') + 1), 'base64')]
+    return kid && secret.length >= 32 ? { kid, secret } : null
+  }
+  const count = (name: string, fallback: number, max: number): number => {
+    const n = env[name] ? Number(env[name]) : fallback
+    need(name, Number.isInteger(n) && n >= 1 && n <= max, `must be a whole number from 1 to ${max}`)
+    return n
+  }
+  need('DATABASE_URL', Boolean(env.DATABASE_URL), 'is missing')
+  const orgIds = list(env.COWORKERS_ORG_IDS)
+  need('COWORKERS_ORG_IDS', orgIds.length > 0, 'is missing: which firms may use coworkers')
+  const forgeHosts = list(env.COWORKERS_FORGE_HOSTS)
+  need('COWORKERS_FORGE_HOSTS', forgeHosts.length > 0, "is missing: Forge's own addresses")
+  const current = ticketKey(env.COWORKERS_TICKET_KEY ?? '')
+  need('COWORKERS_TICKET_KEY', current !== null, 'must be name:key, with a key of at least 32 bytes in base64')
+  const previous = list(env.COWORKERS_TICKET_KEYS_OLD).map(ticketKey)
+  need('COWORKERS_TICKET_KEYS_OLD', previous.every((k) => k !== null), 'has a key that cannot be read')
+  const commandKey = env.COWORKERS_COMMAND_PRIVATE_KEY ?? ''
+  need('COWORKERS_COMMAND_PRIVATE_KEY', isPair(commandKey, env.COWORKERS_COMMAND_KEY), 'is missing, or is not the other half of COWORKERS_COMMAND_KEY')
+  const searchUrl = env.COWORKERS_SEARCH_URL || null
+  need('COWORKERS_SEARCH_URL', searchUrl === null || /^https?:\/\/[^/@]+(\/|$)/.test(searchUrl), 'is not a web address')
+  const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
+  const modelPlaces = count('COWORKERS_MODEL_PLACES', 2, 50)
+  if (problems.length > 0 || !current) return { ok: false, problems }
+  return {
+    ok: true,
+    settings: {
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, atOnce, modelPlaces,
+      modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || null : null),
+    },
+  }
+}
+
+/** Computers trust the public half only, so a wrong pair would make every command fail later. */
+function isPair(priv: string, pub: string | undefined): boolean {
+  try {
+    const key = createPrivateKey({ key: Buffer.from(priv, 'base64'), format: 'der', type: 'pkcs8' })
+    return !pub || createPublicKey(key).export({ format: 'der', type: 'spki' }).equals(Buffer.from(pub, 'base64'))
+  } catch {
+    return false
+  }
+}
