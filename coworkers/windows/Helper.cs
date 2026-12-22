@@ -159,7 +159,8 @@ class Link {
       try {
         if (paused) throw new Refused("paused-by-person");
         var a = c["args"] as Dictionary<string, object> ?? new Dictionary<string, object>();
-        result = new Guard(Rules()).Carry((string)c["what"], a, effect); status = "done"; // made afresh, so a tick taken away counts at once
+        var what = (string)c["what"]; var rules = Rules();
+        result = what.StartsWith("pc.") ? PcFiles.Carry(what, a, effect, rules.folders, Path.Combine(Path.GetDirectoryName(file), "parts")) : new Guard(rules).Carry(what, a, effect); status = "done"; // made afresh, so a tick taken away counts at once
       }
       catch (Refused e) { status = "failed"; why = e.Message; }
       catch (Exception e) { status = effect ? "unsure" : "failed"; why = e is TimeoutException ? "took-too-long" : "not-answering"; }
@@ -264,7 +265,7 @@ class Screen_ : Form {
       var box = Put(new CheckBox { Text = there ? c.Item1 : c.Item1 + " (not on this PC)", AutoSize = true, Enabled = there, Checked = there && link.s.programs.Contains(id) }, 4);
       box.CheckedChanged += (a, b) => { link.s.programs = box.Checked ? link.s.programs.Concat(new[] { id }).Distinct().ToList() : link.s.programs.Where(x => x != id).ToList(); link.Save(); };
     }
-    Say("Folders they may open and save in", true, 4).Margin = new Padding(0, 16, 0, 4);
+    Say("Folders they may look in and save to", true, 4).Margin = new Padding(0, 16, 0, 4);
     foreach (var f in link.s.folders.ToArray()) { var dir = f; Say(dir, false, 2); Press_("Remove", () => { link.s.folders = link.s.folders.Where(x => x != dir).ToList(); link.Save(); Fill(); }); }
     Press_("Add a folder", () => {
       using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK && Path.GetPathRoot(d.SelectedPath) != d.SelectedPath) { link.s.folders = link.s.folders.Concat(new[] { d.SelectedPath }).Distinct().ToList(); link.Save(); Fill(); }

@@ -1,0 +1,82 @@
+/**
+ * Folders on the person's own PC, through Forge Helper (F12). Only the folders the person ticked there. Finding and
+ * fetching change nothing. Saving, copying, moving and the bin each need a yes; one yes can cover a whole list, shown in
+ * full. Nothing is ever replaced, and deleting always means the Windows bin.
+ */
+import { createHash, randomUUID } from 'node:crypto'
+
+import { z } from 'zod'
+
+import type { CoworkerDb } from './db'
+import { keep, MAX_FILE, openFile } from './files'
+import type { CommandSender } from './link'
+import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
+
+const PART = 512 * 1024
+const path = z.string().min(4).max(240).describe('Full path, such as C:\\Work\\plan.pdf')
+const seen = z.string().max(60).describe('The seen value from pc.list or pc.search')
+const many = z.array(z.strictObject({ from: path, to: path.describe('Full new path, with the same ending'), seen })).min(1).max(100)
+const entry = z.object({ path: z.string(), bytes: z.number(), changed: z.string(), seen: z.string() })
+const listed = z.object({ folders: z.array(z.string()), files: z.array(entry), more: z.boolean() })
+const manyDone = z.object({ done: z.number(), notDone: z.array(z.object({ number: z.number(), why: z.string() })) })
+const saveArgs = z.strictObject({ file: z.string().max(60).describe('A file id'), name: z.string().max(120).describe('The name of that file, as listed'), path: path.describe('Full path to save it as') })
+
+export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef[] {
+  const ask = async <T>(ctx: ToolContext, what: string, args: unknown, effect: boolean, shape: z.ZodType<T>): Promise<T> => {
+    const out = shape.safeParse(await cfg.sender.send(ctx, 'windows', what, args, effect))
+    if (out.success) return out.data
+    if (effect) throw new Error('unreadable-answer')
+    throw new NotDoneError('unreadable-answer')
+  }
+  const look = { label: 'private' as const, outsideText: true }
+  const changed = { label: 'private' as const, outsideText: false }
+  return [{
+    id: 'pc', name: 'Your folders',
+    actions: {
+      list: defineAction({
+        risk: 'R', describe: 'List a folder on the person’s PC. null = the folders you may use.', args: z.strictObject({ folder: z.string().max(240).nullable() }), summary: (a) => (a.folder ? `Look in ${a.folder}` : 'See which folders you may use'),
+        run: async (a, ctx) => ({ result: await ask(ctx, 'pc.list', a, false, listed), ...look }),
+      }),
+      search: defineAction({
+        risk: 'R', describe: 'Find files by words in their name, in the allowed folders.', args: z.strictObject({ words: z.string().min(1).max(200) }), summary: (a) => `Look for "${a.words}" on your PC`,
+        run: async (a, ctx) => ({ result: await ask(ctx, 'pc.search', a, false, z.object({ files: z.array(entry), more: z.boolean() })), ...look }),
+      }),
+      get: defineAction({
+        risk: 'R', describe: 'Bring a file from the PC into this job, to read or work on. Gives a file id. The one on the PC stays as it is.', args: z.strictObject({ path }), summary: (a) => `Bring in ${a.path}`,
+        run: async (a, ctx) => {
+          const parts: Buffer[] = []
+          const shape = z.object({ data: z.string(), bytes: z.number(), seen: z.string(), last: z.boolean() })
+          for (let part = 0, was = ''; ; part++) {
+            const p = await ask(ctx, 'pc.read', { path: a.path, part, seen: was }, false, shape)
+            parts.push(Buffer.from(p.data, 'base64'))
+            if (p.last || (part + 1) * PART > MAX_FILE) {
+              if (parts.reduce((n, b) => n + b.length, 0) !== p.bytes) throw new NotDoneError('file-changed')
+              break
+            }
+            was = p.seen
+          }
+          const k = await keep(cfg.db, ctx, 'computer', a.path, Buffer.concat(parts))
+          if (!k.ok) throw new NotDoneError(k.why)
+          return { result: { file: k.file.id, name: k.file.name, bytes: k.file.size }, ...look }
+        },
+      }),
+      save: defineAction({
+        risk: 'C', describe: 'Save a file of this job into a folder on the PC. It never replaces a file.', args: saveArgs, summary: (a) => `Save ${a.name} as ${a.path}`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
+        run: async (a, ctx) => {
+          const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.file))
+          // The person said yes to the name on the card, so it must be this file's name.
+          if (!f || f.name !== a.name) throw new NotDoneError('no-such-file')
+          if (!a.path.toLowerCase().endsWith(`.${f.type}`)) throw new NotDoneError('another-kind-of-file')
+          const id = randomUUID()
+          for (let part = 0; part * PART < f.bytes.length; part++) await ask(ctx, 'pc.part', { id, part, data: f.bytes.subarray(part * PART, (part + 1) * PART).toString('base64') }, false, z.object({ kept: z.number() }))
+          const sha256 = createHash('sha256').update(f.bytes).digest('hex')
+          return { result: await ask(ctx, 'pc.save', { id, path: a.path, sha256 }, true, z.object({ saved: z.string(), bytes: z.number() })), ...changed }
+        },
+      }),
+      copy: defineAction({ risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.copy', a, true, manyDone), ...changed }) }),
+      move: defineAction({ risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.move', a, true, manyDone), ...changed }) }),
+      folder: defineAction({ risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, run: async (a, ctx) => ({ result: await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() })), ...changed }) }),
+      bin: defineAction({ risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: z.strictObject({ files: z.array(z.strictObject({ path, seen })).min(1).max(100) }), summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.bin', a, true, manyDone), ...changed }) }),
+    },
+  }]
+}

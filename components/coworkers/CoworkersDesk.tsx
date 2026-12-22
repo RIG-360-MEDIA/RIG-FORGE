@@ -20,6 +20,7 @@ const IDEAS: Record<string, string[]> = {
   w01: ['Fill in the permit form from the project details', 'Find three fire door suppliers and compare them', 'Work out the plot area from these sizes: '],
   w02: ['Fill in this form for me: ', 'Look at this form and tell me what it needs: '],
   w03: ['Find the latest parking rules for my city, with sources', 'Compare three suppliers of: '],
+  w04: ['Find the latest site plan in my folders', 'Tidy my drawings folder by project'],
   w05: ['Turn this file into a clean Word document', 'Join these PDFs and add page numbers', 'Make a fee table in Excel from: '],
   w10: ['Read the open Word document and list what is missing', 'Put these figures in the open Excel sheet: '],
 }

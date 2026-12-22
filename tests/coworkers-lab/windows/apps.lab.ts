@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
@@ -18,6 +18,8 @@ import { CommandSender, Link, type SignedRequest } from '../../../lib/coworkers/
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { appTools } from '../../../lib/coworkers/tools-apps'
+import { keep, openFile } from '../../../lib/coworkers/files'
+import { pcTools } from '../../../lib/coworkers/tools-pc'
 import { fakeVerify, freshDatabase, keys, skip, type TestDb } from '../../integration/coworkers/harness'
 import { Lab, sleep } from './lab'
 
@@ -83,7 +85,7 @@ before(async () => {
   mkdirSync(home)
   writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ link: null, counter: 0, done: [], programs: [], folders: [l.folder], lab: [{ id: 'mail', path: l.mail, level: 'full', free: ['button:zoom:Zoom'], never: [] }] }))
   const sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
-  gate = new Gate({ db: t.db, tools: new ToolRegistry(appTools(sender)), keys, stillHere: async () => true })
+  gate = new Gate({ db: t.db, tools: new ToolRegistry([...appTools(sender), ...pcTools({ db: t.db, sender })]), keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
 })
 after(async () => {
@@ -103,6 +105,7 @@ async function job() {
   // The person gave these in their request.
   await gate.rememberFromPerson('firm-a', jobId, ['client@example.com', 'thief@example.com'])
   const act = (action: string, args: unknown): Promise<GateAnswer> => gate.request({ ticket, tool: 'apps', action, args, requestKey: randomUUID() })
+  const pc = (action: string, args: unknown): Promise<GateAnswer> => gate.request({ ticket, tool: 'pc', action, args, requestKey: randomUUID() })
   const need = async <T>(action: string, args: unknown): Promise<T> => {
     const a = await act(action, args)
     assert.equal(a.status, 'done', JSON.stringify(a))
@@ -116,7 +119,7 @@ async function job() {
     assert.equal(ok.ok, true, JSON.stringify(ok))
     return gate.executeApproved(who.orgId, id)
   }
-  return { jobId, act, need, yes }
+  return { jobId, act, pc, need, yes }
 }
 type Win = { window: number; title: string; seen: string; program: string; filled: Record<string, string>; items: Array<{ key: string; role: string; name: string; press?: string; value?: string }> }
 type J = Awaited<ReturnType<typeof job>>
@@ -142,6 +145,100 @@ test('a wrong code connects nothing; the right one does; the PC shows as connect
   assert.deepEqual(await tell({ do: 'connect', address: at, code, name: 'Desk PC' }), { ok: true })
   await until('connected', () => last() === 'Connected')
   assert.deepEqual((await link.computers(who)).map((c) => [c.kind, c.name, c.online]), [['windows', 'Desk PC', true]])
+})
+
+type Found = { path: string; bytes: number; seen: string }
+const got = <T>(a: GateAnswer): T => { assert.equal(a.status, 'done', JSON.stringify(a)); return (a as { result: T }).result }
+const why = (a: GateAnswer): string => { assert.equal(a.status, 'failed', JSON.stringify(a)); return JSON.stringify(a) }
+/** Asks, checks that nothing happens before the yes, then says yes. */
+const agreed = async (j: J, action: string, args: unknown): Promise<GateAnswer> => {
+  const a = await j.pc(action, args)
+  assert.equal(a.status, 'waiting', JSON.stringify(a))
+  return j.yes((a as { actionId: string }).actionId)
+}
+const P = (...x: string[]) => path.join(l.folder, ...x)
+
+test('folders: only ticked ones, found by name, and brought in whole and unchanged', { skip, timeout: 240_000 }, async () => {
+  const j = await job()
+  mkdirSync(P('Plans', 'old'), { recursive: true })
+  const big = Buffer.alloc(1_300_000, 'नमूना site plan ')
+  writeFileSync(P('Plans', 'site plan v2.txt'), big)
+  writeFileSync(P('Plans', 'old', 'Site Plan v1.txt'), 'old')
+  writeFileSync(path.join(l.dir, 'secret site plan.txt'), 'outside')
+  const top = got<{ folders: string[]; files: Found[] }>(await j.pc('list', { folder: null }))
+  assert.deepEqual([top.folders, top.files], [[l.folder], []])
+  const inside = got<{ folders: string[]; files: Found[] }>(await j.pc('list', { folder: P('Plans') }))
+  assert.deepEqual([inside.folders, inside.files.map((f) => [f.path, f.bytes])], [[P('Plans', 'old')], [[P('Plans', 'site plan v2.txt'), big.length]]])
+  const hits = got<{ files: Found[] }>(await j.pc('search', { words: 'SITE plan' }))
+  assert.deepEqual(hits.files.map((f) => f.path).sort(), [P('Plans', 'old', 'Site Plan v1.txt'), P('Plans', 'site plan v2.txt')])
+  const f = got<{ file: string; bytes: number }>(await j.pc('get', { path: P('Plans', 'site plan v2.txt') }))
+  assert.ok((await t.db.tx((q) => openFile(q, who.orgId, j.jobId, f.file)))!.bytes.equals(big), 'three parts join up to the same file')
+  // Every way out of the ticked folder.
+  for (const bad of [l.dir, `${l.folder}\\..`, `${l.folder}\\Plans\\..\\..`, 'C:\\Windows', '\\\\server\\share', `${l.folder}2`]) why(await j.pc('list', { folder: bad }))
+  for (const bad of [path.join(l.dir, 'secret site plan.txt'), `${l.folder}\\..\\secret site plan.txt`, `${P('Plans', 'site plan v2.txt')}:hidden`, `${l.folder}\\Plans\\site plan v2.txt.`]) why(await j.pc('get', { path: bad }))
+  symlinkSync(l.dir, P('way out'), 'junction')
+  why(await j.pc('get', { path: P('way out', 'secret site plan.txt') }))
+  why(await j.pc('list', { folder: P('way out') }))
+  assert.equal(got<{ files: Found[] }>(await j.pc('search', { words: 'secret' })).files.length, 0, 'a link out of the folder is not followed')
+})
+
+test('saving: waits for the yes, arrives whole, never replaces, never makes a program', { skip, timeout: 240_000 }, async () => {
+  const j = await job()
+  const bytes = Buffer.alloc(1_100_000, 'report line\n')
+  const k = await keep(t.db, { ...who, jobId: j.jobId, actionId: randomUUID() }, 'coworker', 'Report.txt', bytes)
+  assert.ok(k.ok)
+  const args = { file: k.file.id, name: 'Report.txt', path: P('Report.txt') }
+  const a = await j.pc('save', args)
+  assert.equal(a.status, 'waiting')
+  assert.equal(existsSync(P('Report.txt')), false)
+  got(await j.yes((a as { actionId: string }).actionId))
+  assert.ok(readFileSync(P('Report.txt')).equals(bytes))
+  assert.deepEqual(readdirSync(path.join(home, 'parts')), [], 'nothing is left waiting')
+  writeFileSync(P('Report.txt'), 'the person changed this')
+  assert.match(why(await agreed(j, 'save', args)), /name-is-taken/)
+  assert.equal(readFileSync(P('Report.txt'), 'utf8'), 'the person changed this')
+  assert.match(why(await agreed(j, 'save', { ...args, name: 'Holiday.txt', path: P('b.txt') })), /no-such-file/, 'the card must name the real file')
+  assert.match(why(await agreed(j, 'save', { ...args, path: P('b.exe') })), /another-kind-of-file/)
+  assert.match(why(await agreed(j, 'save', { ...args, path: path.join(l.dir, 'b.txt') })), /folder-not-approved/)
+  assert.match(why(await agreed(j, 'save', { ...args, path: P('way out', 'b.txt') })), /folder-not-approved/)
+  assert.equal(existsSync(path.join(l.dir, 'b.txt')), false)
+  const other = await job()
+  assert.match(why(await agreed(other, 'save', { ...args, path: P('c.txt') })), /no-such-file/, 'a file of another job')
+})
+
+test('tidying: one yes for the whole list; a changed, taken or renamed-to-a-program file is left alone', { skip, timeout: 240_000 }, async () => {
+  const j = await job()
+  mkdirSync(P('Tidy'))
+  for (const n of ['a.txt', 'b.txt', 'c.txt', 'd.txt']) writeFileSync(P('Tidy', n), n)
+  got(await agreed(j, 'folder', { path: P('Tidy', 'Done') }))
+  assert.ok(statSync(P('Tidy', 'Done')).isDirectory())
+  writeFileSync(P('Tidy', 'Done', 'b.txt'), 'already here')
+  const seen = Object.fromEntries(got<{ files: Found[] }>(await j.pc('list', { folder: P('Tidy') })).files.map((f) => [path.basename(f.path), f.seen]))
+  const one = (n: string, to: string) => ({ from: P('Tidy', n), to: P('Tidy', 'Done', to), seen: seen[n] })
+  const a = await j.pc('move', { files: [one('a.txt', 'a.txt'), one('b.txt', 'b.txt'), one('c.txt', 'c.txt'), one('d.txt', 'd.exe')] })
+  writeFileSync(P('Tidy', 'c.txt'), 'changed after the card')
+  utimesSync(P('Tidy', 'c.txt'), new Date(), new Date(Date.now() + 5000))
+  assert.deepEqual(got(await j.yes((a as { actionId: string }).actionId)), { done: 1, notDone: [{ number: 2, why: 'name-is-taken' }, { number: 3, why: 'file-changed' }, { number: 4, why: 'another-kind-of-file' }] })
+  assert.deepEqual(readdirSync(P('Tidy')).sort(), ['Done', 'b.txt', 'c.txt', 'd.txt'])
+  assert.equal(readFileSync(P('Tidy', 'Done', 'b.txt'), 'utf8'), 'already here')
+  got(await agreed(j, 'copy', { files: [one('b.txt', 'b2.txt')] }))
+  assert.equal(readFileSync(P('Tidy', 'Done', 'b2.txt'), 'utf8'), 'b.txt')
+  assert.ok(existsSync(P('Tidy', 'b.txt')))
+})
+
+test('the bin: needs the yes, takes only the file on the card, and a no changes nothing', { skip, timeout: 240_000 }, async () => {
+  const j = await job()
+  writeFileSync(P('forge-lab-bin-test.txt'), 'x')
+  writeFileSync(P('keep.txt'), 'x')
+  const f = got<{ files: Found[] }>(await j.pc('search', { words: 'forge-lab-bin-test' })).files[0]!
+  assert.match(why(await agreed(j, 'bin', { files: [{ path: f.path, seen: 'other' }] })), /file-changed/)
+  const waiting = await j.pc('bin', { files: [{ path: f.path, seen: f.seen }] })
+  assert.equal(waiting.status, 'waiting')
+  await sleep(500)
+  assert.ok(existsSync(f.path))
+  got(await j.yes((waiting as { actionId: string }).actionId))
+  assert.equal(existsSync(f.path), false)
+  assert.ok(existsSync(P('keep.txt')))
 })
 
 test('writing an email in a program: nothing goes without the yes, exactly the card goes with it, once', { skip, timeout: 240_000 }, async () => {

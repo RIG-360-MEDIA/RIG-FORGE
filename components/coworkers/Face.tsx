@@ -11,6 +11,7 @@ const FACES: Record<string, { colour: string; d: string; look: [number, number] 
   // A quatrefoil: looks in four directions.
   w03: { colour: '#2fa37c', d: 'M50 4a24 24 0 0 1 23.5 23A24 24 0 0 1 96 50a24 24 0 0 1-22.5 23A24 24 0 0 1 50 96a24 24 0 0 1-23.5-23A24 24 0 0 1 4 50a24 24 0 0 1 22.5-23A24 24 0 0 1 50 4z', look: [5, -4] },
   // A wide screen, softly rounded.
+  w04: { colour: '#8f6be8', d: 'M12 24c0-7 4-11 11-11h14c4 0 6 1 8 4l5 6h27c7 0 11 4 11 11v40c0 8-4 12-12 12H24c-8 0-12-4-12-12z', look: [2, 6] },
   w05: { colour: '#e0a526', d: 'M30 10h30c4 0 7 1 10 4l12 12c3 3 4 6 4 10v40c0 9-5 14-14 14H30c-9 0-14-5-14-14V24c0-9 5-14 14-14z', look: [-2, 6] },
   w10: { colour: '#d9548f', d: 'M20 17c20-5 40-5 60 0 9 2 15 9 16 18 2 10 2 20 0 30-1 9-7 16-16 18-20 5-40 5-60 0-9-2-15-9-16-18-2-10-2-20 0-30 1-9 7-16 16-18z', look: [-4, -2] },
 }
