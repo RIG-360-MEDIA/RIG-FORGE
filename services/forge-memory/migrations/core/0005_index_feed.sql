@@ -108,7 +108,7 @@ BEGIN
   mine AS (
     INSERT INTO index_claim AS k (build_id, hash, token, until)
     SELECT b, free.hash, gen_random_uuid(), now() + make_interval(mins => minutes) FROM free
-    ON CONFLICT (build_id, hash) DO UPDATE
+    ON CONFLICT ON CONSTRAINT index_claim_pkey DO UPDATE
       SET token = gen_random_uuid(), until = EXCLUDED.until, tries = k.tries + 1
       WHERE k.until < now()
     RETURNING k.hash, k.token)
@@ -200,8 +200,9 @@ BEGIN
 END
 $$;
 
--- "Look at this file again", used by the nightly compare.
-CREATE FUNCTION index_again (hs text[], why text)
+-- "Look at this file again", used by the nightly compare. After a restore from an older copy the index may hold
+-- higher counters than the database; "above" lifts the counter over what was found there, or the fix would be ignored.
+CREATE FUNCTION index_again (hs text[], why text, above bigint[] DEFAULT NULL)
   RETURNS int
   LANGUAGE plpgsql
   SECURITY DEFINER
@@ -210,8 +211,9 @@ CREATE FUNCTION index_again (hs text[], why text)
 DECLARE
   k int;
 BEGIN
-  INSERT INTO index_job (hash, why) SELECT DISTINCT x, left(index_again.why, 60) FROM unnest(hs) x;
+  INSERT INTO index_job (hash, why) SELECT DISTINCT x, left(index_again.why, 60) FROM unnest(hs) x ORDER BY x;
   GET DIAGNOSTICS k = ROW_COUNT;
+  UPDATE index_file f SET n = greatest(f.n, a.n + 1) FROM unnest(hs, above) a (hash, n) WHERE a.hash = f.hash AND a.n >= f.n;
   RETURN k;
 END
 $$;

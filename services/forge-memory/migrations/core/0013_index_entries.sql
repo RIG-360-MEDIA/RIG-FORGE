@@ -60,10 +60,41 @@ CREATE FUNCTION index_files (b bigint)
     LEFT JOIN index_done d ON d.build_id = b AND d.hash = f.hash
 $$;
 
+CREATE FUNCTION index_files_one (h text)
+  RETURNS TABLE (n bigint)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT f.n FROM index_file f WHERE f.hash = h
+$$;
+
+-- Which firm is this? The index is marked with it, so a copy of the database cannot write to another one's index.
+CREATE FUNCTION index_home ()
+  RETURNS TABLE (firm_id text)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  SELECT f.firm_id FROM firm_info f
+$$;
+
+-- Vectors by text and model. Not in backups: they can always be made again.
+CREATE UNLOGGED TABLE vector_cache (
+  model text NOT NULL,
+  body_hash text NOT NULL,
+  v real[] NOT NULL,
+  PRIMARY KEY (model, body_hash)
+);
+
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 
+GRANT SELECT, INSERT ON vector_cache TO forge_worker;
+
 GRANT EXECUTE ON FUNCTION take_index, finish_index, fail_index, index_may_empty, index_open, index_again,
-  index_entries, index_files TO forge_worker;
+  index_entries, index_files, index_files_one, index_home TO forge_worker;
 
 GRANT EXECUTE ON FUNCTION allow_emptying, index_open TO forge_checker;
 
