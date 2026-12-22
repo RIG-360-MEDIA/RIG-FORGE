@@ -12,9 +12,10 @@ import type { DoorAnswer, ModelAsk, ModelMessage, ModelReply } from './model-doo
 import type { Think } from './model-settings'
 import { impossibleSteps, openSteps, planAfter, planNote, type Plan } from './plan'
 import { parseArgs, shapeArgs, tidyReply } from './repair'
+import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
-import { closingCheck, describe, FINISH, FINISH_TOOL, finishTool, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, REASONS, shownFor, sortedJson, stamp, toModelName } from './words'
+import { askedNote, closingCheck, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, personsWords, REASONS, shownFor, sortedJson, stamp, toModelName } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -25,11 +26,19 @@ export interface EngineTool {
   risk?: Risk
   sideBySide?: boolean
 }
-export interface Said { text: string; at?: Date }
+/** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
+export interface Said { text: string; more?: string; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 export interface EngineInput {
   instructions: string
+  /** What the person asked, or the brief of the coworker that asked for help. */
   goal: string
+  /** What Forge adds to it: ways of working, what is remembered, the files. */
+  more?: string
+  /** Who wrote the goal. A helper's task comes from another coworker, and never has the weight of the person's own words. */
+  from?: 'person' | 'coworker'
+  /** For a helper: what the person wrote and the limits they set, copied by the program. */
+  brought?: Brought | null
   /** When the person asked. "Tomorrow" is counted from here. */
   askedAt?: Date
   tools: readonly EngineTool[]
@@ -40,12 +49,16 @@ export interface EngineInput {
   give?: readonly string[]
 }
 
+export interface Brought { said: string[]; limits: string[] }
+
 export interface EngineDoors {
   askModel: (requestKey: string, ask: ModelAsk) => Promise<DoorAnswer>
   /** With `onlyAsk` the gate may put the question to the person, but starts nothing (`not-asked`). */
   act: (requestKey: string, tool: string, action: string, args: unknown, onlyAsk?: boolean) => Promise<GateAnswer>
   /** What the person wrote, to be read at this place of the talk. The same place always gives the same messages. */
   hear?: (place: number, answer: string | null) => Promise<readonly Said[]>
+  /** Limits the person set, to be kept with the job: for its helpers, for the person to see, and for later checks. */
+  keepLimits?: (limits: readonly string[]) => Promise<void>
   /** Which of these helpers are still at work. One whose result was already read at that step counts as ready for ever. */
   openHelpers?: (asked: ReadonlyArray<{ step: string; jobId: string }>) => Promise<readonly string[]>
 }
@@ -70,7 +83,6 @@ const MAX_CHECKS = 2
 const MAX_PIECES = 4
 const SIDE_BY_SIDE = 4
 const DEFAULT_CONTEXT = 60_000
-const NOTE_ROOM = 900
 /** Less than this for the talk itself, and no work is possible. */
 const LEAST_ROOM = 2_500
 /** The time is told again when this much has passed since it was last told. */
@@ -84,7 +96,10 @@ interface Step extends Ran { step: string; about: string; why: string | null }
 interface StepOut { line: Line; helper?: string; waiting?: string; end?: EngineResult; note?: () => string | null; at?: string }
 type Call = ModelReply['toolCalls'][number]
 
-export const runEngine = (input: EngineInput, doors: EngineDoors): Promise<EngineResult> => new Run(input, doors).go()
+/** The model is away while something was asked in passing. The job waits and does the same again. */
+class ModelAway extends Error {}
+
+export const runEngine = (input: EngineInput, doors: EngineDoors): Promise<EngineResult> => new Run(input, doors).go().catch((e: unknown): EngineResult => { if (e instanceof ModelAway) return { state: 'later', why: 'model-away' }; throw e })
 
 class Run {
   private readonly byName: ReadonlyMap<string, EngineTool>
@@ -112,6 +127,10 @@ class Run {
   private answer = ''
   private kept: { facts: string[]; said: string[]; skills: string[] } = { facts: [], said: [], skills: [] }
   private told: number
+  /** What was asked, in the asker's own words, newest last. */
+  private asked: string[]
+  /** The person's limits, word for word. */
+  private limits: string[]
   /** How hard to think next: deep at the start, after the person wrote and at the last look, less when an answer was cut off. */
   private think: Think = 'deep'
 
@@ -123,23 +142,50 @@ class Run {
     this.canRead = this.byName.has('results__read')
     this.left = input.maxTurns ?? MAX_TURNS
     this.told = input.askedAt?.getTime() ?? 0
-    const goal = input.askedAt ? `${input.goal}\n\n(Written on ${stamp(input.askedAt)}.)` : input.goal
+    const helper = input.from === 'coworker'
+    const goal = `${helper ? 'This task comes from the coworker who leads this job, not from the person.\n\n' : ''}${input.goal}${input.more ?? ''}${input.askedAt ? `\n\n(Written on ${stamp(input.askedAt)}.)` : ''}`
+    this.asked = [input.goal]
+    this.limits = [...(input.brought?.limits ?? [])]
     this.head = [
       { m: { role: 'system', text: [HOUSE_RULES, ...(own.length > 0 ? [HOW_TO_WORK] : []), input.instructions].join('\n\n') } },
-      { m: { role: 'user', text: goal }, person: true },
+      { m: { role: 'user', text: goal }, person: !helper },
+      ...(input.brought?.said.length ? [{ m: { role: 'user' as const, text: personsWords(input.brought.said) }, person: true }] : []),
     ]
     const context = input.contextTokens ?? DEFAULT_CONTEXT
     this.answerRoom = Math.min(MAX_ANSWER, Math.floor(context / 5))
     this.shown = shownFor(context)
     this.most = roomFor(context, this.answerRoom)
-    this.fixed = talkSize(this.head) + tokensOf(JSON.stringify(this.tools)) + NOTE_ROOM
+    this.fixed = talkSize(this.head) + tokensOf(JSON.stringify(this.tools))
     this.given = this.head.map((l) => l.m.text)
   }
 
-  private get room(): Room { return { most: Math.floor(this.most / this.scale), fixed: this.fixed } }
+  private get room(): Room { return { most: Math.floor(this.most / this.scale), fixed: this.fixed + tokensOf(this.note()) } }
+
+  /** Always last, so the talk before it stays still: what was asked, the limits, the plan. */
+  private note(): string {
+    // After a result only. What Forge or the person said last must stay the last word.
+    const last = this.lines.at(-1)
+    return [...(last && (last.step !== undefined || last.m.role === 'tool') ? [askedNote(this.asked, this.limits, this.input.from === 'coworker')] : []), ...(this.plan ? [planNote(this.plan)] : [])].filter(Boolean).join('\n\n')
+  }
+
+  /** Finds the limits in what the person wrote. The word list always looks; in a long message the model looks too. */
+  private async learn(key: string, text: string): Promise<void> {
+    if (this.tools.length === 0) return
+    let more: string[] = []
+    if (text.length > ASK_FROM) {
+      const said = await this.doors.askModel(key, { messages: [{ role: 'system', text: LIMIT_RULES }, { role: 'user', text: `<data>\n${middle(text, 12_000).replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>` }], tools: [], maxOutput: 800, think: 'off' })
+      if (!said.ok && said.why === 'model-away') throw new ModelAway()
+      if (said.ok) more = quotedLimits(tidyReply(said.reply, [], this.given).text, text)
+    }
+    const found = tidy([...limitsIn(text), ...more])
+    if (found.length === 0) return
+    this.limits = withMore(this.limits, found)
+    await this.doors.keepLimits?.(found)
+  }
 
   async go(): Promise<EngineResult> {
     if (this.room.most - this.fixed < LEAST_ROOM) return { state: 'blocked', why: 'too-long-for-model', message: 'This is too long for the chosen model. Choose a model that can read more, or put the long text in a file.' }
+    if (this.input.from !== 'coworker') await this.learn('w0', this.input.goal)
     for (let turn = 1; ; turn++) {
       const end = await this.turn(turn)
       if (end) return end
@@ -172,10 +218,11 @@ class Run {
   }
 
   private async askModel(key: string): Promise<DoorAnswer> {
-    const note = this.plan ? [{ role: 'user' as const, text: planNote(this.plan) }] : []
+    const words = this.note()
+    const note = words ? [{ role: 'user' as const, text: words }] : []
     const said = await this.doors.askModel(key, { messages: [...this.talk(), ...note], tools: this.tools, maxOutput: this.answerRoom, think: this.think })
     this.think = 'normal'
-    const guess = this.fixed + talkSize(this.lines)
+    const guess = this.room.fixed + talkSize(this.lines)
     // A count far below the guess is most likely only the part that was not in the model's own memory.
     if (said.ok && guess > 1000 && said.reply.tokensIn > guess * 0.6) this.scale = Math.min(3, Math.max(0.85, said.reply.tokensIn / guess))
     return said
@@ -193,7 +240,13 @@ class Run {
   private async hear(place: number, answer: string | null): Promise<boolean> {
     const said = (await this.doors.hear?.(place, answer)) ?? []
     if (said.length === 0) return false
-    this.push(...said.map((s): Line => ({ m: { role: 'user', text: s.text + (s.at ? this.timeNote(s.at) : '') }, person: true })))
+    this.push(...said.map((s): Line => ({ m: { role: 'user', text: (s.from ? FROM_LEAD : '') + s.text + (s.more ?? '') + (s.at ? this.timeNote(s.at) : '') }, person: s.from === undefined })))
+    this.asked = [...this.asked, ...said.map((s) => s.text)]
+    for (const [i, s] of said.entries()) {
+      if (s.from) continue
+      if (s.drops?.length) this.limits = this.limits.filter((l) => !s.drops!.includes(l))
+      else await this.learn(`w${place}${i > 0 ? `n${i}` : ''}`, s.text)
+    }
     this.watch = new ProgressWatch()
     this.think = 'deep'
     this.empty = 0
@@ -270,12 +323,12 @@ class Run {
     const did = this.steps.filter(hasEffect)
     const trouble = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName))
     const missing = (this.input.give ?? []).filter((n) => !finish?.values[n])
-    const first = this.checks === 0 && (did.length > 0 || trouble.length > 0)
+    const first = this.checks === 0 && (did.length > 0 || trouble.length > 0 || (this.limits.length > 0 && this.steps.length > 0))
     if (!finish?.stuck && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise)) {
       this.checks += 1
       this.think = 'deep'
       this.answer = text
-      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing }))
+      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits }))
       return null
     }
     const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong)

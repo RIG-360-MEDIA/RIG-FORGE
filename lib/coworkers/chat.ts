@@ -30,7 +30,7 @@ export function typedAddresses(text: string): string[] {
   return [...new Set(found.filter((a) => URL.canParse(a)))].slice(0, 100)
 }
 
-export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = []): Promise<SayResult> {
+export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = []): Promise<SayResult> {
   const text = raw.trim()
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
   return db.tx(async (q): Promise<SayResult> => {
@@ -46,7 +46,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
       const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])`, who.orgId, who.userId, FINISHED)
       if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
     }
-    const messageId = await addMessage(q, who.orgId, jobId, 'person', text, null, now)
+    const messageId = await addMessage(q, who.orgId, jobId, 'person', text, null, now, drops)
     if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
     await rememberKnown(q, who.orgId, jobId, typedAddresses(text))
     await q(
@@ -57,7 +57,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
       who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS,
     )
     await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
-    const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now)
+    const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
     await closeQuestions(q, who, [jobId, ...team], now)
     return { ok: true, reopened }
   }).catch((e: unknown) => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' as const }; throw e })
@@ -67,14 +67,14 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
  * While the head waits for its helpers it cannot read anything, so what the person writes goes to everyone who is still
  * working. They all see the same words, marked as sent to the whole team.
  */
-async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: string, text: string, now: Date): Promise<string[]> {
+async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: string, text: string, now: Date, drops: readonly string[]): Promise<string[]> {
   const helpers = await q<{ id: string }>(
     `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2
        UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
      SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND NOT "status" = ANY($3::text[]) ORDER BY "createdAt", "id" FOR UPDATE`, orgId, jobId, FINISHED)
   const files = helpers.length > 0 ? await filesNote(q, orgId, jobId, messageId) : ''
   for (const h of helpers) {
-    await addMessage(q, orgId, h.id, 'person', `The person wrote this to the whole team while you were working. Follow it where it touches your part:\n${text}${files}`, null, now)
+    await addMessage(q, orgId, h.id, 'person', `The person wrote this to the whole team while you were working. Follow it where it touches your part:\n${text}${files}`, null, now, drops)
     await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", (SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $3)) WHERE "organizationId" = $1 AND "id" = $2`, orgId, h.id, jobId)
     await rememberKnown(q, orgId, h.id, typedAddresses(text))
   }
@@ -91,17 +91,17 @@ async function closeQuestions(q: Query, who: Person, jobIds: readonly string[], 
 }
 
 /** `turn` null means not read yet. A coworker's answer is kept once per step, however often the engine runs. */
-export async function addMessage(q: Query, orgId: string, jobId: string, role: 'person' | 'coworker' | 'note', text: string, turn: number | null, now: Date): Promise<string> {
+export async function addMessage(q: Query, orgId: string, jobId: string, role: 'person' | 'coworker' | 'note' | 'asks', text: string, turn: number | null, now: Date, drops: readonly string[] = []): Promise<string> {
   const id = randomUUID()
   await q(
-    `INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt") VALUES ($1,$2,$3,$4,$5,$6::int,$7::timestamptz) ON CONFLICT DO NOTHING`,
-    id, orgId, jobId, role, text, turn, now.toISOString(),
+    `INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","drops") VALUES ($1,$2,$3,$4,$5,$6::int,$7::timestamptz,$8::text[]) ON CONFLICT DO NOTHING`,
+    id, orgId, jobId, role, text, turn, now.toISOString(), [...drops],
   )
   return id
 }
 
 export async function unread(q: Query, orgId: string, jobId: string): Promise<boolean> {
-  return (await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" IS NULL LIMIT 1`, orgId, jobId)).length > 0
+  return (await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" IS NULL LIMIT 1`, orgId, jobId)).length > 0
 }
 
 /**
@@ -115,12 +115,32 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     if (place > job.heard) {
       const fresh = await unread(q, orgId, jobId)
       if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, place)
-      if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" IS NULL`, orgId, jobId, place)
+      if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" IS NULL`, orgId, jobId, place)
       if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string; createdAt: Date }>(`SELECT "id", "text", "createdAt" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null }>(`SELECT "id", "text", "createdAt", "role", "drops" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
-    for (const r of rows) out.push({ text: r.text + (await filesNote(q, orgId, jobId, r.id)), at: r.createdAt })
+    for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
     return out
   })
+}
+
+/** What the person set as limits in this job, for its helpers, its checks and the page. */
+export const limitsOf = (q: Query, orgId: string, rootId: string): Promise<Array<{ id: string; quote: string }>> =>
+  q(`SELECT "id","quote" FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "jobId" = $2 AND "goneAt" IS NULL ORDER BY "createdAt","id"`, orgId, rootId)
+
+export async function keepLimits(q: Query, orgId: string, rootId: string, limits: readonly string[], now: Date): Promise<void> {
+  for (const [i, l] of limits.entries()) {
+    // One that was taken back stays so when an older step is run again.
+    await q(`INSERT INTO "CoworkerLimit" ("id","organizationId","jobId","quote","createdAt") VALUES ($1,$2,$3,$4,$5::timestamptz) ON CONFLICT ("organizationId","jobId",md5("quote")) DO NOTHING`, randomUUID(), orgId, rootId, l, new Date(now.getTime() + i).toISOString())
+  }
+}
+
+/** The person takes a limit back. The coworkers hear it as a message, at a fixed place, like all else the person says. */
+export async function dropLimit(db: CoworkerDb, who: Person, jobId: string, limitId: string, now = new Date()): Promise<SayResult> {
+  const [l] = await db.tx((q) => q<{ quote: string }>(
+    `UPDATE "CoworkerLimit" l SET "goneAt" = $5::timestamptz FROM "CoworkerJob" j WHERE l."organizationId" = $1 AND l."jobId" = $2 AND l."id" = $3 AND l."goneAt" IS NULL AND j."id" = l."jobId" AND j."organizationId" = $1 AND j."userId" = $4 RETURNING l."quote"`,
+    who.orgId, jobId, limitId, who.userId, now.toISOString()))
+  if (!l) return { ok: false, why: 'no-such-job' }
+  return say(db, who, jobId, `You no longer have to keep to this: "${l.quote}"`, now, [], [l.quote])
 }

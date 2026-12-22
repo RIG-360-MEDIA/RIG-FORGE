@@ -11,6 +11,8 @@ export interface PolicyInput {
   outsideFirm: boolean
   /** Outgoing values the person did not give and search did not return. */
   unknownOutgoing: number
+  /** Of those, the ones that are more than words to search for: addresses, files, messages. */
+  unknownPlaces: number
   /** An admin's live allow rule matches this person, tool, action and place. */
   allowRule: boolean
   /** The same change or send was already asked for, done, or may have been done, in this job. */
@@ -32,7 +34,8 @@ export function decide(i: PolicyInput): PolicyDecision {
   // Something leaves for outside the firm: treated as a send whatever the tool's label says.
   if (i.risk === 'C' && i.outsideFirm) return { kind: 'ask', why: i.repeat ? 'repeat' : 'send', needsStepUp: true, seniorUserId: senior }
   if (senior) return { kind: 'ask', why: 'senior', needsStepUp: true, seniorUserId: senior }
-  const leaving = labelRank(i.label) >= labelRank('private') && i.sawOutsideText && i.unknownOutgoing > 0
+  // Work data may be searched for in plain words. An address, file or message it did not get from anywhere is asked about.
+  const leaving = i.sawOutsideText && ((labelRank(i.label) >= labelRank('private') && i.unknownOutgoing > 0) || (labelRank(i.label) >= labelRank('work') && i.unknownPlaces > 0))
   if (leaving) return { kind: 'ask', why: 'leaving-check', needsStepUp: true, seniorUserId: null }
   if (i.risk === 'C') {
     if (i.repeat) return { kind: 'ask', why: 'repeat', needsStepUp: false, seniorUserId: null }

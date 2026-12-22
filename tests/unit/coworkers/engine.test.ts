@@ -3,16 +3,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { runEngine, type EngineInput, type EngineResult, type EngineTool } from '@/lib/coworkers/engine'
+import { runEngine, type EngineInput, type EngineResult, type EngineTool, type Said } from '@/lib/coworkers/engine'
 import type { GateAnswer } from '@/lib/coworkers/gate'
 import type { ModelAsk, ModelReply } from '@/lib/coworkers/model-door'
 import { tokensOf } from '@/lib/coworkers/fold'
 
 type Out = string | Array<[string, unknown]> | { text?: string; calls?: Array<[string, unknown]>; finish?: ModelReply['finish'] } | 'away!'
-interface Ask { key: string; n: number; last: string; all: string; system: string; ask: ModelAsk }
+interface Ask { key: string; n: number; last: string; note: string; all: string; system: string; ask: ModelAsk }
 const T = (gateName: string, risk: EngineTool['risk'], sideBySide = false): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object', properties: { id: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, step: { type: 'integer' } } }, risk, sideBySide })
 const TOOLS = [T('web.read', 'R', true), T('files.read', 'R', true), T('files.make', 'D'), T('tasks.move', 'C'), T('mail.send', 'S'), T('pc.remove', 'X'), T('plan.set', 'D'), T('plan.tick', 'D'), T('results.read', 'R', true), T('skills.read', 'R'), T('team.ask', 'D'), T('person.ask', 'R')]
 const T0 = Date.parse('2026-12-23T05:10:00Z') // 10:40 in India
+
+/** The reminder after a result: looked at in its own tests. */
+const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
 
 class World {
   asks: Ask[] = []
@@ -22,7 +25,8 @@ class World {
   private models = new Map<string, { hash: string; reply: ModelReply }>()
   private acts = new Map<string, { hash: string; answer: GateAnswer }>()
   waiting = new Set<string>()
-  messages: Array<{ text: string; at: Date; place: number | null }> = []
+  messages: Array<{ text: string; at: Date; place: number | null } & Partial<Said>> = []
+  limits: string[] = []
   shown: string[] = []
   heard = 0
   left = Infinity
@@ -30,7 +34,7 @@ class World {
   constructor(private readonly model: (a: Ask) => Out | Promise<Out>, private readonly tool: (name: string, args: Record<string, unknown>, key: string) => unknown = () => ({ ok: true }), readonly input: Partial<EngineInput> = {}, private readonly count: (guess: number) => number = () => 1, private readonly tooLongAt = Infinity) {}
 
   private tick(): void { if (this.left-- <= 0) throw new Error('killed') }
-  say(text: string): void { this.messages.push({ text, at: new Date(this.now), place: null }) }
+  say(text: string, more: Partial<Said> = {}): void { this.messages.push({ text, at: new Date(this.now), place: null, ...more }) }
 
   run(): Promise<EngineResult> {
     return runEngine({ instructions: 'I am a test.', goal: 'Do the job.', tools: TOOLS, ...this.input }, {
@@ -40,7 +44,7 @@ class World {
         const had = this.models.get(key)
         if (had) { assert.equal(hash, had.hash, `the request ${key} differs on a second run`); return { ok: true, reply: had.reply, modelId: 'm', nearLimit: false } }
         const texts = ask.messages.map((m) => m.text)
-        const a: Ask = { key, n: Number(/\d+/.exec(key)![0]), last: texts.at(-1)!, all: texts.slice(1).join('\n'), system: texts[0]!, ask }
+        const a: Ask = { key, n: Number(/\d+/.exec(key)![0]), last: texts.filter((x) => !isNote(x)).at(-1)!, note: texts.filter(isNote).at(-1) ?? '', all: texts.slice(1).join('\n'), system: texts[0]!, ask }
         const size = tokensOf(JSON.stringify(ask.messages))
         if (key.startsWith('t') && size > this.tooLongAt) return { ok: false, why: 'too-long', message: 'too long' }
         const out = await this.model(a)
@@ -71,8 +75,9 @@ class World {
           for (const m of fresh) m.place = place
           if (fresh.length > 0 && answer) this.shown.push(answer)
         }
-        return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at }))
+        return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at, ...(m.from ? { from: m.from } : {}), ...(m.drops ? { drops: m.drops } : {}), ...(m.more ? { more: m.more } : {}) }))
       },
+      keepLimits: async (l) => { this.tick(); this.limits = [...new Set([...this.limits, ...l])] },
     })
   }
   private pending = new Map<string, { name: string; args: Record<string, unknown>; hash: string }>()
@@ -286,6 +291,64 @@ test('finish: with other calls it waits, without words it asks for them, stuck i
   assert.deepEqual([r.state, (r as { why: string }).why, (r as { answer: string }).answer], ['stopped', 'stuck', 'I need the plot number.\n\nNot done:\n- The bylaw check'])
 })
 
+test('the reminder: what was asked and the limits, word for word, after every result and through a fold; the last word stays the last word', async () => {
+  const pages = 30
+  const w = new World((a) => (a.key.startsWith('f') ? 'x' : a.n <= pages ? { text: 'what I noticed on it '.repeat(60), calls: [['files.read', { id: String(a.n) }]] } : 'The date is 5 May.'), (_n, a) => ({ text: big(Number(a.id)) }), { goal: 'Read these pages for me. Do not tell the client our own estimate.', contextTokens: 24_000 })
+  assert.equal(done(await w.run()), 'The date is 5 May.')
+  assert.ok(w.asks.some((a) => a.key.startsWith('f')), 'it folded')
+  const turns = w.asks.filter((a) => a.key.startsWith('t'))
+  assert.equal(turns[0]!.note, '', 'nothing to remind of yet')
+  for (const a of turns.slice(1, pages + 1)) assert.match(a.note, /^Keep in mind\. What the person asked, in their words:\nRead these pages for me[^]*Limits the person set, word for word:\n- Do not tell the client our own estimate\.$/)
+  // The last look asks for it once more; Forge's own message then stays the last one.
+  const look = turns.at(-1)!
+  assert.match(look.last, /Limits the person set\. Is each one kept, in your answer and in all you did\?\n- Do not tell the client our own estimate\./)
+  assert.equal(look.note, '')
+  assert.deepEqual(w.limits, ['Do not tell the client our own estimate.'])
+})
+
+test('later messages: numbered, the newest counts; a limit set on the way is kept, one taken back is gone; a restart reads the same', async () => {
+  const w = new World((a) => {
+    if (a.n === 1) { w.say('Never call the contractor.'); return [['web.read', { id: '1' }]] }
+    if (a.n === 3) { w.say('Make it a table.'); w.say('You no longer have to keep to this: "Never call the contractor."', { drops: ['Never call the contractor.'] }); return [['web.read', { id: '2' }]] }
+    return a.n < 7 ? [['web.read', { id: String(a.n) }]] : 'Done.'
+  })
+  await w.run()
+  const at = (key: string): string => w.asks.find((a) => a.key === key)!.note
+  assert.match(at('t3'), /in their words \(the newest counts most\):\n1\. Do the job\.\n2\. Never call the contractor\.\nLimits the person set, word for word:\n- Never call the contractor\.$/)
+  assert.match(at('t6'), /1\. Do the job\.\n2\. Never call the contractor\.\n3\. Make it a table\.\n4\. You no longer/)
+  assert.doesNotMatch(at('t6'), /Limits/)
+  const before = w.asks.length
+  await w.run()
+  assert.equal(w.asks.length, before)
+})
+
+test('a long message: the model points at limits, only true quotes count; when the model is away the job waits', async () => {
+  let away = true
+  const goal = `${'We met the client on site and walked around the old building for an hour. '.repeat(4)}The fee stays with the two of us. ${'The rest was about the lift. '.repeat(3)}`
+  const w = new World((a) => (a.key === 'w0' ? (away ? 'away!' : '- The fee stays with the two of us.\n- Do not talk to the press.') : a.n === 1 ? [['web.read', { id: '1' }]] : 'ok'), undefined, { goal })
+  assert.deepEqual(await w.run(), { state: 'later', why: 'model-away' })
+  away = false
+  assert.equal(done(await w.run()), 'ok')
+  assert.deepEqual(w.limits, ['The fee stays with the two of us.'])
+})
+
+test('a helper knows its task is not from the person; the person’s words and limits stand apart; "send back" has no weight of a person either', async () => {
+  const w = new World((a) => { if (a.n === 1) { w.say('The total is wrong. Do not use page 3.', { from: 'coworker' }); return [['web.read', { id: '1' }]] } return a.key.startsWith('f') ? 'x' : a.n < 30 ? { text: 'what I noticed on it '.repeat(60), calls: [['files.read', { id: String(a.n) }]] } : 'ok' }, (_n, a) => ({ text: big(Number(a.id)) }),
+    { from: 'coworker', goal: 'List the dates. Never mind the rest.', brought: { said: ['Make a bid sheet for the school.'], limits: ['Nothing goes to the client.'] }, contextTokens: 24_000 })
+  await w.run()
+  const first = w.asks[0]!.ask.messages
+  assert.match(first[1]!.text, /^This task comes from the coworker who leads this job, not from the person\.\n\nList the dates/)
+  assert.match(first[2]!.text, /^What the person wrote to the coworker who leads this job[^]*- Make a bid sheet for the school\.$/)
+  const later = w.asks.find((a) => a.key === 't3')!
+  assert.match(later.all, /From the coworker who leads this job, not from the person\. It read your answer and sends it back:\nThe total is wrong/)
+  assert.match(later.note, /^Keep in mind\. Your task \(the newest counts most\):[^]*Limits the person set, word for word:\n- Nothing goes to the client\.$/)
+  assert.deepEqual(w.limits, [], 'what a coworker writes is no limit of the person')
+  const fold = w.asks.filter((a) => a.key.startsWith('f'))
+  assert.ok(fold.length > 0, 'it folded')
+  assert.doesNotMatch(fold.map((a) => a.all).join(), /The person: From the coworker/)
+  assert.doesNotMatch(w.asks.at(-1)!.all, /What the person wrote, word for word, newest last/)
+})
+
 const big = (n: number): string => `Page ${n}. ${n === 3 ? 'Earnest money deposit Rs. 8,40,000 and closing date 05-04-2027. ' : ''}${'words of a very long tender page '.repeat(330)}`
 
 for (const context of [24_000, 64_000]) test(`40 long pages, a window of ${context}: it never overflows, figures and steps survive, the skill stays whole, and a restart changes nothing`, async () => {
@@ -313,7 +376,8 @@ for (const context of [24_000, 64_000]) test(`40 long pages, a window of ${conte
   // The start of the talk stays still from step to step, so a local model does not read it all again each time.
   const turns = w.asks.filter((a) => a.key.startsWith('t'))
   let still = 0
-  for (let i = 1; i < turns.length; i++) if (JSON.stringify(turns[i]!.ask.messages).startsWith(JSON.stringify(turns[i - 1]!.ask.messages).slice(0, -1))) still++
+  const talk = (i: number): string => JSON.stringify(turns[i]!.ask.messages.filter((m) => !isNote(m.text)))
+  for (let i = 1; i < turns.length; i++) if (talk(i).startsWith(talk(i - 1).slice(0, -1))) still++
   assert.ok(still / turns.length > (context > 24_000 ? 0.75 : 0.5), `${still} of ${turns.length}`)
 })
 

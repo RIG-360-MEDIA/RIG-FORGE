@@ -23,3 +23,18 @@ export function quoteTrouble(claim: string, quote: string, page: string): QuoteT
   const held = new Set(numbersIn(quote))
   return numbersIn(claim).every((n) => held.has(n)) ? null : 'number-not-in-the-quote'
 }
+
+const wordsOf = (s: string): string[] => plainWords(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+/** The first run of `many` words that stands in one of the pages, and not in what is allowed. Null when there is none. */
+export function copiedRun(text: string, pages: Iterable<string>, allowed: readonly string[], many = 8): string | null {
+  const own = new Set(allowed.flatMap((a) => runs(wordsOf(a), many)))
+  const mine = new Set(runs(wordsOf(text), many).filter((r) => !own.has(r)))
+  if (mine.size === 0) return null
+  const starts = new Set([...mine].map((r) => r.slice(0, r.indexOf(' '))))
+  for (const page of pages) {
+    const w = wordsOf(page)
+    for (let i = 0; i + many <= w.length; i++) if (starts.has(w[i]!)) { const r = w.slice(i, i + many).join(' '); if (mine.has(r)) return r }
+  }
+  return null
+}
+const runs = (w: readonly string[], many: number): string[] => Array.from({ length: Math.max(0, w.length - many + 1) }, (_, i) => w.slice(i, i + many).join(' '))

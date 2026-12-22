@@ -173,6 +173,7 @@ export class Gate {
       sawOutsideText: job.sawOutsideText,
       outsideFirm: def.outsideFirm?.(args) ?? false,
       unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
+      unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
       allowRule: rules.allow,
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args)),
       seniorUserId: rules.senior,
@@ -280,6 +281,7 @@ export class Gate {
            WHERE "organizationId" = $1 AND "id" = $2`,
           orgId, job.id, labelRank(parseLabel(outcome.label)), outcome.outsideText ?? true, now.toISOString(),
         )
+        if (outcome.outsideText ?? true) await q(`UPDATE "CoworkerAction" SET "outside" = true WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id)
         await rememberKnown(q, orgId, job.id, outcome.known ?? [])
       }
       await setStatus(q, action, status, why, now, result)

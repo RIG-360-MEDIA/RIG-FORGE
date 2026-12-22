@@ -8,11 +8,15 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
-import { addMessage } from './chat'
+import { addMessage, limitsOf } from './chat'
 import type { CoworkerDb, Query } from './db'
+import type { Brought } from './engine'
 import { rootJob, shortName } from './files'
+import { middle } from './fold'
 import { lockJob, type JobRow } from './gate'
 import { LABELS } from './labels'
+import { limitsIn, withMore } from './limits'
+import { copiedRun } from './quotes'
 import { appendRecord } from './record'
 import { all, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
@@ -25,8 +29,11 @@ const MAX_HELPER_STEPS = 30
 const MAX_AGAIN = 2
 const MAX_AGAIN_STEPS = 15
 const SHOWN_STEPS = 12
-/** This much of the person's own words goes with every brief, so nobody works blind. */
+/** This much of each message of the person goes with every brief, so nobody works blind. */
 const PERSON_WORDS = 1000
+const PERSON_MESSAGES = 4
+/** Enough to hold every page a job can have read lately, and quick to look through. */
+const MOST_OUTSIDE = 5_000_000
 
 type FullJob = JobRow & { goal: string; parentJobId: string | null; modelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; again: number; createdAt: Date }
 
@@ -95,6 +102,7 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
     up = row?.parentJobId ?? null
   }
   if (depth > MAX_DEPTH) throw new NotDoneError('helpers cannot ask for more helpers')
+  await ownWords(q, parent, a.task + (a.doneWhen ?? []).map((d) => `\n${d}`).join(''))
   const goal = await brief(q, a, parent)
   // The same brief again gives the same work back, instead of doing and paying for it twice.
   const [same] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "coworkerId" = $3 AND "goal" = $4 AND NOT "status" IN ('stopped','failed') LIMIT 1`, ctx.orgId, parent.id, a.coworker, goal)
@@ -105,9 +113,10 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
   const at = new Date(now())
   const steps = await takeSteps(q, parent, MAX_HELPER_STEPS)
   await q(
-    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","createdAt","updatedAt","deadlineAt","give")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12::timestamptz,$12::timestamptz,$13::timestamptz,$14::text[])`,
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","createdAt","updatedAt","deadlineAt","give","brought")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12::timestamptz,$12::timestamptz,$13::timestamptz,$14::text[],$15::jsonb)`,
     id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, parent.modelId, at.toISOString(), parent.deadlineAt.toISOString(), [...new Set(a.give ?? [])],
+    JSON.stringify(await fromPerson(q, parent)),
   )
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked', jobId: id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${a.coworker}: ${a.task}` }, at)
   return id
@@ -121,9 +130,10 @@ async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext
   if (!FINISHED.includes(child.status)) throw new NotDoneError('that coworker is still working')
   if (child.statusReason === STOPPED_BY_PERSON) throw new NotDoneError('the person stopped that coworker')
   if (child.again >= MAX_AGAIN) throw new NotDoneError('it was sent back often enough. Do the rest yourself, or say what is missing')
+  await ownWords(q, parent, a.change)
   const steps = await takeSteps(q, parent, MAX_AGAIN_STEPS)
   const at = new Date(now())
-  await addMessage(q, ctx.orgId, child.id, 'person', `The coworker who gave you this task read your answer and sends it back:\n${a.change}`, null, at)
+  await addMessage(q, ctx.orgId, child.id, 'asks', a.change, null, at)
   await q(
     `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "answer" = NULL, "fields" = NULL, "again" = "again" + 1, "maxSteps" = "steps" + $3::int, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean, "updatedAt" = $6::timestamptz
      WHERE "organizationId" = $1 AND "id" = $2`,
@@ -148,8 +158,6 @@ async function brief(q: Query, a: z.infer<typeof askArgs>, parent: FullJob): Pro
   const files = await q<{ id: string; no: number; name: string }>(`SELECT "id","no","name" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("id" = ANY($3::text[]) OR 'f' || "no" = ANY($3::text[])) ORDER BY "no"`, parent.organizationId, root, wanted.map((w) => w.toLowerCase()))
   const lost = wanted.find((w) => !files.some((f) => f.id === w || shortName(f) === w.toLowerCase()))
   if (lost) throw new NotDoneError(`no-such-file: ${lost.slice(0, 60)}`)
-  const [top] = await q<{ goal: string }>(`SELECT "goal" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, parent.organizationId, root)
-  const words = top?.goal ?? ''
   return [
     a.task,
     // Facts may come from pages and files, so they stay marked as data on their way through the team.
@@ -157,8 +165,39 @@ async function brief(q: Query, a: z.infer<typeof askArgs>, parent: FullJob): Pro
     ...(files.length > 0 ? [`Files to use (id, name):\n${files.map((f) => `${shortName(f)} ${JSON.stringify(f.name)}`).join('\n')}`] : []),
     ...(a.doneWhen?.length ? [`It is right when:\n${a.doneWhen.map((d) => `- ${d}`).join('\n')}`] : []),
     ...(a.give?.length ? [`When you finish, give these one by one as well: ${a.give.join(', ')}.`] : []),
-    `This is one part of a bigger job. Do only this part. What the person asked for in all: "${words.length > PERSON_WORDS ? `${words.slice(0, PERSON_WORDS)}…` : words}"`,
+    'This is one part of a bigger job. Do only this part.',
   ].join('\n\n')
+}
+
+/** The person's own words and limits, copied from the job they started. Fixed when the helper is asked, so a second run reads the same. */
+async function fromPerson(q: Query, parent: FullJob): Promise<Brought> {
+  const org = parent.organizationId
+  const root = (await rootJob(q, org, parent.id)) ?? parent.id
+  const [top] = await q<{ goal: string }>(`SELECT "goal" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, org, root)
+  const later = await q<{ text: string; drops: string[] | null }>(`SELECT "text","drops" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' ORDER BY "seq"`, org, root)
+  const said = [top?.goal ?? '', ...later.map((m) => m.text)].filter((t) => t !== '')
+  const gone = new Set(later.flatMap((m) => m.drops ?? []))
+  // The list kept with the job, and once more the word list, for a message the head has not read yet.
+  const limits = withMore((await limitsOf(q, org, root)).map((l) => l.quote), later.filter((m) => !m.drops?.length).flatMap((m) => limitsIn(m.text))).filter((l) => !gone.has(l))
+  const shown = said.length > PERSON_MESSAGES ? [said[0]!, ...said.slice(1 - PERSON_MESSAGES)] : said
+  return { said: shown.map((t) => middle(t, PERSON_WORDS)), limits }
+}
+
+/**
+ * An order hidden in a page must not travel on as a task. What the head hands over as work has to be its own words;
+ * text from outside goes into `know`, where it is marked as information.
+ */
+async function ownWords(q: Query, parent: FullJob, text: string): Promise<void> {
+  if (!parent.sawOutsideText) return
+  const org = parent.organizationId
+  const root = (await rootJob(q, org, parent.id)) ?? parent.id
+  const pages = await q<{ text: string }>(`SELECT left("result"::text, 400000) AS "text" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "outside" ORDER BY "createdAt" DESC, "id" DESC LIMIT 200`, org, parent.id)
+  const said = await q<{ text: string }>(`SELECT "goal" AS "text" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION ALL SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, org, root)
+  let room = MOST_OUTSIDE
+  // The stored form writes line breaks as \\n: read them as breaks.
+  const newest = pages.filter((p) => (room -= p.text.length) > 0).map((p) => p.text.replace(/\\[nrt"]/g, ' '))
+  const copied = copiedRun(text, newest, said.map((s) => s.text))
+  if (copied) throw new NotDoneError(`copied-text: "${copied.slice(0, 120)}" stands in a page or file you read`)
 }
 
 /** What the helper did, from the record: not only what it says it did. */

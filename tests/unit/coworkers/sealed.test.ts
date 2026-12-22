@@ -75,7 +75,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['claims.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'plan.ts', 'refusals.ts', 'repair.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['claims.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'plan.ts', 'quotes.ts', 'refusals.ts', 'repair.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })

@@ -3,6 +3,7 @@
  * what is waiting for their yes. It runs in the web app, which has no tools and cannot carry anything out: the
  * separate worker does that, so a fault in one cannot act through the other.
  */
+import { limitsOf } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
@@ -26,7 +27,8 @@ export interface WaitingView {
 }
 /** `read` is false while the coworker has not reached the person's message yet. */
 export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean }
-export interface JobView extends JobLine { files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
+/** `limits`: what the person said must or must not be, word for word. They can take each one back. */
+export interface JobView extends JobLine { limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
 
 class NoFiles extends Error {}
 
@@ -95,6 +97,7 @@ export class Desk {
       const said = await q<{ id: string; role: MessageView['role']; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, who.orgId, id)
       return {
         files: await jobFiles(q, who.orgId, id),
+        limits: await limitsOf(q, who.orgId, id),
         messages: said.map((m) => ({ id: m.id, role: m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
         ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText, waiting: waiting.map((a) => card(a, nameOf)),
         steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool })),

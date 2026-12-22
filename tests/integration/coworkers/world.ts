@@ -10,7 +10,9 @@ import { defineAction, ToolRegistry, toolsForModel, type ToolDef } from '../../.
 import { oddResult, fakeTools, keys, setup, type TestDb } from './harness'
 
 /** `goal` is the first part of `brief`: what was asked, without what Forge adds. */
-export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string }
+export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string }
+const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
+export const FROM_LEAD_TASK = 'This task comes from the coworker who leads this job, not from the person.\n\n'
 export type Say = string | Array<[string, unknown]>
 export type Script = (h: Heard) => Say | Promise<Say>
 
@@ -54,7 +56,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
       calls += 1
       await o.service?.(calls, signal)
       const texts = ask.messages.map((m) => m.text)
-      const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)![1]!, goal: texts[1]!.split('\n\n')[0]!, brief: texts[1]!, turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.at(-1)!, all: texts.slice(2).join('\n') }
+      const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)![1]!, goal: texts[1]!.replace(FROM_LEAD_TASK, '').split('\n\n')[0]!, brief: texts[1]!, note: texts.filter(isNote).at(-1) ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.filter((x) => !isNote(x)).at(-1)!, all: texts.slice(2).join('\n') }
       heard.push(h)
       return say(h)
     },

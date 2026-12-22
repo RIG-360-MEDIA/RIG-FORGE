@@ -20,6 +20,9 @@ type Out = string | Array<[string, unknown]>
 const MAIL = { to: 'client@example.com', text: 'hello' }
 const tool = (gateName: string): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object' } })
 
+/** The reminder after a result has its own tests. */
+const isNote = (m: { text: string }): boolean => m.text.startsWith('Keep in mind.')
+
 async function world(script: (h: Turn) => Out | Promise<Out>) {
   await t.q(`DELETE FROM "CoworkerJob"`)
   const s = await setup(t)
@@ -30,7 +33,7 @@ async function world(script: (h: Turn) => Out | Promise<Out>) {
   const door = new ModelDoor({
     db: t.db, keys, now,
     call: async (_m, ask) => {
-      const h: Turn = { said: ask.messages.filter((m) => m.role === 'user').map((m) => m.text), turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: ask.messages.at(-1)!.text }
+      const h: Turn = { said: ask.messages.filter((m) => m.role === 'user' && !isNote(m)).map((m) => m.text), turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: ask.messages.filter((m) => !isNote(m)).at(-1)!.text }
       asked.push(h)
       const out = await script(h)
       const base = { tokensIn: 1, tokensOut: 1 }

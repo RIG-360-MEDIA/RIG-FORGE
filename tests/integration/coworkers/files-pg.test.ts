@@ -74,12 +74,12 @@ test('the whole way: attach, the head passes it on, a helper reads it and makes 
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => {
     const goal = ask.messages[1]!.text
     const turn = ask.messages.filter((m) => m.role === 'assistant').length
-    const last = ask.messages.at(-1)!.text
+    const last = ask.messages.filter((m) => !m.text.startsWith('Keep in mind.')).at(-1)!.text
     if (/head coworker/.test(ask.messages[0]!.text)) {
       if (turn === 0) { seen.push(goal); return reply('', ['team__ask', { coworker: 'w05', task: `Make a Word file from ${/^(\S+) "site notes.txt"/m.exec(goal)![1]}` }]) }
       return reply(`Made it. ${last.slice(0, 80)}`)
     }
-    const id = /from (\S+)/.exec(goal)![1]!
+    const id = /Word file from (\S+)/.exec(goal)![1]!
     if (turn === 0) return reply('', ['files__read', { file: id, from: 0 }])
     if (turn === 1) { seen.push(last); return reply('', ['docs__word', { name: 'Site report', title: 'Site report', letterhead: null, blocks: [{ kind: 'text', text: 'Plot P-412, setback 3 m' }] }]) }
     return reply('Site report.docx is ready')
@@ -148,7 +148,7 @@ test('a message with a missing file is taken back whole; a good one reaches the 
   assert.equal(j.files[0]!.messageId, j.messages[0]!.id)
   const { hear } = await import('../../../lib/coworkers/chat')
   const first = await hear(t.db, 'firm-a', job, 1, null)
-  assert.match(first[0]!.text, /^see this\n\nAttached files[\s\S]*"b.txt" 1$/)
+  assert.match(first[0]!.text + first[0]!.more, /^see this\n\nAttached files[\s\S]*"b.txt" 1$/)
   assert.deepEqual(await hear(t.db, 'firm-a', job, 1, null), first, 'read again after a restart: the same')
 })
 

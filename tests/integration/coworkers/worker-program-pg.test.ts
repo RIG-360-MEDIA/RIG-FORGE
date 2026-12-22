@@ -21,7 +21,7 @@ interface Wire { messages: Array<{ role: string; content: string | null }>; tool
 /** The model: Head works out a sum and searches, asks Projects what is late, then answers. */
 function reply(ask: Wire): { text: string } | { call: string; args: unknown } {
   const turn = ask.messages.filter((m) => m.role === 'assistant').length
-  const last = ask.messages.at(-1)!.content ?? ''
+  const last = ask.messages.filter((m) => !m.content?.startsWith('Keep in mind.')).at(-1)!.content ?? ''
   const find = (end: string) => ask.tools!.find((x) => x.function.name.replace(/[^a-z]/g, '').endsWith(end))!.function.name
   if (ask.messages.some((m) => m.content?.includes('CHILD'))) {
     if (turn === 0 && ask.messages[0]!.content!.includes('You work with projects')) return { call: find('taskslist'), args: { project: null, status: null, person: null } }

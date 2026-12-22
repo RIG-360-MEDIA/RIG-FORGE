@@ -5,10 +5,10 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { addMessage, hear, unread } from './chat'
+import { addMessage, hear, keepLimits, unread } from './chat'
 import type { CoworkerDb, Query } from './db'
-import { runEngine, type EngineInput, type EngineResult, type EngineTool } from './engine'
-import { filesNote, wipePictures } from './files'
+import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
+import { filesNote, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
@@ -43,7 +43,7 @@ export interface RunnerConfig {
   watchMs?: number
 }
 
-type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null }
+type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 const MAX_RUNS = 200
@@ -155,13 +155,15 @@ export class Runner {
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const input: EngineInput = {
       instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools,
-      goal: job.goal + methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''), give: job.give ?? undefined,
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, give: job.give ?? undefined,
+      more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
       askModel: (key, ask) => this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask, 'coworker', signal),
       act: (requestKey, tool, action, args, onlyAsk) => this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args, onlyAsk, signal }),
       hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
+      keepLimits: (limits) => this.cfg.db.tx(async (q) => keepLimits(q, job.organizationId, (await rootJob(q, job.organizationId, job.id)) ?? job.id, limits, new Date(this.now()))),
       openHelpers: (asked) => this.cfg.db.tx((q) => openHelpers(q, job.organizationId, job.id, asked)),
     })
   }
