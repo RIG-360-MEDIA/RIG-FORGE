@@ -2,6 +2,8 @@
 //
 // Rules that keep it safe:
 //  * It never fakes keys or mouse moves, so nothing can land in the wrong window. It works one named control at a time.
+//    (That is why it uses Windows' newer library: the older one fakes keys inside its "press". Tests run on a hidden
+//    desktop, where faked keys fail, so a slip back would show.)
 //  * A control is free only when the program's own tested list says so, and never when it sits inside a document or page,
 //    because that content is written by strangers. Everything else needs a yes, or the person presses it.
 //  * A yes covers the exact window as it was shown: every field is read again just before the press.
@@ -19,7 +21,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
-using System.Windows.Automation;
+using UIA;
 
 class Refused : Exception { public Refused(string why) : base(why) { } }
 
@@ -56,6 +58,34 @@ static class Win {
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
 
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, string l, int flags, int ms, out IntPtr res);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int i);
+  /// Many-line boxes of older programs have no "set value". Windows can put text into that one box directly: still no keys.
+  public static bool IsPlainBox(IntPtr h) {
+    var c = new StringBuilder(256);
+    return h != IntPtr.Zero && GetClassName(h, c, 256) > 0 && Regex.IsMatch(c.ToString(), @"(^|\.)(Rich)?Edit(\d*W?|\.|$)", RegexOptions.IgnoreCase) && (GetWindowLong(h, -16) & 0x800) == 0; // not read-only
+  }
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  /// A standard button gets Windows' own "you were clicked" message, to it alone, without waiting: a press may open a
+  /// box that stays open for minutes. False when it is not a standard button.
+  public static bool Click(IntPtr h) {
+    var c = new StringBuilder(256);
+    if (h == IntPtr.Zero || GetClassName(h, c, 256) == 0 || !Regex.IsMatch(c.ToString(), @"^Button$|^WindowsForms10\.BUTTON\.", RegexOptions.IgnoreCase)) return false;
+    return PostMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+  }
+  public static void SetText(IntPtr h, string text) {
+    IntPtr r;
+    if (SendMessageTimeout(h, 0x000C, IntPtr.Zero, text, 2, 5000, out r) == IntPtr.Zero) throw new TimeoutException();
+  }
+
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public static List<IntPtr> Tops() { var l = new List<IntPtr>(); EnumWindows((h, x) => { if (IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
+  public static string Title(IntPtr h) { var s = new StringBuilder(500); GetWindowText(h, s, 500); return s.ToString(); }
+
   public static string PathOf(int pid) {
     var h = OpenProcess(0x1000, false, pid);
     if (h == IntPtr.Zero) return null;
@@ -90,16 +120,61 @@ static class Folders {
   }
 }
 
+/// Numbers Windows gives to the facts we ask about a control.
+static class Fact {
+  public const int Process = 30002, Type = 30003, Name = 30005, Enabled = 30010, Id = 30011, Class = 30012, Password = 30019, Window = 30020, Framework = 30024,
+    CanExpand = 30028, CanInvoke = 30031, CanSelect = 30036, HasText = 30040, CanToggle = 30041, HasValue = 30043, Value = 30045, ReadOnly = 30046, Expanded = 30070, Toggled = 30086;
+  public static readonly int[] All = { Process, Type, Name, Enabled, Id, Class, Password, Window, Framework, CanExpand, CanInvoke, CanSelect, HasText, CanToggle, HasValue, Value, ReadOnly, Expanded, Toggled };
+}
+static class Do { public const int Invoke = 10000, Value = 10002, Expand = 10005, Select = 10010, Text = 10014, Toggle = 10015; }
+
 class Item {
-  public AutomationElement el; public string key, name, role, id, value; public bool content, password, enabled, fileBox;
+  static readonly string[] Roles = { "button", "calendar", "checkbox", "combobox", "edit", "hyperlink", "image", "listitem", "list", "menu", "menubar", "menuitem", "progressbar", "radiobutton", "scrollbar", "slider", "spinner", "statusbar", "tab", "tabitem", "text", "toolbar", "tooltip", "tree", "treeitem", "custom", "group", "thumb", "datagrid", "dataitem", "document", "splitbutton", "window", "pane", "header", "headeritem", "table", "titlebar", "separator", "semanticzoom", "appbar" };
+  public readonly IUIAutomationElement el;
+  public readonly string role, name, id, cls, framework;
+  public readonly int process, handle;
+  public readonly bool password, enabled, invoke, toggle, select, expand, hasValue, hasText, readOnly;
+  public string key, value; public bool content, fileBox;
+  public Item(IUIAutomationElement e) {
+    el = e;
+    var t = Num(Fact.Type) - 50000;
+    role = t >= 0 && t < Roles.Length ? Roles[t] : "unknown";
+    name = Str(Fact.Name); id = Str(Fact.Id); cls = Str(Fact.Class); framework = Str(Fact.Framework);
+    process = Num(Fact.Process); handle = Num(Fact.Window);
+    password = Yes(Fact.Password); enabled = Yes(Fact.Enabled);
+    invoke = Yes(Fact.CanInvoke); toggle = Yes(Fact.CanToggle); select = Yes(Fact.CanSelect); expand = Yes(Fact.CanExpand);
+    hasValue = Yes(Fact.HasValue); hasText = Yes(Fact.HasText); readOnly = Yes(Fact.ReadOnly);
+    if (password) value = null;
+    else if (hasValue) value = Str(Fact.Value);
+    else if (hasText) value = TextOf(e);
+    if (toggle) value = "ticked=" + Num(Fact.Toggled);
+    else if (expand && !hasValue) value = "open=" + Num(Fact.Expanded);
+  }
+  public bool canPress { get { return invoke || toggle || select || expand; } }
+  object Get(int f) { return el.GetCachedPropertyValue(f); }
+  string Str(int f) { return Get(f) as string ?? ""; }
+  int Num(int f) { var v = Get(f); return v is int ? (int)v : -1; }
+  bool Yes(int f) { return true.Equals(Get(f)); }
+  public static string TextOf(IUIAutomationElement e) {
+    var t = e.GetCurrentPattern(Do.Text) as IUIAutomationTextPattern;
+    return t == null ? "" : t.DocumentRange.GetText(Guard.MaxText + 1) ?? "";
+  }
 }
 
 class Guard {
-  const int MaxItems = 600, MaxDepth = 40, MaxText = 20000, PressMs = 10000;
+  public const int MaxText = 20000;
+  const int MaxItems = 1500, MaxDepth = 60, PressMs = 10000;
+  readonly CUIAutomation8 uia = new CUIAutomation8();
+  readonly IUIAutomationCacheRequest facts;
   static readonly Regex Runs = new Regex(@"macro|visual basic|developer|command (line|prompt)|\bscripts?\b|\badd-?ins?\b|\brun\b(?! spell)|object|\bdde\b|hyperlink", RegexOptions.IgnoreCase);
   readonly Config cfg;
   public Guard(Config c) {
     cfg = c;
+    uia.ConnectionTimeout = 5000; uia.TransactionTimeout = 8000; // a stuck program must not hold the helper
+    facts = uia.CreateCacheRequest();
+    facts.TreeScope = TreeScope.TreeScope_Subtree;
+    facts.TreeFilter = uia.ControlViewCondition;
+    foreach (var f in Fact.All) facts.AddProperty(f);
     foreach (var p in c.programs) {
       if (p.level != "full" && p.level != "person") throw new Refused("bad-level");
       if (Never.Is(p.path)) throw new Refused("never-allowed: " + p.id);
@@ -137,58 +212,59 @@ class Guard {
 
   public object Windows() {
     var list = new List<object>();
-    foreach (AutomationElement w in AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition)) {
-      try { var p = Allowed(w.Current.ProcessId); list.Add(new { window = w.Current.NativeWindowHandle, program = p.id, title = Clip(w.Current.Name) }); }
+    foreach (var h in Win.Tops()) {
+      int pid;
+      if (Win.GetWindowThreadProcessId(h, out pid) == 0) continue;
+      try { list.Add(new { program = Allowed(pid).id, window = h.ToInt32(), title = Win.Title(h) }); }
       catch (Refused) { } // not on the list: its title is not told either
-      catch (ElementNotAvailableException) { }
     }
     return new { windows = list };
   }
 
-  static string Clip(string s) { return s == null ? "" : s.Length > MaxText ? s.Substring(0, MaxText) : s; }
-  static string Role(AutomationElement e) { return e.Current.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant(); }
-
-  AutomationElement Open(int handle, out Program_ p) {
+  IntPtr Open(int handle, out Program_ p) {
     int pid;
-    if (!Win.IsWindow(new IntPtr(handle)) || Win.GetWindowThreadProcessId(new IntPtr(handle), out pid) == 0) throw new Refused("window-gone");
+    var h = new IntPtr(handle);
+    if (!Win.IsWindow(h) || Win.GetWindowThreadProcessId(h, out pid) == 0) throw new Refused("window-gone");
     p = Allowed(pid);
-    return AutomationElement.FromHandle(new IntPtr(handle));
+    return h;
   }
 
-  /// Every control in the window. Complete or refused: a yes must never cover a part nobody saw.
-  List<Item> Read(AutomationElement root, Program_ p) {
+  /// A web page or message drawn inside the program: whoever wrote it chose its buttons and their names.
+  static readonly Regex Page = new Regex(@"InternetExplorer|Internet Explorer|Chrome|Edge|WebView|Gecko|Mozilla|WebKit|^HTML", RegexOptions.IgnoreCase);
+
+  /// Every control in the window, read in one go. Complete or refused: a yes must never cover a part nobody saw.
+  List<Item> Read(IntPtr h) {
     var items = new List<Item>();
-    var pid = root.Current.ProcessId;
-    Action<AutomationElement, int, bool, bool> walk = null;
+    var root = uia.ElementFromHandleBuildCache(h, facts);
+    string path = null;
+    Action<IUIAutomationElement, int, bool, bool> walk = null;
     walk = (e, depth, content, box) => {
       if (depth > MaxDepth || items.Count >= MaxItems) throw new Refused("window-too-big");
-      if (e.Current.ProcessId != pid && Win.PathOf(e.Current.ProcessId) != Win.PathOf(pid)) throw new Refused("mixed-window"); // another program drawn inside this one
-      var i = new Item { el = e, role = Role(e), name = Clip(e.Current.Name), id = e.Current.AutomationId ?? "", enabled = e.Current.IsEnabled, password = e.Current.IsPassword, content = content };
-      box = box || (e.Current.ClassName == "#32770" && IsFileBox(e));
-      i.fileBox = box;
-      object v;
-      if (i.password) i.value = null;
-      else if (e.TryGetCurrentPattern(ValuePattern.Pattern, out v)) i.value = Whole(((ValuePattern)v).Current.Value);
-      else if (e.TryGetCurrentPattern(TextPattern.Pattern, out v)) i.value = Whole(((TextPattern)v).DocumentRange.GetText(MaxText + 1));
-      if (e.TryGetCurrentPattern(TogglePattern.Pattern, out v)) i.value = ((TogglePattern)v).Current.ToggleState.ToString();
+      var i = new Item(e);
+      if (path == null) path = Win.PathOf(i.process);
+      else if (i.process != items[0].process && Win.PathOf(i.process) != path) throw new Refused("mixed-window"); // another program drawn inside this one
+      if ((i.value ?? "").Length > MaxText || i.name.Length > MaxText) throw new Refused("window-too-big");
+      var page = Page.IsMatch(i.framework) || Page.IsMatch(i.cls);
+      i.content = content || page;
+      i.fileBox = box = box || (i.cls == "#32770" && Has(e, "1148", "1001", "FileNameControlHost"));
       i.key = items.Count.ToString();
       items.Add(i);
-      var inside = content || i.role == "document";
-      for (var c = TreeWalker.ControlViewWalker.GetFirstChild(e); c != null; c = TreeWalker.ControlViewWalker.GetNextSibling(c)) walk(c, depth + 1, inside, box);
+      var kids = e.GetCachedChildren();
+      for (var n = 0; kids != null && n < kids.Length; n++) walk(kids.GetElement(n), depth + 1, i.content || i.role == "document", box);
     };
     walk(root, 0, false, false);
     return items;
   }
-  static string Whole(string s) { if (s != null && s.Length > MaxText) throw new Refused("window-too-big"); return s; }
-  static bool IsFileBox(AutomationElement dialog) {
-    foreach (var id in new[] { "1148", "1001", "FileNameControlHost" }) if (dialog.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id)) != null) return true;
+  static bool Has(IUIAutomationElement e, params string[] ids) {
+    var kids = e.GetCachedChildren();
+    for (var n = 0; kids != null && n < kids.Length; n++) { var k = kids.GetElement(n); if (ids.Contains(k.GetCachedPropertyValue(Fact.Id) as string) || Has(k, ids)) return true; }
     return false;
   }
 
   /// One fingerprint for the whole window: titles, controls and what is in them.
-  static string Print(AutomationElement w, List<Item> items) {
+  static string Print(IntPtr w, List<Item> items) {
     var sb = new StringBuilder(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(items.Select(i => new object[] { i.role, i.name, i.id, i.password ? "hidden" : i.value, i.enabled, i.content }).ToArray()));
-    sb.Append('\n').Append(w.Current.NativeWindowHandle).Append('\n').Append(w.Current.ProcessId);
+    sb.Append('\n').Append(w.ToInt64()).Append('\n').Append(items[0].process);
     using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()))).Replace("-", "").ToLowerInvariant();
   }
 
@@ -196,33 +272,28 @@ class Guard {
 
   /// free, yes (needs a yes), person (the person presses it), never, or null when it is not something to press.
   string Kind(Item i, List<Item> all, Program_ p) {
-    if (!Presses.Contains(i.role) || !CanPress(i.el)) return null;
+    if (!Presses.Contains(i.role) || !i.canPress) return null;
     if (i.name.Trim() == "" || i.name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)) return "person"; // nobody can say what it is
     if (Runs.IsMatch(i.name) || (p.never ?? new string[0]).Contains(i.name)) return "never";
     if (p.level == "person") return "person";
-    var same = all.Count(o => o.role == i.role && o.name == i.name && CanPress(o.el));
-    if (i.content) return same > 1 ? "person" : "yes";
-    if (same > 1) return "person"; // two controls look the same to the person who says yes
-    return (p.free ?? new string[0]).Contains(i.role + ":" + i.id + ":" + i.name) ? "free" : "yes";
+    var same = all.Count(o => o.role == i.role && o.name == i.name && o.canPress);
+    var tested = i.role + ":" + i.id + ":" + i.name;
+    if (!i.content && (p.free ?? new string[0]).Contains(tested) && all.Count(o => !o.content && o.role + ":" + o.id + ":" + o.name == tested) == 1) return "free";
+    return same > 1 ? "person" : "yes"; // two that look the same: the person who says yes could not tell which
   }
-  static bool CanPress(AutomationElement e) {
-    object x;
-    return e.TryGetCurrentPattern(InvokePattern.Pattern, out x) || e.TryGetCurrentPattern(TogglePattern.Pattern, out x) || e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out x) || e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out x);
-  }
-
   public object Look(int handle) {
     Program_ p;
     var w = Open(handle, out p);
-    var items = Read(w, p);
+    var items = Read(w);
     return new {
       program = p.id, title = items[0].name, seen = Print(w, items),
       items = items.Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.password ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content }).ToArray()
     };
   }
 
-  Item Find(int handle, string key, string seen, out AutomationElement w, out List<Item> items, out Program_ p) {
+  Item Find(int handle, string key, string seen, out IntPtr w, out List<Item> items, out Program_ p) {
     w = Open(handle, out p);
-    items = Read(w, p);
+    items = Read(w);
     if (Print(w, items) != seen) throw new Refused("window-changed");
     var i = items.FirstOrDefault(x => x.key == key);
     if (i == null) throw new Refused("no-such-control");
@@ -231,33 +302,37 @@ class Guard {
   }
 
   public object Type(int handle, string key, string seen, string text) {
-    AutomationElement w; List<Item> items; Program_ p; object v;
+    IntPtr w; List<Item> items; Program_ p;
     var i = Find(handle, key, seen, out w, out items, out p);
     if (i.password) throw new Refused("password-field");
     if (i.content && i.role != "document" && i.role != "edit") throw new Refused("not-a-text-field");
-    if ((i.role != "edit" && i.role != "document" && i.role != "combobox") || !i.el.TryGetCurrentPattern(ValuePattern.Pattern, out v) || ((ValuePattern)v).Current.IsReadOnly) throw new Refused("not-a-text-field");
+    if ((i.role != "edit" && i.role != "document" && i.role != "combobox") ) throw new Refused("not-a-text-field");
+    var box = new IntPtr(i.handle);
+    if (i.hasValue ? i.readOnly : !Win.IsPlainBox(box)) throw new Refused("not-a-text-field");
     if (text == null || text.Length > MaxText || text.Any(c => char.IsControl(c) && c != '\n' && c != '\r' && c != '\t')) throw new Refused("bad-text");
     if (i.fileBox) text = Folders.Check(text, cfg.folders);
     else if (Regex.IsMatch(text, @"^\s*[=+@\-]") && p.id.StartsWith("excel")) throw new Refused("formula"); // a formula can fetch from the web or start programs
-    Timed(() => ((ValuePattern)v).SetValue(text));
-    if (Norm(((ValuePattern)v).Current.Value) != Norm(text)) throw new Refused("not-typed-as-asked");
+    if (i.hasValue) Timed(() => ((IUIAutomationValuePattern)i.el.GetCurrentPattern(Do.Value)).SetValue(text));
+    else Win.SetText(box, Norm(text).Replace("\n", "\r\n"));
+    var got = i.hasValue ? i.el.GetCurrentPropertyValue(Fact.Value) as string : Item.TextOf(i.el);
+    if (Norm(got) != Norm(text)) throw new Refused("not-typed-as-asked");
     return new { typed = true };
   }
   static string Norm(string s) { return (s ?? "").Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n'); }
 
   public object Press(int handle, string key, string seen, bool approved) {
-    AutomationElement w; List<Item> items; Program_ p;
+    IntPtr w; List<Item> items; Program_ p;
     var i = Find(handle, key, seen, out w, out items, out p);
     var kind = Kind(i, items, p);
     if (kind == null) throw new Refused("not-something-to-press");
     if (kind == "never" || kind == "person") throw new Refused(kind == "never" ? "never-pressed" : "person-presses-it");
     if (kind == "yes" && !approved) throw new Refused("needs-a-yes");
     if (i.fileBox && kind != "free") foreach (var f in items.Where(x => x.fileBox && x.role == "edit" && (x.id == "1148" || x.id == "1001"))) Folders.Check((f.value ?? "").Trim('"'), cfg.folders);
-    object x_;
-    if (i.el.TryGetCurrentPattern(InvokePattern.Pattern, out x_)) Timed(() => ((InvokePattern)x_).Invoke());
-    else if (i.el.TryGetCurrentPattern(TogglePattern.Pattern, out x_)) Timed(() => ((TogglePattern)x_).Toggle());
-    else if (i.el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out x_)) Timed(() => ((SelectionItemPattern)x_).Select());
-    else Timed(() => { var e = (ExpandCollapsePattern)i.el.GetCurrentPattern(ExpandCollapsePattern.Pattern); if (e.Current.ExpandCollapseState == ExpandCollapseState.Expanded) e.Collapse(); else e.Expand(); });
+    if (i.role == "button" && Win.Click(new IntPtr(i.handle))) { }
+    else if (i.invoke) Timed(() => ((IUIAutomationInvokePattern)i.el.GetCurrentPattern(Do.Invoke)).Invoke());
+    else if (i.toggle) Timed(() => ((IUIAutomationTogglePattern)i.el.GetCurrentPattern(Do.Toggle)).Toggle());
+    else if (i.select) Timed(() => ((IUIAutomationSelectionItemPattern)i.el.GetCurrentPattern(Do.Select)).Select());
+    else Timed(() => { var e = (IUIAutomationExpandCollapsePattern)i.el.GetCurrentPattern(Do.Expand); if (e.CurrentExpandCollapseState == ExpandCollapseState.ExpandCollapseState_Expanded) e.Collapse(); else e.Expand(); });
     return new { pressed = i.name };
   }
 
@@ -298,8 +373,9 @@ class Guard {
       }
       catch (Refused e) { answer = new { ok = false, why = e.Message }; }
       catch (TimeoutException) { answer = new { ok = false, why = "unsure" }; }
-      catch (InvalidOperationException e) { answer = new { ok = false, why = "unsure", kind = (e.InnerException ?? e).GetType().Name }; }
-      catch (Exception e) { answer = new { ok = false, why = "window-gone", kind = e.GetType().Name }; }
+      catch (InvalidOperationException e) { answer = new { ok = false, why = "unsure", kind = (e.InnerException ?? e).GetType().Name  }; }
+      catch (COMException) { answer = new { ok = false, why = "not-answering" }; } // closed, or busy: look again later
+      catch (Exception e) { answer = new { ok = false, why = "failed", kind = e.GetType().Name }; }
       Console.WriteLine(json.Serialize(answer));
     }
     return 0;

@@ -30,12 +30,15 @@ export interface RunnerConfig {
   /** Jobs one person may have running at once (B02), so nobody fills every place. */
   perUser?: number
   name?: string
+  /** Told when something on our side broke while a job ran. The job is tried again by itself. */
+  onError?: (jobId: string, error: unknown) => void
 }
 
 type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null }
 
 const DEFAULT_LEASE_MS = 60_000
 const MAX_RUNS = 200
+const RETRY_STEP_MS = 2_000
 
 const REASONS: Record<string, string> = {
   'going-in-circles': 'It kept repeating the same step, so it was stopped.',
@@ -64,8 +67,12 @@ export class Runner {
     try {
       const result = await this.engine(job)
       await this.finish(job, claim, result)
-    } catch {
-      // Something broke on our side (database, bug). The job stays claimed until the lease ends, then runs again.
+    } catch (error) {
+      // Something broke on our side (database, bug). It is tried again soon, a little later each time. If even this
+      // note cannot be written, the job runs again when its claim ends.
+      this.cfg.onError?.(job.id, error)
+      clearInterval(beat)
+      await this.renew(job, claim, Math.min(this.leaseMs, job.runs * RETRY_STEP_MS)).catch(() => {})
       return job.id
     } finally {
       clearInterval(beat)
@@ -108,11 +115,11 @@ export class Runner {
     })
   }
 
-  private async renew(job: Job, claim: string): Promise<void> {
+  private async renew(job: Job, claim: string, forMs = this.leaseMs): Promise<void> {
     await this.cfg.db.tx((q) =>
       q(
         `UPDATE "CoworkerJob" SET "leaseUntil" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`,
-        job.organizationId, job.id, claim, new Date(this.now() + this.leaseMs).toISOString(),
+        job.organizationId, job.id, claim, new Date(this.now() + forMs).toISOString(),
       ),
     )
   }

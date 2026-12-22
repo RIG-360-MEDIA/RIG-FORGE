@@ -73,7 +73,7 @@ async function world(script: Script, o: { leaseMs?: number; perUser?: number; ma
       await main.wakeAfterAnswer(a.organizationId, a.id)
     }
   }
-  return { s, main, runner, gate, registry, job, row, drain, heard, waiting, sayYes, calls: () => calls }
+  return { s, main, runner, gate, door, registry, job, row, drain, heard, waiting, sayYes, calls: () => calls }
 }
 const MAIL = { to: 'client@example.com', text: 'hello' }
 
@@ -342,4 +342,20 @@ test('someone who leaves: their job stops at once, their earlier yes is not carr
   await w.drain()
   assert.equal(w.calls(), before, 'the model was not asked')
   assert.deepEqual([(await w.row(j.jobId)).status, w.s.world.effects.length], ['failed', 0])
+})
+
+test('a fault on our side: it is reported, and the job goes on within seconds, not a minute', { skip }, async () => {
+  const w = await world(() => 'fine')
+  const j = await w.job('hiccup')
+  const told: string[] = []
+  let broken = true
+  const gate = Object.assign(Object.create(w.gate) as Gate, { personMayWork: async () => { if (broken) throw new Error('database went away'); return true } })
+  const r = new Runner({ db: t.db, gate, door: w.door, keys, now: () => w.s.clock.ms, coworker: async (_o, id) => ({ id, instructions: `I am ${id}`, tools: TOOLS }), onError: (_id, e) => told.push(String(e)) })
+  await r.runOne()
+  broken = false
+  assert.deepEqual(told, ['Error: database went away'])
+  assert.equal(await r.runOne(), null, 'not in a tight loop')
+  w.s.clock.ms += 2_001
+  assert.equal(await r.runOne(), j.jobId)
+  assert.equal((await w.row(j.jobId)).answer, 'fine')
 })

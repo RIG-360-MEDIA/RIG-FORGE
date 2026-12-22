@@ -60,8 +60,15 @@ export class Lab {
     const f = path.join(this.dir, 'did.log')
     return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : []
   }
+  /** What was really done, once `n` things were, plus a moment for anything extra to show. */
+  async soon(n: number, ms = 3000): Promise<string[]> {
+    for (const end = Date.now() + ms; Date.now() < end && this.did().length < n; await sleep(50));
+    await sleep(300)
+    return this.did()
+  }
   clear(): void {
-    rmSync(path.join(this.dir, 'did.log'), { force: true })
+    this.close()
+    rmSync(path.join(this.dir, 'did.log'), { force: true, maxRetries: 20, retryDelay: 200 })
   }
   async poke(what: string): Promise<void> {
     writeFileSync(path.join(this.dir, 'did.log.poke'), what)
