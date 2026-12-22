@@ -21,7 +21,7 @@ class Papers(Library):
         file_hash = f"cardpaper{next(COUNT)}"
         with self.login("loader") as con:
             con.execute("INSERT INTO original (hash, place, media) VALUES (%s, 'x', 'pdf')", (file_hash,))
-            item = con.execute("INSERT INTO item (type_id, title) VALUES ('law.rule', %s) RETURNING id", (file_hash,)).fetchone()[0]
+            item = con.execute("INSERT INTO item (type_id, title) VALUES ('rules.paper', %s) RETURNING id", (file_hash,)).fetchone()[0]
             con.execute("SELECT source_access(%s, %s)", (item, ["group:everyone"]))
             con.execute("INSERT INTO item_version (item_id, hash) VALUES (%s, %s)", (item, file_hash))
         with self.login("worker") as con, con.transaction():

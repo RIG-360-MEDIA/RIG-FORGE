@@ -17,8 +17,6 @@ class Library:
         self.settings, self.database = settings, database
         with admin(settings, database) as con:
             con.execute("UPDATE special_group SET open = true WHERE who = 'group:checkers'")
-            con.execute("INSERT INTO pack VALUES ('law', 1) ON CONFLICT DO NOTHING")
-            con.execute("INSERT INTO item_type VALUES ('law.rule', 'law', 'Rule', 'law', NULL) ON CONFLICT DO NOTHING")
 
     def login(self, group: str):
         return login(self.settings, self.database, group, autocommit=True)
@@ -36,7 +34,7 @@ class Library:
         number = next(COUNT)
         with admin(self.settings, self.database) as con:
             con.execute("INSERT INTO original (hash, place, media) VALUES (%s, 'x', 'pdf')", (f"paper{number}",))
-            item = con.execute("INSERT INTO item (type_id, title) VALUES ('law.rule', %s) RETURNING id", (f"Rule {number}",)).fetchone()[0]
+            item = con.execute("INSERT INTO item (type_id, title) VALUES ('rules.paper', %s) RETURNING id", (f"Rule {number}",)).fetchone()[0]
             con.execute("INSERT INTO item_version (item_id, hash) VALUES (%s, %s)", (item, f"paper{number}"))
             law = con.execute(
                 "INSERT INTO law (place_id, name, number, made_on, layer, by_itself, known_from, item_id, state) "
