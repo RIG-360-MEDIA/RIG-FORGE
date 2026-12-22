@@ -232,8 +232,21 @@ CREATE FUNCTION tidy_no (
   IMMUTABLE
   AS $$
   SELECT
-    NULLIF (regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(plain_digits (t)),
+    NULLIF (regexp_replace(regexp_replace(regexp_replace(regexp_replace(lower(plain_digits (translate(t, U&'\2044\2215\FF0F', '///'))),
       '\mf\.?\s*no\M|\m(no|number|nos|sankhya)\M|संख्या|क्रमांक|सं\.|नं\.?', '','g'),'\s+of\s+','/','g'),'[\s.():,]+','', 'g'), '[/–—-]+(20)?(\d\d)$', '/20\2'), '')
+$$;
+
+-- Sites put "NEW" badges and file sizes next to a title. That is not a new title.
+CREATE FUNCTION tidy_title (
+  t text
+)
+  RETURNS text
+  LANGUAGE sql
+  IMMUTABLE
+  AS $$
+  SELECT
+    trim(regexp_replace(regexp_replace(regexp_replace(lower(t), '\(?\s*(pdf)?\s*[0-9.]+\s*(kb|mb)\s*\)?', ' ', 'g'),
+      '(^|[\s(\[*!-]+)(new|नया|नई)[\s)\]*!.-]*$', '', 'g'), '\s+', ' ', 'g'))
 $$;
 
 CREATE FUNCTION tidy_clause (

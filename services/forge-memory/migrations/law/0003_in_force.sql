@@ -919,6 +919,32 @@ END IF;
       c.warn;
     RETURN;
   END IF;
+  -- The rules that took its place may have fallen themselves. Then the old ones may count again: never a flat "no".
+  IF c.answer = 'no' AND EXISTS (
+    SELECT
+      1
+    FROM
+      good_event gone
+      JOIN law n ON n.id <> l_id
+        AND n.place_id = l.place_id
+        AND n.layer = l.layer
+      JOIN good_event born ON born.law_id = n.id
+        AND born.kind IN ('notified', 'starts')
+        AND born.on_date BETWEEN gone.on_date - 366 AND gone.on_date + 366
+      JOIN good_event fell ON fell.law_id = n.id
+        AND fell.kind IN ('struck_down', 'stayed', 'withdrawn')
+        AND (fell.on_date IS NULL OR fell.on_date <= d)
+    WHERE
+      gone.law_id = l_id
+      AND gone.kind = 'replaced'
+      AND gone.on_date <= d) THEN
+    RETURN QUERY
+    SELECT
+      'not certain',
+      c.why || ', but newer rules of that time were stopped or struck down: the old ones may count again',
+      c.warn;
+    RETURN;
+  END IF;
   RETURN QUERY
   SELECT
     c.answer,

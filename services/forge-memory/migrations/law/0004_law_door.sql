@@ -438,8 +438,14 @@ WHERE
     SET
       title = z.tt,
       listed_date = z.dd,
-      sort = 'unsorted',
-      sorted_by = NULL,
+      sort = CASE WHEN tidy_title (z.tt) = tidy_title (f0.title) THEN
+        f0.sort
+      ELSE
+        'unsorted'
+      END,
+      sorted_by = CASE WHEN tidy_title (z.tt) = tidy_title (f0.title) THEN
+        f0.sorted_by
+      END,
       next_ask = now()
     FROM ( SELECT DISTINCT ON (x ->> 'key')
         x ->> 'key' kk,
@@ -614,7 +620,18 @@ BEGIN
 ON CONFLICT (
   found_id,
   hash)
-  DO NOTHING;
+  DO UPDATE SET
+    got_at = now()
+  WHERE
+    EXISTS (
+      SELECT
+        1
+      FROM
+        found_file o
+      WHERE
+        o.found_id = found_file.found_id
+        AND o.hash <> found_file.hash
+        AND o.got_at >= found_file.got_at); -- the site went back to an older file: that is news too
   UPDATE
     found
   SET
@@ -728,6 +745,54 @@ BEGIN
     IF m > 1 THEN
       RAISE EXCEPTION 'which one? % laws have that number and date', m;
     END IF;
+    IF i IS NULL AND tidy_no (num) ~ '/(19|20)\d\d' THEN
+      -- named before without its date: the same line, now with its date
+      UPDATE
+        law
+      SET
+        made_on = d
+      WHERE
+        id = (
+          SELECT
+            CASE WHEN count(*) = 1 THEN
+              min(id)
+            END
+          FROM
+            law
+          WHERE
+            place_id = p
+            AND number = tidy_no (num)
+            AND made_on IS NULL
+            AND (a IS NULL
+              OR authority IS NULL
+              OR authority = tidy_dept (a)))
+      RETURNING
+        id INTO i;
+    END IF;
+  ELSIF num IS NOT NULL
+      AND tidy_no (num) ~ '/(19|20)\d\d'
+      AND 1 = (
+        SELECT
+          count(*)
+        FROM
+          law
+        WHERE
+          place_id = p
+          AND number = tidy_no (num)
+          AND (a IS NULL
+            OR authority IS NULL
+            OR authority = tidy_dept (a))) THEN
+      -- the number carries its year and only one law here has it
+      SELECT
+        id INTO i
+      FROM
+        law
+      WHERE
+        place_id = p
+        AND number = tidy_no (num)
+        AND (a IS NULL
+          OR authority IS NULL
+          OR authority = tidy_dept (a));
   ELSE
     SELECT
       id INTO i

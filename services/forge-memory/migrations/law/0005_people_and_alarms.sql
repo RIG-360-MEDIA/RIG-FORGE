@@ -462,6 +462,108 @@ BEGIN
 END
 $$;
 
+-- A program may add "this city lies in that state" from an official list. It can never change a link that exists.
+CREATE FUNCTION add_place_link (
+  p bigint,
+  inside_ bigint,
+  said_in text
+)
+  RETURNS boolean
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+DECLARE
+  o bigint;
+BEGIN
+  PERFORM
+    pg_advisory_xact_lock(hashtext('place_in'));
+  IF COALESCE(length(trim(said_in)), 0) < 3 THEN
+    RAISE EXCEPTION 'which list says so?';
+  END IF;
+  SELECT
+    inside INTO o
+  FROM
+    place_in
+  WHERE
+    place_id = p;
+  IF o = inside_ THEN
+    RETURN FALSE;
+  END IF;
+  IF o IS NOT NULL THEN
+    RAISE EXCEPTION 'place % already lies in %: a person must change that', p, o;
+  END IF;
+  IF p = ANY (place_up (inside_)) THEN
+    RAISE EXCEPTION 'that would be a circle';
+  END IF;
+  IF (
+    SELECT
+      count(*)
+    FROM
+      thing
+    WHERE
+      id IN (p, inside_) AND kind = 'place') <> 2 THEN
+    RAISE EXCEPTION 'both must be places';
+  END IF;
+  INSERT INTO place_in
+  VALUES (
+    p,
+    inside_);
+  PERFORM
+    note_it ('place', p, 'lies in ' || inside_ || ', from: ' || said_in, 'user:program places');
+  RETURN TRUE;
+END
+$$;
+
+-- A program may add a place from an official list. The same name inside the same place is the same place.
+CREATE FUNCTION add_place (
+  place_name text,
+  inside_ bigint,
+  said_in text
+)
+  RETURNS bigint
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+DECLARE
+  nm text := trim(regexp_replace(place_name, '\s+', ' ', 'g'));
+  i bigint;
+BEGIN
+  IF COALESCE(length(nm), 0) < 2 THEN
+    RAISE EXCEPTION 'a place needs a name';
+  END IF;
+  PERFORM
+    pg_advisory_xact_lock(hashtext('place_in'));
+  SELECT
+    t.id INTO i
+  FROM
+    thing t
+    LEFT JOIN place_in x ON x.place_id = t.id
+  WHERE
+    t.kind = 'place'
+    AND lower(t.name) = lower(nm)
+    AND x.inside IS NOT DISTINCT FROM inside_
+  LIMIT 1;
+  IF i IS NOT NULL THEN
+    RETURN i;
+  END IF;
+  INSERT INTO thing (
+    kind,
+    name)
+  VALUES (
+    'place',
+    nm)
+RETURNING
+  id INTO i;
+  IF inside_ IS NOT NULL THEN
+    PERFORM
+      add_place_link (i, inside_, said_in);
+  END IF;
+  RETURN i;
+END
+$$;
+
 CREATE FUNCTION name_dept (
   pass text,
   said_ text,

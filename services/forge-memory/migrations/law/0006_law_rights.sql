@@ -16,7 +16,7 @@ GRANT EXECUTE ON FUNCTION get_fact, law_on, layers_at TO forge_chat;
 
 GRANT SELECT ON coverage TO forge_chat;
 
-GRANT EXECUTE ON FUNCTION due_sites, end_check, add_file, due_files TO forge_loader;
+GRANT EXECUTE ON FUNCTION due_sites, end_check, add_file, due_files, add_place, add_place_link TO forge_loader;
 
 GRANT SELECT ON law_site, found, found_file TO forge_loader;
 
@@ -38,11 +38,11 @@ GRANT EXECUTE ON FUNCTION tests_ok TO forge_tester;
 GRANT EXECUTE ON FUNCTION approve_event, drop_event, approve_version, approve_change, approve_fact,
   replace_fact, changes_done, add_site, set_rights, pause_site, approve_reader, confirm_first,
   accept_new_layout, hand_check, add_law, mend_law, link_change, link_place, name_dept, set_over,
-  sign_status, set_law, hold_law, sign_list, seen_changed_file, other_is_right, law_on, layers_at TO
+  sign_status, take_back, set_law, hold_law, sign_list, seen_changed_file, other_is_right, law_on, layers_at TO
   forge_checker;
 
 GRANT SELECT ON law_alarm, coverage, law, law_event, law_site, site_check, found, found_title, found_file,
-  possible_double, law_status, law_changes TO forge_checker;
+  possible_double, law_status, law_changes, law_over TO forge_checker;
 
 CREATE INDEX ON law_changes (main_law);
 

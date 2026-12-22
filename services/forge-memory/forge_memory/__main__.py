@@ -1,11 +1,12 @@
-"""Command line: upgrade, keys, drop-test."""
+"""Command line: upgrade, keys, new-pass-key, backup, restore."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from . import keys, migrate
+from . import backup, keys, migrate
 from .config import Settings
 
 
@@ -19,8 +20,23 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("databases", nargs="+")
+    command = commands.add_parser("backup", help="take a checked base copy and drop the ones that are too old")
+    command.add_argument("--label", default="daily")
+    command = commands.add_parser("restore", help="bring a base copy back as a second server on another port")
+    command.add_argument("copy", type=Path)
+    command.add_argument("target", type=Path)
+    command.add_argument("port", type=int)
     args = parser.parse_args(argv)
     settings = Settings.from_env()
+    if args.command == "backup":
+        place = backup.Place.from_env()
+        print(backup.take(settings, place, label=args.label))
+        backup.prune(place)
+        return 0
+    if args.command == "restore":
+        backup.restore(settings, backup.Place.from_env(), args.copy, args.target, args.port)
+        print("restored; now load its keys, and give it a search index of its own")
+        return 0
     for database in args.databases:
         if args.command == "upgrade":
             done = migrate.upgrade(settings, database)

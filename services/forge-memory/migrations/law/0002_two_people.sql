@@ -74,6 +74,41 @@ END IF;
 END
 $$;
 
+-- A person may take back a yes that nobody has joined yet. Returns how many were taken back.
+CREATE FUNCTION take_back (
+  pass text,
+  w text,
+  i bigint
+)
+  RETURNS int
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+DECLARE
+  me text := checker (pass);
+  k int;
+BEGIN
+  PERFORM
+    pg_advisory_xact_lock(hashtext(w || i));
+  UPDATE
+    signature
+  SET
+    used = TRUE
+  WHERE
+    what = w
+    AND what_id = i
+    AND who = me
+    AND NOT used;
+  GET DIAGNOSTICS k = ROW_COUNT;
+  IF k > 0 THEN
+    PERFORM
+      note_it (w, i, 'took back an own signature', me);
+  END IF;
+  RETURN k;
+END
+$$;
+
 CREATE FUNCTION note_it (
   w text,
   i bigint,
