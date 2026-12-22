@@ -1,0 +1,87 @@
+// One job world for the engine tests: the real runner, engine, gate and model door on a real Postgres, with a scripted model.
+import assert from 'node:assert/strict'
+import { z } from 'zod'
+
+import { Gate } from '../../../lib/coworkers/gate'
+import { ModelDoor, type ModelReply } from '../../../lib/coworkers/model-door'
+import { Runner, type CoworkerDef } from '../../../lib/coworkers/runner'
+import { teamTool } from '../../../lib/coworkers/team'
+import { defineAction, ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworkers/tools'
+import { fakeTools, keys, setup, type TestDb } from './harness'
+
+/** `goal` is the first part of `brief`: what was asked, without what Forge adds. */
+export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string }
+export type Say = string | Array<[string, unknown]>
+export type Script = (h: Heard) => Say | Promise<Say>
+
+const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'odd.order', 'odd.look']
+
+export interface WorldOptions {
+  leaseMs?: number; perUser?: number; mayUse?: (c: string, t: string) => boolean
+  /** More tools than the usual ones. */
+  more?: (now: () => number) => ToolDef[]
+  /** Instead of the script: what the model service itself does. */
+  service?: (n: number, signal: AbortSignal) => Promise<void>
+  contextTokens?: number; watchMs?: number
+  /** Changes the words of a tool, as an update of Forge would. */
+  words?: () => string
+}
+
+export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {}) {
+  await t.q(`DELETE FROM "CoworkerJob" WHERE "parentJobId" IS NOT NULL`)
+  await t.q(`DELETE FROM "CoworkerJob"`)
+  const s = await setup(t)
+  const now = () => s.clock.ms
+  let calls = 0
+  const heard: Heard[] = []
+  let n = 0
+  const say = async (h: Heard): Promise<ModelReply> => {
+    const out = await script(h)
+    const base = { tokensIn: 1, tokensOut: 1 }
+    if (typeof out === 'string') return { ...base, text: out, toolCalls: [], finish: 'stop' }
+    return { ...base, text: '', finish: 'tool-calls', toolCalls: out.map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
+  }
+  let looks = 0
+  const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),
+    look: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'look', run: async () => ({ result: { files: looks++ }, label: 'public', outsideText: false }) }) } }
+  const more = o.more?.(now) ?? []
+  const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now), ...more])
+  const drifted: string[] = []
+  const gate = new Gate({ db: t.db, tools: registry, keys, now, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
+  const door = new ModelDoor({
+    db: t.db, keys, now, onDrift: (_job, key) => { drifted.push(key) },
+    call: async (_m, ask, signal) => {
+      calls += 1
+      await o.service?.(calls, signal)
+      const texts = ask.messages.map((m) => m.text)
+      const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)![1]!, goal: texts[1]!.split('\n\n')[0]!, brief: texts[1]!, turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.at(-1)!, all: texts.slice(2).join('\n') }
+      heard.push(h)
+      return say(h)
+    },
+  })
+  await t.q(`DELETE FROM "CoworkerModel" WHERE "id" = 'qwen'`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
+             VALUES ('*','qwen','q','q','http://x',true,$1::int,4000,0,0,'{tools}',true)`, o.contextTokens ?? 1_000_000)
+  const extra = more.flatMap((d) => Object.keys(d.actions).map((a) => `${d.id}.${a}`))
+  const real = toolsForModel(registry, [...TOOLS, ...extra])
+  const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real })
+  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name })
+  const main = runner()
+  const job = async (goal = 'do it', over: Parameters<typeof s.job>[0] = {}) => {
+    const j = await s.job({ status: 'queued', ...over })
+    await t.q(`UPDATE "CoworkerJob" SET "goal" = $2, "modelId" = 'qwen' WHERE "id" = $1`, j.jobId, goal)
+    s.clock.ms += 1
+    return j
+  }
+  const row = async (id: string) => (await t.q<{ status: string; statusReason: string | null; answer: string | null; runs: number; label: number; sawOutsideText: boolean; steps: number }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!
+  const drain = async (r = main) => { for (let i = 0; i < 100 && (await r.runOne()); i++) s.clock.ms += 1 }
+  const waiting = () => t.q<{ id: string; jobId: string; organizationId: string }>(`SELECT * FROM "CoworkerAction" WHERE "status" = 'waiting' AND "jobId" IN (SELECT "id" FROM "CoworkerJob")`)
+  const sayYes = async () => {
+    for (const a of await waiting()) {
+      assert.equal((await s.yes(a.organizationId, 'asha', [a.id])).ok, true)
+      await gate.executeApproved(a.organizationId, a.id)
+      await main.wakeAfterAnswer(a.organizationId, a.id)
+    }
+  }
+  return { t, s, main, drifted, approvals: s.approvals, runner, gate, door, registry, job, row, drain, heard, waiting, sayYes, calls: () => calls }
+}

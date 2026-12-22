@@ -1,0 +1,75 @@
+/**
+ * The plan a coworker works by. It is only ever what its stored steps say, so the engine and the page work it out in the
+ * same way and nothing extra has to be kept. A yes to a plan is a yes to the plan alone: every send still has its own.
+ */
+import { z } from 'zod'
+
+import type { CoworkerDb } from './db'
+import { defineAction, type ToolDef } from './tools'
+
+const line = (max: number) => z.string().trim().min(1).max(max)
+export const planArgs = z.strictObject({
+  steps: z.array(z.strictObject({
+    what: line(300),
+    check: line(300).optional().describe('How you will know this step is right'),
+    who: line(40).optional().describe('Id of the coworker who does it, if not you'),
+    state: z.enum(['open', 'doing', 'done', 'not-possible']).optional(),
+  })).min(1).max(20),
+  needsYes: z.array(line(200)).max(10).optional().describe('What you will have to ask a yes for'),
+  why: line(300).optional().describe('When you change the plan: why'),
+})
+export const tickArgs = z.strictObject({ step: z.number().int().min(1).max(20), state: z.enum(['doing', 'done', 'not-possible']), note: line(300).optional().describe('One line: what came out, or why not') })
+
+export interface PlanStep { what: string; check?: string; who?: string; state: 'open' | 'doing' | 'done' | 'not-possible'; note?: string }
+export interface Plan { steps: PlanStep[]; needsYes: string[]; why: string | null }
+
+/** The plan after one more stored step. Anything unreadable leaves it as it was. */
+export function planAfter(plan: Plan | null, action: string, args: unknown): Plan | null {
+  if (action === 'set') {
+    const p = planArgs.safeParse(args)
+    if (!p.success) return plan
+    // A step that was finished stays finished when the list is written again.
+    const before = new Map((plan?.steps ?? []).map((s) => [s.what, s]))
+    return { steps: p.data.steps.map((s) => ({ ...s, state: s.state ?? before.get(s.what)?.state ?? 'open', ...(before.get(s.what)?.note ? { note: before.get(s.what)!.note } : {}) })), needsYes: p.data.needsYes ?? [], why: p.data.why ?? null }
+  }
+  const t = tickArgs.safeParse(args)
+  if (!plan || !t.success || !plan.steps[t.data.step - 1]) return plan
+  return { ...plan, steps: plan.steps.map((s, i) => (i === t.data.step - 1 ? { ...s, state: t.data.state, ...(t.data.note ? { note: t.data.note } : {}) } : s)) }
+}
+
+export const openSteps = (plan: Plan | null): string[] => (plan?.steps ?? []).filter((s) => s.state === 'open' || s.state === 'doing').map((s) => s.what)
+export const impossibleSteps = (plan: Plan | null): string[] => (plan?.steps ?? []).filter((s) => s.state === 'not-possible').map((s) => (s.note ? `${s.what} (${s.note})` : s.what))
+
+const MARK: Record<PlanStep['state'], string> = { open: ' ', doing: 'doing', done: 'done', 'not-possible': 'not possible' }
+/** Shown to the model at every step, always last, so the talk before it stays still. */
+export const planNote = (plan: Plan): string =>
+  `Your plan now:\n${plan.steps.map((s, i) => `${i + 1}. [${MARK[s.state]}] ${s.what}${s.who ? ` (${s.who})` : ''}${s.note ? `: ${s.note}` : s.check && s.state !== 'done' ? `; check: ${s.check}` : ''}`).join('\n')}\nMark a step with plan__tick when it changes, together with your next call. If the plan no longer fits, write a new one with plan__set and say why.`
+
+/** What the new plan holds that the person has not agreed to. */
+export const newInPlan = (agreed: Plan | null, next: Plan): boolean => {
+  const known = new Set([...(agreed?.steps ?? []).map((s) => s.what), ...(agreed?.needsYes ?? [])])
+  return next.steps.some((s) => !known.has(s.what)) || next.needsYes.some((n) => !known.has(n))
+}
+
+export function planTool(db: CoworkerDb): ToolDef {
+  return {
+    id: 'plan', name: 'Plan',
+    actions: {
+      set: defineAction({
+        risk: 'D', args: planArgs, planFirst: 'the-plan', newSince: (agreed, next) => { const plan = planAfter(null, 'set', next); return plan === null || newInPlan(planAfter(null, 'set', agreed), plan) },
+        describe: 'Write the plan for this job, or a changed one: short steps in order, how each is checked, and what will need a yes. Use it for jobs of more than three steps.',
+        summary: (a) => `Plan:\n${a.steps.map((s, i) => `${i + 1}. ${s.what}`).join('\n')}${a.needsYes?.length ? `\nWill ask you first for: ${a.needsYes.join('; ')}` : ''}`,
+        run: async (_a, ctx) => {
+          await db.tx((q) => q(`UPDATE "CoworkerJob" SET "planFirst" = 'agreed' WHERE "organizationId" = $1 AND "id" = $2 AND "planFirst" = 'asked'`, ctx.orgId, ctx.jobId))
+          return { result: { noted: true }, label: 'public', outsideText: false }
+        },
+      }),
+      tick: defineAction({
+        risk: 'D', args: tickArgs, planFirst: 'open',
+        describe: 'Mark a step of the plan as doing, done or not possible. Call it together with your next step.',
+        summary: (a) => `Step ${a.step}: ${a.state.replace('-', ' ')}${a.note ? `. ${a.note}` : ''}`,
+        run: async () => ({ result: { noted: true }, label: 'public', outsideText: false }),
+      }),
+    },
+  }
+}

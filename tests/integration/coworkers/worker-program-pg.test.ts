@@ -118,7 +118,6 @@ test('the worker dies in the middle: another one finishes the job, and nothing i
   hold = false
   // The wait before a lost job may be taken over, passed by hand.
   await t.q(`UPDATE "CoworkerJob" SET "leaseUntil" = now() - interval '1 second' WHERE "id" = $1`, id)
-  await t.q(`UPDATE "CoworkerModelCall" SET "createdAt" = "createdAt" - interval '1 hour' WHERE "jobId" = $1`, id)
   start()
   await until('job not picked up', async () => (await job(id)).status === 'done', 90_000)
   const j = await job(id)

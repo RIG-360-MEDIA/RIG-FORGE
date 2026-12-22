@@ -7,10 +7,11 @@ import { randomUUID } from 'node:crypto'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
-import { decide } from './policy'
+import { decide, type PolicyDecision } from './policy'
 import { appendRecord, cutText } from './record'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
+import { isRecord, readable } from './words'
 import { NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
@@ -34,14 +35,20 @@ export interface GateRequest {
   args: unknown
   /** The engine's own id for this step. Repeating it returns the first answer and never acts twice. */
   requestKey: string
+  /** Only put the question to the person, if it needs one. What would simply run is answered `not-asked` and does not run. */
+  onlyAsk?: boolean
+  /** The person's Stop, or a lost claim. It ends reading and drafting; a change or send is left to finish. */
+  signal?: AbortSignal
 }
 
 export type GateAnswer =
-  | { status: 'done'; actionId: string; result: unknown }
+  // `at` is when it ended, as stored, so the engine may tell the time and still read the same on a second run.
+  | { status: 'done'; actionId: string; result: unknown; at?: string }
   | { status: 'waiting'; actionId: string; why: string }
-  | { status: 'refused'; actionId: string | null; why: string; message: string }
-  | { status: 'failed'; actionId: string; why: string }
-  | { status: 'unsure'; actionId: string }
+  /** `words`: what the person wrote with their no. */
+  | { status: 'refused'; actionId: string | null; why: string; message: string; words?: string; at?: string }
+  | { status: 'failed'; actionId: string; why: string; at?: string }
+  | { status: 'unsure'; actionId: string; at?: string }
 
 export interface JobRow {
   id: string
@@ -55,6 +62,7 @@ export interface JobRow {
   steps: number
   maxSteps: number
   deadlineAt: Date
+  planFirst?: 'asked' | 'agreed' | null
 }
 
 export interface ActionRow {
@@ -75,6 +83,9 @@ export interface ActionRow {
   result: unknown
   startedAt: Date | null
   approvedBy: string | null
+  words?: string | null
+  createdAt?: Date
+  finishedAt?: Date | null
 }
 
 export const DEFAULT_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000
@@ -110,7 +121,9 @@ export class Gate {
     if (this.cfg.mayUse && !(await this.cfg.mayUse(t.claims.coworkerId, req.tool, req.action, { orgId: t.claims.orgId, userId: t.claims.userId }))) {
       return this.refuseUnstored(t.claims, req, 'not-your-tool', 'This coworker does not have that tool.')
     }
-    const parsed = def.args.safeParse(req.args)
+    const filled = def.longText ? await fillIn(this.cfg.db, t.claims, req.args) : { args: req.args, missing: null }
+    if (filled.missing) return this.refuseUnstored(t.claims, req, 'bad-arguments', `${filled.missing} is not a finished step of this job, so its text cannot be put in.`)
+    const parsed = def.args.safeParse(filled.args)
     if (!parsed.success) return this.refuseUnstored(t.claims, req, 'bad-arguments', shortIssues(parsed.error.issues))
     let text: string
     try {
@@ -122,7 +135,7 @@ export class Gate {
 
     const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data))
     if ('answer' in step) return step.answer
-    return this.run(step.action, step.job, def)
+    return this.run(step.action, step.job, def, false, req.signal)
   }
 
   /** Stores and records the decision. Returns the action to run now, or the answer. */
@@ -140,7 +153,7 @@ export class Gate {
       `SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3`, c.orgId, c.jobId, req.requestKey,
     )
     if (seen) {
-      if (seen.hash !== hash) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
+      if (seen.hash !== hash && hasEffect(seen.risk)) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
       return { answer: answerOf(seen) }
     }
     const stopped = await this.blockedState(q, job, req.tool, now, REQUEST_STATES)
@@ -148,10 +161,8 @@ export class Gate {
       await appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: job.id, actorId: c.coworkerId, summary: `${stopped.why}: ${req.tool}.${req.action}` }, now)
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
-    await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
-
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = decide({
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -162,13 +173,15 @@ export class Gate {
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args)),
       seniorUserId: rules.senior,
     })
+    if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
+    await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
     const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
       summary: def.summary(args), status, reason: decision.why, now,
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
-      expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + this.approvalTtlMs) : null,
+      expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
     })
     const event = decision.kind === 'allow' ? 'started' : decision.kind === 'ask' ? 'asked' : 'refused'
     await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${decision.why})`, contentHash: hash }, now)
@@ -202,8 +215,10 @@ export class Gate {
     return this.run(claim.action, claim.job, claim.def, true)
   }
 
-  private async run(action: ActionRow, job: JobRow, def: ActionDef<unknown>, recheck = false): Promise<GateAnswer> {
+  private async run(action: ActionRow, job: JobRow, def: ActionDef<unknown>, recheck = false, outer?: AbortSignal): Promise<GateAnswer> {
     const abort = new AbortController()
+    const stop = (): void => abort.abort()
+    if (!hasEffect(def.risk)) { if (outer?.aborted) stop(); else outer?.addEventListener('abort', stop, { once: true }) }
     const ctx: ToolContext = {
       orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id,
       actionId: action.id, idempotencyKey: action.id, signal: abort.signal,
@@ -221,6 +236,8 @@ export class Gate {
       const notDone = err instanceof NotDoneError || !begun || !hasEffect(def.risk)
       const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : 'tool-error'
       return this.finish(action, job, notDone ? 'failed' : 'unsure', why, null)
+    } finally {
+      outer?.removeEventListener('abort', stop)
     }
     const label = parseLabel(outcome.label)
     if (label === 'identity') return this.finish(action, job, 'refused', 'N07', null)
@@ -259,7 +276,7 @@ export class Gate {
       }
       await setStatus(q, action, status, why, now, result)
       await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
-      return answerOf({ ...action, status, reason: why, result })
+      return answerOf({ ...action, status, reason: why, result, finishedAt: now })
     })
   }
 
@@ -317,6 +334,26 @@ export class Gate {
     return count
   }
 
+  /**
+   * Called when a runner takes up a job: whatever its last run left "running" was cut off with it. Reading is simply done
+   * again under the same step. A draft counts as not done. A change or send is never repeated: it becomes "not sure".
+   * What a person approved is carried out elsewhere and may really be running still, so the clock decides there.
+   */
+  async closeInterrupted(orgId: string, jobId: string): Promise<number> {
+    return this.cfg.db.tx(async (q) => {
+      const now = new Date(this.now())
+      await lockJob(q, orgId, jobId)
+      const open = await q<ActionRow>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'running' AND "approvedBy" IS NULL ORDER BY "id" FOR UPDATE`, orgId, jobId)
+      for (const a of open) {
+        const to = hasEffect(a.risk) ? 'unsure' : 'failed'
+        await setStatus(q, a, to, 'interrupted', now)
+        if (a.risk === 'R') await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
+        await appendRecord(q, { orgId, event: to, jobId, actionId: a.id, actorId: 'gate', summary: `${a.summary} (interrupted)`, contentHash: a.hash }, now)
+      }
+      return open.length
+    })
+  }
+
   /** Asked by the runner before a job starts or goes on, so nothing is spent for someone who has left. */
   async personMayWork(orgId: string, userId: string): Promise<boolean> {
     return this.cfg.db.tx((q) => this.cfg.stillHere(q, orgId, userId))
@@ -326,6 +363,45 @@ export class Gate {
   async rememberFromPerson(orgId: string, jobId: string, values: readonly string[]): Promise<void> {
     await this.cfg.db.tx((q) => rememberKnown(q, orgId, jobId, values))
   }
+}
+
+/** Questions to the person stay open longer than a yes: nothing gets old by waiting for an answer. */
+const QUESTION_TTL_MS = 3 * 24 * 60 * 60 * 1000
+
+/** A question always goes to the person. While they wait to see the plan, only reading runs until they agree to it. */
+async function planOrQuestion(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<PolicyDecision | null> {
+  const ask = (why: 'question' | 'plan'): PolicyDecision => ({ kind: 'ask', why, needsStepUp: false, seniorUserId: null })
+  if (def.waitsForAnswer) return ask('question')
+  if (job.planFirst === 'asked') return def.planFirst === 'the-plan' ? ask('plan') : def.risk === 'R' || def.planFirst === 'open' ? null : { kind: 'refuse', why: 'plan-first' }
+  if (job.planFirst !== 'agreed' || def.planFirst !== 'the-plan' || !def.newSince) return null
+  const [last] = await q<{ args: unknown }>(`SELECT "args" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = $3 AND "action" = $4 AND "status" = 'done' ORDER BY "finishedAt" DESC LIMIT 1`, job.organizationId, job.id, req.tool, req.action)
+  return last && !def.newSince(last.args, args) ? null : ask('plan')
+}
+
+const POINTER = /\{\{\s*step\s*:\s*(t\d{1,4}[ch]\d{1,2})\s*\}\}/g
+/** Every text inside the details, however deep. */
+const eachText = (v: unknown, change: (t: string) => string): unknown => (typeof v === 'string' ? change(v) : Array.isArray(v) ? v.map((x) => eachText(x, change)) : isRecord(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, eachText(x, change)])) : v)
+/**
+ * `{{step:t3c0}}` stands for the whole text of that step, so a model need not write a long text twice. It is put in here,
+ * before the check, the fingerprint and the card: the person sees and agrees to the real text.
+ */
+async function fillIn(db: CoworkerDb, c: TicketClaims, args: unknown): Promise<{ args: unknown; missing: string | null }> {
+  const wanted = new Set<string>()
+  eachText(args, (t) => { for (const m of t.matchAll(POINTER)) wanted.add(m[1]!); return t })
+  if (wanted.size === 0) return { args, missing: null }
+  const rows = await db.tx((q) => q<{ requestKey: string; result: unknown }>(
+    `SELECT a."requestKey", a."result" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+     WHERE a."organizationId" = $1 AND a."jobId" = $2 AND j."userId" = $3 AND a."requestKey" = ANY($4::text[]) AND a."status" = 'done'`, c.orgId, c.jobId, c.userId, [...wanted]))
+  const texts = new Map(rows.map((r) => [r.requestKey, plainText(r.result)]))
+  const missing = [...wanted].find((w) => !texts.has(w)) ?? null
+  return missing ? { args, missing } : { args: eachText(args, (t) => t.replace(POINTER, (_m, step: string) => texts.get(step)!)), missing: null }
+}
+
+/** The one long text of a result when it has one (a page, a file, a helper's answer), else the result as it is shown. */
+function plainText(result: unknown): string {
+  if (typeof result === 'string') return result
+  if (isRecord(result)) for (const field of ['answer', 'text']) if (typeof result[field] === 'string') return result[field]
+  return readable(result)
 }
 
 class ToolTimeout extends Error {}
@@ -345,7 +421,7 @@ async function withTimeout<T>(ms: number, abort: AbortController, fn: () => Prom
   }
 }
 
-function refusal(actionId: string | null, why: string, message: string): GateAnswer {
+function refusal(actionId: string | null, why: string, message: string): GateAnswer & { status: 'refused' } {
   return { status: 'refused', actionId, why, message }
 }
 
@@ -353,26 +429,28 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
   return `Check: ${issues.slice(0, 5).map((i) => `${i.path.map(String).join('.') || 'details'} (${i.message})`).join('; ')}`.slice(0, 400)
 }
 
-function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result'>): GateAnswer {
+function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'>): GateAnswer {
   const why = a.reason ?? a.status
+  const ended = a.finishedAt ?? a.createdAt
+  const at = ended ? { at: ended.toISOString() } : {}
   switch (a.status) {
     case 'done':
-      return { status: 'done', actionId: a.id, result: a.result }
+      return { status: 'done', actionId: a.id, result: a.result, ...at }
     case 'waiting':
     case 'approved':
     case 'running':
       return { status: 'waiting', actionId: a.id, why }
     case 'failed':
-      return { status: 'failed', actionId: a.id, why }
+      return { status: 'failed', actionId: a.id, why, ...at }
     case 'unsure':
-      return { status: 'unsure', actionId: a.id }
+      return { status: 'unsure', actionId: a.id, ...at }
     case 'refused':
-      return refusal(a.id, why, why in REFUSALS ? `Never allowed: ${REFUSALS[why as RefusalId]}.` : 'Not allowed.')
+      return { ...refusal(a.id, why, why in REFUSALS ? `Never allowed: ${REFUSALS[why as RefusalId]}.` : 'Not allowed.'), ...at }
     // Not "job-…": the person may have gone on with the job since, and then the coworker must simply hear of it.
     case 'cancelled':
-      return refusal(a.id, a.reason === 'job-stopped' ? 'person-stopped' : why, 'The person stopped this step. Nothing was done.')
+      return { ...refusal(a.id, a.reason === 'job-stopped' ? 'person-stopped' : why, 'The person stopped this step. Nothing was done.'), ...at }
     default:
-      return refusal(a.id, why, `The person's answer: ${a.status}. Nothing was done.`)
+      return { ...refusal(a.id, why, `The person's answer: ${a.status}. Nothing was done.`), ...(a.words ? { words: a.words } : {}), ...at }
   }
 }
 

@@ -4,8 +4,8 @@
  */
 import { z } from 'zod'
 
-import type { ModelCaller, ModelMessage } from './model-door'
-import { outboundFetch, type OutboundDeps } from './outbound'
+import { ModelFault, type ModelCaller, type ModelMessage } from './model-door'
+import { OutboundError, outboundFetch, type OutboundDeps, type OutboundResponse } from './outbound'
 
 const replySchema = z.object({
   choices: z.array(z.object({
@@ -18,10 +18,56 @@ const replySchema = z.object({
   usage: z.object({ prompt_tokens: z.number().int().min(0), completion_tokens: z.number().int().min(0) }),
 })
 
-export class ModelServiceError extends Error {
-  constructor(readonly status: number) {
-    super(`model service answered ${status}`)
+/** Busy, restarting or out of time: it may answer later. */
+const PASSING = new Set([408, 409, 425, 429])
+/** How services say that the question was longer than the model can read. They all use their own words for it. */
+const TOO_LONG = /context.{0,40}(?:length|size|window)|(?:prompt|input|request).{0,30}too (?:long|large)|too many (?:input )?tokens|maximum.{0,30}tokens|reduce the length/i
+
+function faultFor(res: OutboundResponse): ModelFault {
+  const said = `model service answered ${res.status}`
+  if (res.status === 413 || (res.status === 400 && TOO_LONG.test(res.body.subarray(0, 4000).toString('utf8')))) return new ModelFault('too-long', said)
+  return new ModelFault(PASSING.has(res.status) || res.status >= 500 ? 'away' : 'failed', said)
+}
+
+/**
+ * Our own machines are asked to send the answer in pieces. It is still used only as a whole; but a machine that sends in
+ * pieces notices at once when we hang up, so pressing Stop frees its place instead of leaving it busy for minutes.
+ */
+const chunkSchema = z.object({
+  choices: z.array(z.object({
+    finish_reason: z.string().nullish(),
+    delta: z.object({
+      content: z.string().nullish(),
+      tool_calls: z.array(z.object({ index: z.number().int().min(0).max(100), id: z.string().nullish(), function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish() })).nullish(),
+    }).nullish(),
+  })),
+  usage: z.object({ prompt_tokens: z.number().int().min(0), completion_tokens: z.number().int().min(0) }).nullish(),
+})
+
+export function fromPieces(text: string): z.infer<typeof replySchema> {
+  let content = ''
+  let finish: string | null = null
+  let usage: { prompt_tokens: number; completion_tokens: number } | null = null
+  const calls: Array<{ id: string; function: { name: string; arguments: string } }> = []
+  for (const line of text.split(/\r?\n/)) {
+    const data = /^data:\s?(.*)$/.exec(line)?.[1]?.trim()
+    if (!data || data === '[DONE]') continue
+    const piece = chunkSchema.parse(JSON.parse(data))
+    usage = piece.usage ?? usage
+    const [c] = piece.choices
+    content += c?.delta?.content ?? ''
+    finish = c?.finish_reason ?? finish
+    for (const t of c?.delta?.tool_calls ?? []) {
+      const call = (calls[t.index] ??= { id: '', function: { name: '', arguments: '' } })
+      call.id ||= t.id ?? ''
+      call.function.name += t.function?.name ?? ''
+      call.function.arguments += t.function?.arguments ?? ''
+    }
   }
+  // Ended without saying why it stopped: the line broke in the middle, so nothing of it may be used.
+  if (finish === null || !usage) throw new ModelFault('away', 'the answer broke off')
+  const whole = [...calls].map((c, i) => ({ id: c?.id || `call${i}`, function: { name: c?.function.name ?? '', arguments: c?.function.arguments ?? '' } }))
+  return { choices: [{ finish_reason: finish, message: { content, tool_calls: whole.length > 0 ? whole : null } }], usage }
 }
 
 export interface ModelClientConfig {
@@ -37,13 +83,15 @@ function toWire(m: ModelMessage): Record<string, unknown> {
   if (m.role === 'assistant' && m.toolCalls?.length) {
     return { role: 'assistant', content: m.text || null, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) }
   }
+  if (m.role === 'user' && m.image) return { role: 'user', content: [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: `data:${m.image.type};base64,${m.image.data}` } }] }
   return { role: m.role, content: m.text }
 }
 
 export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
   return async (model, ask, signal) => {
     const key = model.keyRef ? await cfg.keyFor(model.keyRef) : null
-    if (model.keyRef && !key) throw new Error('the key for this model is missing')
+    if (model.keyRef && !key) throw new ModelFault('failed', 'the key for this model is missing')
+    const pieces = model.isPrivate
     const res = await outboundFetch(
       `${model.address.replace(/\/+$/, '')}/chat/completions`,
       {
@@ -51,13 +99,15 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
         headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({
           model: model.remoteModel, max_tokens: ask.maxOutput, temperature: 0, messages: ask.messages.map(toWire),
+          ...(pieces ? { stream: true, stream_options: { include_usage: true } } : {}),
           ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: t })) } : {}),
         }),
       },
       model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound,
-    )
-    if (res.status !== 200) throw new ModelServiceError(res.status)
-    const body = replySchema.parse(JSON.parse(res.body.toString('utf8')))
+    ).catch((e: unknown) => { throw e instanceof OutboundError && ['timeout', 'connection-failed', 'not-found'].includes(e.why) ? new ModelFault('away', e.message) : e })
+    if (res.status !== 200) throw faultFor(res)
+    const text = res.body.toString('utf8')
+    const body = pieces && /^\s*(?:data:|:|event:)/.test(text) ? fromPieces(text) : replySchema.parse(JSON.parse(text))
     const [choice] = body.choices
     const calls = (choice!.message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, args: c.function.arguments }))
     return {

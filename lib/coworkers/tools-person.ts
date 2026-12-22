@@ -1,0 +1,57 @@
+/**
+ * How a coworker reaches the person in the middle of a job: a question with choices, or a request to do something only
+ * they can do (sign in, a code, a robot check). The job waits. An answer is never a yes: it allows nothing.
+ */
+import { z } from 'zod'
+
+import { defineAction, NotDoneError, type ToolDef } from './tools'
+
+const line = (max: number) => z.string().trim().min(1).max(max)
+const askArgs = z.strictObject({
+  questions: z.array(z.strictObject({
+    question: line(500),
+    choices: z.array(line(120)).min(2).max(5).optional().describe('Likely answers, best first. The person can always write their own'),
+  })).min(1).max(3),
+  why: line(300).optional().describe('One line: what depends on it'),
+})
+const helpArgs = z.strictObject({ what: line(500).describe('What the person must do, step by step'), where: line(300).optional().describe('The page or program where they do it') })
+
+/** Never run: the gate leaves these open, and the person's answer closes them. */
+const never = async (): Promise<never> => { throw new NotDoneError('only-the-person-answers') }
+
+export function personTool(): ToolDef {
+  return {
+    id: 'person', name: 'The person',
+    actions: {
+      ask: defineAction({
+        risk: 'D', waitsForAnswer: true, planFirst: 'open', args: askArgs,
+        describe: 'Ask the person up to three short questions, when the answer changes what you do and you cannot find it yourself. Look first. Ask everything at once.',
+        summary: (a) => `Question: ${a.questions.map((q) => q.question).join(' / ')}`, run: never,
+      }),
+      help: defineAction({
+        risk: 'D', waitsForAnswer: true, planFirst: 'open', args: helpArgs,
+        describe: 'Ask the person to do something only they can do: sign in, type a code, pass a robot check, connect an account.',
+        summary: (a) => `Needs you: ${a.what}`, run: never,
+      }),
+    },
+  }
+}
+
+export const DONE = 'done'
+export const CANNOT = 'cannot'
+
+/** The stored answer, or null when it does not fit what was asked. For `help` the first answer is `done` or `cannot`, then optional words. */
+export function answerFor(args: unknown, answers: readonly string[]): Record<string, unknown> | null {
+  if (answers.some((a) => a.length > 2000)) return null
+  const asked = askArgs.safeParse(args)
+  if (asked.success) {
+    const given = answers.map((a) => a.trim())
+    if (given.length !== asked.data.questions.length || given.some((a) => a === '')) return null
+    return { answers: asked.data.questions.map((q, i) => ({ question: q.question, answer: given[i] })) }
+  }
+  if (!helpArgs.safeParse(args).success || ![DONE, CANNOT].includes(answers[0] ?? '')) return null
+  return { done: answers[0] === DONE, ...(answers[1]?.trim() ? { words: answers[1].trim() } : {}) }
+}
+
+/** When the person writes a message instead of picking an answer. */
+export const WROTE_INSTEAD = { answers: null }

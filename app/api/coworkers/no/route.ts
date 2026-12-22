@@ -6,8 +6,8 @@ import { refused, route } from '@/lib/coworkers/web'
 export const dynamic = 'force-dynamic'
 
 export const POST = route(async (c, b) => {
-  const r = await c.approvals.reject(c.who.orgId, c.who.userId, b.id)
+  const r = await c.approvals.reject(c.who.orgId, c.who.userId, b.id, b.words)
   if (!r.ok) return refused(r.why)
   await wakeAfterAnswer(c.db, c.who.orgId, b.id)
   return { rejected: true }
-}, z.object({ id: z.string().max(200) }).strict())
+}, z.object({ id: z.string().max(200), words: z.string().max(2000).optional() }).strict())

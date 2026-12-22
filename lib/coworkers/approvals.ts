@@ -6,7 +6,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
-import { lockAction, lockJob, setStatus, type ActionRow, type JobRow } from './gate'
+import { typedAddresses } from './chat'
+import { lockAction, lockJob, rememberKnown, setStatus, type ActionRow, type JobRow } from './gate'
+import { labelOfTyped, labelRank } from './labels'
+import { answerFor } from './tools-person'
 import { appendRecord } from './record'
 
 export interface ShownAction {
@@ -32,11 +35,12 @@ export interface ApprovalConfig {
 
 export type ApprovalFailure =
   | 'nothing-chosen' | 'too-many' | 'not-found' | 'different-jobs' | 'not-your-decision' | 'already-answered' | 'expired'
-  | 'content-changed' | 'job-not-active' | 'check-needed' | 'check-failed'
+  | 'answer-missing' | 'content-changed' | 'job-not-active' | 'check-needed' | 'check-failed'
 export type ApprovalResult = { ok: true; approved: string[] } | { ok: false; why: ApprovalFailure }
 
 const STEP_UP_TTL_MS = 2 * 60 * 1000
 const MAX_PER_CARD = 20
+const MAX_WORDS = 2000
 const ACTIVE = ['planning', 'working', 'waiting']
 
 export function actionSetHash(shown: readonly ShownAction[]): string {
@@ -91,7 +95,8 @@ export class Approvals {
     })
   }
 
-  async reject(orgId: string, userId: string, actionId: string): Promise<ApprovalResult> {
+  /** `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
+  async reject(orgId: string, userId: string, actionId: string, words?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -100,13 +105,37 @@ export class Approvals {
       if (!a || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
       await setStatus(q, a, 'rejected', 'rejected', now)
-      await appendRecord(q, { orgId, event: 'rejected', jobId: a.jobId, actionId: a.id, actorId: userId, summary: a.summary, contentHash: a.hash }, now)
+      const said = words?.trim().slice(0, MAX_WORDS)
+      if (said) {
+        await q(`UPDATE "CoworkerAction" SET "words" = $3 WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id, said)
+        await typed(q, found.job, said)
+      }
+      await appendRecord(q, { orgId, event: 'rejected', jobId: a.jobId, actionId: a.id, actorId: userId, summary: said ? `${a.summary} (they wrote: ${said})` : a.summary, contentHash: a.hash }, now)
+      return { ok: true, approved: [] }
+    })
+  }
+
+  /** The person's answer to a question. It is never a yes to anything: nothing runs because of it. */
+  async answer(orgId: string, userId: string, actionId: string, answers: readonly string[]): Promise<ApprovalResult> {
+    return this.cfg.db.tx(async (q) => {
+      const now = new Date(this.now())
+      const found = await loadForDecision(q, orgId, [actionId])
+      if (!found.ok) return found
+      const [a] = found.actions
+      if (!a || a.tool !== 'person' || found.job.userId !== userId) return { ok: false, why: 'not-your-decision' }
+      if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      const result = answerFor(a.args, answers)
+      if (!result) return { ok: false, why: 'answer-missing' }
+      const text = answers.join('\n')
+      await setStatus(q, a, 'done', null, now, result)
+      await typed(q, found.job, text)
+      await appendRecord(q, { orgId, event: 'answered', jobId: a.jobId, actionId: a.id, actorId: userId, summary: text, contentHash: a.hash }, now)
       return { ok: true, approved: [] }
     })
   }
 
   private problem(a: ActionRow, job: JobRow, userId: string, shownHash: string | undefined, checked: boolean, now: Date): ApprovalFailure | null {
-    if (!mayDecide(a, job, userId)) return 'not-your-decision'
+    if (!mayDecide(a, job, userId) || a.tool === 'person') return 'not-your-decision'
     if (a.status === 'expired' || (a.status === 'waiting' && a.expiresAt !== null && now >= a.expiresAt)) return 'expired'
     if (a.status !== 'waiting') return 'already-answered'
     if (a.hash !== shownHash) return 'content-changed'
@@ -124,6 +153,12 @@ export class Approvals {
     if (!row || row.actionSetHash !== actionSetHash(shown)) return false
     return this.cfg.verifyAssertion({ orgId, userId }, row.challenge, check.assertion)
   }
+}
+
+/** What a person typed counts like what they typed in the job: it may make the job private, and addresses in it are known. */
+async function typed(q: Query, job: JobRow, text: string): Promise<void> {
+  await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint) WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, labelRank(labelOfTyped(text)))
+  await rememberKnown(q, job.organizationId, job.id, typedAddresses(text))
 }
 
 /** The asker decides, unless a senior is named: then only that senior, and never the asker. */

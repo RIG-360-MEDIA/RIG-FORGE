@@ -10,21 +10,24 @@ import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY, lockJob, type JobRow } from './gate'
 import { LABELS, modelMayRead } from './labels'
-import type { FairQueue, QueueClass } from './queue'
+import { QueueFullError, type FairQueue, type QueueClass } from './queue'
 import { appendRecord } from './record'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 
 const toolCall = z.object({ id: z.string().min(1).max(200), name: z.string().min(1).max(200), args: z.string().max(300_000) }).strict()
+const picture = z.object({ type: z.enum(['image/png', 'image/jpeg']), data: z.string().max(12_000_000) }).strict()
 const message = z.discriminatedUnion('role', [
   z.object({ role: z.literal('system'), text: z.string().max(200_000) }).strict(),
-  z.object({ role: z.literal('user'), text: z.string().max(2_000_000) }).strict(),
+  z.object({ role: z.literal('user'), text: z.string().max(2_000_000), image: picture.optional() }).strict(),
   z.object({ role: z.literal('assistant'), text: z.string().max(2_000_000), toolCalls: z.array(toolCall).max(50).optional() }).strict(),
   z.object({ role: z.literal('tool'), callId: z.string().min(1).max(200), text: z.string().max(2_000_000) }).strict(),
 ])
 const tool = z.object({ name: z.string().regex(/^[\w-]{1,64}$/), description: z.string().max(4000), parameters: z.record(z.string(), z.unknown()) }).strict()
+const hasPicture = (m: z.infer<typeof message>): boolean => m.role === 'user' && m.image !== undefined
 const askSchema = z
   .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000) })
   .strict()
+  .refine((a) => a.messages.filter(hasPicture).length <= 1, 'one picture at a time')
 
 export type ModelAsk = z.input<typeof askSchema>
 type Ask = z.output<typeof askSchema>
@@ -60,10 +63,18 @@ export type ModelCaller = (model: ModelRow, ask: Ask, signal: AbortSignal) => Pr
 
 export type DoorRefusal =
   | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'switched-off' | 'no-model-chosen' | 'model-not-available'
-  | 'not-tested-for-tools' | 'identity-content' | 'private-content' | 'work-content-not-allowed' | 'too-long' | 'money-limit' | 'request-key-reused' | 'still-running'
+  | 'not-tested-for-tools' | 'no-model-for-pictures' | 'identity-content' | 'private-content' | 'work-content-not-allowed' | 'too-long' | 'money-limit' | 'still-running'
 export type DoorAnswer =
   | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean }
-  | { ok: false; why: DoorRefusal | 'model-failed'; message: string }
+  /** `model-away`: it may answer later, so the job waits. `model-failed`: trying again would not help. */
+  | { ok: false; why: DoorRefusal | 'model-failed' | 'model-away'; message: string }
+
+/** Thrown by a caller that knows what kind of fault it was. Anything else is judged by its looks. */
+export class ModelFault extends Error {
+  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string) {
+    super(message)
+  }
+}
 
 export interface DoorConfig {
   db: CoworkerDb
@@ -73,6 +84,8 @@ export interface DoorConfig {
   queueFor?: (model: ModelRow) => FairQueue | null
   now?: () => number
   timeoutMs?: number
+  /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. */
+  onDrift?: (jobId: string, requestKey: string) => void
 }
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
@@ -85,15 +98,26 @@ const MESSAGES: Partial<Record<string, string>> = {
   'work-content-not-allowed': 'Your firm has not allowed this outside model for project content.',
   'money-limit': 'The spending limit is reached. A person must raise it or stop the job.',
   'too-long': 'This is more than the model can read at once.',
+  'model-away': 'The model is not answering now.',
 }
-const no = (why: DoorRefusal | 'model-failed'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? 'The model could not be used.' })
+const no = (why: DoorRefusal | 'model-failed' | 'model-away'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? 'The model could not be used.' })
 
 /** One token is at least one byte in every model we offer, so bytes are a safe upper limit for cost. */
+/** A picture counts as this many: more than any model we offer uses for one of the size the page sends. */
+const PICTURE_TOKENS = 10_000
 export function mostTokens(ask: Ask): number {
-  return Buffer.byteLength(JSON.stringify([ask.messages, ask.tools]), 'utf8')
+  const words = ask.messages.map((m) => (m.role === 'user' && m.image ? { ...m, image: undefined } : m))
+  return Buffer.byteLength(JSON.stringify([words, ask.tools]), 'utf8') + ask.messages.filter(hasPicture).length * PICTURE_TOKENS
 }
 /** Closer guess, used only to refuse text that clearly cannot fit. English is about 4 bytes a token, Hindi about 3. */
 const likelyTokens = (ask: Ask): number => Math.ceil(mostTokens(ask) / 5)
+/** An answer shorter than this is of no use, so then the question counts as too long. */
+const LEAST_ANSWER = 256
+/** What the model may write: never more than it can, nor more than what is left after the question. */
+export function answerRoom(m: Pick<ModelRow, 'maxOutput' | 'contextTokens'>, ask: Ask): number {
+  const left = m.contextTokens - Math.max(likelyTokens(ask), Math.min(Math.ceil(mostTokens(ask) / 3.5), m.contextTokens - LEAST_ANSWER))
+  return Math.max(Math.min(LEAST_ANSWER, ask.maxOutput, m.maxOutput), Math.min(ask.maxOutput, m.maxOutput, left))
+}
 
 function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
   const raw = BigInt(m.inMicros) * BigInt(tokensIn) + BigInt(m.outMicros) * BigInt(tokensOut)
@@ -102,6 +126,7 @@ function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
 
 interface Admitted {
   callId: string
+  maxOutput: number
   model: ModelRow
   job: JobRow
   nearLimit: boolean
@@ -114,7 +139,8 @@ export class ModelDoor {
     this.now = cfg.now ?? Date.now
   }
 
-  async ask(ticket: string, requestKey: string, input: unknown, kind: QueueClass = 'coworker'): Promise<DoorAnswer> {
+  /** `outer` ends the call early: the person pressed Stop, or another runner has the job. */
+  async ask(ticket: string, requestKey: string, input: unknown, kind: QueueClass = 'coworker', outer?: AbortSignal): Promise<DoorAnswer> {
     const t = verifyTicket(ticket, 'model-door', this.cfg.keys, this.now())
     if (!t.ok) return no(`ticket-${t.reason}`)
     const parsed = askSchema.safeParse(input)
@@ -122,13 +148,14 @@ export class ModelDoor {
 
     const first = await this.admit(t.claims, requestKey, parsed.data, null)
     if (!('callId' in first)) return first
-    const answer = await this.run(first, parsed.data, kind)
-    if (answer.ok || answer.why !== 'model-failed' || !first.model.backupId) return answer
+    const answer = await this.run(first, parsed.data, kind, outer)
+    if (answer.ok || !['model-failed', 'model-away'].includes(answer.why) || !first.model.backupId) return answer
     // M08: only a backup the list names, checked from the start like any other model.
     const second = await this.admit(t.claims, requestKey, parsed.data, first.model)
     if (!('callId' in second)) return answer
-    const moved = await this.run(second, parsed.data, kind)
-    return moved.ok ? { ...moved, movedFrom: first.model.id } : answer
+    const moved = await this.run(second, parsed.data, kind, outer)
+    if (moved.ok) return { ...moved, movedFrom: first.model.id }
+    return moved.why === 'model-away' ? moved : answer
   }
 
   private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null): Promise<Admitted | DoorAnswer> {
@@ -139,17 +166,22 @@ export class ModelDoor {
       if (!ACTIVE.includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
       // A step keeps its first answer, whichever model gave it: the person may have changed the model since.
-      const [seen] = await q<{ requestHash: string; status: string; answer: ModelReply | null; modelId: string }>(
-        `SELECT "requestHash","status","answer","modelId" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3
-         ORDER BY ("status" = 'done') DESC, ("status" = 'running') DESC LIMIT 1`,
+      const [seen] = await q<{ requestHash: string; status: string; answer: ModelReply | null; modelId: string; reason: string | null }>(
+        `SELECT "requestHash","status","answer","modelId","reason" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3
+         ORDER BY ("status" = 'done') DESC, ("status" = 'running') DESC, ("reason" = 'too-long') DESC NULLS LAST LIMIT 1`,
         c.orgId, job.id, requestKey,
       )
-      if (seen && seen.requestHash !== requestHash) return no('request-key-reused')
+      // Forge may have been updated while the job waited, so rules or tool texts read a little differently now. The step was
+      // still answered: the job goes on from that answer instead of breaking.
+      if (seen && seen.requestHash !== requestHash) this.cfg.onDrift?.(job.id, requestKey)
+      // "Too long" is kept like an answer: the engine shortened the talk because of it, and must do the same again.
+      if (seen?.status === 'failed' && seen.reason === 'too-long') return no('too-long')
       if (seen?.status === 'done' && seen.answer) return { ok: true, reply: seen.answer, modelId: seen.modelId, nearLimit: false }
       if (seen?.status === 'running') return no('still-running')
 
-      const wanted = failed ? failed.backupId : job.modelId
-      if (!wanted) return no('no-model-chosen')
+      const sees = ask.messages.some(hasPicture)
+      const wanted = failed ? failed.backupId : sees ? await seeingModel(q, c.orgId, job.modelId ?? '') : job.modelId
+      if (!wanted) return no(sees ? 'no-model-for-pictures' : 'no-model-chosen')
       const model = await findModel(q, c.orgId, wanted)
       if (!model) return no('model-not-available')
       if (await isOff(q, job, model.id)) return no('switched-off')
@@ -157,9 +189,16 @@ export class ModelDoor {
       const why = refusalFor(job, model, ask, failed)
       if (why) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: ${why}` }, now)
+        if (why === 'too-long') await q(
+          `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reason","reservedMicros","costMicros","createdAt","finishedAt")
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'failed','too-long',0,0,$8::timestamptz,$8::timestamptz)
+           ON CONFLICT ("organizationId","jobId","requestKey","modelId") DO UPDATE SET "reason" = 'too-long' WHERE "CoworkerModelCall"."status" = 'failed'`,
+          randomUUID(), c.orgId, job.id, job.userId, requestKey, requestHash, model.id, now.toISOString(),
+        )
         return no(why)
       }
-      const reserve = costOf(model, mostTokens(ask), ask.maxOutput)
+      const maxOutput = answerRoom(model, ask)
+      const reserve = costOf(model, mostTokens(ask), maxOutput)
       const money = await checkMoney(q, job, reserve, now)
       if (!money.ok) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: money-limit (${money.scope})` }, now)
@@ -177,25 +216,31 @@ export class ModelDoor {
         callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
       )
       await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : ''}`, contentHash: requestHash }, now)
-      return { callId, model, job, nearLimit: money.near }
+      return { callId, maxOutput, model, job, nearLimit: money.near }
     })
   }
 
-  private async run(a: Admitted, ask: Ask, kind: QueueClass): Promise<DoorAnswer> {
-    const signal = AbortSignal.timeout(this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+  private async run(a: Admitted, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer> {
+    const limit = AbortSignal.timeout(this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+    const signal = outer ? AbortSignal.any([limit, outer]) : limit
     const queue = this.cfg.queueFor?.(a.model) ?? null
     let sent = false
     const work = (): Promise<ModelReply> => {
       sent = true
-      return Promise.race([this.cfg.call(a.model, ask, signal), aborted(signal)])
+      return Promise.race([this.cfg.call(a.model, { ...ask, maxOutput: a.maxOutput }, signal), aborted(signal)])
     }
     let reply: ModelReply
     try {
       reply = queue ? await queue.run({ kind, orgId: a.job.organizationId, userId: a.job.userId }, signal, work) : await work()
     } catch (e) {
-      // Never sent: free. Sent and failed: we cannot know, so the full amount stays counted.
-      await this.settle(a, 'failed', sent ? null : BigInt(0), null, e instanceof Error ? e.name : 'error')
-      return no('model-failed')
+      if (outer?.aborted) {
+        await this.settle(a, 'failed', sent ? null : BigInt(0), null, 'stopped')
+        return no('job-not-active')
+      }
+      const kindOf = faultOf(e)
+      // Never sent, or turned away for its length: free. Sent and failed: we cannot know, so the full amount stays counted.
+      await this.settle(a, 'failed', sent && kindOf !== 'too-long' ? null : BigInt(0), null, kindOf === 'too-long' ? 'too-long' : e instanceof Error ? e.name : 'error')
+      return no(kindOf === 'too-long' ? 'too-long' : kindOf === 'away' ? 'model-away' : 'model-failed')
     }
     await this.settle(a, 'done', costOf(a.model, reply.tokensIn, reply.tokensOut), reply, null)
     return { ok: true, reply, modelId: a.model.id, nearLimit: a.nearLimit }
@@ -211,6 +256,14 @@ export class ModelDoor {
     )
   }
 
+  /** Called when a runner takes up a job: its last run is over, so a call it left open is over too. The full amount stays counted. */
+  async closeInterrupted(orgId: string, jobId: string): Promise<number> {
+    const rows = await this.cfg.db.tx((q) =>
+      q(`UPDATE "CoworkerModelCall" SET "status" = 'failed', "reason" = 'interrupted', "finishedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'running' RETURNING "id"`, orgId, jobId, new Date(this.now()).toISOString()),
+    )
+    return rows.length
+  }
+
   /** Closes calls left "running" by a crash. Their full reserved amount stays counted. */
   async sweep(orgId: string): Promise<number> {
     const cutoff = new Date(this.now() - 2 * (this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)).toISOString()
@@ -219,6 +272,14 @@ export class ModelDoor {
     )
     return rows.length
   }
+}
+
+/** Out of time, no connection, busy or down: worth waiting for. Everything else would only fail again. */
+function faultOf(e: unknown): 'away' | 'failed' | 'too-long' {
+  if (e instanceof ModelFault) return e.kind
+  if (e instanceof QueueFullError) return 'away'
+  const name = e instanceof Error ? e.name : ''
+  return name === 'TimeoutError' || name === 'AbortError' ? 'away' : 'failed'
 }
 
 function aborted(signal: AbortSignal): Promise<never> {
@@ -230,8 +291,11 @@ function refusalFor(job: JobRow, m: ModelRow, ask: Ask, failed: ModelRow | null)
   if (failed?.isPrivate && !m.isPrivate) return 'private-content'
   const read = modelMayRead(LABELS[job.label] ?? 'identity', m)
   if (!read.ok) return read.reason
+  // Pictures of a screen can show anything, so they never go outside, whatever the job holds.
+  if (ask.messages.some(hasPicture) && !m.isPrivate) return 'private-content'
+  if (ask.messages.some(hasPicture) && !m.marks.includes('pictures')) return 'no-model-for-pictures'
   if (ask.tools.length > 0 && !m.marks.includes('tools')) return 'not-tested-for-tools'
-  if (ask.maxOutput > m.maxOutput || likelyTokens(ask) + ask.maxOutput > m.contextTokens) return 'too-long'
+  if (likelyTokens(ask) + Math.min(ask.maxOutput, LEAST_ANSWER) > m.contextTokens) return 'too-long'
   return null
 }
 
@@ -241,6 +305,14 @@ async function findModel(q: Query, orgId: string, id: string): Promise<ModelRow 
     `SELECT * FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, orgId, id,
   )
   return rows[0]?.enabled ? rows[0] : null
+}
+
+/** The job's own model if it can see, else another one on our own machines that can. */
+async function seeingModel(q: Query, orgId: string, own: string): Promise<string | null> {
+  const [m] = await q<{ id: string }>(
+    `SELECT "id" FROM (SELECT DISTINCT ON ("id") * FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC) m
+     WHERE "enabled" AND "isPrivate" AND 'pictures' = ANY("marks") ORDER BY ("id" = $2) DESC, "id" LIMIT 1`, orgId, own)
+  return m?.id ?? null
 }
 
 async function isOff(q: Query, job: JobRow, modelId: string): Promise<boolean> {

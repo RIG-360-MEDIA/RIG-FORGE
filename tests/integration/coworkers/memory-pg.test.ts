@@ -144,7 +144,7 @@ test('at the start a coworker on our own model is told what is remembered, once 
   await jobFor(asha, { goal: 'compare doors', model: 'out' })
   now += 60_000
   await runner.runOne()
-  assert.equal(seen[0], 'compare doors')
+  assert.match(seen[0]!, /^compare doors\n\n\(Written on [^\n]*\)$/)
   await finishAll()
 })
 

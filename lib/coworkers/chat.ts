@@ -5,18 +5,20 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import type { Said } from './engine'
 import { attach, filesNote } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import type { Person } from './passkeys'
+import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
+import { FINISHED, wake } from './wake'
 
 export const MAX_MESSAGE = 8000
 const MAX_MESSAGES = 200
 const MORE_STEPS = 200
 const JOB_DAYS = 7
 const MAX_OPEN_JOBS = 20
-const ENDED = ['done', 'stopped', 'failed']
 
 export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'empty' | 'no-such-job' | 'too-many-messages' | 'too-old' | 'too-many-jobs' | 'files-not-found' }
 
@@ -39,9 +41,9 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     if (job.skillId?.startsWith('shown:') && job.method === null) return { ok: false, why: 'too-old' }
     const said = await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, jobId)
     if (said.length >= MAX_MESSAGES) return { ok: false, why: 'too-many-messages' }
-    const reopened = ENDED.includes(job.status)
+    const reopened = FINISHED.includes(job.status)
     if (reopened) {
-      const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])`, who.orgId, who.userId, ENDED)
+      const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])`, who.orgId, who.userId, FINISHED)
       if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
     }
     const messageId = await addMessage(q, who.orgId, jobId, 'person', text, null, now)
@@ -55,8 +57,37 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
       who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS,
     )
     await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
+    const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now)
+    await closeQuestions(q, who, [jobId, ...team], now)
     return { ok: true, reopened }
   }).catch((e: unknown) => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' as const }; throw e })
+}
+
+/**
+ * While the head waits for its helpers it cannot read anything, so what the person writes goes to everyone who is still
+ * working. They all see the same words, marked as sent to the whole team.
+ */
+async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: string, text: string, now: Date): Promise<string[]> {
+  const helpers = await q<{ id: string }>(
+    `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2
+       UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
+     SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND NOT "status" = ANY($3::text[]) ORDER BY "createdAt", "id" FOR UPDATE`, orgId, jobId, FINISHED)
+  const files = helpers.length > 0 ? await filesNote(q, orgId, jobId, messageId) : ''
+  for (const h of helpers) {
+    await addMessage(q, orgId, h.id, 'person', `The person wrote this to the whole team while you were working. Follow it where it touches your part:\n${text}${files}`, null, now)
+    await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", (SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $3)) WHERE "organizationId" = $1 AND "id" = $2`, orgId, h.id, jobId)
+    await rememberKnown(q, orgId, h.id, typedAddresses(text))
+  }
+  return helpers.map((h) => h.id)
+}
+
+/** Someone who writes instead of picking an answer has answered: the coworker reads the message and goes on. A yes card stays open. */
+async function closeQuestions(q: Query, who: Person, jobIds: readonly string[], now: Date): Promise<void> {
+  const closed = await q<{ id: string; jobId: string; summary: string; hash: string }>(
+    `UPDATE "CoworkerAction" SET "status" = 'done', "result" = $3::jsonb, "finishedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "tool" = 'person' AND "status" = 'waiting'
+     RETURNING "id","jobId","summary","hash"`, who.orgId, [...jobIds], JSON.stringify(WROTE_INSTEAD), now.toISOString())
+  for (const a of closed) await appendRecord(q, { orgId: who.orgId, event: 'answered', jobId: a.jobId, actionId: a.id, actorId: who.userId, summary: `${a.summary} (answered with a message)`, contentHash: a.hash }, now)
+  for (const id of new Set(closed.map((a) => a.jobId))) await wake(q, who.orgId, id, 'needs-a-yes', now)
 }
 
 /** `turn` null means not read yet. A coworker's answer is kept once per step, however often the engine runs. */
@@ -74,22 +105,22 @@ export async function unread(q: Query, orgId: string, jobId: string): Promise<bo
 }
 
 /**
- * The messages to read before step `turn`. `answer` is set (it may be empty) when the job was about to end: then an empty
- * outcome settles nothing, so a message that comes later still finds this step open.
+ * The messages to read at this place of the talk (see `before` and `between` in engine.ts). `answer` is set (it may be empty) when the job was about to end: then an empty
+ * outcome settles nothing, so a message that comes later still finds this place open.
  */
-export async function hear(db: CoworkerDb, orgId: string, jobId: string, turn: number, answer: string | null, now = new Date()): Promise<string[]> {
+export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: number, answer: string | null, now = new Date()): Promise<Said[]> {
   return db.tx(async (q) => {
     const [job] = await q<{ heard: number }>(`SELECT "heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, orgId, jobId)
     if (!job) return []
-    if (turn > job.heard) {
+    if (place > job.heard) {
       const fresh = await unread(q, orgId, jobId)
-      if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, turn)
-      if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" IS NULL`, orgId, jobId, turn)
-      if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, turn, now)
+      if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, place)
+      if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" IS NULL`, orgId, jobId, place)
+      if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string }>(`SELECT "id", "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, turn)
-    const out: string[] = []
-    for (const r of rows) out.push(r.text + (await filesNote(q, orgId, jobId, r.id)))
+    const rows = await q<{ id: string; text: string; createdAt: Date }>(`SELECT "id", "text", "createdAt" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const out: Said[] = []
+    for (const r of rows) out.push({ text: r.text + (await filesNote(q, orgId, jobId, r.id)), at: r.createdAt })
     return out
   })
 }

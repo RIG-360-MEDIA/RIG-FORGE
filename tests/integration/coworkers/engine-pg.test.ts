@@ -2,79 +2,19 @@
 // The "model" is a script, so each test decides exactly what a clever, silly or hostile model would do.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { z } from 'zod'
 
-import { asData, runEngine, shorten, type EngineTool } from '../../../lib/coworkers/engine'
+import { runEngine } from '../../../lib/coworkers/engine'
 import { Gate } from '../../../lib/coworkers/gate'
-import { ModelDoor, type ModelReply } from '../../../lib/coworkers/model-door'
-import { Runner, type CoworkerDef } from '../../../lib/coworkers/runner'
-import { teamTool } from '../../../lib/coworkers/team'
-import { defineAction, ToolRegistry } from '../../../lib/coworkers/tools'
-import { fakeTools, freshDatabase, keys, setup, skip, type TestDb } from './harness'
+import { Runner } from '../../../lib/coworkers/runner'
+import { asData } from '../../../lib/coworkers/words'
+import { freshDatabase, keys, skip, type TestDb } from './harness'
+import { makeWorld, type Say, type Script, type WorldOptions } from './world'
 
 let t: TestDb
 before(async () => { if (!skip) t = await freshDatabase() })
 after(async () => { if (!skip) await t.close() })
 
-interface Heard { goal: string; coworker: string; turn: number; last: string; all: string }
-type Say = string | Array<[string, unknown]>
-type Script = (h: Heard) => Say | Promise<Say>
-
-const tool = (gateName: string): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object' } })
-const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'odd.order', 'odd.look'].map(tool)
-
-async function world(script: Script, o: { leaseMs?: number; perUser?: number; mayUse?: (c: string, t: string) => boolean } = {}) {
-  await t.q(`DELETE FROM "CoworkerJob" WHERE "parentJobId" IS NOT NULL`)
-  await t.q(`DELETE FROM "CoworkerJob"`)
-  const s = await setup(t)
-  const now = () => s.clock.ms
-  let calls = 0
-  const heard: Heard[] = []
-  let n = 0
-  const say = async (h: Heard): Promise<ModelReply> => {
-    const out = await script(h)
-    const base = { tokensIn: 1, tokensOut: 1 }
-    if (typeof out === 'string') return { ...base, text: out, toolCalls: [], finish: 'stop' }
-    return { ...base, text: '', finish: 'tool-calls', toolCalls: out.map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
-  }
-  let looks = 0
-  const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),
-    look: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'look', run: async () => ({ result: { files: looks++ }, label: 'public', outsideText: false }) }) } }
-  const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now)])
-  const gate = new Gate({ db: t.db, tools: registry, keys, now, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
-  const door = new ModelDoor({
-    db: t.db, keys, now,
-    call: async (_m, ask) => {
-      calls += 1
-      const texts = ask.messages.map((m) => m.text)
-      const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)![1]!, goal: texts[1]!, turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.at(-1)!, all: texts.slice(2).join('\n') }
-      heard.push(h)
-      return say(h)
-    },
-  })
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
-             VALUES ('*','qwen','q','q','http://x',true,1000000,4000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
-  const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}`, tools: TOOLS })
-  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, perUser: o.perUser, name })
-  const main = runner()
-  const job = async (goal = 'do it', over: Parameters<typeof s.job>[0] = {}) => {
-    const j = await s.job({ status: 'queued', ...over })
-    await t.q(`UPDATE "CoworkerJob" SET "goal" = $2, "modelId" = 'qwen' WHERE "id" = $1`, j.jobId, goal)
-    s.clock.ms += 1
-    return j
-  }
-  const row = async (id: string) => (await t.q<{ status: string; statusReason: string | null; answer: string | null; runs: number; label: number; sawOutsideText: boolean; steps: number }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!
-  const drain = async (r = main) => { for (let i = 0; i < 100 && (await r.runOne()); i++) s.clock.ms += 1 }
-  const waiting = () => t.q<{ id: string; jobId: string; organizationId: string }>(`SELECT * FROM "CoworkerAction" WHERE "status" = 'waiting' AND "jobId" IN (SELECT "id" FROM "CoworkerJob")`)
-  const sayYes = async () => {
-    for (const a of await waiting()) {
-      assert.equal((await s.yes(a.organizationId, 'asha', [a.id])).ok, true)
-      await gate.executeApproved(a.organizationId, a.id)
-      await main.wakeAfterAnswer(a.organizationId, a.id)
-    }
-  }
-  return { s, main, runner, gate, door, registry, job, row, drain, heard, waiting, sayYes, calls: () => calls }
-}
+const world = (script: Script, o: WorldOptions = {}) => makeWorld(t, script, o)
 const MAIL = { to: 'client@example.com', text: 'hello' }
 
 test('one job from start to end: read, ask, wait for the yes, send once, answer', { skip }, async () => {
@@ -87,7 +27,7 @@ test('one job from start to end: read, ask, wait for the yes, send once, answer'
   const end = await w.row(j.jobId)
   assert.deepEqual([end.status, end.answer, end.runs], ['done', 'Sent.', 2])
   assert.deepEqual(w.s.world.effects.map((e) => e.tool), ['web.open', 'mail.send'])
-  assert.equal(w.calls(), 3, 'the second run did not pay for the first two answers again')
+  assert.equal(w.calls(), 4, 'read, send, answer and the check of the answer; the second run did not pay for the first two again')
   assert.equal((await w.s.chain(j.orgId)).ok, true)
 })
 
@@ -128,7 +68,7 @@ test('two runners, one job; 12 runners, 30 jobs: each job is done exactly once',
   const urls = w.s.world.effects.map((e) => (e.args as { url: string }).url)
   assert.equal(urls.length, 30)
   assert.equal(new Set(urls).size, 30)
-  assert.equal(w.calls(), 60)
+  assert.equal(w.calls(), 60, 'reading alone needs no second look at the answer')
 })
 
 test('a slow runner that lost its job cannot write over the new one', { skip }, async () => {
@@ -179,7 +119,7 @@ test('a coworker that goes in circles or nowhere is stopped; honest repeated che
   const a = await same.job()
   await same.drain()
   assert.match((await same.row(a.jobId)).statusReason!, /repeating/)
-  assert.equal(same.calls(), 3)
+  assert.equal(same.calls(), 5, 'warned after two, stopped after four, then its last words')
   let i = 0
   const lost = await world(() => [['files.nothing', { try: i++ }]])
   const b = await lost.job()
@@ -197,7 +137,8 @@ test('a coworker that goes in circles or nowhere is stopped; honest repeated che
   const few = await world((h) => [['odd.order', {}], ['web.open', { url: `https://a.example/${h.turn}` }]])
   const e = await few.job('x', { maxSteps: 3 })
   await few.drain()
-  assert.equal((await few.row(e.jobId)).status, 'failed')
+  assert.equal((await few.row(e.jobId)).status, 'stopped')
+  assert.ok((await few.row(e.jobId)).answer, 'out of steps, but never without a word')
   assert.equal((await few.row(e.jobId)).steps, 3)
 })
 
@@ -260,7 +201,7 @@ test('helpers inherit strictness, cannot multiply without end, and forbidden one
   assert.equal((await w.row(deep.jobId)).answer, 'up')
   assert.equal((await w.row(no.jobId)).answer, 'refused')
   assert.equal((await w.row(many.jobId)).answer, 'failed 3')
-  const kids = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT * FROM "CoworkerJob" WHERE "goal" = 'deeper'`)
+  const kids = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT * FROM "CoworkerJob" WHERE "goal" LIKE 'deeper%'`)
   assert.equal(kids.length, 2, 'a helper of a helper, and no deeper')
   assert.ok(kids.every((k) => k.label === 2 && k.sawOutsideText))
 })
@@ -297,13 +238,8 @@ test('outside text cannot pretend to be the end of the data, and long results ar
   assert.equal(asData({ b: 1, a: 2 }), asData({ a: 2, b: 1 }))
 })
 
-test('a long talk is shortened the same way every time, and the newest parts stay whole', async () => {
-  const msgs = [{ role: 'system' as const, text: 's' }, ...Array.from({ length: 30 }, (_, i) => ({ role: 'tool' as const, callId: `${i}`, text: `${i}:${'y'.repeat(9000)}` }))]
-  const a = shorten(msgs)
-  assert.deepEqual(a, shorten(structuredClone(msgs)))
-  assert.equal(a.at(-1)!.text, msgs.at(-1)!.text)
-  assert.ok(a.reduce((n, m) => n + m.text.length, 0) < 80_000)
-  const r = await runEngine({ instructions: '', goal: 'g', tools: [], finishedHelpers: new Set(), maxTurns: 2 }, { askModel: async () => ({ ok: false, why: 'money-limit', message: 'limit' }), act: async () => { throw new Error('never') } })
+test('a refusal of the model door ends the job with its reason', async () => {
+  const r = await runEngine({ instructions: '', goal: 'g', tools: [], maxTurns: 2 }, { askModel: async () => ({ ok: false, why: 'money-limit', message: 'limit' }), act: async () => { throw new Error('never') } })
   assert.deepEqual(r, { state: 'blocked', why: 'money-limit', message: 'limit' })
 })
 
@@ -350,7 +286,7 @@ test('a fault on our side: it is reported, and the job goes on within seconds, n
   const told: string[] = []
   let broken = true
   const gate = Object.assign(Object.create(w.gate) as Gate, { personMayWork: async () => { if (broken) throw new Error('database went away'); return true } })
-  const r = new Runner({ db: t.db, gate, door: w.door, keys, now: () => w.s.clock.ms, coworker: async (_o, id) => ({ id, instructions: `I am ${id}`, tools: TOOLS }), onError: (_id, e) => told.push(String(e)) })
+  const r = new Runner({ db: t.db, gate, door: w.door, keys, now: () => w.s.clock.ms, coworker: async (_o, id) => ({ id, instructions: `I am ${id}`, tools: [] }), onError: (_id, e) => told.push(String(e)) })
   await r.runOne()
   broken = false
   assert.deepEqual(told, ['Error: database went away'])

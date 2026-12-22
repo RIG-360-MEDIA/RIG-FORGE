@@ -62,6 +62,9 @@ test('the same step sent 30 times at once is one action; the same id with other 
   const other = await s.gate.request({ ticket, requestKey: 'same', ...move, args: { folder: '/in', name: 'b.pdf' } })
   assert.equal(other.status === 'refused' && other.why, 'request-key-reused')
   assert.equal(count(s, 'files.move'), 1)
+  // Reading is different: a step that already ran gives what it gave, so an update of Forge does not break a waiting job.
+  const read = await s.gate.request({ ticket, requestKey: 'look', tool: 'web', action: 'search', args: { words: 'one' } })
+  assert.deepEqual(await s.gate.request({ ticket, requestKey: 'look', tool: 'web', action: 'search', args: { words: 'two' } }), read)
 })
 
 test('changed content, another person, another firm, an old check and a reused check are all refused', { skip }, async () => {

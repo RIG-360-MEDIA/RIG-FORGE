@@ -20,8 +20,9 @@ export interface PolicyInput {
 
 export type PolicyDecision =
   | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' }
-  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat'; needsStepUp: boolean; seniorUserId: string | null }
-  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' }
+  /** `question` and `plan` come from the gate itself: the coworker asks the person something, or shows the plan first. */
+  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
+  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' }
 
 export function decide(i: PolicyInput): PolicyDecision {
   if (i.refusal) return { kind: 'refuse', why: i.refusal }

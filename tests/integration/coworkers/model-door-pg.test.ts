@@ -119,7 +119,7 @@ test('no model chosen, unknown, switched off or untested, stopped or late job: r
   assert.equal(why(await w.ask(await w.job('open'), 'k', 'hi', tools)), 'ok:open')
   await w.add('small', { contextTokens: 1000 })
   assert.equal(why(await w.ask(await w.job('small'), 'k', 'word '.repeat(3000))), 'too-long')
-  assert.equal(why(await w.ask(await w.job('open'), 'k', 'hi', { maxOutput: 4001 })), 'too-long')
+  assert.equal(why(await w.ask(await w.job('open'), 'k', 'hi', { maxOutput: 9000 })), 'ok:open', 'asking for more than the model can write is held to what it can')
   for (const status of ['stopped', 'paused', 'waiting', 'done']) assert.equal(why(await w.ask(await w.job('open', 0, { status }))), 'job-not-active', status)
   const late = await w.job('open', 0, { deadlineMs: 1000 })
   w.s.clock.ms += 1000
@@ -129,7 +129,7 @@ test('no model chosen, unknown, switched off or untested, stopped or late job: r
     assert.equal(why(await w.ask(await w.job('open'))), 'switched-off', scope)
     await t.q(`DELETE FROM "CoworkerSwitch"`)
   }
-  assert.equal(w.got.length, 1)
+  assert.equal(w.got.length, 2)
 })
 
 test('a firm cannot call its own model private, nor use an insecure address', { skip }, async () => {
@@ -184,7 +184,7 @@ test('the same step asked again: one call, same answer; 20 at once: one call', {
   const j = await w.job('open')
   const a = await w.ask(j, 'same')
   assert.deepEqual(await w.ask(j, 'same'), a)
-  assert.equal(why(await w.ask(j, 'same', 'different words')), 'request-key-reused')
+  assert.deepEqual(await w.ask(j, 'same', 'different words'), a, 'other words for a step that was answered: the stored answer, and nothing is paid')
   assert.equal(w.got.length, 1)
   const many = await Promise.all(Array.from({ length: 20 }, () => w.ask(j, 'burst')))
   assert.equal(w.got.length, 2)
@@ -216,7 +216,7 @@ test('when a model fails: allowed backup only, never from private to outside, an
 test('a hanging model is cut off; a crash leaves a call that the clean-up closes with its money still counted', { skip }, async () => {
   const w = await world({ mode: () => 'hang', timeoutMs: 120 })
   const at = Date.now()
-  assert.equal(why(await w.ask(await w.job('open'))), 'model-failed')
+  assert.equal(why(await w.ask(await w.job('open'))), 'model-away')
   assert.ok(Date.now() - at < 1500)
   const spent = await w.spent()
   assert.ok(spent > 100)
@@ -233,7 +233,7 @@ test('waiting in line and given up: nothing sent, nothing charged', { skip }, as
   const w = await world({ queue, timeoutMs: 200 })
   let open = (): void => {}
   const holder = queue.run({ kind: 'coworker', orgId: 'x', userId: 'x' }, new AbortController().signal, () => new Promise<void>((r) => (open = r)))
-  assert.equal(why(await w.ask(await w.job('open'))), 'model-failed')
+  assert.equal(why(await w.ask(await w.job('open'))), 'model-away')
   assert.equal(w.got.length, 0)
   assert.equal(await w.spent(), 0)
   open()
@@ -297,6 +297,6 @@ test('money: helpers spend from the job that asked, not on top of it', { skip },
   assert.equal(out.filter((o) => o === 'money-limit').length, 17, out.join())
   assert.equal(w.got.length, 7, 'only seven fit, whoever asks')
   await w.budget('job', one * 8 + 3, root.jobId)
-  assert.equal(why(await w.ask(kids[0]!, 'z')), 'model-failed', "the job's own limit covers its helpers: one more fits")
+  assert.equal(why(await w.ask(kids[0]!, 'z')), 'model-away', "the job's own limit covers its helpers: one more fits")
   assert.equal(why(await w.ask(kids[1]!, 'z')), 'money-limit')
 })

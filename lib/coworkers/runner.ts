@@ -7,15 +7,16 @@ import { randomUUID } from 'node:crypto'
 
 import { addMessage, hear, unread } from './chat'
 import type { CoworkerDb, Query } from './db'
-import { asData, runEngine, type EngineInput, type EngineResult, type EngineTool } from './engine'
-import { filesNote } from './files'
+import { runEngine, type EngineInput, type EngineResult, type EngineTool } from './engine'
+import { filesNote, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
 import { appendRecord } from './record'
-import { FINISHED } from './team'
+import { FINISHED, helpersDone, openHelpers, nothingWaits, wake } from './wake'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
+import { asData, REASONS } from './words'
 
 export interface CoworkerDef {
   id: string
@@ -38,20 +39,23 @@ export interface RunnerConfig {
   onError?: (jobId: string, error: unknown) => void
   /** Tells the person outside the page: it finished, could not finish, or needs a yes. */
   notify?: (q: Query, job: Pick<Job, 'id' | 'organizationId' | 'userId' | 'coworkerId' | 'goal' | 'scheduleId' | 'createdAt'>, what: 'done' | 'failed' | 'needs-a-yes', now: Date) => Promise<void>
+  /** How often a running job is looked at for the person's Stop. */
+  watchMs?: number
 }
 
-type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date }
+type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null }
 
 const DEFAULT_LEASE_MS = 60_000
 const MAX_RUNS = 200
 const RETRY_STEP_MS = 2_000
 
-const REASONS: Record<string, string> = {
-  'going-in-circles': 'It kept repeating the same step, so it was stopped.',
-  'no-progress': 'It was not getting anywhere, so it was stopped.',
-  'too-many-turns': 'It took too many steps, so it was stopped.',
-  'empty-answers': 'The model gave no usable answer.',
-}
+const WATCH_MS = 2_000
+/** When the model is away: after half a minute, then a little later each time, for one day. */
+const AWAY_STEPS_MS = [30_000, 60_000, 120_000, 300_000, 600_000]
+const AWAY_FOR_MS = 24 * 60 * 60_000
+const DEFAULT_ROOM = 60_000
+
+const PLAN_FIRST = '\n\nThe person wants to see your plan before you begin. Read what you need, then write it with plan__set. Nothing else runs before they agree.'
 
 /** The person chose this way of working, so it is followed; it cannot widen what the gate allows. */
 const methodNote = ({ method, skillId }: Pick<Job, 'method' | 'skillId'>): string => (method && skillId?.startsWith('shown:')
@@ -74,9 +78,13 @@ export class Runner {
     const job = await this.claim()
     if (!job) return null
     const claim = `${this.name}:${job.runs}`
+    const stop = new AbortController()
     const beat = setInterval(() => void this.renew(job, claim).catch(() => {}), Math.max(20, this.leaseMs / 3))
+    const look = setInterval(() => void this.stillMine(job, claim).then((mine) => { if (!mine) stop.abort() }, () => {}), this.cfg.watchMs ?? WATCH_MS)
     try {
-      const result = await this.engine(job)
+      await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
+      await this.cfg.door.closeInterrupted(job.organizationId, job.id)
+      const result = await this.engine(job, stop.signal)
       await this.finish(job, claim, result)
     } catch (error) {
       // Something broke on our side (database, bug). It is tried again soon, a little later each time. If even this
@@ -87,6 +95,7 @@ export class Runner {
       return job.id
     } finally {
       clearInterval(beat)
+      clearInterval(look)
     }
     return job.id
   }
@@ -107,12 +116,12 @@ export class Runner {
            FROM who w)
          SELECT j.* FROM "CoworkerJob" j JOIN turn t USING ("organizationId", "userId") LEFT JOIN busy b USING ("organizationId", "userId")
          WHERE (j."status" = 'queued' OR (j."status" = 'working' AND j."leaseUntil" <= $1::timestamptz))
-           AND COALESCE(b.n, 0) < $2::int
+           AND COALESCE(b.n, 0) < $2::int AND (j."notBefore" IS NULL OR j."notBefore" <= $1::timestamptz)
          ORDER BY t.firm_at ASC NULLS FIRST, t.person_at ASC NULLS FIRST, j."createdAt", j."id" LIMIT 1 FOR UPDATE OF j`,
         now, this.cfg.perUser ?? 3,
       )
       if (!job) return null
-      if (job.runs >= MAX_RUNS) {
+      if (job.runs - job.awayRuns >= MAX_RUNS) {
         await this.end(q, job, 'failed', 'It had to be restarted too many times.', null)
         return null
       }
@@ -135,20 +144,35 @@ export class Runner {
     )
   }
 
-  private async engine(job: Job): Promise<EngineResult> {
+  private async stillMine(job: Job, claim: string): Promise<boolean> {
+    return (await this.cfg.db.tx((q) => q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`, job.organizationId, job.id, claim))).length > 0
+  }
+
+  private async engine(job: Job, signal: AbortSignal): Promise<EngineResult> {
     const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId)
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
-    const done = await this.cfg.db.tx((q) =>
-      q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "status" = ANY($3::text[])`, job.organizationId, job.id, FINISHED),
-    )
-    const input: EngineInput = { instructions: def.instructions, goal: job.goal + methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))), tools: def.tools, finishedHelpers: new Set(done.map((d) => d.id)) }
+    const input: EngineInput = {
+      instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools,
+      goal: job.goal + methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''), give: job.give ?? undefined,
+    }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
-      askModel: (key, ask) => this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask),
-      act: (requestKey, tool, action, args) => this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args }),
-      hear: (turn, answer) => hear(this.cfg.db, job.organizationId, job.id, turn, answer, new Date(this.now())),
+      askModel: (key, ask) => this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask, 'coworker', signal),
+      act: (requestKey, tool, action, args, onlyAsk) => this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args, onlyAsk, signal }),
+      hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
+      openHelpers: (asked) => this.cfg.db.tx((q) => openHelpers(q, job.organizationId, job.id, asked)),
+    })
+  }
+
+  /** How much the job's model reads at once. Fixed at the first run: a second run must shorten the talk at the same places. */
+  private async room(job: Job): Promise<number> {
+    if (job.room !== null) return job.room
+    return this.cfg.db.tx(async (q) => {
+      const [m] = await q<{ n: number }>(`SELECT "contextTokens" AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
+      const [j] = await q<{ room: number }>(`UPDATE "CoworkerJob" SET "room" = COALESCE("room", $3::int) WHERE "organizationId" = $1 AND "id" = $2 RETURNING "room"`, job.organizationId, job.id, m?.n ?? DEFAULT_ROOM)
+      return j?.room ?? DEFAULT_ROOM
     })
   }
 
@@ -170,6 +194,8 @@ export class Runner {
 
   private async finish(job: Job, claim: string, r: EngineResult): Promise<void> {
     await this.cfg.db.tx(async (q) => {
+      // Always the asking job before its helper: Stop and messages lock them in this order too.
+      if (job.parentJobId) await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, job.organizationId, job.parentJobId)
       // Only the runner that still holds the job may write its end; a person's Stop also wins.
       const [mine] = await q<Job>(
         `SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working' FOR UPDATE`,
@@ -181,13 +207,14 @@ export class Runner {
         await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id)
         return
       }
-      if (r.state === 'done') {
-        await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.turn, new Date(this.now()))
-        return this.end(q, mine, 'done', null, r.answer)
+      if (r.state === 'later') return this.waitForModel(q, mine)
+      if (r.state === 'done' || r.state === 'stopped') {
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.place, new Date(this.now()))
+        if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
+        return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, r.answer)
       }
-      if (r.state === 'stopped') return this.end(q, mine, 'stopped', REASONS[r.why] ?? r.why, null)
       if (r.state === 'blocked') return this.end(q, mine, 'failed', r.message, null)
-      const ready = r.state === 'waiting' ? await answered(q, mine.organizationId, r.actionId) : await helpersDone(q, mine.organizationId, r.jobIds)
+      const ready = r.state === 'waiting' ? await nothingWaits(q, mine.organizationId, mine.id) : await helpersDone(q, mine.organizationId, r.jobIds)
       // The yes, or the helper's result, may have arrived while the engine was stopping.
       await q(
         `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $5::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
@@ -197,12 +224,28 @@ export class Runner {
     })
   }
 
+  /** Tried again by itself, for a day. Time in which the model did answer does not count. */
+  private async waitForModel(q: Query, job: Job): Promise<void> {
+    const now = new Date(this.now())
+    const [last] = await q<{ at: Date | null }>(`SELECT max("finishedAt") AS at FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done'`, job.organizationId, job.id)
+    const again = job.awaySince !== null && !(last?.at && last.at > job.awaySince)
+    const since = again ? job.awaySince! : now
+    if (now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
+    const tries = again ? job.awayTries : 0
+    await q(
+      `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = 'waiting-for-model', "leaseBy" = NULL, "leaseUntil" = NULL, "awaySince" = $3::timestamptz, "awayTries" = $4::int, "awayRuns" = "awayRuns" + 1, "notBefore" = $5::timestamptz, "updatedAt" = $6::timestamptz
+       WHERE "organizationId" = $1 AND "id" = $2`,
+      job.organizationId, job.id, since.toISOString(), tries + 1, new Date(now.getTime() + AWAY_STEPS_MS[Math.min(tries, AWAY_STEPS_MS.length - 1)]!).toISOString(), now.toISOString(),
+    )
+  }
+
   private async end(q: Query, job: Job, status: 'done' | 'stopped' | 'failed', reason: string | null, answer: string | null): Promise<void> {
     const now = new Date(this.now())
     await q(
       `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "answer" = $5, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $6::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
       job.organizationId, job.id, status, reason, answer, now.toISOString(),
     )
+    if (!job.parentJobId) await wipePictures(q, job.organizationId, job.id)
     if (reason) await addMessage(q, job.organizationId, job.id, 'note', reason, null, now)
     await appendRecord(q, { orgId: job.organizationId, event: `job-${status}`, jobId: job.id, actorId: job.coworkerId, summary: reason ?? 'finished' }, now)
     if (job.parentJobId) await wake(q, job.organizationId, job.parentJobId, 'waiting-for-helper', now)
@@ -237,7 +280,7 @@ export class Runner {
 export async function wakeAfterAnswer(db: CoworkerDb, orgId: string, actionId: string, now = new Date()): Promise<void> {
   await db.tx(async (q) => {
     const [a] = await q<{ jobId: string }>(`SELECT "jobId" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId)
-    if (a && (await answered(q, orgId, actionId))) await wake(q, orgId, a.jobId, 'needs-a-yes', now)
+    if (a) await wake(q, orgId, a.jobId, 'needs-a-yes', now)
   })
 }
 
@@ -264,6 +307,7 @@ export async function stopJob(db: CoworkerDb, orgId: string, userId: string, job
        WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "status" IN ('waiting','approved') RETURNING "id","jobId","summary","hash"`,
       orgId, rows.map((j) => j.id), now.toISOString(),
     )
+    await wipePictures(q, orgId, jobId)
     for (const a of dropped) await appendRecord(q, { orgId, event: 'cancelled', jobId: a.jobId, actionId: a.id, actorId: userId, summary: a.summary, contentHash: a.hash }, now)
     if (rows.some((j) => j.id === jobId)) await addMessage(q, orgId, jobId, 'note', 'You stopped it.', null, now)
     for (const j of rows) await appendRecord(q, { orgId, event: 'job-stopped', jobId: j.id, actorId: userId, summary: 'stopped by the person' }, now)
@@ -275,26 +319,4 @@ export async function stopJob(db: CoworkerDb, orgId: string, userId: string, job
 async function rootOf(q: Query, job: Job): Promise<Job> {
   const [top] = await q<Job>(`WITH RECURSIVE up AS (SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT p.* FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1) SELECT * FROM up WHERE "parentJobId" IS NULL`, job.organizationId, job.id)
   return top ?? job
-}
-
-async function answered(q: Query, orgId: string, actionId: string): Promise<boolean> {
-  const [a] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId)
-  return a !== undefined && !['waiting', 'approved', 'running'].includes(a.status)
-}
-
-async function helpersDone(q: Query, orgId: string, ids: readonly string[]): Promise<boolean> {
-  const rows = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND NOT "status" = ANY($3::text[])`, orgId, ids, FINISHED)
-  return rows.length === 0
-}
-
-async function wake(q: Query, orgId: string, jobId: string, reason: string, now: Date): Promise<void> {
-  if (reason === 'waiting-for-helper') {
-    // Several helpers may still be working; the engine is only worth waking when the last one is done.
-    const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND NOT "status" = ANY($3::text[]) LIMIT 1`, orgId, jobId, FINISHED)
-    if (open.length > 0) return
-  }
-  await q(
-    `UPDATE "CoworkerJob" SET "status" = 'queued', "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'waiting' AND "statusReason" = $3`,
-    orgId, jobId, reason, now.toISOString(),
-  )
 }

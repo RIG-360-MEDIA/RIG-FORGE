@@ -49,6 +49,14 @@ export interface ActionDef<A = unknown> {
   /** Where it acts, for an admin's narrow allow rule (one folder, one project). */
   place?: (args: A) => string | null
   refuse?: (args: A) => RefusalId | null
+  /** While a person waits to see the plan first, only reading runs. 'open' runs too; 'the-plan' is what they say yes to. */
+  planFirst?: 'open' | 'the-plan'
+  /** After the person agreed: does the new one hold something they have not seen? Then it is shown again. */
+  newSince?: (agreed: unknown, next: A) => boolean
+  /** A question to the person: it waits for their answer, which becomes the result. */
+  waitsForAnswer?: boolean
+  /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
+  longText?: boolean
   /** Looks again just before an approved action runs. 'changed' asks the person afresh. */
   recheck?: (args: A, ctx: ToolContext) => Promise<'same' | 'changed'>
   run: (args: A, ctx: ToolContext) => Promise<ToolOutcome>
@@ -57,6 +65,8 @@ export interface ActionDef<A = unknown> {
 export interface ToolDef {
   id: string
   name: string
+  /** There is one browser window or one PC behind it, so even its reads go one after the other. */
+  oneAtATime?: boolean
   actions: Readonly<Record<string, ActionDef<never>>>
 }
 
@@ -94,19 +104,24 @@ export class ToolRegistry {
     return t.actions[action] as unknown as ActionDef<unknown>
   }
 
+  isOneAtATime(tool: string): boolean {
+    return this.tools.get(tool)?.oneAtATime ?? false
+  }
+
   list(): readonly ToolDef[] {
     return [...this.tools.values()]
   }
 }
 
 /** The same definition the gate checks is what the model is shown, so the two can never drift apart. */
-export function toolsForModel(registry: ToolRegistry, names: readonly string[]): Array<{ gateName: string; description: string; parameters: Record<string, unknown> }> {
+export function toolsForModel(registry: ToolRegistry, names: readonly string[]): Array<{ gateName: string; description: string; parameters: Record<string, unknown>; risk: Risk; sideBySide: boolean }> {
   return names.map((gateName) => {
     const [tool = '', action = ''] = gateName.split('.')
     const def = registry.find(tool, action)
     if (!def) throw new Error(`no such action: ${gateName}`)
     const asks = def.risk === 'S' || def.risk === 'X' ? ' Forge asks the person before this happens.' : ''
     const { $schema: _unused, ...parameters } = z.toJSONSchema(def.args, { io: 'input' }) as Record<string, unknown>
-    return { gateName, description: `${def.describe ?? gateName}${asks}`, parameters }
+    const long = def.longText ? ' {{step:t3c0}} in a text stands for the whole text of that step: use it instead of writing a long text again.' : ''
+    return { gateName, description: `${def.describe ?? gateName}${long}${asks}`, parameters, risk: def.risk, sideBySide: def.risk === 'R' && !registry.isOneAtATime(tool) }
   })
 }

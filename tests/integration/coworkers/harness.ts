@@ -1,7 +1,9 @@
 // Shared set-up for the AI Coworkers tests: a throwaway database on THIS computer, fake tools that count what
 // really happened, and fake people. Never points anywhere but localhost.
+import '../../coworkers-lab/plain-ok'
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { readdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { PrismaClient } from '@prisma/client'
@@ -26,6 +28,12 @@ export interface TestDb {
   close: () => Promise<void>
 }
 
+const FORGE_TABLES = [
+  `CREATE TABLE "User" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "role" text, "isActive" boolean)`,
+  `CREATE TABLE "Project" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "leadId" text)`,
+  `CREATE TABLE "ProjectMember" ("projectId" text, "userId" text)`,
+]
+
 /** `withForge` also makes Forge's own tables, for tests that run the real app. */
 export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<TestDb> {
   if (!hasPg) throw new Error('refusing to run against a database that is not on this computer')
@@ -39,13 +47,15 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
     if (r.status !== 0) throw new Error(`Forge tables failed: ${r.stderr}`)
   }
   // Applied twice: the files promise to be safe to run again.
-  const files = ['0001-coworkers.sql', '0002-models.sql', '0003-runner.sql', '0004-passkeys.sql', '0005-link.sql', '0006-chat.sql', '0007-files.sql', '0008-memory-schedules.sql', '0009-added-tools.sql', '0010-shown.sql']
+  const files = readdirSync(path.resolve('lib/coworkers/sql')).filter((f) => f.endsWith('.sql')).sort()
   for (const file of [...files, ...files]) {
     const sql = path.resolve('lib/coworkers/sql', file)
     const r = spawnSync(process.execPath, [cli, 'db', 'execute', '--file', sql, '--url', url], { encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`schema failed: ${r.stderr}`)
   }
   const prisma = new PrismaClient({ datasourceUrl: url })
+  // Coworkers look up projects and people in Forge's own tables. Tests that do not need all of Forge get these three, empty.
+  if (!o.withForge) for (const table of FORGE_TABLES) await prisma.$executeRawUnsafe(table)
   return {
     url,
     prisma,
