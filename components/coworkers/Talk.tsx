@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, CircleHelp, X } from 'lucide-react'
+import { Check, ChevronRight, CircleHelp, Minus, X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
@@ -32,12 +32,29 @@ const timeOf = (at: string): string => new Date(at).toLocaleString('en-IN', { we
 
 function StepLine({ step }: { step: Step }) {
   const good = step.status === 'done'
-  const Icon = good || step.status === 'running' || step.status === 'approved' ? Check : step.status === 'unsure' ? CircleHelp : X
+  const Icon = good ? Check : step.status === 'running' || step.status === 'approved' ? Minus : step.status === 'unsure' ? CircleHelp : X
   return (
-    <li className="flex items-start gap-2.5 py-1 text-sm text-[color:var(--soft)]">
-      <Icon size={15} strokeWidth={2.5} aria-hidden="true" className="mt-[3px] shrink-0" style={{ color: good ? 'var(--good)' : 'var(--faint)' }} />
+    <li className="flex items-start gap-2 py-0.5 pl-[15px] text-[13px] text-[color:var(--soft)]">
+      <Icon size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
       <span className="min-w-0 break-words">{step.summary.length > 240 ? `${step.summary.slice(0, 240)}…` : step.summary}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {STEP[step.status]}</span>}</span>
     </li>
+  )
+}
+
+/** What went fine folds into one quiet line. What did not go as planned always stays in sight. */
+function Steps({ steps }: { steps: Step[] }) {
+  const fine = steps.filter((s) => s.status === 'done')
+  const odd = steps.filter((s) => s.status !== 'done' && s.status !== 'running')
+  return (
+    <>
+      {fine.length > 0 && (
+        <details>
+          <summary className={css.fold}>{fine.length === 1 ? '1 step done' : `${fine.length} steps done`}<ChevronRight size={13} aria-hidden="true" /></summary>
+          <ol aria-label="What was done" className="pb-1 pt-0.5">{fine.map((s) => <StepLine key={s.id} step={s} />)}</ol>
+        </details>
+      )}
+      {odd.length > 0 && <ol aria-label="Not done as asked">{odd.map((s) => <StepLine key={s.id} step={s} />)}</ol>}
+    </>
   )
 }
 
@@ -56,13 +73,18 @@ export default function Talk({ job, open, hasDevice, onChanged, onAddDevice }: T
   }, [count])
   const last = (parts[parts.length - 1]?.at ?? job.createdAt)
   let before = ''
+  let speaker = ''
   const lines: ReactNode[] = parts.map((p) => {
     const showTime = before === '' || new Date(p.at).getTime() - new Date(before).getTime() > GAP_MS
     before = p.at
+    // Close together while one side speaks, a clear gap when it changes.
+    const now = p.kind === 'said' ? p.role : 'coworker'
+    const gap = showTime ? '' : now === speaker ? 'mt-1' : 'mt-4'
+    speaker = now
     return (
-      <div key={p.key} className="contents">
-        {showTime && <p className="py-1 text-center text-[13px] text-[color:var(--faint)]">{timeOf(p.at)}</p>}
-        {p.kind === 'steps' && <ol aria-label="What was done" className="pl-1">{p.steps.map((s) => <StepLine key={s.id} step={s} />)}</ol>}
+      <div key={p.key} className={gap}>
+        {showTime && <p className="py-5 text-center text-[13px] text-[color:var(--faint)]">{timeOf(p.at)}</p>}
+        {p.kind === 'steps' && <Steps steps={p.steps} />}
         {p.kind === 'said' && p.role === 'note' && <p role="status" className="text-center text-[13px] text-[color:var(--soft)]">{p.text}</p>}
         {p.kind === 'said' && p.role !== 'note' && (
           <div className={css.come}>
@@ -74,16 +96,16 @@ export default function Talk({ job, open, hasDevice, onChanged, onAddDevice }: T
     )
   })
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pb-6 pt-2 md:px-6">
+    <div className="mx-auto flex w-full max-w-[60rem] flex-col px-4 pb-5 md:px-5">
       {lines}
-      {job.waiting.map((w) => <YesCard key={w.id} card={w} hasDevice={hasDevice} onDone={onChanged} onAddDevice={onAddDevice} />)}
+      {job.waiting.map((w) => <div key={w.id} className="mt-2"><YesCard card={w} hasDevice={hasDevice} onDone={onChanged} onAddDevice={onAddDevice} /></div>)}
       {open && job.waiting.length === 0 && (
-        <p aria-live="polite" className="flex items-center gap-2 py-1 text-sm text-[color:var(--soft)]">
+        <p aria-live="polite" className="mt-3 flex items-center gap-2 pl-[15px] text-sm text-[color:var(--soft)]">
           <span className={css.dots} style={{ color: colourOf(running?.coworkerId ?? job.coworkerId) }} aria-hidden="true"><span /><span /><span /></span>
           {job.status === 'queued' ? 'Starting' : running ? DOING[running.tool] ?? 'Working' : 'Thinking'}
         </p>
       )}
-      {job.sawOutsideText && !open && <p className="text-xs text-[color:var(--faint)]">Uses text from websites or emails. Check anything important.</p>}
+      {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from websites or emails. Check anything important.</p>}
       <div ref={end} data-last={last} />
     </div>
   )

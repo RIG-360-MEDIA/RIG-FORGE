@@ -33,9 +33,9 @@ const only = process.argv.slice(2).join(' ')
 const source = readFileSync('coworkers/windows/Guard.cs', 'utf8').replace(/\r\n/g, '\n')
 const tmp = mkdtempSync(path.join(process.env.COWORKERS_LAB_TMP ?? os.tmpdir(), 'breaks-'))
 
-function run(file) {
+function run(file, test = TEST, helper = '') {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', TEST], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file } })
+    const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', test], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file, COWORKERS_HELPER_SOURCE: helper } })
     let out = ''
     const timer = setTimeout(() => p.kill(), 400_000)
     p.stdout.on('data', (d) => { out += d })
@@ -44,12 +44,33 @@ function run(file) {
   })
 }
 
+/** The same for the helper and the link: judged by the end-to-end test. A third item names the file. */
+const APPS_TEST = 'tests/coworkers-lab/windows/apps.lab.ts'
+const HELPER = readFileSync('coworkers/windows/Helper.cs', 'utf8')
+const APPS_BREAKS = [
+  ['helper: signature not checked', 'if (!k.VerifyData(', 'if (false && !k.VerifyData('],
+  ['helper: runs a command twice', 'if (s.done.Contains(id)) return null;', ''],
+  ['helper: late commands run', '|| !(Convert.ToInt64(c["expiresAt"]) > now)', ''],
+  ['helper: commands for another PC run', '|| (string)c["computerId"] != l.computerId', ''],
+  ['helper: pause does nothing', 'if (paused) throw', 'if (false) throw'],
+  ['helper: keeps its key after removal', '{ Forget(); onStatus("Removed in Forge"); return; }', '{ onStatus("Removed in Forge"); return; }'],
+  ['helper: plain http anywhere', 'if (u.Scheme != "https" && !(', 'if (false && !('],
+  ['guard: the card is not compared', 'if (p.id != program || items[0].name != title || filled == null', 'if (false && filled == null', 'guard'],
+  ['guard: a missing field is not noticed', '|| filled.Count != now.Count', '', 'guard'],
+  ['guard: the button name is not compared', '.name != name) throw new Refused("not-on-the-card")', '.name == null) throw new Refused("not-on-the-card")', 'guard'],
+  ['guard: the free door presses anything', 'return Press(win(), s("key"), s("seen"), false);', 'return Press(win(), s("key"), s("seen"), true);', 'guard'],
+]
+
 let missed = 0
-for (const [name, from, to] of BREAKS.filter((b) => b[0].includes(only))) {
-  const found = source.split(from).length - 1
+const all = [...BREAKS.map((b) => [...b, 'old']), ...APPS_BREAKS.map((b) => (b.length === 4 ? b : [...b, 'helper']))]
+for (const [name, from, to, kind] of all.filter((b) => b[0].includes(only))) {
+  const base = kind === 'helper' ? HELPER : source
+  const found = base.split(from).length - 1
   const file = path.join(tmp, 'Guard.cs')
-  writeFileSync(file, source.replace(from, () => to))
-  const out = found === 1 ? await run(file) : ''
+  const helper = path.join(tmp, 'Helper.cs')
+  writeFileSync(file, kind === 'helper' ? source : source.replace(from, () => to))
+  writeFileSync(helper, kind === 'helper' ? HELPER.replace(from, () => to) : HELPER)
+  const out = found === 1 ? await run(file, kind === 'old' ? TEST : APPS_TEST, helper) : ''
   const first = /^not ok \d+ - (.*)$/m.exec(out)?.[1]
   const bad = found !== 1 || /error CS\d+|hookFailed/.test(out) || (!first && !/^# fail 0$/m.test(out))
   if (bad || !first) missed += 1

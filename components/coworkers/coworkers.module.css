@@ -1,26 +1,26 @@
 /* The Coworkers page only. Light first; Forge's .dark on <html> swaps it. */
 .page {
-  --side: #f7f7f5; --panel: #fdfdfc; --ink: #141413; --soft: rgba(20, 20, 19, 0.62); --faint: rgba(20, 20, 19, 0.56);
+  --side: #fdfdfc; --panel: #fdfdfc; --ink: #141413; --soft: rgba(20, 20, 19, 0.62); --faint: rgba(20, 20, 19, 0.56);
   --bubble: rgba(20, 20, 19, 0.055); --hover: rgba(20, 20, 19, 0.045); --line: #e6e6e3; --field: #ffffff;
-  --mine: #141413; --mine-ink: #ffffff; --card: #ffffff; --shade: 0 1px 2px rgba(20, 20, 19, 0.04), 0 8px 24px rgba(20, 20, 19, 0.05); --eye: #1b1b1a; --good: #147a45; --bad: #b3261e;
+  --mine: #141413; --mine-ink: #ffffff; --card: #ffffff; --shade: 0 1px 2px rgba(20, 20, 19, 0.04), 0 8px 24px rgba(20, 20, 19, 0.05); --eye: #ffffff; --bad: #b3261e; --ring: rgba(20, 20, 19, 0.28); --edge: transparent; --disc: #ffffff; --disc-line: #e6e6e3;
   display: grid; grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 56px - 56px); min-height: 26rem;
   background: var(--panel); color: var(--ink); font-size: 15px; line-height: 1.5; letter-spacing: -0.005em;
 }
 :global(.dark) .page {
   --side: #1b1b1a; --panel: #242423; --ink: #f0f0ee; --soft: rgba(255, 255, 255, 0.64); --faint: rgba(255, 255, 255, 0.56);
   --bubble: rgba(255, 255, 255, 0.075); --hover: rgba(255, 255, 255, 0.06); --line: rgba(255, 255, 255, 0.1); --field: #1e1e1d;
-  --mine: #ecece8; --mine-ink: #161615; --card: #272726; --shade: 0 1px 2px rgba(0, 0, 0, 0.2); --good: #62d394; --bad: #ff9a92;
+  --mine: #ecece8; --mine-ink: #161615; --card: #272726; --shade: none; --eye: #1b1b1a; --bad: #ff9a92; --ring: rgba(255, 255, 255, 0.28); --edge: rgba(255, 255, 255, 0.1); --disc: rgba(255, 255, 255, 0.06); --disc-line: transparent;
 }
 @media (min-width: 1024px) { .page { grid-template-columns: 300px minmax(0, 1fr); height: calc(100dvh - 56px); } }
 
-.side { display: none; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line); }
+.side { display: none; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--edge); }
 .sideOpen { display: flex; }
 @media (min-width: 1024px) { .side { display: flex; } }
 .talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .covered { display: none; }
 @media (min-width: 1024px) { .covered { display: flex; } }
 
-.round { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--hover); color: var(--ink); transition: background 0.15s, transform 0.15s; }
+.round { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--disc); border: 1px solid var(--disc-line); color: var(--ink); transition: background 0.15s, transform 0.15s; }
 .round:hover { background: var(--bubble); }
 .round:active { transform: scale(0.94); }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 14px; font-weight: 500; transition: background 0.15s, transform 0.15s; }
@@ -34,22 +34,32 @@
 .page :is(button, select, textarea, input):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .box textarea:focus-visible { outline: none; }
 
-.mate { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border-radius: 16px; font-size: 13px; transition: background 0.15s; }
+.mate { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; border-radius: 14px; font-size: 12px; transition: background 0.15s; }
 .mate:hover, .row:hover { background: var(--hover); }
+.mate[data-here='true'] { background: var(--hover); }
 .mate[aria-pressed='true'], .row[aria-current='true'] { background: var(--bubble); }
-.idea { width: 100%; padding: 9px 21px; border-radius: 14px; text-align: left; color: var(--soft); transition: background 0.15s; }
+.idea { min-height: 36px; padding: 6px 15px; border: 1px solid var(--line); border-radius: 18px; color: var(--soft); font-size: 14px; transition: background 0.15s, color 0.15s; }
 .idea:hover { background: var(--hover); color: var(--ink); }
+.who { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 16px 5px 7px; border-radius: 999px; background: var(--disc); border: 1px solid var(--disc-line); font-size: 14px; font-weight: 600; }
+.model { appearance: none; height: 36px; max-width: 13rem; padding: 0 26px 0 12px; border-radius: 999px; background: transparent; color: var(--soft); font-size: 13px; text-overflow: ellipsis; }
+.model:hover { background: var(--hover); color: var(--ink); }
+.model option { background: var(--panel); color: var(--ink); }
+.fold { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 15px; border-radius: 8px; font-size: 13px; color: var(--soft); list-style: none; cursor: pointer; }
+.fold:hover { color: var(--ink); }
+.fold::-webkit-details-marker { display: none; }
+.fold svg { transition: transform 0.15s; }
+details[open] > .fold svg { transform: rotate(90deg); }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: 14px; text-align: left; }
 
-.bubble { width: fit-content; max-width: min(100%, 42rem); padding: 10px 15px; border-radius: 20px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
-.mine { margin-left: auto; max-width: min(85%, 36rem); background: var(--mine); color: var(--mine-ink); }
-.card { width: 100%; max-width: 34rem; border: 1px solid var(--line); border-radius: 22px; background: var(--card); box-shadow: var(--shade); padding: 18px; }
-.box { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line); border-radius: 29px; background: var(--field); box-shadow: var(--shade); padding: 8px 8px 8px 20px; transition: border-color 0.15s; }
-.box:focus-within { border-color: var(--faint); }
-.box textarea { flex: 1; min-width: 0; resize: none; background: transparent; padding: 8px 0; max-height: 14rem; color: var(--ink); outline: none; }
+.bubble { width: fit-content; max-width: min(100%, 35rem); padding: 10px 15px; border-radius: 20px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mine { margin-left: auto; max-width: min(85%, 30rem); background: var(--mine); color: var(--mine-ink); }
+.card { width: 100%; max-width: 34rem; border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--shade); padding: 18px; }
+.box { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); padding: 5px 5px 5px 18px; transition: border-color 0.15s; }
+.box:focus-within { border-color: var(--ring); }
+.box textarea { flex: 1; min-width: 0; resize: none; background: transparent; padding: 7px 0; max-height: 14rem; color: var(--ink); outline: none; }
 .box textarea::placeholder { color: var(--faint); }
-.send { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); transition: opacity 0.15s, transform 0.15s; }
-.send:disabled { opacity: 0.25; }
+.send { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); transition: opacity 0.15s, transform 0.15s; }
+.send:disabled { background: var(--bubble); color: var(--faint); }
 .send:active:not(:disabled) { transform: scale(0.93); }
 
 .come { animation: come 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }

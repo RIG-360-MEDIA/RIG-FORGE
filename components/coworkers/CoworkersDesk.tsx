@@ -1,6 +1,6 @@
 'use client'
 
-import { Menu, Square } from 'lucide-react'
+import { ChevronDown, Menu, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
@@ -83,18 +83,13 @@ export default function CoworkersDesk() {
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
     <div className={css.page}>
-      <SideBar choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} shown={side} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <SideBar choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
       <section aria-label={chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
-          {job && <span className="flex min-w-0 items-center gap-2 rounded-full bg-[color:var(--hover)] py-1.5 pl-2 pr-4 text-sm font-semibold"><Face id={job.coworkerId} size={24} busy={job.status === 'working'} />{job.coworker}<span className="truncate font-normal text-[color:var(--soft)]">{job.waiting.length > 0 ? 'Needs your OK' : STATE[job.status] ?? job.status}</span></span>}
+          {job && <span className={css.who}><Face id={job.coworkerId} size={24} busy={job.status === 'working'} />{job.coworker}<span className="sr-only">{STATE[job.status] ?? job.status}</span></span>}
           <span className="flex flex-1 justify-end">
             {job && open && <button type="button" className={css.pill} onClick={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/stop`, {}))}><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button>}
-            {!chosen && choices && choices.models.length > 0 && (
-              <select aria-label="AI model" className={cn(css.pill, 'max-w-[14rem] bg-[color:var(--panel)]')} value={modelId} onChange={(e) => setModel(e.target.value)}>
-                {choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.private ? ' · stays inside RIG' : ' · outside company'}</option>)}
-              </select>
-            )}
           </span>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -104,26 +99,37 @@ export default function CoworkersDesk() {
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
               {forOthers.map((w) => <YesCard key={w.id} card={w} showGoal hasDevice={hasDevice} onDone={() => void refresh()} onAddDevice={newDevice} />)}
               {who && (
-                <div className={cn('flex flex-col items-center gap-4 text-center', css.come)} key={who.id}>
+                <div className={cn('flex flex-col items-center gap-3 text-center', css.come)} key={who.id}>
                   <Face id={who.id} size={88} />
-                  <h2 className="text-balance text-3xl font-medium tracking-tight md:text-[2.5rem] md:leading-tight">What should get done?</h2>
-                  <p className="-mt-2 text-[color:var(--soft)]">{who.name}. {who.does}.</p>
+                  <h2 className="text-balance pt-1 text-[2rem] font-medium leading-tight tracking-tight">What should get done?</h2>
+                  <p className="text-[color:var(--soft)]">{who.name}. {who.does}.</p>
+                  <ul className="flex flex-wrap justify-center gap-2 pt-3">
+                    {(IDEAS[who.id] ?? []).map((i) => <li key={i}><button type="button" className={css.idea} onClick={() => setIdea({ text: i })}>{i.replace(/:\s*$/, '…')}</button></li>)}
+                  </ul>
                 </div>
               )}
-              <div className="flex flex-col gap-2">
-                <Composer label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} disabled={!modelId} onSend={start} start={idea} />
-                {choices?.models.length === 0 && <p className="px-5 text-sm">No AI model is available yet. Ask your admin to turn one on.</p>}
-                <ul className="flex flex-col pt-1">
-                  {(IDEAS[who?.id ?? ''] ?? []).map((i) => <li key={i}><button type="button" className={css.idea} onClick={() => setIdea({ text: i })}>{i.replace(/:\s*$/, '…')}</button></li>)}
-                </ul>
-              </div>
+              {choices?.models.length === 0 && <p className="text-center text-sm">No AI model is available yet. Ask your admin to turn one on.</p>}
             </div>
           )}
         </div>
-        <footer className="mx-auto w-full max-w-3xl px-4 pb-4 pt-1 md:px-6">
+        <footer className="mx-auto w-full max-w-[60rem] px-4 pb-3 pt-1 md:px-5">
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
           {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} onSend={(text) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text }))} />}
-          <p className="pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.</p>
+          {!chosen && (
+            <>
+              <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} disabled={!modelId} onSend={start} start={idea}>
+                {choices && choices.models.length > 0 && (
+                  <span className="relative flex shrink-0">
+                    <select aria-label="AI model" className={css.model} value={modelId} onChange={(e) => setModel(e.target.value)}>
+                      {choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.private ? ' · stays inside RIG' : ' · outside company'}</option>)}
+                    </select>
+                    <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2 top-[11px] text-[color:var(--soft)]" />
+                  </span>
+                )}
+              </Composer>
+              <p className="pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.</p>
+            </>
+          )}
         </footer>
       </section>
     </div>

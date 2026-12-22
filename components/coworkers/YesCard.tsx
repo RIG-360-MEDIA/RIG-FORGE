@@ -19,13 +19,16 @@ function Plain({ text }: { text: string }) {
 function Details({ value, inside = false }: { value: unknown; inside?: boolean }) {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return (
-      <dl className={inside ? 'flex flex-col gap-2' : 'grid gap-x-4 gap-y-2.5 sm:grid-cols-[6.5rem_1fr]'}>
-        {Object.entries(value).map(([k, v]) => (
-          <div key={k} className={inside ? undefined : 'contents'}>
-            <dt className="text-[13px] text-[color:var(--faint)] sm:pt-px"><Plain text={k} /></dt>
-            <dd className="min-w-0"><Details value={v} inside /></dd>
-          </div>
-        ))}
+      <dl className={inside ? 'flex flex-col gap-1.5 pt-1' : 'flex flex-col gap-1.5'}>
+        {Object.entries(value).map(([k, v]) => {
+          const group = v !== null && typeof v === 'object' && !Array.isArray(v)
+          return (
+            <div key={k} className={group ? 'pt-1' : 'grid gap-x-4 sm:grid-cols-[7.5rem_1fr]'}>
+              <dt className="min-w-0 break-words text-[13px] text-[color:var(--faint)] sm:pt-px"><Plain text={k} /></dt>
+              <dd className="min-w-0"><Details value={v} inside /></dd>
+            </div>
+          )
+        })}
       </dl>
     )
   }
@@ -53,12 +56,15 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, showGoal
   const blocked = card.needsDevice && !hasDevice
   return (
     <section aria-label="Needs your OK" className={cn(css.card, css.come)}>
-      <p className="text-[13px] text-[color:var(--soft)]">Needs your OK · {card.coworker}</p>
+      <p className="flex flex-wrap justify-between gap-x-4 text-[13px] text-[color:var(--soft)]">
+        <span>Needs your OK · {card.coworker}</span>
+        {card.expiresAt && <span className="text-[color:var(--faint)]">Ends {new Date(card.expiresAt).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>}
+      </p>
       <h2 className="mt-0.5 font-semibold">{card.what}</h2>
       {showGoal && <p className="mt-1 text-[13px] text-[color:var(--soft)]">The job: <Plain text={card.goal} /></p>}
       {card.task && card.task !== card.goal && <p className="mt-1 text-[13px] text-[color:var(--soft)]">What {card.coworker} was told: <Plain text={card.task} /></p>}
       {card.repeat && <p role="alert" className="mt-3 text-sm font-semibold">This was already asked for, or may already have been done, in this job. Doing it again may do it twice.</p>}
-      <div className="mt-3 border-t border-[color:var(--line)] pt-3" aria-label="What will be done"><Details value={card.details} /></div>
+      <div className="mt-2.5" aria-label="What will be done"><Details value={card.details} /></div>
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
       {blocked && <p className="mt-3 text-sm text-[color:var(--soft)]">This needs your fingerprint, face or PIN. Add this device first; it takes a moment.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -66,7 +72,6 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, showGoal
           ? <button type="button" className={cn(css.pill, css.solid)} onClick={onAddDevice} disabled={busy}>Add this device</button>
           : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={busy}>{busy ? 'Checking' : VERB[card.risk] ?? 'Do it'}</button>}
         <button type="button" className={css.pill} onClick={() => void act(() => api('no', { id: card.id }))} disabled={busy}>Don&apos;t</button>
-        {card.expiresAt && <span className="text-[13px] text-[color:var(--faint)]">Ends by itself {new Date(card.expiresAt).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>}
       </div>
     </section>
   )

@@ -21,7 +21,7 @@ const JOB_DAYS = 7
 const JOB_STEPS = 200
 const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
 
-export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number }
+export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; lastWords: string | null }
 export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string }
 export interface WaitingView {
   id: string; hash: string; jobId: string; goal: string; coworker: string; what: string; risk: string
@@ -38,10 +38,10 @@ export interface MessageView { id: string; role: 'person' | 'coworker' | 'note';
 export interface JobView extends JobLine { messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
 export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'too-many-jobs' | 'empty'
 
-interface JobDb { id: string; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint }
+interface JobDb { id: string; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; createdAt: Date }
 
-const line = (j: JobDb): JobLine => ({ id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: Number(j.n ?? 0) })
+const line = (j: JobDb): JobLine => ({ id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: Number(j.n ?? 0), lastWords: j.lastWords ?? null })
 
 /** This job and every helper under it. */
 const TREE = `WITH RECURSIVE tree AS (
@@ -89,7 +89,8 @@ export class Desk {
     const rows = await this.cfg.db.tx((q) =>
       q<JobDb>(
         `SELECT j.*, (WITH RECURSIVE t AS (SELECT j."id" UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-                     SELECT count(*) FROM "CoworkerAction" a JOIN t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND a."status" = 'waiting') AS n
+                     SELECT count(*) FROM "CoworkerAction" a JOIN t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND a."status" = 'waiting') AS n,
+                (SELECT left(m."text", 160) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
          FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
         who.orgId, who.userId,
       ),
