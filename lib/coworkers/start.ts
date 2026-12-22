@@ -1,0 +1,64 @@
+/** Starting a job. The page and the schedules both come through here, so the same limits hold for both. */
+import { randomUUID } from 'node:crypto'
+
+import { typedAddresses } from './chat'
+import type { Query } from './db'
+import { attach } from './files'
+import { rememberKnown } from './gate'
+import { labelOfTyped, labelRank } from './labels'
+import { coworkerFor } from './mates'
+import type { Person } from './passkeys'
+import { appendRecord } from './record'
+import { skillFor } from './skills'
+
+export const MAX_GOAL = 8000
+const MAX_OPEN_JOBS = 20
+const JOB_DAYS = 7
+/** For the whole job, helpers included. */
+const JOB_STEPS = 200
+export const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
+
+export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'too-many-jobs' | 'empty' | 'files-not-found'
+export type StartResult = { ok: true; id: string } | { ok: false; why: StartFailure }
+export interface StartInput { goal: string; coworkerId: string; modelId: string; projectId?: string | null; skillId?: string | null; files?: readonly string[]; turn?: { scheduleId: string; dueAt: Date } }
+
+/** Forge's own rule for projects: its people, its lead, and the firm's admins. */
+export async function mayWorkOn(q: Query, who: Person, projectId: string): Promise<boolean> {
+  return (await projectsOf(q, who, projectId)).length === 1
+}
+export function projectsOf(q: Query, who: Person, only: string | null = null): Promise<Array<{ id: string; name: string }>> {
+  return q(
+    `SELECT p."id", p."name" FROM "Project" p JOIN "User" u ON u."id" = $2 AND u."organizationId" = $1 AND u."isActive"
+     WHERE p."organizationId" = $1 AND p."isActive" AND ($3::text IS NULL OR p."id" = $3)
+       AND (u."role"::text IN ('ADMIN','SUPER_ADMIN') OR p."leadId" = $2 OR EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = p."id" AND m."userId" = $2))
+     ORDER BY p."name" LIMIT 300`,
+    who.orgId, who.userId, only,
+  )
+}
+
+/** Call inside a transaction, and take it back if this says no after `files-not-found`. */
+export async function startJob(q: Query, who: Person, input: StartInput, now: Date): Promise<StartResult> {
+  const goal = input.goal.trim()
+  if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
+  if (!(await coworkerFor(q, who, input.coworkerId))) return { ok: false, why: 'no-such-coworker' }
+  const files = input.files ?? []
+  await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
+  const model = await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, who.orgId, input.modelId)
+  if (model.length === 0) return { ok: false, why: 'no-such-model' }
+  if (input.projectId && !(await mayWorkOn(q, who, input.projectId))) return { ok: false, why: 'no-such-project' }
+  const skill = input.skillId ? await skillFor(q, who, input.skillId) : null
+  if (input.skillId && !skill) return { ok: false, why: 'no-such-skill' }
+  const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[])`, who.orgId, who.userId, OPEN)
+  if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
+  const id = randomUUID()
+  await q(
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText")
+     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean)`,
+    id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public')), JOB_STEPS,
+    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? null, skill && `${skill.name}\n${skill.steps}`, skill?.fromOutside ?? false,
+  )
+  if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
+  await rememberKnown(q, who.orgId, id, typedAddresses(goal))
+  await appendRecord(q, { orgId: who.orgId, event: input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
+  return { ok: true, id }
+}

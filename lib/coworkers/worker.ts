@@ -9,6 +9,12 @@ export interface WorkerConfig {
   gate: Gate
   door: ModelDoor
   runner: Runner
+  /** Jobs that start by themselves. */
+  schedules?: { startDue(): Promise<number> }
+  /** Looks at tools an admin just added. */
+  lookAtNew?: () => Promise<void>
+  /** Small tidying, once an hour. */
+  tidy?: () => Promise<void>
   /** Called when one part fails; the worker goes on with the rest. */
   onError?: (part: string, error: unknown) => void
 }
@@ -17,6 +23,7 @@ const SWEEP_EVERY_MS = 30_000
 
 export class Worker {
   private lastSweep = 0
+  private lastTidy = 0
   private stopping = false
 
   constructor(private readonly cfg: WorkerConfig, private readonly now: () => number = Date.now) {}
@@ -45,6 +52,12 @@ export class Worker {
   }
 
   private async sweep(): Promise<void> {
+    await this.guard('start due', async () => this.cfg.schedules?.startDue())
+    await this.guard('look at new tools', async () => this.cfg.lookAtNew?.())
+    if (this.now() - this.lastTidy >= 3_600_000) {
+      this.lastTidy = this.now()
+      await this.guard('tidy', async () => this.cfg.tidy?.())
+    }
     const orgs = await this.guard('find firms', () =>
       this.cfg.db.tx((q) => q<{ o: string }>(`SELECT DISTINCT "organizationId" AS o FROM "CoworkerJob" WHERE "status" IN ('queued','working','waiting')`)),
     )

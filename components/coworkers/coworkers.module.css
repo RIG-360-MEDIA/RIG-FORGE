@@ -73,6 +73,23 @@ a.file:hover { background: var(--hover); }
 .send:disabled { background: var(--bubble); color: var(--faint); }
 .send:active:not(:disabled) { transform: scale(0.93); }
 
+.search { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); }
+.search:focus-within { border-color: var(--ring); }
+.search input { flex: 1; min-width: 0; background: transparent; color: var(--ink); outline: none; font-size: 15px; }
+.wide { max-width: none; }
+.page mark { padding: 0 4px; border-radius: 5px; background: color-mix(in srgb, #e0a526 32%, transparent); color: inherit; }
+.label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; color: var(--soft); }
+.field { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 15px; }
+.field[readonly] { background: var(--hover); }
+.field option { background: var(--panel); color: var(--ink); }
+.day { min-width: 50px; padding: 0 12px; }
+.text { padding: 4px 0; color: var(--soft); text-decoration: underline; text-decoration-color: var(--ring); text-underline-offset: 3px; }
+.text:hover { color: var(--ink); }
+.switch { appearance: none; flex: none; position: relative; width: 40px; height: 24px; border-radius: 999px; background: var(--ring); transition: background 0.15s; cursor: pointer; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 99px; background: var(--panel); transition: transform 0.15s; }
+.switch:checked { background: var(--ink); }
+.switch:checked::after { transform: translateX(16px); }
+
 .come { animation: come 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes come { from { opacity: 0; transform: translateY(8px); } }
 .eyes { transform-box: fill-box; transform-origin: center; animation: blink 5.5s infinite; }

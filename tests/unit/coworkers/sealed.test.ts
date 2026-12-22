@@ -13,7 +13,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Forge's own functions, run as the person inside their firm. Only the tools use these two files.
   'forge.ts': ['@/lib/assistant/tools/bylaws', '@/lib/assistant/tools/members', '@/lib/assistant/tools/projects', '@/lib/assistant/tools/tasks', '@/lib/assistant/tools/tickets', '@/lib/chat/forgie', '@/lib/chat/service', '@/lib/db', '@/lib/org-features', '@/lib/payment-types', '@/lib/payments', '@/lib/proposal-pdf', '@/lib/proposal-types', '@/lib/proposals', '@/lib/tenant-context'],
   'google.ts': ['googleapis', '@/lib/assistant/tools/gcal', '@/lib/assistant/tools/gcontacts', '@/lib/assistant/tools/gdrive', '@/lib/assistant/tools/gmail', '@/lib/google/oauth', '@/lib/tenant-context'],
-  'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-math.ts': ['zod'], 'worker-settings.ts': ['node:crypto'],
+  'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
+  // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
+  'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
@@ -89,7 +91,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

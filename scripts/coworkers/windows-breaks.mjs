@@ -1,6 +1,6 @@
 // Breaks one rule of the Windows guard at a time (in a copy) and checks that a test notices.
 //   node scripts/coworkers/windows-breaks.mjs [words in the name]
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,7 +37,7 @@ function run(file, test = TEST, helper = '') {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', test], { env: { ...process.env, COWORKERS_GUARD_SOURCE: file, COWORKERS_HELPER_SOURCE: helper, COWORKERS_FILES_SOURCE: helper ? path.join(tmp, 'Files.cs') : '' } })
     let out = ''
-    const timer = setTimeout(() => p.kill(), 400_000)
+    const timer = setTimeout(() => spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f']), 400_000)
     p.stdout.on('data', (d) => { out += d })
     p.stderr.on('data', (d) => { out += d })
     p.on('close', () => { clearTimeout(timer); resolve(out) })
@@ -75,7 +75,18 @@ const APPS_BREAKS = [
 
 let missed = 0
 const all = [...BREAKS.map((b) => [...b, 'old']), ...APPS_BREAKS.map((b) => (b.length === 4 ? b : [...b, 'helper']))]
-for (const [name, from, to, kind] of all.filter((b) => b[0].includes(only))) {
+const chosen = all.filter((b) => b[0].includes(only))
+// A test that already fails would "catch" everything, so the tests must pass first.
+for (const [kind, test] of [['old', TEST], ['new', APPS_TEST]]) {
+  if (!chosen.some((b) => (b[3] === 'old') === (kind === 'old'))) continue
+  for (const [n, text] of [['Guard.cs', source], ['Helper.cs', HELPER], ['Files.cs', FILES]]) writeFileSync(path.join(tmp, n), text)
+  const out = await run(path.join(tmp, 'Guard.cs'), test, kind === 'old' ? '' : path.join(tmp, 'Helper.cs'))
+  if (!/^# fail 0$/m.test(out) || !/^# pass [1-9]/m.test(out)) {
+    console.log(`the tests fail before any break: ${/^not ok \d+ - (.*)$/m.exec(out)?.[1] ?? out.slice(-300)}`)
+    process.exit(2)
+  }
+}
+for (const [name, from, to, kind] of chosen) {
   const base = kind === 'helper' ? HELPER : kind === 'files' ? FILES : source
   const found = base.split(from).length - 1
   const file = path.join(tmp, 'Guard.cs')
@@ -89,6 +100,6 @@ for (const [name, from, to, kind] of all.filter((b) => b[0].includes(only))) {
   if (bad || !first) missed += 1
   console.log(`${bad ? `BAD BREAK (${found})` : first ? 'caught' : 'MISSED'}  ${name}${first ? `  (${first.slice(0, 90)})` : ''}`)
 }
-rmSync(tmp, { recursive: true, force: true })
+rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 console.log(`${missed} not caught`)
 process.exit(missed ? 1 : 0)

@@ -6,20 +6,31 @@ import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
 import { ModelDoor, type ModelCaller, type ModelRow } from './model-door'
 import { Office } from './office'
-import { defFor, mayAsk, mayUse, nameOf } from './people'
+import { Notes } from './notes'
+import { bell } from './notify'
+import { Mates } from './mates'
+import { allows, defOf, mayAsk, nameOf } from './people'
+import { describePlugin } from './plugin-client'
+import { Plugins } from './plugins'
 import { FairQueue } from './queue'
 import { Runner } from './runner'
+import { Schedules } from './schedules'
+import { socialDoor } from './social'
+import { Skills } from './skills'
 import { staffOf } from './staff'
 import { teamTool } from './team'
 import type { TicketKeys } from './ticket'
 import { ToolRegistry } from './tools'
+import { addedTools, lookAtNew } from './tools-added'
 import { appTools } from './tools-apps'
 import { browserTools } from './tools-browser'
 import { fileTools } from './tools-files'
 import { forgeTools } from './tools-forge'
 import { googleTools } from './tools-google'
 import { mathTools } from './tools-math'
+import { ownTools } from './tools-own'
 import { pcTools } from './tools-pc'
+import { socialTools } from './tools-social'
 import { webTools, type SearchService } from './tools-web'
 import { Worker } from './worker'
 
@@ -49,11 +60,16 @@ export function assemble(p: WorkerParts): Crew {
   const { db, keys } = p
   const sender = new CommandSender({ db, privateKey: p.commandKey })
   const office = new Office(p.office)
+  const stillHere = staffOf(p.orgIds)
+  const notes = new Notes({ db })
+  const schedules = new Schedules({ db, stillHere })
+  const mates = new Mates({ db })
+  const plugins = new Plugins({ db })
   const registry = new ToolRegistry([
-    ...mathTools(), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
-    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), teamTool(db, mayAsk, Date.now, nameOf),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
+    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf),
   ])
-  const gate = new Gate({ db, tools: registry, keys, mayUse, stillHere: staffOf(p.orgIds) })
+  const gate = new Gate({ db, tools: registry, keys, stillHere, mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
   const lines = new Map<string, FairQueue>()
   /** Two models on one machine share its line. */
   const queueFor = (m: ModelRow): FairQueue | null => {
@@ -64,8 +80,8 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, onError: p.onError,
-    runner: new Runner({ db, gate, door, keys, coworker: async (_org, id) => defFor(id, registry), onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: () => notes.clean(), onError: p.onError,
+    runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }
 }

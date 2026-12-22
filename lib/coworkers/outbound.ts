@@ -17,9 +17,9 @@ export class OutboundError extends Error {
 }
 
 export interface OutboundRequest {
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   headers?: Readonly<Record<string, string>>
-  body?: string
+  body?: string | Buffer
   timeoutMs?: number
   maxBytes?: number
   maxRedirects?: number

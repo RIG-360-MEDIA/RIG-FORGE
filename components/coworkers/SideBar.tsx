@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, Search, X } from 'lucide-react'
+import { BookOpen, ListChecks, Plus, Repeat2, Search, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
@@ -13,9 +13,11 @@ import Face from './Face'
 export const STATE: Record<string, string> = { queued: 'Starting', planning: 'Planning', working: 'Working', waiting: 'Waiting', paused: 'Paused', done: 'Finished', stopped: 'Stopped', failed: 'Could not finish', unsure: 'Please check' }
 export const isOpen = (status: string): boolean => ['queued', 'planning', 'working', 'waiting', 'paused'].includes(status)
 
-interface SideBarProps { choices: Choices | null; jobs: Line[]; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
+interface SideBarProps { view: View | null; onView: (v: View) => void; choices: Choices | null; jobs: Line[]; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
 
-export default function SideBar({ choices, jobs, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
+export type View = 'skills' | 'repeats' | 'knows'
+
+export default function SideBar({ view, onView, choices, jobs, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
   const [find, setFind] = useState<string | null>(null)
   const words = (find ?? '').trim().toLowerCase()
   const list = jobs.filter((j) => j.goal.toLowerCase().includes(words))
@@ -32,7 +34,7 @@ export default function SideBar({ choices, jobs, chosen, mate, here, shown, onCl
       {find !== null && <input autoFocus aria-label="Find a job by its words" placeholder="Find a job" value={find} onChange={(e) => setFind(e.target.value)} className="mx-4 mb-2 h-10 rounded-full border border-[color:var(--line)] bg-[color:var(--field)] px-4 text-sm" />}
       <div className={cn('grid gap-1 px-3 pb-3', choices && choices.coworkers.length > 4 ? 'grid-cols-3' : 'grid-cols-4')} role="group" aria-label="Your team">
         {choices?.coworkers.map((c) => (
-          <button key={c.id} type="button" title={c.does} aria-pressed={!chosen && c.id === mate} data-here={c.id === here} className={css.mate} onClick={() => onMate(c.id)}>
+          <button key={c.id} type="button" title={c.does} aria-pressed={!chosen && !view && c.id === mate} data-here={c.id === here} className={css.mate} onClick={() => onMate(c.id)}>
             <Face id={c.id} size={choices.coworkers.length > 4 ? 56 : 48} busy={jobs.some((j) => j.coworkerId === c.id && ['working', 'planning'].includes(j.status))} />{c.name}
           </button>
         ))}
@@ -54,6 +56,11 @@ export default function SideBar({ choices, jobs, chosen, mate, here, shown, onCl
         </ul>
         {jobs.length > 0 && list.length === 0 && <p className="px-2.5 py-2 text-sm text-[color:var(--soft)]">No job has those words.</p>}
       </nav>
+      <div className="border-t border-[color:var(--line)] px-3 py-2">
+        <button type="button" className={css.row} aria-current={view === 'skills'} onClick={() => onView('skills')}><ListChecks size={18} aria-hidden="true" /><span className="flex-1 text-sm">Skills</span></button>
+        <button type="button" className={css.row} aria-current={view === 'repeats'} onClick={() => onView('repeats')}><Repeat2 size={18} aria-hidden="true" /><span className="flex-1 text-sm">Repeating jobs</span></button>
+        <button type="button" className={css.row} aria-current={view === 'knows'} onClick={() => onView('knows')}><BookOpen size={18} aria-hidden="true" /><span className="flex-1 text-sm">What they know</span></button>
+      </div>
       <Computers />
     </aside>
   )

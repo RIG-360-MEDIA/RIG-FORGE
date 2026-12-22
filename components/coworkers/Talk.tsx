@@ -62,9 +62,9 @@ function Steps({ steps }: { steps: Step[] }) {
   )
 }
 
-interface TalkProps { job: Job; open: boolean; hasDevice: boolean; onChanged: () => void; onAddDevice: () => void }
+interface TalkProps { job: Job; open: boolean; hasDevice: boolean; onChanged: () => void; onAddDevice: () => void; onSaveSkill: () => void }
 
-export default function Talk({ job, open, hasDevice, onChanged, onAddDevice }: TalkProps) {
+export default function Talk({ job, open, hasDevice, onChanged, onAddDevice, onSaveSkill }: TalkProps) {
   const parts = partsOf(job)
   const running = [...job.steps].reverse().find((s) => s.status === 'running')
   const end = useRef<HTMLDivElement>(null)
@@ -111,6 +111,7 @@ export default function Talk({ job, open, hasDevice, onChanged, onAddDevice }: T
           {job.status === 'queued' ? 'Starting' : running ? DOING[running.tool] ?? 'Working' : 'Thinking'}
         </p>
       )}
+      {job.status === 'done' && job.steps.length > 1 && <button type="button" className={cn(css.text, 'ml-[15px] self-start text-[13px]')} onClick={onSaveSkill}>Save this as a skill</button>}
       {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from files, websites or emails. Check anything important.</p>}
       <div ref={end} data-last={last} />
     </div>

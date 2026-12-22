@@ -123,11 +123,12 @@ static class PcFiles {
   static object Save(Dictionary<string, object> a, string[] folders, string held) {
     var id = S(a, "id");
     if (!Regex.IsMatch(id, "^[0-9a-f-]{36}$")) throw new Refused("bad-request");
-    if (!Kinds.IsMatch(S(a, "path"))) throw new Refused("file-can-run");
-    var to = Free(S(a, "path"), folders);
     var part = Path.Combine(held, id);
     if (!File.Exists(part)) throw new Refused("no-such-file");
+    // Whatever the answer, the parts do not stay on the PC.
     try {
+      if (!Kinds.IsMatch(S(a, "path"))) throw new Refused("file-can-run");
+      var to = Free(S(a, "path"), folders);
       var bytes = File.ReadAllBytes(part);
       string hash;
       using (var h = SHA256.Create()) hash = BitConverter.ToString(h.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();

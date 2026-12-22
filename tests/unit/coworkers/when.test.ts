@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { holdsSecret } from '../../../lib/coworkers/notes'
+import { nextTime, ruleInWords, ruleSchema, type Rule } from '../../../lib/coworkers/when'
+
+const india = (d: Date | null): string | null => d && new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16).replace('T', ' ')
+const next = (r: Rule, after: string): string | null => india(nextTime(r, new Date(`${after}:00+05:30`)))
+
+test('the next time, in Indian time', () => {
+  const cases: Array<[Rule, string, string | null]> = [
+    [{ every: 'day', time: '09:00' }, '2026-12-22T08:59', '2026-12-22 09:00'],
+    [{ every: 'day', time: '09:00' }, '2026-12-22T09:00', '2026-12-23 09:00'],
+    // Early morning in India is still the day before in London.
+    [{ every: 'day', time: '01:00' }, '2026-12-31T23:59', '2027-01-01 01:00'],
+    [{ every: 'week', days: [1], time: '09:00' }, '2026-12-22T10:00', '2026-12-28 09:00'],
+    [{ every: 'week', days: [1, 2], time: '09:00' }, '2026-12-22T08:00', '2026-12-22 09:00'],
+    [{ every: 'week', days: [7], time: '00:00' }, '2026-12-22T08:00', '2026-12-27 00:00'],
+    [{ every: 'month', date: 31, time: '18:30' }, '2027-02-01T00:00', '2027-02-28 18:30'],
+    [{ every: 'month', date: 31, time: '18:30' }, '2028-02-01T00:00', '2028-02-29 18:30'],
+    [{ every: 'month', date: 1, time: '09:00' }, '2026-12-01T09:00', '2027-01-01 09:00'],
+    [{ every: 'once', on: '2027-01-05', time: '09:00' }, '2026-12-22T00:00', '2027-01-05 09:00'],
+    [{ every: 'once', on: '2026-12-22', time: '09:00' }, '2026-12-22T09:00', null],
+  ]
+  for (const [r, after, want] of cases) assert.equal(next(r, after), want, `${JSON.stringify(r)} after ${after}`)
+})
+
+test('for four years of days: always later, always the right clock time and weekday, never one skipped', () => {
+  const rule: Rule = { every: 'week', days: [1, 3, 5], time: '09:30' }
+  let at = new Date('2026-12-22T00:00:00+05:30')
+  let n = 0
+  while (at.getTime() < Date.parse('2030-12-22T00:00:00+05:30')) {
+    const t: Date = nextTime(rule, at)!
+    assert.ok(t > at)
+    assert.equal(india(t)!.slice(11), '09:30')
+    assert.ok([1, 3, 5].includes(new Date(t.getTime() + 330 * 60_000).getUTCDay()))
+    assert.ok(t.getTime() - at.getTime() <= 3 * 86_400_000 + 1)
+    at = t
+    n += 1
+  }
+  assert.equal(n, 627)
+})
+
+test('rules that make no sense are refused; good ones read well', () => {
+  for (const bad of [{ every: 'day', time: '24:00' }, { every: 'day', time: '9:00' }, { every: 'week', days: [], time: '09:00' }, { every: 'week', days: [8], time: '09:00' }, { every: 'month', date: 0, time: '09:00' }, { every: 'once', on: '2027-02-30', time: '09:00' }, { every: 'minute', time: '09:00' }, { every: 'day', time: '09:00', extra: 1 }]) {
+    assert.equal(ruleSchema.safeParse(bad).success, false, JSON.stringify(bad))
+  }
+  assert.equal(ruleInWords({ every: 'week', days: [5, 1, 3], time: '09:00' }), 'Every Monday, Wednesday and Friday at 9 am')
+  assert.deepEqual([{ every: 'week', days: [5, 1, 2, 3, 4], time: '09:00' }, { every: 'week', days: [1], time: '00:05' }, { every: 'day', time: '12:00' }].map((r) => ruleInWords(r as Rule)), ['Every weekday at 9 am', 'Every Monday at 12:05 am', 'Every day at 12 pm'])
+})
+
+test('what is never remembered: keys, passwords, codes, card and id numbers; everyday facts are fine', () => {
+  for (const bad of ['the password is Lotus123', 'Password: abc9', 'portal pwd=x1', 'my PIN 4821', 'OTP 482190', '1234 5678 9012', '4111-1111-1111-1111', 'ABCDE1234F', 'sk-abcdefghijklmnop', 'पासवर्ड है राम1']) assert.equal(holdsSecret(bad), true, bad)
+  for (const good of ['Likes letters in 11 point', 'Office PIN code 560001', 'Site is 45 by 60 feet', 'Phone 98450 12345', 'Send drawings by the 5th', 'Fee was 12,50,000', 'Never keep passwords here']) assert.equal(holdsSecret(good), false, good)
+})

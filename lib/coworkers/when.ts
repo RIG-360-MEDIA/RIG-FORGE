@@ -1,0 +1,49 @@
+/** When a repeating job is next due, in Indian time (one zone, no clock changes). Plain sums, so it can be tested fully. */
+import { z } from 'zod'
+
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe('Indian time, such as 09:00')
+export const ruleSchema = z.discriminatedUnion('every', [
+  z.strictObject({ every: z.literal('once'), on: z.iso.date(), time }),
+  z.strictObject({ every: z.literal('day'), time }),
+  z.strictObject({ every: z.literal('week'), days: z.array(z.number().int().min(1).max(7)).min(1).max(7).describe('1 is Monday, 7 is Sunday'), time }),
+  z.strictObject({ every: z.literal('month'), date: z.number().int().min(1).max(31).describe('In a shorter month, its last day'), time }),
+])
+export type Rule = z.infer<typeof ruleSchema>
+
+const OFFSET = 330 * 60_000
+const DAY = 86_400_000
+export const NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+/** Whole days since 1970 in India. */
+const dayOf = (ms: number): number => Math.floor((ms + OFFSET) / DAY)
+const weekday = (day: number): number => ((((day + 3) % 7) + 7) % 7) + 1
+export const indiaDate = (ms: number): string => new Date(ms + OFFSET).toISOString().slice(0, 10)
+
+/** The first time after `after`, or null when there is none left. */
+export function nextTime(r: Rule, after: Date): Date | null {
+  const [h, m] = r.time.split(':').map(Number) as [number, number]
+  const at = (day: number): number => day * DAY - OFFSET + (h * 60 + m) * 60_000
+  if (r.every === 'once') {
+    const t = at(Date.parse(r.on) / DAY)
+    return t > after.getTime() ? new Date(t) : null
+  }
+  for (let day = dayOf(after.getTime()), n = 0; n < 63; day++, n++) {
+    if (at(day) <= after.getTime()) continue
+    if (r.every === 'day' || (r.every === 'week' && r.days.includes(weekday(day)))) return new Date(at(day))
+    if (r.every === 'month') {
+      const d = new Date(day * DAY)
+      const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
+      if (d.getUTCDate() === Math.min(r.date, last)) return new Date(at(day))
+    }
+  }
+  return null
+}
+
+export function ruleInWords(r: Rule): string {
+  const [h, m] = r.time.split(':').map(Number) as [number, number]
+  const t = `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`
+  if (r.every === 'once') return `Once, on ${r.on} at ${t}`
+  if (r.every === 'day') return `Every day at ${t}`
+  if (r.every === 'month') return `On day ${r.date} of every month at ${t}`
+  const days = [...new Set(r.days)].sort()
+  return `Every ${days.join() === '1,2,3,4,5' ? 'weekday' : days.map((d) => NAMES[d - 1]).join(', ').replace(/, ([^,]*)$/, ' and $1')} at ${t}`
+}

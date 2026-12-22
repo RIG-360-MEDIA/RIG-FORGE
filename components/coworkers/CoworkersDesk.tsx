@@ -1,15 +1,18 @@
 'use client'
 
-import { ChevronDown, Menu, Square } from 'lucide-react'
+import { ChevronDown, Menu, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { addDevice, api, ApiError, type Choices, type Job, type Line, type Waiting } from './api'
+import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type Line, type Waiting } from './api'
 import Composer from './Composer'
 import css from './coworkers.module.css'
 import Face from './Face'
-import SideBar, { isOpen, STATE } from './SideBar'
+import Knows from './Knows'
+import Repeats from './Repeats'
+import SideBar, { isOpen, STATE, type View } from './SideBar'
+import Skills from './Skills'
 import Talk from './Talk'
 import YesCard from './YesCard'
 
@@ -39,6 +42,9 @@ export default function CoworkersDesk() {
   const [model, setModel] = useState('')
   const [idea, setIdea] = useState<{ text: string } | null>(null)
   const [side, setSide] = useState(false)
+  const [view, setView] = useState<View | null>(null)
+  const [project, setProject] = useState('')
+  const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
   const latest = useRef(0)
@@ -63,6 +69,8 @@ export default function CoworkersDesk() {
   const loadChoices = useCallback(() => api<Choices>('choices').then(setChoices).catch(() => {}), [])
 
   useEffect(() => { void loadChoices() }, [loadChoices])
+  // The bell in Forge links straight to a job.
+  useEffect(() => { const id = new URLSearchParams(window.location.search).get('job'); if (id) setChosen(id) }, [])
   useEffect(() => {
     if (off) return
     void refresh()
@@ -78,19 +86,19 @@ export default function CoworkersDesk() {
     if (failed) setError(failed)
     return failed === null
   }
-  const show = (id: string | null) => { setChosen(id); setJob(null); setIdea(null); setSide(false); setError(null) }
+  const show = (id: string | null) => { setView(null); setChosen(id); setJob(null); setIdea(null); setSide(false); setError(null) }
   const newDevice = () => void run(async () => { await addDevice(); await loadChoices() })
   const hasDevice = (choices?.devices.length ?? 0) > 0
   const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]
   const modelId = model || choices?.models[0]?.id || ''
   const open = job ? isOpen(job.status) : false
-  const start = (goal: string, files: string[]) => run(async () => show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId })).id))
+  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId, projectId: project || null, skillId: skill?.id ?? null })).id); setSkill(null) })
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
     <div className={css.page}>
-      <SideBar choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
-      <section aria-label={chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
+      <SideBar view={view} onView={(v) => { show(null); setView(v) }} choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <section aria-label={view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
           {job && <span className={css.who}><Face id={job.coworkerId} size={24} busy={job.status === 'working'} />{job.coworker}<span className="sr-only">{STATE[job.status] ?? job.status}</span></span>}
@@ -99,9 +107,12 @@ export default function CoworkersDesk() {
           </span>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} onChanged={() => void refresh()} onAddDevice={newDevice} />}
+          {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} onChanged={() => void refresh()} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
-          {!chosen && (
+          {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
+          {view === 'skills' && <Skills onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
+          {view === 'repeats' && choices && <Repeats choices={choices} onJob={show} />}
+          {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
               {forOthers.map((w) => <YesCard key={w.id} card={w} showGoal hasDevice={hasDevice} onDone={() => void refresh()} onAddDevice={newDevice} />)}
               {who && (
@@ -121,9 +132,19 @@ export default function CoworkersDesk() {
         <footer className="mx-auto w-full max-w-[60rem] px-4 pb-3 pt-1 md:px-5">
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
           {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} onSend={(text, files) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files }))} />}
-          {!chosen && (
+          {!chosen && !view && (
             <>
+              {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}
               <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} disabled={!modelId} onSend={start} start={idea}>
+                {choices && choices.projects.length > 0 && (
+                  <span className="relative flex shrink-0">
+                    <select aria-label="Project" className={css.model} value={project} onChange={(e) => setProject(e.target.value)}>
+                      <option value="">No project</option>
+                      {choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2 top-[11px] text-[color:var(--soft)]" />
+                  </span>
+                )}
                 {choices && choices.models.length > 0 && (
                   <span className="relative flex shrink-0">
                     <select aria-label="AI model" className={css.model} value={modelId} onChange={(e) => setModel(e.target.value)}>

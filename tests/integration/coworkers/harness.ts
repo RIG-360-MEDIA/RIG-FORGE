@@ -39,7 +39,7 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
     if (r.status !== 0) throw new Error(`Forge tables failed: ${r.stderr}`)
   }
   // Applied twice: the files promise to be safe to run again.
-  const files = ['0001-coworkers.sql', '0002-models.sql', '0003-runner.sql', '0004-passkeys.sql', '0005-link.sql', '0006-chat.sql', '0007-files.sql']
+  const files = ['0001-coworkers.sql', '0002-models.sql', '0003-runner.sql', '0004-passkeys.sql', '0005-link.sql', '0006-chat.sql', '0007-files.sql', '0008-memory-schedules.sql', '0009-added-tools.sql']
   for (const file of [...files, ...files]) {
     const sql = path.resolve('lib/coworkers/sql', file)
     const r = spawnSync(process.execPath, [cli, 'db', 'execute', '--file', sql, '--url', url], { encoding: 'utf8' })

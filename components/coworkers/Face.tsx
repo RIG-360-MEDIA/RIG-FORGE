@@ -18,10 +18,14 @@ const FACES: Record<string, { colour: string; d: string; look: [number, number] 
   w08: { colour: '#4b9be8', d: 'M22 20c8-2 14 1 20 6 5 4 11 4 16 0 6-5 12-8 20-6 9 1 14 6 15 14 2 11 2 22 0 32-1 9-6 14-15 15-19 2-37 2-56 0-9-1-14-6-15-15-2-10-2-21 0-32 1-8 6-13 15-14z', look: [-3, 4] },
   w09: { colour: '#7f9b3c', d: 'M43 6c5-3 9-3 14 0l27 15c5 3 7 6 7 12v34c0 6-2 9-7 12L57 94c-5 3-9 3-14 0L16 79c-5-3-7-6-7-12V33c0-6 2-9 7-12z', look: [4, -2] },
   w10: { colour: '#d9548f', d: 'M20 17c20-5 40-5 60 0 9 2 15 9 16 18 2 10 2 20 0 30-1 9-7 16-16 18-20 5-40 5-60 0-9-2-15-9-16-18-2-10-2-20 0-30 1-9 7-16 16-18z', look: [-4, -2] },
+  // A speech bubble.
+  w11: { colour: '#c9a227', d: 'M24 12h52c11 0 18 7 18 18v28c0 11-7 18-18 18H54L34 93c-3 3-6 1-6-3V76h-4C13 76 6 69 6 58V30c0-11 7-18 18-18z', look: [2, -6] },
 }
-const OTHER = { colour: '#b0762c', d: 'M50 6c30 0 44 16 44 44S80 94 50 94 6 78 6 50 20 6 50 6z', look: [0, 0] as [number, number] }
+const OWN = ['#b0762c', '#7a8794', '#a65fb5', '#3f8f6b', '#c46a6a', '#5a79b8']
+const OTHER = { d: 'M50 6c30 0 44 16 44 44S80 94 50 94 6 78 6 50 20 6 50 6z', look: [0, 0] as [number, number] }
 
-export const colourOf = (id: string): string => (FACES[id] ?? OTHER).colour
+/** Coworkers people make share one shape; the colour comes from their id, so it stays the same. */
+export const colourOf = (id: string): string => FACES[id]?.colour ?? OWN[[...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % OWN.length]!
 
 interface FaceProps { id: string; size?: number; busy?: boolean }
 
@@ -29,7 +33,7 @@ export default function Face({ id, size = 40, busy = false }: FaceProps) {
   const f = FACES[id] ?? OTHER
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" className={cn('shrink-0', busy && css.busy)}>
-      <path d={f.d} fill={f.colour} />
+      <path d={f.d} fill={colourOf(id)} />
       <g transform={`translate(${f.look[0]} ${f.look[1]})`}>
         <g className={css.eyes} fill="var(--eye)">
           <rect x="35" y="38" width="9.5" height="21" rx="4.75" transform="rotate(-8 40 48)" />

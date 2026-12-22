@@ -1,0 +1,78 @@
+/** The one door to all added tools (T35). Coworkers search for what they need, so 200 added tools cost no more room than one. */
+import { z } from 'zod'
+
+import { callPlugin, type PluginFetcher } from './plugin-client'
+import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
+import { defineAction, NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
+
+const VERB: Record<'R' | 'C' | 'S' | 'X', string> = { R: 'read', C: 'change', S: 'send', X: 'remove' }
+const verbOf = (r: Risk): string => VERB[r === 'D' ? 'C' : r]
+const words = z.string().max(300).describe('What you need to do')
+const args = z.strictObject({ tool: z.strictObject({ id: z.string().max(60), name: z.string().max(60) }), action: z.string().max(80), details: z.record(z.string().max(100), z.unknown()).describe('What the action asks for, as shown by find') })
+type Use = z.infer<typeof args>
+
+const leaves = (v: unknown): string[] => (typeof v === 'string' ? [v] : typeof v === 'number' ? [String(v)] : v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [])
+
+export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): ToolDef[] {
+  const pick = async (a: Use, c: ToolContext, risk: 'R' | 'C' | 'S' | 'X'): Promise<{ p: Plugin; action: PluginAction }> => {
+    const p = (await o.plugins.usable(c.orgId)).find((x) => x.id === a.tool.id && x.kind !== 'social')
+    if (!p) throw new NotDoneError('no-such-tool')
+    if (p.name !== a.tool.name) throw new NotDoneError('name-does-not-match')
+    const action = p.actions.find((x) => x.name === a.action && x.on)
+    if (!action) throw new NotDoneError('no-such-action')
+    if (verbOf(action.risk) !== VERB[risk]) throw new NotDoneError(`use: added.${verbOf(action.risk)}`)
+    return { p, action }
+  }
+  const use = (risk: 'R' | 'C' | 'S' | 'X', describe: string): ActionDef<never> => defineAction<Use>({
+    risk, describe, args, summary: (a) => `${a.tool.name}: ${a.action}`,
+    outsideFirm: () => true, outgoing: (a) => leaves(a.details).map((value) => ({ kind: 'message', value })),
+    recheck: async (a, c) => pick(a, c, risk).then(() => 'same' as const, () => 'changed' as const),
+    run: async (a, c) => {
+      const { p, action } = await pick(a, c, risk)
+      const checked = argsOf(action.schema)!.safeParse(a.details)
+      if (!checked.success) throw new NotDoneError(`wrong details: ${checked.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'all'}: ${i.message}`).join('; ')}`.slice(0, 300))
+      const text = await callPlugin(p, action, a.details, {
+        fetcher: o.fetcher, signal: c.signal, idempotencyKey: c.idempotencyKey,
+        check: async (now) => {
+          const changed = changedActions(p.actions, now)
+          if (changed.length === 0) return
+          await o.plugins.looked(p, now, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed')
+          throw new NotDoneError('tool-changed')
+        },
+      })
+      return { result: { answer: text }, label: 'private', outsideText: true }
+    },
+  })
+  return [{
+    id: 'added', name: 'Added tools',
+    actions: {
+      find: defineAction({
+        risk: 'R', describe: 'Look for a tool your company added, when none of your own tools fits.', args: z.strictObject({ words }), summary: () => 'Look for an added tool',
+        run: async (a, c) => {
+          const want = [...new Set(a.words.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2))]
+          const all = (await o.plugins.usable(c.orgId)).filter((p) => p.kind !== 'social').flatMap((p) => p.actions.filter((x) => x.on).map((x) => ({ p, x, text: `${p.name} ${x.name.replace(/[_./-]/g, ' ')} ${x.describe}`.toLowerCase() })))
+          // A word that few tools have says more than one they all have.
+          const weight = new Map(want.map((w) => [w, Math.log(1 + all.length / (1 + all.filter((t) => t.text.includes(w)).length))]))
+          const best = all.map((t) => ({ ...t, n: want.reduce((n, w) => n + (t.text.includes(w) ? weight.get(w)! : 0), 0) })).filter((t) => want.length === 0 || t.n > 0).sort((m, n) => n.n - m.n).slice(0, 8)
+          return { result: { tools: best.map(({ p, x }) => ({ tool: { id: p.id, name: p.name }, action: x.name, does: x.describe, use: `added.${verbOf(x.risk)}`, details: x.schema })) }, label: 'work', outsideText: false }
+        },
+      }),
+      read: use('R', 'Get something with an added tool. Find it first.'),
+      change: use('C', 'Change something with an added tool. Find it first.'),
+      send: use('S', 'Send or publish something with an added tool. Find it first.'),
+      remove: use('X', 'Delete something with an added tool. Find it first.'),
+    },
+  }]
+}
+
+/** Looks at newly added tool servers, so the admin can read what they offer. */
+export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<PluginAction[]>): Promise<void> {
+  for (const p of await plugins.waiting()) {
+    try {
+      const found = await describe(p)
+      await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review')
+    } catch (e) {
+      await plugins.looked(p, null, e instanceof NotDoneError ? e.message.slice(0, 100) : 'tool-not-answering', 'review')
+    }
+  }
+}

@@ -1,14 +1,21 @@
 import type { JobLine, JobView, WaitingView } from '@/lib/coworkers/desk'
+import type { NoteView } from '@/lib/coworkers/notes'
+import type { ScheduleView } from '@/lib/coworkers/schedules'
 
 /** Dates arrive as text. */
 export type Sent<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] extends Array<infer U> ? Array<Sent<U>> : T[K] }
 export type Job = Sent<JobView>
 export type Line = Sent<JobLine>
+export type Note = Sent<NoteView>
+export interface SkillLists { forge: Array<{ id: string; name: string; useWhen: string; coworker: string; steps: string }>; own: Note[]; isAdmin: boolean }
+export interface ChosenSkill { id: string; name: string; coworker: string | null }
+export type Repeat = Omit<Sent<ScheduleView>, 'rule'>
 export type Waiting = Sent<WaitingView>
 export interface Choices {
   coworkers: Array<{ id: string; name: string; does: string }>
   models: Array<{ id: string; name: string; private: boolean }>
   devices: Array<{ id: string; name: string }>
+  projects: Array<{ id: string; name: string }>
 }
 
 export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }
@@ -58,6 +65,15 @@ const WORDS: Record<string, string> = {
   'too-many-jobs': 'You have 20 jobs open. Finish or stop one first.',
   'too-many-messages': 'This talk has become very long. Start a new job.',
   'not-set-up': 'Connecting a computer is not set up here yet.',
+  'holds-a-secret': 'This looks like it holds a password, code, card or id number. Coworkers never keep those.',
+  'holds-private-details': 'This still holds names, numbers or amounts from one job. Take them out first.',
+  'no-such-skill': 'This skill is gone. Choose another.',
+  'too-many-notes': 'This list is full. Delete some first.',
+  'not-allowed': 'You cannot change this one.',
+  'nothing-to-undo': 'There is nothing older to go back to.',
+  'never-comes': 'That time has already passed. Choose a later one.',
+  'too-many-schedules': 'You have as many of these as you can have. Remove one first.',
+  'no-such-project': 'You are not on that project any more.',
   'no-such-model': 'That model is no longer available. Choose another.',
   unreachable: 'Forge could not be reached. Check your connection.',
 }

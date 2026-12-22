@@ -24,7 +24,7 @@ export interface GateConfig {
   /** Is this person still in the firm, with coworkers turned on? Asked before every step, so a leaver's jobs stop. */
   stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
   /** Each coworker has its own tools. Without this every coworker may use every tool (tests only). */
-  mayUse?: (coworkerId: string, tool: string, action: string) => boolean
+  mayUse?: (coworkerId: string, tool: string, action: string, who: { orgId: string; userId: string }) => boolean | Promise<boolean>
 }
 
 export interface GateRequest {
@@ -107,7 +107,7 @@ export class Gate {
     }
     const def = this.cfg.tools.find(String(req.tool), String(req.action))
     if (!def) return this.refuseUnstored(t.claims, req, 'unknown-action', 'That tool or action does not exist.')
-    if (this.cfg.mayUse && !this.cfg.mayUse(t.claims.coworkerId, req.tool, req.action)) {
+    if (this.cfg.mayUse && !(await this.cfg.mayUse(t.claims.coworkerId, req.tool, req.action, { orgId: t.claims.orgId, userId: t.claims.userId }))) {
       return this.refuseUnstored(t.claims, req, 'not-your-tool', 'This coworker does not have that tool.')
     }
     const parsed = def.args.safeParse(req.args)

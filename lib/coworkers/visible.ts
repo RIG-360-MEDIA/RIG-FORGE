@@ -62,6 +62,9 @@ const ACTIONS: Record<string, string> = {
   'tasks.create': 'Create a task', 'tasks.status': 'Change a task', 'tickets.create': 'Create a ticket', 'chats.send': 'Send a Forge message',
   'proposals.create': 'Save a draft proposal', 'proposals.edit': 'Change a proposal', 'proposals.mark-sent': 'Mark a proposal as sent',
   'calendar.add': 'Add to your calendar', 'calendar.invite': 'Send an invitation', 'calendar.move': 'Move an event', 'calendar.cancel': 'Cancel an event',
+  'schedules.create': 'Start a job by itself, again and again', 'schedules.pause': 'Pause a repeating job', 'memory.forget': 'Forget something',
+  'coworkers.create': 'Make a new coworker', 'added.read': 'Send details to an added tool', 'added.change': 'Change something with an added tool', 'added.send': 'Send something with an added tool', 'added.remove': 'Delete something with an added tool',
+  'social.publish': 'Publish for everyone to see', 'social.reply': 'Answer a comment publicly', 'social.delete': 'Delete a post',
   'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program',
   'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }

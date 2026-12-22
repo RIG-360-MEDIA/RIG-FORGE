@@ -2,7 +2,7 @@
 // notices ("survived") means the suite would not catch that mistake in real life.
 //   node scripts/coworkers/mutation-check.mjs [text to filter by]      exit 1 if any break survives
 // Works in a throwaway copy, so the real files are never touched.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -31,7 +31,55 @@ const S2 = 'lib/coworkers/sql/0002-models.sql'
 /** [name, file, exact text, replacement] */
 const FILES = 'lib/coworkers/files.ts'
 const BOX = 'coworkers/office/box.mjs'
+const NOTES = 'lib/coworkers/notes.ts'
+const SCHED = 'lib/coworkers/schedules.ts'
+const START = 'lib/coworkers/start.ts'
+const TF = 'lib/coworkers/tools-forge.ts'
+const FO = 'lib/coworkers/forge.ts'
+const TG = 'lib/coworkers/tools-google.ts'
 const MUTATIONS = [
+  ['memory: others read a person’s own', NOTES, `(n."scope" = 'me' AND n."userId" = $2)`, `(n."scope" = 'me' AND $2::text IS NOT NULL)`],
+  ['memory: another firm reads it', NOTES, '`n."organizationId" = $1 AND ((', '`$1::text IS NOT NULL AND (('],
+  ['memory: anyone reads a project’s notes', NOTES, `OR p."leadId" = $2 OR EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = p."id" AND m."userId" = $2)))))\``, `OR true))))\``],
+  ['memory: one project’s notes reach another job', NOTES, `AND (n."scope" <> 'project' OR n."projectId" = $5)) f`, `AND ($5::text IS NULL OR true)) f`],
+  ['memory: planted notes are used at once', NOTES, `a.scope === 'me' && !outside ? 'kept' : 'proposed'`, `a.scope === 'me' ? 'kept' : 'proposed'`],
+  ['memory: a coworker writes firm knowledge itself', NOTES, `a.scope === 'me' && !outside ? 'kept' : 'proposed'`, `!outside ? 'kept' : 'proposed'`],
+  ['memory: proposed notes are found', NOTES, `AND n."status" = 'kept' AND n."scope" = ANY`, `AND n."status" <> 'old' AND n."scope" = ANY`],
+  ['memory: secrets are kept', NOTES, `if (holdsSecret(`, `if (false && holdsSecret(`],
+  ['memory: staff accept firm knowledge', NOTES, `return scope === 'firm' ? isAdmin(q, who)`, `return scope === 'firm' ? true`],
+  ['memory: a yes covers other words', NOTES, `(yes && n.text !== seen)`, `false`],
+  ['memory: off is ignored when writing', NOTES, `a.scope === 'me' && !(await memoryOn(q, who))`, `false`],
+  ['memory: off is ignored when reading', NOTES, `scopes.includes('me') && !(await memoryOn(q, who))`, `false`],
+  ['memory: deleting keeps old copies', NOTES, `OR ("organizationId" = $1 AND "status" = 'old'`, `OR (false AND "organizationId" = $1 AND "status" = 'old'`],
+  ['memory: old versions stay for ever', NOTES, `UNDO_DAYS * 86_400_000`, `UNDO_DAYS * 864_000_000`],
+  ['memory: given to outside models', N, `const found = j.own ? await`, `const found = j ? await`],
+  ['memory: the job stays open to outside models', N, `found ? labelRank('private') : 0`, `0`],
+  ['memory: a restart reads newer notes', N, `if (!j || j.remembered !== null)`, `if (!j)`],
+  ['schedule: two workers start it twice', SCHED, `FOR UPDATE SKIP LOCKED`, ``],
+  ['schedule: piles up on an open job', SCHED, `if (last && OPEN.includes(last.status))`, `if (false)`],
+  ['schedule: every missed turn is done', SCHED, `const next = nextTime(ruleSchema.parse(s.rule), now)`, `const next = nextTime(ruleSchema.parse(s.rule), due)`],
+  ['schedule: a leaver’s goes on', SCHED, `if (this.cfg.stillHere && !(await`, `if (false && this.cfg.stillHere && !(await`],
+  ['schedule: fails for ever', SCHED, `bad.length === STOP_AFTER &&`, `false &&`],
+  ['schedule: does not wait for the PC', SCHED, `if (s.needsComputer) {`, `if (false) {`],
+  ['schedule: waits for the PC for ever', SCHED, `now.getTime() - due.getTime() >= WAIT_FOR_COMPUTER_MS`, `false`],
+  ['schedule: anyone turns it off', SCHED, `AND "organizationId" = $2 AND "userId" = $3 AND "status" <> 'ended' FOR UPDATE`, `AND $2::text IS NOT NULL AND $3::text IS NOT NULL AND "status" <> 'ended' FOR UPDATE`],
+  ['schedule: anyone removes it', SCHED, `WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 RETURNING`, `WHERE "id" = $1 AND $2::text IS NOT NULL AND $3::text IS NOT NULL RETURNING`],
+  ['schedule: no limit', SCHED, `mine.length >= MAX_SCHEDULES ||`, ``],
+  ['deadline: the same draft again', SCHED, `if (added.length > 0) fresh`, `if (added) fresh`],
+  ['deadline: other people’s tasks', SCHED, `(t."assigneeId" = $2 OR p."leadId" = $2)`, `$2::text IS NOT NULL`],
+  ['deadline: another firm’s tasks', SCHED, `WHERE t."organizationId" = $1 AND (t."assigneeId"`, `WHERE $1::text IS NOT NULL AND (t."assigneeId" = 'zoya' OR t."assigneeId"`],
+  ['project: anyone starts a job on it', START, `if (input.projectId && !(await mayWorkOn(q, who, input.projectId)))`, `if (false)`],
+  ['bell: rings for a job on the screen', 'lib/coworkers/notify.ts', `if (!job.scheduleId && now`, `if (false && now`],
+  ['bell: piles up', 'lib/coworkers/notify.ts', `AND NOT "read"`, `AND NOT "read" AND false`],
+  ['forge: the name on the card is not checked', FO, `(real === ref.name ? ref.id`, `(real ? ref.id`],
+  ['forge: a project job reaches another project', FO, `(c.projectId && c.projectId !== projectId ?`, `(false ?`],
+  ['forge: staff see fees', FO, `if (!canUsePayments(`, `if (false && !canUsePayments(`],
+  ['forge: an old copy overwrites a proposal', FO, `if (row.updatedAt.toISOString() !== a.seen)`, `if (false)`],
+  ['forge: the wrong proposal is marked', FO, `row.refNo !== ref.refNo ?`, `false ?`],
+  ['google: a file not on the card is sent', TG, `x.name !== f.name`, `false`],
+  ['google: a changed event is cancelled', TG, `if (now.title !== e.title ||`, `if (false && now.title !== e.title ||`],
+  ['google: too much is attached', TG, `> MAX_ATTACHED`, `> Infinity`],
+  ['google: a time in the past of a busy hour', TG, `at = Math.max(at, e)`, `at = e`],
   ['office: formulas may reach outside', BOX, 'if (OUTSIDE.test(v.formula))', 'if (false)'],
   ['office: hidden sheets not told', BOX, 'if (book.Workbook?.Sheets?.[n]?.Hidden)', 'if (false)'],
   ['office: the box may open anything', 'lib/coworkers/office.ts', `execArgv: ['--permission', ...this.cfg.readable.map((p) => \`--allow-fs-read=\${p}\`), `, 'execArgv: ['],
@@ -201,9 +249,9 @@ const MUTATIONS = [
   ['desk: asker sees the senior card', PAGE, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(j."userId" = $3)'],
   ['desk: anyone sees cards', PAGE, '(a."seniorUserId" IS NULL AND j."userId" = $3)', '(a."seniorUserId" IS NULL)'],
   ['desk: too many jobs, no lock', PAGE, "await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\\n${who.userId}`)", ''],
-  ['desk: model of another firm', PAGE, `WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, 'WHERE $1::text IS NOT NULL AND "id" = $2 AND "enabled"'],
-  ['desk: model turned off', PAGE, `AND "id" = $2 AND "enabled"`, 'AND "id" = $2'],
-  ['desk: any coworker name', PAGE, 'if (!findCoworker(input.coworkerId))', 'if (false)'],
+  ['desk: model of another firm', START, `WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, 'WHERE $1::text IS NOT NULL AND "id" = $2 AND "enabled"'],
+  ['desk: model turned off', START, `AND "id" = $2 AND "enabled"`, 'AND "id" = $2'],
+  ['desk: any coworker name', START, 'if (!findCoworker(input.coworkerId))', 'if (false)'],
   ['record: half characters kept', 'lib/coworkers/record.ts', "text.replace(/\\p{Cs}/gu, '\\uFFFD')", 'text'],
   ['record: cut inside a character', 'lib/coworkers/record.ts', "a.s.length + c.length > max", "a.s.length + 1 > max"],
   ['gate: one stuck clean-up stops the rest', G, 'await one.catch((e: unknown) => broken.push(e))', 'await one'],
@@ -238,7 +286,7 @@ if (!/@(localhost|127\.0\.0\.1):/.test(env.COWORKERS_TEST_DATABASE_URL ?? '')) {
 
 // tsx keeps a cache by content, so a restored file is never mistaken for a broken one.
 const copy = mkdtempSync(path.join(os.tmpdir(), 'break-it-'))
-for (const dir of ['lib/coworkers', 'lib/fonts', 'coworkers/extension', 'coworkers/office', 'tests/unit/coworkers', 'tests/integration/coworkers', 'tests/coworkers-lab']) {
+for (const dir of ['lib', 'coworkers', 'prisma', 'tests/unit/coworkers', 'tests/integration/coworkers', 'tests/coworkers-lab']) {
   mkdirSync(path.dirname(path.join(copy, dir)), { recursive: true })
   cpSync(dir, path.join(copy, dir), { recursive: true })
 }
@@ -247,7 +295,7 @@ symlinkSync(path.resolve('node_modules'), path.join(copy, 'node_modules'), 'junc
 process.on('exit', () => {
   // The link first, on its own: removing the folder must never reach the real node_modules.
   rmSync(path.join(copy, 'node_modules'))
-  rmSync(copy, { recursive: true, force: true })
+  rmSync(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 })
 
 const UNIT = 'tests/unit/coworkers/core.test.ts'
@@ -258,9 +306,12 @@ const ENGINE = 'tests/integration/coworkers/engine-pg.test.ts'
 const DESK = 'tests/integration/coworkers/desk-pg.test.ts'
 const DEVICE = 'tests/coworkers-lab/passkey.lab.ts'
 /** Which tests must notice a break in which file. */
-function testsFor(file) {
+function testsFor(file, name = '') {
+  if (name.startsWith('memory:')) file = 'notes'
   if (/office|files/.test(file)) return ['tests/unit/coworkers/office.test.ts', 'tests/integration/coworkers/files-pg.test.ts']
   if (/passkeys/.test(file)) return [DEVICE]
+  if (/notes|schedules|notify|when|tools-own|start\.ts|0008/.test(file)) return ['tests/unit/coworkers/when.test.ts', 'tests/integration/coworkers/memory-pg.test.ts', DESK]
+  if (/forge\.ts|google\.ts/.test(file)) return ['tests/unit/coworkers/tools-google.test.ts', 'tests/integration/coworkers/forge-pg.test.ts']
   if (/desk|worker\.ts|people/.test(file)) return [DESK]
   if (/engine|runner|team/.test(file)) return [ENGINE]
   if (/model-|0002|queue|outbound/.test(file)) return [DOOR, FETCH]
@@ -274,7 +325,8 @@ function suite(tests) {
     const p = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-reporter=tap', ...tests], { env, cwd: copy })
     let out = ''
     let end = null
-    const stop = (how) => { end ??= how; p.kill() }
+    // The test programs it started must go too, or they slow down everything after them.
+    const stop = (how) => { if (end) return; end = how; if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f']); else p.kill() }
     const timer = setTimeout(() => stop('hung'), 240_000)
     p.stdout.on('data', (d) => {
       out += d
@@ -289,12 +341,16 @@ function suite(tests) {
 
 process.on('SIGINT', () => process.exit(130))
 
-if ((await suite([UNIT, GATE, DOOR, FETCH, ENGINE, DESK, DEVICE, ...testsFor('files')])) !== 'passed') {
-  console.error('the suite fails before any break: fix that first', why)
+const chosen = MUTATIONS.filter(([name]) => name.includes(filter))
+// Each set of tests must pass before anything is broken, or it would "catch" everything.
+for (const tests of new Set(chosen.map(([name, file]) => testsFor(file, name).join()))) {
+  why = ''
+  const how = await suite(tests.split(','))
+  if (how === 'passed') continue
+  console.error(`the tests fail before any break (${how}): fix that first`, tests, why)
   process.exit(2)
 }
 const survived = []
-const chosen = MUTATIONS.filter(([name]) => name.includes(filter))
 for (const [name, file, from, to] of chosen) {
   const target = path.join(copy, file)
   const text = readFileSync(target, 'utf8')
@@ -305,10 +361,11 @@ for (const [name, file, from, to] of chosen) {
     continue
   }
   writeFileSync(target, unix.replace(from, () => to))
-  const how = await suite(testsFor(file))
-  const passed = how === 'passed'
+  const how = await suite(testsFor(file, name))
+  // Too slow is not proof that a test noticed.
+  const passed = how !== 'failed'
   writeFileSync(target, text)
-  console.log(`${passed ? 'SURVIVED' : how === 'hung' ? 'caught (hung)' : 'caught'}  ${name}`)
+  console.log(`${how === 'hung' ? 'NO ANSWER' : passed ? 'SURVIVED' : 'caught'}  ${name}`)
   if (passed) survived.push(name)
 }
 console.log(`${chosen.length - survived.length} of ${chosen.length} breaks caught`)

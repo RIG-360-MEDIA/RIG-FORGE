@@ -49,11 +49,16 @@ class Link {
     s = File.Exists(file) ? json.Deserialize<Settings>(File.ReadAllText(file)) : new Settings();
   }
   /// Written next to the old file and swapped in, so a power cut cannot leave half a file.
+  [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+  static extern bool MoveFileEx(string from, string to, int how);
+
   public void Save() {
     lock (gate) {
       var tmp = file + ".new";
       using (var f = new FileStream(tmp, FileMode.Create)) { var b = Encoding.UTF8.GetBytes(json.Serialize(s)); f.Write(b, 0, b.Length); f.Flush(true); }
-      if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+      // One step: there is never a moment without a file, or what already ran could be forgotten. 1 = replace, 8 = wait for the disk.
+      // A virus checker may hold the file for a moment, so it tries for a second.
+      for (var n = 0; !MoveFileEx(tmp, file, 1 | 8); n++) { if (n == 20) throw new IOException("The settings could not be saved."); Thread.Sleep(50); }
     }
   }
 
