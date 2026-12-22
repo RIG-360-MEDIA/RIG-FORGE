@@ -16,10 +16,14 @@ const LOOSE_HOURS = 24
 
 export type FileType = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'csv' | 'md' | 'json' | 'xml' | 'png' | 'jpg'
 export type FileProblem = 'empty' | 'too-big' | 'unknown-type' | 'old-or-locked' | 'has-macros' | 'too-many-files'
-export interface FileView { id: string; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean }
-interface FileDb { id: string; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date; gone: boolean }
-const COLUMNS = `"id","name","type","size","source","messageId","createdAt",("fleeting" AND octet_length("bytes") = 0) AS "gone"`
-const view = (f: FileDb): FileView => ({ id: f.id, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt, gone: f.gone })
+export interface FileView { id: string; /** Its number in the job, from 1. Files in no job yet have none. */ no: number | null; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean }
+interface FileDb { id: string; no: number | null; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date; gone: boolean }
+const COLUMNS = `"id","no","name","type","size","source","messageId","createdAt",("fleeting" AND octet_length("bytes") = 0) AS "gone"`
+const view = (f: FileDb): FileView => ({ id: f.id, no: f.no, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt, gone: f.gone })
+
+/** What a coworker calls a file: `f1`, `f2` … Long random names are often copied wrong. It never changes and is never used again. */
+export const shortName = (f: { no: number | null; id: string }): string => (f.no === null ? f.id : `f${f.no}`)
+const numberOf = (name: string): number | null => { const m = /^\s*f(\d{1,6})\s*$/i.exec(name); return m ? Number(m[1]) : null }
 
 const TEXTS = ['txt', 'csv', 'md', 'json', 'xml']
 const starts = (b: Buffer, ...head: number[]): boolean => head.every((x, i) => b[i] === x)
@@ -68,8 +72,8 @@ interface NewFile { name: string; bytes: Buffer; source: FileView['source']; job
 async function insert(q: Query, who: Person, f: NewFile, type: FileType, now: Date): Promise<FileView> {
   const id = randomUUID()
   const made = await q<FileDb>(
-    `INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","source","actionId","name","type","size","sha256","bytes","createdAt","fleeting")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int,$10,$11,$12::timestamptz,$13::boolean) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+    `INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","source","actionId","name","type","size","sha256","bytes","createdAt","fleeting","no")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int,$10,$11,$12::timestamptz,$13::boolean, CASE WHEN $4::text IS NULL THEN NULL ELSE (SELECT COALESCE(max("no"), 0) + 1 FROM "CoworkerFile" WHERE "organizationId" = $2 AND "jobId" = $4) END) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
     id, who.orgId, who.userId, f.jobId, f.source, f.actionId, cleanName(f.name, type), type, f.bytes.length, createHash('sha256').update(f.bytes).digest('hex'), f.bytes, now.toISOString(), f.fleeting ?? false,
   )
   if (made[0]) return view(made[0])
@@ -103,14 +107,16 @@ export async function attach(q: Query, who: Person, jobId: string, messageId: st
   if (wanted.length > MAX_PER_MESSAGE) return false
   const rows = await q<{ size: number }>(`SELECT "size" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL AND "id" = ANY($3::text[]) FOR UPDATE`, who.orgId, who.userId, wanted)
   if (rows.length !== wanted.length || (await full(q, who.orgId, jobId, rows.length, rows.reduce((n, r) => n + r.size, 0)))) return false
-  await q(`UPDATE "CoworkerFile" SET "jobId" = $4, "messageId" = $5 WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = ANY($3::text[])`, who.orgId, who.userId, wanted, jobId, messageId)
+  await q(`UPDATE "CoworkerFile" f SET "jobId" = $4, "messageId" = $5, "no" = n."no" FROM (
+      SELECT "id", (SELECT COALESCE(max("no"), 0) FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $4) + row_number() OVER (ORDER BY array_position($3::text[], "id")) AS "no" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = ANY($3::text[])) n
+    WHERE f."organizationId" = $1 AND f."userId" = $2 AND f."id" = n."id"`, who.orgId, who.userId, wanted, jobId, messageId)
   return true
 }
 
 /** What the model is told about a message's files. The same every time the job is read again. */
 export async function filesNote(q: Query, orgId: string, jobId: string, messageId: string | null): Promise<string> {
-  const rows = await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" = 'person' AND "messageId" IS NOT DISTINCT FROM $3 ORDER BY "seq"`, orgId, jobId, messageId)
-  return rows.length === 0 ? '' : `\n\nAttached files (id, name, bytes):\n${rows.map((f) => `${f.id} ${JSON.stringify(f.name)} ${f.size}`).join('\n')}`
+  const rows = await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" = 'person' AND "messageId" IS NOT DISTINCT FROM $3 ORDER BY "no"`, orgId, jobId, messageId)
+  return rows.length === 0 ? '' : `\n\nAttached files (id, name, bytes):\n${rows.map((f) => `${shortName(f)} ${JSON.stringify(f.name)} ${f.size}`).join('\n')}`
 }
 
 export interface JobPlace { orgId: string; userId: string; jobId: string; actionId: string }
@@ -130,16 +136,16 @@ export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'c
 
 export async function jobFiles(q: Query, orgId: string, jobId: string): Promise<FileView[]> {
   const root = await rootJob(q, orgId, jobId)
-  return root ? (await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq"`, orgId, root)).map(view) : []
+  return root ? (await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "no"`, orgId, root)).map(view) : []
 }
 
-export interface OpenFile { id: string; name: string; type: string; sha256: string; bytes: Buffer; text: string | null; notes: string[] }
+export interface OpenFile { id: string; no: number | null; name: string; type: string; sha256: string; bytes: Buffer; text: string | null; notes: string[] }
 
 /** Only a file of this same job, or of a helper in it. */
 export async function openFile(q: Query, orgId: string, jobId: string, id: string): Promise<OpenFile | null> {
   const root = await rootJob(q, orgId, jobId)
   if (!root) return null
-  const [f] = await q<OpenFile>(`SELECT "id","name","type","sha256","bytes","text","notes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3`, orgId, root, id)
+  const [f] = await q<OpenFile>(`SELECT "id","no","name","type","sha256","bytes","text","notes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("id" = $3 OR "no" = $4::int)`, orgId, root, id, numberOf(id))
   return f ? { ...f, bytes: Buffer.from(f.bytes) } : null
 }
 

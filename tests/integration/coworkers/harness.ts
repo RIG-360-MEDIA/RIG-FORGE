@@ -5,6 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
+import assert from 'node:assert/strict'
+import { after } from 'node:test'
 
 import { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
@@ -162,6 +164,11 @@ export interface Setup {
   records: (orgId: string) => Promise<RecordRow[]>
 }
 
+const odd: string[] = []
+/** Every gate in the tests uses this: a tool that gives another form than it says fails the whole file. */
+export const oddResult = (tool: string, trouble: string): void => { odd.push(`${tool}: ${trouble}`) }
+after(() => assert.deepEqual([...new Set(odd)], [], 'a tool gave another form than it says'))
+
 /** Stands in for the fingerprint reader: right only when it answers this challenge for this person. */
 export const fakeVerify: VerifyAssertion = async (user, challenge, assertion) => assertion === `signed:${user.userId}:${challenge}`
 
@@ -170,7 +177,7 @@ export async function setup(t: TestDb, opts: { toolTimeoutMs?: number; db?: Cowo
   const clock = { ms: Date.UTC(2026, 11, 22, 6, 0, 0) }
   const now = () => clock.ms
   const db = opts.db ?? t.db
-  const gate = new Gate({ db, tools: new ToolRegistry(fakeTools(world)), keys, now, stillHere: async (_q, _o, u) => !world.left.has(u), toolTimeoutMs: opts.toolTimeoutMs })
+  const gate = new Gate({ oddResult, db, tools: new ToolRegistry(fakeTools(world)), keys, now, stillHere: async (_q, _o, u) => !world.left.has(u), toolTimeoutMs: opts.toolTimeoutMs })
   const approvals = new Approvals({ db, verifyAssertion: fakeVerify, now })
   const shown = async (orgId: string, id: string): Promise<ShownAction> => {
     const [r] = await t.q<{ hash: string }>(`SELECT "hash" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, id)

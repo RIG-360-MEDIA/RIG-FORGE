@@ -6,6 +6,7 @@ import { GROUPS, type Mates } from './mates'
 import type { Notes, NoteResult } from './notes'
 import type { Schedules } from './schedules'
 import { skillFor, type Skills } from './skills'
+import { all, list, maybe, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
 
@@ -29,8 +30,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'memory', name: 'Memory',
       actions: {
-        recall: defineAction({ risk: 'R', describe: 'Look up what is remembered about this person, and this project if the job has one.', args: z.strictObject({ words }), summary: () => 'Look in memory', run: async (a, c) => found(await o.notes.search(c, ['me', 'project'], a.words)) }),
+        recall: defineAction({ returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T }) }), risk: 'R', describe: 'Look up what is remembered about this person, and this project if the job has one.', args: z.strictObject({ words }), summary: () => 'Look in memory', run: async (a, c) => found(await o.notes.search(c, ['me', 'project'], a.words)) }),
         save: defineAction({
+          returns: all({ remembered: YES }),
           risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers.',
           args: z.strictObject({ about: z.enum(['person', 'project']), topic, text }), summary: (a) => `Remember: ${a.topic}`,
           run: async (a, c) => {
@@ -39,6 +41,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           },
         }),
         forget: defineAction({
+          returns: all({ forgotten: YES }),
           risk: 'X', describe: 'Forget one note.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }) }), summary: (a) => `Forget: ${a.note.topic}`,
           run: async (a, c) => {
             const [n] = (await o.notes.list(c)).filter((x) => x.id === a.note.id && x.scope !== 'firm')
@@ -53,8 +56,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'knowledge', name: 'Company knowledge',
       actions: {
-        search: defineAction({ risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words)) }),
+        search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T }) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words)) }),
         propose: defineAction({
+          returns: all({ remembered: YES }),
           risk: 'D', describe: 'Suggest something the whole firm should know. An admin must accept it before any coworker uses it. Say where it comes from.',
           args: z.strictObject({ topic, text, source: z.string().min(1).max(500).describe('The file, page or person it comes from') }), summary: (a) => `Suggest for company knowledge: ${a.topic}`,
           run: async (a, c) => kept(await o.notes.fromCoworker(c, { scope: 'firm', projectId: null, ...a })),
@@ -65,10 +69,12 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
       id: 'skills', name: 'Skills',
       actions: {
         find: defineAction({
+          returns: all({ skills: list({ id: T, name: T, useWhen: T }) }),
           risk: 'R', describe: 'Look for a written way of working before a job of several steps.', args: z.strictObject({ words }), summary: () => 'Look for a skill',
           run: async (a, c) => ({ result: { skills: (await o.skills.find(c, a.words)).slice(0, 8).map((s) => ({ id: s.id, name: s.name, useWhen: s.useWhen })) }, label: 'work', outsideText: false }),
         }),
         read: defineAction({
+          returns: all({ name: T, steps: T }),
           risk: 'R', describe: 'Read one skill, then work that way as far as your tools and the person’s words allow.', args: z.strictObject({ skill: z.strictObject({ id: z.string().max(60), name: topic }) }), summary: (a) => `Read the skill: ${a.skill.name}`,
           run: async (a, c) => {
             const s = await o.db.tx((q) => skillFor(q, c, a.skill.id))
@@ -78,6 +84,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           },
         }),
         save: defineAction({
+          returns: all({ remembered: YES }),
           risk: 'D', describe: 'Write down how a job was done so it can be repeated. Only the method: no names, addresses, amounts or numbers of this job. The person must accept it before it is used.',
           args: z.strictObject({ name: topic, useWhen: z.string().min(1).max(300).describe('One line: when this fits'), steps: z.string().min(1).max(8000).describe('Numbered steps: what to look at, in what order, what to check, when to ask') }),
           summary: (a) => `Suggest a skill: ${a.name}`, run: async (a, c) => kept(await o.skills.fromCoworker(c, a)),
@@ -87,8 +94,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'coworkers', name: 'Coworkers people make',
       actions: {
-        list: defineAction({ risk: 'R', describe: 'Coworkers this person made.', args: z.strictObject({}), summary: () => 'Look at own coworkers', run: async (_a, c) => mine((await o.mates.list(c)).map((m) => ({ id: m.id, name: m.name, does: m.does }))) }),
+        list: defineAction({ returns: list({ id: T, name: T, does: T }), risk: 'R', describe: 'Coworkers this person made.', args: z.strictObject({}), summary: () => 'Look at own coworkers', run: async (_a, c) => mine((await o.mates.list(c)).map((m) => ({ id: m.id, name: m.name, does: m.does }))) }),
         create: defineAction({
+          returns: all({ made: YES, id: T }),
           risk: 'C', describe: `Make a new coworker the person described. Give only the tools it needs. Tools: ${GROUPS.map((g) => `${g.id} (${g.name})`).join(', ')}.`,
           args: z.strictObject({ name: z.string().min(1).max(40), does: z.string().min(1).max(160).describe('One line: what it does'), instructions: z.string().min(1).max(6000).describe('How it should work, what to check and when to ask'), tools: z.array(z.enum(GROUPS.map((g) => g.id) as [string, ...string[]])).max(GROUPS.length) }),
           summary: (a) => `Make the coworker ${a.name}: ${a.does}`,
@@ -99,8 +107,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'schedules', name: 'Repeating jobs',
       actions: {
-        list: defineAction({ risk: 'R', describe: 'This person’s repeating jobs.', args: z.strictObject({}), summary: () => 'Look at repeating jobs', run: async (_a, c) => mine((await o.schedules.list(c)).map((s) => ({ id: s.id, goal: s.goal, when: s.when, status: s.status, next: s.nextAt?.toISOString() ?? null }))) }),
+        list: defineAction({ returns: list({ id: T, goal: T, when: T, status: T, next: maybe(T) }), risk: 'R', describe: 'This person’s repeating jobs.', args: z.strictObject({}), summary: () => 'Look at repeating jobs', run: async (_a, c) => mine((await o.schedules.list(c)).map((s) => ({ id: s.id, goal: s.goal, when: s.when, status: s.status, next: s.nextAt?.toISOString() ?? null }))) }),
         create: defineAction({
+          returns: all({ id: T, first: T }),
           risk: 'C', describe: 'Make a job start by itself. It still asks before anything is sent.',
           args: z.strictObject({ goal: z.string().min(1).max(4000).describe('The full task, as if said new each time'), rule: ruleSchema, coworker: z.strictObject({ id: z.string().max(60), name: z.string().max(40) }).nullable().optional().describe('One of the person’s own coworkers that should do it, or null for yourself'), needsComputer: z.boolean().describe('True only if it needs a program or folder on the person’s own PC') }),
           summary: (a) => `${ruleInWords(a.rule)}: ${a.goal.slice(0, 200)}`,
@@ -113,6 +122,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           },
         }),
         pause: defineAction({
+          returns: all({ paused: YES }),
           risk: 'C', describe: 'Pause a repeating job.', args: z.strictObject({ schedule: z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) }) }), summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,
           run: async (a, c) => {
             const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import type { Busy, GoogleDoor } from './google'
+import { all, ANY, list, maybe, N, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const id = z.string().min(1).max(200)
@@ -68,9 +69,10 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
     {
       id: 'mail', name: 'Email',
       actions: {
-        search: defineAction({ risk: 'R', describe: 'Search the person’s Gmail. Words like from:name, is:unread and in:sent work. Shows sender, subject and a short preview only.', args: z.strictObject({ words: z.string().min(1).max(300) }), summary: (a) => `Search your email: ${a.words}`, run: async (a, c) => outside(await g.mail.search(c, a.words)) }),
-        read: defineAction({ risk: 'R', describe: 'Sender, date, subject and short preview of one email. The full text is not available.', args: z.strictObject({ message: id }), summary: () => 'Look at an email', run: async (a, c) => outside(await g.mail.read(c, a.message)) }),
+        search: defineAction({ returns: all({ matches: N, messages: list({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), snippet: maybe(T), isUnread: YES }) }), risk: 'R', describe: 'Search the person’s Gmail. Words like from:name, is:unread and in:sent work. Shows sender, subject and a short preview only.', args: z.strictObject({ words: z.string().min(1).max(300) }), summary: (a) => `Search your email: ${a.words}`, run: async (a, c) => outside(await g.mail.search(c, a.words)) }),
+        read: defineAction({ returns: all({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), body: T }), risk: 'R', describe: 'Sender, date, subject and short preview of one email. The full text is not available.', args: z.strictObject({ message: id }), summary: () => 'Look at an email', run: async (a, c) => outside(await g.mail.read(c, a.message)) }),
         send: defineAction({
+          returns: all({ id: maybe(T), to: T, subject: T }),
           risk: 'S', describe: 'Send an email from the person’s Gmail. Files are files of this job.',
           args: z.strictObject({ to: z.array(email).min(1).max(20), cc: z.array(email).max(20), subject: line(300).min(1), text: z.string().min(1).max(50_000), files: z.array(z.strictObject({ id: z.string().max(60), name: z.string().max(120) })).max(10) }),
           summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [...a.to, ...a.cc].map((value) => ({ kind: 'address' as const, value })),
@@ -81,30 +83,32 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
     {
       id: 'calendar', name: 'Calendar',
       actions: {
-        list: defineAction({ risk: 'R', describe: 'Events in a period.', args: z.strictObject({ ...span, words: z.string().max(100).nullable() }), summary: () => 'Look at your calendar', run: async (a, c) => outside(await g.calendar.list(c, a)) }),
+        list: defineAction({ returns: list({ id: T, title: T, start: maybe(T), end: maybe(T), location: maybe(T), attendees: list({ email: T, status: ANY }) }), risk: 'R', describe: 'Events in a period.', args: z.strictObject({ ...span, words: z.string().max(100).nullable() }), summary: () => 'Look at your calendar', run: async (a, c) => outside(await g.calendar.list(c, a)) }),
         free: defineAction({
+          returns: all({ free: z.array(T), unseen: z.array(T) }),
           risk: 'R', describe: 'Times when the person and the others are all free, in Indian time. `unseen` lists people whose calendar cannot be seen: do not call them free.',
           args: z.strictObject({ ...span, people: z.array(email).max(20), minutes: z.number().int().min(5).max(480), dayStart: z.number().min(0).max(23.5).describe('Hour, such as 9.5'), dayEnd: z.number().min(0.5).max(24) }).refine((a) => a.dayEnd > a.dayStart && Date.parse(a.to) - Date.parse(a.from) > 0 && Date.parse(a.to) - Date.parse(a.from) <= 60 * DAY, 'the times do not fit'),
           summary: () => 'Find a free time', run: async (a, c) => { const b = await g.calendar.busy(c, a); return done({ free: freeSlots(b.busy, a), unseen: b.unseen }) },
         }),
-        add: defineAction({ risk: 'C', describe: 'Put an event in the person’s own calendar. Nobody is invited.', args: z.strictObject(eventArgs).refine(order, 'it ends before it starts'), summary: (a) => `Add "${a.title}" to your calendar`, run: async (a, c) => done(await g.calendar.create(c, { ...a, guests: [] })) }),
+        add: defineAction({ returns: all({ id: T, title: T, start: T, end: T }), risk: 'C', describe: 'Put an event in the person’s own calendar. Nobody is invited.', args: z.strictObject(eventArgs).refine(order, 'it ends before it starts'), summary: (a) => `Add "${a.title}" to your calendar`, run: async (a, c) => done(await g.calendar.create(c, { ...a, guests: [] })) }),
         invite: defineAction({
+          returns: all({ id: T, title: T, start: T, end: T }),
           risk: 'S', describe: 'Create an event and send invitations.', args: z.strictObject({ ...eventArgs, guests: z.array(email).min(1).max(50) }).refine(order, 'it ends before it starts'),
           summary: (a) => `Invite ${a.guests.length === 1 ? a.guests[0] : `${a.guests.length} people`} to "${a.title}"`, outsideFirm: () => true, outgoing: (a) => a.guests.map((value) => ({ kind: 'address' as const, value })), run: async (a, c) => done(await g.calendar.create(c, a)),
         }),
-        move: defineAction({ risk: 'S', describe: 'Move an event. Its guests are told.', args: z.strictObject({ event: eventRef, start: at, end: at }).refine(order, 'it ends before it starts'), summary: (a) => `Move "${a.event.title}" to ${a.start}`, run: async (a, c) => { await event(c, a.event); return done(await g.calendar.move(c, { id: a.event.id, start: a.start, end: a.end })) } }),
-        cancel: defineAction({ risk: 'X', describe: 'Cancel an event. Its guests are told.', args: z.strictObject({ event: eventRef }), summary: (a) => `Cancel "${a.event.title}"`, run: async (a, c) => { await event(c, a.event); return done(await g.calendar.cancel(c, a.event.id)) } }),
+        move: defineAction({ returns: all({ title: T, start: T, end: T }), risk: 'S', describe: 'Move an event. Its guests are told.', args: z.strictObject({ event: eventRef, start: at, end: at }).refine(order, 'it ends before it starts'), summary: (a) => `Move "${a.event.title}" to ${a.start}`, run: async (a, c) => { await event(c, a.event); return done(await g.calendar.move(c, { id: a.event.id, start: a.start, end: a.end })) } }),
+        cancel: defineAction({ returns: all({ cancelled: YES }), risk: 'X', describe: 'Cancel an event. Its guests are told.', args: z.strictObject({ event: eventRef }), summary: (a) => `Cancel "${a.event.title}"`, run: async (a, c) => { await event(c, a.event); return done(await g.calendar.cancel(c, a.event.id)) } }),
       },
     },
-    { id: 'contacts', name: 'Contacts', actions: { search: defineAction({ risk: 'R', describe: 'Find a person’s email or phone in Google contacts.', args: z.strictObject({ words: z.string().min(1).max(100) }), summary: (a) => `Look up ${a.words}`, run: async (a, c) => done(await g.contacts.search(c, a.words)) }) } },
+    { id: 'contacts', name: 'Contacts', actions: { search: defineAction({ returns: all({ contacts: list({ name: T, email: maybe(T), phone: maybe(T) }) }), risk: 'R', describe: 'Find a person’s email or phone in Google contacts.', args: z.strictObject({ words: z.string().min(1).max(100) }), summary: (a) => `Look up ${a.words}`, run: async (a, c) => done(await g.contacts.search(c, a.words)) }) } },
     {
       id: 'drive', name: 'Google Drive',
       actions: {
-        search: defineAction({ risk: 'R', describe: 'Find files in Google Drive by name.', args: z.strictObject({ words: z.string().min(1).max(200) }), summary: (a) => `Look in Drive for ${a.words}`, run: async (a, c) => outside(await g.drive.search(c, a.words)) }),
-        list: defineAction({ risk: 'R', describe: 'Files in one Drive folder.', args: z.strictObject({ folder: id }), summary: () => 'Look in a Drive folder', run: async (a, c) => outside(await g.drive.list(c, a.folder)) }),
-        read: defineAction({ risk: 'R', describe: 'Details of a Drive file, and its text if Google allows it.', args: z.strictObject({ file: id }), summary: () => 'Read a Drive file', run: async (a, c) => outside(await g.drive.read(c, a.file)) }),
-        folder: defineAction({ risk: 'C', describe: 'Make a folder in Drive.', args: z.strictObject({ name: line(200).min(1), parent: id.nullable() }), summary: (a) => `Make the Drive folder "${a.name}"`, run: async (a, c) => done(await g.drive.folder(c, a)) }),
-        doc: defineAction({ longText: true, risk: 'C', describe: 'Make a Google Doc with this text.', args: z.strictObject({ name: line(200).min(1), text: z.string().min(1).max(100_000), parent: id.nullable() }), summary: (a) => `Make the Google Doc "${a.name}"`, run: async (a, c) => done(await g.drive.doc(c, a)) }),
+        search: defineAction({ returns: all({ results: list({ id: T, name: T, mimeType: T, url: ANY, isFolder: YES }) }), risk: 'R', describe: 'Find files in Google Drive by name.', args: z.strictObject({ words: z.string().min(1).max(200) }), summary: (a) => `Look in Drive for ${a.words}`, run: async (a, c) => outside(await g.drive.search(c, a.words)) }),
+        list: defineAction({ returns: all({ entries: list({ id: T, name: T, mimeType: T, url: ANY, isFolder: YES }) }), risk: 'R', describe: 'Files in one Drive folder.', args: z.strictObject({ folder: id }), summary: () => 'Look in a Drive folder', run: async (a, c) => outside(await g.drive.list(c, a.folder)) }),
+        read: defineAction({ returns: all({ id: T, name: T, content: maybe(T) }), risk: 'R', describe: 'Details of a Drive file, and its text if Google allows it.', args: z.strictObject({ file: id }), summary: () => 'Read a Drive file', run: async (a, c) => outside(await g.drive.read(c, a.file)) }),
+        folder: defineAction({ returns: all({ id: T, name: T, url: ANY }), risk: 'C', describe: 'Make a folder in Drive.', args: z.strictObject({ name: line(200).min(1), parent: id.nullable() }), summary: (a) => `Make the Drive folder "${a.name}"`, run: async (a, c) => done(await g.drive.folder(c, a)) }),
+        doc: defineAction({ returns: all({ id: T, name: T, url: ANY }), longText: true, risk: 'C', describe: 'Make a Google Doc with this text.', args: z.strictObject({ name: line(200).min(1), text: z.string().min(1).max(100_000), parent: id.nullable() }), summary: (a) => `Make the Google Doc "${a.name}"`, run: async (a, c) => done(await g.drive.doc(c, a)) }),
       },
     },
   ]

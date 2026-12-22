@@ -23,7 +23,7 @@ import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { addedTools, lookAtNew } from '../../../lib/coworkers/tools-added'
 import { ownTools } from '../../../lib/coworkers/tools-own'
 import { socialTools } from '../../../lib/coworkers/tools-social'
-import { fakeTools, fakeVerify, freshDatabase, keys, newWorld, skip, type TestDb } from './harness'
+import { oddResult, fakeTools, fakeVerify, freshDatabase, keys, newWorld, skip, type TestDb } from './harness'
 
 const KEY = 'forge-test-key-0123456789'
 let t: TestDb
@@ -82,7 +82,7 @@ before(async () => {
     ...ownTools({ notes: new Skills({ db: t.db, now: clock }).own, schedules: new Schedules({ db: t.db, now: clock }), skills: new Skills({ db: t.db, now: clock }), mates, db: t.db }),
     ...fakeTools(newWorld()).filter((x) => x.id !== 'files'), ...addedTools({ plugins, fetcher: outside }), ...socialTools({ plugins, social: socialDoor(outside), db: t.db }),
   ])
-  gate = new Gate({ db: t.db, tools: registry, keys, now: clock, stillHere: async () => true, mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
+  gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now: clock, stillHere: async () => true, mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
 })
 after(async () => { if (!skip) await t.close() })
 beforeEach(async () => {

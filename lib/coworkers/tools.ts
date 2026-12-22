@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import type { Label } from './labels'
 import type { RefusalId } from './refusals'
+import { shortSchema } from './repair'
 
 /** R read, D draft, C change, S send, X delete. */
 export const RISKS = ['R', 'D', 'C', 'S', 'X'] as const
@@ -40,6 +41,8 @@ export interface ActionDef<A = unknown> {
   /** What the model is told about this action. */
   describe?: string
   args: z.ZodType<A>
+  /** What comes back. Shown to the model, and checked by the gate after every run. */
+  returns?: z.ZodType
   /** One plain line for the approval card and the record. */
   summary: (args: A) => string
   /** True when the effect reaches someone outside the firm. */
@@ -122,6 +125,7 @@ export function toolsForModel(registry: ToolRegistry, names: readonly string[]):
     const asks = def.risk === 'S' || def.risk === 'X' ? ' Forge asks the person before this happens.' : ''
     const { $schema: _unused, ...parameters } = z.toJSONSchema(def.args, { io: 'input' }) as Record<string, unknown>
     const long = def.longText ? ' {{step:t3c0}} in a text stands for the whole text of that step: use it instead of writing a long text again.' : ''
-    return { gateName, description: `${def.describe ?? gateName}${long}${asks}`, parameters, risk: def.risk, sideBySide: def.risk === 'R' && !registry.isOneAtATime(tool) }
+    const gives = def.returns && !def.waitsForAnswer ? ` Gives ${shortSchema(z.toJSONSchema(def.returns, { io: 'output' }) as Record<string, unknown>)}.` : ''
+    return { gateName, description: `${def.describe ?? gateName}${long}${asks}${gives}`, parameters, risk: def.risk, sideBySide: def.risk === 'R' && !registry.isOneAtATime(tool) }
   })
 }

@@ -142,7 +142,10 @@ test('broken, huge, slow and hostile files end the box, and the next file still 
   assert.equal(await why({ do: 'read', type: 'docx', bytes: await bomb.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) }), 'too-big-inside')
   assert.equal(await why({ do: 'read', type: 'txt', bytes: Buffer.alloc(3_000_000, 97) }), 'too-much-text')
   assert.equal(await why({ do: 'read', type: 'pdf', bytes: good }, new Office({ ...officeConfig, timeoutMs: 5 })), 'took-too-long')
-  assert.equal(await why({ do: 'read', type: 'docx', bytes: good }, new Office({ ...officeConfig, memoryMb: 8 })), 'cannot-be-opened')
+  // 80 MB of words in 16 MB of memory: only the box runs out, never the program around it.
+  const wide = new JSZip()
+  wide.file('word/document.xml', Buffer.alloc(80 * 1024 * 1024, 120)); wide.file('[Content_Types].xml', '<x/>')
+  assert.equal(await why({ do: 'read', type: 'docx', bytes: await wide.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) }, new Office({ ...officeConfig, memoryMb: 16 })), 'cannot-be-opened')
   const many = Array.from({ length: 6 }, () => read(good))
   assert.equal((await Promise.all(many)).length, 6)
 })

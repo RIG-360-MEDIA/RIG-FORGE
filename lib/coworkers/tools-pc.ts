@@ -8,8 +8,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
-import { keep, MAX_FILE, openFile } from './files'
+import { keep, MAX_FILE, openFile, shortName } from './files'
 import type { CommandSender } from './link'
+import { all, FILE, list, N, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const PART = 512 * 1024
@@ -34,14 +35,17 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
     id: 'pc', name: 'Your folders', oneAtATime: true,
     actions: {
       list: defineAction({
+        returns: all({ folders: z.array(T), files: list({ path: T, bytes: N, changed: T, seen: T }), more: YES }),
         risk: 'R', describe: 'List a folder on the person’s PC. null = the folders you may use.', args: z.strictObject({ folder: z.string().max(240).nullable() }), summary: (a) => (a.folder ? `Look in ${a.folder}` : 'See which folders you may use'),
         run: async (a, ctx) => ({ result: await ask(ctx, 'pc.list', a, false, listed), ...look }),
       }),
       search: defineAction({
+        returns: all({ files: list({ path: T, bytes: N, changed: T, seen: T }), more: YES }),
         risk: 'R', describe: 'Find files by words in their name, in the allowed folders.', args: z.strictObject({ words: z.string().min(1).max(200) }), summary: (a) => `Look for "${a.words}" on your PC`,
         run: async (a, ctx) => ({ result: await ask(ctx, 'pc.search', a, false, z.object({ files: z.array(entry), more: z.boolean() })), ...look }),
       }),
       get: defineAction({
+        returns: FILE,
         risk: 'R', describe: 'Bring a file from the PC into this job, to read or work on. Gives a file id. The one on the PC stays as it is.', args: z.strictObject({ path }), summary: (a) => `Bring in ${a.path}`,
         run: async (a, ctx) => {
           const parts: Buffer[] = []
@@ -57,10 +61,11 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
           }
           const k = await keep(cfg.db, ctx, 'computer', a.path, Buffer.concat(parts))
           if (!k.ok) throw new NotDoneError(k.why)
-          return { result: { file: k.file.id, name: k.file.name, bytes: k.file.size }, ...look }
+          return { result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size }, ...look }
         },
       }),
       save: defineAction({
+        returns: all({ saved: T, bytes: N }),
         risk: 'C', describe: 'Save a file of this job into a folder on the PC. It never replaces a file.', args: saveArgs, summary: (a) => `Save ${a.name} as ${a.path}`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
         run: async (a, ctx) => {
           const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.file))
@@ -73,10 +78,10 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
           return { result: await ask(ctx, 'pc.save', { id, path: a.path, sha256 }, true, z.object({ saved: z.string(), bytes: z.number() })), ...changed }
         },
       }),
-      copy: defineAction({ risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.copy', a, true, manyDone), ...changed }) }),
-      move: defineAction({ risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.move', a, true, manyDone), ...changed }) }),
-      folder: defineAction({ risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, run: async (a, ctx) => ({ result: await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() })), ...changed }) }),
-      bin: defineAction({ risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: z.strictObject({ files: z.array(z.strictObject({ path, seen })).min(1).max(100) }), summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.bin', a, true, manyDone), ...changed }) }),
+      copy: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.copy', a, true, manyDone), ...changed }) }),
+      move: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.move', a, true, manyDone), ...changed }) }),
+      folder: defineAction({ returns: all({ made: T }), risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, run: async (a, ctx) => ({ result: await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() })), ...changed }) }),
+      bin: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: z.strictObject({ files: z.array(z.strictObject({ path, seen })).min(1).max(100) }), summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.bin', a, true, manyDone), ...changed }) }),
     },
   }]
 }

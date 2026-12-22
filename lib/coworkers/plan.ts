@@ -5,6 +5,7 @@
 import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
+import { all, YES } from './gives'
 import { defineAction, type ToolDef } from './tools'
 
 const line = (max: number) => z.string().trim().min(1).max(max)
@@ -56,6 +57,7 @@ export function planTool(db: CoworkerDb): ToolDef {
     id: 'plan', name: 'Plan',
     actions: {
       set: defineAction({
+        returns: all({ noted: YES }),
         risk: 'D', args: planArgs, planFirst: 'the-plan', newSince: (agreed, next) => { const plan = planAfter(null, 'set', next); return plan === null || newInPlan(planAfter(null, 'set', agreed), plan) },
         describe: 'Write the plan for this job, or a changed one: short steps in order, how each is checked, and what will need a yes. Use it for jobs of more than three steps.',
         summary: (a) => `Plan:\n${a.steps.map((s, i) => `${i + 1}. ${s.what}`).join('\n')}${a.needsYes?.length ? `\nWill ask you first for: ${a.needsYes.join('; ')}` : ''}`,
@@ -65,6 +67,7 @@ export function planTool(db: CoworkerDb): ToolDef {
         },
       }),
       tick: defineAction({
+        returns: all({ noted: YES }),
         risk: 'D', args: tickArgs, planFirst: 'open',
         describe: 'Mark a step of the plan as doing, done or not possible. Call it together with your next step.',
         summary: (a) => `Step ${a.step}: ${a.state.replace('-', ' ')}${a.note ? `. ${a.note}` : ''}`,

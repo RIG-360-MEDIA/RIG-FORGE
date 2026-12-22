@@ -7,7 +7,7 @@ import { ModelDoor, type ModelReply } from '../../../lib/coworkers/model-door'
 import { Runner, type CoworkerDef } from '../../../lib/coworkers/runner'
 import { teamTool } from '../../../lib/coworkers/team'
 import { defineAction, ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworkers/tools'
-import { fakeTools, keys, setup, type TestDb } from './harness'
+import { oddResult, fakeTools, keys, setup, type TestDb } from './harness'
 
 /** `goal` is the first part of `brief`: what was asked, without what Forge adds. */
 export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string }
@@ -47,7 +47,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const more = o.more?.(now) ?? []
   const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now), ...more])
   const drifted: string[] = []
-  const gate = new Gate({ db: t.db, tools: registry, keys, now, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
   const door = new ModelDoor({
     db: t.db, keys, now, onDrift: (_job, key) => { drifted.push(key) },
     call: async (_m, ask, signal) => {

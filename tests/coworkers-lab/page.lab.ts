@@ -27,7 +27,7 @@ import { issueTicket } from '../../lib/coworkers/ticket'
 import { pictureTools } from '../../lib/coworkers/tools-pictures'
 import { staffOf } from '../../lib/coworkers/staff'
 import { Worker } from '../../lib/coworkers/worker'
-import { freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
+import { oddResult, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { emptyOffice, officeTools, type Effect } from './book/office'
 
 const PORT = 4387
@@ -64,7 +64,7 @@ before(async () => {
              VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools,pictures}',true)`)
   const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
   const registry = new ToolRegistry([...officeTools(office, effects).filter((x) => x.id !== 'files'), ...fileTools({ db: t.db, office: new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }) }), teamTool(t.db, mayAsk, Date.now, nameOf), ...pictureTools({ db: t.db, look: (c, ask) => door.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, Date.now()), `look:${c.actionId}`, ask) })])
-  const gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => problems.push(`job ${id}: ${String(e)}`) })
   worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => problems.push(`${part}: ${String(e)}`) })

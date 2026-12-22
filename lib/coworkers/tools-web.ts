@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { OutboundError, type OutboundRequest, type OutboundResponse } from './outbound'
 import { pageText } from './page-text'
 import { pageRefusal } from './refusals'
+import { all, list, maybe, N, T } from './gives'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 export type Fetcher = (address: string, req?: OutboundRequest) => Promise<OutboundResponse>
@@ -56,6 +57,7 @@ export function webTools(o: { search: SearchService; fetcher: Fetcher; forgeHost
     id: 'web', name: 'Web',
     actions: {
       search: defineAction({
+        returns: all({ results: list({ title: T, address: T, about: T, date: maybe(T) }) }),
         risk: 'R', describe: 'Search the web. Gives titles, addresses and a short text for each. Open the page before you rely on it.',
         args: z.strictObject({ words: z.string().trim().min(1).max(300), kind: z.enum(['web', 'news', 'images']).default('web') }),
         summary: (a) => `Search the web for "${a.words}"`,
@@ -75,6 +77,7 @@ export function webTools(o: { search: SearchService; fetcher: Fetcher; forgeHost
         },
       }),
       read: defineAction({
+        returns: all({ address: T, title: T, text: T, links: list({ n: N, address: T }), next: maybe(N), notes: z.array(T) }),
         risk: 'R', describe: 'Read a public web page as text. Long pages come in parts: ask again with "from". Links are numbered.',
         args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0) }),
         summary: (a) => `Read ${a.address}`,

@@ -59,7 +59,7 @@ export function tokensOf(text: string): number {
   }
   return Math.ceil(letters / 4 + digits * 0.9 + signs * 0.45 + other / 1.4)
 }
-const sizeOf = (m: ModelMessage): number => 6 + tokensOf(m.text) + (m.role === 'assistant' ? (m.toolCalls ?? []).reduce((n, c) => n + tokensOf(c.args) + tokensOf(c.name) + 8, 0) : 0)
+const sizeOf = (m: ModelMessage): number => 6 + tokensOf(m.text) + (m.role === 'assistant' ? tokensOf(m.thought ?? '') + (m.toolCalls ?? []).reduce((n, c) => n + tokensOf(c.args) + tokensOf(c.name) + 8, 0) : 0)
 export const talkSize = (lines: readonly Line[]): number => lines.reduce((n, l) => n + sizeOf(l.m), 0)
 
 /** What the model may use of a window, leaving room for its answer. */
@@ -75,7 +75,14 @@ export function putAway(lines: readonly Line[], room: Room, canRead: boolean): L
 function awayBefore(lines: readonly Line[], turns: number, canRead: boolean): Line[] {
   const from = startOfTurn(lines, turns)
   const skills = new Set(lines.filter((l) => l.skill).slice(-KEEP_SKILLS))
-  return lines.map((l, i) => (i < from && canPutAway(l) && !skills.has(l) && l.m.text.length > LONG_RESULT ? asLine(l, canRead, HEAD_OF_RESULT) : l))
+  // Old thinking has done its work: it goes before any result does.
+  return lines.map((l, i) => (i < from && l.m.role === 'assistant' && l.m.thought ? withoutThought(l) : i < from && canPutAway(l) && !skills.has(l) && l.m.text.length > LONG_RESULT ? asLine(l, canRead, HEAD_OF_RESULT) : l))
+}
+
+function withoutThought(l: Line): Line {
+  if (l.m.role !== 'assistant') return l
+  const { thought: _gone, ...m } = l.m
+  return { ...l, m }
 }
 
 /** A result, from a tool or from a helper. */
@@ -123,8 +130,9 @@ export function split(lines: readonly Line[], room: Room, canRead: boolean): { o
 function shorter(l: Line, share: number, canRead: boolean): Line {
   if (canPutAway(l) || l.away) return l.m.text.length > share * 1.3 ? { ...asLine({ ...l, away: false }, canRead, share), size: l.size ?? l.m.text.length } : l
   if (l.m.role !== 'assistant') return l.m.text.length > share * 4 ? { ...l, m: { ...l.m, text: middle(l.m.text, share * 4) } } : l
+  const { thought: _gone, ...rest } = l.m
   const calls = l.m.toolCalls?.map((c) => (c.args.length > share ? { ...c, args: JSON.stringify({ shortened: middle(c.args, share) }) } : c))
-  return { ...l, m: { ...l.m, text: middle(l.m.text, share), ...(calls ? { toolCalls: calls } : {}) } }
+  return { ...l, m: { ...rest, text: middle(l.m.text, share), ...(calls ? { toolCalls: calls } : {}) } }
 }
 
 export const FOLD_RULES = `You shorten a work talk so it can go on. Write only these four parts, each heading on its own line:

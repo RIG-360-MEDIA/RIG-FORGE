@@ -1,6 +1,7 @@
 // Files in a job (F13) on a real Postgres, with the real gate and the real document box. Only the model is a script.
 import assert from 'node:assert/strict'
 import { realpathSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { PDFDocument } from 'pdf-lib'
@@ -17,7 +18,7 @@ import { teamTool } from '../../../lib/coworkers/team'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { fileTools } from '../../../lib/coworkers/tools-files'
-import { freshDatabase, keys, skip, type TestDb } from './harness'
+import { oddResult, freshDatabase, keys, skip, type TestDb } from './harness'
 
 const root = process.cwd()
 let t: TestDb
@@ -34,7 +35,7 @@ before(async () => {
   desk = new Desk({ db: t.db })
   const office = new Office({ box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.join(root, p, '*'), path.join(realpathSync(path.join(root, p)), '*')]) })
   registry = new ToolRegistry([...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf)])
-  gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: async () => true })
+  gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, stillHere: async () => true })
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','q','q','http://x',true,1000000,4000,0,0,'{tools}',true)`)
 })
 after(async () => { if (!skip) await t.close() })
@@ -97,6 +98,28 @@ test('the whole way: attach, the head passes it on, a helper reads it and makes 
   assert.equal(got!.name, 'Site report.docx')
   assert.equal(got!.bytes.subarray(0, 2).toString(), 'PK')
   for (const other of [ravi, zoya]) assert.equal(await t.db.tx((q) => download(q, other, j.files[1]!.id)), null)
+})
+
+test('coworkers call files f1, f2 and so on: in order, never reused, and only inside their own job', { skip }, async () => {
+  const [a, b] = [await put(asha, 'a.txt', 'first'), await put(asha, 'b.txt', 'second')]
+  // The order the person chose, not the order they were sent up.
+  const job = await begin(asha, [b, a])
+  type Row = { id: string; name: string }
+  assert.deepEqual((await done(asha, job, 'files.list', {}) as Row[]).map((f) => [f.id, f.name]), [['f1', 'b.txt'], ['f2', 'a.txt']])
+  assert.equal((await done(asha, job, 'files.read', { file: 'f2', from: 0 }) as { text: string }).text, 'first')
+  assert.equal((await done(asha, job, 'files.read', { file: ' F1 ', from: 0 }) as { text: string }).text, 'second')
+  assert.equal((await done(asha, job, 'files.read', { file: a, from: 0 }) as { text: string }).text, 'first', 'the long name still works')
+  const word = { name: 'x', title: 'x', letterhead: null, blocks: [{ kind: 'text', text: 'x' }] }
+  const made = await Promise.all([1, 2, 3, 4].map(async () => (await done(asha, job, 'docs.word', word) as { file: string }).file))
+  assert.deepEqual([...made].sort(), ['f3', 'f4', 'f5', 'f6'])
+  for (const wrong of ['f0', 'f7', 'f99999999', 'f1x', 'f-1', '1']) assert.match(await failed(asha, job, 'files.read', { file: wrong, from: 0 }), /no-such-file/)
+  const other = await begin(asha, [await put(asha, 'c.txt', 'third')])
+  assert.equal((await done(asha, other, 'files.read', { file: 'f1', from: 0 }) as { text: string }).text, 'third')
+  // A helper of the same job sees the same names.
+  const helper = randomUUID()
+  await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","createdAt","updatedAt","deadlineAt") SELECT $1,"organizationId","userId","coworkerId","id","goal",'working',"label","sawOutsideText","maxSteps","modelId","createdAt","updatedAt","deadlineAt" FROM "CoworkerJob" WHERE "id" = $2`, helper, job)
+  assert.equal((await done(asha, helper, 'files.read', { file: 'f2', from: 0 }) as { text: string }).text, 'first')
+  assert.equal((await done(asha, helper, 'docs.word', word) as { file: string }).file, 'f7')
 })
 
 test('a file is out of reach for every other job, person and firm', { skip }, async () => {

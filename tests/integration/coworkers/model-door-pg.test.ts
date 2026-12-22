@@ -139,7 +139,7 @@ test('a firm cannot call its own model private, nor use an insecure address', { 
 })
 
 test('money: 40 calls at once never pass the limit, for job, person and firm', { skip }, async () => {
-  const one = (text: string) => mostTokens({ messages: [{ role: 'user', text }], tools: [], maxOutput: 100 }) + 100
+  const one = (text: string) => mostTokens({ messages: [{ role: 'user', text }], tools: [], maxOutput: 100, think: 'normal' }) + 100
   for (const scope of ['job', 'user', 'firm'] as const) {
     const w = await world({ mode: () => 'hang', timeoutMs: 1500 })
     const limit = one('hi') * 7 + 3
@@ -166,7 +166,7 @@ test('money: real cost replaces the amount set aside; failures stay counted; no 
 
 test('money: warns from 80%; one person at the limit does not stop another; a new month starts again', { skip }, async () => {
   const w = await world()
-  const need = mostTokens({ messages: [{ role: 'user', text: 'hi' }], tools: [], maxOutput: 100 }) + 100
+  const need = mostTokens({ messages: [{ role: 'user', text: 'hi' }], tools: [], maxOutput: 100, think: 'normal' }) + 100
   await w.budget('user', need + 10)
   const a = await w.ask(await w.job('open'))
   assert.equal(a.ok && a.nearLimit, true)
@@ -259,12 +259,12 @@ test('the client speaks the common format, keeps keys to the right place, and re
     q.on('end', () => { seen.push({ auth: q.headers.authorization, body: JSON.parse(b) as Record<string, unknown> }); r.writeHead(answer.status).end(answer.body) })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  const model: ModelRow = { organizationId: '*', id: 'q', name: 'q', remoteModel: 'qwen', address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`, keyRef: null, isPrivate: true, workAllowed: false, paidNoTraining: false, contextTokens: 1000, maxOutput: 100, inMicros: BigInt(0), outMicros: BigInt(0), marks: [], backupId: null }
+  const model: ModelRow = { organizationId: '*', id: 'q', name: 'q', remoteModel: 'qwen', address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`, keyRef: null, isPrivate: true, workAllowed: false, paidNoTraining: false, contextTokens: 1000, maxOutput: 100, inMicros: BigInt(0), outMicros: BigInt(0), marks: [], backupId: null, settings: {} }
   const call = openAiStyleCaller({ keyFor: async (ref) => (ref === 'good' ? 'sk-test' : null) })
   const sig = new AbortController().signal
   const ask = {
     messages: [{ role: 'system' as const, text: 's' }, { role: 'assistant' as const, text: '', toolCalls: [{ id: 'c1', name: 'open', args: '{}' }] }, { role: 'tool' as const, callId: 'c1', text: 'page' }],
-    tools: [{ name: 'open', description: 'd', parameters: {} }], maxOutput: 50,
+    tools: [{ name: 'open', description: 'd', parameters: {} }], maxOutput: 50, think: 'normal' as const,
   }
   answer = { status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'c2', type: 'function', function: { name: 'open', arguments: '{"a":1}' } }] } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }) }
   assert.deepEqual(await call(model, ask, sig), { text: '', toolCalls: [{ id: 'c2', name: 'open', args: '{"a":1}' }], finish: 'tool-calls', tokensIn: 7, tokensOut: 3 })
@@ -287,7 +287,7 @@ test('the client speaks the common format, keeps keys to the right place, and re
 
 test('money: helpers spend from the job that asked, not on top of it', { skip }, async () => {
   const w = await world({ mode: () => 'hang', timeoutMs: 1500 })
-  const one = mostTokens({ messages: [{ role: 'user', text: 'hi' }], tools: [], maxOutput: 100 }) + 100
+  const one = mostTokens({ messages: [{ role: 'user', text: 'hi' }], tools: [], maxOutput: 100, think: 'normal' }) + 100
   await w.budget('job', one * 7 + 3)
   const root = await w.job('open')
   const kids = await Promise.all([1, 2, 3].map(() => w.job('open')))

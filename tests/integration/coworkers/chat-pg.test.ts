@@ -9,7 +9,7 @@ import { Gate } from '../../../lib/coworkers/gate'
 import { ModelDoor, type ModelReply } from '../../../lib/coworkers/model-door'
 import { Runner, stopJob } from '../../../lib/coworkers/runner'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
-import { fakeTools, freshDatabase, keys, setup, skip, type TestDb } from './harness'
+import { oddResult, fakeTools, freshDatabase, keys, setup, skip, type TestDb } from './harness'
 
 let t: TestDb
 before(async () => { if (!skip) t = await freshDatabase() })
@@ -26,7 +26,7 @@ async function world(script: (h: Turn) => Out | Promise<Out>) {
   const now = () => s.clock.ms
   const asked: Turn[] = []
   const registry = new ToolRegistry(fakeTools(s.world))
-  const gate = new Gate({ db: t.db, tools: registry, keys, now, stillHere: async () => true })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, stillHere: async () => true })
   const door = new ModelDoor({
     db: t.db, keys, now,
     call: async (_m, ask) => {

@@ -7,7 +7,7 @@ import { runEngine } from '../../../lib/coworkers/engine'
 import { Gate } from '../../../lib/coworkers/gate'
 import { Runner } from '../../../lib/coworkers/runner'
 import { asData } from '../../../lib/coworkers/words'
-import { freshDatabase, keys, skip, type TestDb } from './harness'
+import { oddResult, freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Say, type Script, type WorldOptions } from './world'
 
 let t: TestDb
@@ -41,7 +41,7 @@ test('killed at every possible moment: the job still finishes, one send, no ques
     let left = dieAt
     let died = ''
     const dying = { tx: <T,>(fn: Parameters<typeof t.db.tx<T>>[0]) => (left-- > 0 ? t.db.tx(fn) : ((died ||= 'yes'), Promise.reject(new Error('killed')))) }
-    const gate = new Gate({ db: dying, tools: w.registry, keys, now: () => w.s.clock.ms, stillHere: async () => true })
+    const gate = new Gate({ oddResult, db: dying, tools: w.registry, keys, now: () => w.s.clock.ms, stillHere: async () => true })
     const first = w.runner('dying', gate)
     await first.runOne()
     kinds.add((await w.row(j.jobId)).status)

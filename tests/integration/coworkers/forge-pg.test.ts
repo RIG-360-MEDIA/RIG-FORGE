@@ -11,7 +11,7 @@ import { staffOf } from '../../../lib/coworkers/staff'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { forgeTools } from '../../../lib/coworkers/tools-forge'
-import { fakeVerify, freshDatabase, keys, skip, type TestDb } from './harness'
+import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from './harness'
 
 let t: TestDb
 let gate: Gate
@@ -28,7 +28,7 @@ before(async () => {
   const { forgeDoor } = await import('../../../lib/coworkers/forge')
   const { prisma } = await import('../../../lib/db')
   closeForge = () => prisma.$disconnect()
-  gate = new Gate({ db: t.db, tools: new ToolRegistry(forgeTools(forgeDoor, t.db)), keys, mayUse, stillHere: staffOf(['firm-a', 'firm-b']) })
+  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(forgeTools(forgeDoor, t.db)), keys, mayUse, stillHere: staffOf(['firm-a', 'firm-b']) })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, org, role] of [['asha', 'firm-a', 'ADMIN'], ['ravi', 'firm-a', 'EMPLOYEE'], ['mira', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN']]) {
@@ -154,7 +154,9 @@ test('proposals: admins only, drafts are numbered, edited safely, made into a PD
   assert.match(JSON.stringify(await t.q(`SELECT "content" FROM "Proposal" WHERE "id" = $1`, p.id)), /ACCOUNT-SECRET/, 'still frozen into the proposal itself')
   await said(edit(sent.seen, { subject: 'x' }), /only-a-draft/)
   const f = await read<{ file: string; name: string }>('asha', 'proposals.pdf', { proposal: ref })
-  const pdf = await t.db.tx((q) => download(q, { orgId: 'firm-a', userId: 'asha' }, f.file))
+  assert.match(f.file, /^f[1-9]$/)
+  const [kept] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerFile" WHERE "organizationId" = 'firm-a' AND "name" = $1`, f.name)
+  const pdf = await t.db.tx((q) => download(q, { orgId: 'firm-a', userId: 'asha' }, kept!.id))
   assert.equal(pdf!.bytes.subarray(0, 5).toString(), '%PDF-')
 })
 

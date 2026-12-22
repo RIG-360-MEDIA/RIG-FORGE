@@ -10,6 +10,7 @@ import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY, lockJob, type JobRow } from './gate'
 import { LABELS, modelMayRead } from './labels'
+import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
 import { appendRecord } from './record'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
@@ -19,13 +20,13 @@ const picture = z.object({ type: z.enum(['image/png', 'image/jpeg']), data: z.st
 const message = z.discriminatedUnion('role', [
   z.object({ role: z.literal('system'), text: z.string().max(200_000) }).strict(),
   z.object({ role: z.literal('user'), text: z.string().max(2_000_000), image: picture.optional() }).strict(),
-  z.object({ role: z.literal('assistant'), text: z.string().max(2_000_000), toolCalls: z.array(toolCall).max(50).optional() }).strict(),
+  z.object({ role: z.literal('assistant'), text: z.string().max(2_000_000), toolCalls: z.array(toolCall).max(50).optional(), /** Its own earlier thinking, for models that want it back. */ thought: z.string().max(400_000).optional() }).strict(),
   z.object({ role: z.literal('tool'), callId: z.string().min(1).max(200), text: z.string().max(2_000_000) }).strict(),
 ])
 const tool = z.object({ name: z.string().regex(/^[\w-]{1,64}$/), description: z.string().max(4000), parameters: z.record(z.string(), z.unknown()) }).strict()
 const hasPicture = (m: z.infer<typeof message>): boolean => m.role === 'user' && m.image !== undefined
 const askSchema = z
-  .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000) })
+  .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000), think: z.enum(THINK).default('normal') })
   .strict()
   .refine((a) => a.messages.filter(hasPicture).length <= 1, 'one picture at a time')
 
@@ -49,12 +50,15 @@ export interface ModelRow {
   outMicros: bigint
   marks: string[]
   backupId: string | null
+  settings: ModelSettings
 }
 
 export interface ModelReply {
   text: string
   toolCalls: Array<{ id: string; name: string; args: string }>
   finish: 'stop' | 'length' | 'tool-calls' | 'other'
+  /** Only from models that want their thinking back. Never shown to anyone. */
+  thought?: string
   tokensIn: number
   tokensOut: number
 }
@@ -197,7 +201,7 @@ export class ModelDoor {
         )
         return no(why)
       }
-      const maxOutput = answerRoom(model, ask)
+      const maxOutput = answerRoom(model, { ...ask, maxOutput: ask.maxOutput + thinkingRoom(model.settings, ask.think) })
       const reserve = costOf(model, mostTokens(ask), maxOutput)
       const money = await checkMoney(q, job, reserve, now)
       if (!money.ok) {
@@ -304,7 +308,10 @@ async function findModel(q: Query, orgId: string, id: string): Promise<ModelRow 
   const rows = await q<ModelRow & { enabled: boolean }>(
     `SELECT * FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, orgId, id,
   )
-  return rows[0]?.enabled ? rows[0] : null
+  if (!rows[0]?.enabled) return null
+  // A model with settings nobody can read is not used: wrong ones make a good model answer badly, without a word.
+  const settings = modelSettings.safeParse(rows[0].settings)
+  return settings.success ? { ...rows[0], settings: settings.data } : null
 }
 
 /** The job's own model if it can see, else another one on our own machines that can. */

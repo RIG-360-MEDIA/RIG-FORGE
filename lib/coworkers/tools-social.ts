@@ -5,6 +5,7 @@ import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { PLATFORMS, platformOf, type Picture, type SocialDoor } from './social'
 import type { Plugin, Plugins } from './plugins'
+import { all, list, N, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const account = z.strictObject({ id: z.string().max(60), name: z.string().max(60) })
@@ -14,9 +15,9 @@ const outside = (result: unknown): ToolOutcome => ({ result, label: 'work', outs
 const plain = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
 export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: CoworkerDb }): ToolDef[] {
-  const all = async (c: ToolContext): Promise<Plugin[]> => (await o.plugins.usable(c.orgId)).filter((p) => p.kind === 'social')
+  const accounts = async (c: ToolContext): Promise<Plugin[]> => (await o.plugins.usable(c.orgId)).filter((p) => p.kind === 'social')
   const pick = async (c: ToolContext, a: z.infer<typeof account>): Promise<Plugin> => {
-    const p = (await all(c)).find((x) => x.id === a.id)
+    const p = (await accounts(c)).find((x) => x.id === a.id)
     if (!p) throw new NotDoneError('no-such-account')
     if (p.name !== a.name) throw new NotDoneError('name-does-not-match')
     return p
@@ -32,14 +33,16 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
   return [{
     id: 'social', name: 'Social media',
     actions: {
-      accounts: defineAction({ risk: 'R', describe: 'The company’s social media accounts, and what each allows.', args: z.strictObject({}), summary: () => 'Look at social media accounts', run: async (_a, c) => ({ result: (await all(c)).map((p) => ({ id: p.id, name: p.name, platform: PLATFORMS[platformOf(p)].name, canPublish: PLATFORMS[platformOf(p)].publish, longest: PLATFORMS[platformOf(p)].chars })), label: 'work', outsideText: false }) }),
-      posts: defineAction({ risk: 'R', describe: 'The newest posts with likes, comments and shares.', args: z.strictObject({ account, howMany: z.number().int().min(1).max(50) }), summary: (a) => `Look at posts on ${a.account.name}`, run: async (a, c) => outside({ posts: await o.social.posts(await pick(c, a.account), a.howMany, c.signal) }) }),
-      comments: defineAction({ risk: 'R', describe: 'Comments under one post.', args: z.strictObject({ account, post }), summary: (a) => `Read comments on ${a.account.name}`, run: async (a, c) => { const p = await pick(c, a.account); return outside({ comments: await o.social.comments(p, await thePost(p, a.post, c), c.signal) }) } }),
+      accounts: defineAction({ returns: list({ id: T, name: T, platform: T, canPublish: YES, longest: N }), risk: 'R', describe: 'The company’s social media accounts, and what each allows.', args: z.strictObject({}), summary: () => 'Look at social media accounts', run: async (_a, c) => ({ result: (await accounts(c)).map((p) => ({ id: p.id, name: p.name, platform: PLATFORMS[platformOf(p)].name, canPublish: PLATFORMS[platformOf(p)].publish, longest: PLATFORMS[platformOf(p)].chars })), label: 'work', outsideText: false }) }),
+      posts: defineAction({ returns: all({ posts: list({ id: T, text: T }) }), risk: 'R', describe: 'The newest posts with likes, comments and shares.', args: z.strictObject({ account, howMany: z.number().int().min(1).max(50) }), summary: (a) => `Look at posts on ${a.account.name}`, run: async (a, c) => outside({ posts: await o.social.posts(await pick(c, a.account), a.howMany, c.signal) }) }),
+      comments: defineAction({ returns: all({ comments: list({ id: T, text: T }) }), risk: 'R', describe: 'Comments under one post.', args: z.strictObject({ account, post }), summary: (a) => `Read comments on ${a.account.name}`, run: async (a, c) => { const p = await pick(c, a.account); return outside({ comments: await o.social.comments(p, await thePost(p, a.post, c), c.signal) }) } }),
       draft: defineAction({
+        returns: all({ fits: YES, letters: N, tags: N, publishFromHere: YES }),
         risk: 'D', describe: 'Check a post against one account’s limits. Nothing is published. Show the person the text in your answer.', args: z.strictObject({ account, text }), summary: (a) => `Draft a post for ${a.account.name}`,
         run: async (a, c) => { const p = await pick(c, a.account); fits(p, a.text); return { result: { fits: true, letters: [...a.text].length, tags: (a.text.match(/#[\p{L}\p{M}\p{N}_]+/gu) ?? []).length, publishFromHere: PLATFORMS[platformOf(p)].publish }, label: 'work', outsideText: false } },
       }),
       publish: defineAction({
+        returns: all({ published: YES, id: T }),
         risk: 'S', describe: 'Publish a post for everyone to see. `picture` is a png or jpg file of this job, or null.',
         args: z.strictObject({ account, text, link: z.string().url().max(1000).regex(/^https:\/\//).nullable(), picture: z.strictObject({ file: z.string().max(60), name: z.string().max(200), describe: z.string().min(1).max(500).describe('What it shows, for people who cannot see it') }).nullable() }),
         summary: (a) => `Publish on ${a.account.name}`, outsideFirm: () => true,
@@ -59,6 +62,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
         },
       }),
       reply: defineAction({
+        returns: all({ answered: YES, id: T }),
         risk: 'S', describe: 'Answer one comment, for everyone to see.', args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
         outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: a.text }],
         run: async (a, c) => {
@@ -71,6 +75,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
         },
       }),
       delete: defineAction({
+        returns: all({ deleted: YES }),
         risk: 'X', describe: 'Delete a post for good.', args: z.strictObject({ account, post }), summary: (a) => `Delete a post on ${a.account.name}`, outsideFirm: () => true,
         run: async (a, c) => { const p = await pick(c, a.account); await o.social.remove(p, await thePost(p, a.post, c), c.signal); return { result: { deleted: true }, label: 'work', outsideText: false } },
       }),

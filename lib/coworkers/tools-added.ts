@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { callPlugin, type PluginFetcher } from './plugin-client'
 import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
+import { all, ANY, list, T } from './gives'
 import { defineAction, NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
 
 const VERB: Record<'R' | 'C' | 'S' | 'X', string> = { R: 'read', C: 'change', S: 'send', X: 'remove' }
@@ -24,7 +25,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
     return { p, action }
   }
   const use = (risk: 'R' | 'C' | 'S' | 'X', describe: string): ActionDef<never> => defineAction<Use>({
-    risk, describe, args, summary: (a) => `${a.tool.name}: ${a.action}`,
+    risk, describe, args, returns: all({ answer: T }), summary: (a) => `${a.tool.name}: ${a.action}`,
     outsideFirm: () => true, outgoing: (a) => leaves(a.details).map((value) => ({ kind: 'message', value })),
     recheck: async (a, c) => pick(a, c, risk).then(() => 'same' as const, () => 'changed' as const),
     run: async (a, c) => {
@@ -47,6 +48,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
     id: 'added', name: 'Added tools',
     actions: {
       find: defineAction({
+        returns: all({ tools: list({ tool: all({ id: T, name: T }), action: T, does: T, use: T, details: ANY }) }),
         risk: 'R', describe: 'Look for a tool your company added, when none of your own tools fits.', args: z.strictObject({ words }), summary: () => 'Look for an added tool',
         run: async (a, c) => {
           const want = [...new Set(a.words.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2))]

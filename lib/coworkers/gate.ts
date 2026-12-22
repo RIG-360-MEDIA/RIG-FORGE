@@ -15,6 +15,8 @@ import { isRecord, readable } from './words'
 import { NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
+  /** Told when a tool gave something else than it says it gives. The work goes on. */
+  oddResult?: (tool: string, trouble: string) => void
   db: CoworkerDb
   tools: ToolRegistry
   keys: TicketKeys
@@ -239,6 +241,9 @@ export class Gate {
     } finally {
       outer?.removeEventListener('abort', stop)
     }
+    const odd = def.returns?.safeParse(outcome.result).error
+    // Only the shape is told. The words themselves may be private and never go to a log.
+    if (odd) this.cfg.oddResult?.(`${action.tool}.${action.action}`, odd.issues.slice(0, 5).map((i) => `${i.path.map(String).join('.') || 'all of it'}: ${i.code}`).join('; '))
     const label = parseLabel(outcome.label)
     if (label === 'identity') return this.finish(action, job, 'refused', 'N07', null)
     let size: number

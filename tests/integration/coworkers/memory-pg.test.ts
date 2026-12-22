@@ -18,7 +18,7 @@ import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { ownTools } from '../../../lib/coworkers/tools-own'
 import type { Rule } from '../../../lib/coworkers/when'
-import { freshDatabase, keys, skip, type TestDb } from './harness'
+import { oddResult, freshDatabase, keys, skip, type TestDb } from './harness'
 
 let t: TestDb
 let now = Date.parse('2026-12-22T04:00:00Z') // Tuesday, 9:30 in India
@@ -123,7 +123,7 @@ test('at the start a coworker on our own model is told what is remembered, once 
   const seen: string[] = []
   let fail = true
   const registry = new ToolRegistry([])
-  const gate = new Gate({ db: t.db, tools: registry, keys, now: clock, stillHere: async () => true })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now: clock, stillHere: async () => true })
   const door = new ModelDoor({ db: t.db, keys, now: clock, call: async (_m, ask) => { seen.push(ask.messages[1]!.text); return { text: 'ok', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } } })
   const runner = new Runner({ db: t.db, gate, door, keys, now: clock, coworker: async (_o, id) => { if (fail) { fail = false; throw new Error('stop before the first run') } return { id, instructions: 'x', tools: [] } } })
   const own = await jobFor(asha, { projectId: 'lake', goal: 'write a letter' })
@@ -273,7 +273,7 @@ test('the bell: for repeating and long jobs, to their own person, one unread at 
 })
 
 test('through the gate: remembering needs no yes, a repeating job does, and a coworker cannot accept its own suggestion', { skip }, async () => {
-  const gate = new Gate({ db: t.db, tools: new ToolRegistry(ownTools({ notes: notes(), schedules: schedules(), skills: new Skills({ db: t.db, now: clock }), mates: new Mates({ db: t.db, now: clock }), db: t.db })), keys, now: clock, mayUse, stillHere: async () => true })
+  const gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(ownTools({ notes: notes(), schedules: schedules(), skills: new Skills({ db: t.db, now: clock }), mates: new Mates({ db: t.db, now: clock }), db: t.db })), keys, now: clock, mayUse, stillHere: async () => true })
   const j = await jobFor(asha, { projectId: 'lake' })
   await t.q(`UPDATE "CoworkerJob" SET "status" = 'working' WHERE "id" = $1`, j.jobId)
   const act = (tool: string, action: string, args: unknown) => gate.request({ ticket: issueTicket({ ...j, coworkerId: 'w01' }, 'gate', keys, now), tool, action, args, requestKey: randomUUID() })

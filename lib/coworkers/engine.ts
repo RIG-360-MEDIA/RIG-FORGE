@@ -9,6 +9,7 @@ import { falseClaims, type Ran } from './claims'
 import { FOLD_RULES, factsIn, foldQuestion, foldOutput, foldedLine, goodFold, mustFold, putAway, roomFor, skillsIn, split, talkSize, tokensOf, middle, type Line, type Room } from './fold'
 import type { GateAnswer } from './gate'
 import type { DoorAnswer, ModelAsk, ModelMessage, ModelReply } from './model-door'
+import type { Think } from './model-settings'
 import { impossibleSteps, openSteps, planAfter, planNote, type Plan } from './plan'
 import { parseArgs, shapeArgs, tidyReply } from './repair'
 import type { Risk } from './tools'
@@ -111,6 +112,8 @@ class Run {
   private answer = ''
   private kept: { facts: string[]; said: string[]; skills: string[] } = { facts: [], said: [], skills: [] }
   private told: number
+  /** How hard to think next: deep at the start, after the person wrote and at the last look, less when an answer was cut off. */
+  private think: Think = 'deep'
 
   constructor(private readonly input: EngineInput, private readonly doors: EngineDoors) {
     this.byName = new Map(input.tools.map((t) => [toModelName(t.gateName), t]))
@@ -164,13 +167,14 @@ class Run {
     if (!said.ok) return notAnswered(said)
     const reply = tidyReply(said.reply, this.names, this.given)
     const finish = reply.toolCalls.length === 1 && reply.toolCalls[0]!.name === FINISH_TOOL.name ? reply.toolCalls[0]! : null
-    if (finish) return this.finished(turn, reply.text.trim(), finish)
+    if (finish) return this.finished(turn, reply.text.trim(), finish, reply.thought)
     return reply.toolCalls.length === 0 ? this.spoke(turn, reply) : this.act(turn, reply)
   }
 
   private async askModel(key: string): Promise<DoorAnswer> {
     const note = this.plan ? [{ role: 'user' as const, text: planNote(this.plan) }] : []
-    const said = await this.doors.askModel(key, { messages: [...this.talk(), ...note], tools: this.tools, maxOutput: this.answerRoom })
+    const said = await this.doors.askModel(key, { messages: [...this.talk(), ...note], tools: this.tools, maxOutput: this.answerRoom, think: this.think })
+    this.think = 'normal'
     const guess = this.fixed + talkSize(this.lines)
     // A count far below the guess is most likely only the part that was not in the model's own memory.
     if (said.ok && guess > 1000 && said.reply.tokensIn > guess * 0.6) this.scale = Math.min(3, Math.max(0.85, said.reply.tokensIn / guess))
@@ -183,7 +187,7 @@ class Run {
     for (const l of lines) if (l.m.role !== 'assistant') this.given.push(l.m.text)
   }
   private forge = (text: string): void => this.push({ m: { role: 'user', text } })
-  private own = (text: string): void => this.push({ m: { role: 'assistant', text: text || '(nothing)' } })
+  private own = (text: string, thought?: string): void => this.push({ m: { role: 'assistant', text: text || '(nothing)', ...(thought ? { thought } : {}) } })
 
   /** The person's words start a fresh count: they are why the coworker goes on. */
   private async hear(place: number, answer: string | null): Promise<boolean> {
@@ -191,6 +195,7 @@ class Run {
     if (said.length === 0) return false
     this.push(...said.map((s): Line => ({ m: { role: 'user', text: s.text + (s.at ? this.timeNote(s.at) : '') }, person: true })))
     this.watch = new ProgressWatch()
+    this.think = 'deep'
     this.empty = 0
     this.checks = 0
     this.answer = ''
@@ -212,33 +217,35 @@ class Run {
   private async spoke(turn: number, reply: ModelReply): Promise<EngineResult | null> {
     if (reply.finish === 'length' && reply.text.trim() !== '' && this.pieces.length < MAX_PIECES) {
       this.pieces.push(reply.text)
-      this.own(reply.text)
+      this.own(reply.text, reply.thought)
       this.forge('That was cut off because it was long. Go on exactly where you stopped. Do not repeat anything and do not explain.')
       return null
     }
     const whole = [...this.pieces, reply.text].join('').trim()
     this.pieces = []
     if (whole === '') return this.silent(turn, reply.finish === 'length')
-    return this.ending(turn, whole, null, (text) => { this.own(whole); if (text) this.forge(text) })
+    return this.ending(turn, whole, null, (text) => { this.own(whole, reply.thought); if (text) this.forge(text) })
   }
 
   private async silent(turn: number, cut: boolean): Promise<EngineResult | null> {
     this.empty += 1
     if (this.empty > EMPTY_LIMIT) return this.stop(turn, 'empty-answers')
     this.own('')
+    // Often the thinking alone filled the answer.
+    if (cut) this.think = 'light'
     this.forge(cut ? 'Your answer was cut off before it was whole, so nothing was done. If it was a tool call, send less at once, for example a part of about two pages.' : 'That answer was empty. Use a tool, or give a short, complete answer.')
     return null
   }
 
   /** The model says it is finished, by the call made for that. */
-  private async finished(turn: number, text: string, call: Call): Promise<EngineResult | null> {
+  private async finished(turn: number, text: string, call: Call, thought?: string): Promise<EngineResult | null> {
     const args = parseArgs(call.args)
     const said = isRecord(args) ? args : {}
     const values = this.values(said.values)
     // A coworker that was asked for values may give just those: they are its answer.
     const answer = [...this.pieces, text].join('').trim() || this.answer || Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n')
     this.pieces = []
-    const reply = (words: string): void => this.push({ m: { role: 'assistant', text, toolCalls: [{ ...call, id: `t${turn}c0` }] } }, { m: { role: 'tool', callId: `t${turn}c0`, text: words } })
+    const reply = (words: string): void => this.push({ m: { role: 'assistant', text, toolCalls: [{ ...call, id: `t${turn}c0` }], ...(thought ? { thought } : {}) } }, { m: { role: 'tool', callId: `t${turn}c0`, text: words } })
     if (answer === '') {
       this.empty += 1
       if (this.empty > EMPTY_LIMIT) return this.stop(turn, 'empty-answers')
@@ -266,6 +273,7 @@ class Run {
     const first = this.checks === 0 && (did.length > 0 || trouble.length > 0)
     if (!finish?.stuck && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise)) {
       this.checks += 1
+      this.think = 'deep'
       this.answer = text
       goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing }))
       return null
@@ -279,7 +287,7 @@ class Run {
   private async stop(turn: number, why: StopWhy): Promise<EngineResult | null> {
     let words = ''
     if (why !== 'empty-answers') {
-      const said = await this.doors.askModel(`last${turn}`, { messages: [...this.talk(), { role: 'user', text: lastWordsAsk(why) }], tools: [], maxOutput: this.answerRoom })
+      const said = await this.doors.askModel(`last${turn}`, { messages: [...this.talk(), { role: 'user', text: lastWordsAsk(why) }], tools: [], maxOutput: this.answerRoom, think: 'light' })
       if (!said.ok && said.why === 'model-away') return { state: 'later', why: 'model-away' }
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }
@@ -296,7 +304,7 @@ class Run {
     this.empty = 0
     this.pieces = []
     const calls = reply.toolCalls.map((c, i) => ({ ...c, id: `t${turn}c${i}` }))
-    this.push({ m: { role: 'assistant', text: reply.text, toolCalls: calls } })
+    this.push({ m: { role: 'assistant', text: reply.text, toolCalls: calls, ...(reply.thought ? { thought: reply.thought } : {}) } })
     if (await this.steered(turn, calls)) return null
     const outs: StepOut[] = []
     // What it chose together with a question was chosen without knowing the answer.
@@ -432,7 +440,7 @@ class Run {
     if (older.length === 0) { this.lines = keep; return null }
     const said = await this.doors.askModel(key, {
       messages: [{ role: 'system', text: FOLD_RULES }, { role: 'user', text: `<data>\n${foldQuestion(older, this.room.most * 0.55).replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>` }],
-      tools: [], maxOutput: foldOutput(this.room),
+      tools: [], maxOutput: foldOutput(this.room), think: 'off',
     })
     if (!said.ok && said.why === 'model-away') return { state: 'later', why: 'model-away' }
     const account = said.ok ? tidyReply(said.reply, [], this.given).text : ''

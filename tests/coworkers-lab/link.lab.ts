@@ -20,7 +20,7 @@ import { shownSchema } from '../../lib/coworkers/shown'
 import { ToolRegistry } from '../../lib/coworkers/tools'
 import { browserTools } from '../../lib/coworkers/tools-browser'
 import { issueTicket } from '../../lib/coworkers/ticket'
-import { fakeVerify, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
+import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { copyAddOn } from './add-on-copy'
 import { PAGES } from './link-pages'
 
@@ -89,7 +89,7 @@ before(async () => {
   at = `http://127.0.0.1:${port}`
   far = `http://localhost:${port}`
   const registry = new ToolRegistry(browserTools(new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 }), [FORGE]))
-  gate = new Gate({ db: t.db, tools: registry, keys, stillHere: async () => true })
+  gate = new Gate({ oddResult, db: t.db, tools: registry, keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_DIR ?? os.tmpdir(), 'link-'))
   const ext = copyAddOn(dir, null, FORGE)

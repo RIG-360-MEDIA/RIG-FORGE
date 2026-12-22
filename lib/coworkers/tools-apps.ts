@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind } from './refusals'
+import { all, list, N, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const MAX_TEXT = 20_000
@@ -43,15 +44,18 @@ export function appTools(sender: CommandSender): ToolDef[] {
     id: 'apps', name: 'Your Windows programs', oneAtATime: true,
     actions: {
       list: defineAction({
+        returns: all({ programs: z.array(T), windows: list({ program: T, window: N, title: T }) }),
         risk: 'R', describe: 'See which ticked programs and windows are open on this person’s PC.', args: z.strictObject({}), summary: () => 'See which programs are open on your PC',
         run: async (_a, ctx) => ({ result: await ask(sender, ctx, 'apps.list', {}, false, listed), label: 'private', outsideText: true }),
       }),
       open: defineAction({
+        returns: all({ started: N }),
         risk: 'D', describe: 'Start a ticked program, with a file from a ticked folder if wanted.', args: openArgs,
         summary: (a) => (a.file ? `Open ${a.file} in ${a.program}` : `Open ${a.program}`),
         run: async (a, ctx) => ({ result: await ask(sender, ctx, 'apps.open', a, false, z.object({ started: z.number() })), label: 'private', outsideText: false }),
       }),
       look: defineAction({
+        returns: all({ program: T, title: T, seen: T, filled: z.record(T, T), items: list({ key: T, role: T, name: T, value: T.optional(), press: T.optional() }) }),
         risk: 'R', describe: 'Read one window: its text, fields and buttons. Passwords are hidden.', args: lookArgs, summary: () => 'Look at the window on your PC',
         run: async (a, ctx) => {
           const w = await ask(sender, ctx, 'apps.look', a, false, looked)
@@ -63,6 +67,7 @@ export function appTools(sender: CommandSender): ToolDef[] {
         },
       }),
       type: defineAction({
+        returns: all({ typed: YES }),
         risk: 'D', describe: 'Put text in one field, in place of what is there. Look again afterwards: the seen value has changed.', args: typeArgs,
         summary: (a) => `Type in "${a.field || 'the page'}" on your PC`,
         refuse: (a) => (fieldKind({ type: 'text', label: a.field }) === 'secret' ? 'N02' : null),
@@ -70,11 +75,13 @@ export function appTools(sender: CommandSender): ToolDef[] {
         run: async (a, ctx) => ({ result: await ask(sender, ctx, 'apps.type', a, false, z.object({ typed: z.literal(true) })), label: 'private', outsideText: false }),
       }),
       click: defineAction({
+        returns: all({ pressed: T }),
         risk: 'D', describe: 'Press a button that apps.look marks "apps.click". For any other use apps.press.', args: clickArgs,
         summary: (a) => `Press "${a.control}" on your PC`, refuse: (a) => controlRefusal({ text: a.control }),
         run: async (a, ctx) => ({ result: await ask(sender, ctx, 'apps.click', a, false, z.object({ pressed: z.string() })), label: 'private', outsideText: false }),
       }),
       press: defineAction({
+        returns: all({ pressed: T }),
         risk: 'S', describe: 'Press a button that does something, such as Send or Save. Look first: the yes covers exactly what the window shows.', args: pressArgs,
         summary: (a) => `Press "${a.control}" in ${a.program} ("${a.title.slice(0, 120)}")`,
         refuse: (a) => controlRefusal({ text: a.control }) ?? (Object.keys(a.filled).some((l) => fieldKind({ type: 'text', label: l }) === 'secret') ? 'N02' : null),

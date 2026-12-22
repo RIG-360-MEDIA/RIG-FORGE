@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import type { DoorAnswer, ModelAsk } from './model-door'
+import { all, T } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const MAX_PICTURE = 8 * 1024 * 1024
@@ -20,6 +21,7 @@ export function pictureTools(cfg: PictureToolsConfig): ToolDef[] {
     id: 'pictures', name: 'Pictures',
     actions: {
       look: defineAction({
+        returns: all({ seen: T }),
         risk: 'R', describe: 'Look at an attached picture (png or jpg), such as a part of the person’s screen, and answer one question about it.',
         args: z.strictObject({ file: z.string().max(60).describe('A file id'), question: z.string().trim().min(1).max(2000) }),
         summary: () => 'Look at a picture',

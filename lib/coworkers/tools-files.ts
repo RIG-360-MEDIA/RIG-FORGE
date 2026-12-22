@@ -6,14 +6,15 @@
 import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
-import { jobFiles, keep, keepText, openFile, type OpenFile } from './files'
+import { jobFiles, keep, keepText, openFile, type OpenFile, shortName } from './files'
 import type { Office, OfficeWork } from './office'
+import { all, ANY, FILE, list, maybe, N, T } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 /** One answer to the model; longer texts are read in parts. */
 const PART = 15_000
 const MAX_CHANGES = 200
-const fileId = z.string().max(60).describe('A file id')
+const fileId = z.string().max(60).describe('A file of this job, such as f1')
 const name = z.string().min(1).max(120).describe('Name for the new file')
 const text = z.string().max(20_000)
 const rows = z.array(z.array(z.string().max(4000)).min(1).max(20)).min(1).max(500).describe('The first row is the heading')
@@ -69,7 +70,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
   const made = async (ctx: ToolContext, called: string, bytes: unknown): Promise<ToolOutcome> => {
     const k = await keep(cfg.db, ctx, 'coworker', called, Buffer.from(bytes as Uint8Array), new Date(cfg.now?.() ?? Date.now()))
     if (!k.ok) throw new NotDoneError(k.why)
-    return { result: { file: k.file.id, name: k.file.name, bytes: k.file.size }, label: 'private', outsideText: false }
+    return { result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size }, label: 'private', outsideText: false }
   }
   const make = (type: 'word' | 'excel' | 'slides' | 'pdf') => async (a: { name: string }, ctx: ToolContext): Promise<ToolOutcome> => made(ctx, a.name, (await work({ do: 'make', type, spec: a }, ctx)).bytes)
   const change = async (ctx: ToolContext, what: 'merge' | 'pages' | 'rotate' | 'mark' | 'fill', ids: readonly string[], called: string, options: unknown): Promise<ToolOutcome> => {
@@ -82,10 +83,12 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
       id: 'files', name: 'Files in this job',
       actions: {
         list: defineAction({
+          returns: list({ id: T, name: T, bytes: N, from: T }),
           risk: 'R', describe: 'List the files in this job: attached, fetched or made.', args: z.strictObject({}), summary: () => 'List the files in this job',
-          run: async (_a, ctx) => ({ result: (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: f.id, name: f.name, bytes: f.size, from: f.source })), label: 'private', outsideText: true }),
+          run: async (_a, ctx) => ({ result: (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: shortName(f), name: f.name, bytes: f.size, from: f.source })), label: 'private', outsideText: true }),
         }),
         read: defineAction({
+          returns: all({ name: T, text: T, characters: N, next: maybe(N) }),
           risk: 'R', describe: 'Read the words of a file (PDF, Word, Excel, PowerPoint, text). Long files come in parts: ask again with `next`.',
           args: z.strictObject({ file: fileId, from: z.number().int().min(0).describe('0 to start') }), summary: () => 'Read a file',
           run: async (a, ctx) => {
@@ -101,11 +104,12 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     {
       id: 'docs', name: 'Make documents',
       actions: {
-        word: defineAction({ longText: true, risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
-        pdf: defineAction({ longText: true, risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
-        excel: defineAction({ risk: 'D', describe: 'Make an Excel file. Give numbers as numbers, and use formulas for totals.', args: excelArgs, summary: (a) => `Make the Excel file "${a.name}"`, run: make('excel') }),
-        slides: defineAction({ risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: make('slides') }),
+        word: defineAction({ returns: FILE, longText: true, risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
+        pdf: defineAction({ returns: FILE, longText: true, risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
+        excel: defineAction({ returns: FILE, risk: 'D', describe: 'Make an Excel file. Give numbers as numbers, and use formulas for totals.', args: excelArgs, summary: (a) => `Make the Excel file "${a.name}"`, run: make('excel') }),
+        slides: defineAction({ returns: FILE, risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: make('slides') }),
         compare: defineAction({
+          returns: all({ changes: z.array(ANY), total: N }),
           risk: 'R', describe: 'Show what changed between two files, line by line.', args: z.strictObject({ before: fileId, after: fileId }), summary: () => 'Compare two files',
           run: async (a, ctx) => {
             const [b, c] = [await wordsOf(ctx, await get(ctx, a.before)), await wordsOf(ctx, await get(ctx, a.after))]
@@ -118,15 +122,16 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     {
       id: 'pdf', name: 'Work on PDFs',
       actions: {
-        merge: defineAction({ risk: 'D', describe: 'Join PDFs, in this order.', args: z.strictObject({ files: z.array(fileId).min(2).max(50), name }), summary: (a) => `Join ${a.files.length} PDFs into "${a.name}"`, run: (a, ctx) => change(ctx, 'merge', a.files, a.name, {}) }),
-        pages: defineAction({ risk: 'D', describe: 'Make a PDF from chosen pages, in this order. Use it to split, drop or reorder pages.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000), name }), summary: (a) => `Take ${a.pages.length} pages into "${a.name}"`, run: (a, ctx) => change(ctx, 'pages', [a.file], a.name, { pages: a.pages }) }),
-        rotate: defineAction({ risk: 'D', describe: 'Turn pages clockwise. `pages` null = all.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000).nullable(), turn: z.union([z.literal(90), z.literal(180), z.literal(270)]), name }), summary: (a) => `Turn pages in "${a.name}"`, run: (a, ctx) => change(ctx, 'rotate', [a.file], a.name, { pages: a.pages, turn: a.turn }) }),
-        mark: defineAction({ risk: 'D', describe: 'Print a word across each page, such as DRAFT, and/or page numbers.', args: z.strictObject({ file: fileId, text: z.string().max(60).describe('Empty for none'), numbers: z.boolean(), name }), summary: (a) => `Mark the pages of "${a.name}"`, run: (a, ctx) => change(ctx, 'mark', [a.file], a.name, { text: a.text, numbers: a.numbers }) }),
+        merge: defineAction({ returns: FILE, risk: 'D', describe: 'Join PDFs, in this order.', args: z.strictObject({ files: z.array(fileId).min(2).max(50), name }), summary: (a) => `Join ${a.files.length} PDFs into "${a.name}"`, run: (a, ctx) => change(ctx, 'merge', a.files, a.name, {}) }),
+        pages: defineAction({ returns: FILE, risk: 'D', describe: 'Make a PDF from chosen pages, in this order. Use it to split, drop or reorder pages.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000), name }), summary: (a) => `Take ${a.pages.length} pages into "${a.name}"`, run: (a, ctx) => change(ctx, 'pages', [a.file], a.name, { pages: a.pages }) }),
+        rotate: defineAction({ returns: FILE, risk: 'D', describe: 'Turn pages clockwise. `pages` null = all.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000).nullable(), turn: z.union([z.literal(90), z.literal(180), z.literal(270)]), name }), summary: (a) => `Turn pages in "${a.name}"`, run: (a, ctx) => change(ctx, 'rotate', [a.file], a.name, { pages: a.pages, turn: a.turn }) }),
+        mark: defineAction({ returns: FILE, risk: 'D', describe: 'Print a word across each page, such as DRAFT, and/or page numbers.', args: z.strictObject({ file: fileId, text: z.string().max(60).describe('Empty for none'), numbers: z.boolean(), name }), summary: (a) => `Mark the pages of "${a.name}"`, run: (a, ctx) => change(ctx, 'mark', [a.file], a.name, { text: a.text, numbers: a.numbers }) }),
         fields: defineAction({
+          returns: z.array(ANY),
           risk: 'R', describe: 'List the boxes of a PDF form.', args: z.strictObject({ file: fileId }), summary: () => 'Look at a PDF form',
           run: async (a, ctx) => ({ result: (await work({ do: 'fields', bytes: (await pdf(ctx, a.file)).bytes }, ctx)).fields, label: 'private', outsideText: true }),
         }),
-        fill: defineAction({ risk: 'D', describe: 'Fill the boxes of a PDF form into a new file. Ticks are "yes" or "no". Use only values you were given.', args: z.strictObject({ file: fileId, values: z.record(z.string().max(200), z.string().max(4000)), name }), summary: (a) => `Fill in the PDF form "${a.name}"`, run: (a, ctx) => change(ctx, 'fill', [a.file], a.name, { values: a.values }) }),
+        fill: defineAction({ returns: FILE, risk: 'D', describe: 'Fill the boxes of a PDF form into a new file. Ticks are "yes" or "no". Use only values you were given.', args: z.strictObject({ file: fileId, values: z.record(z.string().max(200), z.string().max(4000)), name }), summary: (a) => `Fill in the PDF form "${a.name}"`, run: (a, ctx) => change(ctx, 'fill', [a.file], a.name, { values: a.values }) }),
       },
     },
   ]

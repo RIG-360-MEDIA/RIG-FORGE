@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
+import { all, list, maybe, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const address = z.string().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v), 'a full web address').describe('Full web address, starting with https://')
@@ -47,6 +48,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
       id: 'page', name: 'Your Chrome', oneAtATime: true,
       actions: {
         read: defineAction({
+          returns: all({ address: T, title: T, text: T }),
           risk: 'R', describe: "Read a web page in the person's own Chrome, where they are signed in. Use web.read for public pages.", args: pageArgs,
           summary: (a) => `Read ${a.address} in your Chrome`,
           refuse: (a) => refusePage(a.address),
@@ -59,6 +61,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
       id: 'forms', name: 'Web forms', oneAtATime: true,
       actions: {
         look: defineAction({
+          returns: all({ address: T, title: T, check: T, text: T, robotCheck: YES, fields: list({ label: T, type: T, value: T, required: YES }), buttons: list({ label: T, sendsTo: maybe(T) }), notes: z.array(T) }),
           risk: 'R', describe: "See a web form's fields, choices and buttons in the person's own Chrome. Nothing is typed.", args: pageArgs,
           summary: (a) => `Look at the form on ${a.address}`,
           refuse: (a) => refusePage(a.address),
@@ -71,6 +74,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           },
         }),
         submit: defineAction({
+          returns: all({ sent: YES, text: T }),
           risk: 'S', describe: 'Fill in and send a web form. Look at it first.', args: submitArgs,
           summary: (a) => `Send the form on ${siteOf(a.address)} with ${Object.keys(a.values).length} values ("${a.button}")`,
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),

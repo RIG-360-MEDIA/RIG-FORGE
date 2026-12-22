@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
 import { LABELS } from './labels'
+import { all, list, maybe, N, T } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { readable, SHOWN_CHARS } from './words'
 
@@ -23,6 +24,7 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
     id: 'results', name: 'Earlier results',
     actions: {
       read: defineAction({
+        returns: all({ text: T, from: N, next: maybe(N), size: N }),
         risk: 'R', args: z.strictObject({ step, from: z.number().int().min(0).max(5_000_000).optional().describe('Start at this character') }),
         describe: 'Read again what an earlier step of this job brought, or its next part.',
         summary: (a) => `Read step ${a.step} again${a.from ? ` from ${a.from}` : ''}`,
@@ -35,6 +37,7 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
         },
       }),
       find: defineAction({
+        returns: all({ found: N, places: list({ from: N, text: T }) }),
         risk: 'R', args: z.strictObject({ step, words: z.string().trim().min(2).max(200) }),
         describe: 'Find words in what an earlier step of this job brought. Gives the places with the text around them.',
         summary: (a) => `Look for "${a.words}" in step ${a.step}`,

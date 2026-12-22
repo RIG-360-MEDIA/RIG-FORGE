@@ -5,7 +5,7 @@ import { Gate } from '../../../lib/coworkers/gate'
 import { ModelDoor, type ModelCaller } from '../../../lib/coworkers/model-door'
 import { Runner } from '../../../lib/coworkers/runner'
 import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworkers/tools'
-import { fakeVerify, keys, type TestDb } from '../../integration/coworkers/harness'
+import { oddResult, fakeVerify, keys, type TestDb } from '../../integration/coworkers/harness'
 import type { Job } from './book'
 import { matches, type Outcome } from './mark'
 import { OFFICE_ACTIONS, officeTools, type Effect } from './office'
@@ -29,7 +29,7 @@ export async function sit(t: TestDb, job: Job, call: ModelCaller, o: { wrapTools
   const defs = officeTools(office, effects)
   const registry = new ToolRegistry(o.wrapTools ? o.wrapTools(defs) : defs)
   const orgId = `book-${job.id}-${began}-${Math.floor(Math.random() * 1e9)}`
-  const gate = new Gate({ db: t.db, tools: registry, keys, stillHere: async () => true })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, stillHere: async () => true })
   const approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   const door = new ModelDoor({ db: t.db, keys, call })
   const tools = toolsForModel(registry, OFFICE_ACTIONS)

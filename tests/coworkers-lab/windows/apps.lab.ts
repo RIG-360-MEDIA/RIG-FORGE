@@ -21,7 +21,7 @@ import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { appTools } from '../../../lib/coworkers/tools-apps'
 import { keep, openFile } from '../../../lib/coworkers/files'
 import { pcTools } from '../../../lib/coworkers/tools-pc'
-import { fakeVerify, freshDatabase, keys, skip, type TestDb } from '../../integration/coworkers/harness'
+import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '../../integration/coworkers/harness'
 import { Lab, sleep } from './lab'
 
 const der = (k: KeyObject, type: 'spki' | 'pkcs8') => (k.export({ format: 'der', type } as never) as unknown as Buffer).toString('base64')
@@ -88,7 +88,7 @@ before(async () => {
   mkdirSync(home)
   writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ link: null, counter: 0, done: [], programs: [], folders: [l.folder], lab: [{ id: 'mail', path: l.mail, level: 'full', free: ['button:zoom:Zoom'], never: [] }] }))
   sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
-  gate = new Gate({ db: t.db, tools: new ToolRegistry([...appTools(sender), ...pcTools({ db: t.db, sender })]), keys, stillHere: async () => true })
+  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry([...appTools(sender), ...pcTools({ db: t.db, sender })]), keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
 })
 after(async () => {

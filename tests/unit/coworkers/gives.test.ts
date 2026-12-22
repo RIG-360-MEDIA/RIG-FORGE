@@ -1,0 +1,57 @@
+// Every tool says what it gives back, briefly, and in a form the model can use.
+import '../../coworkers-lab/plain-ok'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { z } from 'zod'
+
+import { planTool } from '../../../lib/coworkers/plan'
+import { teamTool } from '../../../lib/coworkers/team'
+import { addedTools } from '../../../lib/coworkers/tools-added'
+import { appTools } from '../../../lib/coworkers/tools-apps'
+import { browserTools } from '../../../lib/coworkers/tools-browser'
+import { fileTools } from '../../../lib/coworkers/tools-files'
+import { forgeTools } from '../../../lib/coworkers/tools-forge'
+import { googleTools } from '../../../lib/coworkers/tools-google'
+import { mathTools } from '../../../lib/coworkers/tools-math'
+import { ownTools } from '../../../lib/coworkers/tools-own'
+import { pcTools } from '../../../lib/coworkers/tools-pc'
+import { personTool } from '../../../lib/coworkers/tools-person'
+import { pictureTools } from '../../../lib/coworkers/tools-pictures'
+import { resultTools } from '../../../lib/coworkers/tools-results'
+import { socialTools } from '../../../lib/coworkers/tools-social'
+import { webTools } from '../../../lib/coworkers/tools-web'
+import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworkers/tools'
+
+/** Nothing here runs a tool, so what stands behind them does not matter. */
+const none = {} as never
+const one = (t: ToolDef | ToolDef[]): ToolDef[] => (Array.isArray(t) ? t : [t])
+const registry = new ToolRegistry([
+  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'] } as never), ...browserTools(none, ['forge.example']), ...appTools(none), ...fileTools(none), ...pcTools(none), ...pictureTools(none),
+  ...forgeTools(none, none), ...googleTools(none, none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool()), ...one(resultTools(none)),
+])
+const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`))
+
+test('every tool says what it gives, except a question to the person', () => {
+  assert.ok(names.length >= 95, `${names.length} tools`)
+  const silent = names.filter((n) => { const d = registry.find(...(n.split('.') as [string, string]))!; return !d.returns && !d.waitsForAnswer })
+  assert.deepEqual(silent, [])
+})
+
+test('the line is short, names no bare "any" as the whole answer, and never says the answer is something else', () => {
+  for (const t of toolsForModel(registry, names)) {
+    const gives = / Gives ([^]*)\.$/.exec(t.description)?.[1]
+    const d = registry.find(...(t.gateName.split('.') as [string, string]))!
+    if (d.waitsForAnswer) { assert.equal(gives, undefined, t.gateName); continue }
+    assert.ok(gives && gives.length > 3 && gives !== 'any', `${t.gateName}: ${gives}`)
+    assert.ok(gives.length <= 260, `${t.gateName} takes ${gives.length} letters`)
+  }
+})
+
+test('a wrong form is seen, and more than was promised is fine', () => {
+  const sum = registry.find('math', 'sum')!.returns!
+  assert.ok(sum.safeParse([{ sum: '1+1', answer: 2, extra: true }]).success)
+  assert.ok(!sum.safeParse([{ sum: '1+1' }]).success)
+  assert.ok(!sum.safeParse({ answer: 2 }).success)
+  assert.ok(z.toJSONSchema(sum))
+})

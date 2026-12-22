@@ -170,7 +170,7 @@ export class Runner {
   private async room(job: Job): Promise<number> {
     if (job.room !== null) return job.room
     return this.cfg.db.tx(async (q) => {
-      const [m] = await q<{ n: number }>(`SELECT "contextTokens" AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
+      const [m] = await q<{ n: number }>(`SELECT GREATEST("contextTokens" - COALESCE(("settings"->'thinking'->>'room')::int, 0), "contextTokens" / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
       const [j] = await q<{ room: number }>(`UPDATE "CoworkerJob" SET "room" = COALESCE("room", $3::int) WHERE "organizationId" = $1 AND "id" = $2 RETURNING "room"`, job.organizationId, job.id, m?.n ?? DEFAULT_ROOM)
       return j?.room ?? DEFAULT_ROOM
     })
