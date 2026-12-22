@@ -1,0 +1,211 @@
+// Files in a job (F13) on a real Postgres, with the real gate and the real document box. Only the model is a script.
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { PDFDocument } from 'pdf-lib'
+
+import { say } from '../../../lib/coworkers/chat'
+import { Desk } from '../../../lib/coworkers/desk'
+import { attach, download, keep, openFile, upload } from '../../../lib/coworkers/files'
+import { Gate } from '../../../lib/coworkers/gate'
+import { ModelDoor, type ModelReply } from '../../../lib/coworkers/model-door'
+import { Office } from '../../../lib/coworkers/office'
+import { defFor, mayAsk, mayUse, nameOf } from '../../../lib/coworkers/people'
+import { Runner } from '../../../lib/coworkers/runner'
+import { teamTool } from '../../../lib/coworkers/team'
+import { issueTicket } from '../../../lib/coworkers/ticket'
+import { ToolRegistry } from '../../../lib/coworkers/tools'
+import { fileTools } from '../../../lib/coworkers/tools-files'
+import { freshDatabase, keys, skip, type TestDb } from './harness'
+
+const root = process.cwd()
+let t: TestDb
+let desk: Desk
+let gate: Gate
+let registry: ToolRegistry
+const asha = { orgId: 'firm-a', userId: 'asha' }
+const ravi = { orgId: 'firm-a', userId: 'ravi' }
+const zoya = { orgId: 'firm-b', userId: 'asha' } // the same user id in another firm, on purpose
+
+before(async () => {
+  if (skip) return
+  t = await freshDatabase()
+  desk = new Desk({ db: t.db })
+  const office = new Office({ box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.join(root, p, '*')) })
+  registry = new ToolRegistry([...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf)])
+  gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: async () => true })
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','q','q','http://x',true,1000000,4000,0,0,'{tools}',true)`)
+})
+after(async () => { if (!skip) await t.close() })
+
+const put = async (who: typeof asha, name: string, text: string | Uint8Array): Promise<string> => {
+  const r = await upload(t.db, who, name, Buffer.from(text as string))
+  assert.ok(r.ok, JSON.stringify(r))
+  return r.file.id
+}
+const begin = async (who: typeof asha, files: string[], coworkerId = 'w05', goal = 'do it') => {
+  const r = await desk.start(who, { goal, coworkerId, modelId: 'qwen', files })
+  assert.ok(r.ok, JSON.stringify(r))
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'working' WHERE "id" = $1`, r.id)
+  return r.id
+}
+let n = 0
+const act = (who: typeof asha, jobId: string, what: string, args: unknown, requestKey = `k${n++}`) => {
+  const [tool, action] = what.split('.') as [string, string]
+  return gate.request({ ticket: issueTicket({ ...who, projectId: null, coworkerId: 'w05', jobId }, 'gate', keys, Date.now()), requestKey, tool, action, args })
+}
+const done = async (who: typeof asha, jobId: string, what: string, args: unknown, key?: string): Promise<never> => {
+  const a = await act(who, jobId, what, args, key)
+  assert.equal(a.status, 'done', `${what}: ${JSON.stringify(a)}`)
+  return (a as { result: unknown }).result as never
+}
+const failed = async (who: typeof asha, jobId: string, what: string, args: unknown): Promise<string> => {
+  const a = await act(who, jobId, what, args)
+  assert.equal(a.status, 'failed', `${what}: ${JSON.stringify(a)}`)
+  return JSON.stringify(a)
+}
+
+test('the whole way: attach, the head passes it on, a helper reads it and makes a Word file, the person downloads it', { skip }, async () => {
+  const notes = await put(asha, 'site notes.txt', 'Plot P-412. Setback 3 m. Owner wants a garage.')
+  const seen: string[] = []
+  const reply = (text: string, call?: [string, unknown]): ModelReply => ({ text, finish: call ? 'tool-calls' : 'stop', tokensIn: 1, tokensOut: 1, toolCalls: call ? [{ id: 'x', name: call[0], args: JSON.stringify(call[1]) }] : [] })
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => {
+    const goal = ask.messages[1]!.text
+    const turn = ask.messages.filter((m) => m.role === 'assistant').length
+    const last = ask.messages.at(-1)!.text
+    if (/head coworker/.test(ask.messages[0]!.text)) {
+      if (turn === 0) { seen.push(goal); return reply('', ['team__ask', { coworker: 'w05', task: `Make a Word file from ${/^(\S+) "site notes.txt"/m.exec(goal)![1]}` }]) }
+      return reply(`Made it. ${last.slice(0, 80)}`)
+    }
+    const id = /from (\S+)/.exec(goal)![1]!
+    if (turn === 0) return reply('', ['files__read', { file: id, from: 0 }])
+    if (turn === 1) { seen.push(last); return reply('', ['docs__word', { name: 'Site report', title: 'Site report', letterhead: null, blocks: [{ kind: 'text', text: 'Plot P-412, setback 3 m' }] }]) }
+    return reply('Site report.docx is ready')
+  } })
+  const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (_j, e) => { throw e } })
+  const s = await desk.start(asha, { goal: 'Write this up', coworkerId: 'w01', modelId: 'qwen', files: [notes] })
+  assert.ok(s.ok)
+  for (let i = 0; i < 20 && (await runner.runOne()); i++);
+  const j = (await desk.job(asha, s.id))!
+  assert.equal(j.status, 'done', JSON.stringify(j, null, 1))
+  assert.match(seen[0]!, /^Write this up\n\nAttached files \(id, name, bytes\):\n\S+ "site notes.txt" 46$/)
+  assert.match(seen[1]!, /Setback 3 m/)
+  assert.equal(j.goal, 'Write this up', 'the person sees only their own words')
+  assert.deepEqual(j.files.map((f) => [f.source, f.name]), [['person', 'site notes.txt'], ['coworker', 'Site report.docx']])
+  const got = await t.db.tx((q) => download(q, asha, j.files[1]!.id))
+  assert.equal(got!.name, 'Site report.docx')
+  assert.equal(got!.bytes.subarray(0, 2).toString(), 'PK')
+  for (const other of [ravi, zoya]) assert.equal(await t.db.tx((q) => download(q, other, j.files[1]!.id)), null)
+})
+
+test('a file is out of reach for every other job, person and firm', { skip }, async () => {
+  const mine = await put(asha, 'fee.txt', 'fee 12 lakh')
+  for (const other of [ravi, zoya]) assert.deepEqual(await desk.start(other, { goal: 'x', coworkerId: 'w05', modelId: 'qwen', files: [mine] }), { ok: false, why: 'files-not-found' })
+  assert.deepEqual(await t.q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "userId" = 'ravi'`), [], 'no half-made job is left')
+  const job = await begin(asha, [mine])
+  assert.match(JSON.stringify(await done(asha, job, 'files.read', { file: mine, from: 0 })), /12 lakh/)
+  const other = await begin(asha, [])
+  assert.match(await failed(asha, other, 'files.read', { file: mine, from: 0 }), /no-such-file/)
+  assert.match(await failed(ravi, await begin(ravi, []), 'files.read', { file: mine, from: 0 }), /no-such-file/)
+  assert.match(await failed(zoya, await begin(zoya, []), 'docs.compare', { before: mine, after: mine }), /no-such-file/)
+  assert.deepEqual(await done(asha, other, 'files.list', {}), [])
+  // Already in a job: it cannot be pulled into another one.
+  assert.equal(await t.db.tx((q) => attach(q, asha, other, null, [mine])), false)
+  assert.equal(await t.db.tx((q) => openFile(q, 'firm-b', job, mine)), null)
+})
+
+test('a message with a missing file is taken back whole; a good one reaches the coworker with its files', { skip }, async () => {
+  const job = await begin(asha, [])
+  const good = await put(asha, 'b.txt', 'b')
+  assert.deepEqual(await say(t.db, asha, job, 'see this', new Date(), [good, 'nope']), { ok: false, why: 'files-not-found' })
+  assert.deepEqual((await desk.job(asha, job))!.messages, [])
+  assert.deepEqual(await say(t.db, asha, job, 'see this', new Date(), [good]), { ok: true, reopened: false })
+  const j = (await desk.job(asha, job))!
+  assert.equal(j.files[0]!.messageId, j.messages[0]!.id)
+  const { hear } = await import('../../../lib/coworkers/chat')
+  const first = await hear(t.db, 'firm-a', job, 1, null)
+  assert.match(first[0]!, /^see this\n\nAttached files[\s\S]*"b.txt" 1$/)
+  assert.deepEqual(await hear(t.db, 'firm-a', job, 1, null), first, 'read again after a restart: the same')
+})
+
+test('attached files make the job private, so only our own machines may read it', { skip }, async () => {
+  const label = async (id: string) => (await t.q<{ label: number }>(`SELECT "label" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!.label
+  assert.equal(await label(await begin(asha, [])), 1)
+  const job = await begin(asha, [await put(asha, 'c.txt', 'c')])
+  assert.equal(await label(job), 2)
+  const later = await begin(asha, [])
+  await say(t.db, asha, later, 'here', new Date(), [await put(asha, 'd.txt', 'd')])
+  assert.equal(await label(later), 2)
+})
+
+test('a repeated step gives back its first file; nothing is made twice or changed', { skip }, async () => {
+  const job = await begin(asha, [])
+  const args = { name: 'A', title: '', letterhead: null, blocks: [{ kind: 'text', text: 'a' }] }
+  const one = await done(asha, job, 'docs.word', args, 'same')
+  assert.deepEqual(await done(asha, job, 'docs.word', args, 'same'), one)
+  const at = { ...asha, jobId: job, actionId: 'crashed-step' }
+  const [a, b] = await Promise.all([keep(t.db, at, 'coworker', 'x', Buffer.from('1')), keep(t.db, at, 'coworker', 'x', Buffer.from('2'))])
+  assert.ok(a.ok && b.ok && a.file.id === b.file.id)
+  assert.equal((await done(asha, job, 'files.list', {}) as unknown[]).length, 2)
+})
+
+test('a long file is read in parts that join up exactly, and is opened only once', { skip }, async () => {
+  const whole = Array.from({ length: 4000 }, (_x, i) => `line ${i} नमूना`).join('\n')
+  const id = await put(asha, 'long.txt', whole)
+  const job = await begin(asha, [id])
+  let text = ''
+  let parts = 0
+  for (let from: number | null = 0; from !== null; parts++) {
+    const r: { text: string; next: number | null; characters: number } = await done(asha, job, 'files.read', { file: id, from })
+    assert.equal(r.characters, whole.length)
+    text += r.text
+    from = r.next
+  }
+  assert.equal(text, whole)
+  assert.ok(parts > 4)
+  assert.deepEqual(await done(asha, job, 'files.read', { file: id, from: 9_999_999 }), { name: 'long.txt', text: '', characters: whole.length, next: null })
+})
+
+test('every document tool works through the gate, and says plainly when it cannot', { skip }, async () => {
+  const form = await PDFDocument.create()
+  const page = form.addPage([400, 600])
+  page.drawText('Form', { x: 50, y: 550 })
+  form.getForm().createTextField('owner').addToPage(page, { x: 50, y: 500 })
+  const f = await put(asha, 'form.pdf', await form.save())
+  const note = await put(asha, 'n.txt', 'a\nb\nc')
+  const later = await put(asha, 'm.txt', 'a\nx\nc')
+  const job = await begin(asha, [f, note, later])
+  const blocks = [{ kind: 'table', rows: [['a', 'b'], ['1', '2']] }]
+  const doc = { name: 'D', title: 'T', letterhead: { top: 'Acme', bottom: '' }, blocks }
+  const made = async (what: string, args: unknown): Promise<string> => (await done(asha, job, what, args) as { file: string }).file
+  const p = await made('docs.pdf', doc)
+  await made('docs.excel', { name: 'E', sheets: [{ name: 'S', rows: [['n'], [1], [{ formula: '=SUM(A2:A2)' }]] }] })
+  await made('docs.slides', { name: 'S', title: 'T', slides: [{ title: 'one', points: ['x'], table: null, notes: '' }] })
+  const joined = await made('pdf.merge', { files: [p, f], name: 'J' })
+  assert.match(JSON.stringify(await done(asha, job, 'files.read', { file: joined, from: 0 })), /\[page 2\]\\nForm/)
+  await made('pdf.pages', { file: joined, pages: [2], name: 'P' })
+  await made('pdf.rotate', { file: joined, pages: null, turn: 90, name: 'R' })
+  await made('pdf.mark', { file: joined, text: 'DRAFT', numbers: true, name: 'M' })
+  const filled = await made('pdf.fill', { file: f, values: { owner: 'Leela' }, name: 'F' })
+  assert.deepEqual(await done(asha, job, 'pdf.fields', { file: filled }), [{ name: 'owner', type: 'text', value: 'Leela' }])
+  assert.deepEqual(await done(asha, job, 'docs.compare', { before: note, after: later }), { changes: [{ taken: 'b', line: 2 }, { put: 'x', line: 2 }], total: 2 })
+  assert.match(await failed(asha, job, 'pdf.merge', { files: [p, note], name: 'x' }), /not-a-pdf/)
+  assert.match(await failed(asha, job, 'pdf.pages', { file: p, pages: [9], name: 'x' }), /no-such-page/)
+  assert.match(await failed(asha, job, 'docs.excel', { name: 'x', sheets: [{ name: 'S', rows: [[{ formula: '=WEBSERVICE("http://x")' }]] }] }), /formula-reaches-outside/)
+  for (const bad of [{ ...doc, blocks: [{ kind: 'table', rows: [['a', 'b'], ['1']] }] }, { ...doc, blocks: [] }, { ...doc, extra: 1 }]) assert.equal((await act(asha, job, 'docs.word', bad)).status, 'refused')
+})
+
+test('limits hold: waiting files, files in one message, size of a job', { skip }, async () => {
+  const lim = { orgId: 'firm-l', userId: 'mira' }
+  const ids: string[] = []
+  for (let i = 0; i < 30; i++) ids.push(await put(lim, `${i}.txt`, 'x'))
+  assert.deepEqual(await upload(t.db, lim, 'more.txt', Buffer.from('x')), { ok: false, why: 'too-many-files' })
+  assert.deepEqual(await desk.start(lim, { goal: 'x', coworkerId: 'w05', modelId: 'qwen', files: ids.slice(0, 11) }), { ok: false, why: 'files-not-found' })
+  await t.q(`UPDATE "CoworkerFile" SET "createdAt" = now() - interval '25 hours' WHERE "userId" = 'mira'`)
+  await put(lim, 'today.txt', 'x')
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerFile" WHERE "userId" = 'mira'`)).length, 1, 'files nobody sent are cleared after a day')
+  const job = await begin(lim, [])
+  await keep(t.db, { ...lim, jobId: job, actionId: 'a' }, 'coworker', 'x', Buffer.from('x'))
+  await t.q(`UPDATE "CoworkerFile" SET "size" = 209715200 WHERE "jobId" = $1`, job)
+  assert.deepEqual(await keep(t.db, { ...lim, jobId: job, actionId: 'b' }, 'coworker', 'x', Buffer.from('x')), { ok: false, why: 'too-many-files' })
+})

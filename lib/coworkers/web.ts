@@ -27,10 +27,25 @@ const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) =
 const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '' })
 const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
 
-type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>) => Promise<NextResponse | unknown>
+type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>, request: NextRequest) => Promise<NextResponse | unknown>
+
+async function jsonBody<B>(request: NextRequest, schema?: z.ZodType<B>): Promise<{ body: B } | { no: NextResponse }> {
+  if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return { no: errorResponse('Send JSON.', 415) }
+  const text = await request.text()
+  if (text.length > MAX_BODY) return { no: errorResponse('That is too long.', 413) }
+  let raw: unknown
+  try {
+    raw = JSON.parse(text || '{}')
+  } catch {
+    return { no: errorResponse('Send JSON.', 400) }
+  }
+  const parsed = schema?.safeParse(raw)
+  if (parsed && !parsed.success) return { no: errorResponse('Something is missing or wrong in this request.', 400) }
+  return { body: (parsed ? parsed.data : undefined) as B }
+}
 
 /** Every Coworkers route goes through here, so none can forget a check. */
-export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>) {
+export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>, bytesUpTo = 0) {
   return async (request: NextRequest, ctx?: { params?: Record<string, string> }): Promise<NextResponse> => {
     const { orgs, siteId, origins, commandKey } = settings()
     if (orgs.length === 0 || !siteId || origins.length === 0) return errorResponse('Not found', 404)
@@ -44,18 +59,17 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>)
     if (request.method !== 'GET') {
       // Another website open in the same browser must not be able to act here with the person's sign-in.
       if (!origins.includes(request.headers.get('origin') ?? '')) return errorResponse('This request did not come from Forge.', 403)
-      if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return errorResponse('Send JSON.', 415)
-      const text = await request.text()
-      if (text.length > MAX_BODY) return errorResponse('That is too long.', 413)
-      let raw: unknown
-      try {
-        raw = JSON.parse(text || '{}')
-      } catch {
-        return errorResponse('Send JSON.', 400)
+      if (bytesUpTo > 0) {
+        // This type makes a browser ask first before another site may send it; the check above refuses that site anyway.
+        if (request.headers.get('content-type') !== 'application/octet-stream') return errorResponse('Send a file.', 415)
+        const bytes = await bodyUpTo(request, bytesUpTo)
+        if (!bytes) return errorResponse('too-big', 413)
+        body = bytes as B
+      } else {
+        const got = await jsonBody(request, schema)
+        if ('no' in got) return got.no
+        body = got.body
       }
-      const parsed = schema?.safeParse(raw)
-      if (parsed && !parsed.success) return errorResponse('Something is missing or wrong in this request.', 400)
-      if (parsed) body = parsed.data
     }
     const db = prismaCoworkerDb(prisma as never)
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
@@ -63,7 +77,7 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>)
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
     const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db }
     try {
-      const out = await handler(c, body, ctx?.params ?? {})
+      const out = await handler(c, body, ctx?.params ?? {}, request)
       const res = out instanceof Response ? (out as NextResponse) : successResponse(out)
       res.headers.set('cache-control', 'no-store')
       return res
@@ -105,6 +119,20 @@ export function linkRoute<B>(schema: z.ZodType<B>, handler: (link: Link, signed:
       return errorResponse('Something went wrong.', 500)
     }
   }
+}
+
+/** Stops reading as soon as it is too long, so nobody can fill the memory. */
+async function bodyUpTo(request: NextRequest, max: number): Promise<Buffer | null> {
+  if (Number(request.headers.get('content-length') ?? 0) > max) return null
+  const parts: Uint8Array[] = []
+  let size = 0
+  const reader = request.body?.getReader()
+  for (let r = await reader?.read(); r && !r.done; r = await reader?.read()) {
+    size += r.value.length
+    if (size > max) { await reader?.cancel(); return null }
+    parts.push(r.value)
+  }
+  return Buffer.concat(parts)
 }
 
 /** "No" with a reason the page can explain. */

@@ -20,6 +20,7 @@ const IDEAS: Record<string, string[]> = {
   w01: ['Fill in the permit form from the project details', 'Find three fire door suppliers and compare them', 'Work out the plot area from these sizes: '],
   w02: ['Fill in this form for me: ', 'Look at this form and tell me what it needs: '],
   w03: ['Find the latest parking rules for my city, with sources', 'Compare three suppliers of: '],
+  w05: ['Turn this file into a clean Word document', 'Join these PDFs and add page numbers', 'Make a fee table in Excel from: '],
   w10: ['Read the open Word document and list what is missing', 'Put these figures in the open Excel sheet: '],
 }
 
@@ -78,7 +79,7 @@ export default function CoworkersDesk() {
   const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]
   const modelId = model || choices?.models[0]?.id || ''
   const open = job ? isOpen(job.status) : false
-  const start = (goal: string) => run(async () => show((await api<{ id: string }>('jobs', { goal, coworkerId: who?.id ?? '', modelId })).id))
+  const start = (goal: string, files: string[]) => run(async () => show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId })).id))
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
@@ -114,7 +115,7 @@ export default function CoworkersDesk() {
         </div>
         <footer className="mx-auto w-full max-w-[60rem] px-4 pb-3 pt-1 md:px-5">
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
-          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} onSend={(text) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text }))} />}
+          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} onSend={(text, files) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files }))} />}
           {!chosen && (
             <>
               <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} disabled={!modelId} onSend={start} start={idea}>

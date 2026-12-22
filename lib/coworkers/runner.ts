@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { addMessage, hear, unread } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { runEngine, type EngineInput, type EngineResult, type EngineTool } from './engine'
+import { filesNote } from './files'
 import type { Gate, JobRow } from './gate'
 import type { ModelDoor } from './model-door'
 import { appendRecord } from './record'
@@ -133,7 +134,7 @@ export class Runner {
     const done = await this.cfg.db.tx((q) =>
       q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "status" = ANY($3::text[])`, job.organizationId, job.id, FINISHED),
     )
-    const input: EngineInput = { instructions: def.instructions, goal: job.goal, tools: def.tools, finishedHelpers: new Set(done.map((d) => d.id)) }
+    const input: EngineInput = { instructions: def.instructions, goal: job.goal + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))), tools: def.tools, finishedHelpers: new Set(done.map((d) => d.id)) }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
       askModel: (key, ask) => this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask),

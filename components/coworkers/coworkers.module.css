@@ -54,11 +54,22 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .bubble { width: fit-content; max-width: min(100%, 35rem); padding: 10px 15px; border-radius: 20px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mine { margin-left: auto; max-width: min(85%, 30rem); background: var(--mine); color: var(--mine-ink); }
 .card { width: 100%; max-width: 34rem; border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--shade); padding: 18px; }
-.box { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); padding: 5px 5px 5px 18px; transition: border-color 0.15s; }
+.box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); padding: 5px 5px 5px 18px; transition: border-color 0.15s; }
+.over { border-color: var(--ink); }
 .box:focus-within { border-color: var(--ring); }
 .box textarea { flex: 1; min-width: 0; resize: none; background: transparent; padding: 7px 0; max-height: 14rem; color: var(--ink); outline: none; }
 .box textarea::placeholder { color: var(--faint); }
 .send { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); transition: opacity 0.15s, transform 0.15s; }
+.bare { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 36px; margin-left: -10px; border-radius: 999px; color: var(--soft); }
+.bare:hover { color: var(--ink); }
+.file .bare { width: 24px; height: 24px; margin: 0 -4px 0 0; }
+.file { display: flex; align-items: center; gap: 10px; width: 17rem; max-width: 100%; padding: 9px 13px 9px 9px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); transition: background 0.15s; }
+a.file:hover { background: var(--hover); }
+.sheet { flex: none; display: flex; align-items: flex-end; justify-content: center; width: 34px; height: 40px; padding-bottom: 6px; border-radius: 6px 12px 6px 6px; background: #6b6b68; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
+.sheet[data-type='pdf'] { background: #c0392b; }
+.sheet[data-type='docx'] { background: #2f5fc4; }
+.sheet[data-type='xlsx'], .sheet[data-type='csv'] { background: #1d7a48; }
+.sheet[data-type='pptx'] { background: #b9501f; }
 .send:disabled { background: var(--bubble); color: var(--faint); }
 .send:active:not(:disabled) { transform: scale(0.93); }
 

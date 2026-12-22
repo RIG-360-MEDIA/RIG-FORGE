@@ -8,20 +8,24 @@ import { cn } from '@/components/ui/cn'
 import type { Job } from './api'
 import css from './coworkers.module.css'
 import { colourOf } from './Face'
+import FileCard from './FileCard'
 import YesCard from './YesCard'
 
 type Step = Job['steps'][number]
-type Part = { at: string; key: string } & ({ kind: 'said'; role: 'person' | 'coworker' | 'note'; text: string; read: boolean } | { kind: 'steps'; steps: Step[] })
+type File_ = Job['files'][number]
+type Part = { at: string; key: string } & ({ kind: 'said'; role: 'person' | 'coworker' | 'note'; text: string; read: boolean; files: File_[] } | { kind: 'made'; file: File_ } | { kind: 'steps'; steps: Step[] })
 
-const DOING: Record<string, string> = { web: 'Searching the web', apps: 'Using a program on your PC', page: 'Reading a page', forms: 'Working on the form', files: 'Going through files', team: 'Working with the team', mail: 'Working on the email', math: 'Working it out' }
+const DOING: Record<string, string> = { web: 'Searching the web', apps: 'Using a program on your PC', page: 'Reading a page', forms: 'Working on the form', files: 'Going through files', docs: 'Making a document', pdf: 'Working on a PDF', pc: 'Going through your folders', team: 'Working with the team', mail: 'Working on the email', math: 'Working it out' }
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
 const GAP_MS = 60 * 60_000
 
 /** Everything in the order it happened. Steps next to each other become one quiet list. */
 function partsOf(job: Job): Part[] {
-  const said: Part[] = [{ kind: 'said', key: 'goal', at: job.createdAt, role: 'person', text: job.goal, read: true }, ...job.messages.map((m): Part => ({ kind: 'said', key: m.id, at: m.at, role: m.role, text: m.text, read: m.read }))]
+  const given = (id: string | null) => job.files.filter((f) => f.source === 'person' && f.messageId === id)
+  const made = job.files.filter((f) => f.source === 'coworker').map((f): Part => ({ kind: 'made', key: f.id, at: f.at, file: f }))
+  const said: Part[] = [{ kind: 'said', key: 'goal', at: job.createdAt, role: 'person', text: job.goal, read: true, files: given(null) }, ...job.messages.map((m): Part => ({ kind: 'said', key: m.id, at: m.at, role: m.role, text: m.text, read: m.read, files: m.role === 'person' ? given(m.id) : [] }))]
   const steps = job.steps.filter((s) => s.status !== 'waiting').map((s): Part => ({ kind: 'steps', key: s.id, at: s.at, steps: [s] }))
-  return [...said, ...steps].map((p, i) => ({ p, i })).sort((a, b) => a.p.at.localeCompare(b.p.at) || a.i - b.i).map((x) => x.p).reduce<Part[]>((all, p) => {
+  return [...said, ...steps, ...made].map((p, i) => ({ p, i })).sort((a, b) => a.p.at.localeCompare(b.p.at) || a.i - b.i).map((x) => x.p).reduce<Part[]>((all, p) => {
     const last = all[all.length - 1]
     if (p.kind !== 'steps' || last?.kind !== 'steps') return [...all, p]
     return [...all.slice(0, -1), { ...last, steps: [...last.steps, ...p.steps] }]
@@ -84,10 +88,12 @@ export default function Talk({ job, open, hasDevice, onChanged, onAddDevice }: T
     return (
       <div key={p.key} className={gap}>
         {showTime && <p className="py-5 text-center text-[13px] text-[color:var(--faint)]">{timeOf(p.at)}</p>}
+        {p.kind === 'made' && <div className={cn(css.come, 'flex')}><FileCard id={p.file.id} name={p.file.name} size={p.file.size} /></div>}
         {p.kind === 'steps' && <Steps steps={p.steps} />}
         {p.kind === 'said' && p.role === 'note' && <p role="status" className="text-center text-[13px] text-[color:var(--soft)]">{p.text}</p>}
         {p.kind === 'said' && p.role !== 'note' && (
           <div className={css.come}>
+            {p.files.length > 0 && <div className="mb-1 flex flex-wrap justify-end gap-1">{p.files.map((f) => <FileCard key={f.id} id={f.id} name={f.name} size={f.size} />)}</div>}
             <p className={cn(css.bubble, p.role === 'person' && css.mine)}><span className="sr-only">{p.role === 'person' ? 'You: ' : `${job.coworker}: `}</span>{p.text}</p>
             {!p.read && open && <p className="mt-1 text-right text-xs text-[color:var(--faint)]">Reads this at its next step</p>}
           </div>
@@ -105,7 +111,7 @@ export default function Talk({ job, open, hasDevice, onChanged, onAddDevice }: T
           {job.status === 'queued' ? 'Starting' : running ? DOING[running.tool] ?? 'Working' : 'Thinking'}
         </p>
       )}
-      {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from websites or emails. Check anything important.</p>}
+      {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from files, websites or emails. Check anything important.</p>}
       <div ref={end} data-last={last} />
     </div>
   )

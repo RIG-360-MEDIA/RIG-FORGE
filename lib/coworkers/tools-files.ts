@@ -1,0 +1,133 @@
+/**
+ * Files in the job, and making Word, Excel, PowerPoint and PDF files (F13). The model names files by id and never holds
+ * their bytes. Everything here is a draft inside the job: nothing leaves Forge and no file is ever changed; each piece of
+ * work makes a new one.
+ */
+import { z } from 'zod'
+
+import type { CoworkerDb } from './db'
+import { jobFiles, keep, keepText, openFile, type OpenFile } from './files'
+import type { Office, OfficeWork } from './office'
+import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
+
+/** One answer to the model; longer texts are read in parts. */
+const PART = 15_000
+const MAX_CHANGES = 200
+const fileId = z.string().max(60).describe('A file id')
+const name = z.string().min(1).max(120).describe('Name for the new file')
+const text = z.string().max(20_000)
+const rows = z.array(z.array(z.string().max(4000)).min(1).max(20)).min(1).max(500).describe('The first row is the heading')
+const block = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('heading'), level: z.union([z.literal(1), z.literal(2), z.literal(3)]), text: z.string().max(300) }),
+  z.strictObject({ kind: z.literal('text'), text }),
+  z.strictObject({ kind: z.literal('list'), numbered: z.boolean(), items: z.array(z.string().max(4000)).min(1).max(200) }),
+  z.strictObject({ kind: z.literal('table'), rows }),
+  z.strictObject({ kind: z.literal('page-break') }),
+])
+const docArgs = z.strictObject({
+  name, title: z.string().max(300).describe('Big title on the first page, or empty'),
+  letterhead: z.strictObject({ top: z.string().max(500), bottom: z.string().max(500) }).nullable().describe('Text at the top and bottom of each page, or null'),
+  blocks: z.array(block).min(1).max(1000),
+}).refine((a) => a.blocks.every((b) => b.kind !== 'table' || b.rows.every((r) => r.length === b.rows[0]!.length)), 'every row of a table needs the same number of cells')
+const cell = z.union([z.string().max(4000), z.number(), z.boolean(), z.null(), z.strictObject({ formula: z.string().min(1).max(1000) })])
+const sheetName = z.string().min(1).max(31).regex(/^[^:\\/?*[\]]+$/)
+const excelArgs = z.strictObject({ name, sheets: z.array(z.strictObject({ name: sheetName, rows: z.array(z.array(cell).max(100)).min(1).max(5000) })).min(1).max(20) })
+  .refine((a) => new Set(a.sheets.map((s) => s.name.toLowerCase())).size === a.sheets.length, 'two sheets have the same name')
+const slidesArgs = z.strictObject({
+  name, title: z.string().min(1).max(200),
+  slides: z.array(z.strictObject({ title: z.string().min(1).max(200), points: z.array(z.string().max(500)).max(12), table: rows.nullable(), notes: z.string().max(4000) })).min(1).max(60),
+}).refine((a) => a.slides.every((s) => !s.table || s.table.every((r) => r.length === s.table![0]!.length)), 'every row of a table needs the same number of cells')
+const page = z.number().int().min(1).max(5000)
+
+export interface FileToolsConfig { db: CoworkerDb; office: Office; now?: () => number }
+
+export function fileTools(cfg: FileToolsConfig): ToolDef[] {
+  const work = async (w: OfficeWork, ctx: ToolContext): Promise<Record<string, unknown>> => {
+    const a = await cfg.office.open(w, ctx.signal)
+    if (!a.ok) throw new NotDoneError(a.why)
+    return a.value
+  }
+  const get = async (ctx: ToolContext, id: string): Promise<OpenFile> => {
+    const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, id))
+    if (!f) throw new NotDoneError('no-such-file')
+    return f
+  }
+  const pdf = async (ctx: ToolContext, id: string): Promise<OpenFile> => {
+    const f = await get(ctx, id)
+    if (f.type !== 'pdf') throw new NotDoneError('not-a-pdf')
+    return f
+  }
+  /** The words of a file, taken out once and kept. */
+  const wordsOf = async (ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> => {
+    if (f.text !== null) return { text: f.text, notes: f.notes }
+    if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-text')
+    const r = await work({ do: 'read', type: ['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : (f.type as 'pdf'), bytes: f.bytes }, ctx)
+    const got = { text: String(r.text).replaceAll('\u0000', ''), notes: r.notes as string[] }
+    await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
+    return got
+  }
+  const made = async (ctx: ToolContext, called: string, bytes: unknown): Promise<ToolOutcome> => {
+    const k = await keep(cfg.db, ctx, 'coworker', called, Buffer.from(bytes as Uint8Array), new Date(cfg.now?.() ?? Date.now()))
+    if (!k.ok) throw new NotDoneError(k.why)
+    return { result: { file: k.file.id, name: k.file.name, bytes: k.file.size }, label: 'private', outsideText: false }
+  }
+  const make = (type: 'word' | 'excel' | 'slides' | 'pdf') => async (a: { name: string }, ctx: ToolContext): Promise<ToolOutcome> => made(ctx, a.name, (await work({ do: 'make', type, spec: a }, ctx)).bytes)
+  const change = async (ctx: ToolContext, what: 'merge' | 'pages' | 'rotate' | 'mark' | 'fill', ids: readonly string[], called: string, options: unknown): Promise<ToolOutcome> => {
+    const files = await Promise.all(ids.map((id) => pdf(ctx, id)))
+    return made(ctx, called, (await work({ do: 'pdf', what, files: files.map((f) => f.bytes), options }, ctx)).bytes)
+  }
+
+  return [
+    {
+      id: 'files', name: 'Files in this job',
+      actions: {
+        list: defineAction({
+          risk: 'R', describe: 'List the files in this job: attached, fetched or made.', args: z.strictObject({}), summary: () => 'List the files in this job',
+          run: async (_a, ctx) => ({ result: (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: f.id, name: f.name, bytes: f.size, from: f.source })), label: 'private', outsideText: true }),
+        }),
+        read: defineAction({
+          risk: 'R', describe: 'Read the words of a file (PDF, Word, Excel, PowerPoint, text). Long files come in parts: ask again with `next`.',
+          args: z.strictObject({ file: fileId, from: z.number().int().min(0).describe('0 to start') }), summary: () => 'Read a file',
+          run: async (a, ctx) => {
+            const f = await get(ctx, a.file)
+            const w = await wordsOf(ctx, f)
+            const part = w.text.slice(a.from, a.from + PART)
+            const next = a.from + PART < w.text.length ? a.from + PART : null
+            return { result: { name: f.name, text: part, characters: w.text.length, next, ...(w.notes.length > 0 ? { warnings: w.notes } : {}) }, label: 'private', outsideText: true }
+          },
+        }),
+      },
+    },
+    {
+      id: 'docs', name: 'Make documents',
+      actions: {
+        word: defineAction({ risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
+        pdf: defineAction({ risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
+        excel: defineAction({ risk: 'D', describe: 'Make an Excel file. Give numbers as numbers, and use formulas for totals.', args: excelArgs, summary: (a) => `Make the Excel file "${a.name}"`, run: make('excel') }),
+        slides: defineAction({ risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: make('slides') }),
+        compare: defineAction({
+          risk: 'R', describe: 'Show what changed between two files, line by line.', args: z.strictObject({ before: fileId, after: fileId }), summary: () => 'Compare two files',
+          run: async (a, ctx) => {
+            const [b, c] = [await wordsOf(ctx, await get(ctx, a.before)), await wordsOf(ctx, await get(ctx, a.after))]
+            const all = (await work({ do: 'compare', a: b.text, b: c.text }, ctx)).changes as unknown[]
+            return { result: { changes: all.slice(0, MAX_CHANGES), total: all.length }, label: 'private', outsideText: true }
+          },
+        }),
+      },
+    },
+    {
+      id: 'pdf', name: 'Work on PDFs',
+      actions: {
+        merge: defineAction({ risk: 'D', describe: 'Join PDFs, in this order.', args: z.strictObject({ files: z.array(fileId).min(2).max(50), name }), summary: (a) => `Join ${a.files.length} PDFs into "${a.name}"`, run: (a, ctx) => change(ctx, 'merge', a.files, a.name, {}) }),
+        pages: defineAction({ risk: 'D', describe: 'Make a PDF from chosen pages, in this order. Use it to split, drop or reorder pages.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000), name }), summary: (a) => `Take ${a.pages.length} pages into "${a.name}"`, run: (a, ctx) => change(ctx, 'pages', [a.file], a.name, { pages: a.pages }) }),
+        rotate: defineAction({ risk: 'D', describe: 'Turn pages clockwise. `pages` null = all.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000).nullable(), turn: z.union([z.literal(90), z.literal(180), z.literal(270)]), name }), summary: (a) => `Turn pages in "${a.name}"`, run: (a, ctx) => change(ctx, 'rotate', [a.file], a.name, { pages: a.pages, turn: a.turn }) }),
+        mark: defineAction({ risk: 'D', describe: 'Print a word across each page, such as DRAFT, and/or page numbers.', args: z.strictObject({ file: fileId, text: z.string().max(60).describe('Empty for none'), numbers: z.boolean(), name }), summary: (a) => `Mark the pages of "${a.name}"`, run: (a, ctx) => change(ctx, 'mark', [a.file], a.name, { text: a.text, numbers: a.numbers }) }),
+        fields: defineAction({
+          risk: 'R', describe: 'List the boxes of a PDF form.', args: z.strictObject({ file: fileId }), summary: () => 'Look at a PDF form',
+          run: async (a, ctx) => ({ result: (await work({ do: 'fields', bytes: (await pdf(ctx, a.file)).bytes }, ctx)).fields, label: 'private', outsideText: true }),
+        }),
+        fill: defineAction({ risk: 'D', describe: 'Fill the boxes of a PDF form into a new file. Ticks are "yes" or "no". Use only values you were given.', args: z.strictObject({ file: fileId, values: z.record(z.string().max(200), z.string().max(4000)), name }), summary: (a) => `Fill in the PDF form "${a.name}"`, run: (a, ctx) => change(ctx, 'fill', [a.file], a.name, { values: a.values }) }),
+      },
+    },
+  ]
+}

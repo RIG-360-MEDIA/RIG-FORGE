@@ -14,9 +14,11 @@ import bcrypt from 'bcryptjs'
 import { Gate } from '../../lib/coworkers/gate'
 import { ModelDoor, type ModelReply } from '../../lib/coworkers/model-door'
 import { defFor, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
+import { Office } from '../../lib/coworkers/office'
 import { Runner } from '../../lib/coworkers/runner'
 import { teamTool } from '../../lib/coworkers/team'
 import { ToolRegistry } from '../../lib/coworkers/tools'
+import { fileTools } from '../../lib/coworkers/tools-files'
 import { staffOf } from '../../lib/coworkers/staff'
 import { Worker } from '../../lib/coworkers/worker'
 import { freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
@@ -49,7 +51,7 @@ before(async () => {
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
              VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true)`)
   const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
-  const registry = new ToolRegistry([...officeTools(office, effects), teamTool(t.db, mayAsk, Date.now, nameOf)])
+  const registry = new ToolRegistry([...officeTools(office, effects).filter((x) => x.id !== 'files'), ...fileTools({ db: t.db, office: new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }) }), teamTool(t.db, mayAsk, Date.now, nameOf)])
   const gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => problems.push(`job ${id}: ${String(e)}`) })
@@ -93,6 +95,11 @@ function script(who: string, goal: string, turn: number, last: string): ModelRep
   const say = (text: string): ModelReply => ({ text, toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 })
   const use = (name: string, args: unknown): ModelReply => ({ text: '', finish: 'tool-calls', tokensIn: 1, tokensOut: 1, toolCalls: [{ id: 'x', name, args: JSON.stringify(args) }] })
   if (/What is next/.test(last)) return say('Next is the drawing set. Send me the plot number and I will start.')
+  if (/You make documents/.test(who)) {
+    if (turn === 0) return use('files__read', { file: /(\S+) "site notes/.exec(goal)![1], from: 0 })
+    if (turn === 1) return use('docs__word', { name: 'Site report', title: 'Site report', letterhead: null, blocks: [{ kind: 'text', text: JSON.parse(last.slice(last.indexOf('{'), last.lastIndexOf('}') + 1)).text }] })
+    return say('Site report.docx is ready. The fee is missing from your notes, so I left it out.')
+  }
   if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
   if (turn === 0) return use('forms__look', { form: 'permit' })
   if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
@@ -224,4 +231,32 @@ test('other people, other firms, other websites and stale screens get nothing', 
   }
   assert.equal(effects.length, 0)
   assert.ok(!log.includes('private goal 77'), 'job text is not in the server log')
+})
+
+test('files: attach, see problems plainly, get a made Word file back, and nobody else can fetch it', { skip, timeout: 240_000 }, async () => {
+  const { page, ctx } = await signIn('asha')
+  await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
+  await page.getByRole('button', { name: 'Documents' }).click()
+  const pick = page.getByLabel('Files to attach')
+  await pick.setInputFiles([{ name: 'site notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Plot P-412. Setback 3 m.') }, { name: 'virus.pdf', mimeType: 'application/pdf', buffer: Buffer.from('MZ\0\0') }])
+  await page.getByText('Not a kind of file coworkers can use.').waitFor({ timeout: 60_000 })
+  await page.getByLabel('What should get done?').fill('Write up the site notes')
+  await shot(page, '7-attach')
+  await page.getByRole('button', { name: 'Remove virus.pdf' }).click()
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const talk = page.getByLabel('Conversation')
+  await talk.getByText('Site report.docx is ready.').waitFor({ timeout: 90_000 })
+  assert.equal(await talk.getByRole('link', { name: 'Download site notes.txt' }).count(), 1)
+  await shot(page, '8-made-file')
+  const [saved] = await Promise.all([page.waitForEvent('download'), talk.getByRole('link', { name: 'Download Site report.docx' }).click()])
+  assert.equal(saved.suggestedFilename(), 'Site report.docx')
+  const { default: mammoth } = await import('mammoth')
+  assert.match((await mammoth.extractRawText({ path: (await saved.path())! })).value, /Plot P-412\. Setback 3 m\./)
+  const url = saved.url()
+  const res = await ctx.request.get(url)
+  assert.deepEqual([res.status(), res.headers()['content-type'], res.headers()['x-content-type-options'], res.headers()['cache-control']], [200, 'application/octet-stream', 'nosniff', 'no-store'])
+  for (const id of ['ravi', 'zoya']) assert.equal((await (await signIn(id)).ctx.request.get(url)).status(), 404, id)
+  // Another site, a file that is too big, and the wrong kind of request.
+  const send = (headers: Record<string, string>, data: Buffer) => ctx.request.post(`${ORIGIN}/api/coworkers/files`, { headers: { 'content-type': 'application/octet-stream', 'x-file-name': 'a.txt', origin: ORIGIN, ...headers }, data }).then((r) => r.status())
+  assert.deepEqual([await send({ origin: 'https://evil.example' }, Buffer.from('x')), await send({}, Buffer.alloc(20 * 1024 * 1024 + 1, 97)), await send({ 'content-type': 'text/plain' }, Buffer.from('x')), await send({ 'x-file-name': '%E0%A4%A' }, Buffer.from('x'))], [403, 413, 415, 200])
 })

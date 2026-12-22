@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 
 import { typedAddresses } from './chat'
 import type { CoworkerDb, Query } from './db'
+import { attach, jobFiles, type FileView } from './files'
 import { rememberKnown, type ActionRow } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import type { Person } from './passkeys'
@@ -35,8 +36,10 @@ export interface WaitingView {
 }
 /** `read` is false while the coworker has not reached the person's message yet. */
 export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean }
-export interface JobView extends JobLine { messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
-export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'too-many-jobs' | 'empty'
+export interface JobView extends JobLine { files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
+export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'too-many-jobs' | 'empty' | 'files-not-found'
+
+class NoFiles extends Error {}
 
 interface JobDb { id: string; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; createdAt: Date }
@@ -62,11 +65,12 @@ export class Desk {
     return rows.map((m) => ({ id: m.id, name: m.name, private: m.isPrivate }))
   }
 
-  async start(who: Person, input: { goal: string; coworkerId: string; modelId: string }): Promise<{ ok: true; id: string } | { ok: false; why: StartFailure }> {
+  async start(who: Person, input: { goal: string; coworkerId: string; modelId: string; files?: readonly string[] }): Promise<{ ok: true; id: string } | { ok: false; why: StartFailure }> {
     const goal = input.goal.trim()
     if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
     if (!findCoworker(input.coworkerId)) return { ok: false, why: 'no-such-coworker' }
-    return this.cfg.db.tx(async (q) => {
+    const files = input.files ?? []
+    return this.cfg.db.tx<{ ok: true; id: string } | { ok: false; why: StartFailure }>(async (q) => {
       await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
       const model = await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, who.orgId, input.modelId)
       if (model.length === 0) return { ok: false, why: 'no-such-model' }
@@ -77,12 +81,13 @@ export class Desk {
       await q(
         `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps")
          VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int)`,
-        id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), labelRank(labelOfTyped(goal)), JOB_STEPS,
+        id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), JOB_STEPS,
       )
+      if (!(await attach(q, who, id, null, files))) throw new NoFiles() // takes the new job back
       await rememberKnown(q, who.orgId, id, typedAddresses(goal))
       await appendRecord(q, { orgId: who.orgId, event: 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
       return { ok: true, id }
-    })
+    }).catch((e: unknown) => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' as const }; throw e })
   }
 
   async jobs(who: Person): Promise<JobLine[]> {
@@ -110,6 +115,7 @@ export class Desk {
       const waiting = await waitingRows(q, who, id)
       const said = await q<{ id: string; role: MessageView['role']; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, who.orgId, id)
       return {
+        files: await jobFiles(q, who.orgId, id),
         messages: said.map((m) => ({ id: m.id, role: m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
         ...line(j), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText, waiting: waiting.map(card),
         steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool })),
