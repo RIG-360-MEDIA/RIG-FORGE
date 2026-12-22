@@ -19,7 +19,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
-  'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'gives.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
+  'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
   'web.ts': ['@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
   // The only file that may open a connection: the model door and web tools go through its address checks.

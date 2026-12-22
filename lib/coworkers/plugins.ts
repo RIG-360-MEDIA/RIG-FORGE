@@ -15,7 +15,7 @@ import { appendRecord } from './record'
 import { RISKS, type Risk } from './tools'
 
 export type PluginKind = 'mcp' | 'service' | 'social'
-export interface PluginAction { name: string; describe: string; schema: Record<string, unknown>; risk: Risk; on: boolean; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path?: string }
+export interface PluginAction { name: string; describe: string; schema: Record<string, unknown>; /** What comes back, in short. */ gives?: string; risk: Risk; on: boolean; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path?: string }
 export interface Plugin {
   id: string; organizationId: string; kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>
   actions: PluginAction[]; seen: PluginAction[] | null; status: 'checking' | 'review' | 'on' | 'off' | 'changed'; statusReason: string | null; version: number; older: Array<{ version: number; actions: PluginAction[] }>
@@ -44,7 +44,7 @@ export function argsOf(schema: Record<string, unknown>): z.ZodType<Record<string
   }
 }
 
-const same = (a: PluginAction): unknown => ({ name: a.name, describe: a.describe, schema: a.schema, method: a.method ?? null, path: a.path ?? null })
+const same = (a: PluginAction): unknown => ({ name: a.name, describe: a.describe, schema: a.schema, gives: a.gives ?? null, method: a.method ?? null, path: a.path ?? null })
 export const fingerprint = (actions: readonly PluginAction[]): string => createHash('sha256').update(canonicalJson(actions.map(same))).digest('hex')
 /** The accepted actions that are gone or read differently now. New ones do not matter: nobody accepted them. */
 export function changedActions(accepted: readonly PluginAction[], now: readonly PluginAction[]): string[] {
@@ -52,7 +52,7 @@ export function changedActions(accepted: readonly PluginAction[], now: readonly 
 }
 
 const actionShape = z.object({
-  name: z.string().regex(ACTION_NAME), describe: z.string().min(1).max(1000), schema: z.record(z.string(), z.unknown()), risk: z.enum(RISKS), on: z.boolean(),
+  name: z.string().regex(ACTION_NAME), describe: z.string().min(1).max(1000), schema: z.record(z.string(), z.unknown()), gives: z.string().max(300).optional(), risk: z.enum(RISKS), on: z.boolean(),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(), path: z.string().regex(/^\/[^\s?#\\]{0,300}$/).refine((p) => !p.split('/').includes('..')).optional(),
 }).strict()
 /** Null when anything in the list cannot be used safely. */
@@ -185,6 +185,14 @@ export class Plugins {
   }
 
   // The rest is for the worker only.
+
+  /** What this very call was asked for the last time it was made in this job. */
+  async askedBefore(orgId: string, jobId: string, call: { tool: unknown; action: string; details: unknown }): Promise<unknown> {
+    const rows = await this.cfg.db.tx((q) => q<{ args: { tool?: unknown; action?: unknown; details?: unknown }; result: { keep?: unknown } }>(
+      `SELECT "args","result" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'added' AND "status" = 'failed' AND "reason" = 'tool-asks' ORDER BY "createdAt" DESC, "id" DESC LIMIT 20`, orgId, jobId))
+    const want = canonicalJson(call)
+    return rows.find((r) => canonicalJson({ tool: r.args.tool, action: r.args.action, details: r.args.details }) === want)?.result.keep ?? null
+  }
 
   usable(orgId: string): Promise<Plugin[]> {
     return this.cfg.db.tx((q) => q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "status" = 'on' ORDER BY "createdAt", "id"`, orgId))

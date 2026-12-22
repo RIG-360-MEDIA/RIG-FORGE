@@ -84,6 +84,9 @@ export function asData(value: unknown, more: { step?: string; canRead?: boolean;
 
 /** What to do after a known fault. The first part of the reason is enough: tools add details after a colon. */
 const NEXT: ReadonlyArray<[RegExp, string]> = [
+  [/^tool-said/, 'Read what the tool says below. If it is about the details, correct them and try once more. If not, go on without it and say so.'],
+  [/^tool-asks/, 'The tool stopped to ask something. If you know the answer from the person, call the same again with the same details and put it in `answers`. If not, ask the person first. Never make an answer up.'],
+  [/^nothing-asked/, 'Leave out `answers`: this tool asked for nothing, or the details are not the same as before.'],
   [/^timeout|not-answering|search-not-working|^no-answer$|answered-5/, 'It may work later. Try once more, or another way.'],
   [/page-not-there|page-not-reached/, 'Search for the page again instead of guessing its address.'],
   [/page-refused|page-not-allowed|robots/, 'This site does not let programs read it. Use another source, or ask the person to open it.'],
@@ -100,11 +103,13 @@ export const nextMove = (why: string): string => NEXT.find(([w]) => w.test(why))
 
 interface About { step: string; gateName: string; parameters: Record<string, unknown>; canRead: boolean; shown?: number }
 
+const toolSaid = (said: string | undefined): string => (said ? `\nThe tool said:\n${asData(said, { shown: 4000 })}` : '')
+
 export function describe(a: GateAnswer, o: About): string {
   switch (a.status) {
     case 'done': return o.gateName.startsWith('person.') ? answered(a.result) : `Done (step ${o.step}).\n${asData(a.result, o)}`
-    case 'failed': return `It did not work (${a.why}). Nothing was changed. ${nextMove(a.why)}`
-    case 'unsure': return 'Forge cannot tell whether this happened. Do not do it again. Tell the person to check.'
+    case 'failed': return `It did not work (${a.why}). Nothing was changed. ${nextMove(a.why)}${toolSaid(a.said)}`
+    case 'unsure': return `Forge cannot tell whether this happened. Do not do it again. Tell the person to check.${toolSaid(a.said)}`
     case 'waiting': return 'Waiting for a yes.'
     case 'refused': return refused(a, o)
   }

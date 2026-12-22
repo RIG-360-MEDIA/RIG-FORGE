@@ -12,7 +12,7 @@ import { appendRecord, cutText } from './record'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { isRecord, readable } from './words'
-import { NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
+import { NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
   /** Told when a tool gave something else than it says it gives. The work goes on. */
@@ -49,8 +49,9 @@ export type GateAnswer =
   | { status: 'waiting'; actionId: string; why: string }
   /** `words`: what the person wrote with their no. */
   | { status: 'refused'; actionId: string | null; why: string; message: string; words?: string; at?: string }
-  | { status: 'failed'; actionId: string; why: string; at?: string }
-  | { status: 'unsure'; actionId: string; at?: string }
+  /** `said`: the tool's own words about it. Outside text, so only ever shown as data. */
+  | { status: 'failed'; actionId: string; why: string; said?: string; at?: string }
+  | { status: 'unsure'; actionId: string; said?: string; at?: string }
 
 export interface JobRow {
   id: string
@@ -94,6 +95,7 @@ export const DEFAULT_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000
 export const DEFAULT_TOOL_TIMEOUT_MS = 2 * 60 * 1000
 const MAX_ARGS_CHARS = 256 * 1024
 const MAX_RESULT_CHARS = 1024 * 1024
+const MAX_SAID = 4000
 /** Actions may only start while a job is in one of these. */
 const REQUEST_STATES = ['planning', 'working']
 const EXECUTE_STATES = ['planning', 'working', 'waiting']
@@ -235,9 +237,10 @@ export class Gate {
         return def.run(action.args, ctx)
       })
     } catch (err) {
-      const notDone = err instanceof NotDoneError || !begun || !hasEffect(def.risk)
-      const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : 'tool-error'
-      return this.finish(action, job, notDone ? 'failed' : 'unsure', why, null)
+      const said = err instanceof ToolSaid ? err : null
+      const notDone = err instanceof NotDoneError || said?.happened === 'no' || !begun || !hasEffect(def.risk)
+      const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : said ? (said.keep ? 'tool-asks' : 'tool-said') : 'tool-error'
+      return this.finish(action, job, notDone ? 'failed' : 'unsure', why, said ? { result: { said: said.said.slice(0, MAX_SAID), keep: said.keep }, label: 'private', outsideText: true } : null)
     } finally {
       outer?.removeEventListener('abort', stop)
     }
@@ -434,6 +437,8 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
   return `Check: ${issues.slice(0, 5).map((i) => `${i.path.map(String).join('.') || 'details'} (${i.message})`).join('; ')}`.slice(0, 400)
 }
 
+const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
+
 function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'>): GateAnswer {
   const why = a.reason ?? a.status
   const ended = a.finishedAt ?? a.createdAt
@@ -446,9 +451,9 @@ function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'wo
     case 'running':
       return { status: 'waiting', actionId: a.id, why }
     case 'failed':
-      return { status: 'failed', actionId: a.id, why, ...at }
+      return { status: 'failed', actionId: a.id, why, ...saidOf(a.result), ...at }
     case 'unsure':
-      return { status: 'unsure', actionId: a.id, ...at }
+      return { status: 'unsure', actionId: a.id, ...saidOf(a.result), ...at }
     case 'refused':
       return { ...refusal(a.id, why, why in REFUSALS ? `Never allowed: ${REFUSALS[why as RefusalId]}.` : 'Not allowed.'), ...at }
     // Not "job-…": the person may have gone on with the job since, and then the coworker must simply hear of it.

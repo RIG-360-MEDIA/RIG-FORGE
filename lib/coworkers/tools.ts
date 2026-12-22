@@ -82,6 +82,12 @@ export function defineAction<A>(def: ActionDef<A>): ActionDef<never> {
   return def as unknown as ActionDef<never>
 }
 
+/** The tool answered with a fault in its own words. They are outside text: the coworker sees them as data. `keep` is for the tool itself, never for the model. */
+export class ToolSaid extends Error {
+  override readonly name = 'ToolSaid'
+  constructor(readonly happened: 'no' | 'not-sure', readonly said: string, readonly keep: unknown = null) { super('tool-said') }
+}
+
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/
 
 export class ToolRegistry {
