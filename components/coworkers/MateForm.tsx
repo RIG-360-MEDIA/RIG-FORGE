@@ -17,7 +17,7 @@ export default function MateForm({ id, onDone }: { id: string | null; onDone: (i
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    api<Mates>('mates').then((d) => { setData(d); setM(d.mine.find((x) => x.id === id) ?? EMPTY) }, (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.'))
+    api<Mates>('mates').then((d) => { setData(d); const had = d.mine.find((x) => x.id === id); if (had) setM(had) /* a new one keeps what was typed while this loaded */ }, (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.'))
   }, [id])
   const act = async (fn: () => Promise<string | null>) => {
     setBusy(true)

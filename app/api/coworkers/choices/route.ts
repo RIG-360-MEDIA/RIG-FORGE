@@ -10,5 +10,6 @@ export const GET = route(async (c) => ({
   models: await c.desk.models(c.who.orgId),
   projects: await c.desk.projects(c.who),
   isAdmin: await new Notes({ db: c.db }).isAdmin(c.who),
+  canHear: c.speech !== null,
   devices: await c.passkeys.list(c.who),
 }))

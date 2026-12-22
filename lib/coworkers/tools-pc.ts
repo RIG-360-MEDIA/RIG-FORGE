@@ -31,7 +31,7 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
   const look = { label: 'private' as const, outsideText: true }
   const changed = { label: 'private' as const, outsideText: false }
   return [{
-    id: 'pc', name: 'Your folders',
+    id: 'pc', name: 'Your folders', oneAtATime: true,
     actions: {
       list: defineAction({
         risk: 'R', describe: 'List a folder on the person’s PC. null = the folders you may use.', args: z.strictObject({ folder: z.string().max(240).nullable() }), summary: (a) => (a.folder ? `Look in ${a.folder}` : 'See which folders you may use'),

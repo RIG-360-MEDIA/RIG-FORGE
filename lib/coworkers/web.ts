@@ -15,17 +15,21 @@ import { prismaCoworkerDb, type CoworkerDb } from './db'
 import { Desk } from './desk'
 import { Link, type SignedRequest } from './link'
 import { Passkeys, type Person } from './passkeys'
+import type { SpeechPlace } from './speech'
 import { staffOf } from './staff'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
 const MAX_RESULT_BODY = 1024 * 1024
 
-export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb }
+export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb; speech: SpeechPlace | null }
 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '' })
 const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
+
+/** The speech program on our own machine. Without it the page shows no microphone. */
+const speechPlace = (): SpeechPlace | null => { const [url, key] = [process.env.COWORKERS_SPEECH_URL ?? '', process.env.COWORKERS_SPEECH_KEY ?? '']; return /^https?:\/\//.test(url) && key !== '' ? { url, key } : null }
 
 type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>, request: NextRequest) => Promise<NextResponse | unknown>
 
@@ -75,7 +79,7 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
     const fresh = Date.now() - signedInAt < FRESH_SIGN_IN_MS
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
-    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db }
+    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechPlace() }
     try {
       const out = await handler(c, body, ctx?.params ?? {}, request)
       const res = out instanceof Response ? (out as NextResponse) : successResponse(out)

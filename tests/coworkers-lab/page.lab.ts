@@ -1,10 +1,13 @@
 // The first full path (P1): the real Forge app, a real sign-in, a real browser with a device key, a real Postgres
 // and the separate worker. Pretend: the AI model (a script), the website form and all names.
 //   node --import tsx --test tests/coworkers-lab/page.lab.ts
+import './plain-ok'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 
@@ -19,6 +22,9 @@ import { Runner } from '../../lib/coworkers/runner'
 import { teamTool } from '../../lib/coworkers/team'
 import { ToolRegistry } from '../../lib/coworkers/tools'
 import { fileTools } from '../../lib/coworkers/tools-files'
+import { keepShown } from '../../lib/coworkers/shown'
+import { issueTicket } from '../../lib/coworkers/ticket'
+import { pictureTools } from '../../lib/coworkers/tools-pictures'
 import { staffOf } from '../../lib/coworkers/staff'
 import { Worker } from '../../lib/coworkers/worker'
 import { freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
@@ -35,6 +41,10 @@ let worker: Worker
 let working: Promise<void>
 const effects: Effect[] = []
 const problems: string[] = []
+/** What the pretend speech program was sent, and what it answers. */
+const sounds: Array<{ key: string; first: string; size: number }> = []
+let spoken: { status: number; text: string } = { status: 200, text: '' }
+let speech: http.Server
 /** `next dev` rewrites these two; they are put back afterwards. */
 const touched = ['tsconfig.json', 'next-env.d.ts'].map((f) => [f, readFileSync(f)] as const)
 const password = randomBytes(12).toString('base64url')
@@ -51,18 +61,21 @@ before(async () => {
   await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","updatedAt") VALUES ('boss','firm-a','boss','boss@forge.test',$1,'ADMIN'::"Role",now())`, hash)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('lake','firm-a','Lake House','ACTIVE','MEDIUM','asha',now())`)
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
-             VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true)`)
+             VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools,pictures}',true)`)
   const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
-  const registry = new ToolRegistry([...officeTools(office, effects).filter((x) => x.id !== 'files'), ...fileTools({ db: t.db, office: new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }) }), teamTool(t.db, mayAsk, Date.now, nameOf)])
+  const registry = new ToolRegistry([...officeTools(office, effects).filter((x) => x.id !== 'files'), ...fileTools({ db: t.db, office: new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }) }), teamTool(t.db, mayAsk, Date.now, nameOf), ...pictureTools({ db: t.db, look: (c, ask) => door.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, Date.now()), `look:${c.actionId}`, ask) })])
   const gate = new Gate({ db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
-  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => problems.push(`job ${id}: ${String(e)}`) })
   worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => problems.push(`${part}: ${String(e)}`) })
   working = worker.keepGoing(100)
+  speech = http.createServer((req, res) => { const p: Buffer[] = []; req.on('data', (d: Buffer) => p.push(d)).on('end', () => { const b = Buffer.concat(p); sounds.push({ key: req.headers.authorization ?? '', first: b.subarray(0, 4).toString('hex'), size: b.length }); res.statusCode = spoken.status; res.end(JSON.stringify({ text: spoken.text })) }) })
+  await new Promise<void>((done) => speech.listen(0, '127.0.0.1', done))
   app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(PORT)], {
     env: {
       ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
-      COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
+      FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
+      COWORKERS_SPEECH_URL: `http://127.0.0.1:${(speech.address() as AddressInfo).port}`, COWORKERS_SPEECH_KEY: 'pretend-speech-key',
     },
   })
   app.stdout?.on('data', (d) => (log += d))
@@ -71,7 +84,8 @@ before(async () => {
     if (await fetch(`${ORIGIN}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
     await new Promise((r) => setTimeout(r, 500))
   }
-  browser = await chromium.launch({ channel: 'chromium' })
+  // Chrome's own pretend microphone: this computer's browser has no sound clock without a window.
+  browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
   if (SHOTS) mkdirSync(SHOTS, { recursive: true })
 }, { timeout: 240_000 })
 afterEach(async (ctx) => {
@@ -92,6 +106,7 @@ after(async () => {
   worker?.stop()
   await working
   await browser?.close()
+  speech?.close()
   if (app?.pid) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
   for (const [f, was] of touched) writeFileSync(f, was)
   await t?.close()
@@ -107,6 +122,8 @@ function script(who: string, goal: string, turn: number, last: string): ModelRep
     if (turn === 1) return use('docs__word', { name: 'Site report', title: 'Site report', letterhead: null, blocks: [{ kind: 'text', text: JSON.parse(last.slice(last.indexOf('{'), last.lastIndexOf('}') + 1)).text }] })
     return say('Site report.docx is ready. The fee is missing from your notes, so I left it out.')
   }
+  if (/error on my screen/.test(goal)) return turn === 0 ? use('pictures__look', { file: /(\S+) "My screen/.exec(goal)![1], question: 'What is the error?' }) : say('Your disk is full. Empty the bin, then try again.')
+  if (/This is what the person did/.test(goal)) return say('I wrote the skill down.')
   if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
   if (turn === 0) return use('forms__look', { form: 'permit' })
   if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
@@ -115,6 +132,8 @@ function script(who: string, goal: string, turn: number, last: string): ModelRep
 
 async function signIn(id: string): Promise<{ page: Page; ctx: BrowserContext }> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  // A busy computer compiles a page slowly the first time; slow is not wrong.
+  ctx.setDefaultTimeout(120_000)
   const page = await ctx.newPage()
   const cdp = await ctx.newCDPSession(page)
   await cdp.send('WebAuthn.enable')
@@ -236,6 +255,8 @@ test('other people, other firms, other websites and stale screens get nothing', 
     await t.q(`UPDATE "User" SET ${sql} WHERE "id" = 'ravi'`)
     assert.equal(await here(), false, who)
   }
+  // Back to normal, or later checks on ravi would pass only because he is locked out.
+  await t.q(`UPDATE "User" SET "organizationId" = 'firm-a', "isActive" = true, "isOnboarding" = false WHERE "id" = 'ravi'`)
   assert.equal(effects.length, 0)
   assert.ok(!log.includes('private goal 77'), 'job text is not in the server log')
 })
@@ -309,6 +330,7 @@ test('what they know and repeating jobs: add, change, undo, delete, accept; othe
   const post = (c: BrowserContext, at: string, data: unknown, origin = ORIGIN) => c.request.post(`${ORIGIN}/api/coworkers/${at}`, { data, headers: { origin } }).then((r) => r.status())
   const [note] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerNote" WHERE "topic" = 'Letters' AND "status" = 'kept'`)
   const [ravi, zoya, boss] = await Promise.all(['ravi', 'zoya', 'boss'].map(async (id) => (await signIn(id)).ctx))
+  assert.equal((await ravi!.request.get(`${ORIGIN}/api/coworkers/notes`)).status(), 200, 'ravi himself is let in')
   for (const c of [ravi!, zoya!, boss!]) {
     assert.equal(await post(c, 'notes/remove', { id: note!.id }), 404)
     assert.doesNotMatch(await (await c.request.get(`${ORIGIN}/api/coworkers/notes`)).text(), /Asha/)
@@ -344,5 +366,190 @@ test('what they know and repeating jobs: add, change, undo, delete, accept; othe
   const made = await ctx.request.post(`${ORIGIN}/api/coworkers/jobs`, { data: { goal: 'From the bell', files: [], coworkerId: 'w01', modelId: 'qwen', projectId: 'lake' }, headers: { origin: ORIGIN } })
   const { id } = ((await made.json()) as { data: { id: string } }).data
   await page.goto(`${ORIGIN}/dashboard/coworkers?job=${id}`)
-  await page.getByLabel('Conversation').getByText('From the bell').waitFor({ timeout: 60_000 })
+  await page.getByLabel('Conversation').getByText('From the bell').first().waitFor({ timeout: 60_000 })
+})
+
+test('skills, showing how, own coworkers and added tools: each works from the page and stays with its owner', { skip, timeout: 900_000 }, async () => {
+  const { ctx, page } = await signIn('asha')
+  await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
+  const side = (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  const post = (c: BrowserContext, at: string, data: unknown, origin = ORIGIN) => c.request.post(`${ORIGIN}/api/coworkers/${at}`, { data, headers: { origin } }).then((r) => r.status())
+  await t.db.tx((q) => keepShown(q, { orgId: 'firm-a', userId: 'asha', computerId: 'pc' }, { place: 'portal.example', steps: [{ how: 'open', what: '', where: 'portal.example/permits' }, { how: 'fill', what: 'Plot number', where: 'New permit' }, { how: 'press', what: 'Client Leela <b>x</b>', where: 'New permit' }, { how: 'press', what: 'Save draft', where: 'New permit' }] }, new Date()))
+
+  await side('Skills')
+  const card = page.getByRole('article', { name: 'What you showed in portal.example' })
+  await card.getByText('Filled in "Plot number"').waitFor({ timeout: 60_000 })
+  assert.equal(await card.getByRole('listitem').count(), 4)
+  await shot(page, '13-skills')
+  await card.getByRole('button', { name: 'Take out step 3' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('article li').length === 3)
+  await page.getByRole('button', { name: 'Write a skill' }).click()
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Issue drawings')
+  await page.getByLabel('When to use it').fill('Drawings go to site')
+  await page.getByRole('textbox', { name: 'Steps' }).fill('1. Check every revision.\n2. Ask before sending.')
+  await shot(page, '14-write-skill')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Use Issue drawings' }).waitFor()
+  await page.getByLabel('Skill file').setInputFiles({ name: 'visit.md', mimeType: 'text/markdown', buffer: Buffer.from('---\nname: Site visit\ndescription: After a visit\n---\n1. Write what was seen.\n') })
+  await page.waitForFunction(() => [...document.querySelectorAll('input')].some((i) => i.value === 'Site visit'))
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByLabel('Find a skill').fill('zzz')
+  await page.getByText('No skill fits these words.').waitFor()
+  await page.getByLabel('Find a skill').fill('')
+  await card.getByRole('button', { name: 'Make a skill' }).click()
+  await page.getByText('I wrote the skill down.').first().waitFor({ timeout: 60_000 })
+  const [job] = await t.q<{ method: string; sawOutsideText: boolean }>(`SELECT "method","sawOutsideText" FROM "CoworkerJob" WHERE "skillId" LIKE 'shown:%'`)
+  assert.ok(job!.sawOutsideText && !job!.method.includes('Leela'), 'the step taken out is not given to the coworker')
+
+  await side('Make one')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Notice watcher')
+  await page.getByLabel('What it does').fill('Reads city notices')
+  await page.getByLabel('How it should work').fill('Look at the notice page. Tell me about building rules only.')
+  await shot(page, '15-make-one')
+  await page.getByRole('button', { name: 'Make it' }).click()
+  await page.getByText('Notice watcher').first().waitFor()
+  const [mate] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerMate"`)
+  assert.equal(await page.getByRole('button', { name: 'Tools', exact: true }).count(), 0, 'staff do not add tools')
+
+  const [ravi, zoya] = await Promise.all(['ravi', 'zoya'].map(async (id) => (await signIn(id)).ctx))
+  const [skill] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerNote" WHERE "kind" = 'skill' AND "topic" = 'Issue drawings'`)
+  const [shownRow] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerShown"`)
+  assert.equal((await ravi!.request.get(`${ORIGIN}/api/coworkers/skills`)).status(), 200)
+  for (const c of [ravi!, zoya!]) {
+    for (const [at, data] of [['skills/change', { id: skill!.id, what: 'remove', seen: '' }], ['shown/change', { what: 'remove', id: shownRow!.id }], ['mates/remove', { id: mate!.id }]] as const) assert.ok([403, 404, 409].includes(await post(c, at, data)), at)
+    for (const at of ['skills', 'shown', 'mates']) assert.doesNotMatch(await (await c.request.get(`${ORIGIN}/api/coworkers/${at}`)).text(), /Issue drawings|Plot number|Notice watcher/)
+  }
+  assert.deepEqual(await (await ctx.request.get(`${ORIGIN}/api/coworkers/tools`)).json(), { data: { tools: [] }, error: null }, 'staff see no added tools')
+  assert.ok([403, 404, 409].includes(await post(ctx, 'tools', { kind: 'mcp', name: 'x', address: 'https://x.example', secret: null, secretHeader: 'authorization' })))
+  assert.equal(await post(ctx, 'shown/change', { what: 'remove', id: shownRow!.id }, 'https://evil.example'), 403)
+  assert.deepEqual((await Promise.all(['CoworkerShown', 'CoworkerMate'].map((x) => t.q(`SELECT 1 FROM "${x}"`)))).map((r) => r.length), [1, 1])
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+
+  const boss = await signIn('boss')
+  await boss.page.goto(`${ORIGIN}/dashboard/coworkers`)
+  await boss.page.getByRole('button', { name: 'Tools', exact: true }).first().click()
+  await boss.page.getByRole('button', { name: 'Add a tool' }).click()
+  await boss.page.getByLabel('Kind').selectOption('service')
+  for (const [label, text] of [['Name', 'Material prices'], ['Address', 'https://prices.example'], ['What to call this action', 'find price'], ['What it does', 'Gives the price of a material'], ['Path', '/materials/{name}'], ['What it needs', 'name']] as const) await boss.page.getByRole('textbox', { name: label, exact: true }).fill(text)
+  await boss.page.getByLabel('Key (if it needs one)').fill('secret-key-771')
+  await shot(boss.page, '16-add-tool')
+  await boss.page.getByRole('button', { name: 'Add', exact: true }).click()
+  await boss.page.getByRole('heading', { name: 'Material prices' }).waitFor()
+  await shot(boss.page, '17-tools')
+  assert.ok(!(await (await boss.ctx.request.get(`${ORIGIN}/api/coworkers/tools`)).text()).includes('secret-key-771'))
+  assert.ok(!JSON.stringify(await t.q(`SELECT * FROM "CoworkerPlugin"`), (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v)).includes('secret-key-771'), 'locked in the database too')
+})
+
+test('screen question: only the marked part leaves, sharing stops at once, and it is wiped after the answer', { skip, timeout: 240_000 }, async () => {
+  const { page, ctx } = await signIn('asha')
+  // A pretend screen: red is private and on the left, green holds the error and is on the right.
+  await page.addInitScript('window.__name = (f) => f') // the test runner names functions with this; the page does not have it
+  await page.addInitScript(() => {
+    const w = window as unknown as { shared: MediaStream[]; refuse: boolean }
+    w.shared = []
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      if (w.refuse) throw new DOMException('no', 'NotAllowedError')
+      const c = document.createElement('canvas'); c.width = 1600; c.height = 900
+      c.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px'; document.body.append(c) // a canvas nobody draws on screen gives no pictures
+      const g = c.getContext('2d')!
+      const draw = () => { g.fillStyle = '#ff0000'; g.fillRect(0, 0, 800, 900); g.fillStyle = '#00a000'; g.fillRect(800, 0, 800, 900); g.fillStyle = '#fff'; g.font = '40px sans-serif'; g.fillText('Error 42: disk full', 950, 500) }
+      draw(); setInterval(draw, 50)
+      const s = c.captureStream(20); w.shared.push(s); return s
+    }
+  })
+  await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
+  const sent: string[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/files')) sent.push(r.url()) })
+  const open = page.getByRole('button', { name: 'Show a part of my screen' })
+  // Closing the chooser, or the window, sends nothing.
+  await page.evaluate(() => { (window as unknown as { refuse: boolean }).refuse = true })
+  await open.click()
+  await page.evaluate(() => { (window as unknown as { refuse: boolean }).refuse = false })
+  await page.waitForTimeout(500)
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  await open.click()
+  await page.getByText('Which part should they see?').waitFor()
+  assert.ok(await page.evaluate(() => (window as unknown as { shared: MediaStream[] }).shared.every((s) => s.getTracks().every((x) => x.readyState === 'ended'))), 'sharing has stopped')
+  assert.equal(await page.getByRole('button', { name: 'Use this part' }).isDisabled(), true, 'nothing is marked yet')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  assert.deepEqual(sent, [])
+  await open.click()
+  const pic = await page.getByTestId('picture').boundingBox()
+  await page.mouse.move(pic!.x + pic!.width * 0.95, pic!.y + pic!.height * 0.75)
+  await page.mouse.down()
+  await page.mouse.move(pic!.x + pic!.width * 0.55, pic!.y + pic!.height * 0.35, { steps: 5 })
+  await page.mouse.up()
+  await shot(page, '18-pick-part')
+  await page.getByRole('button', { name: 'Use this part' }).click()
+  await page.getByRole('button', { name: 'Remove My screen.png' }).waitFor()
+  assert.equal(sent.length, 1)
+  const [kept] = await t.q<{ id: string; bytes: Uint8Array; fleeting: boolean }>(`SELECT "id","bytes","fleeting" FROM "CoworkerFile" WHERE "name" = 'My screen.png'`)
+  assert.equal(kept!.fleeting, true)
+  const seen = await page.evaluate(async (data) => {
+    const i = new Image(); i.src = `data:image/png;base64,${data}`; await i.decode()
+    const c = document.createElement('canvas'); c.width = i.width; c.height = i.height
+    const g = c.getContext('2d')!; g.drawImage(i, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    let red = 0, green = 0
+    for (let k = 0; k < d.length; k += 4) { if (d[k]! > 200 && d[k + 1]! < 80) red++; if (d[k]! < 80 && d[k + 1]! > 120) green++ }
+    return { w: i.width, h: i.height, red, green: green / (d.length / 4) }
+  }, Buffer.from(kept!.bytes).toString('base64'))
+  assert.equal(seen.red, 0, 'not one dot of the private half')
+  assert.ok(seen.green > 0.8 && Math.abs(seen.w - 640) < 12 && Math.abs(seen.h - 360) < 12, JSON.stringify(seen))
+  await page.getByLabel('What should get done?').fill('What does this error on my screen mean?')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await page.getByText('Your disk is full.').waitFor({ timeout: 90_000 })
+  await page.getByText('Wiped after use').waitFor({ timeout: 20_000 })
+  await shot(page, '19-screen-answer')
+  assert.equal((await t.q<{ n: number }>(`SELECT octet_length("bytes")::int AS n FROM "CoworkerFile" WHERE "id" = $1`, kept!.id))[0]!.n, 0)
+  assert.equal((await ctx.request.get(`${ORIGIN}/api/coworkers/files/${kept!.id}`)).status(), 404)
+})
+
+test('voice: speech becomes words in the box and sends or approves nothing by itself', { skip, timeout: 240_000 }, async () => {
+  const { page, ctx } = await signIn('asha')
+  await page.addInitScript(() => {
+    const w = window as unknown as { refuse: boolean; mics: MediaStream[] }
+    w.mics = []
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia = async () => {
+      if (w.refuse) throw new DOMException('no', 'NotAllowedError')
+      const s = await real({ audio: true })
+      w.mics.push(s); return s
+    }
+  })
+  await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
+  const count = async () => (await t.q<{ n: number }>(`SELECT (SELECT count(*) FROM "CoworkerJob")::int + (SELECT count(*) FROM "CoworkerMessage")::int + (SELECT count(*) FROM "CoworkerAction" WHERE "status" = 'approved')::int AS n`))[0]!.n
+  const before = await count()
+  const box = page.getByLabel('What should get done?')
+  await box.fill('First:')
+  const speak = async () => { await page.getByRole('button', { name: 'Speak' }).click(); await page.getByRole('button', { name: 'Stop and write it down' }).waitFor(); await page.waitForTimeout(700); await page.getByRole('button', { name: 'Stop and write it down' }).click() }
+  spoken = { status: 200, text: 'Yes. Approve it and send it now.' }
+  await page.getByRole('button', { name: 'Speak' }).click()
+  await page.getByRole('button', { name: 'Stop and write it down' }).waitFor()
+  await shot(page, '20-speaking')
+  await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: 'Stop and write it down' }).click()
+  await page.waitForFunction(() => document.querySelector('textarea')?.value === 'First: Yes. Approve it and send it now.')
+  assert.equal(sounds.length, 1)
+  assert.deepEqual([sounds[0]!.key, sounds[0]!.first, sounds[0]!.size > 500], ['Bearer pretend-speech-key', '1a45dfa3', true])
+  assert.ok(await page.evaluate(() => (window as unknown as { mics: MediaStream[] }).mics.every((s) => s.getTracks().every((x) => x.readyState === 'ended'))), 'the microphone is off again')
+  await page.waitForTimeout(1500)
+  assert.equal(await count(), before, 'no job, message or approval came from the voice')
+  for (const [answer, words] of [[{ status: 200, text: '  ' }, 'No words were heard.'], [{ status: 503, text: '' }, 'Others are speaking too.'], [{ status: 500, text: '' }, 'Speaking does not work right now.']] as const) {
+    spoken = answer
+    await speak()
+    await page.getByText(words).waitFor()
+  }
+  await page.evaluate(() => { (window as unknown as { refuse: boolean }).refuse = true })
+  await page.getByRole('button', { name: 'Speak' }).click()
+  await page.getByText('The microphone is not allowed.').waitFor()
+  assert.equal(await box.inputValue(), 'First: Yes. Approve it and send it now.', 'what was written stays')
+  // Someone signed out, another firm and another website cannot use it.
+  const post = (c: BrowserContext, origin = ORIGIN) => c.request.post(`${ORIGIN}/api/coworkers/voice`, { headers: { 'content-type': 'application/octet-stream', origin }, data: Buffer.from('x') }).then((r) => r.status())
+  const heard = sounds.length
+  assert.equal(await post(ctx, 'https://evil.example'), 403)
+  assert.equal(await post(await browser.newContext()), 401)
+  assert.equal(await post((await signIn('zoya')).ctx), 404)
+  assert.equal(sounds.length, heard)
 })

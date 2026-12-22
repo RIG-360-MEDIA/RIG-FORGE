@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowUp, Plus } from 'lucide-react'
+import { ArrowUp, Plus, ScreenShare } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
@@ -8,17 +8,23 @@ import { cn } from '@/components/ui/cn'
 import { sendFile } from './api'
 import css from './coworkers.module.css'
 import { Waiting } from './FileCard'
+import Mic from './Mic'
+import ScreenPick, { takePicture } from './ScreenPick'
 
-interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; onSend: (text: string, files: string[]) => Promise<boolean>; start?: { text: string } | null; children?: ReactNode }
+interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[]) => Promise<boolean>; start?: { text: string } | null; children?: ReactNode }
 interface Added { key: number; name: string; size: number; id: string | null; problem: string | null }
 const MAX_FILES = 10
 const TYPES = '.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.xml,.png,.jpg,.jpeg'
 
 /** One line that grows. Enter sends; Shift and Enter starts a new line. Words and files stay if sending fails. */
-export default function Composer({ label, hint, max, disabled = false, onSend, start = null, children }: ComposerProps) {
+export default function Composer({ label, hint, max, disabled = false, canHear = false, onSend, start = null, children }: ComposerProps) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Added[]>([])
   const [busy, setBusy] = useState(false)
+  const [shot, setShot] = useState<HTMLCanvasElement | null>(null)
+  const [canShow, setCanShow] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  useEffect(() => { setCanShow(typeof navigator.mediaDevices?.getDisplayMedia === 'function') }, [])
   const [over, setOver] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -37,11 +43,11 @@ export default function Composer({ label, hint, max, disabled = false, onSend, s
   const ready = files.filter((f) => f.id !== null)
   const loading = files.some((f) => f.id === null && f.problem === null)
   const can = !busy && !disabled && !loading && (text.trim() !== '' || ready.length > 0)
-  const add = async (list: readonly File[]) => {
+  const add = async (list: readonly File[], forget = false) => {
     for (const f of list.slice(0, Math.max(0, MAX_FILES - files.length))) {
       const key = next.current++
       setFiles((all) => [...all, { key, name: f.name, size: f.size, id: null, problem: null }])
-      const got = await sendFile(f).catch((e: unknown) => ({ problem: e instanceof Error ? e.message : 'Did not work.' }))
+      const got = await sendFile(f, forget).catch((e: unknown) => ({ problem: e instanceof Error ? e.message : 'Did not work.' }))
       setFiles((all) => all.map((x) => (x.key === key ? { ...x, ...got } : x)))
     }
     field.current?.focus()
@@ -64,11 +70,15 @@ export default function Composer({ label, hint, max, disabled = false, onSend, s
       )}
       <input ref={picker} type="file" multiple hidden accept={TYPES} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = '' }} />
       <button type="button" className={css.bare} aria-label="Attach files" title="Attach files" disabled={files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Plus size={19} aria-hidden="true" /></button>
+      {canShow && <button type="button" className={cn(css.bare, css.tool)} aria-label="Show a part of my screen" title="Show a part of my screen" disabled={files.length >= MAX_FILES} onClick={() => { setProblem(null); void takePicture().then(setShot, (e: Error) => setProblem(e.message)) }}><ScreenShare size={18} aria-hidden="true" /></button>}
       <textarea ref={field} aria-label={label} placeholder={hint} rows={1} maxLength={max} value={text} onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length > 0) { e.preventDefault(); void add(f) } }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {children}
+      {canHear && <Mic onText={(t) => { setText((had) => `${had}${had && !/\s$/.test(had) ? ' ' : ''}${t}`.slice(0, max)); field.current?.focus() }} onProblem={setProblem} />}
       <button type="submit" className={css.send} disabled={!can} aria-label="Send message"><ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" /></button>
+      {problem && <p role="alert" className="w-full pb-1 text-[13px] text-[color:var(--bad)]">{problem}</p>}
+      {shot && <ScreenPick picture={shot} onUse={(f) => void add([f], true)} onClose={() => setShot(null)} />}
     </form>
   )
 }

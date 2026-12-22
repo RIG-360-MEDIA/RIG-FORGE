@@ -1,5 +1,6 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
 import type { CoworkerDb } from './db'
+import { wipeOldPictures } from './files'
 import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
@@ -20,7 +21,7 @@ import { Shown } from './shown'
 import { Skills } from './skills'
 import { staffOf } from './staff'
 import { teamTool } from './team'
-import type { TicketKeys } from './ticket'
+import { issueTicket, type TicketKeys } from './ticket'
 import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { appTools } from './tools-apps'
@@ -28,9 +29,13 @@ import { browserTools } from './tools-browser'
 import { fileTools } from './tools-files'
 import { forgeTools } from './tools-forge'
 import { googleTools } from './tools-google'
+import { planTool } from './plan'
 import { mathTools } from './tools-math'
 import { ownTools } from './tools-own'
 import { pcTools } from './tools-pc'
+import { personTool } from './tools-person'
+import { pictureTools } from './tools-pictures'
+import { resultTools } from './tools-results'
 import { socialTools } from './tools-social'
 import { webTools, type SearchService } from './tools-web'
 import { Worker } from './worker'
@@ -66,9 +71,11 @@ export function assemble(p: WorkerParts): Crew {
   const schedules = new Schedules({ db, stillHere })
   const mates = new Mates({ db })
   const plugins = new Plugins({ db })
+  // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
+  const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
   const registry = new ToolRegistry([
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
-    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf),
+    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf), planTool(db), personTool(), ...resultTools(db),
   ])
   const gate = new Gate({ db, tools: registry, keys, stillHere, mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
   const lines = new Map<string, FairQueue>()
@@ -81,7 +88,7 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean() }, onError: p.onError,
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }

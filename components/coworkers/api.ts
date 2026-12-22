@@ -24,6 +24,8 @@ export interface Choices {
   devices: Array<{ id: string; name: string }>
   projects: Array<{ id: string; name: string }>
   isAdmin: boolean
+  /** This installation has its own speech program. */
+  canHear: boolean
 }
 
 export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }
@@ -45,15 +47,26 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 /** Sends one file. It joins the job when the message is sent. */
-export async function sendFile(file: File): Promise<{ id: string; name: string; size: number }> {
+export async function sendFile(file: File, forget = false): Promise<{ id: string; name: string; size: number }> {
   if (file.size > 20 * 1024 * 1024) throw new ApiError('too-big', 413)
-  const res = await fetch('/api/coworkers/files', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) }, body: file })
+  const res = await fetch('/api/coworkers/files', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), ...(forget ? { 'x-forget': 'yes' } : {}) }, body: file })
   const json = (await res.json().catch(() => null)) as { data: { id: string; name: string; size: number }; error: string | null } | null
   if (!res.ok || !json || json.error) throw new ApiError(json?.error ?? 'unreachable', res.status)
   return json.data
 }
 
+/** The person's voice, turned into text on our own machine. */
+export async function sendVoice(sound: Blob): Promise<string> {
+  const res = await fetch('/api/coworkers/voice', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream' }, body: sound })
+  const json = (await res.json().catch(() => null)) as { data: { text: string }; error: string | null } | null
+  if (!res.ok || !json || json.error) throw new ApiError(json?.error ?? 'unreachable', res.status)
+  return json.data.text
+}
+
 const WORDS: Record<string, string> = {
+  'no-words': 'No words were heard. Try again, closer to the microphone.',
+  'speech-busy': 'Others are speaking too. Try again in a moment.',
+  'speech-not-working': 'Speaking does not work right now. Please type.',
   empty: 'This is empty.',
   'too-big': 'Too big. 20 MB is the most.',
   'unknown-type': 'Not a kind of file coworkers can use.',

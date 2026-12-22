@@ -40,7 +40,7 @@ async function ask<T>(sender: CommandSender, ctx: ToolContext, what: string, arg
 
 export function appTools(sender: CommandSender): ToolDef[] {
   return [{
-    id: 'apps', name: 'Your Windows programs',
+    id: 'apps', name: 'Your Windows programs', oneAtATime: true,
     actions: {
       list: defineAction({
         risk: 'R', describe: 'See which ticked programs and windows are open on this person’s PC.', args: z.strictObject({}), summary: () => 'See which programs are open on your PC',

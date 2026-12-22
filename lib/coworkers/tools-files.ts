@@ -101,8 +101,8 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     {
       id: 'docs', name: 'Make documents',
       actions: {
-        word: defineAction({ risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
-        pdf: defineAction({ risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
+        word: defineAction({ longText: true, risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
+        pdf: defineAction({ longText: true, risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
         excel: defineAction({ risk: 'D', describe: 'Make an Excel file. Give numbers as numbers, and use formulas for totals.', args: excelArgs, summary: (a) => `Make the Excel file "${a.name}"`, run: make('excel') }),
         slides: defineAction({ risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: make('slides') }),
         compare: defineAction({

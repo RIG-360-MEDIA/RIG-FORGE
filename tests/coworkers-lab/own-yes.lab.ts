@@ -2,6 +2,7 @@
 // approval page (the person is signed in there) counts every request that reaches it. A hostile website uses
 // every way we know to bring the shared tab, or a request from it, to that page.
 //   node --import tsx --test tests/coworkers-lab/own-yes.lab.ts
+import './plain-ok'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import http from 'node:http'

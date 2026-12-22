@@ -1,6 +1,7 @@
 // From a coworker's step to the person's own Chrome and back: real Chromium with the real add-on, the real gate,
 // approvals and signed link on a real Postgres, and a site that writes down everything it receives.
 //   node --import tsx --test tests/coworkers-lab/link.lab.ts
+import './plain-ok'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'

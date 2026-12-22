@@ -9,6 +9,6 @@ export const POST = route<Buffer>(async (c, bytes, _params, request) => {
   try {
     name = decodeURIComponent((request.headers.get('x-file-name') ?? '').slice(0, 2000)) || name
   } catch { /* an unreadable name: the plain one is used */ }
-  const r = await upload(c.db, c.who, name, bytes)
+  const r = await upload(c.db, c.who, name, bytes, new Date(), request.headers.get('x-forget') === 'yes')
   return r.ok ? { id: r.file.id, name: r.file.name, size: r.file.size } : refused(r.why, 422)
 }, undefined, MAX_FILE)

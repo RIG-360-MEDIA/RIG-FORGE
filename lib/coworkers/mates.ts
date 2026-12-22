@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerDb, Query } from './db'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
-import { findCoworker, nameOf, type Coworker } from './people'
+import { findCoworker, nameOf, WORKING, type Coworker } from './people'
 import { appendRecord } from './record'
 
 /** What can be given. Payments, asking other coworkers and making new coworkers are not on the list. */
@@ -24,7 +24,7 @@ export const GROUPS = [
   { id: 'added', name: 'Tools your company added', tools: ['added.*'] },
 ] as const
 export type GroupId = (typeof GROUPS)[number]['id']
-const ALWAYS = ['memory.*', 'knowledge.*', 'skills.*', 'schedules.*', 'math.sum']
+const ALWAYS = ['pictures.*', 'memory.*', 'knowledge.*', 'skills.*', 'schedules.*', 'math.sum', ...WORKING]
 export const MAX_MATES = 30
 
 export interface MateView { id: string; name: string; does: string; instructions: string; tools: GroupId[] }

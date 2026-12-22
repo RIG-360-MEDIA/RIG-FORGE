@@ -30,7 +30,7 @@ const zoya = { orgId: 'firm-b', userId: 'asha' } // the same user id in another 
 
 before(async () => {
   if (skip) return
-  t = await freshDatabase()
+  t = await freshDatabase({ withForge: true })
   desk = new Desk({ db: t.db })
   const office = new Office({ box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.join(root, p, '*'), path.join(realpathSync(path.join(root, p)), '*')]) })
   registry = new ToolRegistry([...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf)])
@@ -89,7 +89,7 @@ test('the whole way: attach, the head passes it on, a helper reads it and makes 
   for (let i = 0; i < 20 && (await runner.runOne()); i++);
   const j = (await desk.job(asha, s.id))!
   assert.equal(j.status, 'done', JSON.stringify(j, null, 1))
-  assert.match(seen[0]!, /^Write this up\n\nAttached files \(id, name, bytes\):\n\S+ "site notes.txt" 46$/)
+  assert.match(seen[0]!, /^Write this up\n\nAttached files \(id, name, bytes\):\n\S+ "site notes.txt" 46\n\n\(Written on /)
   assert.match(seen[1]!, /Setback 3 m/)
   assert.equal(j.goal, 'Write this up', 'the person sees only their own words')
   assert.deepEqual(j.files.map((f) => [f.source, f.name]), [['person', 'site notes.txt'], ['coworker', 'Site report.docx']])
@@ -125,7 +125,7 @@ test('a message with a missing file is taken back whole; a good one reaches the 
   assert.equal(j.files[0]!.messageId, j.messages[0]!.id)
   const { hear } = await import('../../../lib/coworkers/chat')
   const first = await hear(t.db, 'firm-a', job, 1, null)
-  assert.match(first[0]!, /^see this\n\nAttached files[\s\S]*"b.txt" 1$/)
+  assert.match(first[0]!.text, /^see this\n\nAttached files[\s\S]*"b.txt" 1$/)
   assert.deepEqual(await hear(t.db, 'firm-a', job, 1, null), first, 'read again after a restart: the same')
 })
 

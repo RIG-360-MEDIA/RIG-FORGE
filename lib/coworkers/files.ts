@@ -16,10 +16,10 @@ const LOOSE_HOURS = 24
 
 export type FileType = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'csv' | 'md' | 'json' | 'xml' | 'png' | 'jpg'
 export type FileProblem = 'empty' | 'too-big' | 'unknown-type' | 'old-or-locked' | 'has-macros' | 'too-many-files'
-export interface FileView { id: string; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date }
-interface FileDb { id: string; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date }
-const COLUMNS = `"id","name","type","size","source","messageId","createdAt"`
-const view = (f: FileDb): FileView => ({ id: f.id, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt })
+export interface FileView { id: string; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean }
+interface FileDb { id: string; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date; gone: boolean }
+const COLUMNS = `"id","name","type","size","source","messageId","createdAt",("fleeting" AND octet_length("bytes") = 0) AS "gone"`
+const view = (f: FileDb): FileView => ({ id: f.id, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt, gone: f.gone })
 
 const TEXTS = ['txt', 'csv', 'md', 'json', 'xml']
 const starts = (b: Buffer, ...head: number[]): boolean => head.every((x, i) => b[i] === x)
@@ -63,14 +63,14 @@ export async function rootJob(q: Query, orgId: string, jobId: string): Promise<s
   return r?.id ?? null
 }
 
-interface NewFile { name: string; bytes: Buffer; source: FileView['source']; jobId: string | null; actionId: string | null }
+interface NewFile { name: string; bytes: Buffer; source: FileView['source']; jobId: string | null; actionId: string | null; fleeting?: boolean }
 
 async function insert(q: Query, who: Person, f: NewFile, type: FileType, now: Date): Promise<FileView> {
   const id = randomUUID()
   const made = await q<FileDb>(
-    `INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","source","actionId","name","type","size","sha256","bytes","createdAt")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int,$10,$11,$12::timestamptz) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
-    id, who.orgId, who.userId, f.jobId, f.source, f.actionId, cleanName(f.name, type), type, f.bytes.length, createHash('sha256').update(f.bytes).digest('hex'), f.bytes, now.toISOString(),
+    `INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","source","actionId","name","type","size","sha256","bytes","createdAt","fleeting")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int,$10,$11,$12::timestamptz,$13::boolean) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+    id, who.orgId, who.userId, f.jobId, f.source, f.actionId, cleanName(f.name, type), type, f.bytes.length, createHash('sha256').update(f.bytes).digest('hex'), f.bytes, now.toISOString(), f.fleeting ?? false,
   )
   if (made[0]) return view(made[0])
   const [had] = await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "actionId" = $2`, who.orgId, f.actionId)
@@ -79,7 +79,7 @@ async function insert(q: Query, who: Person, f: NewFile, type: FileType, now: Da
 }
 
 /** From the page, before the message is sent. */
-export async function upload(db: CoworkerDb, who: Person, name: string, bytes: Buffer, now = new Date()): Promise<{ ok: true; file: FileView } | { ok: false; why: FileProblem }> {
+export async function upload(db: CoworkerDb, who: Person, name: string, bytes: Buffer, now = new Date(), fleeting = false): Promise<{ ok: true; file: FileView } | { ok: false; why: FileProblem }> {
   const t = typeOf(name, bytes)
   if ('why' in t) return { ok: false, why: t.why }
   return db.tx(async (q) => {
@@ -87,7 +87,7 @@ export async function upload(db: CoworkerDb, who: Person, name: string, bytes: B
     await q(`DELETE FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL AND "createdAt" < $3::timestamptz`, who.orgId, who.userId, new Date(now.getTime() - LOOSE_HOURS * 3_600_000).toISOString())
     const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL`, who.orgId, who.userId)
     if (Number(n!.n) >= MAX_LOOSE) return { ok: false, why: 'too-many-files' }
-    return { ok: true, file: await insert(q, who, { name, bytes, source: 'person', jobId: null, actionId: null }, t.type, now) }
+    return { ok: true, file: await insert(q, who, { name, bytes, source: 'person', jobId: null, actionId: null, fleeting }, t.type, now) }
   })
 }
 
@@ -147,8 +147,17 @@ export async function keepText(q: Query, orgId: string, id: string, text: string
   await q(`UPDATE "CoworkerFile" SET "text" = $3, "notes" = $4::text[] WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, text.replaceAll('\u0000', ''), notes)
 }
 
+/** Wipes the screen pictures of a job that ended. The row stays, so the job still reads the same. */
+export async function wipePictures(q: Query, orgId: string, jobId: string): Promise<void> {
+  await q(`UPDATE "CoworkerFile" SET "bytes" = '', "text" = NULL WHERE "organizationId" = $1 AND "jobId" = $2 AND "fleeting" AND octet_length("bytes") > 0`, orgId, jobId)
+}
+/** After an hour, whatever the job is doing. The worker calls this every hour. */
+export async function wipeOldPictures(db: CoworkerDb, now = new Date()): Promise<void> {
+  await db.tx((q) => q(`UPDATE "CoworkerFile" SET "bytes" = '', "text" = NULL WHERE "fleeting" AND octet_length("bytes") > 0 AND "createdAt" < $1::timestamptz`, new Date(now.getTime() - 3_600_000).toISOString()))
+}
+
 /** For the person's own download. */
 export async function download(q: Query, who: Person, id: string): Promise<{ name: string; bytes: Buffer } | null> {
-  const [f] = await q<{ name: string; bytes: Buffer }>(`SELECT "name","bytes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, id)
+  const [f] = await q<{ name: string; bytes: Buffer }>(`SELECT "name","bytes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND octet_length("bytes") > 0`, who.orgId, who.userId, id)
   return f ? { name: f.name, bytes: Buffer.from(f.bytes) } : null
 }

@@ -1,0 +1,11 @@
+import { hear, MAX_SOUND } from '@/lib/coworkers/speech'
+import { refused, route } from '@/lib/coworkers/web'
+
+export const dynamic = 'force-dynamic'
+
+/** The person's own voice becomes text for their message box. The sound is not kept. */
+export const POST = route<Buffer>(async (c, sound, _params, request) => {
+  if (!c.speech) return refused('no-voice', 404)
+  const r = await hear(c.speech, sound, request.signal)
+  return r.ok ? { text: r.text } : refused(r.why, 422)
+}, undefined, MAX_SOUND)

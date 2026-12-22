@@ -2,6 +2,7 @@
 // The website's own list of what arrived is the judge. Also run WITHOUT the guard, to prove each trap works:
 // a page that cannot leak even when unguarded would prove nothing.
 //   node --import tsx --test tests/coworkers-lab/guard.lab.ts
+import './plain-ok'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'

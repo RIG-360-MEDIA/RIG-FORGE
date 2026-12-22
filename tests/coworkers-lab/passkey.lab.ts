@@ -1,6 +1,7 @@
 // The real device check, end to end: a real browser with a simulated security key signs, real code checks it,
 // a real Postgres remembers it, and the real gate acts on it. Nothing here is a stand-in except the finger.
 //   node --import tsx --test tests/coworkers-lab/passkey.lab.ts
+import './plain-ok'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'

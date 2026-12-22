@@ -44,7 +44,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
   const refusePage = (a: string): RefusalId | null => pageRefusal(a, forgeHosts)
   return [
     {
-      id: 'page', name: 'Your Chrome',
+      id: 'page', name: 'Your Chrome', oneAtATime: true,
       actions: {
         read: defineAction({
           risk: 'R', describe: "Read a web page in the person's own Chrome, where they are signed in. Use web.read for public pages.", args: pageArgs,
@@ -56,7 +56,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
       },
     },
     {
-      id: 'forms', name: 'Web forms',
+      id: 'forms', name: 'Web forms', oneAtATime: true,
       actions: {
         look: defineAction({
           risk: 'R', describe: "See a web form's fields, choices and buttons in the person's own Chrome. Nothing is typed.", args: pageArgs,

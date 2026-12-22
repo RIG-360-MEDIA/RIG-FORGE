@@ -21,7 +21,8 @@ function Inside({ name, size, note }: { name: string; size: number; note?: strin
 }
 
 /** A file in the talk. A tap saves it to this device. */
-export default function FileCard({ id, name, size }: { id: string; name: string; size: number }) {
+export default function FileCard({ id, name, size, gone = false }: { id: string; name: string; size: number; gone?: boolean }) {
+  if (gone) return <span className={css.file}><Inside name={name} size={size} note="Wiped after use" /></span>
   return (
     <a className={css.file} href={`/api/coworkers/files/${encodeURIComponent(id)}`} download={name} aria-label={`Download ${name}`}>
       <Inside name={name} size={size} />
