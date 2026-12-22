@@ -9,11 +9,24 @@
  *   WA_BRIDGE_SECRET — same value as BRIDGE_SECRET on the bridge
  */
 
+import { getOrgId } from '@/lib/tenant-context'
+
 const URL    = process.env.WA_BRIDGE_URL ?? ''
 const SECRET = process.env.WA_BRIDGE_SECRET ?? ''
 
 export function isWhatsAppEnabled(): boolean {
   return Boolean(URL && SECRET)
+}
+
+/**
+ * The bridge is ONE WhatsApp account. Listing its groups, or sending, creating,
+ * removing and leaving as that account, belongs only to the company that owns it
+ * (WA_ORG_ID, default rig360, like GITHUB_ORG_ID); otherwise one firm's admin
+ * could see and change another firm's groups. Replies to a person who wrote to
+ * Forgie, and number verification, do not need this.
+ */
+export function canManageWhatsAppAccount(): boolean {
+  return isWhatsAppEnabled() && getOrgId() === (process.env.WA_ORG_ID?.trim() || 'rig360')
 }
 
 async function bridge(method: 'GET' | 'POST', path: string, body?: object) {

@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 
 import { getTokenFromCookies, verifyToken } from '@/lib/auth'
 import { successResponse, errorResponse } from '@/lib/api-helpers'
+import { presenceChannelFor } from '@/lib/chat/presence-channel'
 
 // GET /api/chat/realtime-token — mints a short-lived Supabase-compatible JWT so the
 // realtime socket is authenticated AS this user. Supabase Realtime then enforces RLS
@@ -24,5 +25,5 @@ export async function GET(request: NextRequest) {
     secret,
     { expiresIn: '12h' },
   )
-  return successResponse({ token: realtimeToken })
+  return successResponse({ token: realtimeToken, presenceChannel: presenceChannelFor(payload.organizationId, secret) })
 }
