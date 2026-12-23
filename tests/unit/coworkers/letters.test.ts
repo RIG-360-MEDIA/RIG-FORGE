@@ -53,7 +53,7 @@ test('a title and a proof keep the joiners of Hindi letters, and nothing else th
 })
 
 test('no file here cleans hidden letters in a way of its own', () => {
-  // These take joiners out to compare words, never to keep a text: quotes.ts, values.ts and refusals.ts.
-  const compare = ['letters.ts', 'visible.ts', 'quotes.ts', 'values.ts', 'refusals.ts']
+  // These take joiners out to compare words, never to keep a text: quotes.ts, values.ts, refusals.ts and planted.ts.
+  const compare = ['letters.ts', 'visible.ts', 'quotes.ts', 'values.ts', 'refusals.ts', 'planted.ts']
   for (const f of readdirSync('lib/coworkers').filter((x) => x.endsWith('.ts') && !compare.includes(x))) assert.doesNotMatch(readFileSync(`lib/coworkers/${f}`, 'utf8'), /replace\([^\n]*(?:\\u200|\\ufeff|\\p\{Cf\})/i, f)
 })

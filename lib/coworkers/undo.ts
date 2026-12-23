@@ -19,8 +19,9 @@ export type UndoAsked = { ok: true; id: string } | { ok: false; why: UndoFailure
 
 export const UNDO_DAYS = 30
 const CARD_HOURS = 24
-/** A hundred files moved, each with two long paths. */
-const MOST_CHARS = 160_000
+/** A hundred files moved, each with two long paths. One text of its own stays short: a whole letter is no way back. */
+const [MOST_CHARS, MOST_TEXT] = [160_000, 20_000]
+const longText = (v: unknown): boolean => typeof v === 'string' ? v.length > MOST_TEXT : typeof v === 'object' && v !== null && Object.values(v).some(longText)
 const PROOF_CHARS = 200
 
 /** One plain line, for the person: a number the service gave, or when it took it. */
@@ -39,7 +40,8 @@ export function wayBackOf(tools: ToolRegistry, risk: string, undo: ToolOutcome['
   const args = def?.args.safeParse(undo.args)
   if (!def || !args?.success || (def.risk !== 'C' && def.risk !== 'X') || def.outsideFirm?.(args.data) || def.refuse?.(args.data)) return null
   if (!guarded(tools, undo)) return null
-  if (JSON.stringify([args.data, undo.still ?? null]).length > MOST_CHARS) return null
+  const kept = [args.data, undo.still ?? null]
+  if (longText(kept) || JSON.stringify(kept).length > MOST_CHARS) return null
   return { tool: undo.tool, action: undo.action, args: args.data, risk: def.risk, summary: def.summary(args.data), ...(undo.still === undefined ? {} : { still: undo.still }) }
 }
 

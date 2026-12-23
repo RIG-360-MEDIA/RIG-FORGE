@@ -4,9 +4,19 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { backOf, fitting, sinceLeft, undoOf, type BackStep } from '../../../lib/coworkers/pc-back'
+import { ToolRegistry } from '../../../lib/coworkers/tools'
+import { pcTools } from '../../../lib/coworkers/tools-pc'
+import { wayBackOf } from '../../../lib/coworkers/undo'
 
 const move = (from: string, to: string, seen: string) => ({ from, to, seen })
 const go = (steps: BackStep[], now: Record<string, string>, copies: string[] = []) => fitting(steps, new Map(Object.entries(now)), new Set(copies))
+
+test('a full list of a hundred files with long Hindi paths still has its way back', () => {
+  const long = (dir: string, n: number): string => `C:\\${dir}\\${'नक्शा'.repeat(44)}${n}.pdf`
+  const files = Array.from({ length: 100 }, (_, n) => move(long('Old', n), long('New', n), `${n}-1700000000000`))
+  const back = wayBackOf(new ToolRegistry(pcTools({ db: {} as never, sender: {} as never })), 'C', undoOf('move', { files }, { done: 100, notDone: [] }))
+  assert.equal((back!.args as { files: unknown[] }).files.length, 100)
+})
 
 test('a chain of moves comes apart backwards, and only the ones that were done', () => {
   const args = { files: [move('b', 'c', '2'), move('a', 'b', '1'), move('x', 'y', '3')] }
