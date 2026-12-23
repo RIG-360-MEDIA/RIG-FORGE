@@ -439,4 +439,12 @@ test('a step of a helper that is taken back after the job changes the card of th
   assert.equal(await makeCards(t.db), 1)
   assert.deepEqual(await back(), ['Set the doors to 900 wide'])
   assert.equal(await makeCards(t.db), 0, 'written once for it, not at every round')
+  // And when they put it back again.
+  const [undo] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "undoes" = $1`, a!.id)
+  x.w.s.clock.ms += 60_000
+  assert.equal((await askUndo(t.db, asha, undo!.id, new Date(x.w.s.clock.ms))).ok, true)
+  await x.w.sayYes()
+  assert.equal(await makeCards(t.db), 1)
+  assert.deepEqual(await back(), [])
+  assert.equal(await makeCards(t.db), 0)
 })
