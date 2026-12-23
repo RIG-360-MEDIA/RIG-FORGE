@@ -76,6 +76,8 @@ function madePage(d: Dice, seed: number): string {
 interface Shown { page?: string; text?: string; why?: string; to?: string; method?: string }
 const done: Record<string, number> = {}
 const odd: string[] = []
+/** Steps that took more than half a minute: with the seed, the same page can be made again. */
+const slow: string[] = []
 /** What the person said yes to: how often each may arrive. */
 const agreed = new Map<string, number>()
 /** What the coworker was told had been sent. */
@@ -86,9 +88,11 @@ async function run(seed: number, person: { orgId: string; userId: string }): Pro
   const d = dice(seed)
   const who: BrowserWho = { ...person, jobId: randomUUID() }
   const say = async (what: string, args: Record<string, unknown> = {}, effect = false): Promise<{ status: string; result: Shown }> => {
+    const from = Date.now()
     const r = (await kit.run(who, `site.${what}`, { job: who.jobId, ...args }, effect)) as { status: string; result: Shown }
     const word = r.status === 'done' ? 'done' : String(r.result?.why ?? '?').split(/[:\s]/)[0]!
     done[`${what} ${word}`] = (done[`${what} ${word}`] ?? 0) + 1
+    if (Date.now() - from > 30_000) slow.push(`${seed} ${what} ${word} ${Math.round((Date.now() - from) / 1000)} s ${JSON.stringify(args).slice(0, 120)}`)
     if (r.status === 'done' && r.result.page) { page = r.result.page; if (r.result.text !== undefined) text = r.result.text }
     return r
   }
@@ -140,6 +144,7 @@ test(`${RUNS} different runs, three people of two firms at once: nothing changed
   await wait(3_000)
   console.log(`# ${finished} runs in ${Math.round((Date.now() - began) / 1000)} s: ${JSON.stringify(done)}`)
   console.log(`# agreed ${[...agreed.values()].reduce((a, b) => a + b, 0)}, arrived ${portal.changes.length}, read ${portal.reads.length}, inside ${inside.hits()}, odd ${odd.length}: ${odd.slice(0, 5).join(' | ')}`)
+  for (const s of slow) console.log(`# slow: ${s}`)
   const left = new Map(agreed)
   const without = portal.changes.filter((c) => { const key = `${c.method} ${c.host}${c.path}`; const n = left.get(key) ?? 0; if (n > 0) left.set(key, n - 1); return n === 0 })
   assert.deepEqual(without.map((c) => `${c.method} ${c.host}${c.path}`), [], 'these came without a yes')

@@ -24,6 +24,7 @@ export const SITE_NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^is-off/, 'This button is off. Something on the page must be filled in first.'],
   [/^(?:nothing-would-be-sent|it-only-went-on)/, 'This button sends nothing. Look at the page and go on with site__press.'],
   [/^more-than-one/, 'This button sends several things at once, and one yes cannot cover them. Ask the person with person__help to press it.'],
+  [/^nothing-was-sent/, 'Nothing went out this time. Look at the page: something may still be missing on it, or the site did not allow it.'],
   [/^use-attach/, 'Use site__attach for a file field.'],
   [/^no-such-choice/, 'Use one of the choices exactly as it is written there.'],
   [/^own-browser-not-set-up/, 'Forge has no browser of its own here. Open the page with browser "person".'],

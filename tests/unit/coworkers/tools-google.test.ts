@@ -73,6 +73,6 @@ test('every action that can ask has plain words, and every coworker’s tools ex
   const asks = all.flatMap((t) => Object.entries(t.actions).filter(([, a]) => ['C', 'S', 'X'].includes((a as { risk: string }).risk)).map(([n]) => [t.id, n] as const))
   assert.deepEqual(asks.filter(([t, a]) => actionName(t, a).includes('(')), [])
   const names = new Set(all.flatMap((t) => [`${t.id}.*`, ...Object.keys(t.actions).map((a) => `${t.id}.${a}`)]))
-  const elsewhere = /^(web|forms|page|math|team|mail|memory|knowledge|skills|pictures|schedules|coworkers|added|plan|results|person|social|sources|research)\./
+  const elsewhere = /^(web|forms|page|math|team|mail|memory|knowledge|skills|pictures|schedules|coworkers|added|plan|results|person|social|sources|research|site|recipe)\./
   assert.deepEqual(COWORKERS.flatMap((c) => c.tools).filter((n) => !names.has(n) && !elsewhere.test(n)), [])
 })

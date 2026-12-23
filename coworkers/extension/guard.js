@@ -452,6 +452,7 @@ async function onPaused(at, p) {
     r.resolve({ sent: true, method: a.method, url: a.url })
     return
   }
+  if (r && !r.used && !a.turned && a.method === 'OPTIONS' && a.url === r.url) { await go(); return }
   // Before sending JSON, Chrome asks the dead end "may this page send to you?". Yes, so the real attempt arrives here
   // with its content and can be shown. It goes no further: this address does not exist.
   if (a.turned && a.method === 'OPTIONS') {

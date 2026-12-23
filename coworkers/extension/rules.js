@@ -122,9 +122,12 @@ function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 }
 
-/** One exact address and method, for the moment an approved action is carried out. */
+/**
+ * One exact address and method, for the moment an approved action is carried out. Before a page may send to another site,
+ * Chrome asks that very address with OPTIONS. That question carries none of the content.
+ */
 export function releaseRule(tabId, url, method) {
-  return rule(tabId, 'release', { tabIds: [tabId], regexFilter: `^${escapeRegex(url)}$`, isUrlFilterCaseSensitive: true, requestMethods: [method.toLowerCase()], resourceTypes: ALL_TYPES }, { type: 'allow' })
+  return rule(tabId, 'release', { tabIds: [tabId], regexFilter: `^${escapeRegex(url)}$`, isUrlFilterCaseSensitive: true, requestMethods: [method.toLowerCase(), 'options'], resourceTypes: ALL_TYPES }, { type: 'allow' })
 }
 
 export const ids = {

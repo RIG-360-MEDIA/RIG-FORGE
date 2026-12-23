@@ -190,7 +190,7 @@ test('a site that fails: the coworker is told what kind of fault it was, in the 
   await w.open('/tenders')
   assert.equal(await why('/never'), 'page-too-slow')
   // It works again afterwards, and what came was the page itself.
-  assert.match((await w.open('/tenders')).text, /Road repair 1/)
+  assert.equal((await w.open('/tenders')).sameAs, 't4c0')
 })
 
 test('the same page again is one line, and a page that changed a little begins with what is new', { skip, timeout: 120_000 }, async () => {
