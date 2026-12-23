@@ -51,6 +51,10 @@ class Known:
         states = [(name, number) for number, (name, up, _) in self.by_id.items() if up in country]
         return tuple(sorted(name for name, number in states if any(self.by_id[n][2] for n in self.inside(number).values())))
 
+    def holds(self, place: Place | None) -> bool:
+        """Do we hold any paper for the state of this place? Without a place nothing is said against it."""
+        return place is None or any(self.by_id[n][2] for n in self.inside(self.state_above(place.id)).values())
+
     def place(self, number: int, not_held: str = "") -> Place:
         above = self.state_above(number)
         return Place(number, self.by_id[number][0], not_held, self.by_id[above][0] if above != number else "")

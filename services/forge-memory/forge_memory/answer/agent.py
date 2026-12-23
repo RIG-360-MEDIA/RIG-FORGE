@@ -80,6 +80,7 @@ class Task:
     places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names; when it names some, no other place is looked at
     english: str = ""  # the question in the words of the rules
     needs: tuple[str, ...] = ()  # sum: a worked-out figure is asked for; check: measures are to be held against their limits
+    tell: Callable[[list[str]], None] | None = None  # hears the steps while they are made
 
 
 @dataclass(frozen=True)
@@ -637,6 +638,8 @@ class Agent:
                 go_on = run.step(self.model.ask(system, run.prompt(), run.form(), longest=1800))
             except NoAnswer:
                 go_on, away = False, True
+            if task.tell:
+                task.tell(list(run.trail))
             if n == 0 and opening:
                 run.after_opening(first)
             if not go_on:

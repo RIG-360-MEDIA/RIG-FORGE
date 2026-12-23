@@ -99,12 +99,12 @@ BOTH = {"short": "South asks for more in front than North.", "open": [], "parts"
     {"source": 1, "words": "shall not be less than 3 m", "text": "North: at least 3 m."}, {"source": 2, "words": "minimum 4.5 m", "text": "South: at least 4.5 m."}]}
 
 
-def chat(model, *, finder=None, shelf=None, office=None, limits=None, here=NORTH, question="Where must I leave more in front, North or South?", before=()):
+def chat(model, *, finder=None, shelf=None, office=None, limits=None, here=NORTH, question="Where must I leave more in front, North or South?", before=(), tell=None):
     places = {"north": NORTH, "south": SOUTH}
     known = lambda name: places.get(name.lower())  # noqa: E731
     finder = finder or PlaceFinder()
     agent = Agent(model, shelf or StandShelf(), known, held=("North", "South"), limits=limits or Limits())
-    return Answerer(finder, model, known, office, agent).answer("seal", question, here, before=before)
+    return Answerer(finder, model, known, office, agent).answer("seal", question, here, before=before, tell=tell)
 
 
 def test_two_places_are_looked_up_apart_and_each_part_keeps_its_page():
@@ -693,3 +693,9 @@ def test_several_facts_from_one_table_row_are_all_kept_and_none_is_forgotten():
     got = chat(model, finder=Finder(), question="Factory in North: height, front, side?")
     assert any("left these out" in seen and "front gap [1]" in seen and "side gap [1]" in seen for seen in model.seen)
     assert "15 m" in got.text and "2.0 m" in got.text and "1.5 m" in got.text
+
+
+def test_the_one_who_waits_hears_the_steps():
+    heard = []
+    chat(Script([[rules("North", "South")], [DONE]], BOTH), tell=heard.append)
+    assert heard and "North" in heard[0][0] and len(heard[-1]) >= len(heard[0])

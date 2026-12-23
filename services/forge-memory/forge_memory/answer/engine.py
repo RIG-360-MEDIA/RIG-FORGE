@@ -179,6 +179,7 @@ class _Asked:
     places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names, as it names them
     needs: tuple[str, ...] = ()  # what the question asks for, as the model sorted it
     village: bool = False  # a village we hold no paper for: rules made for towns do not count there
+    tell: Callable[[list[str]], None] | None = None  # hears the steps while they are made
 
 
 _Read = tuple[str, list[Part], str, Sequence[Hit]]  # verdict, proven points, what it depends on, passages read
@@ -195,7 +196,9 @@ class Answerer:
         self.finder, self.model, self.known_place, self.office, self.agent = finder, model, known_place, office, agent
         self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
 
-    def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = ()) -> Reply:
+    def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = (),
+               tell: Callable[[list[str]], None] | None = None) -> Reply:
+        """tell: hears every step of a question that takes several, for the one who waits."""
         started, talk = time.monotonic(), before[-KEEP_TURNS:]
         understood = self._understand(question, talk, here)
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
@@ -206,7 +209,7 @@ class Answerer:
         sides = f" (plot of {plot:g} sq m)" if plot else ""
         asked = _Asked(seal, question, full + sides, said + sides, language, place,
                        day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
-                       tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")))
+                       tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")), tell)
         if place is None and asked.rule and not (asked.several and self.agent):
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
@@ -300,7 +303,7 @@ class Answerer:
         assert self.agent is not None
         language, drafts = asked.language, []
         task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts),
-                    self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "", asked.needs)
+                    self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "", asked.needs, asked.tell)
 
         def looked() -> Looked:
             reply = quick()[0]

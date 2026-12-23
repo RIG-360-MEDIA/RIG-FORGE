@@ -37,6 +37,9 @@ class Pool:
             raise Busy from None
         good = False
         try:
+            if desk is not None and not desk.alive():  # the database was away for a moment
+                desk.close()
+                desk = None
             desk = desk or self.make()
             yield desk
             good = True

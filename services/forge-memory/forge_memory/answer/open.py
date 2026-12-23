@@ -25,6 +25,15 @@ PASS_MINUTES = int(os.environ.get("FORGE_PASS_MINUTES", "5"))  # longer only whe
 IN_HOUSE = "group:in-house"  # papers we may read ourselves but not hand out
 
 
+def _alive(*lines: psycopg.Connection) -> bool:
+    try:
+        for line in lines:
+            line.execute("SELECT 1")
+    except psycopg.Error:
+        return False
+    return True
+
+
 class Desk:
     """One worker's open connections. Not shared between threads."""
 
@@ -52,6 +61,9 @@ class Desk:
         known = self.places.finder(here)
         gear = Agent(self.model, Shelf(self.finder), known, self.places.held(), limits=limits or Limits()) if agent else None
         return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near)
+
+    def alive(self) -> bool:
+        return _alive(self.chat, self.app)
 
     def close(self) -> None:
         self.chat.close()
@@ -92,6 +104,9 @@ class FirmDesk:
         steps = [{"step": step, "ms": int(seconds * 1000), "notes": {}} for step, seconds in reply.seconds.items()]
         return self.app.execute("SELECT save_answer(%s, %s, %s, %s, %s, %s)",
                                 (reader.seal, question, f"[{reply.status}] {reply.text}", model, Jsonb(used), Jsonb(steps))).fetchone()[0]
+
+    def alive(self) -> bool:
+        return _alive(self.chat, self.app)
 
     def close(self) -> None:
         self.chat.close()

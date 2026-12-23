@@ -1195,3 +1195,8 @@ def search(
 from ops_routes import router as _ops_router  # noqa: E402
 
 app.include_router(_ops_router)
+
+# The new chat service (door_routes.py); answers 503 until FORGE_DOOR_LOCAL_URL is set.
+from door_routes import router as _door_router
+
+app.include_router(_door_router)

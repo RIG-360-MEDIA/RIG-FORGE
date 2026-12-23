@@ -24,6 +24,7 @@ from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
+from .waiting import Tell, Told, TooMany, Waiting
 
 log = logging.getLogger("forge.door")
 BIGGEST = 64 * 1024
@@ -65,6 +66,11 @@ class Question(Strict):
     day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class Pickup(Strict):
+    user: str = Field(pattern=NAME)  # the one who asked
+    ticket: str = Field(min_length=20, max_length=64)
+
+
 class PageAsk(Strict):
     readers: list[Reader] = Field(min_length=1, max_length=30)
     origin: str = Field(pattern="^(law|office|project)$")
@@ -97,7 +103,8 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
 
 
 class Door:
-    def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = ()) -> None:
+    def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = (), waiting: Waiting | None = None) -> None:
+        self.waiting = waiting or Waiting(desks)
         self.settings, self.plan, self.model = settings, plan, model
         self.originals = [folder.resolve() for folder in originals]
         self.gate = Gate(self._key)
@@ -108,7 +115,27 @@ class Door:
         room = self.plan.firms.get(firm)
         return secrets_store.read(self.settings.secrets_dir, room.database, DOOR_KEY) if room else None
 
+    def start(self, firm: str, asked: Question) -> str:
+        """The question goes into the line, the ticket goes back at once."""
+        return self.waiting.start(firm, asked.readers[0].user, lambda tell: self._told(firm, asked, tell))
+
+    def _told(self, firm: str, asked: Question, tell: Tell) -> dict[str, Any]:
+        """The same answers to the same troubles as on the straight way in, for somebody who comes back later."""
+        try:
+            return self._answer(firm, asked, tell)
+        except Busy:
+            raise Told(429, "busy, try again in a moment") from None
+        except HTTPException as problem:
+            raise Told(problem.status_code, str(problem.detail)) from None
+        except psycopg.errors.RaiseException as problem:
+            log.warning("the database refused: %s", problem.diag.message_primary)
+            raise Told(403, "not allowed") from None
+
     def ask(self, firm: str, asked: Question) -> dict[str, Any]:
+        self.waiting.count(firm, asked.readers[0].user)
+        return self._answer(firm, asked)
+
+    def _answer(self, firm: str, asked: Question, tell: Tell | None = None) -> dict[str, Any]:
         room = self.plan.firms[firm]
         with self.law.desk() as law, self.firms[firm].desk() as own:
             readers = [own.person(reader.names()) for reader in asked.readers]
@@ -117,9 +144,9 @@ class Door:
                 raise HTTPException(404, "this project is not known, or not everyone here may see it")
             here = self._here(law, asked.place)
             answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
-            reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day,
+            reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell,
                                     before=[Turn(turn.question, turn.answer) for turn in asked.before])
-            return _reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name))
+            return {**_reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name)), "held": law.places.holds(reply.place or here)}
 
     @staticmethod
     def _here(law: Desk, where: Where | None) -> Place | None:
@@ -200,6 +227,8 @@ def create_app(door: Door) -> FastAPI:
             return await run_in_threadpool(what, *given)
         except Busy:
             raise HTTPException(429, "busy, try again in a moment") from None
+        except TooMany as problem:
+            raise HTTPException(429, str(problem)) from None
         except HTTPException:
             raise
         except psycopg.errors.RaiseException as problem:  # the database said no: a wrong name or a group that is not open
@@ -217,6 +246,20 @@ def create_app(door: Door) -> FastAPI:
     async def ask(request: Request) -> dict[str, Any]:
         firm, asked = await _let_in(request, Question)
         return await _work(door.ask, firm, asked)
+
+    @app.post("/v1/start", status_code=202)
+    async def start(request: Request) -> dict[str, str]:
+        """For questions that may take minutes: a ticket now, the answer at /v1/look."""
+        firm, asked = await _let_in(request, Question)
+        return {"ticket": await _work(door.start, firm, asked)}
+
+    @app.post("/v1/look")
+    async def look(request: Request) -> dict[str, Any]:
+        firm, given = await _let_in(request, Pickup)
+        got = door.waiting.look(firm, given.user, given.ticket)
+        if got is None:
+            raise HTTPException(404, "no such ticket of yours")
+        return got
 
     @app.post("/v1/page")
     async def page(request: Request) -> Response:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -222,3 +223,39 @@ def test_too_long_and_unknown_fields_are_refused_and_nothing_inside_is_told(hous
     assert house["one"].ask("x" * 70_000).status_code == 413
     assert house["one"].ask("slab", firm="two").status_code == 422
     assert house["one"].web.get("/docs").status_code == 404
+
+
+def test_a_long_question_gets_a_ticket_and_only_the_asker_can_use_it(house):
+    one, two = house["one"], house["two"]
+    body = {"readers": [{"user": "1", "groups": ["staff"]}], "question": "slab thickness of the terrace"}
+    given = one.send("/v1/start", body)
+    assert given.status_code == 202
+    ticket = given.json()["ticket"]
+    for _ in range(200):
+        got = one.send("/v1/look", {"user": "1", "ticket": ticket}).json()
+        if got["state"] in ("done", "failed"):
+            break
+        time.sleep(0.05)
+    assert got["state"] == "done" and "150 mm" in got["reply"]["text"] and got["reply"]["answer"] > 0
+    assert one.send("/v1/look", {"user": "2", "ticket": ticket}).status_code == 404
+    assert two.send("/v1/look", {"user": "1", "ticket": ticket}).status_code == 404
+    assert one.web.post("/v1/look", content=b"{}").status_code == 401
+
+
+def test_a_refusal_comes_back_also_with_a_ticket(house):
+    one = house["one"]
+    ticket = one.send("/v1/start", {"readers": [{"user": "1", "groups": ["staff"]}], "question": "slab", "project": "no such project"}).json()["ticket"]
+    for _ in range(200):
+        got = one.send("/v1/look", {"user": "1", "ticket": ticket}).json()
+        if got["state"] in ("done", "failed"):
+            break
+        time.sleep(0.05)
+    assert got["state"] == "failed" and got["code"] == 404 and "reply" not in got
+
+
+def test_the_app_is_told_when_we_hold_nothing_for_a_state(house):
+    assert house["one"].ask("slab thickness of the terrace").json()["held"] is True
+    law = house["door"].law
+    with law.desk() as desk:
+        empty = [n for n, (_, up, _) in desk.places.by_id.items() if up is not None and not any(desk.places.by_id[i][2] for i in desk.places.inside(desk.places.state_above(n)).values())]
+        assert not empty or desk.places.holds(desk.places.place(empty[0])) is False
