@@ -51,7 +51,7 @@ class Desk:
             raise ValueError("no answer model was given")
         known = self.places.finder(here)
         gear = Agent(self.model, Shelf(self.finder), known, self.places.held(), limits=limits or Limits()) if agent else None
-        return Answerer(self.finder, self.model, known, office, gear, second_look=second_look)
+        return Answerer(self.finder, self.model, known, office, gear, second_look=second_look, near_place=self.places.near)
 
     def close(self) -> None:
         self.chat.close()

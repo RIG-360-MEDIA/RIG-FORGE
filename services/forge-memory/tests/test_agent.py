@@ -480,3 +480,30 @@ def test_what_an_answer_depends_on_is_looked_up_before_the_work_is_done():
 def test_the_same_point_twice_is_shown_once():
     twice = {"short": "", "open": [], "parts": [*BOTH["parts"], *BOTH["parts"]]}
     assert len(chat(Script([[rules("North", "South")], [DONE]], twice)).parts) == 2
+
+
+def held(name, value, unit, kept="3", number=1, words="shall not be less than 3 m"):
+    return {"tool": "sum", "kind": "is_enough", "what": name, "formula": "", "unit": "", "inputs": [
+        {"name": "kept", "value": value, "unit": unit, "source": 0, "words": ""}, {"name": "least", "value": kept, "unit": "m", "source": number, "words": words}]}
+
+
+def test_every_measure_of_a_design_is_held_against_a_limit_before_the_work_is_done():
+    final = {"short": "", "open": [], "parts": BOTH["parts"][:1]}
+    model = Script([[rules("North")], [held("front", "2", "m"), DONE], [held("side", "4", "m")], [DONE]], final, needs=["check"])
+    got = chat(model, question="Plot 300 sq m in North. We kept 2 m in front and 4 m at the side. Fine?")
+    assert any("held against no limit: 4 m" in seen for seen in model.seen) and not any("300 sqm" in seen.split("held against no limit: ")[-1][:40] for seen in model.seen if "held against no limit" in seen)
+    assert got.status == "answered" and any("only the measures" in line or "checked" in line for line in got.warnings)
+
+
+def test_a_question_for_a_figure_is_sent_back_when_no_sum_was_made():
+    model = Script([[rules("North")], [DONE]], BOTH, needs=["sum"])
+    chat(model)
+    assert any("asks for a worked-out figure" in seen for seen in model.seen)
+    assert sum("calls" in form["properties"] for form in model.forms) == 3, "never sent back twice for the same"
+
+
+def test_the_quick_look_beside_the_agent_reads_only_once():
+    model = Script([[rules("North", "South")], [DONE]], BOTH, reads=lambda asked: {"verdict": "not_there", "detail": "", "parts": []})
+    chat(model)
+    whole = [seen for seen, form in zip(model.seen, model.forms, strict=True) if "verdict" in form["properties"] and seen.rstrip().endswith("Where must I leave more in front, North or South?")]
+    assert len(whole) == 1

@@ -269,9 +269,11 @@ def _right_page(kind: Kind, inputs: Sequence[Mapping[str, Any]], source: Callabl
         if given["name"] in kind.rule:
             if page is None:
                 raise CannotSum(f"{given['name']} is what a rule says: it needs a source, the person's words do not prove it")
+            if page.origin == "sum":  # a limit that was worked out before, from its own proven figures
+                continue
             if page.origin != "law":
                 note = " (the limit is from an office file, not from a rule)"
-        if kind.speaks and kind.speaks[0] == given["name"] and page is not None:
+        if kind.speaks and kind.speaks[0] == given["name"] and page is not None and page.origin != "sum":
             around = f"{page.heading}\n{table_top(page.body)}\n{whole(given['words'], page.body)}"
             if given["name"] in ("least", "most"):
                 against = MOST if given["name"] == "least" else LEAST

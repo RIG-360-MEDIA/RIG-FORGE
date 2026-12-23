@@ -19,7 +19,7 @@ from ..read.ask import Model, NoAnswer
 from ..search.found import Hit
 from ..search.shelf import MOST_PAGES, Heading, Paper
 from .check import LINK, Part, _figures, check
-from .measures import facts_of, meant, shorten_table, table_top, weight
+from .measures import facts_of, meant, shorten_table, table_top, units_of, weight
 from .place import Place
 from .proof import proven
 from .sums import KINDS, UNIT_NAMES, CannotSum, calculate
@@ -76,6 +76,7 @@ class Task:
     office: Look | None = None
     places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names; when it names some, no other place is looked at
     english: str = ""  # the question in the words of the rules
+    needs: tuple[str, ...] = ()  # sum: a worked-out figure is asked for; check: measures are to be held against their limits
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,7 @@ TOOLS: dict[str, dict[str, Any]] = {
 }
 OPENING = ("rules", "office")  # the first step only looks up what is asked: a model left alone opens lists of papers first and loses its time there
 SAID = {"plot_size": "plot", "road_width": "road", "height": "height"}  # what the code reads in the person's own words
+BACK = 2  # how often the code sends the model back to work that it calls done
 SEARCHING = ("rules", "papers", "contents", "open_pages", "exact_words", "office")
 FINAL_FORM: dict[str, Any] = {
     "type": "object", "additionalProperties": False, "required": ["parts", "short", "open"],
@@ -238,8 +240,10 @@ class _Run:
         self.looked: dict[tuple[int, bool, str], Looked | None] = {}
         self.missing: dict[int, tuple[str, str]] = {}  # per place the look-up that found nothing, until its papers were looked into in another way
         self.depends: dict[int, tuple[str, str]] = {}  # per place what an answer depends on, until it was looked up
-        self.opening, self.sent_back = True, False
+        self.opening, self.sent_back = True, 0
+        self.put_in: set[str] = set()  # figures of the person that went into a sum or a check
         self.before: dict[str, str] = {}  # every call but rules that was made, and the sources it gave
+        self.told: set[str] = set()  # what it was sent back for: never twice for the same
         self.idle = 0  # steps in a row that only repeat what is there
 
     # ---- limits
@@ -303,21 +307,36 @@ class _Run:
                 log.exception("a step failed: %s", name)
                 results.append(f"{name}: this did not work.")
         self.idle = 0 if new else self.idle + 1
-        if self.idle > 1:
-            over = self.sent_back = True
         if searching:
             self.searched += 1
             self.stale = 0 if len(self.found.hits) > before else self.stale + 1
-        if over and not self.sent_back:  # sent back once: a place not looked into in another way, or a sum that was refused
+        if over and self.sent_back < BACK:  # sent back: a place not looked into in another way, a sum that was refused, a measure not checked
             left = [f"done: not yet. Nothing was found for {name}: {_clean(question)} Open the pages of its own papers where this must stand, or use exact_words."
                     for name, question in self.missing.values()] if self.may_search() else []
             left += [f"done: not yet. For {name} it depends on {_clean(detail)}. Ask rules what the papers mean by it or how they decide it, then take the case that fits what the person said."
                      for name, detail in self.depends.values()] if self.may_search() else []
             left += ["done: not yet. Put the refused sum right, or leave it out if no sum is needed."] if any(r.startswith("RESULT sum: refused") for r in results) else []
-            over, self.sent_back = not left, bool(left)
+            left += self._unchecked() if not left else []
+            left = [line for line in left if line not in self.told]
+            self.told |= set(left)
+            over, self.sent_back = not left, self.sent_back + bool(left)
             results += left
         self.log.append(f"PLAN {_clean(given['plan'])}\n" + "\n".join(results))
-        return not over
+        return not over and self.idle < 2
+
+    def _unchecked(self) -> list[str]:
+        """What a sum or a check still lacks: no sum at all, or a measure of the person that was held against nothing."""
+        if not self.found.quotes:
+            return []
+        if "check" in self.task.needs:
+            told = [f"{figure} {'/'.join(sorted(units))}" for figure, units in units_of(self.task.question).items()
+                    if figure not in self.put_in and float(figure) not in (self.facts.get("plot"), self.facts.get("road"))]
+            if told:
+                return [f"done: not yet. These measures of the person were held against no limit: {', '.join(told)}. Work out the limit where it is a share or a ratio of the plot "
+                        "(floor_area, ground_cover), then use is_enough or is_within for each. Look a limit up if it is missing."]
+        if "sum" in self.task.needs and not any(hit.origin == "sum" for hit in self.found.hits):
+            return ["done: not yet. The question asks for a worked-out figure: use sum for it. If a figure for it is missing, look that up."]
+        return []
 
     def after_opening(self, first: Callable[[], Looked] | None) -> None:
         """What the quick look at the whole question found, and which papers there are to open."""
@@ -482,6 +501,7 @@ class _Run:
         hit = done.as_hit(len(self.found.hits) + 1)
         number = self.found.add(hit, Part(done.line, done.line, hit))
         self.checked |= call["kind"] in ("is_enough", "is_within")
+        self.put_in |= {f"{float(given['value'].replace(',', '')):g}" for given in call["inputs"] if not given["source"] and re.fullmatch(r"[\d.,]+", given["value"])}
         self.found.based_on[number] = self.found.pages_of(done.sources)
         self.trail.append(done.line)
         return f"RESULT sum:\n[{number}] {done.line}"
@@ -524,7 +544,7 @@ class Agent:
             run.after_opening(first)
         system = PLAN.format(most=MOST_PAGES, office_words=" and the office's own files" if task.office else "", office_tool=OFFICE_TOOL if task.office else "")
         away = False
-        for n in range(self.limits.rounds + 3):  # a few steps more than searches: sums and done
+        for n in range(self.limits.rounds + 4):  # a few steps more than searches: sums and done
             try:
                 go_on = run.step(self.model.ask(system, run.prompt(), run.form(), longest=1800))
             except NoAnswer:

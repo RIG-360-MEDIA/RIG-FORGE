@@ -129,6 +129,11 @@ SAID = {
         "hi": "{name} के अपने नियम हमारे पास नहीं हैं। यह {place} के काग़ज़ों से है; जाँचें कि वे वहाँ लागू हैं।",
         "hinglish": "{name} ke apne rules hamare paas nahi hain. Yeh {place} ke papers se hai; check karein ki woh wahan lagu hain.",
     },
+    "took_town": {
+        "en": "I took this as {name} in {place}. If you mean another town, tell me its state.",
+        "hi": "मैंने इसे {place} का {name} माना है। अगर कोई और शहर है तो उसका राज्य बताएँ।",
+        "hinglish": "Maine ise {place} ka {name} maana hai. Koi aur town ho to uska state batayein.",
+    },
     "village": {
         "en": "{name} is a village. The papers we hold for {place} are made for towns, so I give none of their figures. If the plot lies in the planning area of a "
               "town, tell me which town.",

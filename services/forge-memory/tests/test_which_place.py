@@ -75,3 +75,33 @@ def test_the_state_beside_its_own_town_is_not_a_second_place():
     model = StandModel(says("At least 3 m.", RULE), places=[{"name": "Eastland", "state": "Eastland"}, {"name": "Lakecity", "state": "Eastland"}])
     reply = Answerer(StandFinder([hit()]), model, PLACES.finder(None)).answer("seal", "Front setback in Lakecity, Eastland?", None)
     assert reply.place.name == "Lakecity" and reply.status == "answered"
+
+
+NAMED = Known(PLACES.by_id, {"Hillford": {3: 4, 7: 2}, "Rivermouth": {2: 3, 3: 2}, "Lakecity": {6: 9}, "Bodh": {2: 5}, "Gaya": {2: 7, 3: 1}})
+
+
+def test_a_town_spelt_with_a_slip_is_found_in_the_papers_that_name_it():
+    got = NAMED.near("Hilford")
+    assert (got.id, got.name, got.not_held) == (3, "Westland", "Hillford"), "the papers of a town count for its state"
+    assert NAMED.near("Lakecity").id == 6 and NAMED.near("Lakecity").not_held == ""
+    assert NAMED.near("Bodh Gaya").not_held == "Bodh Gaya"
+
+
+def test_a_town_that_two_states_name_or_none_is_not_guessed():
+    assert NAMED.near("Rivermouth") is None and NAMED.near("Nowhere") is None and NAMED.near("") is None
+
+
+@pytest.mark.parametrize("state, question, place, told", [
+    ("Eastland", "front setback in Hilford?", 3, True),  # only the model said Eastland
+    ("Eastland", "front setback in Hilford, Eastland?", 2, False),  # the person said it
+    ("", "front setback in Hilford?", 3, True)])
+def test_the_papers_decide_the_state_unless_the_person_named_it(state, question, place, told):
+    finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[{"name": "Hilford", "state": state}])
+    reply = Answerer(finder, model, NAMED.finder(None), near_place=NAMED.near).answer("seal", question, None)
+    assert finder.asked[0].place == place and any("I took this as Hillford in Westland" in line for line in reply.warnings) is told
+
+
+def test_in_the_state_where_the_person_works_nothing_is_moved():
+    finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[{"name": "Hilford", "state": "Eastland"}])
+    Answerer(finder, model, NAMED.finder(EAST), near_place=NAMED.near).answer("seal", "front setback in Hilford?", EAST)
+    assert finder.asked[0].place == 2

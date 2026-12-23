@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 
 import psycopg
+from rapidfuzz import fuzz
 
-from ..read.places import find_place
+from ..read.places import find_place, short_name
 from .engine import Place
+
+
+CLOSE, CLEAR = 88, 3  # how alike two spellings are, and how much more often one state must name the town than any other
 
 
 @dataclass(frozen=True)
@@ -16,10 +21,14 @@ class Known:
     """All places of the library, read once."""
 
     by_id: dict[int, tuple[str, int | None, int]]
+    names: Mapping[str, Mapping[int, int]] = field(default_factory=dict)  # names that stand in the papers of a place, and how often
 
     @classmethod
     def read(cls, con: psycopg.Connection) -> Known:
-        return cls({row[0]: (row[1], row[2], row[3]) for row in con.execute("SELECT id, name, inside, papers FROM known_places()")})
+        names: dict[str, dict[int, int]] = {}
+        for word, place, times in con.execute("SELECT word, place, times FROM names_in_papers()"):
+            names.setdefault(word, {})[place] = times
+        return cls({row[0]: (row[1], row[2], row[3]) for row in con.execute("SELECT id, name, inside, papers FROM known_places()")}, names)
 
     def inside(self, state: int) -> dict[str, int]:
         """The state and every place in it, at any depth."""
@@ -50,6 +59,28 @@ class Known:
         """The one place with this name. Two towns with one name are never guessed."""
         same = [number for number, (there, _, _) in self.by_id.items() if there.lower() == name.lower().strip()]
         return self.place(same[0]) if len(same) == 1 else None
+
+    def near(self, name: str) -> Place | None:
+        """The town whose name, or one spelt almost like it, stands in the papers of one state. Nothing when two states name it about as often."""
+        proper, states = [], []
+        for word in short_name(name).split():
+            alike = [(fuzz.ratio(word.lower(), there.lower()), there) for there in self.names] if len(word) > 3 else []
+            best = max(alike, default=(0.0, ""))
+            if best[0] < (CLOSE if len(word) > 4 else 100):
+                return None
+            per_state: Counter[int] = Counter()
+            for place, times in self.names[best[1]].items():
+                per_state[self.state_above(place)] += times
+            first, second = [*per_state.most_common(2), (0, 0)][:2]
+            if first[1] < CLEAR * second[1]:
+                return None
+            proper.append(best[1])
+            states.append(first[0])
+        if not states or len(set(states)) > 1:
+            return None
+        town = " ".join(proper)
+        number, _ = find_place(town, self.by_id[states[0]][0], self.inside(states[0]))
+        return self.place(number) if number is not None else self.place(states[0], not_held=town)
 
     def finder(self, here: Place | None) -> Callable[[str], Place | None]:
         """A place a question names: first in the state we are in, then anywhere. "Town, State" says the state itself.

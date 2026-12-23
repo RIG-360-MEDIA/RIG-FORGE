@@ -202,3 +202,11 @@ def test_a_rate_per_square_foot_fits_an_area_in_square_feet_whichever_way_round_
     inputs = [put("amount", "300", "rs per sqm", 12, "| Roof charge for 3 years | 300 per sq ft | 200 per sq ft |"), put("rate", "120", "sqm")]
     line = calculate({"kind": "fee", "what": "Roof charge", "formula": "", "unit": "rs", "inputs": inputs}, lambda n: page, "120 sq ft of roof").line
     assert line.endswith("= 36000 rs")
+
+
+def test_a_limit_that_was_worked_out_before_is_a_limit():
+    allowed = calculate({"kind": "floor_area", "what": "Floor area allowed", "formula": "", "unit": "sqm", "inputs": [
+        put("plot", "250", "sqm"), put("ratio", "3.00", "", 10, "| 150 to 300 | 3.00 | 60 | 19.00 | 3.00 |")]}, lambda n: WIDE, "a plot of 250 sq m").as_hit(1)
+    check = {"kind": "is_within", "what": "Floor area", "formula": "", "unit": "", "inputs": [put("kept", "1250", "sqm"), put("most", "750", "sqm", 1, "= 750 sqm")]}
+    line = calculate(check, lambda n: allowed, "all floors 1250 sq m").line
+    assert line == "Floor area: 1250 sqm ≤ 750 sqm: no"

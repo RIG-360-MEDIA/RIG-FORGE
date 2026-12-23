@@ -171,6 +171,7 @@ class _Asked:
     rule: bool
     several: bool
     places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names, as it names them
+    needs: tuple[str, ...] = ()  # what the question asks for, as the model sorted it
     village: bool = False  # a village we hold no paper for: rules made for towns do not count there
 
 
@@ -179,7 +180,8 @@ class Answerer:
     agent: the second gear, for questions of several steps. Every question starts without it."""
 
     def __init__(self, finder: CanFind, model: Model, known_place: Callable[[str], Place | None], office: OfficeLook | None = None,
-                 agent: Agent | None = None, *, second_look: bool = True) -> None:
+                 agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None) -> None:
+        self.near_place = near_place  # the town with this or almost this name in the papers of a state
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.known_place, self.office, self.agent = finder, model, known_place, office, agent
         self._finding = threading.Lock()  # one search at a time: the connection and the search model are shared by all look-ups of a question
@@ -193,14 +195,14 @@ class Answerer:
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
         asked = _Asked(seal, question, full, said, language, place,
                        day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
-                       bool(place and place.not_held and VILLAGE.search(f"{question} {full}")))
+                       tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")))
         if place is None and asked.rule and not (asked.several and self.agent):
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
         warnings += [say("from_before", language, things=carried)] if carried else []
         if asked.several and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
             with ThreadPoolExecutor(1) as beside:
-                return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started).result, warnings, started)
+                return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
         if self.agent is None or reply.status == "no_model":
             return reply
@@ -208,8 +210,9 @@ class Answerer:
             return self._deep(asked, lambda: (reply, seen), warnings, started)
         return reply
 
-    def _fast(self, asked: _Asked, warnings: list[str], seconds: dict[str, float], started: float) -> tuple[Reply, Sequence[Hit]]:
-        """One search, one reading, one wider try. Right for most questions, and the first step of all others."""
+    def _fast(self, asked: _Asked, warnings: list[str], seconds: dict[str, float], started: float, *, once: bool = False) -> tuple[Reply, Sequence[Hit]]:
+        """One search, one reading, one wider try. Right for most questions, and the first step of all others.
+        once: only one reading, when the agent looks up every single thing at the same time."""
         place, language, full = asked.place, asked.language, asked.full
         ask = Ask(full, place.id, asked.day, asked.also, FIRST, bool(place.not_held)) if place else None
         ask, found = self._rules(asked.seal, ask, asked.village)
@@ -218,8 +221,8 @@ class Answerer:
         seconds = {**seconds, "found": round(time.monotonic() - started, 1)}
         drafts = [say("draft", language, paper=_name(d)) for d in found.drafts[:2]]
         try:
-            verdict, parts, detail, used = self._read(full, asked.said, language, [*found.hits, *files], asked.also)
-            if not parts and found.hits and ask:
+            verdict, parts, detail, used = self._read(full, asked.said, language, [*found.hits, *files], asked.also, closer=not once, repair=not once)
+            if not parts and found.hits and ask and not once:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits) or (verdict, parts, detail, used)
         except NoAnswer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
@@ -262,7 +265,7 @@ class Answerer:
         assert self.agent is not None
         language, drafts = asked.language, []
         task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts),
-                    self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "")
+                    self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "", asked.needs)
 
         def looked() -> Looked:
             reply = quick()[0]
@@ -302,12 +305,22 @@ class Answerer:
     def _where(self, understood: dict[str, Any], question: str, here: Place | None,
                language: str) -> tuple[Place | None, tuple[tuple[str, Place | None], ...], list[str]]:
         """The one place to look in first, and every place the question names. With several named places there is no first one."""
-        named = {one["name"].strip(): self._place(one["name"].strip(), one["state"].strip()) for one in understood["places"]
-                 if one["name"].strip() and self._really_named(one["name"], question, understood["english"])}
+        named, moved_to = {}, []
+        for name, state in ((one["name"].strip(), one["state"].strip()) for one in understood["places"]):
+            if not name or not self._really_named(name, question, understood["english"]):
+                continue
+            place = self._place(name, state)
+            sure = state and (self._really_named(state, question, understood["english"]) or (here and state.lower() in (here.name.lower(), here.state.lower())))
+            if self.near_place and (place is None or place.not_held) and not sure:
+                near = self.near_place(name)  # only our model said which state it is: the papers of a state know their own towns better
+                if near is not None and (place is None or near.id != place.id or near.not_held != name):
+                    name, place = near.not_held or near.name, near
+                    moved_to.append(say("took_town", language, name=name, place=near.name if near.not_held else near.state or near.name))
+            named[name] = place
         above = {place.name if place.not_held else place.state for place in named.values() if place}
         named = {name: place for name, place in named.items() if len(named) == 1 or place is None or place.not_held or place.name not in above}
         if len(named) > 1 and self.agent:
-            return None, tuple(named.items()), [say("other_place", language, name=p.not_held, place=p.name) for p in named.values() if p and p.not_held]
+            return None, tuple(named.items()), moved_to + [say("other_place", language, name=p.not_held, place=p.name) for p in named.values() if p and p.not_held]
         name, place = next(iter(named.items()), ("", None))
         if name:
             same = here is not None and (name.lower() in here.name.lower() or here.name.lower() in name.lower())
@@ -317,9 +330,9 @@ class Answerer:
         if place is None:
             return None, (), []
         if place.not_held:
-            return place, ((place.not_held, place),), [say("other_place", language, name=place.not_held, place=place.name)]
+            return place, ((place.not_held, place),), moved_to + [say("other_place", language, name=place.not_held, place=place.name)]
         moved = here is not None and place != here and place.state and place.state not in (here.name, here.state)
-        return place, ((place.name, place),), [say("moved", language, name=place.name, state=place.state)] if moved else []
+        return place, ((place.name, place),), moved_to + ([say("moved", language, name=place.name, state=place.state)] if moved else [])
 
     def _place(self, name: str, state: str) -> Place | None:
         """First as a place in the state where the person works, then in the state the question means."""
@@ -384,13 +397,13 @@ class Answerer:
         return first in question.lower() or (bool(HINDI.search(question)) and first in english.lower())
 
     def _read(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str] = (),
-              *, closer: bool = True) -> tuple[str, list[Part], str, Sequence[Hit]]:
+              *, closer: bool = True, repair: bool = True) -> tuple[str, list[Part], str, Sequence[Hit]]:
         """said: the words of the person. Only figures from there may be repeated without proof.
         When nothing comes out, the passages that the model named and the first ones are read once more, few at a time."""
         if not hits:
             return "not_there", [], "", hits
         closer = closer and len(hits) > CLOSE
-        verdict, parts, detail, named = self._read_once(question, said, language, hits, also, repair=not closer)
+        verdict, parts, detail, named = self._read_once(question, said, language, hits, also, repair=repair and not closer)
         if parts or not closer:
             return verdict, parts, detail, hits
         close = list(dict.fromkeys([*named, *range(len(hits))]))[:CLOSE]

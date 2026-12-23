@@ -103,3 +103,12 @@ def test_a_town_that_a_state_paper_leaves_out_sees_it_as_not_counting_there(lib,
     lib.add(shelf.state, "leaves out rules", "main", "2024-01-01", 5, not_in=[{"place": out, "page": 1, "words": "made up words"}])
     standing = lambda place: next(row[5] for row in shelf.ask("list_papers(%s, %s)", place) if row[1].startswith("leaves out"))  # noqa: E731
     assert standing(out) == "not_here" and standing(inside) == standing(shelf.state) == "latest"
+
+
+def test_the_names_in_the_papers_are_counted_and_only_real_names_come_out(lib, shelf):
+    with lib.login("worker") as con:
+        con.execute("SELECT count_names()")
+    names = shelf.chat.execute("SELECT word, place, times FROM names_in_papers()").fetchall()
+    assert all(word[0].isupper() and times > 0 for word, _, times in names)
+    with pytest.raises(Exception, match="permission denied"), lib.login("chat") as con:
+        con.execute("SELECT count_names()")
