@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS "CoworkerAlert" (
   "target" text NOT NULL DEFAULT '',
   "n" integer NOT NULL DEFAULT 0,
   "since" timestamptz NOT NULL,
+  -- It has been good again since then. Only after some minutes of that it is over, so nobody hears the same thing ten times.
+  "calmSince" timestamptz,
   "toldAt" timestamptz,
   "toldTo" text,
   "overAt" timestamptz,

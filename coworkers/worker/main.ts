@@ -40,6 +40,8 @@ async function main(): Promise<void> {
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
     call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }), sizeOf: sizeReader({ keyFor: async (ref) => s.modelKey(ref) }),
+    // Our own machines sit on inside addresses. Any answer at all means that the machine is there.
+    ping: async (m) => { const key = m.keyRef ? s.modelKey(m.keyRef) : null; return (await outboundFetch(`${m.address.replace(/\/+$/, '')}/models`, { timeoutMs: 5000, maxRedirects: 0, maxBytes: 4 * 1024 * 1024, headers: key ? { authorization: `Bearer ${key}` } : {} }, { allowAddress: () => true })).status < 500 },
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: googleDoor,

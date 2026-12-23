@@ -1,4 +1,5 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
+import { Alerts, type AlertsConfig } from './alerts'
 import type { Book } from './book'
 import type { CoworkerDb } from './db'
 import { wipeOldPictures } from './files'
@@ -81,6 +82,8 @@ export interface WorkerParts {
   book?: Book
   /** Which build this is. Shown to RIG. */
   version?: string
+  /** Is one of our own model machines there? Without it only its failed answers are noticed. */
+  ping?: AlertsConfig['ping']
   /** The owner says that an older copy of the database was put back. It is also noticed without this. */
   afterRestore?: boolean
   onRestored?: (r: Restored) => void
@@ -89,7 +92,8 @@ export interface WorkerParts {
 export interface Crew { registry: ToolRegistry; workers: Worker[]; house: House; run: () => Promise<void>; stop: () => void }
 
 export function assemble(parts: WorkerParts): Crew {
-  const house: House = new House({ db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
+  const alerts = new Alerts({ db: parts.db, ping: parts.ping })
+  const house: House = new House({ watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
   // Everything that goes wrong is counted on its way to the log.
   const p: WorkerParts = { ...parts, onError: (part, e) => { house.faults.note(part, e); parts.onError(part, e) } }
   const { db, keys } = p

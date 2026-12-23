@@ -125,7 +125,7 @@ export async function adminWorld(): Promise<AdminWorld> {
     counts: async (orgId) => Object.fromEntries(await Promise.all(Object.keys(TABLES).filter((x) => columns.some((c) => c.t === x)).map(async (x) => [x, await count(x, orgId)] as const))),
     lines: async (orgId, n, daysAgo) => { await t.db.tx(async (q) => { for (let i = 0; i < n; i++) await appendRecord(q, { orgId, event: 'job-started', jobId: null, actorId: 'boss', summary: `line ${i}` }, new Date(at(daysAgo).getTime() + i)) }) },
     clear: async () => {
-      for (const name of new Set(columns.map((c) => c.t))) if (!['CoworkerRecord', 'CoworkerRecordStart', 'CoworkerModel'].includes(name)) await t.q(`DELETE FROM "${name}"`)
+      for (const name of new Set([...Object.keys(TABLES).filter((x) => columns.some((c) => c.t === x)), ...columns.map((c) => c.t)])) if (!['CoworkerRecord', 'CoworkerRecordStart', 'CoworkerModel'].includes(name)) await t.q(`DELETE FROM "${name}"`)
       await t.q(`DELETE FROM "CoworkerModel" WHERE "organizationId" <> '*'`)
       for (const x of ['Notification', 'CoworkerGone']) await t.q(`DELETE FROM "${x}"`)
     },
