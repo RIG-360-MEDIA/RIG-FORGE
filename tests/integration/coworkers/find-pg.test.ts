@@ -19,7 +19,7 @@ const asha = { orgId: 'firm-a', userId: 'asha' }
 const ravi = { orgId: 'firm-a', userId: 'ravi' }
 before(async () => { if (skip) return; t = await freshDatabase(); site = await openSite(); await addModel(t) })
 after(async () => { if (!skip) { await site.close(); await t.close() } })
-beforeEach(() => { if (!skip) { site.pages.clear(); site.hits.length = 0 } })
+beforeEach(async () => { if (!skip) { site.pages.clear(); site.hits.length = 0; await t.q(`UPDATE "CoworkerJob" SET "status" = 'done'`) } })
 
 type Kind = 'number' | 'date' | 'name' | 'yes-no' | 'quote'
 interface Fact { ask: string; kind: Kind; word: string; answer: string; line: string; path: string }
@@ -195,7 +195,9 @@ test('a slow model: what was not read in time is read first in the next round, f
   build()
   let searches = 0
   const slow = (o: { hang?: string }) => { searches = 0; reads = []; nexts = []; return crew({ t, site, now: () => now, findMs: 900, found: () => { searches += 1; return [hit('/people'), hit('/rules'), hit('/code')] }, say: async (a) => {
-    if (a.messages[0]!.text === READ_RULES) await wait(o.hang && a.messages[1]!.text.includes(o.hang) ? 5000 : 600)
+    // The one that hangs ends long after this test: it must not count in the next one.
+    if (a.messages[0]!.text === READ_RULES && o.hang && a.messages[1]!.text.includes(o.hang)) { await wait(5000); return reply('{}') }
+    if (a.messages[0]!.text === READ_RULES) await wait(600)
     return reader({})(a)
   } }) }
   const c = slow({})
@@ -221,20 +223,40 @@ test('a page that the coworker read by itself before is asked too, from its copy
 })
 
 test('a tool that asks a model gets five times as long, also from the clean-up; the others stay with their limit', { skip }, async () => {
-  const slow = (asksModel: boolean) => defineAction({ asksModel, risk: 'R', args: z.strictObject({}), summary: () => 'x', run: async () => { await wait(300); return { result: { ok: true }, label: 'private', outsideText: false } } })
+  const slow = (asksModel: boolean) => defineAction({ asksModel, risk: 'R', args: z.strictObject({}), summary: () => 'x', run: async () => { await wait(1500); return { result: { ok: true }, label: 'private', outsideText: false } } })
   let at = now
-  const c = crew({ t, site, now: () => at, toolTimeoutMs: 100, say: () => reply('x'), more: () => [{ id: 'skills', name: 'Slow', actions: { asks: slow(true), plain: slow(false) } }] })
+  const c = crew({ t, site, now: () => at, toolTimeoutMs: 1000, say: () => reply('x'), more: () => [{ id: 'skills', name: 'Slow', actions: { asks: slow(true), plain: slow(false) } }] })
   const job = await c.start(asha, 'x')
-  assert.equal((await c.act(asha, job, 'skills.asks', {})).status, 'done')
-  const plain = await c.act(asha, job, 'skills.plain', {})
-  assert.deepEqual([plain.status, (plain as { why?: string }).why], ['failed', 'timeout'])
-  // Both stand as "running" since 500 ms: only the plain one is lost.
-  await t.q(`UPDATE "CoworkerAction" SET "status" = 'running', "finishedAt" = NULL, "startedAt" = $2::timestamptz WHERE "jobId" = $1`, job, new Date(now).toISOString())
-  at = now + 500
-  await c.gate.sweep(asha.orgId)
+  const both = [c.act(asha, job, 'skills.asks', {}), c.act(asha, job, 'skills.plain', {})]
   const states = async () => Object.fromEntries((await t.q<{ action: string; status: string }>(`SELECT "action","status" FROM "CoworkerAction" WHERE "jobId" = $1`, job)).map((r) => [r.action, r.status]))
-  assert.deepEqual(await states(), { asks: 'running', plain: 'failed' })
-  at = now + 1100
+  for (let i = 0; i < 40 && Object.values(await states()).join() !== 'running,running'; i++) await wait(10)
+  // By the clock both stand for four seconds now: too long for the plain one only.
+  at = now + 4000
   await c.gate.sweep(asha.orgId)
-  assert.deepEqual(await states(), { asks: 'failed', plain: 'failed' })
+  assert.deepEqual(await states(), { asks: 'running', plain: 'failed' })
+  assert.deepEqual((await Promise.all(both)).map((r) => r.status), ['done', 'failed'])
+  const plain = await c.act(asha, job, 'skills.plain', { })
+  assert.deepEqual([plain.status, (plain as { why?: string }).why], ['failed', 'timeout'])
+})
+
+test('six open questions, four searches in a round: the two that had to wait come first in the next one', { skip }, async () => {
+  build()
+  const c = world({ found: () => [] })
+  const six = [...LOST, { ask: 'Who keeps the lake clean?', kind: 'name' }, { ask: 'What does a site visit cost?', kind: 'number' }]
+  const rounds = await all(c, six, await c.start(asha, 'x'))
+  assert.deepEqual([rounds.length, rounds.at(-1)!.open.map((o) => o.tried.length)], [2, [2, 2, 1, 1, 1, 1]])
+})
+
+test('no page twice, no question twice, no words twice', { skip }, async () => {
+  build()
+  const searched: string[] = []
+  const c = world({ next: () => JSON.stringify({ searches: [1, 2].map((n) => ({ n, words: 'front setback in ward 7' })) }), found: (w) => { searched.push(w); return [hit(searched.length > 2 ? '/people' : '/rules')] } })
+  const rounds = await all(c, [questions[2], questions[3]], await c.start(asha, 'x'))
+  assert.deepEqual([rounds.map((r) => r.found.map((f) => f.answer)), reads.length], [[['3 m'], ['Meera Joshi']], 2])
+  assert.ok(!reads[1]!.includes(questions[2]!.ask), 'what has its answer is not asked again')
+  // The reader has no better idea than the words that were tried.
+  const tried: string[] = []
+  const d = world({ next: () => JSON.stringify({ searches: [{ n: 1, words: tried[0] }] }), found: (w) => { tried.push(w); return [hit('/people')] } })
+  const more = await all(d, [questions[2]], await d.start(asha, 'y'))
+  assert.deepEqual([new Set(tried).size, tried.length, reads.length, more.at(-1)!.finished], [3, 3, 1, true])
 })

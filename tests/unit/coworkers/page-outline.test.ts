@@ -37,3 +37,11 @@ test('ordinary lines are no headings; empty and huge texts are no trouble', () =
   for (const s of ['A'.repeat(3_000_000), '1. A\n'.repeat(400_000), '#'.repeat(1_000_000), '1.1.1.1.'.repeat(100_000), 'SECTION '.repeat(300_000)]) restOf(s, 0)
   assert.ok(performance.now() - at < 5000, `${performance.now() - at} ms`)
 })
+
+test('a list of contents without page numbers: each heading counts once, where its text stands', () => {
+  const names = ['SCOPE OF THE WORK', 'WHO MAY TAKE PART', 'PAYMENT OF BILLS', 'TIME AND DELAY']
+  const text = [...names, ...names.flatMap((n) => [n, filler(5)])].join('\n')
+  const got = headingsAfter(text, 0)
+  assert.deepEqual(got.map((h) => h.title), names)
+  assert.ok(got.every((h) => h.from > 60 && h.from === text.lastIndexOf(h.title)))
+})

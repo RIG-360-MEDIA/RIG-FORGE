@@ -230,6 +230,9 @@ test('news that was not read yet stays in the note when more comes', { skip }, a
   assert.equal(more.length, 0)
   assert.deepEqual([b!.title, b!.body.split('\n')], ['New: the page "Tenders"', ['New: "x6".', 'New: "x5".', 'New: "x4".', 'New: "x3".']])
   assert.equal((await schedules().list(asha))[0]!.news.length, 5)
+  await t.q(`UPDATE "Notification" SET "read" = true`)
+  await tell(id, 7, watched('tell'))
+  assert.deepEqual((await bells()).map((x) => x.body).filter((x) => x.includes('x7')), ['New: "x7".'], 'what was read already is not told again')
 })
 
 test('crash after the yes: the answer got lost, Forge looks again and says whether the watch is there', { skip }, async () => {

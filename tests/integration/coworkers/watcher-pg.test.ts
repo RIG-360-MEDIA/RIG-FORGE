@@ -8,7 +8,7 @@ import type { Eyes } from '../../../lib/coworkers/look-at'
 import { pageOpener } from '../../../lib/coworkers/open-page'
 import { pageRefusal } from '../../../lib/coworkers/refusals'
 import { Schedules } from '../../../lib/coworkers/schedules'
-import { SiteManners } from '../../../lib/coworkers/site-manners'
+import { ComeBack, SiteManners } from '../../../lib/coworkers/site-manners'
 import { watchTools } from '../../../lib/coworkers/tools-watch'
 import type { ToolContext, ToolOutcome } from '../../../lib/coworkers/tools'
 import { Watcher, type WatcherConfig } from '../../../lib/coworkers/watcher'
@@ -224,6 +224,14 @@ test('a page that leads to an inside address, a payment page or Forge itself is 
   await assert.rejects(watchPage(asha, {}, '/in'), /inside-address/)
   await assert.rejects(watchPage(asha, {}, '/pay'), /not-allowed|no-such-site|not-reached/)
   await assert.rejects(act(asha, 'page', { address: site.at('/x', 'inside.example'), every: daily }), /inside-address/)
+  // Led on to another site: that one is asked for its rules as well.
+  site.pages.set('/moved', { to: site.at('/there', 'other.example') })
+  site.pages.set('other.example/there', page(TENDERS))
+  assert.ok((await watchPage(asha, {}, '/moved')).id)
+  site.pages.set('strict.example/robots.txt', { type: 'text/plain', body: 'User-agent: *\nDisallow: /' })
+  site.pages.set('strict.example/there', page(TENDERS))
+  site.pages.set('/strict', { to: site.at('/there', 'strict.example') })
+  await assert.rejects(watchPage(asha, {}, '/strict'), /site-does-not-allow-it/)
   site.pages.set('/list', page(TENDERS))
   const w = await watchPage()
   site.pages.set('/list', { to: site.at('/secret', 'inside.example') })
@@ -341,4 +349,42 @@ test('the list shows what is watched, since when it does not work and what was n
   assert.match(s!.news[0]!.line, /Tender 16/)
   assert.deepEqual([(await schedules().list(ravi)).length, (await schedules().list(zoya)).length], [0, 0])
   assert.equal(await schedules().startDue(), 0, 'a watch is no repeating job')
+})
+
+test('when it is tried again: soon after a passing fault, at its own time after a refusal, and when the line of the site says so', { skip }, async () => {
+  site.pages.set('/list', page(TENDERS))
+  const w = await watchPage()
+  const TEN = NINE + HOUR
+  const at = async () => { const r = await row(w.id); return [r.nextAt?.getTime(), r.faults, r.statusReason] }
+  now = TEN
+  await watcher({ eyes: eyes({ manners: { comeIn: async () => { throw new ComeBack(new Date(TEN + 5 * MINUTE)) }, allowed: async () => true } }) }).lookDue()
+  assert.deepEqual([await at(), faults], [[TEN + 5 * MINUTE, 0, null], []], 'a line is no fault')
+  site.pages.set('/list', down)
+  now = TEN + 5 * MINUTE
+  await watcher().lookDue()
+  assert.deepEqual(await at(), [now + 30 * MINUTE, 1, 'could-not-look'])
+  site.pages.set('/list', page([...TENDERS, 'Tender 16: park wall']))
+  now += 30 * MINUTE
+  await watcher().lookDue()
+  assert.deepEqual((await bells()).map((b) => /^New: /.test(b.title)), [true], 'one bad look is not worth a word')
+  const [told] = await t.q<{ turn: Date }>(`SELECT "turn" FROM "CoworkerNews" WHERE "scheduleId" = $1`, w.id)
+  assert.ok(told!.turn.getTime() < now, 'stored under the time it was due, so a second try is the same one')
+  site.pages.set('/list', { status: 403, body: 'Forbidden' })
+  now = TEN + DAY
+  await watcher().lookDue()
+  assert.deepEqual(await at(), [TEN + 2 * DAY, 1, 'could-not-look'])
+})
+
+test('a site that is gone for more than a month: the watch stops and says so, and a paused one is never looked at', { skip }, async () => {
+  site.pages.set('/list', page(TENDERS))
+  const w = await watchPage()
+  site.pages.set('/list', down)
+  await until(NINE + 29 * DAY)
+  assert.equal((await row(w.id)).status, 'on')
+  await until(NINE + 34 * DAY)
+  assert.deepEqual([(await row(w.id)).status, (await bells()).map((b) => b.title).filter((x) => x === 'A watch has stopped').length], ['paused', 1])
+  assert.match((await bells()).find((b) => b.title === 'A watch has stopped')!.body, /stopped looking at the page "Open tenders": the site has a fault\. It could not look since/)
+  await t.q(`UPDATE "CoworkerSchedule" SET "nextAt" = $1::timestamptz`, new Date(now).toISOString())
+  site.hits.length = 0
+  assert.deepEqual([await watcher().lookDue(), site.hits.length], [0, 0])
 })

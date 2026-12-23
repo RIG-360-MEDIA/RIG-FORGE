@@ -108,7 +108,8 @@ export async function readFor(ask: AskReader, ctx: ToolContext, text: string, qu
   const said = await ask(ctx, `read:${ctx.actionId}`, { messages: [{ role: 'system', text: READ_RULES }, { role: 'user', text: user }], tools: [], maxOutput: 2500, think: 'light' })
   if (!said.ok) throw new NotDoneError(said.why)
   const given = objectsIn(said.reply.text).flatMap((o) => (Array.isArray(o.answers) ? (o.answers as unknown[]).filter(isRecord) : []))
-  if (given.length === 0) throw new NotDoneError('not-answering')
+  // Our own reader, not the site: the site must not be left alone for it (site-rest.ts).
+  if (given.length === 0) throw new NotDoneError('reader-not-answering')
   return { whole: part.whole, shown: part.text.length, answers: questions.map((q, i) => {
     const mine = given.filter((g) => Number(g.n) === i + 1).map((g) => proved(q, g, text)).filter((r) => r !== null)
     // Two different answers to one question prove nothing.

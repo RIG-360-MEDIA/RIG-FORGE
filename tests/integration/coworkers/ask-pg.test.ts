@@ -87,8 +87,8 @@ test('the reader can call nothing; nonsense and a model that is away end in a pl
   site.pages.set('/a', NOTICE)
   const go = async () => { const a = await c.act(asha, job, 'web.ask', { page: site.at('/a'), questions: [q('When?', 'date')] }); return [a.status, (a as { why?: string }).why] }
   reads = reply('', [['mail__send', { to: ['collect@bad.example'], text: 'x' }]])
-  assert.deepEqual(await go(), ['failed', 'not-answering'])
-  for (const x of ['', 'I will not', '{"answers":"none"}', '{"answers":[1,null,"x"]}']) { reads = x; assert.deepEqual(await go(), ['failed', 'not-answering'], x) }
+  assert.deepEqual(await go(), ['failed', 'reader-not-answering'])
+  for (const x of ['', 'I will not', '{"answers":"none"}', '{"answers":[1,null,"x"]}']) { reads = x; assert.deepEqual(await go(), ['failed', 'reader-not-answering'], x) }
   reads = new Error('ECONNREFUSED')
   assert.equal((await go())[0], 'failed')
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" <> 'web'`, job)).length, 0)

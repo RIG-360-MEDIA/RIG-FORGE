@@ -20,7 +20,7 @@ const asked: ModelAsk[] = []
 const [asha, ravi, zoya] = [{ orgId: 'firm-a', userId: 'asha' }, { orgId: 'firm-a', userId: 'ravi' }, { orgId: 'firm-b', userId: 'asha' }] // zoya: the same user id in another firm, on purpose
 before(async () => { if (skip) return; t = await freshDatabase(); site = await openSite(); await addModel(t) })
 after(async () => { if (!skip) { await site.close(); await t.close() } })
-beforeEach(() => { now = Date.parse('2026-12-23T05:00:00Z'); agree = '{"wrong":[]}'; asked.length = 0; found = {}; if (!skip) { site.pages.clear(); site.hits.length = 0 } })
+beforeEach(async () => { now = Date.parse('2026-12-23T05:00:00Z'); agree = '{"wrong":[]}'; asked.length = 0; found = {}; if (!skip) { site.pages.clear(); site.hits.length = 0; await t.q(`UPDATE "CoworkerJob" SET "status" = 'done'`) } })
 
 const world = () => crew({
   t, site, now: () => now, found: (w) => (found[w] ?? []).map((a) => ({ title: a, address: a, about: '', date: null })),
@@ -356,4 +356,14 @@ test('old copies are cleaned up, but not under a job that is still open; removin
   now += 2 * 86_400_000
   await c.kept.clean()
   assert.deepEqual(await left(), [open])
+})
+
+test('a long paper with many long headings and links: the part, its links and the headings together are never cut', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'x')
+  const head = (i: number) => `Section ${i}: ${'rules for the work on site and the payment of bills '.repeat(2)}`
+  site.pages.set('/paper', html('Paper', Array.from({ length: 60 }, (_, i) => `<h2>${head(i)}</h2><p>${'The builder keeps to the rule and tells the office about each change in good time. '.repeat(12)}</p>`).join('')))
+  const r = ok<Page & { rest: unknown[] }>(await c.act(asha, job, 'web.read', { address: site.at('/paper') }))
+  assert.equal(r.rest.length, 21)
+  assert.ok(JSON.stringify(r).length <= 12_000, `${JSON.stringify(r).length} letters`)
 })

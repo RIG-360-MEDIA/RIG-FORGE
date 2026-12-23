@@ -49,7 +49,7 @@ const firstWords = (ask: string): string => ask.replace(/^(?:what|when|who|where
 async function before(db: CoworkerDb, c: ToolContext, key: string): Promise<Round[]> {
   const rows = await db.tx((q) => q<{ questions: Question[]; result: Round }>(
     `SELECT "args"->'questions' AS questions, "result" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'web' AND "action" = 'find' AND "status" = 'done' AND "id" <> $3 ORDER BY "createdAt", "id"`, c.orgId, c.jobId, c.actionId))
-  return rows.filter((r) => keyOf(r.questions) === key).map((r) => r.result)
+  return rows.filter((r) => keyOf(r.questions) === key).map((r) => r.result).sort((x, y) => x.round - y.round)
 }
 
 /** Several of these at once would each take the model's line for long. */
@@ -112,7 +112,7 @@ async function readAll(o: FindConfig, ctx: ToolContext, mine: ReadonlyArray<Ques
   let opened = 0
   for (const [i, address] of pages.entries()) {
     const page = inTime.signal.aborted ? null : await copyOf(o, inTime, address, before.get(address))
-    const got = page && !page.same && !inTime.signal.aborted ? await answers(o, { ...inTime, actionId: `${ctx.actionId}:${i}` }, page.text, mine) : []
+    const got = !page || page.same ? [] : inTime.signal.aborted ? null : await answers(o, { ...inTime, actionId: `${ctx.actionId}:${i}` }, page.text, mine)
     if (inTime.signal.aborted && (page === null || got === null)) {
       if (ctx.signal.aborted) throw new NotDoneError('timeout')
       // It had all the time there is and was not done: it would never be.
