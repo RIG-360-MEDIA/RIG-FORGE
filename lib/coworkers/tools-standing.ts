@@ -3,18 +3,19 @@ import { z } from 'zod'
 
 import { AGAIN_LIMITS, lookAgain, type AgainFault } from './again'
 import type { CoworkerDb } from './db'
-import { all, T, YES } from './gives'
+import { all, N, T, YES } from './gives'
+import { remindArgs, remindFrom } from './remind-from'
 import { MAX_NOTES } from './standing'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 const FAULT: Readonly<Record<AgainFault, string>> = {
-  'too-soon': 'at least one minute from now', 'too-late': 'at most seven days from now: for later, the person can make a repeating job', 'cannot-read-the-time': 'write it as 2027-01-07 09:00, or minutes as 45',
+  'too-soon': 'at least one minute from now', 'too-late': 'at most seven days from now: for later, make a reminder with standing__remind', 'cannot-read-the-time': 'write it as 2027-01-07 09:00, or minutes as 45',
   'five-are-open': `${AGAIN_LIMITS.open} are open for this person already: say in your answer what should be looked at again`, 'twenty-today': 'enough for today: say in your answer what should be looked at again', 'no-such-job': 'only the coworker that leads the job may do this',
 }
 
 export function standingTools(db: CoworkerDb, now: () => number = Date.now): ToolDef[] {
   return [{
-    id: 'standing', name: 'Its own later work', about: 'look at this again later by yourself, and keep notes for the next run',
+    id: 'standing', name: 'Its own later work', about: 'look again later by yourself, remind the person on a day, notes for the next run',
     actions: {
       notes: defineAction({
         risk: 'D', planFirst: 'open', returns: all({ kept: YES }),
@@ -41,6 +42,12 @@ export function standingTools(db: CoworkerDb, now: () => number = Date.now): Too
           if (!r.ok) throw new NotDoneError(`${r.why}: ${FAULT[r.why]}`)
           return { result: { at: r.at.toISOString() }, label: 'public', outsideText: false }
         },
+      }),
+      remind: defineAction({
+        risk: 'D', planFirst: 'open', returns: all({ made: YES, dates: N }),
+        describe: 'Remind the person on one day or a list of days: what they promised ("I will send it on Friday"), what they wait for, or all dates of a tender in one call. It only rings their bell; nothing is sent.',
+        args: remindArgs, summary: (a) => `Remind of ${a.title}: ${a.dates.slice(0, 3).map((d) => d.on).join(', ')}${a.dates.length > 3 ? ' …' : ''}`,
+        run: async (a, c) => ({ result: await db.tx((q) => remindFrom(q, a, c, new Date(now()))), label: 'private', outsideText: false }),
       }),
     },
   }]
