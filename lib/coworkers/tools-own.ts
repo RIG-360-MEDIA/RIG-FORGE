@@ -5,7 +5,8 @@ import type { CoworkerDb } from './db'
 import { GROUPS, type Mates } from './mates'
 import type { Notes, NoteResult } from './notes'
 import type { Schedules } from './schedules'
-import { skillFor, type Skills } from './skills'
+import { mayLoad } from './skill-offer'
+import { MAX_SAYS, skillFor, type Skills } from './skills'
 import { all, list, maybe, T, YES } from './gives'
 import { appeared } from './look-back'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
@@ -82,13 +83,14 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             const s = await o.db.tx((q) => skillFor(q, c, a.skill.id))
             if (!s) throw new NotDoneError('not-found')
             if (s.name !== a.skill.name) throw new NotDoneError('name-does-not-match')
+            if (!(await o.db.tx((q) => mayLoad(q, c, c, s, new Date())))) throw new NotDoneError('three-skills-are-the-most: more at once make the work worse. Go on with those you have')
             return { result: { name: s.name, steps: s.steps }, label: s.label, outsideText: s.fromOutside }
           },
         }),
         save: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Write down how a job was done so it can be repeated. Only the method: no names, addresses, amounts or numbers of this job. The person must accept it before it is used.',
-          args: z.strictObject({ name: topic, useWhen: z.string().min(1).max(300).describe('One line: when this fits'), steps: z.string().min(1).max(8000).describe('Numbered steps: what to look at, in what order, what to check, when to ask') }),
+          args: z.strictObject({ name: topic, useWhen: z.string().min(1).max(300).describe('One line: when this fits'), steps: z.string().min(1).max(8000).describe('Numbered steps: what to look at, in what order, what to check, when to ask'), says: z.array(z.string().min(1).max(80)).max(MAX_SAYS).optional().describe('What people say when they want this, in the languages this person uses') }),
           summary: (a) => `Suggest a skill: ${a.name}`, run: async (a, c) => kept(await o.skills.fromCoworker(c, a)),
         }),
       },

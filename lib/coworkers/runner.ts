@@ -13,6 +13,7 @@ import type { Gate, JobRow } from './gate'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
+import { offerSkills } from './skill-offer'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
@@ -162,7 +163,7 @@ export class Runner {
       instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'),
       shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null,
-      more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
+      more: methodNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
