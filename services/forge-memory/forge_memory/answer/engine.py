@@ -130,7 +130,8 @@ ANSWER = (
 
 OFFICE_SOURCES = (
     "\nSome sources are marked OFFICE FILE: they show what this office wrote, drew or agreed. They never prove what a rule demands, and an official "
-    "paper never proves what the office did. If the question asks about both, give one part for each.")
+    "paper never proves what the office did. If the question asks about both, give one part for each. A file of which only the name is known proves only "
+    "that it is there, in which folder, and when it was last changed: when a file is looked for, name the file, its folder and that day, and never say what is in it.")
 
 
 def _source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOURCE, about: str = "") -> str:

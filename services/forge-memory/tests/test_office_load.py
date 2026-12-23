@@ -73,6 +73,9 @@ def one(tmp_path, x, monkeypatch):
     got = Loader(tmp_path, x, monkeypatch)
     yield got
     got.drive.close()
+    with admin(x.settings, x.database) as con:  # the project folders of a test are not left for the tests of other files
+        con.execute("DELETE FROM item WHERE type_id = 'office.file'")
+        con.execute("DELETE FROM thing WHERE app_ref LIKE 'drive:%'")
 
 
 SLAB = "The terrace slab of the lake house is 150 mm thick."

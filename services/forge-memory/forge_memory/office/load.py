@@ -23,6 +23,7 @@ from ..config import Settings, kind_of
 from ..db import login
 from .batch import READY, BadLine, lines, rules_mark
 from .listing import ALL_KINDS, BadList, read_list, rights_of
+from .names import places_of_folders
 from .read_there import table_of
 from .rules import Rights, Rules, RulesError
 from .save import Projects, Saver
@@ -165,7 +166,7 @@ def _arguments(words: list[str] | None) -> argparse.Namespace:
 def _own_list(file: Path, rules: Rules) -> tuple[Rights, frozenset[str]]:
     """Copies and living places by our own reading of the list, so a wrong packet can not hide a closed copy."""
     entries, _ = read_list(file)
-    return rights_of(entries, rules), frozenset(entry.place for entry in entries)
+    return rights_of(entries, rules), frozenset(entry.place for entry in entries) | frozenset(places_of_folders(entries))
 
 
 def main(words: list[str] | None = None) -> int:

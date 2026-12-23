@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -14,6 +15,10 @@ from .find import QuestionEmbedder, _any, join_lists
 from .found import Hit
 
 POOL = 40
+NAMES = 5  # how many files we only know by name may stand among the passages
+CARD = "card"  # the kind of a search entry that only says that a file is there
+FILE_WANTED = re.compile(r"\b(files?|folders?|drawings?|dwg|cad|autocad|revit|rvt|sketchup|skp|models?|photos?|photographs?|pictures?|pics?|images?|renders?|renderings?|videos?|recordings?|"
+                         r"kmz|kml|where (?:is|are)|find|locate|latest version|kahan|kaha|naksha|tasveer|foto)\b|नक्श|फ़ाइल|फाइल|फोटो|तस्वीर|वीडियो|कहाँ|कहां", re.I)
 NEVER = ("withdrawn", "clause removed")  # not shown as an answer at all
 
 
@@ -33,7 +38,7 @@ class OfficeFinder:
         """Only what every reader may see: in a group, the one with the fewest rights decides."""
         if not readers:
             raise ValueError("who is asking?")
-        ids = self._all(readers, question, also, None, how_many)
+        ids = self._with_names(self._all(readers, question, also, None, how_many), self._all(readers, question, also, None, how_many, names=True), question, how_many)
         if project is not None:  # the project comes first, but the rest of the office is never left out
             own = self._all(readers, question, also, project, how_many)
             ids = [*own, *(i for i in ids if i not in own)]
@@ -45,9 +50,17 @@ class OfficeFinder:
         first = [hit for hit in found if hit.piece in inside][:max(how_many - 2, 1)]
         return (first + [hit for hit in found if hit not in first])[:how_many]
 
-    def _all(self, readers: Sequence[Person], question: str, also: Sequence[str], project: int | None, how_many: int) -> list[int]:
+    @staticmethod
+    def _with_names(passages: list[int], names: list[int], question: str, how_many: int) -> list[int]:
+        """Files we only know by name never push out what we have read, unless a file itself is wanted."""
+        if FILE_WANTED.search(question):
+            return [*passages[:max(how_many - NAMES, 1)], *names[:NAMES], *passages[max(how_many - NAMES, 1):]]
+        return [*passages[:how_many - 1], *names[:1], *passages[how_many - 1:]] if len(passages) >= how_many else [*passages, *names[:NAMES]]
+
+    def _all(self, readers: Sequence[Person], question: str, also: Sequence[str], project: int | None, how_many: int, *, names: bool = False) -> list[int]:
         must = [_any("who", reader.names) for reader in readers]
-        limits = m.Filter(must=[*must, *([_any("things", [project])] if project is not None else [])])
+        cards = [m.FieldCondition(key="kind", match=m.MatchValue(value=CARD))]
+        limits = m.Filter(must=[*must, *([_any("things", [project])] if project is not None else []), *(cards if names else [])], must_not=None if names else cards)
         ids = self._search(question, limits)
         for other in also:
             ids = join_lists(ids, self._search(other, limits), keep_first=how_many, at_most=POOL)

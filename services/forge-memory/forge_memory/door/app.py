@@ -89,7 +89,7 @@ Body = TypeVar("Body", bound=Strict)
 
 
 def _source(hit: Hit) -> dict[str, Any]:
-    return {"origin": hit.origin, "piece": hit.piece, "paper": hit.paper, "page": hit.page, "spots": hit.spots, "dated": hit.dated and hit.dated.isoformat(),
+    return {"origin": hit.origin, "piece": hit.piece, "paper": hit.paper, "page": None if hit.kind == "name" else hit.page, "spots": hit.spots, "dated": hit.dated and hit.dated.isoformat(),
             "clause": hit.clause, "project": hit.project, "standing": hit.words, "place": hit.of_place, "read_from": hit.how}
 
 

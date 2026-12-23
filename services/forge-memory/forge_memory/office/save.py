@@ -12,7 +12,8 @@ from psycopg.types.json import Jsonb
 from ..read.save import language
 from . import identity
 from .batch import READER, READER_VERSION, Line
-from .pieces import heading_of, pieces_of
+from .listing import PICTURES, Entry
+from .pieces import Piece, heading_of, pieces_of
 from .readers import Page, Read
 from .rules import Rights, Rules, parts_of, strictest
 
@@ -55,8 +56,9 @@ class Saver:
         worker.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", RECIPE)
         self.recipe = worker.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", RECIPE).fetchone()[0]
 
-    def save(self, line: Line) -> str:
-        """What happened, in words that can be counted. Rights are set before any word is stored."""
+    def save(self, line: Line, told: str = "") -> str:
+        """What happened, in words that can be counted. Rights are set before any word is stored.
+        told: for a file that is not opened, what is said about it (names.py)."""
         places = tuple(dict.fromkeys(line.places))
         ours = strictest(self.rules.who(*place) for place in places)
         if not ours:
@@ -67,10 +69,10 @@ class Saver:
             return "identity paper"
         with self.loader.transaction():
             self.loader.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE, line.hash))
-            told = self._item(line, places, ours)
-        if told or line.read is None:
-            return told or "new names or places"
-        return self._reading(line)
+            stopped = self._item(line, places, ours)
+        if stopped or line.read is None:
+            return stopped or "new names or places"
+        return self._reading(line, told)
 
     def _item(self, line: Line, places: Sequence[Place], ours: tuple[str, ...]) -> str:
         """Empty when the words may follow; otherwise the reason why this line ends here."""
@@ -86,10 +88,10 @@ class Saver:
             return "its words were never sent"
         entry, details = line.entry, _details(line)
         if item is None:
-            item = con.execute("INSERT INTO item (type_id, title, details) VALUES ('office.file', %s, %s) RETURNING id", (entry.name[:500], Jsonb(details))).fetchone()[0]
+            item = con.execute("INSERT INTO item (type_id, title, details) VALUES ('office.file', %s, %s) RETURNING id", (_title(entry), Jsonb(details))).fetchone()[0]
         elif line.read is not None:
             con.execute("UPDATE item SET title = %s, details = %s WHERE id = %s AND (title, details) IS DISTINCT FROM (%s, %s)",
-                        (entry.name[:500], Jsonb(details), item, entry.name[:500], Jsonb(details)))
+                        (_title(entry), Jsonb(details), item, _title(entry), Jsonb(details)))
         con.execute("SELECT office_place(%s, %s)", (item, [server + path for server, path in places]))
         self._limit(item, None if both == ours else line.who, line.at)
         self._rights(item, line.hash, ours)
@@ -141,14 +143,14 @@ class Saver:
         for one in sorted({item, *same}):
             self.loader.execute("SELECT office_access(%s, %s)", (one, list(who)))
 
-    def _reading(self, line: Line) -> str:
+    def _reading(self, line: Line, told: str = "") -> str:
         con, read = self.worker, line.read
         with con.transaction():
             con.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (SAME_FILE + 1, line.hash))
             there = con.execute("SELECT reader, reader_version FROM reading WHERE hash = %s AND live", (line.hash,)).fetchone()
             if there and (there[0] != READER or there[1] == READER_VERSION):
                 return "nothing new"  # also when a slower reader has already done it better
-            save_reading(con, line, self.recipe)
+            save_reading(con, line, self.recipe, told)
             state = STATE[read.state]
             con.execute("SELECT set_state(%s, %s, %s, %s)", (line.hash, line.entry.kind, state, "; ".join(read.problems)[:500] or None))
         return "loaded" if any(page.text for page in read.pages) or read.tables else "by name only"
@@ -158,6 +160,10 @@ def _is_identity(read: Read) -> bool:
     return identity.look([page.text for page in read.pages])[0]
 
 
+def _title(entry: Entry) -> str:
+    return f"Pictures in {entry.folders[-1]}"[:500] if entry.name == PICTURES and entry.folders else entry.name[:500]
+
+
 def _details(line: Line) -> dict:
     read, day = line.read, datetime.fromtimestamp(line.entry.modified, timezone.utc).date().isoformat()
     waiting = sum(page.kind in ("picture", "skipped") for page in read.pages) if read else 0
@@ -165,10 +171,10 @@ def _details(line: Line) -> dict:
             "pages": len(read.pages) if read else 0, "waiting": waiting}
 
 
-def save_reading(con: psycopg.Connection, line: Line, recipe: int) -> int:
+def save_reading(con: psycopg.Connection, line: Line, recipe: int, told: str = "") -> int:
     """Pages, pieces, their places and one search entry each. The reading is put to use at the very end, so half of one is never seen."""
     pages = line.read.pages or (Page(1, "skipped"),)
-    pieces, heading = pieces_of(line.entry, line.read), heading_of(line.entry)
+    pieces, heading = [Piece("name", told, 1)] if told else pieces_of(line.entry, line.read), heading_of(line.entry)
     again = con.execute("SELECT coalesce(max(again) + 1, 0) FROM reading WHERE hash = %s AND reader = %s AND reader_version = %s",
                         (line.hash, READER, READER_VERSION)).fetchone()[0]
     reading = con.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file, again) VALUES (%s, %s, %s, %s, %s) RETURNING id",
@@ -187,7 +193,7 @@ def save_reading(con: psycopg.Connection, line: Line, recipe: int) -> int:
         views = []
         for number, piece in zip(ids, pieces, strict=True):
             body = f"{heading}\n{piece.body}"
-            views.append((number, "table" if piece.kind == "table" else "text", body, hashlib.sha256(body.encode()).hexdigest(), language(piece.body), recipe))
+            views.append((number, "card" if told else "table" if piece.kind == "table" else "text", body, hashlib.sha256(body.encode()).hexdigest(), language(piece.body), recipe))
         cur.executemany("INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s)", views)
     con.execute("SELECT use_reading(%s)", (reading,))
     return reading
