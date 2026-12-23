@@ -282,3 +282,13 @@ def test_a_passage_that_ends_with_as_under_brings_the_table_below_it(world):
     finder.open = lambda *more: {n: replace(hit, body=hit.body + " as under:") if n == first else hit for n, hit in opened(*more).items()}
     both = [hit.piece for hit in finder.find(seal, Ask("zebra crossings", place=world.state)).hits]
     assert both[both.index(first) + 1] == second
+
+
+def test_a_long_change_brings_its_best_passages_and_one_of_every_page():
+    from forge_memory.search.find import _best_changes
+    from test_answer import hit
+
+    opened = {n: hit(n, page=1 if n < 7 else 2, file="change") for n in range(1, 9)}
+    assert _best_changes((1, 2, 3), opened, {}, set()) == (1, 2, 3), "a short change stays whole"
+    assert _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, set()) == (2, 4, 5, 7), "page 2 is never left out"
+    assert 6 in _best_changes(tuple(range(1, 9)), opened, {5: 0, 2: 1, 4: 2}, {6}), "what was found by itself stays"

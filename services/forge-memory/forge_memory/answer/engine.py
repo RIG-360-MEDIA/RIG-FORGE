@@ -24,6 +24,7 @@ HINDI = re.compile(r"[\u0900-\u097f]")
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
+FEW = 8  # passages for one look-up of the agent: it asks one thing at a time, so the right one stands higher, and it asks many
 CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
 PER_SOURCE, ALL_SOURCES = 4500, 38000  # letters of one passage, and of all together, that our model reads at once
 KEEP_TURNS, TURN_LENGTH = 3, 600  # how much of the talk is read again with a new question
@@ -249,7 +250,7 @@ class Answerer:
     def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[[Place, str], Looked]:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
         def look(place: Place, question: str) -> Looked:
-            ask = Ask(question, place.id, asked.day, (), FIRST, bool(place.not_held))
+            ask = Ask(question, place.id, asked.day, (), FEW, bool(place.not_held))
             found = self._rules(asked.seal, ask)[1]
             drafts.extend(found.drafts[:1])
             if not found.hits:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from typing import Protocol
@@ -24,6 +24,7 @@ LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|na
 SAME_TEXT = 90  # out of 100
 MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
+CHANGES = 3  # passages of a later paper that a changed clause brings along
 
 
 class QuestionEmbedder(Protocol):
@@ -73,6 +74,16 @@ def once(hits: Sequence[Hit]) -> list[Hit]:
     return kept
 
 
+def _best_changes(changes: Sequence[int], opened: Mapping[int, Hit], rank: Mapping[int, int], there: set[int]) -> tuple[int, ...]:
+    """A short change stays whole. Of a long one the passages that fit the question, those that are there anyway, and one of every page."""
+    if len(changes) <= CHANGES:
+        return tuple(changes)
+    by_fit = sorted(changes, key=lambda c: rank.get(c, len(rank)))
+    pages = {(opened[c].file, opened[c].page): c for c in reversed(by_fit)}
+    keep = {*by_fit[:CHANGES], *pages.values(), *(there & set(changes))}
+    return tuple(c for c in changes if c in keep)
+
+
 def _any(key: str, values: Sequence[object]) -> m.FieldCondition:
     return m.FieldCondition(key=key, match=m.MatchAny(any=list(values)))
 
@@ -108,7 +119,8 @@ class Finder:
         chosen = self._choose(ask, pool)
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
-        return Found(self.with_changes(seal, self._with_next(seal, chosen, ask, day), ask, day), self._drafts(seal, ask.place))
+        rank = {piece: n for n, piece in enumerate(ids)}
+        return Found(self.with_changes(seal, self._with_next(seal, chosen, ask, day), ask, day, rank), self._drafts(seal, ask.place))
 
     def _with_next(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
         """A passage that ends with "as under:" brings the one below it, right behind it."""
@@ -166,8 +178,9 @@ class Finder:
         added = [pool[n] for n in order[:ask.how_many // 2] if pool[n] not in first]
         return first + added
 
-    def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
-        """A clause never comes without the later paper that changes it."""
+    def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date, rank: Mapping[int, int] | None = None) -> list[Hit]:
+        """A clause never comes without the later paper that changes it.
+        rank: how well a passage fits the question. With it a clause brings the best passages of the change, and always one of every page."""
         mains = [hit.piece for hit in hits if hit.code == "latest" and hit.clause]
         if not mains:
             return hits
@@ -178,6 +191,7 @@ class Finder:
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)
+            changes = changes if rank is None else _best_changes(changes, extra, rank, {h.piece for h in hits})
             done[hit.piece] = replace(hit, changes=changes)
             for change in changes:
                 done.setdefault(change, extra[change])
