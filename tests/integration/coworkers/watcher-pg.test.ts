@@ -264,7 +264,12 @@ test('words the person cares about; Hindi; a huge page and one that is no page',
   site.pages.set('/empty', html('x', '<p>  </p>'))
   await assert.rejects(watchPage(asha, {}, '/big'), /page-too-large/)
   await assert.rejects(watchPage(asha, {}, '/zip'), /not-a-text-page/)
-  await assert.rejects(watchPage(asha, {}, '/empty'), /page-is-empty/)
+  await assert.rejects(watchPage(asha, {}, '/empty'), /page-says-blank/)
+  // A page that needs a real browser would never change in our eyes: it is said at once, not after months of "nothing new".
+  site.pages.set('/later', html('x', '<p>Loading...</p>'))
+  await assert.rejects(watchPage(asha, {}, '/later'), /page-says-blank/)
+  site.pages.set('/counts', html('Office', '<p>Visitors: 12345678901</p><p>Visitors today: 2345678</p>'))
+  await assert.rejects(watchPage(asha, {}, '/counts'), /page-is-empty/)
   await assert.rejects(watchPage(asha, {}, '/none'), /page-not-there/)
 })
 

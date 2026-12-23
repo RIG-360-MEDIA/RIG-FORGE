@@ -59,8 +59,10 @@ export function pageKind(p: PageFacts): PageKind {
   // Asked before the empty list: a site that is out of order often shows an empty list as well.
   if (rows === 0 && text.length <= THIN && has([...lines.slice(0, 12)], NOT_WORKING)) return 'not-working'
   if (rows === 0 && (has(lines, NONE) || has(lines, EMPTY))) return 'no-records'
-  return text.replace(/\s/g, '').length < 20 && title.length < 60 && rows === 0 ? 'blank' : 'page'
+  return text.replace(/\s/g, '').length < 20 && !smallNotice(text) && title.length < 60 && rows === 0 ? 'blank' : 'page'
 }
+/** "Tender 14: school hall" is short and still says something. "Loading 40%" does not. */
+const smallNotice = (text: string): boolean => /\p{N}/u.test(text) && text.split(/\s+/).length >= 3 && !/%|loading|wait|लोड/iu.test(text)
 
 /** Was the page itself seen? If not, nothing may be said about what is on it. */
 export const wasSeen = (kind: PageKind): boolean => kind === 'page' || kind === 'no-records'

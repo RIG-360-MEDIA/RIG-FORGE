@@ -62,7 +62,7 @@ test('what the plain page reader met: more ways to say empty, out of order and s
   const cases: Array<[string, PageKind]> = [
     ['0 records found', 'no-records'], ['There are currently no open tenders', 'no-records'], ['Nothing to display', 'no-records'], ['कोई रिकॉर्ड नहीं मिला', 'no-records'], ['इस समय कोई निविदा उपलब्ध नहीं है।', 'no-records'],
     ['404 Not Found', 'not-working'], ['यह पेज अभी उपलब्ध नहीं है', 'not-working'], ['The site is under maintenance', 'not-working'], ['Service unavailable. No records found.', 'not-working'],
-    ['Please sign in to continue', 'sign-in'], ['कृपया लॉगिन करें', 'sign-in'], ['Enter the captcha shown', 'robot-check'], ['Session timed out', 'session-expired'], ['', 'blank'],
+    ['Please sign in to continue', 'sign-in'], ['कृपया लॉगिन करें', 'sign-in'], ['Enter the captcha shown', 'robot-check'], ['Session timed out', 'session-expired'], ['', 'blank'], ['Loading 40 % ...', 'blank'], ['Please wait', 'blank'], ['Tender 14: school hall', 'page'],
   ]
   for (const [text, kind] of cases) assert.equal(pageKind({ text }), kind, text)
   assert.deepEqual((['page', 'no-records', 'not-working', 'blank', 'sign-in', 'robot-check', 'session-expired'] as const).filter(wasSeen), ['page', 'no-records'])
