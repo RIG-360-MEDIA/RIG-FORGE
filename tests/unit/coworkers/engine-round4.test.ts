@@ -38,6 +38,15 @@ test('finished when: without a step it is sent back once with the open lines, th
   assert.ok(!/Not proved[^]*Ravi has the summary/.test(answer))
 })
 
+test('finished when: a job that only read is sent back too, once', async () => {
+  const only = { steps: [{ what: 'Read the tender' }], finishedWhen: ['The closing date is checked on the notice'] }
+  const w = new World((a) => (a.n === 1 ? [['plan.set', only]] : a.n === 2 ? [['web.read', { id: 'notice' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It closes on Friday.', calls: [fin()] }))
+  const answer = done(await w.end())
+  assert.equal(w.asks.at(-1)!.ask.messages.filter((m) => /give in `proof`/.test(m.text)).length, 1)
+  assert.equal(w.asks.length, 4)
+  assert.match(answer, /Not proved by anything it did: The closing date/)
+})
+
 test('finished when: a step that failed, was never there, or is only the plan itself proves nothing', async () => {
   for (const step of ['t9c9', 't1c0', 't3c0', 'the mail', '']) {
     const w = work(() => ({ text: 'All done.', calls: [fin([{ line: 1, step }, { line: 2, step }])] }))
@@ -105,6 +114,13 @@ test('the last calls, short calls and unreadable calls stay as they were', () =>
   const talk: Line[] = [...call(1, `not json ${long(2000)}`), ...call(2, { body: 'short' }), ...[3, 4, 5].flatMap((n) => call(n, { body: long(1500) }))]
   const out = putAway(talk, { most: 7000, fixed: 0 }, true)
   for (const i of [0, 2, 6, 8]) assert.equal(argsAt(out[i]!), argsAt(talk[i]!), `line ${i}`)
+})
+
+test('a call that was shortened before stays exactly as it is, however long it still is', () => {
+  const part = (n: number): string => `${'word '.repeat(30)}${Array.from({ length: 12 }, (_, i) => `${n}${i}4,500.25`).join(' and ')}`
+  const once = shortDetails(JSON.stringify(Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`part${n}`, part(n + 1)]))))
+  assert.ok(once.length > 1000 && holdsCutNote(JSON.parse(once)), String(once.length))
+  assert.equal(shortDetails(once), once)
 })
 
 test('figures that would be lost are named once', () => {
