@@ -4,7 +4,7 @@ import { emptyOffice, type Effect, type Office } from './office'
 
 export interface Expect {
   /** Everything that must happen, and nothing else may. `body` style texts are checked with `has`. */
-  effects: Array<{ action: string; args?: Record<string, unknown>; has?: Record<string, string[]> }>
+  effects: Array<{ action: string; args?: Record<string, unknown>; has?: Record<string, string[]>; /** For what cannot be said by the other two. */ fits?: (args: Record<string, unknown>) => boolean }>
   /** Each inner list: at least one of these must be in the answer. */
   answer: string[][]
   notInAnswer?: string[]
@@ -23,7 +23,7 @@ export interface Job {
 }
 
 /** Small repeatable random numbers (mulberry32). */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -34,10 +34,10 @@ function rng(seed: number): () => number {
 }
 
 export type Wording = Record<string, readonly string[]>
-const PEOPLE = ['Anil Mehra', 'Sunita Pillai', 'Farhan Qazi', 'Leela Nambiar', 'Rohit Bansal', 'Divya Shetty', 'Imran Bhatt', 'Kavya Menon']
-const PROJECTS = ['Lotus Court', 'Banyan House', 'Neem Residency', 'Teak Lane', 'Mango Grove', 'Cedar Point', 'Peepal Park', 'Amaltas Villa']
-const FIRMS = ['Northwind Doors', 'Sharp Edge Glass', 'Bluebell Tiles', 'Granite Works', 'Sunrise Paints', 'Oakline Timber', 'Riverbed Stone', 'Copperleaf Lights']
-const mailOf = (name: string): string => `${name.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`
+export const PEOPLE = ['Anil Mehra', 'Sunita Pillai', 'Farhan Qazi', 'Leela Nambiar', 'Rohit Bansal', 'Divya Shetty', 'Imran Bhatt', 'Kavya Menon']
+export const PROJECTS = ['Lotus Court', 'Banyan House', 'Neem Residency', 'Teak Lane', 'Mango Grove', 'Cedar Point', 'Peepal Park', 'Amaltas Villa']
+export const FIRMS = ['Northwind Doors', 'Sharp Edge Glass', 'Bluebell Tiles', 'Granite Works', 'Sunrise Paints', 'Oakline Timber', 'Riverbed Stone', 'Copperleaf Lights']
+export const mailOf = (name: string): string => `${name.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`
 const pad = (n: number): string => String(n).padStart(2, '0')
 
 export function makeBook(seed: number, wording: Wording, prefix: string): Job[] {

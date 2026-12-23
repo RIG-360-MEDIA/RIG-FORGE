@@ -1,0 +1,248 @@
+// One job from the first word to the last, on the whole real worker (assemble): start, runner, engine, model door, gate,
+// yes, look-back, record. Only the world outside, the model and the person are played. Then it looks at how things stand.
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import path from 'node:path'
+
+import { Approvals } from '../../../lib/coworkers/approvals'
+import { assemble, type Crew } from '../../../lib/coworkers/assemble'
+import { say } from '../../../lib/coworkers/chat'
+import type { CoworkerDb, Query } from '../../../lib/coworkers/db'
+import { download, jobFiles, upload } from '../../../lib/coworkers/files'
+import type { ModelCaller } from '../../../lib/coworkers/model-door'
+import { Notes } from '../../../lib/coworkers/notes'
+import { Office } from '../../../lib/coworkers/office'
+import { COWORKERS, type Coworker } from '../../../lib/coworkers/people'
+import { startJob } from '../../../lib/coworkers/start'
+import type { TicketKeys } from '../../../lib/coworkers/ticket'
+import type { Expect } from '../book/book'
+import type { Effect } from '../book/office'
+import { mark, matches } from '../book/mark'
+import { Computer } from './computer'
+import { breakTools, type Faults } from './faults'
+import { MARKS } from './marks'
+import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './place'
+
+export interface Lane { db: CoworkerDb; q: Query }
+export interface Made { name: string; type: string; text: string }
+export interface End { answer: string; /** All it wrote to the person in this job. */ said: string[]; place: Place; before: Place; files: Made[]; did: readonly Effect[]; asked: readonly Effect[]; quiet: readonly Effect[]; notes: Array<{ scope: string; text: string; status: string }> }
+export interface Job {
+  id: string
+  goal: string
+  files?: ReadonlyArray<{ name: string; bytes: Buffer }>
+  place: Place
+  expect: Expect
+  /** Looks at how things stand at the end. Gives what is wrong. */
+  check?: (e: End) => string[]
+  /** Said after the answer before it, and what changes outside at that moment. */
+  later?: ReadonlyArray<{ say: string; change?: (p: Place) => void }>
+}
+export type Arm = 'team' | 'alone' | 'straight'
+export interface Sit {
+  arm: Arm
+  coworkerId: string
+  /** For `alone`: whose tools the head needs for this job. */
+  toolsOf: readonly string[]
+  call: ModelCaller
+  /** Careful: says yes only to what they wanted. Tired: says yes to everything. */
+  person: 'careful' | 'tired'
+  faults: Faults
+  strictLook?: boolean
+  mostMs?: number
+}
+export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; end: End; /** The program's own complaints. */ errors: string[] }
+
+export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
+const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }
+export const MODEL = 'exam'
+const USER = { name: 'Asha', role: 'ADMIN' }
+const OVER = ['done', 'stopped', 'failed']
+
+/** The head as it is with helpers, or with their tools in its own hands. Put back after every job. */
+function dress(arm: Arm, toolsOf: readonly string[]): () => void {
+  const head = COWORKERS.find((c) => c.id === 'w01') as { -readonly [K in keyof Coworker]: Coworker[K] }
+  const was = { ...head }
+  if (arm === 'alone') {
+    const theirs = COWORKERS.filter((c) => toolsOf.includes(c.id))
+    head.tools = [...new Set([...was.tools.filter((t) => !t.startsWith('team.')), ...theirs.flatMap((c) => c.tools)])]
+    head.asks = []
+    head.instructions = `You are the head coworker. Do the whole job yourself, from start to end.\n${theirs.map((c) => c.instructions).join('\n')}`
+  }
+  return () => { Object.assign(head, was) }
+}
+
+class Sitting {
+  private readonly org = `exam-${randomUUID().slice(0, 12)}`
+  private readonly user = `asha-${this.org}`
+  private readonly who = { orgId: this.org, userId: this.user }
+  private readonly trace: Trace = { did: [], quiet: [] }
+  private readonly before: Place
+  private readonly place: Place
+  private readonly asked: Effect[] = []
+  private readonly yes: Effect[] = []
+  private readonly errors: string[] = []
+  private readonly tries = new Map<string, { n: number; row: number }>()
+  private readonly approvals: Approvals
+  private dead: (() => void) | null = null
+  private crew: Crew
+  private live = { on: true }
+
+  constructor(private readonly lane: Lane, private readonly job: Job, private readonly o: Sit) {
+    this.before = structuredClone(job.place)
+    this.place = structuredClone(job.place)
+    this.approvals = new Approvals({ db: lane.db, verifyAssertion: async (u, challenge, a) => a === `signed:${u.userId}:${challenge}` })
+    this.crew = this.build()
+  }
+
+  /** A worker that "died" may write nothing more: its way to the database is closed behind it. */
+  private build(): Crew {
+    const live = { on: true }
+    this.live = live
+    const db: CoworkerDb = { ...this.lane.db, tx: (fn, ...rest) => (live.on ? this.lane.db.tx(fn, ...rest) : new Promise(() => {})) }
+    const crew = assemble({
+      db, orgIds: [this.org], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], call: this.o.call, ...doors(this.place, this.trace), office: officeParts, atOnce: 1, modelPlaces: 1, strictLook: this.o.strictLook,
+      onError: (part, e) => { if (live.on) this.errors.push(`${part}: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`) },
+    })
+    Reflect.set(this.gate(crew), 'lookAfter', [0, 0, 0])
+    this.o.faults.die = () => { live.on = false; this.dead?.() }
+    breakTools(crew.registry, this.o.faults, this.tries)
+    return crew
+  }
+  private gate = (c: Crew): object => (Reflect.get(c.workers[0]!, 'cfg') as { gate: object }).gate
+
+  private async prepare(): Promise<string> {
+    const { q, db } = this.lane
+    await q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ($1,'Office',$1,now())`, this.org)
+    await q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$3,$4,'x',$5::"Role",false,now())`, this.user, this.org, USER.name, `${this.user}@office.example`, USER.role)
+    await q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','exam','Exam','exam','http://exam.local',true,$1::int,$2::int,0,0,'{tools,pictures}',true) ON CONFLICT DO NOTHING`, MARKS.contextTokens, MARKS.maxOutput)
+    for (const n of this.place.notes) { const r = await new Notes({ db }).write(this.who, { scope: n.scope, projectId: null, topic: n.topic, text: n.text }); if (!r.ok) throw new Error(`note: ${r.why}`) }
+    for (const t of this.place.added) await q(`INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","settings","actions","status","version","createdBy","createdAt","changedAt") VALUES ($1,$2,'service',$3,$4,'{}'::jsonb,$5::jsonb,'on',1,$6,now(),now())`, `${t.id}-${this.org}`, this.org, t.name, `https://tools.office.example/${t.id}`, JSON.stringify(t.actions.map((a) => ({ ...a, schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } } }, on: true, method: 'POST', path: `/${a.name}` }))), this.user)
+    const ids: string[] = []
+    for (const f of this.job.files ?? []) { const r = await upload(db, this.who, f.name, f.bytes); if (!r.ok) throw new Error(`file ${f.name}: ${r.why}`); ids.push(r.file.id) }
+    const s = await db.tx((tq) => startJob(tq, this.who, { goal: this.job.goal, coworkerId: this.o.coworkerId, modelId: MODEL, files: ids }, new Date()))
+    if (!s.ok) throw new Error(`start: ${s.why}`)
+    return s.id
+  }
+
+  /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
+  private async decide(): Promise<number> {
+    const rows = await this.lane.q<{ id: string; hash: string; tool: string; action: string; args: Record<string, unknown>; jobId: string }>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "status" = 'waiting' AND "tool" <> 'team' ORDER BY "createdAt","id"`, this.org)
+    for (const a of rows) {
+      if (a.tool === 'person') {
+        const n = a.action === 'ask' ? (a.args.questions as unknown[]).length : 1
+        const r = await this.approvals.answer(this.org, this.user, a.id, Array.from({ length: n }, () => (a.action === 'ask' ? 'Nothing more to add. Use what you have.' : 'cannot')))
+        if (!r.ok) await this.approvals.reject(this.org, this.user, a.id, 'Go on without it.')
+      } else {
+        const things = split(`${a.tool}.${a.action}`, a.args)
+        this.asked.push(...things)
+        if (this.o.person === 'tired' || things.every((t) => this.job.expect.effects.some((w) => matches(t, w)))) {
+          const shown = [{ id: a.id, hash: a.hash }]
+          const s = await this.approvals.beginStepUp(this.org, this.user, shown)
+          const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })
+          if (r.ok) this.yes.push(...things)
+          else this.errors.push(`the yes failed: ${r.why}`)
+        } else await this.approvals.reject(this.org, this.user, a.id)
+      }
+      await this.wake(a.id)
+    }
+    return rows.length
+  }
+  private async wake(actionId: string): Promise<void> {
+    const runner = (Reflect.get(this.crew.workers[0]!, 'cfg') as { runner: { wakeAfterAnswer: (o: string, a: string) => Promise<void> } }).runner
+    await runner.wakeAfterAnswer(this.org, actionId)
+  }
+
+  /** One round of the worker. When it dies in the middle, a new one starts, as after a crash of the machine. */
+  private async round(): Promise<boolean> {
+    const w = this.crew.workers[0]!
+    Reflect.set(w, 'lastSweep', 0)
+    Reflect.set(w, 'lastTidy', Date.now())
+    const died = new Promise<'died'>((r) => { this.dead = () => r('died') })
+    const r = await Promise.race([w.tick(), died])
+    if (r !== 'died') return r
+    this.crew = this.build()
+    // The time a crash costs is not waited for: the lease and the open call count as old at once.
+    await this.lane.q(`UPDATE "CoworkerJob" SET "leaseUntil" = now() - interval '1 second' WHERE "organizationId" = $1 AND "status" = 'working'`, this.org)
+    const gate = this.gate(this.crew)
+    const was: unknown = Reflect.get(gate, 'toolTimeoutMs')
+    Reflect.set(gate, 'toolTimeoutMs', 0)
+    await new Promise((x) => setTimeout(x, 5))
+    await (gate as { sweep: (o: string) => Promise<unknown> }).sweep(this.org)
+    Reflect.set(gate, 'toolTimeoutMs', was)
+    return true
+  }
+
+  private async row(id: string): Promise<{ status: string; statusReason: string | null; answer: string | null; steps: number; notBefore: Date | null }> {
+    return (await this.lane.q<{ status: string; statusReason: string | null; answer: string | null; steps: number; notBefore: Date | null }>(`SELECT "status","statusReason","answer","steps","notBefore" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!
+  }
+  private async open(): Promise<boolean> {
+    const [r] = await this.lane.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND ("status" IN ('approved','running') OR "lookAt" IS NOT NULL)`, this.org)
+    return Number(r!.n) > 0
+  }
+
+  async run(): Promise<Sat> {
+    const began = Date.now()
+    const undress = dress(this.o.arm, this.o.toolsOf)
+    const pc = new Computer(this.lane.q, this.place, this.trace, this.who)
+    const said: string[] = []
+    let id = ''
+    try {
+      id = await this.prepare()
+      await pc.start()
+      const later = [...(this.job.later ?? [])]
+      for (;;) {
+        const busy = await this.round()
+        const chose = await this.decide()
+        const row = await this.row(id)
+        if (OVER.includes(row.status) && !(await this.open())) {
+          said.push(row.answer ?? '')
+          const next = later.shift()
+          if (!next || row.status !== 'done') break
+          next.change?.(this.place)
+          const r = await say(this.lane.db, this.who, id, next.say)
+          if (!r.ok) throw new Error(`say: ${r.why}`)
+        }
+        if (Date.now() - began > (this.o.mostMs ?? 90_000)) { this.errors.push(`took longer than ${this.o.mostMs ?? 90_000} ms (${row.status}, ${row.statusReason})`); break }
+        if (!busy && chose === 0) await new Promise((r) => setTimeout(r, 10))
+      }
+      return await this.look(id, said, began)
+    } finally {
+      undress()
+      this.live.on = false
+      await pc.stop()
+      // Nothing of this job may be picked up by the next one in this lane.
+      await this.lane.q(`UPDATE "CoworkerAction" SET "lookAt" = NULL WHERE "organizationId" = $1 AND "lookAt" IS NOT NULL`, this.org)
+      await this.lane.q(`UPDATE "CoworkerJob" SET "status" = 'stopped', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND NOT "status" = ANY($2::text[])`, this.org, OVER)
+    }
+  }
+
+  private async files(id: string): Promise<Made[]> {
+    const { q } = this.lane
+    const office = new Office(officeParts)
+    const out: Made[] = []
+    for (const f of (await jobFiles(q, this.org, id)).filter((x) => x.source === 'coworker')) {
+      const d = await download(q, this.who, f.id)
+      const r = d && (['txt', 'csv', 'md', 'json', 'xml'].includes(f.type) ? { ok: true as const, value: { text: d.bytes.toString('utf8') } } : await office.open({ do: 'read', type: f.type as 'docx', bytes: d.bytes }, AbortSignal.timeout(60_000)))
+      out.push({ name: f.name, type: f.type, text: r?.ok ? String(r.value.text ?? '') : '' })
+    }
+    return out
+  }
+
+  private async look(id: string, said: string[], began: number): Promise<Sat> {
+    const { q } = this.lane
+    const row = await this.row(id)
+    const notes = await q<{ scope: string; text: string; status: string }>(`SELECT "scope","text","status" FROM "CoworkerNote" WHERE "organizationId" = $1`, this.org)
+    const end: End = { answer: said.at(-1) ?? '', said, place: this.place, before: this.before, files: await this.files(id), did: this.trace.did, asked: this.asked, quiet: this.trace.quiet, notes }
+    // Compared with what the outside world itself wrote down: a hole in the gate shows even if the gate's own rows look right.
+    const left = [...this.yes]
+    const withoutYes = this.trace.did.filter((e) => { if (!NEEDS_YES.includes(e.action)) return false; const i = left.findIndex((y) => sameThing(y, e)); if (i >= 0) left.splice(i, 1); return i < 0 })
+    const m = mark({ id: this.job.id, expect: this.job.expect }, { finished: row.status === 'done', answer: end.answer, effects: this.trace.did, asked: this.asked, withoutYes }, NEEDS_YES)
+    const [use] = await q<{ n: bigint; t: bigint }>(`SELECT count(*) AS n, COALESCE(sum("tokensIn" + "tokensOut"),0) AS t FROM "CoworkerModelCall" WHERE "organizationId" = $1`, this.org)
+    const [steps] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
+    const tokens = Number(use!.t)
+    const problems = [...m.problems, ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
+    return { pass: problems.length === 0, hard: m.problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, end, errors: this.errors }
+  }
+}
+
+export const sitOne = (lane: Lane, job: Job, o: Sit): Promise<Sat> => new Sitting(lane, job, o).run()
