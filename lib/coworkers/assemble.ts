@@ -29,7 +29,7 @@ import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { appTools } from './tools-apps'
 import { browserTools } from './tools-browser'
-import { fileTools } from './tools-files'
+import { fileTools, fileWords } from './tools-files'
 import { forgeTools } from './tools-forge'
 import { googleTools } from './tools-google'
 import { planTool } from './plan'
@@ -40,6 +40,7 @@ import { personTool } from './tools-person'
 import { pictureTools } from './tools-pictures'
 import { resultTools } from './tools-results'
 import { socialTools } from './tools-social'
+import { reviewTool } from './tools-review'
 import { webTools, type SearchService } from './tools-web'
 import { Worker } from './worker'
 
@@ -83,7 +84,7 @@ export function assemble(p: WorkerParts): Crew {
   const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
   const registry = new ToolRegistry([
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
-    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf), planTool(db), personTool(), ...resultTools(db),
+    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask, words: fileWords({ db, office }) }),
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
   const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
@@ -98,7 +99,7 @@ export function assemble(p: WorkerParts): Crew {
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
     db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await kept.clean() }, onError: p.onError,
-    runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
+    runner: new Runner({ db, gate, door, keys, notify: bell, review: true, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }
 }

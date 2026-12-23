@@ -96,6 +96,15 @@ test('pairs the rules were not written for: at least 13 of 15 found, at most 1 o
   assert.deepEqual([turned.length >= 13, NEW_TURNED.length, fine.length <= 1, NEW_FINE.length], [true, 15, true, 12], JSON.stringify(fine))
 })
 
+test('each way to turn a fact, one by one', () => {
+  const pairs: Array<[string, string, string]> = [
+    ['Hindi denies the word before it', 'समूह में शामिल हो सकते हैं', 'सलाहकार समूह में शामिल नहीं हो सकते।'], ['Hindi in English letters too', 'group me shamil ho sakte hain', 'consultant group me shamil nahi ho sakte'], ['or the word after it', 'fees deni hogi', 'fees mat deni hogi'],
+    ['the quote is in another language', 'Bids by post are accepted', 'डाक से भेजी गई निविदाएं स्वीकार नहीं की जाएंगी।'], ['the fact is in another language', 'शुल्क वापस नहीं होगा', 'The fee is given back to all'],
+    ['a not was lost', 'Firms may join', 'Firms may not join'], ['a not was added', 'Firms may not join', 'Firms may join'], ['a condition was lost', 'Firms may join', 'Firms may join only if they are registered'], ['a condition was added', 'Firms may join unless they are small', 'Firms may join'],
+  ]
+  for (const [why, c, q] of pairs) assert.equal(saysOpposite(c, q), true, why)
+})
+
 test('the quote check says it, after all that can be proved', () => {
   assert.equal(quoteTrouble('Consultants may join as a group', 'Consultants may not join as a group', 'x. Consultants may not join as a group. y'), 'says-the-opposite')
   assert.equal(quoteTrouble('Consultants may join as a group', 'Consultants may join as a group', 'x. Consultants may not join as a group. y'), 'quote-not-on-the-page')

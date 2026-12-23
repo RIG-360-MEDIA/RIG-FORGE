@@ -17,6 +17,7 @@ import { parseArgs, shapeArgs, tidyReply } from './repair'
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
+import { freshNote, worthALook, type Fault } from './fresh-look'
 import { askedNote, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, partEnd, personsWords, readable, REASONS, shownFor, sortedJson, stamp, toModelName, helperAsks, stillWorking, youAnswered } from './words'
 
 export interface EngineTool {
@@ -51,6 +52,8 @@ export interface EngineInput {
   maxTurns?: number
   /** Names of values the asking coworker wants back one by one. */
   give?: readonly string[]
+  /** Finished work gets one look by a fresh reader before the person sees it. */
+  review?: boolean
 }
 
 export interface Brought { said: string[]; limits: string[]; files?: Thing[] }
@@ -84,6 +87,7 @@ type StopWhy = (EngineResult & { state: 'stopped' })['why']
 const HELP_TOOLS = ['team.ask', 'team.again']
 const ANSWER = { tool: 'team', action: 'answer' }
 export const COLLECT = { tool: 'team', action: 'collect' }
+export const REVIEW = { tool: 'review', action: 'look' }
 /** After these the model must first read the answer. */
 const isQuestion = (gateName: string | undefined): boolean => gateName === 'team.question' || (gateName?.startsWith('person.') ?? false)
 const NOT_KNOWN = /^\W*(?:sorry\W+)?(?:i|we)\s+(?:do\s+not|don.?t|cannot|can.?t)\s+(?:know|say|tell)/i
@@ -153,6 +157,8 @@ class Run {
   /** The values each helper gave back one by one, to see where they differ. */
   private readonly gave = new Map<string, Told[]>()
   private toldDiffer: string | null = null
+  /** Finished work is looked at once by a reader that did not make it. */
+  private reviewed = false
   /** The person wrote while helpers were at work and has no answer yet: it does not go back to waiting before it has spoken. */
   private owes = false
   private toldBusy = ''
@@ -281,6 +287,7 @@ class Run {
     this.think = 'deep'
     this.empty = 0
     this.checks = 0
+    this.reviewed = false
     this.toldUnread = null
     this.answer = ''
     this.pieces = []
@@ -376,6 +383,19 @@ class Run {
       this.answer = text
       goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, differ }))
       return null
+    }
+    if (this.input.review && !finish?.giveUp && !this.reviewed && worthALook(this.steps, this.helpers.size)) {
+      this.reviewed = true
+      const got = await this.doors.act(`t${turn}r`, REVIEW.tool, REVIEW.action, { answer: text })
+      if (isJobStop(got) && !outOfSteps(jobStopped(got))) return jobStopped(got)
+      // A look that did not work holds nothing up.
+      const faults = got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.faults) ? (got.result.faults as Fault[]) : []
+      if (faults.length > 0) {
+        this.think = 'deep'
+        this.answer = text
+        goOn(freshNote(faults))
+        return null
+      }
     }
     const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [this.cover.line(all), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }

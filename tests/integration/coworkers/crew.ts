@@ -27,6 +27,8 @@ export interface CrewOptions {
   say: (ask: ModelAsk) => ModelReply | Promise<ModelReply>
   found?: (words: string) => Found[]
   more?: (ask: AskReader) => ToolDef[]
+  /** The one look at finished work, as in the real program. */
+  review?: boolean
 }
 
 export function crew(o: CrewOptions) {
@@ -39,7 +41,7 @@ export function crew(o: CrewOptions) {
   ])
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, mayUse, stillHere: async () => true })
   const door = new ModelDoor({ db: t.db, keys, now, call: async (_m, a) => o.say(a as ModelAsk) })
-  const runner = new Runner({ db: t.db, gate, door, keys, now, coworker: async (_o, id) => defFor(id, registry) })
+  const runner = new Runner({ db: t.db, gate, door, keys, now, review: o.review, coworker: async (_o, id) => defFor(id, registry) })
   const desk = new Desk({ db: t.db, now })
   let n = 0
   const start = async (who: Who, goal: string, coworkerId = 'w03'): Promise<string> => {

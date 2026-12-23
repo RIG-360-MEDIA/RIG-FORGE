@@ -94,8 +94,8 @@ export class KeptPages {
   }
 
   /** Facts with their quotes that an earlier check of this job has seen already. */
-  async checkedBefore(who: Who & { actionId: string }): Promise<Set<string>> {
-    const rows = await this.cfg.db.tx((q) => q<{ facts: Array<{ fact: string; quote: string }> }>(`SELECT "args"->'facts' AS "facts" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'web' AND "action" = 'check' AND "status" = 'done' AND "id" <> $3`, who.orgId, who.jobId, who.actionId))
+  async checkedBefore(who: Who): Promise<Set<string>> {
+    const rows = await this.cfg.db.tx((q) => q<{ facts: Array<{ fact: string; quote: string }> }>(`SELECT "args"->'facts' AS "facts" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'web' AND "action" = 'check' AND "status" = 'done'`, who.orgId, who.jobId))
     return new Set(rows.flatMap((r) => r.facts.map(factKey)))
   }
 

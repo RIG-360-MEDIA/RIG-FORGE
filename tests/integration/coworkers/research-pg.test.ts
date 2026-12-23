@@ -262,7 +262,8 @@ test('the whole way: search, read, check, answer; the program writes the list of
   const answer = `The last date is 15 January 2027, 5 pm [P1]. The document costs Rs 2,000 [p1, P9]. I could not find who opens the bids. See also ${site.at('/never')}.`
   const steps = [
     reply('', [['web__search', { words: 'school tender' }]]),
-    reply('', [['web__read', { address: site.at('/a') }], ['web__read', { address: site.at('/b') }]]),
+    reply('', [['web__read', { address: site.at('/a') }]]),
+    reply('', [['web__read', { address: site.at('/b') }]]),
     reply('', [['web__check', { facts: [fact('last date', 'The last date is 15 January 2027, 5 pm', 'Last date for bids | 15.01.2027 up to 17:00 hrs'), fact('price', 'The document costs Rs 2,000', 'The bid document costs Rs. 2,000')] }]]),
     reply(answer),
   ]
