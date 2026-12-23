@@ -12,7 +12,7 @@ import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
-import { atStart, momentNote } from './memory-moment'
+import { atStart, firmRulesIn, momentNote } from './memory-moment'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
@@ -155,10 +155,12 @@ export class Runner {
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
+    const remembered = await this.remembered(job)
     const input: EngineInput = {
+      firmRules: firmRulesIn(remembered),
       instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'),
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined,
-      more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
+      more: methodNote(job) + momentNote(remembered) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
@@ -195,7 +197,7 @@ export class Runner {
       await q(`UPDATE "CoworkerJob" SET "remembered" = $3, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, found, label, outside)
       return found
     })
-    return momentNote(text)
+    return text
   }
 
   private async finish(job: Job, claim: string, r: EngineResult): Promise<void> {

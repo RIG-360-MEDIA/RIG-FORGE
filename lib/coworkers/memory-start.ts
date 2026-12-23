@@ -6,9 +6,10 @@
 import type { Query } from './db'
 import { tokensOf } from './fold'
 import { dayOf, showDay } from './memory-dates'
-import { CARD } from './memory-near'
+import { CARD, FIRM_CHARS, ruleLine } from './memory-near'
 import { rank } from './memory-pick'
 import { goesOut } from './memory-rules'
+import { withTheirApps } from './memory-source'
 import { areaNow, memoryOn, MINE, TOO_WRONG, usedBy, type NoteDb } from './notes'
 
 const RULES_ROOM = 1000
@@ -20,7 +21,7 @@ const MOST_LATER = 3
 const isCard = (n: NoteDb): boolean => n.scope === 'me' && n.topic.toLowerCase() === CARD.toLowerCase()
 
 export interface StartingJob { id: string; organizationId: string; userId: string; projectId: string | null; coworkerId: string; goal: string }
-export interface StartNotes { text: string; /** One of them came from outside text, so the job now holds some. */ outside: boolean }
+export interface StartNotes { text: string; /** The firm's own rules, given apart. */ firm?: string; /** One of them came from outside text, so the job now holds some. */ outside: boolean }
 
 export function chooseForStart(notes: readonly NoteDb[], job: Pick<StartingJob, 'coworkerId' | 'goal'> & { about?: string }): { rules: NoteDb[]; chosen: NoteDb[] } {
   const out = goesOut(job.coworkerId, `${job.about ?? ''} ${job.goal}`)
@@ -28,7 +29,7 @@ export function chooseForStart(notes: readonly NoteDb[], job: Pick<StartingJob, 
   const byPerson = (n: NoteDb): number => (n.writtenBy === 'coworker' ? 1 : 0)
   // The page about the person first, then what they pinned, most used first.
   const first = (n: NoteDb): number => (isCard(n) ? -1 : byPerson(n))
-  const rules = fit([...usable].filter((n) => n.always && !n.fromOutside).sort((a, b) => first(a) - first(b) || b.used - a.used), RULES_ROOM)
+  const rules = fit([...usable].filter((n) => n.always && !n.fromOutside && n.scope !== 'firm').sort((a, b) => first(a) - first(b) || b.used - a.used), RULES_ROOM)
   const rest = usable.filter((n) => !rules.includes(n))
   let outside = 0
   const fitting = rank(job.goal, rest).filter((r) => r.strong).map((r) => rest.find((n) => n.id === r.note.id)!).filter((n) => !n.fromOutside || ++outside <= 1)
@@ -48,8 +49,17 @@ function line(n: NoteDb): string {
 }
 
 export async function notesForStart(q: Query, job: StartingJob, now: Date): Promise<StartNotes> {
-  const { rules, chosen } = chooseForStart(await liveNotes(q, job, now), job)
-  return given(q, job, [...rules, ...chosen], now)
+  const all = await liveNotes(q, job, now)
+  const firm = firmRules(all)
+  const { rules, chosen } = chooseForStart(all.filter((n) => !firm.includes(n)), job)
+  await usedBy(q, job.organizationId, job.id, firm.map((n) => n.id), 'start', now)
+  return { ...(await given(q, job, [...rules, ...chosen], now)), firm: firm.map(ruleLine).join('\n') }
+}
+
+/** Whole rules, oldest first, as far as the room goes: they are repeated after every result, so they are short (GO20). */
+export function firmRules(notes: readonly NoteDb[]): NoteDb[] {
+  let left = FIRM_CHARS
+  return notes.filter((n) => n.scope === 'firm' && n.always && !n.fromOutside).sort((a, b) => a.changedAt.getTime() - b.changedAt.getTime() || (a.id < b.id ? -1 : 1)).filter((n) => { const size = ruleLine(n).length + 1; if (size > left) return false; left -= size; return true })
 }
 
 /** For a message written later: at most three that fit it and were not given to this job yet. */
@@ -61,11 +71,11 @@ export async function chooseForMessage(q: Query, job: StartingJob, message: stri
 
 async function liveNotes(q: Query, job: StartingJob, now: Date): Promise<NoteDb[]> {
   const who = { orgId: job.organizationId, userId: job.userId }
-  return q<NoteDb>(
+  return withTheirApps(q, who, await q<NoteDb>(
     `SELECT n.* FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = 'fact' AND n."status" = 'kept' AND (n."trueUntil" IS NULL OR n."trueUntil" >= $5::date)
        AND ((n."scope" = 'me' AND $4::boolean) OR (n."scope" = 'project' AND n."projectId" = $3) OR (n."scope" = 'firm' AND n."always")) ORDER BY n."changedAt" DESC, n."id" LIMIT 2000`,
     who.orgId, who.userId, job.projectId, await memoryOn(q, who), dayOf(now),
-  )
+  ))
 }
 
 async function given(q: Query, job: StartingJob, notes: readonly NoteDb[], now: Date): Promise<StartNotes> {

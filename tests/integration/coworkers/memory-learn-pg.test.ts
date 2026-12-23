@@ -81,7 +81,7 @@ test('a talk with nothing lasting is not even sent to the model; nor one that ra
   x.later()
   assert.equal(await x.learn(), 0)
   assert.equal(x.asked.length, 0)
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','out','o','o','http://x',false,false,100000,4000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','out','o','o','https://x.example.com',false,false,100000,4000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
   const j = await x.talk('Please always write my letters in Hindi.')
   await t.q(`UPDATE "CoworkerJob" SET "modelId" = 'out' WHERE "id" = $1`, j.jobId)
   x.later()

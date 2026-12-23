@@ -15,6 +15,10 @@ export const CARD_CHARS = 1400
 export const PINS = 8
 export const PIN_CHARS = 1200
 
+/** The firm's rules for every job, all together. */
+export const FIRM_CHARS = 600
+export const ruleLine = (n: { topic: string; text: string }): string => `- ${`${n.topic}: ${n.text}`.replace(/\s+/g, ' ')}`
+
 export interface NearNote { id: string; topic: string; text: string }
 
 const sameWord = (a: string, b: string): boolean => a === b || sameSound(soundKey(a), soundKey(b)) >= 0.8 || (meaningOf(a) !== null && meaningOf(a) === meaningOf(b))
@@ -40,6 +44,12 @@ export function sameFact(a: string, b: string): boolean {
   return numbers(a) === numbers(b) && less.length > 0 && shared(less, more) >= Math.ceil(less.length * 0.8) && more.length - less.length <= 2
 }
 export const shareWord = (a: string, b: string): boolean => shared(subjectOf(a), subjectOf(b)) > 0
+
+/** The same for the firm's rules: how many letters are too many. */
+export async function overFirm(q: Query, orgId: string, except: readonly string[], note: { topic: string; text: string }): Promise<number> {
+  const rows = await q<{ topic: string; text: string }>(`SELECT "topic","text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "scope" = 'firm' AND "kind" = 'fact' AND "status" = 'kept' AND "always" AND NOT "id" = ANY($2::text[])`, orgId, [...except])
+  return Math.max(0, [...rows, note].reduce((s, r) => s + ruleLine(r).length + 1, 0) - FIRM_CHARS)
+}
 
 /** How many letters must go before this fits in what every job reads. 0: it fits. */
 export async function overPins(q: Query, orgId: string, userId: string, except: readonly string[], letters: number): Promise<number> {

@@ -36,6 +36,8 @@ export interface EngineInput {
   goal: string
   /** What Forge adds to it: ways of working, what is remembered, the files. */
   more?: string
+  /** The firm's own rules, fixed when the job began. Repeated after each result. */
+  firmRules?: string
   /** Files the person gave with it. */
   files?: readonly Thing[]
   /** Who wrote the goal. A helper's task comes from another coworker, and never has the weight of the person's own words. */
@@ -187,7 +189,7 @@ class Run {
   private note(): string {
     // After a result only. What Forge or the person said last must stay the last word.
     const last = this.lines.at(-1)
-    return [...(last && (last.step !== undefined || last.m.role === 'tool') ? [askedNote(this.asked, this.limits, this.input.from === 'coworker')] : []), ...(this.plan ? [planNote(this.plan)] : [])].filter(Boolean).join('\n\n')
+    return [...(last && (last.step !== undefined || last.m.role === 'tool') ? [askedNote(this.asked, this.limits, this.input.from === 'coworker', this.input.firmRules)] : []), ...(this.plan ? [planNote(this.plan)] : [])].filter(Boolean).join('\n\n')
   }
 
   /** Finds the limits in what the person wrote. The word list always looks; in a long message the model looks too. */
