@@ -3,16 +3,19 @@ import type { CoworkerDb } from './db'
 import { makeCards } from './memory-card'
 import { findHabits } from './memory-habit'
 import { learnOnce, type LearnConfig } from './memory-learn'
-import { wipeJobs } from './memory-wipe'
+import { wipeJobs, wipeWhatEnded } from './memory-wipe'
 
 export interface CareConfig extends Partial<Pick<LearnConfig, 'notes' | 'ask' | 'lookMs'>> { db: CoworkerDb; now?: () => number }
 
 export function memoryCare(cfg: CareConfig): () => Promise<void> {
   const now = cfg.now ?? Date.now
   return async () => {
-    await wipeJobs(cfg.db, now)
+    // A fault in the wiping is told, but it does not stop the rest.
+    const faults: unknown[] = []
+    for (const wipe of [wipeJobs, wipeWhatEnded]) await wipe(cfg.db, now).catch((e: unknown) => { faults.push(e) })
     await makeCards(cfg.db)
     await findHabits(cfg.db, new Date(now()))
     if (cfg.notes && cfg.ask) await learnOnce({ db: cfg.db, notes: cfg.notes, ask: cfg.ask, now, lookMs: cfg.lookMs })
+    if (faults.length > 0) throw faults[0]
   }
 }

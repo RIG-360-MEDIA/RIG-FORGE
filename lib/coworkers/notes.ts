@@ -288,8 +288,9 @@ export class Notes {
       await appendRecord(q, { orgId: who.orgId, event: 'note-deleted', jobId: null, actorId: who.userId, summary: n.scope === 'me' ? 'own memory' : `${n.scope}: ${n.topic}` }, new Date(this.now()))
       return true
     })
-    // Now, so the person can see that it is gone. What is left over is done by the worker.
-    if (gone && this.kind === 'fact') await wipeJobs(this.cfg.db, () => this.now(), 25, who.orgId)
+    // Now, so the person can see that it is gone. What is left over is done by the worker. So is a job that could not be
+    // wiped: the worker tries it again and tells the fault. For the person the note is gone either way.
+    if (gone && this.kind === 'fact') await wipeJobs(this.cfg.db, () => this.now(), 25, who.orgId).catch(() => 0)
     return gone
   }
 

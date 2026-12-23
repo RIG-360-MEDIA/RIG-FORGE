@@ -403,7 +403,7 @@ test('nothing of memory stands in the instructions or the tools, so a job keeps 
   assert.equal(kept.length, 1)
   // The tools are Forge's own words: a note that sounds like one of them does not lead to every job that has the tool.
   assert.match(kept[0]!.setup, /Quillon pens/)
-  await notesAt(w).write(asha, { scope: 'me', projectId: null, topic: 'Quillon pens', text: 'Count the Quillon pens on every desk' })
+  await notesAt(w).write(asha, { scope: 'me', projectId: null, topic: 'Quillon pens', text: 'Quillon pens on every desk' })
   const pens = (await notesAt(w).list(asha)).find((n) => n.topic === 'Quillon pens')!
   assert.equal((await notesAt(w).places(asha, pens.id))!.talks, 0)
   assert.deepEqual(w.faults, [])

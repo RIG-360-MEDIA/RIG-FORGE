@@ -85,8 +85,8 @@ async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string 
   if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE NOT "quiet" AND "updatedAt" > $1::timestamptz LIMIT 1`, new Date(now.getTime() - QUIET_MS).toISOString())).length > 0) return null
   const [talk] = await q<Talk>(
     `SELECT j."id", j."organizationId", j."userId", j."projectId", j."coworkerId", j."modelId", j."label", l."upTo" FROM "CoworkerJob" j LEFT JOIN "CoworkerLearn" l ON l."jobId" = j."id" LEFT JOIN "CoworkerPerson" p ON p."organizationId" = j."organizationId" AND p."userId" = j."userId",
-       LATERAL (SELECT GREATEST(CASE WHEN j."scheduleId" IS NULL THEN j."createdAt" END, (SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'person')) AS at) s
-     WHERE j."parentJobId" IS NULL AND NOT j."quiet" AND j."status" = ANY($1::text[]) AND j."label" < ${labelRank('identity')} AND s.at <= $2::timestamptz AND s.at > $3::timestamptz AND (l."upTo" IS NULL OR l."upTo" < s.at) AND COALESCE(l."tries", 0) < ${MOST_TRIES}
+       LATERAL (SELECT GREATEST(CASE WHEN j."scheduleId" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerCall" x WHERE x."organizationId" = j."organizationId" AND x."jobId" = j."id") THEN j."createdAt" END, (SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'person')) AS at) s
+     WHERE j."parentJobId" IS NULL AND NOT j."quiet" AND j."checkId" IS NULL AND j."status" = ANY($1::text[]) AND j."label" < ${labelRank('identity')} AND s.at <= $2::timestamptz AND s.at > $3::timestamptz AND (l."upTo" IS NULL OR l."upTo" < s.at) AND COALESCE(l."tries", 0) < ${MOST_TRIES}
        AND COALESCE(p."memoryOn", true) AND COALESCE(p."learnOn", true)
        AND (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN (j."organizationId", '*') AND m."enabled" LIMIT 1)
        AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = j."id")

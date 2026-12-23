@@ -34,11 +34,3 @@ export async function dropSetups(q: Query, orgId: string, jobId: string, holds: 
   await q(`DELETE FROM "CoworkerJobSetup" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)
   await q(`DELETE FROM "CoworkerSetup" s WHERE s."organizationId" = $1 AND s."hash" = ANY($2::text[]) AND NOT EXISTS (SELECT 1 FROM "CoworkerJobSetup" u WHERE u."organizationId" = $1 AND u."hash" = s."hash")`, orgId, hashes)
 }
-
-/** A coworker the person took away cannot be opened by them any more, so its words go here. */
-export async function wipeRemovedMates(q: Query, who: { orgId: string; userId: string }, wipe: (text: string) => string): Promise<void> {
-  for (const m of await q<{ id: string; name: string; does: string; instructions: string }>(`SELECT "id","name","does","instructions" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NOT NULL`, who.orgId, who.userId)) {
-    const next = [wipe(m.name), wipe(m.does), wipe(m.instructions)] as const
-    if (next[0] !== m.name || next[1] !== m.does || next[2] !== m.instructions) await q(`UPDATE "CoworkerMate" SET "name" = $4, "does" = $5, "instructions" = $6 WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, m.id, ...next)
-  }
-}

@@ -7,10 +7,11 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 
 import type { Query } from './db'
-import { capitals, contentMarks, isCommon, marksOf, plainValues, subjectMark, summer, wipeText, wordMark, type Sum, type Trace } from './memory-trace'
+import { capitals, contentMarks, isCommon, marksOf, plainValues, same, subjectMark, summer, wipeAny, wipeText, wordMark, type Sum, type Trace } from './memory-trace'
 import { subjectOf } from './memory-pick'
-import { jobsSetUpWith, wipeRemovedMates } from './memory-setups'
+import { jobsSetUpWith } from './memory-setups'
 import { wordsOf } from './memory-sound'
+import { lookAgainAtEnded, stillKept, storedIn, wipeEnded, wordsOfRepeat, type Repeat, type StillKept } from './memory-stored'
 import type { NoteDb } from './notes'
 import type { Person } from './passkeys'
 import { FINISHED } from './wake'
@@ -21,6 +22,8 @@ export interface NotePlaces {
   talks: number; atWork: number
   /** These are left as they are: the person decides about each. */
   files: string[]; repeats: Array<{ id: string; goal: string }>; otherNotes: Array<{ id: string; topic: string }>; coworkers: string[]; pages: string[]; reminders: string[]
+  /** Made by the person in other places: addresses that start jobs, calls that wait, "ask me first", words for the microphone, recordings. */
+  kept: StillKept[]
   /** Lines of the firm's record that hold it. They cannot be changed. */
   record: number
 }
@@ -67,12 +70,15 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[]): Promise<R
     `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND NOT j."id" = ANY($4::text[]) AND (
        ${ANY_WORD(`concat_ws(' ', j."goal", j."title", j."answer", j."statusReason", j."remembered", j."method", j."fields"::text, j."brought"::text, j."give"::text, j."shownBy"::text)`)}
        OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND ${ANY_WORD('m."text"')})
-       OR EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', a."args"::text, a."summary", a."words", a."result"::text, a."fitWhy", a."cover"::text, a."nowhere"::text, a."proof", a."wayBack"::text)`)})
+       OR EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', a."args"::text, a."summary", a."reason", a."words", a."result"::text, a."fitWhy", a."cover"::text, a."nowhere"::text, a."proof", a."wayBack"::text)`)})
        OR EXISTS (SELECT 1 FROM "CoworkerRefused" r WHERE r."organizationId" = $1 AND r."jobId" = j."id" AND ${ANY_WORD('r."message"')})
-       OR EXISTS (SELECT 1 FROM "CoworkerModelCall" c WHERE c."organizationId" = $1 AND c."jobId" = j."id" AND ${ANY_WORD('c."answer"::text')}))`, n.organizationId, n.userId, raw, linked)).map((r) => r.id)
+       OR EXISTS (SELECT 1 FROM "CoworkerModelCall" c WHERE c."organizationId" = $1 AND c."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', c."answer"::text, c."reason")`)}))`, n.organizationId, n.userId, raw, linked)).map((r) => r.id)
   const seen: Trace = { values: new Set(values), rare: new Set(rare.map(wordMark)), words: new Set(marks.words), need: marks.need, linked: false }
+  // Also a part of a number: people write one with spaces in it.
+  const tells = (w: string): boolean => values.includes(wordMark(w)) || values.some((v) => !v.startsWith('w:') && (v.slice(2) === w || (/^\d{4,}$/.test(w) && v.includes(w))))
+  const stored = n.scope !== 'me' || raw.length === 0 ? [] : await storedIn(q, { orgId: n.organizationId, userId: n.userId }, { raw, telling: raw.filter(tells), need: marks.need })
   const setUp = n.scope !== 'me' || raw.length === 0 ? [] : await jobsSetUpWith(q, { orgId: n.organizationId, userId: n.userId }, raw, (text) => wipeText(text, [seen], (m) => m) !== text)
-  return { marks: { ...marks, values }, rare: rare.map(wordMark), raw, linked, others: [...new Set([...others, ...setUp.filter((id) => !linked.includes(id))])] }
+  return { marks: { ...marks, values }, rare: rare.map(wordMark), raw, linked, others: [...new Set([...others, ...[...stored, ...setUp].filter((id) => !linked.includes(id))])] }
 }
 
 const VERSIONS = `SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "kind" = 'fact' AND ("id" = $2 OR ("status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6)))
@@ -111,9 +117,23 @@ export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string |
   }
   // A word that was changed in drafts, and is one of its own.
   await q(`DELETE FROM "CoworkerHabit" WHERE "organizationId" = $1 AND ($2 <> 'me' OR "userId" = $3) AND "kind" = 'word' AND (lower("before") = ANY($4::text[]) OR lower("after") = ANY($4::text[]))`, n.organizationId, n.scope, n.userId, r.raw)
-  if (n.scope === 'me') await wipeRemovedMates(q, { orgId: n.organizationId, userId: n.userId }, (text) => wipeText(text, [{ ...trace, linked: false }], sum))
+  if (n.scope === 'me') await dropHabits(q, n, (v) => wipeText(v, [{ ...trace, linked: false }], sum) !== v)
+  if (n.scope === 'me') { await lookAgainAtEnded(q, { orgId: n.organizationId, userId: n.userId }); await cleanEnded(q, { orgId: n.organizationId, userId: n.userId }, now) }
   await q(`DELETE FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[])`, n.organizationId, ids)
   await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, n.organizationId, ids)
+}
+
+/** Also a greeting or an ending with the name in it. */
+async function dropHabits(q: Query, n: NoteDb, holds: (v: string) => boolean): Promise<void> {
+  const rows = await q<{ id: string; before: string; after: string; same: string }>(`SELECT "id","before","after","same" FROM "CoworkerHabit" WHERE "organizationId" = $1 AND "userId" = $2`, n.organizationId, n.userId)
+  await q(`DELETE FROM "CoworkerHabit" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, n.organizationId, rows.filter((h) => [h.before, h.after, h.same].some(holds)).map((h) => h.id))
+}
+
+/** What the person has ended themselves holds nothing they had forgotten, before or after. */
+export async function cleanEnded(q: Query, who: Person, now: Date): Promise<void> {
+  const rows = await q<ForgottenDb & { at: Date }>(`SELECT * FROM "CoworkerForgotten" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me'`, who.orgId, who.userId)
+  const sum = await secretOf(q, who.orgId)
+  await wipeEnded(q, who, (since) => { const t = rows.filter((g) => since === null || g.at >= since).map((g): Trace => ({ values: new Set(g.values), rare: new Set(g.rare), words: new Set(g.words), need: g.need, linked: false })); return { own: t, read: t, sum } }, now)
 }
 
 /** Where it stands now. Changes nothing. */
@@ -123,20 +143,21 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
   const plain: Sum = (m) => m
   const trace: Trace = { values: new Set(r.marks.values), rare: new Set(r.rare), words: new Set(r.marks.words), need: r.marks.need, linked: false }
   const holds = (text: string | null): boolean => text !== null && wipeText(text, [trace], plain) !== text
-  const jobs = await q<{ id: string; ended: boolean }>(`SELECT "id", ${allEnded('j', '$3')} AS ended FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "parentJobId" IS NULL AND "id" = ANY($2::text[])`, n.organizationId, [...r.linked, ...r.others], FINISHED)
+  const holdsAny = (v: unknown): boolean => !same(wipeAny(v, [trace], plain, 'loose'), v)
+  const jobs = await q<{ id: string; ended: boolean }>(`SELECT "id", ${allEnded('j', '$3')} AS ended FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "parentJobId" IS NULL AND "checkId" IS NULL AND "id" = ANY($2::text[])`, n.organizationId, [...r.linked, ...r.others], FINISHED)
   const record = await q<{ summary: string }>(`SELECT "summary" FROM "CoworkerRecord" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND ${ANY_WORD('"summary"')} LIMIT 5000`, n.organizationId, [...r.linked, ...r.others], r.raw)
   const counted = { talks: jobs.filter((j) => j.ended).length, atWork: jobs.filter((j) => !j.ended).length, record: record.filter((x) => holds(x.summary)).length }
   // A project's note is not looked for in anyone's own things.
-  if (n.scope !== 'me') return { ...counted, files: [], repeats: [], otherNotes: [], coworkers: [], pages: [], reminders: [] }
+  if (n.scope !== 'me') return { ...counted, files: [], repeats: [], otherNotes: [], coworkers: [], pages: [], reminders: [], kept: [] }
   const mine = [n.organizationId, n.userId, r.raw] as const
   const files = await q<{ name: string; text: string | null }>(`SELECT "name","text" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "name", "text")`)} LIMIT 200`, ...mine)
-  const repeats = await q<{ id: string; goal: string }>(`SELECT "id","goal" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD('"goal"')} LIMIT 50`, ...mine)
+  const repeats = await q<Repeat>(`SELECT "id","goal","watch","state","openParts","lastFault","runFault" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended' AND ${ANY_WORD(`concat_ws(' ', "goal", "watch"::text, "state"::text, "openParts"::text, "lastFault", "runFault")`)} LIMIT 50`, ...mine)
   const others = await q<{ id: string; topic: string; text: string }>(`SELECT "id","topic","text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old' AND "id" <> $4 AND ${ANY_WORD(`concat_ws(' ', "topic", "text")`)} LIMIT 200`, ...mine, n.id)
-  const mates = await q<{ name: string; text: string }>(`SELECT "name", concat_ws(E'\n', "name", "does", "instructions") AS text FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL AND ${ANY_WORD(`concat_ws(' ', "name", "does", "instructions")`)} LIMIT 50`, ...mine)
+  const mates = await q<{ name: string; text: string }>(`SELECT "name", concat_ws(E'\n', "name", "does", "instructions", "firstTask") AS text FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL AND ${ANY_WORD(`concat_ws(' ', "name", "does", "instructions", "firstTask")`)} LIMIT 50`, ...mine)
   const pages = await q<{ address: string; text: string }>(`SELECT "address", concat_ws(E'\n', "now"::text, "before"::text) AS text FROM "CoworkerPage" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "now"::text, "before"::text)`)} LIMIT 50`, ...mine)
   const reminders = await q<{ say: string; text: string }>(`SELECT "say", concat_ws(' ', "say", "phrases"::text) AS text FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "say", "phrases"::text)`)} LIMIT 100`, ...mine)
   return {
-    ...counted, reminders: reminders.filter((x) => holds(x.text)).map((x) => x.say), files: [...new Set(files.filter((f) => holds(`${f.name}\n${f.text ?? ''}`)).map((f) => f.name))], repeats: repeats.filter((s) => holds(s.goal)), otherNotes: others.filter((o) => holds(`${o.topic}: ${o.text}`)).map((o) => ({ id: o.id, topic: o.topic })),
+    ...counted, kept: await stillKept(q, { orgId: n.organizationId, userId: n.userId }, r.raw, holdsAny), reminders: reminders.filter((x) => holds(x.text)).map((x) => x.say), files: [...new Set(files.filter((f) => holds(`${f.name}\n${f.text ?? ''}`)).map((f) => f.name))], repeats: repeats.filter((s) => holdsAny(wordsOfRepeat(s))).map(({ id, goal }) => ({ id, goal })), otherNotes: others.filter((o) => holds(`${o.topic}: ${o.text}`)).map((o) => ({ id: o.id, topic: o.topic })),
     coworkers: mates.filter((m) => holds(m.text)).map((m) => m.name), pages: pages.filter((p) => holds(p.text)).map((p) => p.address),
   }
 }

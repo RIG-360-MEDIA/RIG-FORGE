@@ -10,7 +10,7 @@ import { meaningOf } from './memory-words'
 
 export const GONE = '[forgotten]'
 const GONE_MAIL = 'forgotten@example.invalid'
-const GONE_ADDRESS = 'https://example.invalid/forgotten'
+export const GONE_ADDRESS = 'https://example.invalid/forgotten'
 
 /** A keyed sum of one mark. The key never leaves the server; without it the sums say nothing. */
 export type Sum = (mark: string) => string

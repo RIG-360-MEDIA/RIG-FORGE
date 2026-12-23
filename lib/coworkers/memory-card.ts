@@ -32,7 +32,7 @@ interface Ended { id: string; organizationId: string; userId: string; projectId:
 export async function makeCards(db: CoworkerDb, most = 50): Promise<number> {
   return db.tx(async (q) => {
     const jobs = await q<Ended>(
-      `SELECT j.* FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" WHERE j."parentJobId" IS NULL AND j."status" = ANY($1::text[]) AND (c."jobId" IS NULL OR c."endedAt" < j."updatedAt" OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'news' AND ${UNDO} AND m."createdAt" > c."endedAt"))
+      `SELECT j.* FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" WHERE j."parentJobId" IS NULL AND j."checkId" IS NULL AND j."status" = ANY($1::text[]) AND (c."jobId" IS NULL OR c."endedAt" < j."updatedAt" OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'news' AND ${UNDO} AND m."createdAt" > c."endedAt"))
          AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = j."id") ORDER BY j."updatedAt" LIMIT $2::int FOR UPDATE OF j SKIP LOCKED`, FINISHED, most)
     for (const j of jobs) await writeCard(q, j)
     return jobs.length
@@ -76,7 +76,7 @@ export async function whereWeAre(q: Query, job: { id: string; organizationId: st
   if (!job.projectId || !(await memoryOn(q, who))) return { text: '', outside: false }
   const rows = await q<{ id: string; status: string; statusReason: string | null; goal: string; updatedAt: Date; card: JobCard | null; sawOutsideText: boolean }>(
     `SELECT j."id", j."status", j."statusReason", j."goal", j."updatedAt", j."sawOutsideText", c."card" FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" AND c."organizationId" = j."organizationId"
-     WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."projectId" = $3 AND j."parentJobId" IS NULL AND j."id" <> $4 AND j."scheduleId" IS NULL ORDER BY j."updatedAt" DESC, j."id" LIMIT ${LINES}`, who.orgId, who.userId, job.projectId, job.id)
+     WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."projectId" = $3 AND j."parentJobId" IS NULL AND j."id" <> $4 AND j."scheduleId" IS NULL AND j."checkId" IS NULL ORDER BY j."updatedAt" DESC, j."id" LIMIT ${LINES}`, who.orgId, who.userId, job.projectId, job.id)
   const lines: string[] = []
   let outside = false
   for (const r of rows) {

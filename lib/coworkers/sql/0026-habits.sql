@@ -74,3 +74,15 @@ CREATE TABLE IF NOT EXISTS "CoworkerDraftMark" (
   "at"             timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS "CoworkerDraftMark_of" ON "CoworkerDraftMark" ("organizationId", "userId", "at");
+
+-- What the person has ended themselves (a coworker, a repeating job, a caller, a rule) and what came in unused, once it
+-- was looked at for words they had forgotten. Emptied for a person each time they have something new forgotten.
+CREATE TABLE IF NOT EXISTS "CoworkerEndedSeen" (
+  "organizationId" text        NOT NULL,
+  "userId"         text        NOT NULL,
+  "what"           text        NOT NULL CHECK ("what" IN ('mate','repeat','caller','rule','call')),
+  "rowId"          text        NOT NULL,
+  "at"             timestamptz NOT NULL,
+  PRIMARY KEY ("organizationId", "what", "rowId")
+);
+CREATE INDEX IF NOT EXISTS "CoworkerEndedSeen_of" ON "CoworkerEndedSeen" ("organizationId", "userId");
