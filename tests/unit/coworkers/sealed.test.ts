@@ -15,7 +15,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'google.ts': ['googleapis', '@/lib/assistant/tools/gcal', '@/lib/assistant/tools/gcontacts', '@/lib/assistant/tools/gdrive', '@/lib/assistant/tools/gmail', '@/lib/google/oauth', '@/lib/tenant-context'],
   'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
-  'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
+  'undo.ts': ['node:crypto'], 'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],

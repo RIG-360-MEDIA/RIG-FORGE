@@ -35,7 +35,7 @@ export interface EngineTool {
   title?: string
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed' }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed'; /** The person took it back. */ undone?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 export interface EngineInput {
   instructions: string
@@ -342,7 +342,7 @@ class Run {
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
-      if (s.news) this.steps = this.steps.map((x) => (x.step === s.news!.step && x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
+      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
       if (s.from || s.news) continue
       this.owes = this.pending.length > 0
       if (s.drops?.length) this.limits = this.limits.filter((l) => !s.drops!.includes(l))

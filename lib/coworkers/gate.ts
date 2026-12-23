@@ -9,6 +9,7 @@ import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY } from './job-family'
 import { restingSite } from './site-rest'
+import { proofLine, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -83,6 +84,7 @@ export interface JobRow {
 
 export interface ActionRow {
   cover?: Cover | null
+  undoes?: string | null
   told?: boolean
   looks?: number
   lookAt?: Date | null
@@ -286,7 +288,8 @@ export class Gate {
       if (!job || !action) return { answer: refusal(null, 'not-found', 'That request does not exist.') }
       if (action.status !== 'approved') return { answer: answerOf(action) }
       const def = this.cfg.tools.find(action.tool, action.action)
-      const blocked = await this.blockedState(q, job, action.tool, now, EXECUTE_STATES)
+      // A change can be taken back after the job has ended: the yes for it is fresh.
+      const blocked = await this.blockedState(q, job, action.tool, now, action.undoes ? null : EXECUTE_STATES)
       const late = action.expiresAt !== null && now >= action.expiresAt
       const left = action.approvedBy !== null && !(await this.cfg.stillHere(q, orgId, action.approvedBy))
       if (!def || def.risk !== action.risk || blocked || late || left) {
@@ -368,20 +371,23 @@ export class Gate {
            WHERE "organizationId" = $1 AND "id" = $2`,
           orgId, job.id, labelRank(parseLabel(outcome.label)), outcome.outsideText ?? true, now.toISOString(),
         )
-        await q(`UPDATE "CoworkerAction" SET "outside" = $3::boolean, "cover" = $4::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id, outcome.outsideText ?? true, outcome.cover ? JSON.stringify(outcome.cover) : null)
+        const back = status === 'done' ? wayBackOf(this.cfg.tools, action.risk, outcome.undo) : null
+        await q(`UPDATE "CoworkerAction" SET "outside" = $3::boolean, "cover" = $4::jsonb, "proof" = $5, "wayBack" = $6::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id, outcome.outsideText ?? true,
+          outcome.cover ? JSON.stringify(outcome.cover) : null, status === 'done' ? proofLine(outcome.proof) : null, back ? JSON.stringify(back) : null)
         await rememberKnown(q, orgId, job.id, outcome.known ?? [])
       }
       await setStatus(q, action, status, why, now, result)
       if (status === 'unsure') await this.planLook(q, action, now)
+      if (status === 'done' && action.undoes) await tellUndone(q, job, action.undoes, now)
       await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
       return answerOf({ ...action, status, reason: why, result, cover: outcome?.cover ?? null, finishedAt: now })
     })
   }
 
-  private async blockedState(q: Query, job: JobRow, tool: string, now: Date, states: readonly string[]): Promise<{ why: string; message: string } | null> {
-    if (!states.includes(job.status)) return { why: `job-${job.status}`, message: 'This job is not running.' }
+  private async blockedState(q: Query, job: JobRow, tool: string, now: Date, states: readonly string[] | null): Promise<{ why: string; message: string } | null> {
+    if (states && !states.includes(job.status)) return { why: `job-${job.status}`, message: 'This job is not running.' }
     if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
-    if (now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
+    if (states && now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
     return (await this.switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
@@ -509,7 +515,8 @@ export class Gate {
       await q(`UPDATE "CoworkerAction" SET "clearedAt" = $3::timestamptz, "lookAt" = NULL WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id, now.toISOString())
       await appendRecord(q, { orgId, event: status, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: text, contentHash: a.hash }, now)
       // Whoever was told "not sure" hears it. After a Stop nobody was told, but the person will want to know.
-      if (a.told || ENDED.includes(job.status)) await this.news(q, job, a, status, newsText(null, a.summary, happened, said), text, now)
+      if (a.undoes) { if (status === 'done') await tellUndone(q, job, a.undoes, now) }
+      else if (a.told || ENDED.includes(job.status)) await this.news(q, job, a, status, newsText(null, a.summary, happened, said), text, now)
       return answerOf({ ...a, status, reason, result: a.told ? a.result : happened === 'no' ? null : { note: text }, clearedAt: now })
     })
   }
@@ -708,7 +715,7 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
 async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
   const rows = await q(
     `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND a."args" = $5::jsonb
-       AND a."status" = 'rejected' AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
+       AND a."status" = 'rejected' AND a."undoes" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
        AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) LIMIT 1`,
     job.organizationId, job.id, tool, action, JSON.stringify(args),
   )

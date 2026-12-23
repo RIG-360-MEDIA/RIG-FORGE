@@ -34,6 +34,10 @@ export interface ToolOutcome {
   known?: readonly string[]
   /** Files, emails or pages this step listed or opened, and how far. Counted by the program, never shown to the model as such. */
   cover?: Cover
+  /** What the service itself said when it took it, in one line: "Gmail keeps it as 18f3c". The person sees it with the step. */
+  proof?: string
+  /** What would take this change back, as things stand now. The person may press "Undo"; it is then an action of its own with its own yes. */
+  undo?: { tool: string; action: string; args: unknown }
 }
 
 /** For looking back at an action whose answer got lost. */
