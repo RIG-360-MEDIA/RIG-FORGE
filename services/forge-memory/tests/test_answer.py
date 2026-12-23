@@ -182,3 +182,18 @@ def test_a_figure_taken_only_from_the_question_is_no_proof():
 def test_naming_the_rule_and_the_page_is_fine():
     got = reply(StandFinder([hit()]), StandModel(says("At least 3 m (rule 5, page 4).", "front setback shall not be less than 3 m")))
     assert got.status == "answered"
+
+
+def test_a_town_we_hold_no_paper_for_never_gets_the_rule_of_another_town():
+    finder = StandFinder([hit()])
+    got = reply(finder, StandModel(says("The front setback is at least 3 m.", "front setback shall not be less than 3 m"), named_place="Sampletown"),
+                "How much front setback in Sampletown?")
+    assert finder.asked[0].strict and finder.asked[0].place == HERE.id and "Sampletown" in " ".join(got.warnings)
+    reply(finder, StandModel(says("x", "y"), named_place="Sample State"), "How much front setback in Sample State?")
+    assert not finder.asked[-1].strict, "the state itself is not an unknown town"
+
+
+def test_the_writer_is_told_whose_rule_it_is_and_where_it_does_not_count():
+    model = StandModel(says("The front setback is at least 3 m.", "front setback shall not be less than 3 m"))
+    reply(StandFinder([hit(of_place="Sample State", not_in="Sampletown")]), model)
+    assert "rule of Sample State" in model.seen[-1] and "does not count in Sampletown" in model.seen[-1]

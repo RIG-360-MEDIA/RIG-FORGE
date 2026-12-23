@@ -72,18 +72,21 @@ ANSWER = (
     "'not_there' if the sources do not answer it; then parts is empty. A source about a similar thing is not an answer.\n"
     "parts: one short point each. words: first copy the exact words from the source that prove it, for a table the one whole row. text: then the point "
     "in simple words, in the language asked for. Every figure in text must stand in words. Take the row and column that fit the question. If a source "
-    "changes another one, use the changed rule. Most questions need one or two parts. No clause numbers from memory, no advice, no extra facts.\n"
+    "changes another one, use the changed rule. If a town's own rule and the rule of its state differ, give the town's own rule. "
+    "Most questions need one or two parts. No clause numbers from memory, no advice, no extra facts.\n"
     "A figure marked (unclear) is hard to read in the scan: give it as it stands.")
 
 
 def _source_text(n: int, hit: Hit) -> str:
-    top = [f"[{n}] {hit.paper}", f"page {hit.page}"]
+    top = [f"[{n}] {hit.paper}", *([f"rule of {hit.of_place}"] if hit.of_place else []), f"page {hit.page}"]
     if hit.dated:
         top.append(f"dated {hit.dated}")
     if hit.code == "change":
         top.append("THIS PAPER CHANGES AN OLDER RULE")
     if hit.only_in:
         top.append(f"counts only in {hit.only_in}")
+    if hit.not_in:
+        top.append(f"does not count in {hit.not_in}")
     return ", ".join(top) + f"\n{hit.heading}\n{hit.body[:PER_SOURCE]}".replace("====", "= = = =")
 
 
@@ -95,14 +98,15 @@ class Answerer:
         started, seconds = time.monotonic(), {}
         understood = self._understand(question)
         seconds["understood"] = round(time.monotonic() - started, 1)
-        language, place, warnings = understood["language"], here, []
+        language, place, warnings, strict = understood["language"], here, [], False
         named = understood["named_place"].strip()
         if named and self._really_named(named, question, understood["english"]):
             place = self.known_place(named) or here
             if place == here and named.lower() not in here.name.lower() and here.name.lower() not in named.lower():
                 warnings.append(say("other_place", language, name=named, place=here.name))
+                strict = True  # we hold no paper for that town: the wider rule may count there, another town's rule never
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != question))
-        ask = Ask(question, place.id, day or understood["asked_day"] or None, also, FIRST)
+        ask = Ask(question, place.id, day or understood["asked_day"] or None, also, FIRST, strict)
         try:
             found = self.finder.find(seal, ask)
         except ValueError:  # a day that can not be read is no reason to fail: today is asked

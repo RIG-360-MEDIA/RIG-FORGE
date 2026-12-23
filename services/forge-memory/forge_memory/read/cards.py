@@ -14,6 +14,7 @@ from typing import Any
 from rapidfuzz import fuzz
 
 from .ask import Model, NoAnswer
+from .places import same_place, short_name
 
 KINDS = ("rule", "change", "whole_text_with_changes", "notice", "other")
 ROLE = {"rule": "main", "change": "change", "whole_text_with_changes": "consolidated", "notice": "notice", "other": "other"}
@@ -47,6 +48,7 @@ class Card:
     proof: tuple[dict[str, Any], ...]
     replaces: tuple[dict[str, Any], ...] = ()
     touches: tuple[dict[str, Any], ...] = ()
+    not_in: tuple[dict[str, Any], ...] = ()  # towns the paper itself leaves out
     agreed: bool = False
     doubts: tuple[str, ...] = field(default=())
 
@@ -126,7 +128,7 @@ CARD_FORM = {
     "type": "object", "additionalProperties": False,
     "required": ["kind", "kind_words", "is_draft", "draft_words", "is_issued", "issued_words", "title", "rule_name", "changed_rule_name",
                  "whole_state", "place", "place_words", "number", "dated", "dated_words", "starts", "starts_on_publication", "starts_words",
-                 "text_up_to", "replaces"],
+                 "text_up_to", "replaces", "left_out"],
     "properties": {
         "kind_words": _text(), "kind": {"enum": list(KINDS)}, "draft_words": _text(), "is_draft": {"type": "boolean"},
         "issued_words": _text(), "is_issued": {"type": "boolean"}, "title": _text(), "rule_name": _text(200), "changed_rule_name": _text(200),
@@ -134,6 +136,8 @@ CARD_FORM = {
         "dated": _text(10), "starts_words": _text(), "starts": _text(10), "starts_on_publication": {"type": "boolean"}, "text_up_to": _text(10),
         "replaces": {"type": "array", "maxItems": 6, "items": {
             "type": "object", "required": ["name", "words"], "additionalProperties": False, "properties": {"name": _text(200), "words": _text()}}},
+        "left_out": {"type": "array", "maxItems": 6, "items": {
+            "type": "object", "required": ["name", "words"], "additionalProperties": False, "properties": {"name": _text(120), "words": _text()}}},
     },
 }
 TOUCH_FORM = {
@@ -156,7 +160,8 @@ SYSTEM_ONE = (
     "whole_state: true if it applies to the whole state or to all towns of the state; otherwise place is the town or authority.\n"
     "dated: the day the paper was signed or published. starts: the day it comes into force; if that is the day of publication set "
     "starts_on_publication. text_up_to: only for whole_text_with_changes, the day of the last change worked in.\n"
-    "replaces: other sets of rules that this paper itself says it repeals or replaces.\n" + GUARD)
+    "replaces: other sets of rules that this paper itself says it repeals or replaces.\n"
+    "left_out: towns or areas for which this paper itself says it does NOT count ('except', 'excluding', 'other than'), with those words.\n" + GUARD)
 SYSTEM_TWO = (
     "You are the second checker in a registry of government papers and you have not seen the first checker's result. Fill in the form from the "
     "paper alone. Begin by looking for the sentence in which an authority uses its power, then for a sentence that asks for objections, then for "
@@ -167,7 +172,8 @@ SYSTEM_TWO = (
     "mention that a draft was published earlier; that does not make it a draft.\n"
     "rule_name: the rule book's own name, no words like draft or amendment. changed_rule_name: the altered rule book, for a change only.\n"
     "place: the town or authority it is for; if it is for all towns or the whole state, whole_state is true and place is empty.\n"
-    "dated = signed or published. starts = in force from; starts_on_publication if it says so. replaces = rule books it ends.\n" + GUARD)
+    "dated = signed or published. starts = in force from; starts_on_publication if it says so. replaces = rule books it ends.\n"
+    "left_out = named towns or areas the paper says it is not for, such as 'excluding the X municipal area', with those words.\n" + GUARD)
 SYSTEM_START = (
     "One file can hold several official papers one after the other. For each page listed, say if a NEW paper begins at the top of that page: its own "
     "heading, number or date, or its own 'in exercise of the powers'. A chapter, a form, an annexure or a schedule of the same paper is not new.\n" + GUARD)
@@ -233,6 +239,7 @@ class Reading:
     text_date: date | None
     proof: tuple[dict[str, Any], ...]
     replaces: tuple[dict[str, Any], ...]
+    left_out: tuple[dict[str, Any], ...] = ()
 
 
 def _reading(raw: Mapping[str, Any], pages: Mapping[int, str]) -> Reading:
@@ -257,7 +264,14 @@ def _reading(raw: Mapping[str, Any], pages: Mapping[int, str]) -> Reading:
                      if r["name"].strip() and (page := find_words(r["words"], pages)) is not None)
     return Reading(raw["kind"], draft, issued, raw["title"].strip(), raw["rule_name"].strip(), raw["changed_rule_name"].strip(), place,
                    raw["number"].strip(), dated, starts, bool(raw["starts_on_publication"] and start_said), _day(raw["text_up_to"]),
-                   tuple(proof), replaces)
+                   tuple(proof), replaces, _left_out(raw.get("left_out", ()), pages))
+
+
+def _left_out(rows: Sequence[Mapping[str, str]], pages: Mapping[int, str]) -> tuple[dict[str, Any], ...]:
+    """A town left out must be named in the quoted words, and the words must stand on a page."""
+    return tuple({"name": r["name"].strip(), "page": page, "words": r["words"][:300]} for r in rows
+                 if len(plain(r["name"])) > 2 and fuzz.partial_ratio(plain(short_name(r["name"])), plain(r["words"])) >= SAME
+                 and (page := find_words(r["words"], pages)) is not None)
 
 
 def same_name(one: str, two: str) -> bool:
@@ -302,7 +316,16 @@ def _both(one: Reading, two: Reading, pages: Mapping[int, str]) -> tuple[Card, l
     kind = one.kind if one.kind == two.kind else ("other" if "other" in (one.kind, two.kind) else one.kind)
     return Card(min(pages), max(pages), kind, stage, one.title or two.title or names[0] or "(no name)", names[0], one.place if one.place != "?" else "",
                 one.number or two.number or None, dated, starts, one.text_date if one.text_date == two.text_date else None,
-                one.proof or two.proof, replaces), doubts
+                one.proof or two.proof, replaces, not_in=_all_left_out(one, two)), doubts
+
+
+def _all_left_out(one: Reading, two: Reading) -> tuple[dict[str, Any], ...]:
+    """One reading is enough here: to leave a town out by mistake gives "not found", to miss it gives another town's rule."""
+    found: list[dict[str, Any]] = []
+    for row in (*one.left_out, *two.left_out):
+        if not any(same_place(row["name"], there["name"]) for there in found):
+            found.append(row)
+    return tuple(found)
 
 
 def touched(pages: Mapping[int, str], model: Model) -> tuple[dict[str, Any], ...]:

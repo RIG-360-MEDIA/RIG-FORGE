@@ -25,6 +25,7 @@ FILTER_FIELDS: dict[str, m.PayloadSchemaType] = {
     "items": m.PayloadSchemaType.INTEGER,
     "place": m.PayloadSchemaType.INTEGER,
     "places": m.PayloadSchemaType.INTEGER,
+    "not_in": m.PayloadSchemaType.INTEGER,
     "family": m.PayloadSchemaType.KEYWORD,
     "standing": m.PayloadSchemaType.KEYWORD,
     "stage": m.PayloadSchemaType.KEYWORD,
@@ -71,6 +72,7 @@ class IndexStore:
         """Make the collection once, marked with the database it belongs to."""
         if self.client.collection_exists(self.collection):
             self.check_home()
+            self._ready_to_filter()
             return
         self.client.create_collection(
             self.collection,
@@ -78,13 +80,19 @@ class IndexStore:
             sparse_vectors_config={WORDS: m.SparseVectorParams(modifier=m.Modifier.IDF)},
             on_disk_payload=True,
         )
-        for field, schema in FILTER_FIELDS.items():
-            self.client.create_payload_index(self.collection, field, field_schema=schema, wait=True)
+        self._ready_to_filter()
         self.client.upsert(
             self.collection,
             [m.PointStruct(id=MARKER_ID, vector={}, payload={"marker": True, "home": self.home, "dims": dims})],
             wait=True,
         )
+
+    def _ready_to_filter(self) -> None:
+        """Every field we filter on is indexed, also one that came later than the collection."""
+        there = self.client.get_collection(self.collection).payload_schema or {}
+        for field, schema in FILTER_FIELDS.items():
+            if field not in there:
+                self.client.create_payload_index(self.collection, field, field_schema=schema, wait=True)
 
     def check_home(self) -> None:
         found = self.client.retrieve(self.collection, [MARKER_ID], with_payload=True)

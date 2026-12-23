@@ -29,6 +29,10 @@ def short_name(place: str) -> str:
     return " ".join(TOWN_WORDS.sub(" ", place).replace(",", " ").split()).strip(" .-") or place.strip()
 
 
+def same_place(one: str, two: str) -> bool:
+    return short_name(one).lower() == short_name(two).lower()
+
+
 def find_place(name: str, state: str, known: dict[str, int]) -> tuple[int | None, str]:
     """The known place with this name, or no number and the short name to add. An empty name is the whole state."""
     wanted = short_name(name)

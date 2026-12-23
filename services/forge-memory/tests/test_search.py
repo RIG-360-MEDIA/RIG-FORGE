@@ -149,3 +149,58 @@ def test_joining_adds_and_never_pushes_out():
     joined = join_lists(first, second, keep_first=4, at_most=6)
     assert set(first) <= set(joined) and len(joined) == 6
     assert joined.index(2) == 0, "found by both comes first"
+
+
+@pytest.fixture(scope="module")
+def crowd(lib, world):
+    """A state with one general rule that leaves one city out, and a town with many small papers of its own."""
+    state = lib.place("Crowd state")
+    with lib.login("loader") as con:
+        city, town = (con.execute("SELECT add_place(%s, %s, 'made up')", (name, state)).fetchone()[0] for name in ("Crowd city", "Crowd town"))
+    left_out = [{"place": city, "page": 1, "words": "excluding Crowd city"}]
+    made = {
+        "state": state, "city": city, "town": town,
+        "rule": world.rule(state, "crowd rules", "main", "2024-01-01", "a car parking bay is 2.5 metres wide in every building", not_in=left_out),
+        "change": world.rule(state, "crowd rules", "change", "2025-01-01", "the width of a car parking bay becomes 2.7 metres",
+                             touches=[{"clause": "1", "action": "replace", "page": 1}]),
+        "town rules": {world.rule(town, f"town parking {n}", "main", "2023-01-01", f"car parking bay parking car order {n}") for n in range(8)},
+        "city rule": world.rule(city, "city parking", "main", "2023-01-01", "car parking bay in the city is 2.4 metres"),
+    }
+    Worker(world.con, world.store, WordEmbedder(), world.build).run_until_quiet()
+    return made
+
+
+def test_many_papers_of_a_town_do_not_push_out_the_rule_of_its_state(world, crowd):
+    hits = world.finder.find(world.seal(), Ask("car parking bay parking car order", place=crowd["town"], how_many=5)).hits
+    files = {hit.file for hit in hits}
+    assert crowd["rule"] in files, "the state's rule must keep a seat"
+    assert len(files & crowd["town rules"]) >= 4
+    assert next(hit for hit in hits if hit.file == crowd["rule"]).of_place.startswith("Crowd state")
+
+
+def test_a_town_that_a_rule_leaves_out_never_gets_it_nor_its_changes(world, crowd):
+    assert set(world.files(crowd["city"], question="car parking bay")) == {crowd["city rule"]}
+    with admin(world.lib.settings, world.lib.database) as con:
+        pieces = [row[0] for row in con.execute("SELECT p.id FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = ANY(%s)",
+                                                ([crowd["rule"], crowd["change"]],))]
+    asked = "SELECT count(*) FROM open_rules(%s, %s, %s)"
+    assert world.chat.execute(asked, (world.seal(), pieces, crowd["city"])).fetchone()[0] == 0, "the database refuses it too"
+    assert world.chat.execute(asked, (world.seal(), pieces, crowd["town"])).fetchone()[0] == 2
+
+
+def test_a_question_about_the_state_hears_which_town_is_left_out(world, crowd):
+    hits = world.finder.find(world.seal(), Ask("car parking bay wide in every building", place=crowd["state"])).hits
+    assert next(hit for hit in hits if hit.file == crowd["rule"]).not_in.startswith("Crowd city")
+
+
+def test_for_an_unknown_town_the_rules_of_other_towns_stay_out(world, crowd):
+    ask = Ask("car parking bay", place=crowd["state"], strict=True)
+    assert {hit.file for hit in world.finder.find(world.seal(), ask).hits} == {crowd["rule"], crowd["change"]}
+
+
+def test_a_person_who_decides_keeps_the_town_left_out(world, crowd):
+    asha = world.lib.person("asha")
+    with world.lib.login("checker") as con:
+        con.execute("SELECT person_says(%s, part_at(%s, 1), 'unsure', 'one page is missing')", (asha, crowd["rule"]))
+        kept = con.execute("SELECT count(*) FROM part_not_in WHERE part_id = part_at(%s, 1)", (crowd["rule"],)).fetchone()[0]
+    assert kept == 1

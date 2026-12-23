@@ -143,3 +143,24 @@ def test_quotes_may_have_small_reading_slips_but_no_other_numbers():
 def test_the_same_rule_has_one_name_in_all_its_papers():
     assert cards.same_name("The Bihar Building Bye-Laws, 2014", "Bihar Building (Amendment) Byelaws 2025")
     assert not cards.same_name("Building Rules", "Fire Safety Rules")
+
+
+EXCEPT = {1: RULE[1].replace("They extend to the whole of the state.", "They extend to all towns of the state excluding Sampletown Municipal Area.")}
+
+
+def test_a_town_the_paper_leaves_out_is_kept_even_if_only_one_reading_saw_it():
+    one = answer(left_out=[{"name": "Sampletown Municipal Area", "words": "all towns of the state excluding Sampletown Municipal Area"}])
+    card, = cards.sort_paper(EXCEPT, Stand(one, answer()))
+    assert [(row["name"], row["page"]) for row in card.not_in] == [("Sampletown Municipal Area", 1)] and card.agreed
+    both, = cards.sort_paper(EXCEPT, Stand(one, answer(left_out=[{"name": "Sampletown", "words": "excluding Sampletown Municipal Area"}])))
+    assert len(both.not_in) == 1, "two names for one town are one town"
+
+
+@pytest.mark.parametrize("row", [
+    {"name": "Sampletown", "words": "all towns of the state except Sampletown and Othertown"},
+    {"name": "Othertown", "words": "all towns of the state excluding Sampletown Municipal Area"},
+    {"name": "", "words": "all towns of the state excluding Sampletown Municipal Area"},
+])
+def test_a_left_out_town_that_is_not_on_the_page_does_not_count(row):
+    card, = cards.sort_paper(EXCEPT, Stand(answer(left_out=[row])))
+    assert card.not_in == ()

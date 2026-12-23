@@ -37,8 +37,9 @@ def from_reply(reply: Reply, seconds: float) -> Given:
 def only_find(desk: Desk, question: dict[str, Any], here: Place, how_many: int) -> Given:
     """Search alone, with the town the question names. Used to see where a wrong answer comes from."""
     start = time.monotonic()
-    place = desk.places.finder(here)(question["town"]) or here
-    found = desk.finder.find(desk.seal(), Ask(question["question"], place.id, how_many=how_many))
+    named = desk.places.finder(here)(question["town"])
+    strict = named is None and question["town"].strip().lower() not in ("", here.name.lower())
+    found = desk.finder.find(desk.seal(), Ask(question["question"], (named or here).id, how_many=how_many, strict=strict))
     return Given("found", "", (), [proof_of(hit) for hit in found.hits], time.monotonic() - start)
 
 

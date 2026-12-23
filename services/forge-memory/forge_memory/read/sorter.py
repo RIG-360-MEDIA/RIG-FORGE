@@ -94,7 +94,7 @@ def sort_all(settings: Settings, database: str, state: str, model: Model, keep: 
 
 def _card(row: Mapping[str, Any]) -> Card:
     days = {name: date.fromisoformat(row[name]) if row[name] else None for name in ("dated", "starts", "text_date")}
-    lists = {name: tuple(row[name]) for name in ("proof", "replaces", "touches", "doubts")}
+    lists = {name: tuple(row[name]) for name in ("proof", "replaces", "touches", "not_in", "doubts")}
     return Card(**{**row, **days, **lists})
 
 
@@ -105,15 +105,21 @@ def store(settings: Settings, database: str, state: str, found: Mapping[str, Seq
     names = family_names(mains, [card.rule_name for card in every] + [r["name"] for card in every for r in card.replaces])
     with login(settings, database, "loader", autocommit=True) as con:
         known = places.add_states(con)
-        numbers, shown = {}, {}
+        numbers, shown, left_out = {}, {}, {}
         here = {state: known[state]}
+
+        def place(name: str, file_hash: str) -> tuple[int, str]:
+            number, name = places.find_place(name, state, here)
+            if number is None:
+                number = con.execute("SELECT add_place(%s, %s, %s)", (name, known[state], f"official paper {file_hash[:16]}")).fetchone()[0]
+                here[name] = number
+            return number, name
+
         for file_hash, some in found.items():
             for card in some:
-                number, name = places.find_place(card.place, state, here)
-                if number is None:
-                    number = con.execute("SELECT add_place(%s, %s, %s)", (name, known[state], f"official paper {file_hash[:16]}")).fetchone()[0]
-                    here[name] = number
-                numbers[(file_hash, card.start)], shown[(file_hash, card.start)] = number, name
+                key = (file_hash, card.start)
+                numbers[key], shown[key] = place(card.place, file_hash)
+                left_out[key] = [{"place": place(row["name"], file_hash)[0], "page": row["page"], "words": row["words"]} for row in card.not_in]
     done = 0
     with login(settings, database, "worker", autocommit=True) as con:
         con.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", recipe)
@@ -121,7 +127,7 @@ def store(settings: Settings, database: str, state: str, found: Mapping[str, Seq
         for file_hash, some in found.items():
             if not some:
                 continue
-            parts = [_part(card, numbers[(file_hash, card.start)], names) for card in some]
+            parts = [{**_part(card, numbers[(file_hash, card.start)], names), "not_in": left_out[(file_hash, card.start)]} for card in some]
             try:
                 con.execute("SELECT save_parts(%s, %s, %s)", (file_hash, Jsonb(parts), recipe_id))
             except psycopg.errors.RaiseException as problem:

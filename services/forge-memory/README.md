@@ -5,7 +5,7 @@ One database per firm (`forge_firm_<key>`), and one shared library of official r
 
 | Folder | What it does |
 |---|---|
-| `migrations/core`, `migrations/law`, `migrations/firm` | the tables and the only functions a login may use; numbered, never edited once applied |
+| `migrations/core` (every database), `migrations/law` (the library only) | the tables and the only functions a login may use; numbered, never edited once applied |
 | `forge_memory/read` | papers to pages, tables and pieces, each with its page; numbers from scans need two readers that agree |
 | `forge_memory/read/sorter.py` | what a paper is: rule, change, draft; two readings that must agree, or "not sure" |
 | `forge_memory/index` | keeps the search copy in step, compares it, and refuses to empty itself |

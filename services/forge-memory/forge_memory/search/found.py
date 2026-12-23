@@ -14,6 +14,7 @@ class Ask:
     day: str | None = None  # yyyy-mm-dd; empty means today
     also: tuple[str, ...] = ()  # the same question in other words or in the other language
     how_many: int = 12
+    strict: bool = False  # the question names a town we hold no paper for: rules of other towns are left out
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,9 @@ class Hit:
     words: str
     only_in: str | None
     by_person: bool
+    place: int | None = None  # whose rule it is
+    of_place: str = ""
+    not_in: str | None = None  # towns the paper itself leaves out
     changes: tuple[int, ...] = ()  # pieces it is changed by
 
 
