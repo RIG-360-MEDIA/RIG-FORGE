@@ -2,6 +2,7 @@ import { Mates } from '@/lib/coworkers/mates'
 import { Notes } from '@/lib/coworkers/notes'
 import { COWORKERS } from '@/lib/coworkers/people'
 import { closedFor } from '@/lib/coworkers/rights'
+import { speechOn } from '@/lib/coworkers/side-models'
 import { route } from '@/lib/coworkers/web'
 
 export const dynamic = 'force-dynamic'
@@ -14,7 +15,7 @@ export const GET = route(async (c) => {
   models: await c.desk.models(c.who.orgId),
   projects: await c.desk.projects(c.who),
   isAdmin: await new Notes({ db: c.db }).isAdmin(c.who),
-  canHear: c.speech !== null,
+  canHear: c.speech !== null && (await c.db.tx((q) => speechOn(q, c.who.orgId))),
   devices: await c.passkeys.list(c.who),
   }
 })
