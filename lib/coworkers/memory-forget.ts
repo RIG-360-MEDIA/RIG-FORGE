@@ -19,7 +19,7 @@ export interface NotePlaces {
   /** Talks that will be cleaned at once, and jobs at work that are cleaned when they end. */
   talks: number; atWork: number
   /** These are left as they are: the person decides about each. */
-  files: string[]; repeats: Array<{ id: string; goal: string }>; otherNotes: Array<{ id: string; topic: string }>; coworkers: string[]; pages: string[]
+  files: string[]; repeats: Array<{ id: string; goal: string }>; otherNotes: Array<{ id: string; topic: string }>; coworkers: string[]; pages: string[]; reminders: string[]
   /** Lines of the firm's record that hold it. They cannot be changed. */
   record: number
 }
@@ -109,15 +109,16 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
   const record = await q<{ summary: string }>(`SELECT "summary" FROM "CoworkerRecord" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND ${ANY_WORD('"summary"')} LIMIT 5000`, n.organizationId, [...r.linked, ...r.others], r.raw)
   const counted = { talks: jobs.filter((j) => j.ended).length, atWork: jobs.filter((j) => !j.ended).length, record: record.filter((x) => holds(x.summary)).length }
   // A project's note is not looked for in anyone's own things.
-  if (n.scope !== 'me') return { ...counted, files: [], repeats: [], otherNotes: [], coworkers: [], pages: [] }
+  if (n.scope !== 'me') return { ...counted, files: [], repeats: [], otherNotes: [], coworkers: [], pages: [], reminders: [] }
   const mine = [n.organizationId, n.userId, r.raw] as const
   const files = await q<{ name: string; text: string | null }>(`SELECT "name","text" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "name", "text")`)} LIMIT 200`, ...mine)
   const repeats = await q<{ id: string; goal: string }>(`SELECT "id","goal" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD('"goal"')} LIMIT 50`, ...mine)
   const others = await q<{ id: string; topic: string; text: string }>(`SELECT "id","topic","text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old' AND "id" <> $4 AND ${ANY_WORD(`concat_ws(' ', "topic", "text")`)} LIMIT 200`, ...mine, n.id)
   const mates = await q<{ name: string; text: string }>(`SELECT "name", concat_ws(E'\n', "name", "does", "instructions") AS text FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "name", "does", "instructions")`)} LIMIT 50`, ...mine)
   const pages = await q<{ address: string; text: string }>(`SELECT "address", concat_ws(E'\n', "now"::text, "before"::text) AS text FROM "CoworkerPage" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "now"::text, "before"::text)`)} LIMIT 50`, ...mine)
+  const reminders = await q<{ say: string; text: string }>(`SELECT "say", concat_ws(' ', "say", "phrases"::text) AS text FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "say", "phrases"::text)`)} LIMIT 100`, ...mine)
   return {
-    ...counted, files: [...new Set(files.filter((f) => holds(`${f.name}\n${f.text ?? ''}`)).map((f) => f.name))], repeats: repeats.filter((s) => holds(s.goal)), otherNotes: others.filter((o) => holds(`${o.topic}: ${o.text}`)).map((o) => ({ id: o.id, topic: o.topic })),
+    ...counted, reminders: reminders.filter((x) => holds(x.text)).map((x) => x.say), files: [...new Set(files.filter((f) => holds(`${f.name}\n${f.text ?? ''}`)).map((f) => f.name))], repeats: repeats.filter((s) => holds(s.goal)), otherNotes: others.filter((o) => holds(`${o.topic}: ${o.text}`)).map((o) => ({ id: o.id, topic: o.topic })),
     coworkers: mates.filter((m) => holds(m.text)).map((m) => m.name), pages: pages.filter((p) => holds(p.text)).map((p) => p.address),
   }
 }

@@ -51,7 +51,7 @@ export function soundKey(word: string): string {
   const hindi = HINDI.test(low)
   let k = (hindi ? spelled(low) : low.normalize('NFD').replace(/[\u0300-\u036F]/g, '')).replace(/[^a-z0-9]/g, '')
   if (k === '' || /\d/.test(k)) return k
-  k = k.replace(/chh/g, 'ch').replace(/[ts]ion/g, 'san').replace(/sch|sh/g, 's').replace(/ph/g, 'f').replace(/ck|q/g, 'k').replace(/x/g, 'ks').replace(/w/g, 'v').replace(/z/g, 'j')
+  k = k.replace(/[ts]ion/g, 'san').replace(/sch|sh/g, 's').replace(/ph/g, 'f').replace(/ck|q/g, 'k').replace(/x/g, 'ks').replace(/w/g, 'v').replace(/z/g, 'j')
     .replace(/c(?=[eiy])/g, 's').replace(/c(?!h)/g, 'k')
     .replace(/([^aeiou])\1/g, '$1')
     .replace(/([aeiou])h(?=[aeiou])/g, '$1')

@@ -6,6 +6,8 @@ import { after, before, test } from 'node:test'
 import { say } from '../../../lib/coworkers/chat'
 import { Mates } from '../../../lib/coworkers/mates'
 import { wipeJobs } from '../../../lib/coworkers/memory-wipe'
+import { Reminders } from '../../../lib/coworkers/memory-when'
+import { makeCards } from '../../../lib/coworkers/memory-card'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { Skills } from '../../../lib/coworkers/skills'
@@ -21,12 +23,12 @@ before(async () => {
   if (skip) return
   t = await freshDatabase({ withForge: true })
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
-  for (const [id, org] of [['asha', 'firm-a'], ['ravi', 'firm-a'], ['zoya', 'firm-b']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x','EMPLOYEE',false,now())`, id, org, `${id}@forge.test`)
+  for (const [id, org] of [['asha', 'firm-a'], ['ravi', 'firm-a'], ['zoya', 'firm-b'], ['boss', 'firm-a']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x',$4::"Role",false,now())`, id, org, `${id}@forge.test`, id === 'boss' ? 'ADMIN' : 'EMPLOYEE')
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lake house','ACTIVE','MEDIUM','asha',now())`)
 })
 after(async () => { if (!skip) await t.close() })
 
-const own = (now: () => number): ToolDef[] => ownTools({ db: t.db, notes: new Notes({ db: t.db, now }), schedules: new Schedules({ db: t.db, now, stillHere: async () => true }), skills: new Skills({ db: t.db, now }), mates: new Mates({ db: t.db, now }) })
+const own = (now: () => number): ToolDef[] => ownTools({ db: t.db, reminders: new Reminders({ db: t.db, now }), notes: new Notes({ db: t.db, now }), schedules: new Schedules({ db: t.db, now, stillHere: async () => true }), skills: new Skills({ db: t.db, now }), mates: new Mates({ db: t.db, now }) })
 
 test('what a coworker remembers or forgets about a person never names it in the firm’s record', { skip }, async () => {
   let id = ''
@@ -95,7 +97,7 @@ async function drill() {
   await w.drain()
   // A shortened talk and an order to the PC are stored in the same way; here they are put in by hand.
   await t.q(`INSERT INTO "CoworkerModelCall" SELECT (jsonb_populate_record(c, jsonb_build_object('id', 'fold-1', 'requestKey', 'f3', 'answer', '{"text":"What was found out\\n- The person takes no Zorvex.\\n- The room is 12 by 14.","toolCalls":[]}'::jsonb))).* FROM "CoworkerModelCall" c WHERE c."jobId" = $1 LIMIT 1`, use.jobId)
-  await t.q(`INSERT INTO "CoworkerJobCard" ("jobId","organizationId","userId","coworkerId","card","sound","label","fromOutside","endedAt") VALUES ($1,'firm-a','asha','w03','{"goal":"Paint without Zorvex","made":["list.pdf"]}'::jsonb,'x',2,false,now())`, use.jobId)
+  assert.ok((await makeCards(t.db)) >= 4)
   await t.q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ('bell-1','firm-a','asha','TASK_DONE','x finished','Please note that I am allergic to Zorvex paint',$1,now()) ON CONFLICT DO NOTHING`, `/dashboard/coworkers?job=${ids.note.jobId}`)
   const slow = await w.job('Slow job with my paint allergy')
   await w.drain()
@@ -111,7 +113,8 @@ test('forgetting: from every column of every table, in finished jobs at once and
   const [n] = await notesAt(w).list(asha)
   const places = await notesAt(w).places(asha, n!.id)
   const lines = (await w.s.records('firm-a')).filter((r) => SECRET.test(r.summary)).length
-  assert.deepEqual([places!.talks, places!.atWork], [3, 1])
+  // Four: the lift job never spoke of it, but was told where the project stands, and that names the tender question.
+  assert.deepEqual([places!.talks, places!.atWork], [4, 1])
   assert.equal(await notesAt(w).places({ orgId: 'firm-a', userId: 'ravi' }, n!.id), null)
   assert.equal(await notesAt(w).places(zoya, n!.id), null)
   assert.equal(await notesAt(w).remove({ orgId: 'firm-a', userId: 'ravi' }, n!.id), false)
@@ -154,6 +157,7 @@ test('a job that has ended can be written to again: it reads what is left, and n
   assert.ok(again.length > 0)
   for (const heard of again) assert.doesNotMatch(heard, SECRET)
   assert.match(again.at(-1)!, /9 litres/)
+  assert.doesNotMatch(again.join('\n'), /already used for something else/, 'the wiped step still counts as the one that was done')
   assert.equal(w.s.world.effects.filter((e) => e.tool === 'mail.send').length, sent, 'the mail is not sent a second time')
 })
 
@@ -213,6 +217,34 @@ test('a note of the project that is forgotten goes from what was handed over, ne
   const left = (await standsIn(/travertix/i, ['CoworkerRecord'])).map((x) => x.split(':')[0]).sort()
   assert.deepEqual(left, ['CoworkerJob.answer', 'CoworkerJob.goal', 'CoworkerMessage.text'], left.join(' '))
   assert.equal((await w.row(j.jobId)).status, 'done')
+})
+test('only who may change a note can have it forgotten or see where it stands', { skip }, async () => {
+  const boss = { orgId: 'firm-a', userId: 'boss' }
+  await t.q(`DELETE FROM "CoworkerNote"`)
+  await notesAtNow().write(boss, { scope: 'firm', projectId: null, topic: 'Doors', text: 'Stair doors are 2-hour doors' })
+  const [n] = await notesAtNow().list(asha)
+  assert.equal(n!.topic, 'Doors', 'everyone in the firm may read it')
+  assert.equal(await notesAtNow().places(asha, n!.id), null)
+  assert.equal(await notesAtNow().remove(asha, n!.id), false)
+  assert.ok(await notesAtNow().places(boss, n!.id))
+  assert.equal(await notesAtNow().remove(boss, n!.id), true)
+})
+
+test('what a helper was handed is wiped from the whole family of the job', { skip }, async () => {
+  await t.q(`DELETE FROM "CoworkerNote"`)
+  await notesAtNow().write(asha, { scope: 'project', projectId: 'p1', topic: 'Client wish', text: 'Wants Travertix floors' })
+  const w = await makeWorld(t, (h): Turn => {
+    if (h.goal.startsWith('Look up')) return h.turn === 1 ? [['memory.recall', { words: 'client wish floors' }]] : 'It is Travertix.'
+    return h.turn === 1 ? [['team.ask', { coworker: 'w02', task: 'Look up the floor' }]] : 'They want Travertix.'
+  }, { more: own })
+  const j = await w.job('Prepare the sheet')
+  await w.drain()
+  await w.sayYes()
+  await w.drain()
+  assert.equal((await w.row(j.jobId)).status, 'done')
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerNoteUse" WHERE "jobId" = $1`, j.jobId)).length, 0, 'the leader itself was not given it')
+  await notesAt(w).remove(asha, (await notesAt(w).list(asha))[0]!.id)
+  assert.deepEqual((await standsIn(/travertix/i, ['CoworkerRecord'])).filter((x) => x.startsWith('CoworkerModelCall')), [])
 })
 const notesAtNow = () => new Notes({ db: t.db, now: () => Date.UTC(2026, 11, 22, 6) })
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
 import { Mates } from '../../../lib/coworkers/mates'
+import { Reminders } from '../../../lib/coworkers/memory-when'
 import { Notes, type NoteView } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { Skills } from '../../../lib/coworkers/skills'
@@ -26,7 +27,7 @@ before(async () => {
 after(async () => { if (!skip) await t.close() })
 
 const notes = () => new Notes({ db: t.db, now: clock })
-const own = (n: () => number): ToolDef[] => ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) })
+const own = (n: () => number): ToolDef[] => ownTools({ db: t.db, reminders: new Reminders({ db: t.db, now: n }), notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) })
 const world = (script: Script) => makeWorld(t, script, { more: own })
 const me = (topic: string, text: string, more: object = {}) => notes().write(asha, { scope: 'me', projectId: null, topic, text, ...more })
 const wipe = () => t.q(`DELETE FROM "CoworkerNote"`)
@@ -38,7 +39,7 @@ const told = async (goal: string, over: { projectId?: string; coworkerId?: strin
   const j = await w.job(goal, over)
   await w.drain()
   const [row] = await t.q<{ remembered: string; label: number; sawOutsideText: boolean }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, j.jobId)
-  return { brief, lines: row!.remembered === '' ? [] : row!.remembered.split('\n'), ...row!, jobId: j.jobId, w }
+  return { brief, lines: row!.remembered === '' ? [] : row!.remembered.split('\n').filter((l) => !/^\[\[\w+\]\]$/.test(l)), ...row!, jobId: j.jobId, w }
 }
 
 test('of sixty notes a job gets only the few that fit, each with its date and who said it', { skip }, async () => {
@@ -89,8 +90,8 @@ test('rules go to every job, only the person’s own words make one, and there i
   await w.drain()
   assert.equal((await find(asha, 'Boss')).always, false, 'a coworker cannot give itself an order for ever')
   assert.deepEqual((await told('Translate a page')).lines.map((l) => l.split(':')[0]), ['- Units'])
-  assert.equal(await notes().setAlways(asha, (await find(asha, 'Sizes')).id, true), true)
-  assert.equal(await notes().setAlways(ravi, (await find(asha, 'Units')).id, false), false, 'only its owner')
+  assert.equal((await notes().setAlways(asha, (await find(asha, 'Sizes')).id, true)).ok, true)
+  assert.equal((await notes().setAlways(ravi, (await find(asha, 'Units')).id, false)).ok, false, 'only its owner')
   assert.equal((await told('Translate a page')).lines.length, 2)
   for (let i = 0; i < 40; i++) await me(`Rule ${i}`, `Always ${'do this in the right way '.repeat(6)}${i}`)
   const full = await told('Translate a page')

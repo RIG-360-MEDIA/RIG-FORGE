@@ -10,6 +10,7 @@ import type { Said } from './engine'
 import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
+import { atMessage, momentNote } from './memory-moment'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
@@ -44,6 +45,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     const messageId = await addMessage(q, who.orgId, jobId, 'person', text, null, now, drops)
     if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
     await rememberKnown(q, who.orgId, jobId, typedAddresses(text))
+    await atMessage(q, who, jobId, messageId, text, now)
     await q(
       `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
          "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
@@ -114,9 +116,9 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
       if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL`, orgId, jobId, place)
       if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; news: { step: string | null; state: 'done' | 'failed' } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; extra: string | null; news: { step: string | null; state: 'done' | 'failed' } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
-    for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
+    for (const r of rows) out.push({ text: r.text, more: momentNote(r.extra) + (await filesNote(q, orgId, jobId, r.id)), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
     return out
   })
 }

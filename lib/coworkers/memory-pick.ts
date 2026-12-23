@@ -5,7 +5,7 @@
 import { sameSound, soundKey, soundOf, wordsOf } from './memory-sound'
 import { meaningOf } from './memory-words'
 
-export interface Pickable { id: string; topic: string; text: string; sound: string | null; changedAt: Date; projectId?: string | null; writtenBy?: string | null }
+export interface Pickable { id: string; topic: string; text: string; sound: string | null; changedAt: Date; projectId?: string | null; writtenBy?: string | null; /** What somebody would say when this matters. */ phrases?: readonly string[] }
 export interface Ranked<T> { note: T; score: number; /** Fits well enough to be handed over without being asked for. */ strong: boolean; /** The words of the question it was found by. */ by: string[] }
 export interface RankOptions {
   /** Which ways of finding are used. All of them, except in the exam. */
@@ -32,6 +32,17 @@ const MOST_ASKED = 60
 const NEAR_BEST = 0.35
 const TOPIC_COUNTS = 1.6
 
+/** The phrase that is fully said in this text, in whatever spelling or of the two languages, or null. */
+export const heard = (phrases: readonly string[], text: string): string | null => (phrases.length === 0 ? null : hearer(text)(phrases))
+function hearer(text: string): (phrases: readonly string[]) => string | null {
+  const said = wordsOf(text.slice(0, 8000))
+  // "rates" is "rate": the sound key alone needs longer words for that.
+  const words = [...new Set([...said, ...said.filter((w) => /^[a-z]{3,}[^s]s$/.test(w)).map((w) => w.slice(0, -1))])]
+  const [exact, keys, meanings] = [new Set(words), words.map(soundKey), new Set(words.map(meaningOf).filter((m) => m !== null))]
+  const says = (w: string): boolean => { const [key, means] = [soundKey(w), meaningOf(w)]; return exact.has(w) || (means !== null && meanings.has(means)) || keys.some((k) => sameSound(key, k) >= 0.7) }
+  return (phrases) => phrases.find((p) => { const want = contentWords(p); return want.length > 0 && want.every(says) }) ?? null
+}
+
 interface Read { topic: Set<string>; topicKeys: string[]; words: Set<string>; keys: string[]; meanings: Set<string> }
 
 /** Best first. Notes that share nothing with the question are left out. */
@@ -57,6 +68,7 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
   }))
   // A word that stands in nearly every note says little about any of them.
   const weight = table.map((row) => Math.log((notes.length + 8) / (row.filter((c) => c.n > 0).length + 1)))
+  const hears = hearer(question)
   const found = notes.map((note, i) => {
     let [score, hits, inTopic] = [0, 0, false]
     const by: string[] = []
@@ -68,10 +80,13 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
       inTopic ||= c.topic
       by.push(asked[j]!.w)
     }
-    return { note, score, hits, inTopic, by }
+    // One of its own phrases was said: that is as sure as it gets without a model (OC2).
+    const phrase = note.phrases && note.phrases.length > 0 ? hears(note.phrases) : null
+    if (phrase !== null) { score += Math.log(notes.length + 8) * TOPIC_COUNTS * contentWords(phrase).length; hits += 1 }
+    return { note, score, hits, inTopic, by, phrase: phrase !== null }
   }).filter((x) => x.hits > 0 && x.score > 0).sort((a, b) => b.score - a.score || b.note.changedAt.getTime() - a.note.changedAt.getTime() || (a.note.id < b.note.id ? -1 : 1))
   const best = found[0]?.score ?? 0
-  const strong = (x: (typeof found)[number]): boolean => x.score >= best * NEAR_BEST && (x.inTopic || x.hits >= 2 || asked.length <= 2)
+  const strong = (x: (typeof found)[number]): boolean => x.score >= best * NEAR_BEST && (x.phrase || x.inTopic || x.hits >= 2 || asked.length <= 2)
   const byWords = found.map((x): Ranked<T> => ({ note: x.note, score: x.score, strong: strong(x), by: x.by }))
   return o.meaning && o.meaning.length > 0 ? joined(byWords, notes, o.meaning) : byWords
 }

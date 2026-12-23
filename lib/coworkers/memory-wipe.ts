@@ -44,9 +44,10 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
     `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[] WHERE "organizationId" = $1 AND "id" = $2`,
     ...mine, wipeText(j.goal, own, sum), text(j.statusReason, own), text(j.answer, own), text(j.remembered, all), text(j.method, read), form(j.fields, own, 'stored'), form(j.brought, own, 'stored'), j.give?.map((g) => wipeText(g, own, sum)) ?? null)
 
-  for (const m of await q<{ id: string; text: string; drops: string[] | null }>(`SELECT "id","text","drops" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
+  for (const m of await q<{ id: string; text: string; drops: string[] | null; extra: string | null }>(`SELECT "id","text","drops","extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
     const [words, drops] = [wipeText(m.text, own, sum), m.drops?.map((d) => wipeText(d, own, sum)) ?? null]
-    if (words !== m.text || !same(drops, m.drops)) await q(`UPDATE "CoworkerMessage" SET "text" = $3, "drops" = $4::text[] WHERE "organizationId" = $1 AND "id" = $2`, orgId, m.id, words, drops)
+    const extra = text(m.extra, all)
+    if (words !== m.text || extra !== m.extra || !same(drops, m.drops)) await q(`UPDATE "CoworkerMessage" SET "text" = $3, "drops" = $4::text[], "extra" = $5 WHERE "organizationId" = $1 AND "id" = $2`, orgId, m.id, words, drops, extra)
   }
   for (const c of await q<{ id: string; answer: unknown }>(`SELECT "id","answer" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "answer" IS NOT NULL`, ...mine)) {
     const answer = wipeAny(c.answer, all, sum, 'stored')

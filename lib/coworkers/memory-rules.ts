@@ -19,6 +19,9 @@ const some = (text: string, of: ReadonlySet<string>): boolean => wordsOf(text).s
 export const isDelicate = (text: string): boolean => some(text, DELICATE)
 export const areaOf = (text: string): Area => (isDelicate(text) || some(text, HOME) ? 'personal' : /[\w.+-]{1,64}@[\w-]{1,63}\.\w|(?:\+?\d[ -]?){10}/.test(text) ? 'contact' : 'work')
 
+/** "I am allergic to that paint", not "the cancer hospital tender": the person's own matter, which the program never carries into another job by itself. */
+export const ofThemselves = (text: string): boolean => isDelicate(text) && /(?<![\p{L}\p{M}])(?:i|i['’]m|my|me|mine|main|mai|mera|meri|mere|mujhe|mujhko|मैं|मेरा|मेरी|मेरे|मुझे|मुझको)(?![\p{L}\p{M}])/iu.test(text)
+
 /** The person asks for something every time, not only now. */
 export const isRule = (text: string): boolean => /\b(?:always|never|every\s?time|each time|from now on|hamesha|humesha|har baar|kabhi\s+(?:bhi\s+)?(?:nahi|nahin|na|mat))\b|हमेशा|हर बार|कभी\s+(?:भी\s+)?(?:नहीं|न|मत)/iu.test(text)
 
