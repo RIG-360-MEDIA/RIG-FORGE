@@ -117,3 +117,8 @@ export async function howFar(q: Query, who: Owner, jobId: string): Promise<Array
   const rows = await q<{ actionId: string; result: { done?: unknown; of?: unknown } | null }>(`SELECT "actionId","result" FROM "CoworkerCommand" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" = $3 AND "goingAt" IS NOT NULL AND "status" = 'going' ORDER BY "createdAt"`, who.orgId, who.userId, jobId)
   return rows.map((r) => ({ actionId: r.actionId, done: Number(r.result?.done) || 0, of: Number(r.result?.of) || 0 }))
 }
+/** Both for the page, or null when the job is not theirs. */
+export async function jobComputers(q: Query, who: Owner, jobId: string, now: number): Promise<{ computers: Choice[]; work: Array<{ actionId: string; done: number; of: number }> } | null> {
+  const [job] = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, jobId, who.userId)
+  return job ? { computers: await choices(q, { ...who, jobId }, now), work: await howFar(q, who, jobId) } : null
+}

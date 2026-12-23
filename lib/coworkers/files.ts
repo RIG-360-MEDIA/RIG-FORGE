@@ -98,6 +98,9 @@ export async function upload(db: CoworkerDb, who: Person, name: string, bytes: B
   })
 }
 
+/** A text Forge wrote down for the person, such as a recording. It waits like an uploaded file. */
+export const keepLoose = (q: Query, who: Person, name: string, bytes: Buffer, now: Date): Promise<FileView> => insert(q, who, { name, bytes, source: 'person', jobId: null, actionId: null }, 'txt', now)
+
 const full = async (q: Query, orgId: string, jobId: string, more: number, bytes: number): Promise<boolean> => {
   const [have] = await q<{ n: bigint; size: bigint }>(`SELECT count(*) AS n, COALESCE(sum("size"), 0) AS size FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)
   return Number(have!.n) + more > MAX_FILES || Number(have!.size) + bytes > MAX_JOB_BYTES

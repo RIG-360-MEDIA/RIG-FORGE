@@ -1,6 +1,8 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
 import type { CoworkerDb } from './db'
 import { wipeOldPictures } from './files'
+import { Ear, wipeRecordings } from './recordings'
+import type { SpeechPlace } from './speech'
 import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
@@ -59,6 +61,8 @@ export interface WorkerParts {
   forge: ForgeDoor
   google: GoogleDoor
   office: { box: string; readable: readonly string[] }
+  /** The speech program on our own machine, for long recordings. */
+  speech?: SpeechPlace | null
   /** Jobs at the same time. */
   atOnce: number
   /** Answers one of our own model machines gives at the same time. */
@@ -97,8 +101,9 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
-  return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }
+  const ear = new Ear(db, p.speech ?? null, p.onError)
+  return { registry, workers, run: async () => { await Promise.all([...workers.map((w) => w.keepGoing()), ear.keepGoing()]) }, stop: () => { ear.stop(); for (const w of workers) w.stop() } }
 }

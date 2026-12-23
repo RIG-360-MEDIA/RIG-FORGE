@@ -14,6 +14,7 @@ The web app only stores jobs and answers. This separate program carries them out
 | `COWORKERS_COMMAND_PRIVATE_KEY` | Signs commands to people's computers (P-256, PKCS8, base64). **Never give it to the web app** |
 | `COWORKERS_COMMAND_KEY` | Its public half, the same value the web app has. Given here it is checked |
 | `COWORKERS_SEARCH_URL` | Our own SearXNG search service. Without it, web search says it is not set up |
+| `COWORKERS_SPEECH_URL`, `COWORKERS_SPEECH_KEY` | Our own speech program (`coworkers/speech/serve.py`), the same values the web app has. The worker writes long recordings down with it. Without it they wait |
 | `COWORKERS_KEY_<NAME>` | The key of an outside model whose stored key name is `<name>` |
 | `COWORKERS_AT_ONCE` | Jobs at the same time (4) |
 | `COWORKERS_MODEL_PLACES` | Answers one of our own model machines gives at once (2) |

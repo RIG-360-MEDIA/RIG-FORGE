@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { after, afterEach, before, test } from 'node:test'
 
 import { say } from '../../../lib/coworkers/chat'
-import { chooseComputer, howFar } from '../../../lib/coworkers/computers'
+import { chooseComputer, howFar, jobComputers } from '../../../lib/coworkers/computers'
 import { keep } from '../../../lib/coworkers/files'
 import { computerTools } from '../../../lib/coworkers/tools-computers'
 import { pcTools } from '../../../lib/coworkers/tools-pc'
@@ -226,6 +226,9 @@ test('long work: the job sleeps, the page hears how far it is, and the end wakes
   await pc.far(12)
   assert.deepEqual(await t.db.tx((q) => howFar(q, asha, jobId)), [{ actionId: a!.id, done: 12, of: 40 }])
   assert.deepEqual(await t.db.tx((q) => howFar(q, { orgId: 'firm-a', userId: 'ben' }, jobId)), [], 'nobody else hears it')
+  const seen = await t.db.tx((q) => jobComputers(q, asha, jobId, Date.now()))
+  assert.deepEqual([seen!.work, seen!.computers.filter((c) => c.here).length], [[{ actionId: a!.id, done: 12, of: 40 }], 1])
+  for (const who of [{ orgId: 'firm-a', userId: 'ben' }, { orgId: 'firm-b', userId: 'asha' }]) assert.equal(await t.db.tx((q) => jobComputers(q, who, jobId, Date.now())), null)
   // Far longer than any tool may take. As long as the PC tells, nothing is given up.
   for (let i = 0; i < 4; i++) { w.s.clock.ms += 8 * MIN; await pc.far(20 + i); await round(); await w.drain() }
   assert.equal((await rows(jobId))[0]!.status, 'running')
