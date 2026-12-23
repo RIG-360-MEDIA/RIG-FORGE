@@ -8,9 +8,10 @@ import { Desk } from '../../../lib/coworkers/desk'
 import { Gate } from '../../../lib/coworkers/gate'
 import type { GoogleDoor } from '../../../lib/coworkers/google'
 import { issueTicket, type TicketSubject } from '../../../lib/coworkers/ticket'
-import { ToolRegistry, type ToolDef } from '../../../lib/coworkers/tools'
+import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { googleTools } from '../../../lib/coworkers/tools-google'
 import { PretendGmail, plainMail } from '../../coworkers-lab/mail/gmail'
+import { withPlace } from '../../coworkers-lab/mail/with-place'
 import { fakeVerify, freshDatabase, keys, oddResult, skip, type TestDb } from './harness'
 
 let t: TestDb
@@ -42,7 +43,7 @@ before(async () => {
       move: async (_w: unknown, a: { id: string; start: string; end: string }) => { made += 1; return { title: 'x', start: a.start, end: a.end } }, cancel: async () => { made += 1; return { cancelled: true } },
     },
   } as unknown as GoogleDoor
-  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(withPlace(googleTools(door, t.db))), keys, now: () => NOW, stillHere: async () => true })
+  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(withPlace(googleTools(door, t.db), 'calendar.add')), keys, now: () => NOW, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify, now: () => NOW })
   desk = new Desk({ db: t.db } as unknown as ConstructorParameters<typeof Desk>[0])
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
@@ -52,11 +53,6 @@ before(async () => {
 })
 after(async () => { if (skip) return; await gmail.stop(); await t.close() })
 beforeEach(() => { if (skip) return; gmail.mails = []; gmail.fail = []; gmail.asked = []; gmail.now = NOW - 3_600_000; book = []; events = []; bookFails = false; made = 0; looked.length = 0 })
-
-/** No Google action can have a standing yes today, for none names a place. This one does, so that the rule can be tested. */
-function withPlace(tools: ToolDef[]): ToolDef[] {
-  return tools.map((x) => (x.id === 'calendar' ? { ...x, actions: { ...x.actions, add: { ...x.actions.add!, place: () => 'own' } } } : x))
-}
 
 let n = 0
 async function job(goal: string, o: { project?: string; parent?: string } = {}): Promise<TicketSubject> {

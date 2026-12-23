@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { header, type MailPart } from './mail-text'
 import { MARK_HEADER, rawMail, type MailOut } from './mail-raw'
 import { LIST_MAX } from './look-back'
+import { senderOf } from './mail-proof'
 import { NotDoneError } from './tools'
 
 export interface MailWho { orgId: string; userId: string }
@@ -117,6 +118,12 @@ export function mailDoor(within: Within, whole: boolean) {
       const mails: RawMail[] = []
       for (let i = 0; i < ids.length && mails.length === i; i += 10) mails.push(...(await each(ids.slice(i, i + 10), (id) => get(g, id, false))).filter((m) => m.at >= since))
       return { total: mails.length, orMore: mails.length === ids.length && Boolean(r.nextPageToken), mails: mails.slice(0, most) }
+    }),
+    /** Emails from one address since then, top lines only. With a search also those that were put away already. */
+    from: (w: MailWho, address: string, since: Date, most: number) => within(w, async (g): Promise<RawMail[]> => {
+      const r = (await g.users.messages.list({ ...user, ...(whole ? { q: `from:${address} after:${Math.floor(since.getTime() / 1000)}` } : { labelIds: ['INBOX'] }), maxResults: whole ? most : 100 })).data
+      const mails = await each((r.messages ?? []).flatMap((m) => (m.id ? [m.id] : [])), (id) => get(g, id, false))
+      return mails.filter((m) => m.at > since && senderOf(m.payload).said.includes(address)).slice(0, most)
     }),
     get: (w: MailWho, id: string, full: boolean) => within(w, (g) => get(g, id, full && whole)),
     /** Oldest first, by the time Google got them. */

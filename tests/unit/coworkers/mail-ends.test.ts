@@ -7,8 +7,11 @@ import { test } from 'node:test'
 import { whenSaid } from '../../../lib/coworkers/day-words'
 import { addresses, decodeWords } from '../../../lib/coworkers/mail-address'
 import { readSort, sortMails, type Sortable, waitsByRule } from '../../../lib/coworkers/mail-sort'
+import { answersItself, senderOf } from '../../../lib/coworkers/mail-proof'
 import { mailText } from '../../../lib/coworkers/mail-text'
 import { secretsIn } from '../../../lib/coworkers/mail-who'
+import { hintOf } from '../../../lib/coworkers/reply-hint'
+import { aboutKey } from '../../../lib/coworkers/reply-watch'
 import { said } from '../../coworkers-lab/mail/stand-in'
 
 const PIECES = [
@@ -44,4 +47,7 @@ check('the rules of the sorting', 100_000, (x) => waitsByRule(line(x)))
 check('the look for orders to a machine', 100_000, (x) => sortMails([{ ...line(x), known: true }], { ask: () => Promise.resolve(said('{"sort":"can-wait","why":"x"}')), person: '', now: () => 0, until: 1000 }))
 check('the answer of the model', 60_000, (x) => readSort(said(x)))
 check('the look for passwords', 60_000, (x) => secretsIn(x, ['x']))
+check('the proof of a sender', 60_000, (x) => { const p = { headers: ['From', 'Sender', 'Auto-Submitted'].map((name) => ({ name, value: x })) }; answersItself(p); senderOf({ headers: [{ name: 'Authentication-Results', value: `mx.google.com; ${x}` }, { name: 'From', value: 'a@b.example' }] }); return senderOf(p) })
+check('the hint in an answer', 60_000, (x) => hintOf(x))
+check('what an awaited answer is about', 60_000, (x) => aboutKey('Q-184')?.test(x))
 check('words for a day', 20_000, (x) => whenSaid(x, 0, 'Asia/Kolkata'))

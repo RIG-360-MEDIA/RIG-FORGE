@@ -9,6 +9,8 @@ import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './mod
 import { Office } from './office'
 import { Notes } from './notes'
 import { bell } from './notify'
+import { MailLook } from './mail-look'
+import { MailStarts } from './mail-starts'
 import { Mates } from './mates'
 import { allows, defOf, hasMore, mayAsk, nameOf } from './people'
 import { describePlugin } from './plugin-client'
@@ -30,6 +32,8 @@ import { fileTools } from './tools-files'
 import { forgeTools } from './tools-forge'
 import { dayTools } from './tools-day'
 import { googleTools } from './tools-google'
+import { ReplyWatch } from './reply-watch'
+import { watchParts, watchTools } from './tools-watch'
 import type { AskModel } from './tools-mail-sort'
 import { planTool } from './plan'
 import { mathTools } from './tools-math'
@@ -75,12 +79,14 @@ export function assemble(p: WorkerParts): Crew {
   const schedules = new Schedules({ db, stillHere })
   const mates = new Mates({ db })
   const plugins = new Plugins({ db })
+  const starts = new MailStarts({ db, mail: p.google.mail })
+  const mailLook = new MailLook({ db, parts: [starts, new ReplyWatch({ db, mail: p.google.mail })], stillHere, onError: p.onError })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
   const askModel: AskModel = (ctx, key, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), key, ask, 'coworker', ctx.signal)
   const registry = new ToolRegistry([
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
-    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, { ask: askModel }), ...dayTools({ google: p.google, db, ask: askModel }), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db),
+    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, { ask: askModel }), ...dayTools({ google: p.google, db, ask: askModel, more: watchParts({ db, starts }) }), ...watchTools({ google: p.google, db, starts }), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db),
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
   const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
@@ -94,8 +100,9 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await starts.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
-  return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }
+  return { registry, workers, // Looking at emails has its own round, so that a slow Google never holds up a job.
+    run: async () => { await Promise.all([...workers.map((w) => w.keepGoing()), mailLook.keepGoing()]) }, stop: () => { for (const w of workers) w.stop(); mailLook.stop() } }
 }

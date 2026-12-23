@@ -31,6 +31,18 @@ const GROUP = /^(?:all|everyone|everybody|team|teams|staff|office|group|members|
 const BIG = ['gmail.com', 'yahoo.com', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'rediffmail.com', 'icloud.com']
 const MOST_NOTES = 12
 
+/** Is this the address of the one the person calls by this name? */
+export function nameFits(k: Known, name: string, address: string): 'yes' | 'other-name' | 'unknown' {
+  const a = address.toLowerCase()
+  if (inWords(k.said, a)) return 'yes'
+  const cards = [...(k.talk ?? []), ...k.colleagues, ...k.contacts, ...k.project].filter((w) => w.address === a)
+  if (cards.length === 0) return 'unknown'
+  const flat = (s: string): string => s.normalize('NFC').toLowerCase()
+  const parts = flat(name).split(/\s+/).filter((p) => p.length > 1)
+  // The name on the card may stand in other letters than the person writes it: then the first part of the address counts too.
+  return cards.some((w) => parts.some((p) => flat(w.name).split(/\s+/).includes(p) || a.slice(0, a.lastIndexOf('@')).includes(p))) ? 'yes' : 'other-name'
+}
+
 /** One letter more, less, other, or two that changed places. */
 export function oneOff(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return false
