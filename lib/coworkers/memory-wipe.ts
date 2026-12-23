@@ -2,6 +2,7 @@
 import type { CoworkerDb, Query } from './db'
 import { allEnded, secretOf, type ForgottenDb } from './memory-forget'
 import { same, wipeAny, wipeText, type Form, type Trace } from './memory-trace'
+import { firstWords } from './title'
 import { FINISHED } from './wake'
 
 /** Wipes the jobs that are ready for it. Each in its own step, so a crash in between loses nothing. Returns how many. */
@@ -38,11 +39,14 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   const form = (v: unknown, t: readonly Trace[], how: Form): string | null => (v === null || v === undefined ? null : JSON.stringify(wipeAny(v, t, sum, how)))
   const mine = [orgId, jobId] as const
 
-  const [j] = await q<{ goal: string; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
+  const [j] = await q<{ goal: string; title: string | null; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
   if (!j) return
+  const goal = wipeText(j.goal, own, sum)
   await q(
-    `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[] WHERE "organizationId" = $1 AND "id" = $2`,
-    ...mine, wipeText(j.goal, own, sum), text(j.statusReason, own), text(j.answer, own), text(j.remembered, all), text(j.method, read), form(j.fields, own, 'stored'), form(j.brought, own, 'stored'), j.give?.map((g) => wipeText(g, own, sum)) ?? null)
+    `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[], "title" = $11 WHERE "organizationId" = $1 AND "id" = $2`,
+    ...mine, goal, text(j.statusReason, own), text(j.answer, own), text(j.remembered, all), text(j.method, read), form(j.fields, own, 'stored'), form(j.brought, own, 'stored'), j.give?.map((g) => wipeText(g, own, sum)) ?? null,
+    // A title is one short thought: with a word of it gone, the first words of the request are its title.
+    j.title === null || wipeText(j.title, own, sum) === j.title ? j.title : firstWords(goal))
 
   for (const m of await q<{ id: string; text: string; drops: string[] | null; extra: string | null }>(`SELECT "id","text","drops","extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
     const [words, drops] = [wipeText(m.text, own, sum), m.drops?.map((d) => wipeText(d, own, sum)) ?? null]
@@ -54,14 +58,16 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
     if (!same(answer, c.answer)) await q(`UPDATE "CoworkerModelCall" SET "answer" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, c.id, JSON.stringify(answer))
   }
   // An action that may still turn out to have happened is looked up by what it was asked with: it is left until then.
-  for (const a of await q<{ id: string; tool: string; args: unknown; summary: string; result: unknown; words: string | null; fitWhy: string | null; cover: unknown; nowhere: string[] }>(
-    `SELECT "id","tool","args","summary","result","words","fitWhy","cover","nowhere" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("status" IN ('done','failed','rejected','expired','cancelled','refused') OR ("status" = 'unsure' AND "lookAt" IS NULL))`, ...mine)) {
+  for (const a of await q<{ id: string; tool: string; args: unknown; summary: string; result: unknown; words: string | null; fitWhy: string | null; cover: unknown; nowhere: string[]; proof: string | null; wayBack: unknown }>(
+    `SELECT "id","tool","args","summary","result","words","fitWhy","cover","nowhere","proof","wayBack" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("status" IN ('done','failed','rejected','expired','cancelled','refused') OR ("status" = 'unsure' AND "lookAt" IS NULL))`, ...mine)) {
     const t = a.tool === 'memory' || a.tool === 'knowledge' ? all : own
-    const next = { args: wipeAny(a.args, t, sum, 'asked'), summary: wipeText(a.summary, t, sum), result: wipeAny(a.result, HANDS_ON.includes(a.tool) ? t : read, sum, 'loose'), words: text(a.words, own), fitWhy: text(a.fitWhy, own), cover: wipeAny(a.cover, own, sum, 'stored'), nowhere: a.nowhere.map((n) => wipeText(n, t, sum)) }
-    if (same(next, { args: a.args, summary: a.summary, result: a.result, words: a.words, fitWhy: a.fitWhy, cover: a.cover, nowhere: a.nowhere })) continue
+    const next = { args: wipeAny(a.args, t, sum, 'asked'), summary: wipeText(a.summary, t, sum), result: wipeAny(a.result, HANDS_ON.includes(a.tool) ? t : read, sum, 'loose'), words: text(a.words, own), fitWhy: text(a.fitWhy, own), cover: wipeAny(a.cover, own, sum, 'stored'), nowhere: a.nowhere.map((n) => wipeText(n, t, sum)),
+      // The way back would write the forgotten words again, so it goes whole. So does the proof.
+      proof: text(a.proof, t) === a.proof ? a.proof : null, wayBack: same(wipeAny(a.wayBack, t, sum, 'loose'), a.wayBack) ? a.wayBack : null }
+    if (same(next, { args: a.args, summary: a.summary, result: a.result, words: a.words, fitWhy: a.fitWhy, cover: a.cover, nowhere: a.nowhere, proof: a.proof, wayBack: a.wayBack })) continue
     await q(
-      `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = $9::timestamptz, "nowhere" = $10::text[] WHERE "organizationId" = $1 AND "id" = $2`,
-      orgId, a.id, JSON.stringify(next.args), next.summary, next.result === null ? null : JSON.stringify(next.result), next.words, next.fitWhy, next.cover === null ? null : JSON.stringify(next.cover), now.toISOString(), next.nowhere)
+      `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = $9::timestamptz, "nowhere" = $10::text[], "proof" = $11, "wayBack" = $12::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
+      orgId, a.id, JSON.stringify(next.args), next.summary, next.result === null ? null : JSON.stringify(next.result), next.words, next.fitWhy, next.cover === null ? null : JSON.stringify(next.cover), now.toISOString(), next.nowhere, next.proof, next.wayBack === null ? null : JSON.stringify(next.wayBack))
   }
   for (const l of await q<{ id: string; quote: string }>(`SELECT "id","quote" FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
     if (wipeText(l.quote, own, sum) !== l.quote) await q(`DELETE FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "id" = $2`, orgId, l.id)

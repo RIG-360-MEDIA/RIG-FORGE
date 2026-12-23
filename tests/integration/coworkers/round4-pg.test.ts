@@ -1,0 +1,91 @@
+// A site that keeps failing is left alone for the rest of the job, with the real gate, runner and database.
+import '../../coworkers-lab/plain-ok'
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+
+import { z } from 'zod'
+
+import { say } from '../../../lib/coworkers/chat'
+import { defineAction, NotDoneError } from '../../../lib/coworkers/tools'
+import { freshDatabase, skip, type TestDb } from './harness'
+import { makeWorld, type Script } from './world'
+
+let t: TestDb
+before(async () => { if (!skip) t = await freshDatabase() })
+after(async () => { if (!skip) await t.close() })
+
+const asha = { orgId: 'firm-a', userId: 'asha' }
+let faults: string[] = []
+let tried: string[] = []
+const site = { id: 'site', name: 'Sites', actions: { read: defineAction({
+  risk: 'R', args: z.strictObject({ address: z.string() }), summary: (a) => `Read ${a.address}`, outgoing: (a) => [{ kind: 'address' as const, value: a.address }],
+  run: async (a) => {
+    tried.push(a.address)
+    const why = faults.shift() ?? 'ok'
+    if (why !== 'ok') throw new NotDoneError(why)
+    return { result: { text: 'page' }, label: 'public', outsideText: false }
+  },
+}) } }
+/** Every turn takes a second, as in life: which try came last decides here. */
+async function world(script: Script): ReturnType<typeof makeWorld> {
+  const w = await makeWorld(t, (h) => { w.s.clock.ms += 1000; return script(h) }, { more: () => [site] })
+  return w
+}
+const read = (address: string): Array<[string, unknown]> => [['site.read', { address }]]
+const rows = () => t.q<{ status: string; reason: string }>(`SELECT "status","reason" FROM "CoworkerAction" WHERE "tool" = 'site' AND "jobId" IN (SELECT "id" FROM "CoworkerJob") ORDER BY "createdAt", "id"`)
+const start = (f: string[]): void => { faults = f; tried = [] }
+
+test('three failures in a row: the site rests, also under another page, letter case and for a helper; other sites go on', { skip }, async () => {
+  start(['page-broken', 'page-too-slow', 'page-refused-us'])
+  const w = await world((h) => {
+    if (h.coworker === 'w04') return h.turn === 1 ? read('https://bad.example/from-helper') : 'It rests.'
+    if (h.turn <= 3) return read(`https://bad.example/${h.turn}`)
+    if (h.turn === 4) return read('https://BAD.example/other')
+    if (h.turn === 5) return read('https://good.example/')
+    if (h.turn === 6) return [['team.ask', { coworker: 'w04', task: 'read the site' }]]
+    return 'It could not be read.'
+  })
+  await w.job()
+  await w.drain()
+  assert.deepEqual(tried, ['https://bad.example/1', 'https://bad.example/2', 'https://bad.example/3', 'https://good.example/'])
+  assert.equal((await rows()).filter((r) => r.reason === 'site-resting').length, 2)
+  assert.match(w.heard.find((h) => h.coworker === 'w03' && h.turn === 5)!.last, /failed three times[^]*another source/)
+})
+
+test('a page that works in between starts the count again, and a page that is not there says nothing about the site', { skip }, async () => {
+  start(['page-broken', 'page-broken', 'ok', 'page-broken', 'page-broken', 'page-not-there', 'page-not-there', 'ok'])
+  const w = await world((h) => (h.turn <= 8 ? read(`https://shaky.example/${h.turn}`) : 'Read.'))
+  await w.job()
+  await w.drain()
+  assert.equal(tried.length, 8)
+})
+
+test('after a new message of the person it is tried again; another job is not bound by it', { skip }, async () => {
+  start(['page-broken', 'page-broken', 'page-broken', 'ok', 'ok'])
+  const w = await world((h) => (h.goal === 'other' ? (h.turn === 1 ? read('https://bad.example/o') : 'ok') : h.turn <= 4 ? read(`https://bad.example/${h.turn}`) : /try it again/.test(h.last) ? read('https://bad.example/again') : 'It rests.'))
+  const { jobId } = await w.job()
+  await w.drain()
+  assert.equal(tried.length, 3)
+  await w.job('other')
+  await w.drain()
+  assert.equal(tried.length, 4, 'the other job')
+  assert.ok((await say(t.db, asha, jobId, 'It works now, try it again', new Date(w.s.clock.ms))).ok)
+  await w.drain()
+  assert.equal(tried.at(-1), 'https://bad.example/again')
+})
+
+test('two that end at the same moment, one of them good: the site does not rest', { skip }, async () => {
+  start(['page-broken', 'page-broken', 'page-broken', 'ok', 'ok'])
+  const w = await makeWorld(t, (h) => (h.turn === 1 ? [1, 2, 3, 4].flatMap((n) => read(`https://even.example/${n}`)) : h.turn === 2 ? read('https://even.example/5') : 'Read.'), { more: () => [site] })
+  await w.job()
+  await w.drain()
+  assert.equal(tried.length, 5)
+})
+
+test('names that only look alike are not the same site', { skip }, async () => {
+  start(['page-broken', 'page-broken', 'page-broken', 'ok', 'ok', 'ok'])
+  const w = await world((h) => (h.turn <= 3 ? read(`https://bad.example/${h.turn}`) : h.turn === 4 ? read('https://notbad.example/') : h.turn === 5 ? read('https://good.example/?from=https://bad.example/') : h.turn === 6 ? read('https://bad.example.org/') : 'ok'))
+  await w.job()
+  await w.drain()
+  assert.equal(tried.length, 6)
+})

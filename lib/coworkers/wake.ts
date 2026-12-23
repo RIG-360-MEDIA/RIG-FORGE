@@ -3,9 +3,9 @@ import type { Query } from './db'
 
 export const FINISHED: readonly string[] = ['done', 'stopped', 'failed']
 
-/** Nothing in this job is still with the person or being carried out. */
+/** Nothing the coworker asked for is still with the person or being carried out. An "Undo" is between the person and the change. */
 export async function nothingWaits(q: Query, orgId: string, jobId: string): Promise<boolean> {
-  return (await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" IN ('waiting','approved','running') LIMIT 1`, orgId, jobId)).length === 0
+  return (await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "undoes" IS NULL AND "status" IN ('waiting','approved','running') LIMIT 1`, orgId, jobId)).length === 0
 }
 
 const OPEN_QUESTION = `EXISTS (SELECT 1 FROM "CoworkerAction" x WHERE x."organizationId" = c."organizationId" AND x."jobId" = c."id" AND x."tool" = 'team' AND x."action" = 'question' AND x."status" = 'waiting')`

@@ -35,9 +35,10 @@ export async function secretOf(q: Query, orgId: string): Promise<Sum> {
 /** The whole family of the jobs given: who asked, and every helper. */
 const FAMILY = `WITH RECURSIVE up AS (SELECT "id","parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) UNION SELECT p."id", p."parentJobId" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1),
   tree AS (SELECT "id" FROM up WHERE "parentJobId" IS NULL UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
-/** The job and everything it belongs to has ended. `done`: the place of the list of end states. */
+/** The job and everything it belongs to has ended, and no card of it is open: an undo can wait for a yes after the end. `done`: the place of the list of end states. */
 export const allEnded = (j: string, done: string): string => `NOT EXISTS (WITH RECURSIVE up AS (SELECT ${j}."id", ${j}."parentJobId" UNION SELECT p."id", p."parentJobId" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = ${j}."organizationId"),
-  tree AS (SELECT "id" FROM up WHERE "parentJobId" IS NULL UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = ${j}."organizationId") SELECT 1 FROM "CoworkerJob" x WHERE x."id" IN (SELECT "id" FROM tree) AND NOT x."status" = ANY(${done}::text[]))`
+  tree AS (SELECT "id" FROM up WHERE "parentJobId" IS NULL UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = ${j}."organizationId") SELECT 1 FROM "CoworkerJob" x WHERE x."id" IN (SELECT "id" FROM tree) AND NOT x."status" = ANY(${done}::text[])
+  UNION ALL SELECT 1 FROM "CoworkerAction" o WHERE o."organizationId" = ${j}."organizationId" AND o."jobId" IN (SELECT "id" FROM tree) AND o."undoes" IS NOT NULL AND o."status" IN ('waiting','approved','running'))`
 const ANY_WORD = (text: string): string => `EXISTS (SELECT 1 FROM unnest($3::text[]) w WHERE strpos(lower(${text}), w) > 0)`
 
 /** What the note says and which jobs hold it. Reads only. */
@@ -63,9 +64,9 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[]): Promise<R
   const raw = [...new Set([...said.filter((w) => w.length >= 3), ...plainValues(all).map((v) => v.slice(2))].map((w) => w.toLowerCase()))].slice(0, 40)
   const others = n.scope !== 'me' || raw.length === 0 ? [] : (await q<{ id: string }>(
     `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND NOT j."id" = ANY($4::text[]) AND (
-       ${ANY_WORD(`concat_ws(' ', j."goal", j."answer", j."statusReason", j."remembered", j."method", j."fields"::text, j."brought"::text)`)}
+       ${ANY_WORD(`concat_ws(' ', j."goal", j."title", j."answer", j."statusReason", j."remembered", j."method", j."fields"::text, j."brought"::text, j."give"::text)`)}
        OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND ${ANY_WORD('m."text"')})
-       OR EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', a."args"::text, a."summary", a."words", a."result"::text)`)})
+       OR EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', a."args"::text, a."summary", a."words", a."result"::text, a."fitWhy", a."cover"::text, a."nowhere"::text, a."proof", a."wayBack"::text)`)})
        OR EXISTS (SELECT 1 FROM "CoworkerModelCall" c WHERE c."organizationId" = $1 AND c."jobId" = j."id" AND ${ANY_WORD('c."answer"::text')}))`, n.organizationId, n.userId, raw, linked)).map((r) => r.id)
   return { marks: { ...marks, values }, rare: rare.map(wordMark), raw, linked, others }
 }

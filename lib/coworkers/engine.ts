@@ -14,13 +14,14 @@ import { fadedLines, FOLD_RULES, factsIn, foldAgain, foldFaults, foldQuestion, f
 import type { GateAnswer } from './gate'
 import type { DoorAnswer, ModelAsk, ModelMessage, ModelReply } from './model-door'
 import type { Think } from './model-settings'
-import { impossibleSteps, openSteps, planAfter, planNote, type Plan } from './plan'
+import { impossibleSteps, openSteps, planAfter, planNote, proofIn, type Plan } from './plan'
 import { beforeRepeats, likelyName, parseArgs, shapeArgs, shortSchema, tidyReply } from './repair'
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
+import { holdsCutNote } from './short-details'
 import { OPEN_TOOL, ToolShelf, type Shelf } from './tool-shelf'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
-import { asData, askedNote, awayLine, CALL_CUT, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, lastWordsAsk, MISSING_ASK, missingNote, ownLastWords, personsWords, readable, REASONS, shownFor, shownParts, sortedJson, stamp, toModelName, helperAsks, stepsNote, stillWorking, youAnswered } from './words'
+import { asData, askedNote, awayLine, CALL_CUT, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, lastWordsAsk, MISSING_ASK, missingNote, ownLastWords, personsWords, readable, REASONS, shownFor, shownParts, sortedJson, stamp, toModelName, helperAsks, stepsNote, stillWorking, unprovedLine, youAnswered } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -34,7 +35,7 @@ export interface EngineTool {
   title?: string
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed' }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed'; /** The person took it back. */ undone?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 export interface EngineInput {
   instructions: string
@@ -142,6 +143,8 @@ class Run {
   private readonly shelf: ToolShelf<EngineTool>
   private readonly opener: ReturnType<ToolShelf<EngineTool>['opener']>
   private readonly finish: ReturnType<typeof finishTool>
+  /** Once the plan says when the job is finished. */
+  private readonly finishWithProof: ReturnType<typeof finishTool>
   /** Every name it may call, also of tools that are put away: a stored answer must be read the same way each time. */
   private readonly names: string[]
   private readonly head: Line[]
@@ -180,6 +183,8 @@ class Run {
   /** What each helper was asked, for the model to read. */
   private readonly helpers = new Map<string, { coworker: string; task: string }>()
   private assumed: string[] = []
+  private readonly proof = new Map<number, string>()
+  private toldUnproved = false
   /** The person wrote while helpers were at work and has no answer yet: it does not go back to waiting before it has spoken. */
   private owes = false
   private toldBusy = ''
@@ -198,6 +203,7 @@ class Run {
     this.shelf = new ToolShelf(input.tools, input.shelf)
     this.opener = this.shelf.opener(toModelName)
     this.finish = finishTool(input.give ?? [], input.from === 'coworker')
+    this.finishWithProof = finishTool(input.give ?? [], input.from === 'coworker', true)
     this.names = input.tools.length > 0 ? [...this.byName.keys(), this.finish.name, OPEN, MANY_TOOL] : []
     this.canRead = this.byName.has('results__read')
     this.left = input.maxTurns ?? MAX_TURNS
@@ -225,7 +231,7 @@ class Run {
   private get tools(): Array<{ name: string; description: string; parameters: Record<string, unknown> }> {
     if (this.input.tools.length === 0) return []
     const own = this.shelf.shown.map((t) => ({ name: toModelName(t.gateName), description: t.description, parameters: t.parameters }))
-    return [this.finish, ...(this.opener ? [this.opener] : []), ...own, ...(this.many ? [MANY] : [])]
+    return [this.plan?.finishedWhen ? this.finishWithProof : this.finish, ...(this.opener ? [this.opener] : []), ...own, ...(this.many ? [MANY] : [])]
   }
   private get fixed(): number { return talkSize(this.head) + tokensOf(JSON.stringify(this.tools)) }
 
@@ -338,7 +344,7 @@ class Run {
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
-      if (s.news) this.steps = this.steps.map((x) => (x.step === s.news!.step && x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
+      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
       if (s.from || s.news) continue
       this.owes = this.pending.length > 0
       if (s.drops?.length) this.limits = this.limits.filter((l) => !s.drops!.includes(l))
@@ -410,6 +416,7 @@ class Run {
     const said = isRecord(args) ? args : {}
     const values = this.values(said.values)
     // A coworker that was asked for values may give just those: they are its answer.
+    for (const [line, step] of proofIn(said.proof)) this.proof.set(line, step)
     const notDone = typeof said.notDone === 'string' ? said.notDone.trim().slice(0, 1000) : ''
     const giveUp = said.state === 'stuck' ? 'stuck' as const : said.state === 'not-mine' && this.input.from === 'coworker' ? 'not-mine' as const : null
     const answer = [...this.pieces, text].join('').trim() || this.answer || (giveUp ? notDone : '') || Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n')
@@ -449,25 +456,30 @@ class Run {
     const unread = gap.closed.length + gap.partly.length > 0 ? this.cover.line(all) : null
     const missing = (this.input.give ?? []).filter((n) => !finish?.values[n])
     const nowhere = this.nowhere([text, ...Object.values(finish?.values ?? {})].join('\n'))
+    const unproved = this.unproved()
     // For a helper, what came later is easily forgotten: its task stands at the top.
     const later = this.asked.slice(1)
     const first = this.checks === 0 && ((this.input.from === 'coworker' && later.length > 0) || this.assumed.length > 0 || did.length > 0 || trouble.length > 0 || (this.limits.length > 0 && this.steps.length > 0))
-    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unread !== null && !this.toldUnread) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
+    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unproved.length > 0 && !this.toldUnproved) || (unread !== null && !this.toldUnread) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
       this.checks += 1
       this.toldUnread = unread
+      this.toldUnproved = unproved.length > 0
       this.toldNowhere = nowhere.length > 0
       this.think = 'deep'
       this.answer = text
-      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
+      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, unproved: unproved.map((u) => `${u.line}. ${u.what}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
-    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [this.cover.line(all), this.away(), nowhereLine(nowhere), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
+    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
 
   /** Figures it states that stand in nothing it was given or has read. Without any reading, only rules, rates and prices are asked for a source. */
   private nowhere = (text: string): Unsourced[] => unsourced(text, this.read, this.helpers.size > 0 || this.steps.some((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)))
+
+  /** Lines of "Finished when" for which no step that worked was named. Planning and looking up a method show nothing. */
+  private unproved = (): Array<{ line: number; what: string }> => (this.plan?.finishedWhen ?? []).map((what, i) => ({ line: i + 1, what })).filter(({ line }) => !this.steps.some((s) => s.state === 'done' && !/^(?:plan|skills)\./.test(s.gateName) && s.step.split(' to ').includes(this.proof.get(line) ?? '')))
 
   /** Tools that were never in reach. */
   private away = (): string | null => awayLine(this.steps, (tool) => this.input.tools.find((t) => t.gateName.startsWith(`${tool}.`))?.title ?? tool)
@@ -495,6 +507,11 @@ class Run {
     const calls = reply.toolCalls.map((c, i) => ({ ...c, id: `t${turn}c${i}` }))
     this.push({ m: { role: 'assistant', text: reply.text, toolCalls: calls, ...(reply.thought ? { thought: reply.thought } : {}) } })
     if (await this.steered(turn, calls)) return null
+    // Calls written as text are a guess at what was meant. With a send among several, that is not good enough.
+    if (calls.length > 1 && reply.toolCalls.some((c) => c.id.startsWith('typed')) && calls.some((c) => ['S', 'X'].includes(this.byName.get(c.name)?.risk ?? 'R'))) {
+      for (const c of calls) this.push({ m: { role: 'tool', callId: c.id, text: 'Nothing was done. You wrote several calls as text, and one of them sends or deletes. Make each as a real tool call, and the one that sends or deletes by itself.' } })
+      return null
+    }
     this.free = calls.length
     const outs: StepOut[] = []
     // What it chose together with a question was chosen without knowing the answer.
@@ -587,6 +604,7 @@ class Run {
     let args = parseArgs(call.args)
     if (args === undefined) return noted('The details were not valid JSON. Nothing was done. Try again with valid JSON.')
     const [toolId, action] = tool.gateName.split('.') as [string, string]
+    if (holdsCutNote(args)) return noted('Nothing was done. One of the details is the short form of an old call, with a note of Forge in it, and not the text itself. Write the whole text again.')
     if (toolId === 'plan' && action === 'tick' && !this.plan?.steps[Number((args as { step?: unknown } | null)?.step) - 1]) return noted(this.plan ? `The plan has ${this.plan.steps.length} steps. Give one of those numbers.` : 'There is no plan yet. Make one with plan__set.')
     let notes: string[] = []
     // Only for reading and drafting: what a person is asked to say yes to is never touched.
@@ -688,8 +706,11 @@ class Run {
 
   /** Counts what a step opened. What was cut out of a result was not read. */
   private count(tool: Pick<EngineTool, 'gateName' | 'risk'>, step: string, args: unknown, answer: GateAnswer & { status: 'done' }, shown: number): void {
-    // What a tool made or changed holds the coworker's own words, and so may its older results.
+    // What a tool made or changed holds the coworker's own words, and so may its older results: those that came from reading are marked.
     if ((tool.risk === 'R' && !tool.gateName.startsWith('results.')) || tool.gateName.startsWith('person.')) this.read.add(answer.result)
+    const more = answer.cover?.again
+    if (more === 'all') this.read.add(answer.result)
+    else if (more && isRecord(answer.result) && Array.isArray(answer.result.places)) this.read.add(more.map((i) => (answer.result as { places: unknown[] }).places[i]))
     const again = tool.gateName === 'results.read'
     const raw = answer.cover || again ? readable(answer.result) : ''
     const part = shownParts(raw, shown)

@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
+import { z } from 'zod'
+
 import { say } from '../../../lib/coworkers/chat'
 import { Mates } from '../../../lib/coworkers/mates'
 import { wipeJobs } from '../../../lib/coworkers/memory-wipe'
@@ -11,8 +13,10 @@ import { makeCards } from '../../../lib/coworkers/memory-card'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { Skills } from '../../../lib/coworkers/skills'
-import type { ToolDef } from '../../../lib/coworkers/tools'
+import { rename } from '../../../lib/coworkers/title'
+import { defineAction, type ToolDef } from '../../../lib/coworkers/tools'
 import { ownTools } from '../../../lib/coworkers/tools-own'
+import { askUndo } from '../../../lib/coworkers/undo'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { makeWorld } from './world'
@@ -271,4 +275,47 @@ test('a figure that was named on a yes card as found nowhere goes too, and nothi
   const left = await card()
   assert.ok(left.includes('[forgotten]') && left.some((x) => x.includes('12,900')), left.join(' | '))
   for (const to of [`'{}'`, `ARRAY['[forgotten]','1 rupee']`]) await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "nowhere" = ${to}, "wipedAt" = now() WHERE "jobId" = $1 AND "tool" = 'mail'`, j.jobId), /cannot be changed/)
+})
+
+/** A list with a line for each room. The tool says what would bring the old line back, and shows what it wrote. */
+const rooms: Record<string, string> = {}
+const line = z.strictObject({ room: z.string(), text: z.string() })
+const roomList: ToolDef = { id: 'rooms', name: 'Room list', actions: { write: defineAction({
+  risk: 'C', args: line, summary: (a) => `Write in the list for ${a.room}`,
+  run: async (a) => { const old = rooms[a.room] ?? ''; rooms[a.room] = a.text; return { result: { ok: true }, label: 'work', outsideText: false, proof: `The list says: ${a.text}`, undo: { tool: 'rooms', action: 'write', args: { room: a.room, text: old } } } },
+}) } }
+
+test('forgetting also takes the way back of a change, its proof and the title of a job; an open undo card waits for its answer', { skip }, async () => {
+  for (const table of ['CoworkerNote', 'CoworkerForgotten']) await t.q(`DELETE FROM "${table}"`)
+  Object.assign(rooms, { Hall: 'No Zorvex here', Attic: 'Empty', Porch: 'No Zorvex here' })
+  const says: Record<string, { room: string; text: string }> = { 'Tidy the hall': { room: 'Hall', text: 'Swept' }, 'Tidy the attic': { room: 'Attic', text: 'Keep Zorvex out' }, 'Tidy the porch': { room: 'Porch', text: 'Swept' } }
+  const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? 'A title' : says[h.goal] && h.turn === 1 ? [['rooms.write', says[h.goal]]] : 'Done.'), { more: (n) => [...own(n), roomList] })
+  const job = async (goal: string): Promise<string> => { const j = await w.job(goal); await w.drain(); await w.sayYes(); await w.drain(); assert.equal((await w.row(j.jobId)).status, 'done'); return j.jobId }
+  const [hall, attic, porch, plain] = [await job('Tidy the hall'), await job('Tidy the attic'), await job('Tidy the porch'), await job('Count the doors')]
+  const step = async (id: string) => (await t.q<{ id: string; proof: string | null; wayBack: unknown; status: string }>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'rooms' AND "undoes" IS NULL`, id))[0]!
+  const title = async (id: string) => (await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!.title
+  assert.equal(await rename(t.db, asha, plain, 'My Zorvex trouble', new Date(w.s.clock.ms)), true)
+  assert.equal(await rename(t.db, asha, attic, 'The attic', new Date(w.s.clock.ms)), true)
+  const held = await standsIn(SECRET)
+  for (const place of ['CoworkerAction.wayBack', 'CoworkerAction.proof', 'CoworkerJob.title']) assert.ok(held.some((b) => b.startsWith(`${place}:`)), `${place} holds it before: ${held.join(', ')}`)
+  const card = await askUndo(t.db, asha, (await step(porch)).id, new Date(w.s.clock.ms))
+  assert.ok(card.ok)
+
+  await notesAt(w).write(asha, { scope: 'me', projectId: null, topic: 'Paint allergy', text: 'Allergic to Zorvex paint' })
+  const [n] = await notesAt(w).list(asha)
+  assert.deepEqual((({ talks, atWork }) => ({ talks, atWork }))((await notesAt(w).places(asha, n!.id))!), { talks: 3, atWork: 1 }, 'found by those three places alone')
+  assert.equal(await notesAt(w).remove(asha, n!.id), true)
+  assert.deepEqual([(await step(hall)).wayBack, (await step(hall)).proof], [null, 'The list says: Swept'])
+  assert.deepEqual([(await step(attic)).proof, (await step(attic)).wayBack === null], [null, false], 'what does not hold it stays')
+  assert.deepEqual([await title(plain), await title(attic)], ['Count the doors', 'The attic'])
+  assert.deepEqual(await askUndo(t.db, asha, (await step(hall)).id, new Date(w.s.clock.ms)), { ok: false, why: 'nothing-to-undo' })
+  const left = await standsIn(SECRET, ['CoworkerRecord'])
+  assert.ok(left.length > 0 && left.every((x) => x.startsWith('CoworkerAction.')), left.join('\n'))
+  // The person says yes to the open card: it does what they saw, and then its words go too.
+  await w.sayYes()
+  assert.equal(rooms.Porch, 'No Zorvex here')
+  await wipeJobs(t.db, () => w.s.clock.ms)
+  assert.deepEqual(await standsIn(SECRET, ['CoworkerRecord']), [])
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerForgetJob"`)).length, 0)
+  await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "proof" = 'other' WHERE "id" = $1`, (await step(hall)).id), /cannot be changed/)
 })

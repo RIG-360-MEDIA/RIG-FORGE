@@ -9,6 +9,7 @@ import { Mates } from '../../../lib/coworkers/mates'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { FirmForm } from '../../../lib/coworkers/memory-firm'
 import { firmDrafts, myDrafts } from '../../../lib/coworkers/memory-trust'
+import { askUndo } from '../../../lib/coworkers/undo'
 import { usedIn } from '../../../lib/coworkers/memory-used'
 import { Notes, type NoteView } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
@@ -35,6 +36,7 @@ const paper = { text: 'page' }
 const more = (n: () => number): ToolDef[] => [
   ...ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) }),
   { id: 'paper', name: 'Paper', actions: { read: defineAction({ risk: 'R', args: z.object({ page: z.number() }).strict(), summary: () => 'Read a page', run: async () => ({ result: { text: paper.text }, label: 'work', outsideText: false }) }) } },
+  { id: 'doors', name: 'Doors', actions: { set: defineAction({ risk: 'C', args: z.object({ size: z.string() }).strict(), summary: (a) => `Set the doors to ${a.size}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'doors', action: 'set', args: { size: 'old' } } }) }) } },
 ]
 const make = async (script: Script, o: WorldOptions = {}) => {
   for (const table of ['CoworkerNote', 'CoworkerForgotten', 'CoworkerSaidNo', 'CoworkerHabit', 'CoworkerDraftMark', 'CoworkerPerson', 'CoworkerMate']) await t.q(`DELETE FROM "${table}"`)
@@ -330,4 +332,28 @@ test('how drafts end is counted without their words; the share is shown from ten
   await x.notes.setLearning(asha, false)
   await letter([body])
   assert.equal((await myDrafts(t.db, asha, now))[0]!.drafts, 10)
+})
+
+test('what the person took back is no longer told as done, also when that was after the job (undo and M8)', { skip }, async () => {
+  const x = await make((h) => (h.goal.startsWith('Set') && h.turn === 1 ? [['doors.set', { size: '900 wide' }]] : 'Done.'))
+  const care = memoryCare({ db: t.db, now: () => x.w.s.clock.ms })
+  const j = await x.w.job('Set the doors')
+  await x.w.drain(); await x.w.sayYes(); await x.w.drain()
+  await care()
+  x.w.s.clock.ms += 60_000
+  const where = async (): Promise<string> => /\[\[where\]\]\n[^]*/.exec(await x.told(await x.run('What comes next?')))?.[0] ?? ''
+  assert.match(await where(), /done: Set the doors to 900 wide/)
+  const [a] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'doors'`, j.jobId)
+  assert.equal((await askUndo(t.db, asha, a!.id, new Date(x.w.s.clock.ms))).ok, true)
+  await care()
+  assert.match(await where(), /done: Set the doors/, 'not before the yes')
+  x.w.s.clock.ms += 60_000
+  await x.w.sayYes()
+  await care()
+  const now = await where()
+  assert.match(now, /the person took back: Set the doors to 900 wide/)
+  assert.doesNotMatch(now, /done: Set|Take back/)
+  const [c] = await t.q<{ endedAt: Date }>(`SELECT "endedAt" FROM "CoworkerJobCard" WHERE "jobId" = $1`, j.jobId)
+  await care()
+  assert.deepEqual((await t.q<{ endedAt: Date }>(`SELECT "endedAt" FROM "CoworkerJobCard" WHERE "jobId" = $1`, j.jobId))[0]!.endedAt, c!.endedAt, 'written once for it, not at every round')
 })

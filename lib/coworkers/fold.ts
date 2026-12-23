@@ -5,6 +5,7 @@
  * Everything here depends only on the talk itself, so a second run folds at the same place in the same way.
  */
 import type { ModelMessage } from './model-door'
+import { shortDetails } from './short-details'
 
 export interface Line {
   m: ModelMessage
@@ -80,13 +81,16 @@ function awayBefore(lines: readonly Line[], turns: number, canRead: boolean): Li
   const from = startOfTurn(lines, turns)
   const skills = new Set(lines.filter((l) => l.skill).slice(-KEEP_SKILLS))
   // Old thinking has done its work: it goes before any result does.
-  return lines.map((l, i) => (i < from && l.m.role === 'assistant' && l.m.thought ? withoutThought(l) : i < from && canPutAway(l) && !skills.has(l) && l.m.text.length > LONG_RESULT ? asLine(l, canRead, HEAD_OF_RESULT) : l))
+  return lines.map((l, i) => (i < from && l.m.role === 'assistant' ? ownShort(l) : i < from && canPutAway(l) && !skills.has(l) && l.m.text.length > LONG_RESULT ? asLine(l, canRead, HEAD_OF_RESULT) : l))
 }
 
-function withoutThought(l: Line): Line {
+/** What it thought goes, and a letter it wrote in a call is made short: the step keeps the whole. */
+function ownShort(l: Line): Line {
   if (l.m.role !== 'assistant') return l
-  const { thought: _gone, ...m } = l.m
-  return { ...l, m }
+  const { thought, ...m } = l.m
+  const calls = m.toolCalls?.map((c) => { const args = shortDetails(c.args); return args === c.args ? c : { ...c, args } })
+  if (thought === undefined && !calls?.some((c, i) => c !== m.toolCalls![i])) return l
+  return { ...l, m: { ...m, ...(calls ? { toolCalls: calls } : {}) } }
 }
 
 /** A result, from a tool or from a helper. */

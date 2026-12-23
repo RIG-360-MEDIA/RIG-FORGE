@@ -264,13 +264,13 @@ test('a finding written beside a question or a card: the person reads it once in
 test('figures in a mail that stand in nothing read are named on the card, and cannot be changed afterwards', { skip }, async () => {
   const body = 'Area 150 sqm, fee Rs 7,50,000, due 3 March 2027.'
   const w = await world((h) => {
-    if (h.coworker === 'w04') return h.turn === 1 ? [['sheets.read', { id: '1' }]] : 'The area is 150 sqm.'
-    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'read sheet 1; the fee is 7,50,000' }]] : h.turn === 2 ? [['mail.send', { ...MAIL, text: body }]] : 'end'
-  }, { more: sheets })
+    if (h.coworker === 'w04') return h.turn === 1 ? [['sheets.read', { id: '1' }]] : 'The area is 150 sqm. The fee may be 7,50,000.'
+    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'read sheet 1; the fee is 7,50,000' }], ['note.make', {}]] : h.turn === 2 ? [['mail.send', { ...MAIL, text: body }]] : 'end'
+  }, { more: () => [...sheets(), { id: 'note', name: 'Note', actions: { make: defineAction({ risk: 'D', args: z.object({}).strict(), summary: () => 'make', run: async () => ({ result: { text: 'Fee 7,50,000' }, label: 'public', outsideText: false }) }) } }] })
   const { jobId, orgId } = await w.job('Send Ravi the area. It is due on 3 March.')
   await w.drain()
   const [card] = (await desk().waiting(asha)).filter((c) => c.jobId === jobId)
-  assert.deepEqual(card!.nowhere, ['7,50,000'], 'the area was read by the helper, the day is the person’s; the fee came only from the head')
+  assert.deepEqual(card!.nowhere, ['7,50,000'], 'the area was read by the helper, the day is the person’s; the fee stands only in what the team itself wrote')
   await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "nowhere" = '{}' WHERE "jobId" = $1 AND "tool" = 'mail'`, jobId), /cannot be changed/)
   // Nothing of another firm or another job counts as read.
   const other = await w.job('Send Ravi the area.')
