@@ -2,7 +2,7 @@
 // replies, pictures and lines beside a question, an answer taken back, the first visit, and what fills the model. Each
 // with another person, another firm, an old version, and twice at once.
 import assert from 'node:assert/strict'
-import { after, before, beforeEach, test } from 'node:test'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
 
 import { z } from 'zod'
 
@@ -39,7 +39,10 @@ before(async () => {
 beforeEach(async () => { if (!skip) for (const table of ['CoworkerPerson', 'CoworkerMate', 'CoworkerComputer', 'CoworkerPasskey', 'CoworkerNote']) await t.q(`DELETE FROM "${table}"`) })
 after(async () => { if (!skip) await t.close() })
 
-const world = (script: Script, o: WorldOptions = {}) => makeWorld(t, script, { more: () => [personTool()], ...o })
+const worlds: Array<Awaited<ReturnType<typeof makeWorld>>> = []
+const world = async (script: Script, o: WorldOptions = {}) => { const w = await makeWorld(t, script, { more: () => [personTool()], ...o }); worlds.push(w); return w }
+// A fault inside a run is tried again, so it would only show as a slow job.
+afterEach(() => { for (const w of worlds.splice(0)) assert.deepEqual(w.faults, []) })
 type W = Awaited<ReturnType<typeof world>>
 const at = (w: W): Date => new Date(w.s.clock.ms)
 const desk = (w: W): Desk => new Desk({ db: t.db, now: () => w.s.clock.ms })
@@ -288,13 +291,15 @@ test('what fills the model: counted at each call, shown to an admin of this firm
 
 /** A tool that makes a change with a way back, one that has none, and a send that shows its proof. */
 const place = z.strictObject({ name: z.string(), to: z.string() })
+const stands: Record<string, string> = {}
 const shelf = { id: 'shelf', name: 'Shelf', actions: {
-  move: defineAction({ risk: 'C', args: place, summary: (a) => `Move ${a.name} to ${a.to}`, run: async (a) => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: 'A' } } }) }),
+  move: defineAction({ risk: 'C', args: place, summary: (a) => `Move ${a.name} to ${a.to}`, changedSince: async (still, a) => (stands[a.name] === still ? null : `It is on ${stands[a.name]} now, so nothing was taken back.`), run: async (a) => { const was = stands[a.name] ?? 'A'; stands[a.name] = a.to; return { result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: was }, still: a.to } } } }),
   post: defineAction({ risk: 'S', args: place, summary: (a) => `Send ${a.name}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, proof: 'The service keeps it as 18f3' }) }),
 } }
 const says = (h: { turn: number }) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }], ['shelf.post', { name: 'plan', to: 'x' }]] : 'Moved and sent.') as ReturnType<Script>
 
 test('a step shows its proof and that it can be taken back; the card says what it takes back; after the yes the step and the talk say so', { skip }, async () => {
+  stands.plan = 'A'
   const w = await world((h) => (h.coworker === 'aside' ? 'Plan to B' : says(h)), { more: () => [personTool(), shelf] })
   const j = await w.job('Move the plan of the lake house to shelf B and send it to the client before the end of this week')
   await w.drain(); await w.sayYes(); await w.drain(); await w.sayYes(); await w.drain()
@@ -313,9 +318,28 @@ test('a step shows its proof and that it can be taken back; the card says what i
   await w.sayYes(); await w.drain()
   const end = await seen(w, j.jobId)
   assert.deepEqual([end.stand, end.waiting.length, of(end), end.messages.at(-1)!.role, end.messages.at(-1)!.text], ['done', 0, [['move', null, false, true], ['post', 'The service keeps it as 18f3', false, false]], 'note', 'You took this back: Move plan to B'])
+
+  // Turned round once more, and then somebody else changes it.
+  const turned = end.steps.find((s) => s.id === change.id)!.putBack!
+  for (const who of STRANGERS) assert.deepEqual(await askUndo(t.db, who, turned, at(w)), { ok: false, why: 'not-found' })
+  w.s.clock.ms += 1000
+  assert.ok((await askUndo(t.db, ASHA, turned, at(w))).ok)
+  assert.deepEqual((await seen(w, j.jobId)).waiting.map((c) => [c.undo, c.putsBack, c.details]), [['Move plan to B', true, { name: 'plan', to: 'B' }]])
+  await w.sayYes(); await w.drain()
+  const again = await seen(w, j.jobId)
+  assert.deepEqual([stands.plan, again.steps.length, again.messages.at(-1)!.text, again.steps.filter((s) => s.action === 'move').map((s) => [s.canUndo, s.undone, s.putBack])], ['B', 2, 'You put this back: Move plan to B', [[true, false, null]]])
+  stands.plan = 'C'
+  w.s.clock.ms += 1000
+  assert.ok((await askUndo(t.db, ASHA, change.id, at(w))).ok)
+  assert.equal((await seen(w, j.jobId)).waiting[0]!.putsBack, false)
+  await w.sayYes(); await w.drain()
+  const kept = await seen(w, j.jobId)
+  assert.deepEqual([stands.plan, kept.messages.at(-1)!.role, kept.messages.at(-1)!.text], ['C', 'note', 'It is on C now, so nothing was taken back.'])
+  assert.deepEqual(kept.steps.filter((s) => s.status === 'failed').map((s) => s.reason), ['changed-since'], 'what did not work stays in sight')
 })
 
 test('a "Leave it" on that card changes nothing, and the job at work is not said to wait for it', { skip }, async () => {
+  stands.plan = 'A'
   const w = await world((h) => (h.coworker === 'aside' ? 'Plan to B' : h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : h.turn === 2 ? [['person.ask', { questions: [{ question: 'Send it too?' }] }]] : 'end'), { more: () => [personTool(), shelf] })
   const j = await w.job('move it')
   await w.drain(); await w.sayYes(); await w.drain()

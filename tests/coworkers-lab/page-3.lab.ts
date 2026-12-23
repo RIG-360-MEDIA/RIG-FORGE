@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
 
 import { skip } from '../integration/coworkers/harness'
+import { CAN_CARRY_ON } from '../../lib/coworkers/words'
 import { drawing } from './drawing'
 import { PageApp } from './page-app'
 
@@ -117,7 +118,7 @@ test('a plan says when it is finished; a change is taken back after its own yes;
     if (turn === 0) return { use: [['plan.set', { steps: [{ what: 'Ask the maker for a price' }, { what: 'Mark the task as done' }], finishedWhen: ['The maker has the letter', 'The task "Order the fire doors" is done'] }]] }
     if (turn === 1) return { use: [['mail.send', LETTER]] }
     if (turn === 2) return { use: [['tasks.status', { task: 'Order the fire doors', status: 'done' }], ['plan.tick', { step: 1, state: 'done' }], ['plan.tick', { step: 2, state: 'done' }]] }
-    return `The letter is out and the task is done.${/zzz/.test(all) ? '!' : ''}`
+    return { text: `The letter is out and the task is done.${/zzz/.test(all) ? '!' : ''}`, use: [['job.finish', { state: 'done', proof: [{ line: 1, step: 't1c0' }, { line: 2, step: 't2c0' }] }]] }
   }
   const { page } = await app.signIn('boss')
   await app.open(page)
@@ -137,6 +138,7 @@ test('a plan says when it is finished; a change is taken back after its own yes;
   await talk.getByText('The letter is out and the task is done.').waitFor()
   assert.equal(app.tasks['Order the fire doors'], 'done')
   await talk.getByRole('list', { name: 'What was sent' }).getByText('The mailbox keeps it as 18f3c').waitFor()
+  await talk.getByRole('list', { name: 'What shows that it is finished' }).getByText('shown by: Send an email to sales@doors.example').waitFor()
   const jobs = page.getByRole('navigation', { name: 'Jobs' })
   await jobs.getByRole('button', { name: /Fire doors for Lake House/ }).waitFor()
   await talk.locator('summary').filter({ hasText: 'step' }).last().click()
@@ -158,6 +160,19 @@ test('a plan says when it is finished; a change is taken back after its own yes;
   assert.equal(await talk.getByRole('button', { name: /^Undo: Mark/ }).count(), 0)
   await app.shot(page, '49-taken-back')
 
+  // Turned round once more. Then a colleague changes the task, and the undo leaves their work alone.
+  await talk.getByRole('button', { name: 'Put it back: Mark "Order the fire doors" as done' }).click()
+  const forth = page.getByRole('region', { name: 'Put this back?' })
+  await forth.getByRole('button', { name: 'Put it back' }).click()
+  await talk.getByText('You put this back: Mark "Order the fire doors" as done').waitFor()
+  assert.equal(app.tasks['Order the fire doors'], 'done')
+  app.tasks['Order the fire doors'] = 'waiting for a price'
+  await talk.getByRole('button', { name: 'Undo: Mark "Order the fire doors" as done' }).click()
+  await back.getByRole('button', { name: 'Take it back' }).click()
+  await talk.getByText('It is "waiting for a price" now, so nothing was taken back.').waitFor()
+  assert.equal(app.tasks['Order the fire doors'], 'waiting for a price')
+  await app.shot(page, '53-changed-since')
+
   await page.getByRole('button', { name: /^Fire doors for Lake House/ }).filter({ hasText: 'Change the title' }).click()
   await page.getByLabel('Title of this job').fill('Doors, first letter')
   await page.keyboard.press('Enter')
@@ -167,6 +182,26 @@ test('a plan says when it is finished; a change is taken back after its own yes;
   await page.keyboard.press('Escape')
   assert.equal(await jobs.getByRole('button', { name: /Doors, first letter/ }).count(), 1)
   assert.equal(app.sent.length, 1)
+  assert.deepEqual(app.problems, [])
+})
+
+test('a job that only ran out of steps goes on with one press', { skip, timeout: 300_000 }, async () => {
+  app.title = ''
+  app.proof = ''
+  app.play = ({ all }) => (/Go on\./.test(all) ? 'The other half of the list is done too.' : 'Half of the list is done.')
+  const { page } = await app.signIn('ravi')
+  await app.open(page)
+  await page.getByLabel('What should get done?').fill('Make the door list for Lake House')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const talk = page.getByLabel('Conversation')
+  await talk.getByText('Half of the list is done.').waitFor()
+  await app.t.q(`UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = $1 WHERE "goal" = 'Make the door list for Lake House'`, CAN_CARRY_ON[1])
+  const ended = page.getByRole('region', { name: 'It stopped' })
+  await ended.getByText('This needs more time').waitFor()
+  await app.shot(page, '54-carry-on')
+  await ended.getByRole('button', { name: 'Carry on' }).click()
+  await talk.getByText('The other half of the list is done too.').waitFor()
+  await ended.waitFor({ state: 'detached' })
   assert.deepEqual(app.problems, [])
 })
 

@@ -12,7 +12,7 @@ import css from './coworkers.module.css'
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
 /** Reasons that say more than the status does. */
-const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this' }
+const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'changed-since': 'Not done, because it was changed since' }
 const short = (t: string): string => (t.length > 240 ? `${t.slice(0, 240)}…` : t)
 
 function CameBack({ id }: { id: string }) {
@@ -28,12 +28,12 @@ function CameBack({ id }: { id: string }) {
   )
 }
 
-/** The change back waits on a card: the person sees exactly what happens and says yes to it. */
-function Undo({ step, onAsked }: { step: Step; onAsked: (card: string) => void }) {
+/** The change back waits on a card: the person sees exactly what happens and says yes to it. `id`: the step to turn round. */
+function Undo({ id, summary, words, onAsked }: { id: string; summary: string; words: string; onAsked: (card: string) => void }) {
   const { busy, error, act } = useAct(() => {})
   return (
     <>
-      <button type="button" className={cn(css.text, 'shrink-0 text-[13px]')} aria-label={`Undo: ${short(step.summary)}`} disabled={busy} onClick={() => void act(async () => onAsked((await api<{ id: string }>('steps/undo', { id: step.id })).id))}>Undo</button>
+      <button type="button" className={cn(css.text, 'shrink-0 text-[13px]')} aria-label={`${words}: ${short(summary)}`} disabled={busy} onClick={() => void act(async () => onAsked((await api<{ id: string }>('steps/undo', { id })).id))}>{words}</button>
       {error && <span role="alert" className="text-[13px] text-[color:var(--bad)]">{error}</span>}
     </>
   )
@@ -49,7 +49,7 @@ function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => vo
       <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}{step.undone && <span className="text-[color:var(--ink)]"> · Taken back</span>}{step.proof && <span className="block text-xs text-[color:var(--faint)]"><Plain text={step.proof} /></span>}</span>
     </>
   )
-  const undo = step.canUndo && <Undo step={step} onAsked={onAsked} />
+  const undo = step.canUndo ? <Undo id={step.id} summary={step.summary} words="Undo" onAsked={onAsked} /> : step.undone && step.putBack && <Undo id={step.putBack} summary={step.summary} words="Put it back" onAsked={onAsked} />
   if (!step.hasResult) return <li className="flex flex-wrap items-start"><span className={css.step}>{inside}</span>{undo}</li>
   return (
     <li>

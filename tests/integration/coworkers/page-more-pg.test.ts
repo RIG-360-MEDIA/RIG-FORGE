@@ -2,7 +2,7 @@
 // stop, notices, what was remembered. Each with another person, another firm, an old card, and twice at once.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { after, before, beforeEach, test } from 'node:test'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
 
 import { askAside, asidesOf } from '../../../lib/coworkers/aside'
 import { answerAside, ASIDE_RULES } from '../../../lib/coworkers/aside-answer'
@@ -34,7 +34,10 @@ before(async () => {
 beforeEach(async () => { if (!skip) { await t.q(`DELETE FROM "CoworkerSwitch"`); await t.q(`DELETE FROM "Notification"`); await t.q(`DELETE FROM "CoworkerPerson"`) } })
 after(async () => { if (!skip) await t.close() })
 
-const world = (script: Script, o: WorldOptions = {}) => makeWorld(t, script, { more: () => [planTool(t.db), personTool()], ...o })
+const worlds: Array<Awaited<ReturnType<typeof makeWorld>>> = []
+const world = async (script: Script, o: WorldOptions = {}) => { const w = await makeWorld(t, script, { more: () => [planTool(t.db), personTool()], ...o }); worlds.push(w); return w }
+// A fault inside a run is tried again, so it would only show as a slow job.
+afterEach(() => { for (const w of worlds.splice(0)) assert.deepEqual(w.faults, []) })
 type W = Awaited<ReturnType<typeof world>>
 const at = (w: W): Date => new Date(w.s.clock.ms)
 const desk = (w: W): Desk => new Desk({ db: t.db, now: () => w.s.clock.ms })

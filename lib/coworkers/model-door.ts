@@ -16,6 +16,7 @@ import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
 import { appendRecord } from './record'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
+import { TITLE_KEY } from './title'
 
 const toolCall = z.object({ id: z.string().min(1).max(200), name: z.string().min(1).max(200), args: z.string().max(300_000) }).strict()
 const picture = z.object({ type: z.enum(['image/png', 'image/jpeg']), data: z.string().max(12_000_000) }).strict()
@@ -59,6 +60,8 @@ export interface ModelReply {
   text: string
   toolCalls: Array<{ id: string; name: string; args: string }>
   finish: 'stop' | 'length' | 'tool-calls' | 'other'
+  /** Ended by us, because it wrote the same again and again. */
+  circles?: true
   /** Only from models that want their thinking back. Never shown to anyone. */
   thought?: string
   tokensIn: number
@@ -68,7 +71,7 @@ export interface ModelReply {
 export type ModelCaller = (model: ModelRow, ask: Ask, signal: AbortSignal) => Promise<ModelReply>
 
 export type DoorRefusal =
-  | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'switched-off' | 'no-model-chosen' | 'model-not-available'
+  | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'switched-off' | 'no-model-chosen' | 'model-not-available'
   | 'not-tested-for-tools' | 'no-model-for-pictures' | 'identity-content' | 'private-content' | 'work-content-not-allowed' | 'too-long' | 'money-limit' | 'still-running'
 export type DoorAnswer =
   | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean }
@@ -101,6 +104,10 @@ const DEFAULT_TIMEOUT_MS = 12 * 60 * 1000
 const MOST_WAIT_MS = 2 * 60 * 60 * 1000
 const ACTIVE = ['planning', 'working']
 const BESIDE = [...ACTIVE, 'queued', 'waiting', 'paused']
+/** A title is made when the person has their answer already. Not after a Stop: then nothing more runs. */
+const FOR_TITLE = [...ACTIVE, 'queued', 'waiting', 'done']
+/** A model that did not answer, and has a spare, is left alone for this long: else every step waits for it first. */
+const REST_MS = 10 * 60_000
 const WARN_AT = { part: BigInt(8), of: BigInt(10) }
 
 const MESSAGES: Partial<Record<string, string>> = {
@@ -147,6 +154,7 @@ function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
   return (raw + BigInt(999)) / BigInt(1000)
 }
 
+const restKey = (m: ModelRow): string => `${m.organizationId}\n${m.id}`
 const FAULTS: readonly string[] = ['model-failed', 'model-away']
 const MOST_SPARES = 3
 
@@ -162,6 +170,8 @@ interface Admitted {
 
 export class ModelDoor {
   private readonly now: () => number
+  /** Models that rest, and until when. Only in this process: after a restart it is simply tried again. */
+  private readonly resting = new Map<string, number>()
 
   constructor(private readonly cfg: DoorConfig) {
     this.now = cfg.now ?? Date.now
@@ -178,21 +188,35 @@ export class ModelDoor {
       const helped = await this.askStrong(t.claims, requestKey, parsed.data, kind, outer)
       if (helped) return helped
     }
-    const first = await this.admit(t.claims, requestKey, parsed.data, null)
+    let first = await this.admit(t.claims, requestKey, parsed.data, null)
+    if ('rests' in first) {
+      const moved = await this.spares(t.claims, requestKey, parsed.data, first.rests, no('model-away'), kind, outer)
+      if (moved.ok || !FAULTS.includes(moved.why)) return moved
+      // No spare may do it, or none answers: then its own model is asked after all.
+      this.resting.delete(restKey(first.rests))
+      first = await this.admit(t.claims, requestKey, parsed.data, null)
+    }
+    if ('rests' in first) return no('model-away')
     if (!('callId' in first)) return first
     const answer = await this.run(first, parsed.data, kind, outer)
     if (answer.ok || !FAULTS.includes(answer.why)) return answer
-    // M08: only spares the list names, one after the other, each checked from the start like any other model.
-    const tried = [first.model]
+    const moved = await this.spares(t.claims, requestKey, parsed.data, first.model, answer, kind, outer)
+    if (moved.ok) this.resting.set(restKey(first.model), this.now() + REST_MS)
+    return moved
+  }
+
+  /** M08: only spares the list names, one after the other, each checked from the start like any other model. `answer`: what the first one said. */
+  private async spares(c: TicketClaims, requestKey: string, ask: Ask, first: ModelRow, answer: DoorAnswer & { ok: false }, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer> {
+    const tried = [first]
     let away = answer.why === 'model-away'
     while (tried.length <= MOST_SPARES) {
       const last = tried.at(-1)!
       if (!last.backupId || tried.some((m) => m.id === last.backupId)) break
-      const spare = await this.admit(t.claims, requestKey, parsed.data, last)
+      const spare = await this.admit(c, requestKey, ask, last)
       if (!('callId' in spare)) break
-      const moved = await this.run(spare, parsed.data, kind, outer)
-      if (moved.ok) return { ...moved, movedFrom: first.model.id }
-      if (!FAULTS.includes(moved.why)) return moved.why === 'job-not-active' ? moved : answer
+      const moved = await this.run(spare, ask, kind, outer)
+      if (moved.ok) return { ...moved, movedFrom: first.id }
+      if (!FAULTS.includes(moved.why)) return moved.why === 'job-not-active' || moved.why === 'job-taken-over' ? moved : answer
       away ||= moved.why === 'model-away'
       tried.push(spare.model)
     }
@@ -203,19 +227,21 @@ export class ModelDoor {
   /** Null when there is no stronger model for this, or it did not answer: then the job's own model does it, as always. */
   private async askStrong(c: TicketClaims, requestKey: string, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer | null> {
     const a = await this.admit(c, requestKey, ask, null, true)
+    if ('rests' in a) return null
     if (!('callId' in a)) return a.ok ? a : null
     const said = await this.run(a, ask, kind, outer)
     return said.ok || said.why === 'job-not-active' ? said : null
   }
 
-  private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null, strong = false): Promise<Admitted | DoorAnswer> {
+  private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null, strong = false): Promise<Admitted | DoorAnswer | { rests: ModelRow }> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null; strongModelId?: string | null }) | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
       // A side question of the person may be answered while the job itself waits. Only for a question that is really stored.
       const beside = requestKey.startsWith('aside:') && (await q(`SELECT 1 AS x FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'waiting'`, c.orgId, job.id, requestKey.slice(6))).length === 1
-      if (!(beside ? BESIDE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
+      if (!(beside ? BESIDE : requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
+      if (c.run !== undefined && job.runs !== c.run) return no('job-taken-over')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
       // A step keeps its first answer, whichever model gave it: the person may have changed the model since.
       const [seen] = await q<{ requestHash: string; status: string; answer: ModelReply | null; modelId: string; reason: string | null }>(
@@ -237,6 +263,7 @@ export class ModelDoor {
       const model = await findModel(q, c.orgId, wanted)
       if (!model) return no('model-not-available')
       if (await isOff(q, job, model.id)) return no('switched-off')
+      if (!strong && !failed && model.backupId && (this.resting.get(restKey(model)) ?? 0) > now.getTime()) return { rests: model }
 
       const why = refusalFor(job, model, ask, failed)
       if (why) {

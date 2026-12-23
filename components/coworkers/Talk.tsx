@@ -15,6 +15,7 @@ import Learned from './Learned'
 import Now from './Now'
 import { PlanBlock } from './Plan'
 import ReadAloud from './ReadAloud'
+import ShownBy from './ShownBy'
 import Steps, { type StepItem } from './Steps'
 import Team from './Team'
 import Thumbs from './Thumbs'
@@ -71,6 +72,7 @@ function Said({ part, job, open, last, onFile, onTakeBack, onChanged }: { part: 
       {m.by && <p className="pb-1 pl-[15px] text-xs text-[color:var(--faint)]" aria-hidden="true">{m.by.name}</p>}
       <p className={cn(css.bubble, m.role === 'person' && css.mine)}><span className="sr-only">{m.role === 'person' ? 'You: ' : `${m.by?.name ?? job.coworker}: `}</span>{m.text}</p>
       {m.role === 'coworker' && <ReadAloud text={m.text} />}
+      {last && <ShownBy job={job} />}
       {(mark || last) && <Thumbs jobId={job.id} messageId={m.id} mark={mark} onChanged={onChanged} />}
       {!m.read && open && <p className="mt-1 text-right text-xs text-[color:var(--faint)]">Reads this at its next step{m.canTakeBack && <> · <button type="button" className={css.text} onClick={() => onTakeBack(m.id)}>Take back</button></>}</p>}
     </div>

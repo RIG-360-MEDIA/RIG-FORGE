@@ -10,8 +10,9 @@ import { FINISH, isRecord, toModelName } from './words'
 /** What was found stands above the question it leads to, however short it is. */
 const QUESTION = toModelName('person.ask')
 
-/** What Forge tells the coworker about a change that was taken back, in words for the person who did it. */
+/** What Forge tells the coworker about a change that was taken back or put back, in words for the person who did it. */
 export const newsForPerson = (text: string): string => text.replace(/^The person took this back: ([^]*?)(?: \(step [^()]*\))?\. It counts as not done\.[^]*$/, 'You took this back: $1')
+  .replace(/^The person put this back(?: as it was after your step)?: ([^]*?)(?: \(step [^()]*\))?\. It counts as done again\.[^]*$/, 'You put this back: $1')
 
 const MOST = 300
 interface Beside { requestKey: string; text: string; names: string[] | null; at: Date }

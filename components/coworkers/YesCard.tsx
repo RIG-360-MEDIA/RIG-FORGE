@@ -88,7 +88,7 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {blocked
               ? <button type="button" className={cn(css.pill, css.solid)} onClick={onAddDevice} disabled={off}>Add this device</button>
-              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off}>{busy ? 'Checking' : undo ? 'Take it back' : VERB[card.risk] ?? 'Do it'}</button>}
+              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off}>{busy ? 'Checking' : card.putsBack ? 'Put it back' : undo ? 'Take it back' : VERB[card.risk] ?? 'Do it'}</button>}
             <button type="button" className={css.pill} onClick={() => refuse()} disabled={off}>{undo ? 'Leave it' : <>Don&apos;t</>}</button>
             {!undo && <button type="button" className={css.pill} onClick={() => setNo({ words: '', text: false })} disabled={off}>No, because…</button>}
             {!undo && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => void act(() => api('no', { id: card.id, hash: card.hash, did: true }))} disabled={off}>I did it myself</button>}

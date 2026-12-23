@@ -258,7 +258,8 @@ test('Forge is updated while a job waits for a yes: it still finishes, and nothi
   await w.drain()
   assert.deepEqual([(await w.row(j.jobId)).answer, w.s.world.effects.length], ['sent', 2])
   assert.equal(w.calls(), calls + 2, 'only the new steps were asked')
-  assert.deepEqual(w.drifted, ['t1', 't2'], 'and we are told that the stored steps were asked in other words')
+  assert.deepEqual(w.drifted, [], 'the steps before it were read with the words they were asked in')
+  assert.deepEqual((await t.q<{ place: number }>(`SELECT "place" FROM "CoworkerJobSetup" WHERE "jobId" = $1 ORDER BY "place"`, j.jobId)).map((r) => r.place > 0), [false, true], 'the new words count from the next place on')
 })
 
 test('Stop reaches a model that is thinking and a page that is loading at once', { skip }, async () => {

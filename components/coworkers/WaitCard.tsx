@@ -16,7 +16,7 @@ interface WaitCardProps { card: Waiting; hasDevice: boolean; nameOf: (id: string
 
 /** Everything that waits for the person looks alike and says at once what kind it is, who asks, and until when. */
 export default function WaitCard({ card, onJob, nameOf, onDone, ...more }: WaitCardProps) {
-  const title = card.undo === null ? TITLE[card.kind] : 'Take this back?'
+  const title = card.undo === null ? TITLE[card.kind] : card.putsBack ? 'Put this back?' : 'Take this back?'
   return (
     <section id={`card-${card.id}`} tabIndex={-1} aria-label={title} className={cn(css.card, css.come)}>
       <p className="mb-2.5 flex flex-wrap items-center gap-x-2 text-[13px] text-[color:var(--soft)]">

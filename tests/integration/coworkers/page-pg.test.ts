@@ -1,7 +1,7 @@
 // What the page shows of a job: cards by kind, the plan, the team, limits, what came back, and why nothing moves. On a real Postgres.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { after, before, test } from 'node:test'
+import { after, afterEach, before, test } from 'node:test'
 
 import { looksLike, oneOff, OTHER_LETTERS } from '../../../lib/coworkers/card-facts'
 import { dropLimit, keepLimits, say } from '../../../lib/coworkers/chat'
@@ -20,7 +20,10 @@ after(async () => { if (!skip) await t.close() })
 
 const ASHA = { orgId: 'firm-a', userId: 'asha' }
 const STRANGERS = [{ orgId: 'firm-a', userId: 'ravi' }, { orgId: 'firm-b', userId: 'asha' }]
-const world = (script: Script, o: WorldOptions = {}) => makeWorld(t, script, { more: () => [planTool(t.db), personTool()], ...o })
+const worlds: Array<Awaited<ReturnType<typeof makeWorld>>> = []
+const world = async (script: Script, o: WorldOptions = {}) => { const w = await makeWorld(t, script, { more: () => [planTool(t.db), personTool()], ...o }); worlds.push(w); return w }
+// A fault inside a run is tried again, so it would only show as a slow job.
+afterEach(() => { for (const w of worlds.splice(0)) assert.deepEqual(w.faults, []) })
 type W = Awaited<ReturnType<typeof world>>
 const desk = (w: W): Desk => new Desk({ db: t.db, now: () => w.s.clock.ms })
 const seen = async (w: W, id: string): Promise<JobView> => { const j = await desk(w).job(ASHA, id); assert.ok(j); return j }

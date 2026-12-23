@@ -12,7 +12,7 @@ import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import type { ToolOutcome, ToolRegistry } from './tools'
 
-export interface WayBack { tool: string; action: string; args: unknown; risk: 'C' | 'X'; summary: string }
+export interface WayBack { tool: string; action: string; args: unknown; risk: 'C' | 'X'; summary: string; /** How the change left the thing. */ still?: unknown }
 export type UndoFailure = 'not-found' | 'nothing-to-undo' | 'already-undone' | 'too-old'
 export type UndoAsked = { ok: true; id: string } | { ok: false; why: UndoFailure }
 
@@ -27,15 +27,22 @@ export function proofLine(v: unknown): string | null {
   return s === '' ? null : s.length > PROOF_CHARS ? `${s.slice(0, PROOF_CHARS - 1)}…` : s
 }
 
-/** Only a change inside the firm has a way back, and only another change or a delete is one: a second message does not take back the first. */
+/**
+ * Only a change inside the firm has a way back, and only another change or a delete is one: a second message does not take
+ * back the first. Without a look at what others changed since, there is none either: an undo may never wipe their work.
+ */
 export function wayBackOf(tools: ToolRegistry, risk: string, undo: ToolOutcome['undo']): WayBack | null {
   if (!undo || risk !== 'C') return null
   const def = tools.find(undo.tool, undo.action)
   const args = def?.args.safeParse(undo.args)
   if (!def || !args?.success || (def.risk !== 'C' && def.risk !== 'X') || def.outsideFirm?.(args.data) || def.refuse?.(args.data)) return null
-  if (JSON.stringify(args.data).length > MOST_CHARS) return null
-  return { tool: undo.tool, action: undo.action, args: args.data, risk: def.risk, summary: def.summary(args.data) }
+  if (!guarded(tools, undo)) return null
+  if (JSON.stringify([args.data, undo.still ?? null]).length > MOST_CHARS) return null
+  return { tool: undo.tool, action: undo.action, args: args.data, risk: def.risk, summary: def.summary(args.data), ...(undo.still === undefined ? {} : { still: undo.still }) }
 }
+
+/** The tool said how the change left the thing, and the way back can look whether it is still so. */
+export const guarded = (tools: ToolRegistry, undo: NonNullable<ToolOutcome['undo']>): boolean => undo.still !== undefined && undo.still !== null && tools.find(undo.tool, undo.action)?.changedSince !== undefined
 
 interface Step { id: string; jobId: string; requestKey: string; summary: string; status: string; finishedAt: Date | null; wayBack: WayBack | null; coworkerId: string; projectId: string | null }
 
@@ -48,9 +55,12 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
     await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, who.orgId, ref.jobId)
     const [s] = await q<Step>(`SELECT a."id", a."jobId", a."requestKey", a."summary", a."status", a."finishedAt", a."wayBack", j."coworkerId", j."projectId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 FOR UPDATE OF a`, who.orgId, actionId)
     if (!s || s.status !== 'done' || !s.wayBack) return { ok: false, why: 'nothing-to-undo' }
-    const [had] = await q<{ id: string; status: string }>(`SELECT "id","status" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "undoes" = $2 AND "status" IN ('waiting','approved','running','done','unsure') LIMIT 1`, who.orgId, s.id)
-    if (had?.status === 'waiting') return { ok: true, id: had.id }
-    if (had) return { ok: false, why: 'already-undone' }
+    const [had] = await q<{ id: string; status: string; expiresAt: Date | null }>(`SELECT "id","status","expiresAt" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "undoes" = $2 AND "againAt" IS NULL AND "status" IN ('waiting','approved','running','done','unsure') LIMIT 1`, who.orgId, s.id)
+    // A card that ran out and was not cleared away yet is of no use: they get a new one.
+    const ranOut = had?.status === 'waiting' && had.expiresAt !== null && now >= had.expiresAt
+    if (ranOut) await q(`UPDATE "CoworkerAction" SET "status" = 'expired', "reason" = 'expired', "finishedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, had.id, now.toISOString())
+    else if (had?.status === 'waiting') return { ok: true, id: had.id }
+    else if (had) return { ok: false, why: 'already-undone' }
     if (!s.finishedAt || now.getTime() - s.finishedAt.getTime() > UNDO_DAYS * 86_400_000) return { ok: false, why: 'too-old' }
     const { tool, action, args, risk, summary } = s.wayBack
     const id = randomUUID()
@@ -63,7 +73,7 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
       `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","expiresAt","createdAt","undoes","seniorUserId")
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,'waiting','undo',$11::boolean,$12::timestamptz,$13::timestamptz,$14,$15)`,
       id, who.orgId, s.jobId, `undo:${id}`, tool, action, risk, JSON.stringify(args), hash, `Take back "${s.summary.slice(0, 300)}": ${summary}`.slice(0, 2000),
-      risk === 'X', new Date(now.getTime() + CARD_HOURS * 3_600_000).toISOString(), now.toISOString(), s.id, senior?.seniorUserId ?? null,
+      risk === 'X' || senior !== undefined, new Date(now.getTime() + CARD_HOURS * 3_600_000).toISOString(), now.toISOString(), s.id, senior?.seniorUserId ?? null,
     )
     await appendRecord(q, { orgId: who.orgId, event: 'asked', jobId: s.jobId, actionId: id, actorId: who.userId, summary: `Undo of step ${s.requestKey}: ${summary}`, contentHash: hash }, now)
     const [root] = senior?.seniorUserId && tellSenior ? await q<{ id: string; coworkerId: string }>(`${JOB_FAMILY} SELECT r."id", j."coworkerId" FROM root r JOIN "CoworkerJob" j ON j."organizationId" = $1 AND j."id" = r."id"`, who.orgId, s.jobId) : []
@@ -72,15 +82,32 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
   })
 }
 
+export const NOT_UNDONE = 'That could not be taken back. Everything is as it was before you pressed Undo.'
+/** A line in the talk the person reads, also when a helper did the step: they do not see the talk of a helper. */
+export async function tellPerson(q: Query, job: { organizationId: string; id: string }, text: string, now: Date): Promise<void> {
+  const [root] = await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, job.organizationId, job.id)
+  await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt") VALUES ($1,$2,$3,'note',$4,NULL,$5::timestamptz)`, randomUUID(), job.organizationId, root?.id ?? job.id, text, now.toISOString())
+}
+
 /** The coworker must not go on as if the change still stood. It reads this before its next step, or when the person writes again. */
 export async function tellUndone(q: Query, job: { organizationId: string; id: string }, undoneId: string, now: Date): Promise<void> {
-  const [s] = await q<{ requestKey: string; summary: string }>(`SELECT "requestKey","summary" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, undoneId)
+  const step = async (id: string): Promise<{ requestKey: string; summary: string; undoes: string | null } | undefined> => (await q<{ requestKey: string; summary: string; undoes: string | null }>(`SELECT "requestKey","summary","undoes" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, id))[0]
+  const undone = await step(undoneId)
+  // An undo was itself taken back: the first change stands again, and may be undone once more.
+  const again = Boolean(undone?.undoes)
+  const s = undone?.undoes ? await step(undone.undoes) : undone
   if (!s) return
+  if (again) await q(`UPDATE "CoworkerAction" SET "againAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, undoneId, now.toISOString())
   const [root] = await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, job.organizationId, job.id)
   const add = (jobId: string, step: string | null, text: string): Promise<unknown> => q(
     `INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,$6::jsonb)`,
-    randomUUID(), job.organizationId, jobId, text, now.toISOString(), JSON.stringify({ step, state: 'failed', undone: true }))
+    randomUUID(), job.organizationId, jobId, text, now.toISOString(), JSON.stringify(again ? { step, state: 'done', again: true } : { step, state: 'failed', undone: true }))
   const what = s.summary.slice(0, 300)
+  if (again) {
+    await add(job.id, s.requestKey, `The person put this back as it was after your step: ${what} (step ${s.requestKey}). It counts as done again.`)
+    if (root && root.id !== job.id) await add(root.id, null, `The person put this back: ${what}. It counts as done again.`)
+    return
+  }
   await add(job.id, s.requestKey, `The person took this back: ${what} (step ${s.requestKey}). It counts as not done. Do not do it again unless they ask for it.`)
   if (root && root.id !== job.id) await add(root.id, null, `The person took this back: ${what}. It counts as not done.`)
 }

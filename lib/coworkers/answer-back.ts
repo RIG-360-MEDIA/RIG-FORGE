@@ -37,8 +37,8 @@ export async function takeAnswerBack(db: CoworkerDb, who: Person, jobId: string,
     if (!a) return { ok: false, why: 'already-read' }
     await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '${ASIDE}' || "id" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, actionId)
     await q(
-      `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","createdAt","expiresAt","nowhere")
-       SELECT $3, a."organizationId", a."jobId", left(a."requestKey", strpos(a."requestKey", '${ASIDE}') - 1), a."tool", a."action", a."risk", a."args", a."hash", a."summary", 'waiting', 'question', a."createdAt", $4::timestamptz, a."nowhere" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."id" = $2`,
+      `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","createdAt","expiresAt","nowhere","asked","sameAs","toWhom","stepsLeft")
+       SELECT $3, a."organizationId", a."jobId", left(a."requestKey", strpos(a."requestKey", '${ASIDE}') - 1), a."tool", a."action", a."risk", a."args", a."hash", a."summary", 'waiting', 'question', a."createdAt", $4::timestamptz, a."nowhere", a."asked", a."sameAs", a."toWhom", a."stepsLeft" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."id" = $2`,
       who.orgId, actionId, randomUUID(), new Date(now.getTime() + AGAIN_MS).toISOString())
     await q(`UPDATE "CoworkerJob" SET "status" = 'waiting', "statusReason" = CASE WHEN "status" = 'queued' THEN 'needs-a-yes' ELSE "statusReason" END, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, mine.jobId, now.toISOString())
     await forget(q, who.orgId, mine.jobId, a.result)
