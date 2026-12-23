@@ -104,6 +104,11 @@ SAID = {
         "hi": "उत्तर लिखने वाला अभी उपलब्ध नहीं है। ये सबसे नज़दीकी अंश हैं।",
         "hinglish": "Answer likhne wala abhi available nahi hai. Yeh sabse nazdeeki passages hain.",
     },
+    "which_town": {
+        "en": "What I found counts only in {names}. For which town is your question?",
+        "hi": "जो मिला, वह केवल {names} में लागू है। आपका सवाल किस शहर के लिए है?",
+        "hinglish": "Jo mila, woh sirf {names} me lagu hai. Aapka sawaal kis sheher ke liye hai?",
+    },
     "broken": {
         "en": "Something was not working while I looked this up, so I can not say what the papers hold. Please ask again in a few minutes.",
         "hi": "खोजते समय कुछ काम नहीं कर रहा था, इसलिए मैं नहीं कह सकता कि काग़ज़ों में क्या है। कृपया कुछ मिनट बाद फिर पूछें।",

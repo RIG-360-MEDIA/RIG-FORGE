@@ -204,8 +204,24 @@ class Answerer:
     def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = (),
                tell: Callable[[list[str]], None] | None = None) -> Reply:
         """tell: hears every step of a question that takes several, for the one who waits."""
+        return self._which_town(self._answer(seal, question, here, day, before, tell), [question, *(turn.question for turn in before[-KEEP_TURNS:])], here)
+
+    @staticmethod
+    def _which_town(reply: Reply, said: Sequence[str], here: Place | None) -> Reply:
+        """Rules made for one town are no answer for somebody who never spoke of that town."""
+        law = [page for part in reply.parts for page in (part.based_on or (part.source,)) if page.origin == "law"]
+        towns = list(dict.fromkeys(page.only_in for page in law if page.only_in))
+        words = " ".join([*said, *(name for place in (here, reply.place) if place for name in (place.name, place.not_held))]).lower()
+        if reply.status != "answered" or reply.place is None or not law or any(not page.only_in for page in law) or any(town.lower() in words for town in towns):
+            return reply
+        asked_back = say("which_town", reply.language, names=", ".join(towns))
+        return replace(reply, status="ask", missing="place", text=f"{asked_back}\n\n{reply.text}")
+
+    def _answer(self, seal: str, question: str, here: Place | None, day: str | None, before: Sequence[Turn], tell: Callable[[list[str]], None] | None) -> Reply:
         started, talk = time.monotonic(), before[-KEEP_TURNS:]
         understood = self._understand(question, talk, here)
+        if understood.get("failed"):  # not even the place is known for sure: an answer could be the rule of another town
+            return Reply("no_model", understood["language"], say("broken", understood["language"]), seconds={"understood": round(time.monotonic() - started, 1)}, place=here)
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
         place, named, warnings = self._where(understood, question, here, language)
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
@@ -223,8 +239,6 @@ class Answerer:
             with ThreadPoolExecutor(1) as beside:
                 return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
-        if understood.get("failed") and reply.status == "not_found":  # the question was not understood: nobody may say that nothing is there
-            return _broken(reply, language)
         if self.agent is None or reply.status == "no_model":
             return reply
         if self.agent.limits.second_look and asked.rule and reply.status == "not_found" and not asked.village:

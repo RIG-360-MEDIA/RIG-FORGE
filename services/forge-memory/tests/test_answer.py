@@ -284,3 +284,25 @@ def test_figures_that_hang_on_the_plot_size_start_no_search_for_a_meaning():
         {"words": "| 0 to 100 | 1.5 |", "source": 1, "text": "Up to 100: 1.5."}, {"words": "| 101 to 300 | 2.0 |", "source": 1, "text": "101 to 300: 2.0."}]}
     finder = StandFinder([hit(1, "| Plot | F.A.R. |\n|---|---|\n| 0 to 100 | 1.5 |\n| 101 to 300 | 2.0 |", kind="table")])
     assert reply(finder, StandModel(two)).status == "ask" and len(finder.asked) == 1
+
+
+def test_rules_of_one_town_only_are_no_answer_for_who_never_named_it():
+    town_rule = hit(only_in="Oldtown")
+    said = says("At least 3 m.", "front setback shall not be less than 3 m")
+    got = reply(StandFinder([town_rule]), StandModel(said))
+    assert got.status == "ask" and got.missing == "place" and "Oldtown" in got.text.splitlines()[0] and got.parts
+    got = reply(StandFinder([town_rule]), StandModel(said), question="how much front setback in Oldtown?")
+    assert got.status == "answered"
+    got = reply(StandFinder([town_rule, hit(2)]), StandModel({**said, "parts": [*said["parts"], {**said["parts"][0], "source": 2}]}))
+    assert got.status == "answered"  # a rule for everywhere stands beside it
+
+
+def test_a_question_that_was_not_understood_gets_no_answer():
+    class Half(StandModel):
+        def ask(self, system, question, form, *, longest=1500):
+            if "language" in form["properties"]:
+                raise NoAnswer("cut off")
+            return super().ask(system, question, form, longest=longest)
+
+    got = reply(StandFinder([hit()]), Half(says("At least 3 m.", "front setback shall not be less than 3 m")))
+    assert got.status == "no_model" and not got.parts and "not working" in got.text
