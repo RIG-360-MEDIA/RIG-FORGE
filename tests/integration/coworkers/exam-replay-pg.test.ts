@@ -22,7 +22,7 @@ let t: TestDb
 before(async () => { if (!skip) t = await freshDatabase({ withForge: true }) })
 after(async () => { if (!skip) await t.close() })
 const TODAY = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
-const TABLES = ['CoworkerJob', 'CoworkerAction', 'CoworkerModelCall', 'CoworkerRecord', 'CoworkerMessage', 'CoworkerNote'] as const
+const TABLES = ['CoworkerJob', 'CoworkerAction', 'CoworkerModelCall', 'CoworkerRecord', 'CoworkerMessage', 'CoworkerNote', 'CoworkerSetup', 'CoworkerJobSetup'] as const
 const everything = async (): Promise<string[]> => Promise.all(TABLES.map(async (n) => JSON.stringify(await t.q(`SELECT md5(COALESCE(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM "${n}" x`))))
 /** The tool texts and rules a new release would bring. */
 const newWords = (id: string) => (crew: Crew): void => { const tool = crew.registry.list().find((x) => x.id === id)!; for (const a of Object.values(tool.actions)) Object.assign(a, { describe: `${a.describe} New.` }) }
@@ -109,7 +109,7 @@ test('the replay finds the jobs that would now be told something different, and 
 
 test('a step that is gone is found too, and only the last jobs are looked at', { skip }, async () => {
   const id = (await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "coworkerId" = 'w05' AND "status" = 'done' AND "parentJobId" IS NULL LIMIT 1`))[0]!.id
-  await t.q(`UPDATE "CoworkerModelCall" SET "requestKey" = $2 WHERE "id" = (SELECT "id" FROM "CoworkerModelCall" WHERE "jobId" = $1 ORDER BY "createdAt" DESC LIMIT 1)`, id, `gone-${randomUUID()}`)
+  await t.q(`UPDATE "CoworkerModelCall" SET "requestKey" = $2 WHERE "id" = (SELECT "id" FROM "CoworkerModelCall" WHERE "jobId" = $1 AND "requestKey" ~ '^t[0-9]+$' ORDER BY "createdAt" DESC LIMIT 1)`, id, `gone-${randomUUID()}`)
   const r = await replay(t.prisma)
   assert.deepEqual(r.odd.map((x) => x.job), [id], replayText(r))
   assert.equal((await replay(t.prisma, { most: 1 })).jobs, Number((await t.q<{ n: bigint }>(`WITH r AS (SELECT "id" FROM "CoworkerJob" WHERE "parentJobId" IS NULL AND "status" = 'done' ORDER BY "updatedAt" DESC, "id" LIMIT 1) SELECT count(*) AS n FROM "CoworkerJob" j WHERE j."id" IN (SELECT "id" FROM r) OR (j."parentJobId" IN (SELECT "id" FROM r) AND j."status" = 'done')`))[0]!.n))

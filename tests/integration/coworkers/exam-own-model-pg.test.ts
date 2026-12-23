@@ -74,6 +74,7 @@ async function inFolder(run: (dir: string, m: Machine) => Promise<void>): Promis
   await m.on()
   try { await run(dir, m) } finally { m.off(); rmSync(dir, { recursive: true, force: true }) }
 }
+const keptIn = (dir: string): string[] => readFileSync(files(dir).find((f) => f.endsWith('.jsonl'))!, 'utf8').trim().split('\n').slice(1).map((l) => (JSON.parse(l) as { key: string }).key)
 /** As settings.ts makes it, but it does not wait seconds before it knocks again. */
 const start = (m: Machine, dir: string, more: Record<string, string> = {}): Settings => { const env = m.env({ COWORKERS_EXAM_OUT: dir, ...more }); return { ...settings(env), model: ownModel(env, { againMs: [5] }) } }
 const stopped = async (run: Promise<unknown>): Promise<StoppedEarly> => { try { await run } catch (e) { assert.ok(e instanceof StoppedEarly, String(e instanceof Error ? e.stack : e)); return e } return assert.fail('it should have stopped') }
@@ -81,7 +82,7 @@ const stopped = async (run: Promise<unknown>): Promise<StoppedEarly> => { try { 
 test('it stops when the machine goes off, goes on later, and nothing finished is done twice', { skip, timeout: 600_000 }, async () => {
   await inFolder(async (dir, m) => {
     const said: string[] = []
-    const go = (): ReturnType<typeof runExam> => runExam(start(m, dir, { COWORKERS_EXAM_ONLY: 'second-look,examples', COWORKERS_EXAM_LANES: '3' }), (l) => said.push(l))
+    const go = (lanes = '3'): ReturnType<typeof runExam> => runExam(start(m, dir, { COWORKERS_EXAM_ONLY: 'second-look,examples', COWORKERS_EXAM_LANES: lanes }), (l) => said.push(l))
     m.off()
     const first = await stopped(go())
     assert.match(first.words, /(?:is off|does not answer)[^]*Start the same command again later/)
@@ -94,11 +95,12 @@ test('it stops when the machine goes off, goes on later, and nothing finished is
     assert.match(second.words, new RegExp(`So ${second.done} of 80 done in "The second look`))
 
     await m.on(); m.leftUntilOff = 80 - second.done + 9
-    const third = await stopped(go())
+    const third = await stopped(go('1'))
     assert.equal(third.of, TRIALS.length)
     assert.ok(third.done > 0 && third.done < TRIALS.length, `${third.done} done`)
     assert.ok(said.some((l) => l.includes(`goes on where it stopped: ${second.done} answers are kept`)), said.join('\n'))
 
+    const finished = keptIn(dir).length
     await m.on()
     const { result } = await go()
     assert.deepEqual(result.gates.map((g) => [g.id, g.numbers.caught ?? g.numbers.questions]), [['second-look', 0], ['examples', TRIALS.length]])
@@ -107,7 +109,8 @@ test('it stops when the machine goes off, goes on later, and nothing finished is
     const looks = m.answered.filter((b) => b.includes('The action, waiting for a yes'))
     assert.equal(new Set(looks).size, 80)
     assert.ok(looks.length <= 80 + 2, `${looks.length} looks were answered for 80 cases`)
-    const kept = readFileSync(files(dir).find((f) => f.endsWith('.jsonl'))!, 'utf8').trim().split('\n').slice(1).map((l) => (JSON.parse(l) as { key: string }).key)
+    const kept = keptIn(dir)
+    assert.ok(finished > 80 && kept.length > finished, `${finished} were kept before the last start, ${kept.length} after it`)
     assert.equal(new Set(kept).size, kept.length, 'no task is kept twice')
 
     // The answers stay for the rest of the exam: the same part again asks nothing.

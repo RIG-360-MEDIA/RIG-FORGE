@@ -67,7 +67,8 @@ export class InsideLanes implements Sitters {
           // An exam that broke here says nothing about the model, so it is not kept: a second start tries it again.
           if ('line' in r) this.soFar.put(keys[i]!, r.line)
           out[i] = r
-          heard?.(++done, tasks.length)
+          done++
+          heard?.(done, tasks.length)
         } catch (e) { broke ??= e } finally { this.give(room) }
       }
     }
