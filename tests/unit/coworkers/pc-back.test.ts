@@ -3,7 +3,7 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { backOf, fitting, undoOf, type BackStep } from '../../../lib/coworkers/pc-back'
+import { backOf, fitting, sinceLeft, undoOf, type BackStep } from '../../../lib/coworkers/pc-back'
 
 const move = (from: string, to: string, seen: string) => ({ from, to, seen })
 const go = (steps: BackStep[], now: Record<string, string>, copies: string[] = []) => fitting(steps, new Map(Object.entries(now)), new Set(copies))
@@ -12,7 +12,18 @@ test('a chain of moves comes apart backwards, and only the ones that were done',
   const args = { files: [move('b', 'c', '2'), move('a', 'b', '1'), move('x', 'y', '3')] }
   assert.deepEqual(backOf('move', args, { done: 2, notDone: [{ number: 3, why: 'x' }] }).steps.map((s) => [s.path, s.to]), [['b', 'a'], ['c', 'b']])
   assert.equal(undoOf('move', args, { done: 2, notDone: [{ number: 3, why: 'x' }] }), undefined, 'a part is no way back')
-  assert.deepEqual(undoOf('move', { files: args.files.slice(0, 2) }, { done: 2, notDone: [] }), { tool: 'pc', action: 'move', args: { files: [{ from: 'b', to: 'a', seen: '1' }, { from: 'c', to: 'b', seen: '2' }] } })
+  assert.deepEqual(undoOf('move', { files: args.files.slice(0, 2) }, { done: 2, notDone: [] }), { still: [{ path: 'b', seen: '1' }, { path: 'a', seen: '' }, { path: 'c', seen: '2' }], tool: 'pc', action: 'move', args: { files: [{ from: 'b', to: 'a', seen: '1' }, { from: 'c', to: 'b', seen: '2' }] } })
+})
+
+test('what changed since is told by its place; nothing changed is nothing', () => {
+  const left = [{ path: 'C:\\W\\b', seen: '1' }, { path: 'C:\\W\\a', seen: '' }]
+  const at = (o: Record<string, string>) => sinceLeft(left, new Map(Object.entries(o)))
+  assert.equal(at({ 'c:\\w\\B': '1', 'C:\\W\\a': '' }), null)
+  assert.equal(at({ 'C:\\W\\b': '1' }), null)
+  assert.equal(at({}), 'C:\\W\\b is no longer there.')
+  assert.equal(at({ 'C:\\W\\b': '2', 'C:\\W\\a': '5' }), 'C:\\W\\b was changed; something else stands at C:\\W\\a now.')
+  const many = Array.from({ length: 9 }, (_, i) => ({ path: `f${i}`, seen: '1' }))
+  assert.match(sinceLeft(many, new Map())!, /f4 is no longer there; and 4 more\.$/)
 })
 
 test('without the exact version nothing is promised', () => {

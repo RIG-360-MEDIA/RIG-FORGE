@@ -206,7 +206,7 @@ test('what is found carries the label of the job, and what a helper read is reac
   }, { more: () => [...sheets(), ...resultTools(t.db)] })
   const { jobId } = await w.job()
   await w.drain()
-  assert.equal((await w.row(jobId)).status, 'done')
+  assert.equal((await w.row(jobId)).status, 'done', w.faults.join('\n'))
   const rows = await t.q<{ requestKey: string; status: string; reason: string | null; result: { text?: string; found?: number } }>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'results' ORDER BY "requestKey"`, jobId)
   assert.ok(rows.some((r) => r.result?.text?.includes('area is 450')))
   assert.ok((await w.row(jobId)).label >= 2, 'the private mail set it, and nothing took it down')

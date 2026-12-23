@@ -47,12 +47,29 @@ export function backOf(action: string, args: unknown, result: unknown): { steps:
 
 export const plain = ({ how, path, to, copy, seen }: Back): Back => ({ how, path, to, copy, seen })
 /** For the "Undo" of one step: the whole of it or nothing, with the tool that already does this where there is one. */
-export function undoOf(action: string, args: unknown, result: unknown): { tool: string; action: string; args: unknown } | undefined {
+export function undoOf(action: string, args: unknown, result: unknown): { tool: string; action: string; args: unknown; still: Place[] } | undefined {
   const b = backOf(action, args, result)
   if (!b.whole || b.steps.length === 0) return undefined
-  if (b.steps.every((s) => s.how === 'move')) return { tool: 'pc', action: 'move', args: { files: b.steps.map((s) => ({ from: s.path, to: s.to, seen: s.seen })) } }
-  if (b.steps.every((s) => s.how === 'bin')) return { tool: 'pc', action: 'bin', args: { files: b.steps.map((s) => ({ path: s.path, seen: s.seen })) } }
-  return { tool: 'undo', action: 'back', args: { files: b.steps.map(plain) } }
+  const still = leftAs(b.steps)
+  if (b.steps.every((s) => s.how === 'move')) return { still, tool: 'pc', action: 'move', args: { files: b.steps.map((s) => ({ from: s.path, to: s.to, seen: s.seen })) } }
+  if (b.steps.every((s) => s.how === 'bin')) return { still, tool: 'pc', action: 'bin', args: { files: b.steps.map((s) => ({ path: s.path, seen: s.seen })) } }
+  return { still, tool: 'undo', action: 'back', args: { files: b.steps.map(plain) } }
+}
+
+/** A place on the PC and what stands there: the seen value, `folder`, or nothing at all. */
+export interface Place { path: string; seen: string }
+/** How the change left every place it touched. `steps` is newest first, so the last word on a place is the first one here. */
+function leftAs(steps: readonly BackStep[]): Place[] {
+  const out = new Map<string, Place>()
+  const put = (path: string, seen: string): void => { if (!out.has(path.toLowerCase())) out.set(path.toLowerCase(), { path, seen }) }
+  for (const s of steps) { put(s.path, s.seen); if (s.to !== null) put(s.to, '') }
+  return [...out.values()]
+}
+/** What is different now, for the person, or null. An undo may never touch what somebody did since. */
+export function sinceLeft(left: readonly Place[], now: ReadonlyMap<string, string>): string | null {
+  const is = new Map([...now].map(([p, s]) => [p.toLowerCase(), s]))
+  const odd = left.flatMap((l) => { const s = is.get(l.path.toLowerCase()) ?? ''; return s === l.seen ? [] : [s === '' ? `${l.path} is no longer there` : l.seen === '' ? `something else stands at ${l.path} now` : `${l.path} was changed`] })
+  return odd.length === 0 ? null : `${odd.slice(0, 5).join('; ')}${odd.length > 5 ? `; and ${odd.length - 5} more` : ''}.`
 }
 
 /**

@@ -82,7 +82,7 @@ export function appTools(sender: CommandSender, more: ToolDef['actions'] = {}): 
         run: async (a, ctx) => ({ result: await ask(sender, ctx, 'apps.click', a, false, z.object({ pressed: z.string() })), label: 'private', outsideText: false }),
       }),
       press: defineAction({
-        returns: all({ pressed: T }),
+        returns: all({ pressed: T }), passing: ['window', 'key'], passingAfterNo: ['seen'],
         risk: 'S', describe: 'Press a button that does something, such as Send or Save. Look first: the yes covers exactly what the window shows.', args: pressArgs,
         summary: (a) => `Press "${a.control}" in ${a.program} ("${a.title.slice(0, 120)}")`,
         refuse: (a) => controlRefusal({ text: a.control }) ?? (Object.keys(a.filled).some((l) => fieldKind({ type: 'text', label: l }) === 'secret') ? 'N02' : null),

@@ -75,6 +75,7 @@ test('each kind of change is taken back with one press, and the PC is just as it
     assert.deepEqual(pc.all(), before_, `${action} is taken back`)
   }
   assert.deepEqual(pc.bin, [W('a2.txt'), W('bill new.txt')], 'only what was new went to the Windows bin')
+  assert.deepEqual(w.faults, [], 'every way back says how the change left things')
   assert.equal(pc.heard.find((h) => h.what === 'pc.move')?.by, 'Research', 'the PC can say who is working there')
 })
 
@@ -84,10 +85,12 @@ test('a file somebody changed since is never touched by an undo', { skip }, asyn
   const { w, pc, rows, through, undo, fail } = await world((h) => (h.turn === 1 ? [now] : 'Ready.'))
   pc.put(W('a.txt'), 'one')
   const cases: Array<[string, () => unknown, string, string]> = [
-    ['move', () => ({ files: [{ from: W('a.txt'), to: W('b.txt'), seen: pc.seen(W('a.txt')) }] }), W('b.txt'), 'file-changed'],
-    ['copy', () => ({ files: [{ from: W('b.txt'), to: W('c.txt'), seen: pc.seen(W('b.txt')) }] }), W('c.txt'), 'file-changed'],
-    ['save', () => ({ file, name: 'bill.txt', path: W('d.txt') }), W('d.txt'), 'file-changed'],
-    ['replace', () => ({ file, name: 'bill.txt', path: W('b.txt'), seen: pc.seen(W('b.txt')) }), W('b.txt'), 'file-changed'],
+    ['move', () => ({ files: [{ from: W('a.txt'), to: W('b.txt'), seen: pc.seen(W('a.txt')) }] }), W('b.txt'), 'changed-since'],
+    // Somebody put another file in the old place meanwhile.
+    ['move', () => ({ files: [{ from: W('b.txt'), to: W('b9.txt'), seen: pc.seen(W('b.txt')) }] }), W('b.txt'), 'changed-since'],
+    ['copy', () => ({ files: [{ from: W('b.txt'), to: W('c.txt'), seen: pc.seen(W('b.txt')) }] }), W('c.txt'), 'changed-since'],
+    ['save', () => ({ file, name: 'bill.txt', path: W('d.txt') }), W('d.txt'), 'changed-since'],
+    ['replace', () => ({ file, name: 'bill.txt', path: W('b.txt'), seen: pc.seen(W('b.txt')) }), W('b.txt'), 'changed-since'],
     ['folder', () => ({ path: W('2026') }), W('2026\\note.txt'), 'folder-not-empty'],
   ]
   for (const [action, args, touched, why] of cases) {
@@ -100,10 +103,14 @@ test('a file somebody changed since is never touched by an undo', { skip }, asyn
     const [done] = await rows(jobId)
     pc.put(touched, 'the person worked on this')
     const mine = pc.all()
+    const heard = pc.heard.length
     await undo(done!.id)
     assert.deepEqual(pc.all(), mine, `${action}: the work of the person stays`)
     const u = await fail(done!.id)
     assert.deepEqual([u.status, u.reason], ['failed', why], action)
+    // The person reads what is different now, and the PC was not even asked to change something.
+    if (why === 'changed-since') { assert.ok(JSON.stringify(u.result).includes(JSON.stringify(touched).slice(1, -1)), JSON.stringify(u.result)); assert.ok(!pc.heard.slice(heard).some((h) => ['pc.move', 'pc.bin', 'pc.back'].includes(h.what)), action) }
+    assert.deepEqual(w.faults, [])
   }
 })
 

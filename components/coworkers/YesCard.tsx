@@ -77,6 +77,7 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, showGoal
       {showGoal && <p className="mt-1 text-[13px] text-[color:var(--soft)]">The job: <Plain text={card.goal} /></p>}
       {card.task && card.task !== card.goal && <p className="mt-1 text-[13px] text-[color:var(--soft)]">What {card.coworker} was told: <Plain text={card.task} /></p>}
       {card.repeat && <p role="alert" className="mt-3 text-sm font-semibold">This was already asked for, or may already have been done, in this job. Doing it again may do it twice.</p>}
+      {card.samePerson && <p role="note" className="mt-3 text-sm font-semibold">Something was already prepared or sent to the same person in this job. Check that this is not the same message again.</p>}
       <div className="mt-2.5" aria-label="What will be done"><Details value={card.details} /></div>
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
       {blocked && <p className="mt-3 text-sm text-[color:var(--soft)]">This needs your fingerprint, face or PIN. Add this device first; it takes a moment.</p>}

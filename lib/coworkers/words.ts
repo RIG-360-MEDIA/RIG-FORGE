@@ -226,17 +226,29 @@ export const youAnswered = (name: string, question: string, guess: string, answe
 /** The person wrote while helpers work: the one that leads goes on without waiting for them. */
 export const stillWorking = (helpers: readonly string[]): string => `The person wrote something new while these coworkers still work for you. They have read it too:\n${helpers.map((h) => `- ${h}`).join('\n')}\nIf one of them is no longer needed, stop it with team__stop. To answer the person now, just write. After that you get the coworkers' results.`
 
-/** From half of its steps on it hears how many are gone, so the last ones go into the result and not into more reading. */
-export function stepsNote(used: number, all: number): string {
+/** From half of its steps on it hears how many are gone, so the last ones go into the result and not into more reading. `left`: of the job as a whole, when that runs out first. */
+export function stepsNote(used: number, all: number, left: number | null = null): string {
+  if (left !== null && left < all - used && left <= JOB_ENDS_SOON) return `This job may take only ${left} more step${left === 1 ? '' : 's'}. Bring it to an end now: make the result with what you have, and say what is missing.`
   if (used * 2 < all) return ''
   return used * 5 >= all * 4 ? `${used} of ${all} steps are used. Bring it to an end now: make the result with what you have, and say what is missing.` : `${used} of ${all} steps are used.`
 }
+
+const JOB_ENDS_SOON = 15
+/** After many rounds of reading in a row. What stands only in a result is lost when the talk is shortened. */
+export const READ_LONG = (rounds: number): string => `You have only read for ${rounds} rounds. Before you read more, write two to five lines beside your next call: what you know now, with the step ids, and what is still missing. If nothing is missing, make the result.`
+export const FINDING_FIRST = 'Not asked yet. You have read things, but the person does not know what you found. Write in one to three lines what you found, as text beside the question, and ask again.'
+export const CALL_IN_CIRCLES = 'Your last tool call began to repeat the same text again and again, so it was ended and did not run. Send it again without the repeats, with less at once.'
+export const NOT_SHOWN = (what: string, none: string): string => `Not marked as done: "${what.slice(0, 120)}". The record shows ${none}. Do it first. If it cannot be done, mark it as not-possible and say why.`
+export const newTools = (came: readonly string[], gone: readonly string[]): string => `Your tools have changed.${came.length > 0 ? ` New: ${came.join(', ')}.` : ''}${gone.length > 0 ? ` Not there any more: ${gone.join(', ')}.` : ''}`
+export const GO_ON_LONGER = 'You have used the steps for one stretch, and you were still finding new things, so you may go on for a while. Bring it to an end soon.'
+/** Stopped by a limit and not by a fault: the person can let it go on. */
+export const CAN_CARRY_ON: readonly string[] = ['too-many-turns', 'job-out-of-steps'].map((w) => REASONS[w]!)
 
 /** A call that was cut off did not run, and nothing else would tell the model. */
 export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
 export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; nowhere?: readonly string[]; unproved?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; script?: string | null; nowhere?: readonly string[]; unproved?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -247,6 +259,7 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('You were also told this while you worked. Is each one done?', (o.later ?? []).map((l) => cut(l, 400)))}${
     list('Your coworkers assumed this, because nobody could answer them. Check it if you can, or tell the person:', o.assumed ?? [])}${
     list('Your answer says this, but the record does not show it:', o.false)}${
+    o.script ? `\n${o.script}` : ''}${
     o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
     list('These figures stand in nothing you read, and nobody wrote them. Look each one up now, show the sum it comes from, or say in your answer that you have not checked it:', o.nowhere ?? [])}${
     list('Your plan says it is finished when this is so, and no step shows it yet. Do it or look it up now, then give in `proof` of job__finish the step that shows it. If it cannot be shown, say so in your answer:', o.unproved ?? [])}${

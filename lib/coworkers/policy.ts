@@ -17,20 +17,22 @@ export interface PolicyInput {
   allowRule: boolean
   /** The same change or send was already asked for, done, or may have been done, in this job. */
   repeat: boolean
+  /** Another send to one of the same people was already asked for in this job. */
+  samePerson?: boolean
   seniorUserId: string | null
 }
 
 export type PolicyDecision =
   | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' }
   /** `question` and `plan` come from the gate itself: the coworker asks the person something, or shows the plan first. */
-  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
+  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'same-person' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
   | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'site-resting' }
 
 export function decide(i: PolicyInput): PolicyDecision {
   if (i.refusal) return { kind: 'refuse', why: i.refusal }
   if (!RISKS.includes(i.risk)) return { kind: 'refuse', why: 'unknown-risk' }
   const senior = i.seniorUserId
-  if (i.risk === 'S' || i.risk === 'X') return { kind: 'ask', why: i.repeat ? 'repeat' : i.risk === 'S' ? 'send' : 'delete', needsStepUp: true, seniorUserId: senior }
+  if (i.risk === 'S' || i.risk === 'X') return { kind: 'ask', why: i.repeat ? 'repeat' : i.risk === 'X' ? 'delete' : i.samePerson ? 'same-person' : 'send', needsStepUp: true, seniorUserId: senior }
   // Something leaves for outside the firm: treated as a send whatever the tool's label says.
   if (i.risk === 'C' && i.outsideFirm) return { kind: 'ask', why: i.repeat ? 'repeat' : 'send', needsStepUp: true, seniorUserId: senior }
   if (senior) return { kind: 'ask', why: 'senior', needsStepUp: true, seniorUserId: senior }

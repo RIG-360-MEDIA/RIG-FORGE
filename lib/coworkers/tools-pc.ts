@@ -14,7 +14,7 @@ import { keep, MAX_FILE, openFile, shortName } from './files'
 import type { CommandSender } from './link'
 import { all, FILE, list, N, T, YES } from './gives'
 import { appeared, several } from './look-back'
-import { undoOf } from './pc-back'
+import { sinceLeft, undoOf } from './pc-back'
 import { defineAction, NotDoneError, type LookContext, type LookedBack, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const PART = 512 * 1024
@@ -37,6 +37,23 @@ export async function askPc<T>(sender: CommandSender, ctx: ToolContext, what: st
   if (out.success) return out.data
   if (effect) throw new Error('unreadable-answer')
   throw new NotDoneError('unreadable-answer')
+}
+const PLACES_A_CALL = 250
+/** How these places stand now: the seen value, `folder`, or empty for nothing there. */
+export async function placesNow(sender: CommandSender, ctx: ToolContext, paths: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const want = [...new Set(paths)]
+  for (let i = 0; i < want.length; i += PLACES_A_CALL) {
+    const r = await askPc(sender, ctx, 'pc.now', { paths: want.slice(i, i + PLACES_A_CALL), copies: [], sums: false }, false, z.object({ files: z.array(z.object({ path: z.string(), seen: z.string() })) }))
+    for (const f of r.files) out.set(f.path, f.seen)
+  }
+  return out
+}
+const leftShape = z.array(z.object({ path: z.string(), seen: z.string() })).min(1)
+/** Before an undo: is everything still as the coworker left it? */
+export const changedOnPc = (sender: CommandSender) => async (still: unknown, _args: unknown, ctx: ToolContext): Promise<string | null> => {
+  const left = leftShape.parse(still)
+  return sinceLeft(left, await placesNow(sender, ctx, left.map((l) => l.path)))
 }
 /** The answer to a list of files, whether it came at once or after long work. */
 export function manyOutcome(action: string, args: unknown, result: z.infer<typeof manyDone>): ToolOutcome {
@@ -68,8 +85,9 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
   }
   const withUndo = (action: string, args: unknown, result: unknown): ToolOutcome => { const undo = undoOf(action, args, result); return { result, ...changed, ...(undo ? { undo } : {}) } }
   /** A list of files: at once, or when long work has ended. */
+  const changedSince = changedOnPc(cfg.sender)
   const long = <A extends { files: readonly unknown[] }>(action: 'copy' | 'move' | 'bin', look: (a: A, ctx: LookContext) => Promise<LookedBack>) => ({
-    returns: MANY_GIVES,
+    returns: MANY_GIVES, ...(action === 'copy' ? {} : { changedSince }),
     run: async (a: A, ctx: ToolContext) => manyOutcome(action, a, await ask(ctx, `pc.${action}`, a, true, manyDone)),
     late: (a: A, said: unknown) => manyOutcome(action, a, manyDone.parse(said)),
     check: (a: A, ctx: LookContext) => longEnd(cfg.db, ctx, Date.now(), () => look(a, ctx)),
@@ -132,7 +150,7 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
         check: async (a, ctx) => { const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.file)); return f ? appeared((await at(ctx, [a.path]))[0]?.bytes === f.bytes.length, ctx) : { happened: 'unknown' } },
       }),
       replace: defineAction({
-        returns: all({ replaced: T, bytes: N, seen: T, copy: T, keptUntil: T }),
+        returns: all({ replaced: T, bytes: N, seen: T, copy: T, keptUntil: T }), passingAfterNo: ['seen'],
         risk: 'C', describe: 'Write a file of this job over one on the PC. The old one is kept there for 30 days, and undo.back puts it back.', args: replaceArgs, summary: (a) => `Write ${a.name} over ${a.path}. The old one is kept for 30 days`, place: (a) => a.path.slice(0, a.path.lastIndexOf('\\')),
         run: async (a, ctx) => {
           const f = await bring(a, ctx)

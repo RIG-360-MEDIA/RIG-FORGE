@@ -9,6 +9,8 @@ export class ProgressWatch {
   private readonly results = new Set<string>()
   private circles = false
   private stale = 0
+  /** Steps that brought something new. */
+  gained = 0
 
   /** A result that changes counts as progress. Returns a hint for the model, or null. */
   note(name: string, args: string, result: string, ok: boolean): string | null {
@@ -19,6 +21,7 @@ export class ProgressWatch {
     const fresh = ok && !this.results.has(`${name}\n${result}`)
     this.results.add(`${name}\n${result}`)
     this.stale = fresh ? 0 : this.stale + 1
+    if (fresh) this.gained += 1
     if (times >= SAME.hint) {
       return ok
         ? `You already did exactly this ${times - 1} time${times > 2 ? 's' : ''} and got the same. Use what you have, take another step, or finish.`

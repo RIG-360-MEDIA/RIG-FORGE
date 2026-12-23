@@ -79,7 +79,7 @@ export function windowActions(cfg: WindowConfig): ToolDef['actions'] {
       },
     }),
     pressat: defineAction({
-      returns: all({ pressed: T }),
+      returns: all({ pressed: T }), passing: ['window'], passingAfterNo: ['picture', 'x', 'y', 'spot'],
       risk: 'S', describe: 'Press at a place without a named button. The person sees the picture with a mark there. Take window, x, y and spot from apps.point.',
       args: z.strictObject({ window, program, title, picture, x: place, y: place, spot: z.string().max(20), what: z.string().trim().min(1).max(200).describe('What stands there, in the words of the picture') }),
       summary: (a) => `Press at the marked place ("${a.what}") in ${a.program} ("${a.title.slice(0, 120)}")`,

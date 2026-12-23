@@ -20,6 +20,7 @@ import type { AskReader } from './reader'
 import { Runner } from './runner'
 import { Schedules } from './schedules'
 import { socialDoor } from './social'
+import { cleanSetups } from './setup-kept'
 import { Shown } from './shown'
 import { Skills } from './skills'
 import { staffOf } from './staff'
@@ -100,8 +101,8 @@ export function assemble(p: WorkerParts): Crew {
     return lines.get(machine)!
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
-  const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db) }, onError: p.onError,
+  const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
+    jobsOnly: i > 0, db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await db.tx((q) => cleanSetups(q, new Date())) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const ear = new Ear(db, p.speech ?? null, p.onError)
