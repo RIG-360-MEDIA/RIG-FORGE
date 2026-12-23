@@ -8,6 +8,7 @@ import { all, list, maybe, N, T, YES } from './gives'
 import type { KeptPages } from './kept'
 import type { PageOpener } from './open-page'
 import { wasSeen } from './page-kind'
+import { PLANTED_NOTE, withoutOrders } from './planted'
 import { quoteIn } from './quotes'
 import { KINDS, readFor, type AskReader } from './reader'
 import type { RefusalId } from './refusals'
@@ -58,12 +59,18 @@ export function askMailAction(o: { read: (ctx: ToolContext, id: string) => Promi
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} in ${a.messages.length} email${a.messages.length === 1 ? '' : 's'}`,
     run: async (a, ctx) => {
       const mails: Mail[] = []
-      for (const id of new Set(a.messages)) mails.push(await o.read(ctx, id))
+      let planted = false
+      for (const id of new Set(a.messages)) {
+        const m = await o.read(ctx, id)
+        const t = withoutOrders(m.text)
+        planted ||= t.found.length > 0
+        mails.push({ ...m, text: t.text })
+      }
       const r = await readFor(o.ask, ctx, mails.map((m, i) => `Email ${i + 1}\n${m.text}`).join('\n\n'), a.questions)
       const from = (quote: string | null): string | null => (quote === null ? null : mails.find((m) => quoteIn(quote, m.text))?.id ?? null)
       return {
         // A quote that runs over two emails belongs to neither, so its answer falls away.
-        result: { answers: r.answers.map((x) => { const message = from(x.quote); return message ? { ...x, message } : { ...x, answer: null, quote: null, message: null } }), read: mails.length, notes: [...notes(r), 'Only the short preview of each email was read.'] },
+        result: { answers: r.answers.map((x) => { const message = from(x.quote); return message ? { ...x, message } : { ...x, answer: null, quote: null, message: null } }), read: mails.length, notes: [...notes(r), 'Only the short preview of each email was read.', ...(planted ? [PLANTED_NOTE] : [])] },
         label: 'private', outsideText: true, cover: { opened: mails.map((m) => ({ id: m.id, name: m.name, kind: 'email' as const })) },
       }
     },

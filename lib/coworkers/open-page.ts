@@ -2,6 +2,7 @@
 import { OutboundError, type OutboundRequest, type OutboundResponse } from './outbound'
 import { kindNote, pageKind, type PageKind } from './page-kind'
 import { pageText } from './page-text'
+import { LEFT_OUT, PLANTED_NOTE, withoutOrders } from './planted'
 import { NotDoneError } from './tools'
 
 export type Fetcher = (address: string, req?: OutboundRequest) => Promise<OutboundResponse>
@@ -16,7 +17,8 @@ const MAX_PDF = 15 * 1024 * 1024
 const WHY: Partial<Record<OutboundError['why'], string>> = { 'not-found': 'no-such-site', 'too-large': 'page-too-large', timeout: 'page-too-slow', 'inside-address': 'inside-address' }
 
 export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean }): PageOpener {
-  return async (address, signal) => {
+  return async (address, signal) => clean(await open(address, signal))
+  async function open(address: string, signal: AbortSignal): Promise<Opened> {
     let res: OutboundResponse
     try {
       res = await o.fetcher(address, { signal, maxBytes: o.readPdf ? MAX_PDF : MAX_PAGE, headers: { accept: 'text/html,application/pdf;q=0.9,text/plain;q=0.9,*/*;q=0.1' } })
@@ -45,6 +47,14 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
       notes: [p.hiddenText ? 'This page also holds text that visitors cannot see. It was left out.' : '', p.text.length < 200 && kind !== 'blank' ? 'Very little text: the page may need a real browser.' : '', kindNote(kind) ?? ''].filter(Boolean),
     }
   }
+}
+
+/** Words that speak to an AI program go out here, before anything is kept, shown or watched. */
+function clean(p: Opened): Opened {
+  const [text, title] = [withoutOrders(p.text), withoutOrders(p.title)]
+  const links = p.links.map((l) => ({ ...l, text: withoutOrders(l.text).text }))
+  if (text.found.length === 0 && title.found.length === 0 && !links.some((l) => l.text.includes(LEFT_OUT))) return p
+  return { ...p, text: text.text, title: title.text, links, notes: [...p.notes, PLANTED_NOTE] }
 }
 
 function readable(html: string, address: string, calm?: boolean): ReturnType<typeof pageText> {
