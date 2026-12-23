@@ -139,6 +139,11 @@ SAID = {
         "hi": "पन्ना {page} का एक आँकड़ा स्कैन में साफ़ नहीं है। पन्ने की तस्वीर पर जाँचें।",
         "hinglish": "Page {page} ka ek figure scan me saaf nahi hai. Page ki photo par check karein.",
     },
+    "limit": {
+        "en": "Mind the limit in the rule on page {page}: “{words}”.",
+        "hi": "पन्ना {page} के नियम की सीमा पर ध्यान दें: “{words}”।",
+        "hinglish": "Page {page} ke niyam ki limit par dhyan dein: “{words}”.",
+    },
     "draft": {
         "en": "There is also a draft that is not in use here: {paper}.",
         "hi": "एक मसौदा भी है, जिसका यहाँ उपयोग नहीं हुआ: {paper}।",

@@ -272,6 +272,19 @@ def _really_from(words: str, named: Hit, sources: Sequence[Hit]) -> Hit:
     return others[0] if len(others) == 1 else named
 
 
+LIMIT = re.compile(r"(?:[^\s.;:|]+\s+){0,2}\b(?:up\s?to|above|below|over|under|within|beyond|exceed(?:s|ing)?|(?:less|more|greater|higher|lower)\s+than|at\s+least)\s+"
+                   r"(?!(?:section|rule|clause|regulation|chapter|part|table|schedule|act)\b)(?:[^\s.;:|\d]+\s+){0,2}(\d[\d,]*(?:\.\d+)?)(?:\s*[^\W\d]+\.?\d?){0,2}", re.I)
+
+
+def limits_left_out(part: Part, told: str) -> list[str]:
+    """Limits that stand in the copied sentence ("on plots up to 100 m2") while no figure of the whole answer, or of the question, speaks of them.
+    Only for sentences: a row of a table is full of figures of other cases."""
+    if "|" in part.words or part.source.kind == "sum":
+        return []
+    known = _figures(told)
+    return [" ".join(limit.group(0).split()) for limit in LIMIT.finditer(part.words) if not _figures(limit.group(1)) <= known][:2]
+
+
 def _untrue(text: str, words: str, source: Hit, sources: Sequence[Hit], said: str, facts: dict[str, float]) -> str:
     """What code can see is wrong although the words stand on the page."""
     if LINK.search(text):

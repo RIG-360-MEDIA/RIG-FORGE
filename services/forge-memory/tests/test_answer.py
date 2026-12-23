@@ -315,3 +315,19 @@ def test_the_right_words_with_the_wrong_number_are_taken_from_where_they_stand()
     assert [part.source.page for part in got.parts] == [8]
     twice = reply(StandFinder([hit(), other, hit(3, body=other.body, page=9)]), StandModel(said))
     assert not twice.parts, "two pages say it: which one is meant is not guessed"
+
+
+SIGNS = "Plans for residential buildings on plot up to 100 m2 and up to two storeys or 7.5 m in height may be signed by a supervisor"
+
+
+@pytest.mark.parametrize("text, question, minded", [
+    ("A supervisor may sign up to two storeys or 7.5 m.", "Who may sign?", True), ("A supervisor may sign for plots up to 100 sq m, two storeys, 7.5 m.", "Who may sign?", False),
+    ("A supervisor may sign up to two storeys or 7.5 m.", "Who may sign for a plot of 100 sq m?", False)])
+def test_a_limit_of_the_rule_that_the_answer_leaves_out_is_said(text, question, minded):
+    got = reply(StandFinder([hit(body=f"7. {SIGNS}.")]), StandModel(says(text, SIGNS)), question)
+    assert got.status == "answered" and any("on plot up to 100 m2" in line for line in got.warnings) is minded
+
+
+def test_the_number_of_a_section_is_no_limit():
+    words = "Action is taken under Section 6 of the Act by the authority"
+    assert not reply(StandFinder([hit(body=f"7. {words}.")]), StandModel(says("The authority acts.", words))).warnings

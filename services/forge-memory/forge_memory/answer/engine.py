@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
-from .check import Part, _figures, check, misprinted
+from .check import Part, _figures, check, limits_left_out, misprinted
 from .measures import facts_of, plot_from_sides, shorten_table, weight
 from .place import Place
 from .proof import proven
@@ -273,7 +273,7 @@ class Answerer:
         if not parts:
             return Reply("not_found", language, _not_found(place, self.office is not None and not away, language), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
-        warnings = warnings + self._about(parts, used, language) + drafts
+        warnings = warnings + self._about(parts, used, language, asked.said) + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
@@ -353,7 +353,7 @@ class Answerer:
             missed = say("not_found_both" if self.office else "not_found", language, place=names) if names and first.status == "not_found" and not asked.village else first.text
             text = missed + (f"\n\n{_still_open(work.open, language)}" if work.open and first.parts else "")
             return replace(first, status="answered" if first.parts else first.status, text=text, open=work.open, seconds=seconds, looked=work.trail)
-        lines = [*warnings, *self._about(work.parts, [*work.hits, *seen], language),
+        lines = [*warnings, *self._about(work.parts, [*work.hits, *seen], language, asked.said),
                  *dict.fromkeys(say("draft", language, paper=_name(draft)) for draft in drafts[:2])]
         if asked.rule and not any(part.source.origin == "law" or part.based_on for part in work.parts):
             lines.append(say("only_office", language))
@@ -496,11 +496,13 @@ class Answerer:
         return raw["verdict"], proven(self.model, parts, question) if self.second_look else parts, raw["detail"], named
 
     @staticmethod
-    def _about(parts: Sequence[Part], hits: Sequence[Hit], language: str) -> list[str]:
+    def _about(parts: Sequence[Part], hits: Sequence[Hit], language: str, asked: str = "") -> list[str]:
         """What the reader must know about the pages used, whether the model said it or not."""
         pages = [page for part in parts for page in (part.based_on or (part.source,))]  # under a sum stand the pages of its figures
         by_piece, used = {hit.piece: hit for hit in hits}, {page.piece for page in pages}
         lines = [say("unclear", language, page=part.source.page) for part in parts if part.unclear]
+        told = " ".join([asked, *(part.text for part in parts)])
+        lines += [say("limit", language, page=part.source.page, words=limit) for part in parts for limit in limits_left_out(part, told)]
         lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
         for page in pages:
             for change in page.changes:
