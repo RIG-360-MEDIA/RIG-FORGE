@@ -6,22 +6,40 @@ import argparse
 import logging
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
+import psycopg
 from qdrant_client import QdrantClient
 
 from ..config import Settings
 from ..db import login
-from .compare import compare
+from .compare import Report, compare
 from .embed import OwnEmbedder
 from .store import IndexStore
-from .worker import Worker, home_of
+from .worker import Embedder, Worker, home_of
 
 
-def open_store(con: object, database: str, build: str) -> IndexStore:
+def open_store(con: psycopg.Connection, database: str, build: str) -> IndexStore:
     client = QdrantClient(url=os.environ["FORGE_QDRANT_URL"], api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(),
                           check_compatibility=False, timeout=60)
     return IndexStore(client, f"{database}__{build}", home_of(con))
+
+
+def bring_up(con: psycopg.Connection, store: IndexStore, embedder: Embedder, name: str, dims: int, *, compare_only: bool = False,
+             tell: Callable[[str], None] = print) -> Report:
+    """Make the build if it is new, write what is waiting, then compare everything with the database."""
+    con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                (name, embedder.name, f"{name}:{embedder.name}"))
+    number, made_with = con.execute("SELECT id, search_model FROM index_build WHERE name = %s", (name,)).fetchone()
+    if made_with != embedder.name:
+        raise ValueError(f"build {name} was made with {made_with}, not {embedder.name}")
+    store.make(dims)
+    worker, start, files = Worker(con, store, embedder, number), time.monotonic(), 0
+    while not compare_only and (taken := worker.run_once(4)):
+        files += taken
+        tell(f"{files} files, {time.monotonic() - start:.0f}s")
+    return compare(con, store, number)
 
 
 def main() -> int:
@@ -34,20 +52,10 @@ def main() -> int:
     logging.basicConfig(level=logging.WARNING)
     with login(Settings.from_env(), args.database, "worker", autocommit=True) as con:
         embedder = OwnEmbedder(args.model)
-        con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-                    (args.build, embedder.name, f"{args.build}:{embedder.name}"))
-        row = con.execute("SELECT id, search_model FROM index_build WHERE name = %s", (args.build,)).fetchone()
-        if row[1] != embedder.name:
-            raise SystemExit(f"build {args.build} was made with {row[1]}, not {embedder.name}")
         store = open_store(con, args.database, args.build)
-        store.make(embedder.dims)
-        worker, start, files = Worker(con, store, embedder, row[0]), time.monotonic(), 0
-        while not args.compare_only and (taken := worker.run_once(4)):
-            files += taken
-            print(f"{files} files, {time.monotonic() - start:.0f}s", flush=True)
-        report = compare(con, store, row[0])
-        print(f"DONE {args.build}: {files} files in {time.monotonic() - start:.0f}s, compared: {report}", flush=True)
-    return 0
+        report = bring_up(con, store, embedder, args.build, embedder.dims, compare_only=args.compare_only, tell=lambda line: print(line, flush=True))
+    print(f"DONE {args.build}: {report}", flush=True)
+    return 0 if report.clean else 1
 
 
 if __name__ == "__main__":

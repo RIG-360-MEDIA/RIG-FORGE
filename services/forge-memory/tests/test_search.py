@@ -88,7 +88,7 @@ def world(lib):
     url = os.environ.get("FORGE_QDRANT_URL")
     if not url:
         pytest.skip("no test search engine is set")
-    one = World(lib, QdrantClient(url=url, api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(), check_compatibility=False))
+    one = World(lib, QdrantClient(url=url, api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(), check_compatibility=False, timeout=60))
     yield one
     one.store.drop()
     one.con.close()

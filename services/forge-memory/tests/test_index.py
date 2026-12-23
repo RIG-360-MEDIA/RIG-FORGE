@@ -16,6 +16,7 @@ from qdrant_client import QdrantClient, models as m  # noqa: E402
 
 from forge_memory.db import admin  # noqa: E402
 from forge_memory.index.compare import compare  # noqa: E402
+from forge_memory.index.run import bring_up  # noqa: E402
 from forge_memory.index.store import IndexStore, WrongHome  # noqa: E402
 from forge_memory.index.worker import Worker, home_of  # noqa: E402
 
@@ -39,7 +40,7 @@ def client() -> QdrantClient:
     url = os.environ.get("FORGE_QDRANT_URL")
     if not url:
         pytest.skip("no test search engine is set")
-    return QdrantClient(url=url, api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(), check_compatibility=False)
+    return QdrantClient(url=url, api_key=Path(os.environ["FORGE_QDRANT_KEY_FILE"]).read_text().strip(), check_compatibility=False, timeout=60)
 
 
 class Index:
@@ -259,3 +260,23 @@ def test_a_quarantined_file_leaves_the_index(x, index):
 def test_the_index_login_cannot_do_more(x):
     with x.login("chat") as con, pytest.raises(psycopg.errors.InsufficientPrivilege):
         con.execute("SELECT * FROM index_entries('x')")
+
+
+def test_the_runner_makes_a_build_fills_it_and_goes_on_where_it_was(x, client):
+    """Only the worker's own login is used, as in real use."""
+    file_hash, _ = x.add_file("runner", "first line of the runner file\nsecond line", ["user:1"])
+    with x.login("worker") as con:
+        store = IndexStore(client, f"{x.database}__runner", home_of(con))
+        try:
+            embedder, lines = FakeEmbedder(), []
+            assert bring_up(con, store, embedder, "runner", 8, tell=lines.append).clean and lines
+            asked = embedder.asked
+            assert bring_up(con, store, embedder, "runner", 8).clean and embedder.asked == asked, "nothing new, nothing done"
+            other = FakeEmbedder()
+            other.name = "another model"
+            with pytest.raises(ValueError, match="was made with fake"):
+                bring_up(con, store, other, "runner", 8)
+        finally:
+            store.drop()
+            with admin(x.settings, x.database) as boss:
+                boss.execute("DELETE FROM index_build WHERE name = 'runner'")
