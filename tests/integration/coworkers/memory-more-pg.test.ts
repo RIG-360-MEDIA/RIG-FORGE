@@ -315,9 +315,11 @@ test('a note comes up when its name turns up in what is read, once, and a second
   assert.deepEqual(await x.extras(await x.run('Compare the offers')), [])
   paper.text = 'Offer from Shree Traders.'
   assert.deepEqual(await x.extras(await x.run('Ask Shree Traders for an offer')), [])
-  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = false WHERE "id" = 'qwen'`)
-  assert.deepEqual(await x.extras(await x.run('Compare the offers')), [], 'a model outside hears nothing of it')
-  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = true WHERE "id" = 'qwen'`)
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = false, "address" = 'https://x.example.com', "workAllowed" = true WHERE "id" = 'qwen'`)
+  const outside = await x.run('Compare the offers')
+  assert.ok((await t.q(`SELECT 1 FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'paper' AND "status" = 'done'`, outside)).length > 0, 'it read the offer')
+  assert.deepEqual(await x.extras(outside), [], 'a model outside hears nothing of it')
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = true, "address" = 'http://x', "workAllowed" = false WHERE "id" = 'qwen'`)
   assert.equal((await x.extras(await x.run('Compare the offers'))).length, 1)
   // Three in one job at most, however many names are read.
   const firms = ['Alpha Cement', 'Bravo Glass', 'Carbon Steelworks', 'Delta Timber', 'Echo Lifts']
