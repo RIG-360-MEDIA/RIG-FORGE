@@ -32,7 +32,7 @@ test('the pass marks are the agreed ones', () => {
   assert.equal(new Set(KINDS.map((k) => k.id)).size, KINDS.length)
 })
 
-const line = (job: string, run: number, pass: boolean, over: Partial<JobLine> = {}): JobLine => ({ job, run, arm: 'team', pass, planted: isPlanted(run), wording: run % 3, hard: [], problems: pass ? [] : ['x'], errors: [], status: 'done', steps: 1, modelCalls: 1, tokens: 10, calls: 10, broken: 0, needless: 0, questions: { asked: 0, needless: 0 }, ms: 5, fill: null, ...over })
+const line = (job: string, run: number, pass: boolean, over: Partial<JobLine> = {}): JobLine => ({ job, run, arm: 'team', pass, planted: isPlanted(run), wording: run % 3, hard: [], problems: pass ? [] : ['x'], errors: [], status: 'done', steps: 1, modelCalls: 1, tokens: 10, calls: 10, broken: 0, needless: 0, questions: { asked: 0, needless: 0 }, paper: null, ms: 5, fill: null, ...over })
 const book = (right: Record<string, number>, over: Partial<JobLine> = {}): JobLine[] => Object.entries(right).flatMap(([job, n]) => [0, 1, 2, 3, 4].map((r) => line(job, r, r < n, over)))
 const many = (n: number, right: number): Record<string, number> => Object.fromEntries(Array.from({ length: n }, (_, i) => [`j${i}`, i < right ? 5 : 4]))
 
