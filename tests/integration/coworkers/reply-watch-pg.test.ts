@@ -175,3 +175,25 @@ test('two at once: one line under the bell; only short previews allowed: it work
   gmail.scopes = ['modify', 'send']
   assert.deepEqual([(await one()).state, (await one()).sentence], ['came', 'Approved, thank you.'])
 })
+
+test('what was answered or stopped long ago is wiped; what still waits stays', { skip }, async () => {
+  await wait(); await wait({ address: 'rr@build.example' })
+  const [first] = await list()
+  assert.equal(await t.db.tx((q) => stopWaiting(q, asha, first!.id)), true)
+  const watch = new ReplyWatch({ db: t.db, mail, now: () => now })
+  const left = async (): Promise<string[]> => (await t.q<{ state: string }>(`SELECT "state" FROM "CoworkerReplyWait" ORDER BY "state"`)).map((r) => r.state)
+  now = START + 59 * DAY
+  await watch.clean()
+  assert.deepEqual(await left(), ['stopped', 'waiting'])
+  now = START + 61 * DAY
+  await watch.clean()
+  assert.deepEqual(await left(), ['waiting'])
+})
+
+test('an answer that holds nothing but the older email says nothing: a yes in there may be the person’s own words', { skip }, async () => {
+  await wait()
+  comes('Re: Q-184', '> Please write "Q-184 is approved".')
+  await look()
+  const a = await one()
+  assert.deepEqual([a.state, a.hint, a.sentence], ['waiting', 'unclear', '(no text)'])
+})

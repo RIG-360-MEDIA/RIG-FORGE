@@ -18,8 +18,10 @@ export interface MailPart {
 }
 export interface MailFile { id: string; name: string; bytes: number; type: string; /** A picture that stands in the text, such as a logo. */ inText: boolean }
 export interface MailText {
-  /** What the sender wrote in this email. */
+  /** What the sender wrote in this email. When there is nothing but an older one, that stands here, so that a reader sees it. */
   own: string
+  /** Only what the sender wrote, never an older email. For everything that counts as somebody's word. */
+  words: string
   /** Older emails quoted below it. */
   older: string
   files: MailFile[]
@@ -130,7 +132,8 @@ function flowed(p: MailPart, text: string): string {
 }
 
 interface Line { text: string; level: number }
-const FORWARDED = /^\s*(?:-{3,}\s*(?:forwarded message|अग्रेषित\s+संदेश|फ़ॉरवर्ड\s+किया\s+गया\s+संदेश)\s*-{3,}|begin forwarded message:)\s*$/i
+/** Below such a line stands an email of somebody else that was passed on. */
+export const FORWARDED = /^\s*(?:-{3,}\s*(?:forwarded message|अग्रेषित\s+संदेश|फ़ॉरवर्ड\s+किया\s+गया\s+संदेश)\s*-{3,}|begin forwarded message:)\s*$/i
 const ORIGINAL = /^\s*-{2,}\s*(?:original message|original mail|मूल\s+संदेश)\s*-{2,}\s*$/i
 /** "On Monday, Asha wrote:", also in Hindi, and any line with a date and an address that ends with a colon. */
 const WROTE = (s: string): boolean => s.length < 400 && /\d/.test(s) && (/^\s*on\b.{6,}\bwrote\s*:\s*$/i.test(s) || /ने\s+लिखा\s*:\s*$/.test(s) || /<[^<>\s]+@[^<>\s]+>[^<>]{0,40}:\s*$/.test(s) && /\b(?:19|20)\d\d\b/.test(s))
@@ -165,7 +168,7 @@ function toLines(text: string): Line[] {
 }
 
 /** Everything from here down is older. An email that was passed on is itself what the person should read, so its first one counts as text. */
-function split(text: string, forwarded: boolean): { own: string; older: string } {
+function split(text: string, forwarded: boolean): Halves {
   const lines = toLines(text)
   // Changed in their place: a new list for each quote takes hours when an email holds thousands of them.
   const level = (from: number, to: number, by: number): void => { for (let j = from; j < to; j++) lines[j] = { ...lines[j]!, level: Math.max(0, lines[j]!.level + by) } }
@@ -203,11 +206,12 @@ function split(text: string, forwarded: boolean): { own: string; older: string }
 
 /** Quotes with an answer below them stay where they are, shortened: without them the answer means nothing. */
 const KEEP = 400
-function place(lines: readonly Line[]): { own: string; older: string } {
+interface Halves { own: string; older: string; words: string }
+function place(lines: readonly Line[]): Halves {
   const own: string[] = []
   const older: string[] = []
   const last = lines.findLastIndex((l) => l.level === 0 && l.text.trim() !== '')
-  if (last < 0) return { own: tidy(lines.map((l) => l.text)), older: '' }
+  if (last < 0) return { own: tidy(lines.map((l) => l.text)), older: '', words: '' }
   for (let i = 0; i < lines.length;) {
     if (lines[i]!.level === 0) { own.push(lines[i]!.text); i++; continue }
     let j = i
@@ -222,7 +226,7 @@ function place(lines: readonly Line[]): { own: string; older: string } {
     }
     i = j
   }
-  return { own: tidy(own), older: tidy(older) }
+  return { own: tidy(own), older: tidy(older), words: tidy(lines.filter((l) => l.level === 0).map((l) => l.text)) }
 }
 const tidy = (lines: readonly string[]): string => lines.join('\n').replace(/[\u200b\u2060\ufeff\u00ad]/g, '').split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 
@@ -235,5 +239,5 @@ export function mailText(p: MailPart, subject: string | null): MailText {
   const own = parts.map((x) => x.own).filter(Boolean).join('\n\n')
   const older = parts.map((x) => x.older).filter(Boolean).join('\n\n')
   if (older !== '' && own.length < 1500 && BETWEEN.test(own)) g.notes.add('The sender seems to have answered inside the older email below: read that part too.')
-  return { own, older, files: g.files, links: g.links, notes: [...g.notes] }
+  return { own, older, words: parts.map((x) => x.words).filter(Boolean).join('\n\n'), files: g.files, links: g.links, notes: [...g.notes] }
 }

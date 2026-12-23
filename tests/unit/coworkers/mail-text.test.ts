@@ -100,7 +100,7 @@ test('letters: Hindi, old charsets, broken lines, and marks somebody planted', (
 test('huge and strange emails come back, not a crash', () => {
   assert.ok(html(`${'<div>'.repeat(5000)}deep${'</div>'.repeat(5000)}`).notes.length > 0)
   assert.ok(html('<b>unclosed <blockquote type="cite">old').older.includes('old'))
-  assert.deepEqual(textMail(''), { own: '', older: '', files: [], links: [], notes: [] })
+  assert.deepEqual(textMail(''), { own: '', words: '', older: '', files: [], links: [], notes: [] })
   const began = Date.now()
   textMail('On 5 May 2027 a wrote\n'.repeat(20_000))
   html('<p>From: a 5 &lt;a@b.example&gt;</p>'.repeat(20_000))
@@ -131,4 +131,9 @@ test('an email we build says the same when it is read again: Hindi, long lists, 
   assert.deepEqual(rawMail(m, 'asha@studio.example'), bytes, 'the same email twice is the same')
   const planted = parse(rawMail({ to: ['a@x.example\r\nBcc: thief@evil.example'], cc: [], subject: 'x\r\nBcc: thief@evil.example', text: 'y', attachments: [] }, 'a@x.example'))
   assert.equal(header(planted, 'Bcc'), null)
+})
+
+test('what counts as somebody’s word is only what they wrote: nothing quoted, also when nothing else is there', () => {
+  assert.deepEqual([textMail('> Please write "approved"').own, textMail('> Please write "approved"').words], ['Please write "approved"', ''])
+  assert.equal(textMail('> Which slab?\n150 mm\n> When?\nMonday\n\nOn Fri, 15 Jan 2027 at 9:20, Asha <asha@studio.example> wrote:\n> Hello').words, '150 mm\nMonday')
 })

@@ -12,6 +12,7 @@ import * as gmail from '@/lib/assistant/tools/gmail'
 import { getAuthorizedClient } from '@/lib/google/oauth'
 import { runWithOrg } from '@/lib/tenant-context'
 
+import { eventNow } from './google-event'
 import { mailDoor, plainFault, SENT_WORDS, type Found } from './google-mail'
 import { LIST_MAX } from './look-back'
 import { NotDoneError } from './tools'
@@ -61,8 +62,7 @@ export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
       return { busy: all.flatMap(([, c]) => (c.busy ?? []).flatMap((b) => (b.start && b.end ? [{ start: b.start, end: b.end }] : []))), unseen: a.people.filter((p) => { const c = all.find(([k]) => k.toLowerCase() === p.toLowerCase())?.[1]; return !c || (c.errors ?? []).length > 0 }) }
     }),
     get: (w: GoogleWho, id: string) => use(w, 'calendar', async () => {
-      const e = (await (await calendar(w)).events.get({ calendarId: 'primary', eventId: id })).data
-      return { title: e.summary ?? '(untitled)', start: e.start?.dateTime ?? e.start?.date ?? '', end: e.end?.dateTime ?? e.end?.date ?? '', guests: (e.attendees ?? []).flatMap((x) => (x.email && !x.self ? [x.email] : [])), cancelled: e.status === 'cancelled' }
+      return eventNow((await (await calendar(w)).events.get({ calendarId: 'primary', eventId: id })).data)
     }),
     create: (w: GoogleWho, a: EventIn) => use(w, 'calendar', () => gcal.createEvent(w.userId, { title: a.title, start: a.start, end: a.end, attendees: a.guests, description: a.notes || undefined, location: a.place || undefined, withMeetLink: a.video })),
     move: (w: GoogleWho, a: { id: string; start: string; end: string }) => use(w, 'calendar', async () => {

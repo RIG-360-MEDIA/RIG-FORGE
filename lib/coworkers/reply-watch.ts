@@ -21,6 +21,7 @@ import { dayInWords, INDIA, inZone } from './zones'
 const MOST = 40
 const DAY = 86_400_000
 /** An answer may still come after the day; then nobody looks any more. */
+const KEPT_DAYS = 60
 const AFTER_DAYS = 14
 const WITHOUT_A_DAY = 60
 const LINK = '/dashboard/coworkers?awaited=1'
@@ -92,6 +93,11 @@ export class ReplyWatch {
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; mail: MailFrom; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
+  /** Once an hour. What was answered or given up long ago is nobody's business any more. */
+  async clean(): Promise<void> {
+    await this.cfg.db.tx((q) => q(`DELETE FROM "CoworkerReplyWait" WHERE "state" <> 'waiting' AND COALESCE("changedAt", "createdAt") < $1::timestamptz`, new Date(this.now() - KEPT_DAYS * DAY).toISOString()))
+  }
+
   async lookFor(who: Person): Promise<boolean> {
     const open = await this.cfg.db.tx((q) => q<Row>(`SELECT * FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'waiting' ORDER BY "createdAt", "id"`, who.orgId, who.userId))
     for (const address of new Set(open.map((w) => w.address))) {
@@ -121,12 +127,13 @@ export class ReplyWatch {
       return
     }
     const mail = await this.cfg.mail.get(who, top.id, true)
-    const t = mail.whole ? mailText(mail.payload, subject) : { own: mail.snippet, older: '' }
+    const t = mail.whole ? mailText(mail.payload, subject) : { own: mail.snippet, words: mail.snippet, older: '' }
     for (const w of open) {
       const key = aboutKey(w.about)!
       const direct = key.test(subject) || key.test(t.own)
       if (!direct && !key.test(t.older)) continue
-      const found = hintOf(t.own)
+      // Their own words only: an older email quoted alone may be the person's own question.
+      const found = hintOf(t.words)
       // Only the quoted older email names it: then this answer may be about something else in that talk.
       const hint: Hint = direct ? found.hint : 'unclear'
       const settled = !wantsYes(w.quote) || hint !== 'unclear'

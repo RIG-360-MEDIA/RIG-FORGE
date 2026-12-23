@@ -79,7 +79,9 @@ test('the next email of the same talk begins a new job that is told about the ea
 })
 
 test('never twice for the same email: again, by two at once, with two rules, and after a crash in the middle', { skip }, async () => {
-  await rule(); await rule({ from: '@build.example', goal: 'Another job' })
+  await rule()
+  now += 1
+  await rule({ from: '@build.example', goal: 'Another job' })
   comes()
   await Promise.all([later(), later(), later()])
   await later()

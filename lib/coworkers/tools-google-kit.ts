@@ -19,6 +19,8 @@ const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as 
 /** Mail, invitations and shared files are written by anyone. */
 export const outside = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: true })
 export const done = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
+/** What Google itself said when it took it. Only the number it gave: no address and no word of the thing. */
+export const keptAs = (where: string, number: unknown): { proof?: string } => (typeof number === 'string' && /^[\w-]{1,200}$/.test(number) ? { proof: `${where} keeps it as ${number}` } : {})
 /** What was listed or opened, for the count. The shape is the service's own, so it is read with care. */
 export const rows = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object') : [])
 export const thing = (r: Record<string, unknown>, kind: 'email' | 'file'): { id: string; name: string; kind: 'email' | 'file' } => ({ id: String(r.id), name: String((kind === 'email' ? r.subject : r.name) || r.id), kind })

@@ -43,7 +43,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
     args: z.strictObject({ message: id, from: z.number().int().min(0).default(0).describe('0 to start') }), summary: () => 'Read an email',
     run: async (a, c) => {
       const m = await openMail(g, c, a.message)
-      const t: MailText = m.whole ? mailText(m.payload, header(m.payload, 'Subject')) : { own: m.snippet, older: '', files: [], links: [], notes: [] }
+      const t: MailText = m.whole ? mailText(m.payload, header(m.payload, 'Subject')) : { own: m.snippet, words: m.snippet, older: '', files: [], links: [], notes: [] }
       const w = wholeText(t)
       const own = w.own
       const shownFiles = t.files.filter((f) => !f.inText).slice(0, 40).map((f) => ({ id: f.id, name: f.name, bytes: f.bytes }))
@@ -70,7 +70,7 @@ export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
     args: z.strictObject({ thread: id, from: z.number().int().min(0).default(0).describe('0 to start') }), summary: () => 'Read a talk by email',
     run: async (a, c) => {
       const t = await g.mail.thread(c, a.thread)
-      const texts = t.mails.map((m, i) => { const x: MailText = m.whole ? mailText(m.payload, header(m.payload, 'Subject')) : { own: m.snippet, older: '', files: [], links: [], notes: [] }; return { m, x, text: i === 0 && x.older ? wholeText(x).text : x.own } })
+      const texts = t.mails.map((m, i) => { const x: MailText = m.whole ? mailText(m.payload, header(m.payload, 'Subject')) : { own: m.snippet, words: m.snippet, older: '', files: [], links: [], notes: [] }; return { m, x, text: i === 0 && x.older ? wholeText(x).text : x.own } })
       let left = room(c, 0)
       const mails: Array<Record<string, unknown>> = []
       const opened = []

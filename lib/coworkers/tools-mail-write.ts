@@ -14,7 +14,7 @@ import { addresses } from './mail-address'
 import { type MailOut, markOf, NOTE_MARK } from './mail-raw'
 import { header, mailText } from './mail-text'
 import { subjectOf, wholeText } from './tools-mail-read'
-import { attached, done, email, files, id, line, MAX_ATTACHED, outside, rows } from './tools-google-kit'
+import { attached, done, email, files, id, keptAs, line, MAX_ATTACHED, outside, rows } from './tools-google-kit'
 import { type ActionDef, type LookContext, type LookedBack, defineAction, NotDoneError, type ToolContext } from './tools'
 
 const MOST_DRAFTS = 15
@@ -72,7 +72,8 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     check: (a, c) => wasSent(a, c),
     run: async (a, c) => {
       const reply = await replyOf(g, c, a.replyTo, a.subject)
-      return done(await g.mail.send(c, { to: a.to, cc: a.cc, subject: a.subject, text: a.text, attachments: await beforehand(attached(db, c, a.files)), reply, mark: markOf(c.actionId) }))
+      const sent = await g.mail.send(c, { to: a.to, cc: a.cc, subject: a.subject, text: a.text, attachments: await beforehand(attached(db, c, a.files)), reply, mark: markOf(c.actionId) })
+      return { ...done(sent), ...keptAs('Gmail', sent.id) }
     },
   })
   // Google allows drafts and labels only together with full emails.
@@ -144,7 +145,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
     run: async (a, c) => {
       await sameDraft(c, a)
       const r = await g.mail.sendDraft(c, a.draft.id)
-      return done({ ...r, to: [...a.to, ...a.cc, ...a.bcc].join(', '), subject: a.subject })
+      return { ...done({ ...r, to: [...a.to, ...a.cc, ...a.bcc].join(', '), subject: a.subject }), ...keptAs('Gmail', r.id) }
     },
     before: async (a, c) => {
       let answers: string | null = null
