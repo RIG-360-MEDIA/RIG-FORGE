@@ -1,0 +1,111 @@
+// The real Forge app on its own port, the real worker program, a real Postgres and a real browser, for the walk through
+// the page. Pretend: the AI model, the search and the speech program (see model-place.ts), and all names.
+import '../plain-ok'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import bcrypt from 'bcryptjs'
+
+import { freshDatabase, type TestDb } from '../../integration/coworkers/harness'
+import { ModelPlace } from './model-place'
+import { PRETEND, WATCH } from './watch'
+
+const PEOPLE = [['asha', 'Asha', 'EMPLOYEE'], ['ravi', 'Ravi', 'EMPLOYEE'], ['boss', 'Boss', 'ADMIN']] as const
+export type Who = (typeof PEOPLE)[number][0]
+/** `next dev` rewrites these two; they are put back afterwards. */
+const TOUCHED = ['tsconfig.json', 'next-env.d.ts']
+/** The first time a page is opened, the app has to build it first. */
+const SLOW = 180_000
+
+export class WalkApp {
+  t!: TestDb
+  browser!: Browser
+  readonly model = new ModelPlace()
+  readonly origin: string
+  log = ''
+  private readonly running: ChildProcess[] = []
+  private readonly password = randomBytes(12).toString('base64url')
+  private was: Array<readonly [string, string]> = []
+  constructor(private readonly port: number, private readonly firms: readonly string[]) { this.origin = `http://localhost:${port}` }
+
+  private run(args: string[], env: Record<string, string>): void {
+    // A group of its own on Linux, so its helpers can be stopped with it.
+    const p = spawn(process.execPath, args, { detached: process.platform !== 'win32', env: { ...process.env, ...env } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    for (const s of [p.stdout!, p.stderr!]) s.on('data', (d) => { this.log = `${this.log}${String(d)}`.slice(-60_000) })
+    this.running.push(p)
+  }
+
+  async start(): Promise<void> {
+    this.was = TOUCHED.map((f) => [f, readFileSync(f, 'utf8')] as const)
+    this.t = await freshDatabase({ withForge: true })
+    await this.model.start()
+    await this.people()
+    const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    const both = { DATABASE_URL: this.t.url, DIRECT_URL: this.t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: this.firms.join(','), COWORKERS_ORIGINS: this.origin }
+    this.run(['--import', 'tsx', 'coworkers/worker/main.ts'], {
+      ...both, NODE_ENV: 'production', COWORKERS_FORGE_HOSTS: 'forge.test', COWORKERS_TICKET_KEY: `k1:${randomBytes(32).toString('base64')}`, COWORKERS_SEARCH_URL: this.model.url, COWORKERS_AT_ONCE: '12',
+      COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), COWORKERS_MODEL_PLACES: '16',
+    })
+    this.run(['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
+      ...both, NEXT_DIST_DIR: '.next-suite-dev-walk', COWORKERS_SITE_ID: 'localhost', COWORKERS_COMMAND_PUBLIC_KEY: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+      COWORKERS_SPEECH_URL: this.model.url, COWORKERS_SPEECH_KEY: 'pretend-speech-key',
+    })
+    for (let i = 0; i < 400; i++) {
+      if (await fetch(`${this.origin}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    this.browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+  }
+
+  /** One firm for each scene, so no scene can disturb another. */
+  private async people(): Promise<void> {
+    const { q } = this.t
+    const hash = await bcrypt.hash(this.password, 4)
+    for (const f of this.firms) {
+      await q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ($1,$2,$1,now())`, f, `Firm ${f}`)
+      for (const [id, name, role] of PEOPLE) await q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$3,$4,$5,$6::"Role",false,now())`, `${f}-${id}`, f, name, `${id}@${f}.test`, hash, role)
+      await q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ($1,$2,'Lake House','ACTIVE','MEDIUM',$3,now())`, `${f}-lake`, f, `${f}-asha`)
+      for (const id of ['asha', 'boss']) await q(`INSERT INTO "ProjectMember" ("id","organizationId","userId","projectId") VALUES ($1,$2,$3,$4)`, `${f}-m-${id}`, f, `${f}-${id}`, `${f}-lake`)
+      await q(`INSERT INTO "Task" ("id","organizationId","title","status","priority","assigneeId","projectId","dueDate","updatedAt") VALUES ($1,$2,'Send drawings','TODO','HIGH',$3,$4, now() - interval '3 days', now())`, `${f}-t1`, f, `${f}-asha`, `${f}-lake`)
+    }
+    for (const [id, name] of [['main', 'Main model'], ['second', 'Second model']]) await q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*',$1,$2,$1,$3,true,60000,4000,0,0,'{tools}',true)`, id, name, `${this.model.url}/v1`)
+  }
+
+  async stop(): Promise<void> {
+    this.model.stop()
+    await this.browser?.close()
+    for (const p of this.running) {
+      if (!p.pid) continue
+      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f'])
+      else try { process.kill(-p.pid, 'SIGKILL') } catch { /* it has already ended */ }
+    }
+    for (const [f, was] of this.was) writeFileSync(f, was)
+    await this.t?.close()
+  }
+
+  /** A pretend fingerprint reader stands ready. */
+  async signIn(firm: string, who: Who, onSaw: (json: string) => void, tell: string): Promise<{ page: Page; ctx: BrowserContext }> {
+    const ctx = await this.browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+    ctx.setDefaultTimeout(30_000)
+    ctx.setDefaultNavigationTimeout(SLOW)
+    await ctx.exposeBinding(tell, (_s, json: string) => onSaw(json))
+    await ctx.addInitScript(WATCH)
+    await ctx.addInitScript(PRETEND)
+    const page = await ctx.newPage()
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('WebAuthn.enable')
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+    const res = await ctx.request.post(`${this.origin}/api/auth/login`, { data: { email: `${who}@${firm}.test`, password: this.password }, headers: { origin: this.origin }, timeout: SLOW })
+    assert.equal(res.status(), 200, 'signed in')
+    return { page, ctx }
+  }
+
+  /** Opens every part of the page once, so no later step has to wait while the app builds it. */
+  async warm(page: Page): Promise<void> {
+    await page.goto(`${this.origin}/dashboard/coworkers`, { timeout: SLOW })
+    await page.getByRole('option', { name: /Main model/ }).first().waitFor({ state: 'attached', timeout: SLOW })
+  }
+}
