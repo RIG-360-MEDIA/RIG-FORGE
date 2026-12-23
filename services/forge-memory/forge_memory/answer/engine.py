@@ -110,6 +110,7 @@ ANSWER = (
     "where: first note in a few words what exactly is asked (which side, use, plot size, height) and which source, sentence, row and column speak about it.\n"
     "verdict: comes last. 'answer' if the sources answer the question. 'depends' only if the question leaves out one deciding detail (such as plot size, road "
     "width, height or use) AND the sources give different answers for it: then detail names what is missing, and parts lists the different cases. "
+    "It is 'depends' too when the figures differ for named classes (Residential A and B, Type I and II) and no source says which class this building is: never pick one. "
     "'not_there' if the sources do not answer it; then parts is empty. A source about a similar thing is not an answer.\n"
     "parts: one short point each. words: first copy the exact words from the source that prove it, for a table the one whole row; "
     "when the rule is a sentence with a list under it, copy the sentence, then ... and then the line of the list. text: then the point in simple words for the "

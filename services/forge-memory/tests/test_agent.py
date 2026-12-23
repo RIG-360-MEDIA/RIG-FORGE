@@ -463,3 +463,20 @@ def test_not_found_for_two_places_names_both():
     got = chat(Script([[rules("North", "South")], [DONE]], nothing, reads=lambda asked: {"verdict": "not_there", "detail": "", "parts": []},
                       places=[{"name": "North", "state": ""}, {"name": "South", "state": ""}]))
     assert got.status == "not_found" and "North + South" in got.text and "office" not in got.text
+
+
+def test_what_an_answer_depends_on_is_looked_up_before_the_work_is_done():
+    def reads(asked):
+        got = read(asked)
+        return {**got, "verdict": "depends", "detail": "Residential A or B"} if "minimum 4.5 m" in asked and "What is Residential" not in asked else got
+
+    case = rules("South", question="What is Residential A?")
+    model = Script([[rules("North", "South")], [DONE], [case], [DONE]], BOTH, reads=reads)
+    chat(model)
+    assert any("For South it depends on Residential A or B" in seen for seen in model.seen)
+    assert sum("calls" in form["properties"] for form in model.forms) == 4
+
+
+def test_the_same_point_twice_is_shown_once():
+    twice = {"short": "", "open": [], "parts": [*BOTH["parts"], *BOTH["parts"]]}
+    assert len(chat(Script([[rules("North", "South")], [DONE]], twice)).parts) == 2
