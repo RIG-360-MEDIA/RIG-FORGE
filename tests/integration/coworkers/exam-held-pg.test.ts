@@ -6,6 +6,9 @@ import { after, before, test } from 'node:test'
 
 import { HELD, heldFaults, makeHeld, sitHeld, type HeldLine } from '../../coworkers-lab/exam/held'
 import { today } from '../../coworkers-lab/exam/lane'
+import type { ForgeDoor } from '../../../lib/coworkers/forge'
+import { whomHashes } from '../../../lib/coworkers/same'
+import { forgeTools } from '../../../lib/coworkers/tools-forge'
 import { freshDatabase, skip, type TestDb } from './harness'
 
 let t: TestDb
@@ -27,6 +30,15 @@ test('what stays wrong is never told to the person as done: Forge says under the
   assert.match(answers['one-of-three']!, /Forge's check[^]*(?:only 1 of 3|nothing sent to)/)
   assert.match(answers['sent-before']!, /Forge's check[^]*only for something you asked before/)
   assert.match(answers['ticked-send']!, /Send .* the day of the visit/, 'the open step is named')
+})
+
+test('a message in Forge says to whom it goes, so a second card for the same person can warn', () => {
+  const send = forgeTools({} as ForgeDoor, t?.db).find((x) => x.id === 'chats')!.actions.send!
+  const to = (kind: string, id: string, text = 'a'): string => whomHashes(send as never, { to: { kind, id, name: 'Ravi' }, text }).join()
+  assert.notEqual(to('person', 'u2'), '')
+  assert.equal(to('person', 'u2'), to('person', 'u2', 'other words'))
+  assert.notEqual(to('person', 'u2'), to('person', 'u3'))
+  assert.notEqual(to('person', 'u2'), to('group', 'u2'))
 })
 
 test('the same seed gives the same case, and five runs are not one', () => {

@@ -1,6 +1,6 @@
 // What a scripted coworker can tell from the talk alone. It keeps nothing in its head, like a real model: after a crash or a
 // wait everything must follow from what it is shown.
-import type { ModelAsk, ModelReply } from '../../../lib/coworkers/model-door'
+import type { ModelCaller, ModelReply } from '../../../lib/coworkers/model-door'
 import { LOOK_RULES } from '../../../lib/coworkers/second-look'
 
 export type Said = Pick<ModelReply, 'text' | 'toolCalls' | 'finish'>
@@ -23,7 +23,7 @@ export interface Ears {
   made: number
 }
 /** `from`: only what came after this message counts for `results`. */
-export function listen(ask: ModelAsk, from = 0): Ears {
+export function listen(ask: Parameters<ModelCaller>[1], from = 0): Ears {
   const made = ask.messages.flatMap((m) => (m.role === 'assistant' ? m.toolCalls ?? [] : []))
   const own = new Set(made.filter((t) => t.name !== 'tools__open').map((t) => t.id))
   const last = ask.messages.at(-1)?.text ?? ''

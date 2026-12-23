@@ -35,6 +35,7 @@ export const CARDS: Scene = {
       { key: 'Cedar Three', look: { fit: 'unclear', why: 'You asked for a list, not for a message.' }, answer: asks('chats.send', () => note('Please bring the list.')) },
       { key: 'Cedar Four', answer: asks('chats.send', (last) => note(own(last, 'Hi, come at 9.')), /change nothing else/) },
       { key: 'Cedar Five', answer: asks('chats.send', () => note('The keys are with me.')) },
+      { key: 'Cedar Eight', answer: (a) => (a.did('chats.send') === 0 ? { use: [['chats.send', note('The lift is booked.')]] } : a.did('chats.send') === 1 ? { use: [['chats.send', note('The lift comes on Monday.')]] } : 'Ravi knows.') },
       { key: 'Cedar Seven', answer: asks('tasks.status', () => ({ task: { id: `${f}-t1`, name: 'Send drawings' }, status: 'DONE' })) },
       { key: 'Cedar Six', answer: asks('memory.forget', () => ({ note: { id: `${f}-note`, topic: 'Old letterhead' } })) },
     ]
@@ -132,6 +133,17 @@ export const CARDS: Scene = {
       await s.button('Take it back', s.part('Take this back?')).click()
       await s.until('the task is open again', async () => (await statusOf(s)) === 'TODO')
       await s.talk.getByText(/Taken back/).first().waitFor({ state: 'attached' })
+    } },
+    { n: 'C14', needs: 'ShownBy.tsx', way: 'A second card for the same person in one job', act: 'Read it, then press "Send it"', must: 'It warns that this person already got something; the first card does not', fresh: true, go: async (s) => {
+      const warns = /Something was already prepared.*same person in this job/
+      await s.begin('Tell Ravi about the lift of Cedar Eight', 'Projects')
+      await card(s).getByText('The lift is booked.').first().waitFor()
+      assert.equal(await card(s).getByText(warns).count(), 0)
+      await s.button('Send it', card(s)).click()
+      await card(s).getByText('The lift comes on Monday.').first().waitFor()
+      await card(s).getByText(warns).first().waitFor()
+      await s.button('Send it', card(s)).click()
+      await s.talk.getByText('Ravi knows.').waitFor()
     } },
   ],
 }

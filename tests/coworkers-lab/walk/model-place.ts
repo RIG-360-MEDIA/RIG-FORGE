@@ -17,6 +17,8 @@ export interface Asked {
   all: string
   /** How often it has used a tool so far, by name: `chats.send`. */
   did: (tool: string) => number
+  /** The id of the last step it made with this tool, as it would name it for a proof. */
+  step: (tool: string) => string
   /** Waits until the walk lets it go on, so a moment can be looked at. */
   held: (name: string) => Promise<void>
 }
@@ -100,19 +102,19 @@ export class ModelPlace {
     if (last.startsWith('Before this goes to the person, check it once') && tools.has('job__finish')) return use([['job__finish', { state: 'done' }]])
     if (!play) { this.troubles.push(`no script for: ${all.slice(-300)}`); return say('I have no script for this.') }
     const system = wordsOf(ask.messages[0]!)
-    const done = ask.messages.flatMap((m) => m.tool_calls ?? []).map((c) => c.function.name)
+    const calls = ask.messages.flatMap((m) => m.tool_calls ?? [])
     const r = await play.answer({
       who: COWORKERS.find((c) => system.includes(c.instructions.slice(0, 80)))?.id ?? 'own', last, all: ask.messages.slice(1).map(wordsOf).join('\n'),
-      did: (tool) => done.filter((n) => n === toModel(tool)).length, held: (name) => this.gate(name).done,
+      did: (tool) => calls.filter((c) => c.function.name === toModel(tool)).length, step: (tool) => calls.findLast((c) => c.function.name === toModel(tool))?.id ?? '', held: (name) => this.gate(name).done,
     })
     if (typeof r === 'string') return say(r)
-    const calls = r.use.map(([n, args]): [string, unknown] => [toModel(n), n === 'team.ask' && (tools.get('team__ask') ?? '').includes('its-own-tools') ? { why: 'same-time', ...(args as object) } : args])
-    const away = calls.find(([n]) => !tools.has(n))
+    const next = r.use.map(([n, args]): [string, unknown] => [toModel(n), n === 'team.ask' && (tools.get('team__ask') ?? '').includes('its-own-tools') ? { why: 'same-time', ...(args as object) } : args])
+    const away = next.find(([n]) => !tools.has(n))
     if (away && tools.has(OPEN)) {
       const group = away[0].slice(0, away[0].indexOf('__'))
       if (!ask.messages.some((m) => m.tool_calls?.some((c) => c.function.name === OPEN && c.function.arguments.includes(`"${group}"`)))) return use([[OPEN, { group }]])
     }
     if (away) this.troubles.push(`${play.key}: there is no tool ${away[0]}`)
-    return use(calls, r.text)
+    return use(next, r.text)
   }
 }

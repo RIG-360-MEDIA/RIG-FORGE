@@ -5,6 +5,7 @@ import { deflateSync } from 'node:zlib'
 
 import type { Locator } from '@playwright/test'
 
+import { REASONS } from '../../../lib/coworkers/words'
 import { attach } from './scene-start'
 import type { Scene, Stage } from './walker'
 
@@ -54,8 +55,11 @@ export const WORK: Scene = {
       }
       return 'The list of doors is ready.'
     } },
+    { key: 'Rowan Hall', answer: (a) => (a.did('plan.set') === 0 ? { use: [['plan.set', { steps: [{ what: 'Add up the doors' }], finishedWhen: ['The doors are added up'] }]] }
+      : a.did('math.sum') === 0 ? { use: [['math.sum', { sums: ['4 + 5'] }]] } : a.did('plan.tick') === 0 ? { use: [['plan.tick', { step: 1, state: 'done' }]] }
+      : { text: 'There are 9 doors.', use: [['job.finish', { state: 'done', proof: [{ line: 1, step: a.step('math.sum') }] }]] }) },
     { key: 'Beech Yard', answer: async (a) => {
-      if (/Keep going|Go on, please/.test(a.all)) return 'There are 12 windows.'
+      if (/Keep going|Go on[.,]/.test(a.all)) return 'There are 12 windows.'
       if (a.did('math.sum') === 0) return { use: [['math.sum', { sums: ['3 * 4'] }]] }
       await a.held('b-windows')
       return 'There are 12 windows.'
@@ -242,6 +246,25 @@ export const WORK: Scene = {
       await s.page.keyboard.press('Enter')
       await s.page.getByRole('navigation', { name: 'Jobs' }).getByText('Doors of the east wing').waitFor()
       await s.button(/Doors of the east wing/).first().waitFor()
+    } },
+    { n: 'B28', needs: 'ShownBy.tsx', way: 'Under the answer of a job with a plan', act: 'Look at it', must: 'What had to be so at the end, each with the step that shows it', fresh: true, go: async (s) => {
+      await s.begin('Add up the doors of Rowan Hall', 'Documents')
+      await s.talk.getByText('There are 9 doors.').waitFor()
+      const shown = s.page.getByRole('list', { name: 'What shows that it is finished' }).getByRole('listitem')
+      await shown.getByText('The doors are added up').waitFor()
+      await shown.getByText(/Work out a sum/).waitFor()
+    } },
+    { n: 'B29', needs: 'ShownBy.tsx', way: 'A job that ended because it took too many steps', act: 'Press "Carry on"', must: 'It says that it needs more time, not that it went wrong; then it goes on to its end', fresh: true, go: async (s) => {
+      await s.begin(`${STOPPED} once more`, 'Documents')
+      await s.talk.locator('summary').first().waitFor()
+      await s.button('Stop').click()
+      await s.until('it is stopped', async () => (await s.job('once more')).status === 'stopped')
+      // Really running out of steps takes a hundred rounds, so the reason is set by hand.
+      await s.q(`UPDATE "CoworkerJob" SET "statusReason" = $2 WHERE "id" = $1`, (await s.job('once more')).id, REASONS['too-many-turns'])
+      await s.open(s.page, `?job=${(await s.job('once more')).id}`)
+      await s.part('It stopped').getByText('This needs more time').waitFor()
+      await s.button('Carry on').click()
+      await s.talk.getByText('There are 12 windows.').waitFor()
     } },
     { n: 'B24', until: 'Ended.tsx', way: 'A job that stopped, the box', act: 'Write "Go on, please"', must: 'It goes on from there and comes to its end', go: async (s) => { await write(s, 'Go on, please'); await s.talk.getByText('There are 12 windows.').waitFor() } },
   ],
