@@ -11,7 +11,7 @@ import { addedTools } from '../../../lib/coworkers/tools-added'
 import { appTools } from '../../../lib/coworkers/tools-apps'
 import { browserTools } from '../../../lib/coworkers/tools-browser'
 import { dayTools } from '../../../lib/coworkers/tools-day'
-import { watchTools } from '../../../lib/coworkers/tools-watch'
+import { mailWatchTools } from '../../../lib/coworkers/tools-mail-watch'
 import { fileTools } from '../../../lib/coworkers/tools-files'
 import { forgeTools } from '../../../lib/coworkers/tools-forge'
 import { googleTools } from '../../../lib/coworkers/tools-google'
@@ -30,7 +30,7 @@ const none = {} as never
 const one = (t: ToolDef | ToolDef[]): ToolDef[] => (Array.isArray(t) ? t : [t])
 const registry = new ToolRegistry([
   ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'] } as never), ...browserTools(none, ['forge.example']), ...appTools(none), ...fileTools(none), ...pcTools(none), ...pictureTools(none),
-  ...forgeTools(none, none), ...googleTools(none, none), ...dayTools(none), ...watchTools(none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool()), ...one(resultTools(none)),
+  ...forgeTools(none, none), ...googleTools(none, none), ...dayTools(none), ...mailWatchTools(none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool()), ...one(resultTools(none)),
 ])
 const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`))
 

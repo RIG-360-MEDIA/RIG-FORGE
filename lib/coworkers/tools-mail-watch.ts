@@ -28,7 +28,7 @@ export function answerLine(a: Awaited): Record<string, string | null> {
   return { id: a.id, who: a.name, about: a.about, state, until: a.until && day(a.until), sentence: a.sentence, seems, doubt: a.doubt && 'An email in this name came that Google could not confirm. It does not count.' }
 }
 
-export function watchTools(o: WatchConfig): ToolDef[] {
+export function mailWatchTools(o: WatchConfig): ToolDef[] {
   const now = o.now ?? Date.now
   const said = async (c: Pick<ToolContext, 'orgId' | 'jobId'>): Promise<string[]> => (await ownWords(o.db, c)).map((w) => w.text)
   const mine = (c: { orgId: string; userId: string }): Promise<Awaited[]> => o.db.tx((q) => awaited(q, c, new Date(now())))
@@ -42,7 +42,7 @@ export function watchTools(o: WatchConfig): ToolDef[] {
     return (await said(c)).some((w) => there.test(w)) ? null : 'not-in-the-persons-words: only the person can name this sender. Ask them for the address'
   }
   return [{
-    id: 'watch', name: 'Waiting for emails', about: 'tell when somebody answers; start a job when an email comes',
+    id: 'mailwatch', name: 'Waiting for emails', about: 'tell when somebody answers; start a job when an email comes',
     actions: {
       list: defineAction({
         returns: all({ answers: list({ id: T, who: T, about: T, state: T, sentence: maybe(T) }), starts: list({ id: T, from: T, goal: T, status: T }) }),
@@ -103,7 +103,7 @@ export function watchTools(o: WatchConfig): ToolDef[] {
 
 const WHY = { 'not-proven': 'Google could not confirm the sender', 'answers-itself': 'written by a program', 'too-many-today': 'too many today' } as const
 /** Two more parts of the morning brief. */
-export const watchParts = (o: Pick<WatchConfig, 'db' | 'starts' | 'now'>): BriefPart[] => [
+export const mailWatchParts = (o: Pick<WatchConfig, 'db' | 'starts' | 'now'>): BriefPart[] => [
   {
     name: 'Emails that are held',
     read: async (c): Promise<PartFound> => {
