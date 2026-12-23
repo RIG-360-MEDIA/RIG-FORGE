@@ -37,3 +37,15 @@ test('every job is sat once in every arm; the model itself is asked nothing', { 
     real.close(); rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('the rehearsal with the owner’s own model needs no connection to it, keeps its settings and says when it is ready', { skip, timeout: 15 * 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'exam-rehearse-'))
+  try {
+    // Port 9 answers nothing: the rehearsal must not try it.
+    const s = settings({ COWORKERS_EXAM_MODEL: 'dgx', DGX_BASE_URL: 'http://localhost:9/v1', DGX_MODEL: 'muse-glimmer-1.5-30b', DGX_API_KEY: 'pretend-key-7733', COWORKERS_EXAM_CHECK: '1', COWORKERS_EXAM_COMMIT: 'abcdef1', COWORKERS_EXAM_OUT: dir })
+    const r = await rehearse(s, () => {}, 'dgx')
+    assert.ok(r.ready, r.text)
+    assert.match(r.text, /^Rehearsal for muse-glimmer-1\.5-30b, commit abcdef1: READY/)
+    assert.deepEqual(readdirSync(dir).length, 1)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

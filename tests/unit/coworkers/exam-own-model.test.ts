@@ -78,8 +78,10 @@ test('places: never more than so many, who leaves the line takes none, a failed 
   const all = [...Array.from({ length: 7 }, (_, i) => enter(never, work(i % 3 === 0)).catch(() => {})), assert.rejects(enter(gone.signal, () => assert.fail('it had left')))]
   gone.abort(new Error('left'))
   await Promise.all(all)
+  assert.equal(most, 2)
+  most = 0
   await Promise.all([enter(never, work()), enter(never, work()), enter(never, work())])
-  assert.deepEqual([most, now], [2, 0])
+  assert.deepEqual([most, now], [2, 0], 'both places are free again')
 })
 
 test('only the task whose line broke is told so', async () => {

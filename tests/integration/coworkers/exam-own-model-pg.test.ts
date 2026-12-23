@@ -32,6 +32,8 @@ class Machine {
   leftUntilOff = Infinity
   /** Breaks the line this many times, but stays on. */
   hiccups = 0
+  /** The owner took the key back. */
+  refuses = false
   private now = 0
   private server: Server | null = null
   private port = 0
@@ -53,7 +55,7 @@ class Machine {
   off(): void { this.server?.close(); const old = this.server; setTimeout(() => old?.closeAllConnections(), 5); this.server = null }
   env(more: Record<string, string> = {}): Record<string, string> { return { COWORKERS_EXAM_MODEL: 'dgx', DGX_BASE_URL: `http://localhost:${this.port}/v1`, DGX_MODEL: NAME, DGX_API_KEY: KEY, COWORKERS_EXAM_COMMIT: 'abcdef1234', ...more } }
   private async reply(url: string, auth: string | undefined, body: string): Promise<{ status: number; body: unknown } | null> {
-    if (auth !== `Bearer ${KEY}`) { this.wrongKey++; return { status: 401, body: {} } }
+    if (this.refuses || auth !== `Bearer ${KEY}`) { this.wrongKey++; return { status: 401, body: {} } }
     if (url.endsWith('/models')) return { status: 200, body: { data: [{ id: NAME }] } }
     if (this.hiccups > 0) { this.hiccups--; return null }
     this.most = Math.max(this.most, ++this.now)
@@ -147,6 +149,10 @@ test('a short break of the line is not the fault of the model: the task is sat a
       const e = await stopped(lanes.all([{ kind: 'job', job: 'tender-deadline', run: 1, arm: 'team', worker: 'model', seed: 1 }]))
       assert.match(e.why, /says that it is on, but the same task lost it 3 times/)
       assert.deepEqual([e.done, e.of], [0, 1])
+      m.hiccups = 0
+      m.refuses = true
+      await assert.rejects(lanes.all([{ kind: 'job', job: 'tender-deadline', run: 2, arm: 'team', worker: 'model', seed: 1 }]), (x: unknown) => x instanceof WrongSetting)
+      assert.equal(keptIn(dir).length, 1, 'only the job that ended with an answer is kept')
     } finally { await lanes.close() }
   })
 })
@@ -178,6 +184,7 @@ test('the gates that ask no model are left to the scripts, and the result says w
     assert.deepEqual([result.whole, result.stoppedAt], [false, null])
     assert.match(text, /have NOT been passed by the scripted worker with this commit/)
     assert.ok(!text.includes(KEY) && text.includes('[key]'))
+    for (const f of files(dir)) assert.ok(!readFileSync(f, 'utf8').includes(KEY), `the key stands in ${path.basename(f)}`)
     // The exam is over, so the next start is a new one.
     assert.deepEqual(files(dir).filter((f) => f.endsWith('.jsonl')), [`${file}-runs.jsonl`])
   })
