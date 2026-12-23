@@ -70,12 +70,13 @@ function spokenFile(to: string): string {
 }
 const text = (req: http.IncomingMessage) => new Promise<string>((r) => { let s = ''; req.on('data', (d) => (s += d)); req.on('end', () => r(s)) })
 
+const asked: Array<Promise<void>> = []
 before(async () => {
   if (skip) return
   t = await freshDatabase()
   link = new Link({ db: t.db, commandKey: der(worker.publicKey, 'spki'), stillHere: async () => true })
   // The same four addresses as app/api/coworkers/link/*, over the same Link.
-  forge = http.createServer((req, res) => void (async () => {
+  forge = http.createServer((req, res) => asked.push((async () => {
     const body = await text(req)
     const b = JSON.parse(body || '{}')
     if (!linkUp) return void res.destroy()
@@ -90,7 +91,7 @@ before(async () => {
     if (where === 'shown') out = await link.shown(signed('shown'), shownSchema.parse(b))
     if (where === 'result') out = await link.result(signed('result'), b.session, b.commandId, { status: b.status, result: b.result })
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
-  })())
+  })().catch(() => {})))
   await new Promise<void>((r) => forge.listen(0, '127.0.0.1', r))
   forgeAt = `http://${FORGE}:${(forge.address() as AddressInfo).port}`
   site = http.createServer((req, res) => void (async () => {
@@ -131,6 +132,8 @@ after(async () => {
   if (skip) return
   await ctx?.close()
   forge?.closeAllConnections(); forge?.close(); site?.close()
+  // A question of the add-on may still be waiting in the database.
+  await Promise.all(asked)
   await t.close()
   if (dir) rmSync(dir, { recursive: true, force: true })
 })

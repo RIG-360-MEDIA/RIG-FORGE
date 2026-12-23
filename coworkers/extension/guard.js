@@ -359,17 +359,21 @@ export async function open(tabId, url, forPerson = false) {
   t.hosts = [host]
   await rules({ removeRuleIds: ids.all(tabId), addRules: baseRules(tabId, [host]) })
   await save()
-  t.answer = null
+  Object.assign(t, { answer: null, gaveUp: false })
   const loaded = nextLoad(tabId)
   // This call itself waits for the site, so it may not hold us up longer than the load may take.
-  const went = send(tabId, 'Page.navigate', { url }).then((r) => { if (r.errorText) t.answer = answered(r.errorText, t.answer) }, () => {})
+  const went = send(tabId, 'Page.navigate', { url }).then((r) => { if (r.errorText && !t.gaveUp) t.answer = answered(r.errorText, t.answer) }, () => {})
   await Promise.race([went.then(() => loaded), loaded])
 }
 
 /** What the site answered when this page was asked for: { status } or { why } when no page came. Null: not known. */
 export const answerOf = (tabId) => tabs.get(tabId)?.answer ?? null
 /** A page that comes too late would take the place of the one the coworker works on. */
-export const stopLoading = (tabId) => send(tabId, 'Page.stopLoading')
+export async function giveUp(tabId) {
+  const t = need(tabId)
+  Object.assign(t, { gaveUp: true, answer: { why: 'page-too-slow' } })
+  await send(tabId, 'Page.stopLoading')
+}
 
 export function status(tabId) {
   const t = tabs.get(tabId)
@@ -411,9 +415,9 @@ async function onPaused(at, p) {
   const { tabId } = at
   const t = tabs.get(tabId)
   const main = t && !at.sessionId && p.resourceType === 'Document' && !p.request.url.startsWith(DEAD_END) && p.frameId === t.mainFrame
-  if (main && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer)
+  if (main && !t.gaveUp && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer)
   // From here until the site answers, no new page has come.
-  const go = () => { if (main) t.answer = { why: 'page-too-slow' }; return send(at, 'Fetch.continueRequest', { requestId: p.requestId }) }
+  const go = () => { if (main) Object.assign(t, { answer: { why: 'page-too-slow' }, gaveUp: false }); return send(at, 'Fetch.continueRequest', { requestId: p.requestId }) }
   if (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined) { await onAnswer(at, p, t); return }
   if (t?.state === 'hands') { await go(); return }
   const a = attempt(p)

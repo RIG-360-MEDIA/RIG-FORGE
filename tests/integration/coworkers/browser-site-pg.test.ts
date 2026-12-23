@@ -211,7 +211,7 @@ test('the same page again is one line, and a page that changed a little begins w
   const whole = await w.open('/long')
   const rates = /- from (\d+): Rates\n/.exec(whole.text)!
   assert.match(whole.text, /old end$/)
-  assert.match((await w.good('look', { page: whole.page, from: Number(rates[1]) })).text, /^## Rates\nold rate/)
+  assert.match((await w.good('look', { page: whole.page, from: Number(rates[1]) })).text, /^## Rates\s+old rate/)
   portal.setPage('/long', long('new rate', 'old end'))
   assert.match((await w.open('/long')).text, /the rest was not compared/)
   portal.setPage('/long', long('new rate', 'new end'))

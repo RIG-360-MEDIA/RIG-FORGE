@@ -30,6 +30,22 @@ export function headingsIn(text, from, to, room) {
   return { headings: kept.sort((a, b) => a.from - b.from).map((h) => ({ from: h.from, title: h.title })), more: all.length - kept.length }
 }
 
+/** What stands on the page now and did not before, for as far as it comes from these sites. A frame of another site is not the page's own voice. */
+export function newLines(before, now, hosts, most) {
+  const plain = (l) => l.replace(/\[\d+( button)?\]/g, '[]').replace(/\s+/g, ' ').trim()
+  const had = new Set(before.split('\n').map(plain))
+  const out = []
+  let ours = true, size = 0
+  for (const line of now.split('\n')) {
+    const part = /^--- part of the page from (.+) ---$/.exec(line)
+    if (part) { ours = part[1] === 'this site' || hosts.includes(part[1]); continue }
+    if (!ours || line.trim() === '' || had.has(plain(line))) continue
+    if ((size += line.length + 1) > most) break
+    out.push(line)
+  }
+  return out.join('\n')
+}
+
 /** One part of the text. From the start of a long page also its end and the headings between. */
 export function partOf(text, from, most) {
   if (text.length <= from + most) return { text: text.slice(from), next: null }

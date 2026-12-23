@@ -11,7 +11,7 @@ export interface Thing {
   span?: { from: number; to: number; of: number }
 }
 /** A tool says with its result what it opened or listed. `same`: a file that got a second name, such as its place on the PC and its number in the job. */
-export interface Cover { opened?: readonly Thing[]; listed?: readonly Thing[]; same?: ReadonlyArray<readonly [string, string]>; /** The list was longer than what is shown. */ more?: boolean; /** Used without being read, by a helper. */ used?: readonly string[] }
+export interface Cover { opened?: readonly Thing[]; listed?: readonly Thing[]; same?: ReadonlyArray<readonly [string, string]>; /** The list was longer than what is shown. */ more?: boolean; /** Used without being read, by a helper. */ used?: readonly string[]; /** Read again from earlier: all of it, or which of the places, came from reading and not from what a coworker wrote itself. */ again?: 'all' | readonly number[] }
 
 /** How much of one list is kept. */
 export const MOST_THINGS = 1000
@@ -58,8 +58,8 @@ export class Coverage {
     for (const t of things) { this.know(t); this.given.add(this.key(t.id)) }
   }
 
-  /** `seen`: the length of the whole result, and up to where the model was shown it. */
-  take(cover: Cover | undefined, step: string, seen: { size: number; to: number } = { size: 0, to: 0 }): void {
+  /** `seen`: the length of the whole result, up to where the model was shown it, and from where on again its end. */
+  take(cover: Cover | undefined, step: string, seen: { size: number; to: number; tail?: number } = { size: 0, to: 0 }): void {
     const lost = seen.size - seen.to
     if (!cover) return
     for (const [a, b] of cover.same ?? []) this.join(a, b)
@@ -71,6 +71,7 @@ export class Coverage {
       const span = t.span ?? { from: 0, to: 1, of: 1 }
       const to = Math.max(span.from, span.to - (t.span ? lost : 0))
       this.add(k, span.from, to, span.of)
+      if (t.span && lost > 0 && seen.tail !== undefined && seen.tail < seen.size) this.add(k, Math.max(span.from, span.to - (seen.size - seen.tail)), span.to, span.of)
       if (!t.span && lost > SLACK) k.all = false
       if (t.span) this.steps.set(step, [...(this.steps.get(step) ?? []), { id: k.thing.id, at: span.to - lost, shown: seen.to }])
     }
@@ -96,6 +97,9 @@ export class Coverage {
     }
     walk(args)
   }
+
+  /** Everything this job knows by name: given, listed or opened. */
+  get known(): Thing[] { return [...this.things.values()].map((t) => t.thing) }
 
   /** `all`: everything within reach was asked for. Otherwise only what the person gave counts. */
   gap(all: boolean): Gap {

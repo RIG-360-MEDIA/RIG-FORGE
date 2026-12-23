@@ -85,6 +85,7 @@ export async function startPortal(address: string): Promise<Portal> {
           if (f.get('otp') === code && waiting.has(sid)) { users.set(sid, waiting.get(sid)!); return go('/') }
           return page(shell(null, 'Code', '<p>Wrong code</p>'))
         }
+        if (u.searchParams.has('to')) return go(u.searchParams.get('to')!)
         if (u.pathname === '/apply/1') return go('/apply/2')
         if (u.pathname === '/apply/2') return go('/apply/3')
         if (u.pathname === '/apply/3') return page(shell(user, 'Received', `<p>Your bid number is BID-${++count}.</p>`))

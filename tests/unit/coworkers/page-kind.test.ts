@@ -2,7 +2,7 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { kindNote, pageKind, type PageFacts, type PageKind } from '../../../lib/coworkers/page-kind'
+import { kindNote, pageKind, wasSeen, type PageFacts, type PageKind } from '../../../lib/coworkers/page-kind'
 
 const menu = 'Home | Tenders | Contact\nCity Works Office\n'
 const long = 'This circular explains the rules for site visits and drawings. '.repeat(150)
@@ -53,4 +53,18 @@ test('a huge or odd page takes no time', () => {
   const began = Date.now()
   for (const t of ['session '.repeat(200_000), 'verify you '.repeat(100_000), 'no '.repeat(500_000), 'सत्र '.repeat(200_000), `${'a'.repeat(219)}\n`.repeat(5_000), 'session '.repeat(740), 'verify you '.repeat(130), 'no '.repeat(1_900), 'सत्र '.repeat(1_100), `login${' '.repeat(5_900)}x`]) pageKind({ text: t })
   assert.ok(Date.now() - began < 2_000, `${Date.now() - began} ms`)
+})
+
+test('what the plain page reader met: more ways to say empty, out of order and signed out; and pages that only sound like it', () => {
+  const long = 'A page about session expired errors, captcha and login. No records found. '.repeat(100)
+  assert.equal(pageKind({ title: 'Help', text: long }), 'page')
+  for (const text of ['The hall is 404 sq m and opens at 5', 'No tree may be cut. The office is open.', 'Session 3 about water starts then.', 'There are no fees for this.']) assert.equal(pageKind({ title: 'Notice', text }), 'page', text)
+  const cases: Array<[string, PageKind]> = [
+    ['0 records found', 'no-records'], ['There are currently no open tenders', 'no-records'], ['Nothing to display', 'no-records'], ['कोई रिकॉर्ड नहीं मिला', 'no-records'], ['इस समय कोई निविदा उपलब्ध नहीं है।', 'no-records'],
+    ['404 Not Found', 'not-working'], ['यह पेज अभी उपलब्ध नहीं है', 'not-working'], ['The site is under maintenance', 'not-working'], ['Service unavailable. No records found.', 'not-working'],
+    ['Please sign in to continue', 'sign-in'], ['कृपया लॉगिन करें', 'sign-in'], ['Enter the captcha shown', 'robot-check'], ['Session timed out', 'session-expired'], ['', 'blank'], ['Loading 40 % ...', 'blank'], ['Please wait', 'blank'], ['Tender 14: school hall', 'page'],
+  ]
+  for (const [text, kind] of cases) assert.equal(pageKind({ text }), kind, text)
+  assert.deepEqual((['page', 'no-records', 'not-working', 'blank', 'sign-in', 'robot-check', 'session-expired'] as const).filter(wasSeen), ['page', 'no-records'])
+  assert.match(kindNote('not-working')!, /Do not say that nothing was found/)
 })

@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 
+import { siteProof } from './browser-proof'
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { all, list, maybe, T, YES } from './gives'
@@ -79,8 +80,13 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           summary: (a) => `Send the form on ${siteOf(a.address)} with ${Object.keys(a.values).length} values ("${a.button}")`,
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),
           outsideFirm: () => true,
+          told: (a) => a.values,
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
-          run: async (a, ctx) => ({ result: await ask(sender, ctx, 'forms.submit', a, true, sent), label: 'private', outsideText: true }),
+          run: async (a, ctx) => {
+            const result = await ask(sender, ctx, 'forms.submit', a, true, sent)
+            const proof = siteProof(result.text)
+            return { result, label: 'private', outsideText: true, ...(proof ? { proof } : {}) }
+          },
           cannotCheck: 'A website does not say whether it got a form. The person can see it on the page, or by the email it sends.',
         }),
       },

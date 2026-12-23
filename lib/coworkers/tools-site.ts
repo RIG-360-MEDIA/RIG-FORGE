@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import { FILE_PART, PAGE_GIVES, seen, SiteAnswers, wholeText } from './browser-answers'
 import { inside, named, PAGE, whereOf, type BrowserHands } from './browser-hands'
+import { siteProof } from './browser-proof'
 import { keptRecipes } from './browser-recipes'
 import { siteOf } from './browser-steps'
 import type { CoworkerDb } from './db'
@@ -136,6 +137,9 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         refuse: (a) => controlRefusal({ text: a.name }) ?? (a.card ? (refusePage(a.card.address) ?? refusePage(a.card.to) ?? controlRefusal({ text: a.card.button }) ?? (Object.keys(a.card.values).some(isSecret) ? 'N02' : null)) : null),
         outsideFirm: () => true,
         outgoing: (a) => (a.card ? [{ kind: 'address', value: a.card.address }, ...Object.values(a.card.values).map((value) => ({ kind: 'message' as const, value }))] : []),
+        // The page has a new name after every look, and some sites give each form a new hidden number.
+        eachTime: [['page'], ['n'], ['card', 'hidden']],
+        told: (a) => (a.card ? a.card.values : {}),
         prepare: async (a, ctx) => ({ page: a.page, n: a.n, name: a.name, card: (await p.hands.ask(ctx, whereOf(a.page), 'site.ready', { page: inside(a.page), n: a.n, name: a.name }, cardShape)).value }),
         recheck: async (a, ctx) => {
           try { return (await p.hands.ask(ctx, whereOf(a.page), 'site.same', { card: a.card }, z.object({ same: z.boolean() }))).value.same ? 'same' : 'changed' } catch (e) { if (e instanceof NotDoneError) return 'changed'; throw e }
@@ -143,9 +147,11 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         run: async (a, ctx) => {
           if (!a.card) throw new NotDoneError('look-again')
           const where = whereOf(a.page)
-          const { value, personal } = await p.hands.ask(ctx, where, 'site.send', { card: a.card, most: see.room(ctx) }, seen.extend({ sent: z.literal(true) }), { effect: true })
+          const { value, personal } = await p.hands.ask(ctx, where, 'site.send', { card: a.card, most: see.room(ctx) }, seen.extend({ sent: z.literal(true), fresh: z.string().max(20_000).optional() }), { effect: true })
+          const proof = siteProof(value.fresh, value.said)
           // It is sent. A file that cannot be fetched afterwards must not turn that into "not sure".
-          return see.shown(ctx, where, value, personal, { sent: true }).catch(() => see.shown(ctx, where, { ...value, files: [], note: 'It was sent. A file the site gave could not be kept.' }, personal, { sent: true }))
+          const out = await see.shown(ctx, where, value, personal, { sent: true }).catch(() => see.shown(ctx, where, { ...value, files: [], note: 'It was sent. A file the site gave could not be kept.' }, personal, { sent: true }))
+          return { ...out, ...(proof ? { proof } : {}) }
         },
         check: (a, ctx) => p.hands.lookBack(ctx, whereOf(a.page)),
       }),
