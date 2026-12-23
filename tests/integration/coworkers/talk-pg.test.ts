@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 import { say } from '../../../lib/coworkers/chat'
 import { Desk } from '../../../lib/coworkers/desk'
 import { issueTicket } from '../../../lib/coworkers/ticket'
+import { helperQuestions, leadCanGoOn } from '../../../lib/coworkers/wake'
 import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Heard, type Script, type WorldOptions } from './world'
 
@@ -281,4 +282,22 @@ test('many helpers with questions and four workers at once: each gets its own an
   assert.equal((await questions()).length, 8)
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "action" = 'answer' AND "status" = 'done'`, jobId)).length, 8)
   assert.deepEqual(w.drifted, [])
+})
+
+test('the look-ups behind the waiting: an open question lets the leader go on, and nothing is added to a place the talk has passed', { skip }, async () => {
+  const w = await world((h) => (h.coworker === 'w04' ? (h.turn === 1 ? [['team.question', Q]] : 'ok') : h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'x' }]] : 'end'))
+  const { jobId } = await w.job()
+  await run(w, 1)
+  const [kid] = await kids(jobId)
+  const canGoOn = (): Promise<boolean> => t.db.tx((q) => leadCanGoOn(q, 'firm-a', jobId, [kid!.id]))
+  assert.equal(await canGoOn(), false, 'the helper is only in the line')
+  await run(w, 1)
+  assert.equal((await questions())[0]!.status, 'waiting')
+  // The question came while the leader was on its way to wait: it must not go to sleep over it.
+  assert.equal(await canGoOn(), true, 'an open question')
+  const open = (place: number): Promise<number> => t.db.tx(async (q) => (await helperQuestions(q, 'firm-a', jobId, 1, place, [{ step: 't1h0', jobId: kid!.id }])).length)
+  await t.q(`UPDATE "CoworkerJob" SET "heard" = 5 WHERE "id" = $1`, jobId)
+  assert.deepEqual([await open(5), await open(4), await open(6)], [0, 0, 1], 'only at a place the talk has not passed')
+  await t.q(`UPDATE "CoworkerAction" SET "status" = 'cancelled' WHERE "id" = $1`, (await questions())[0]!.id)
+  assert.equal(await canGoOn(), false, 'a question that was taken back does not keep it awake')
 })

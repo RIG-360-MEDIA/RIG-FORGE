@@ -121,10 +121,6 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
   })
 }
 
-/** What the person set as limits in this job, for its helpers, its checks and the page. */
-export const limitsOf = (q: Query, orgId: string, rootId: string): Promise<Array<{ id: string; quote: string }>> =>
-  q(`SELECT "id","quote" FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "jobId" = $2 AND "goneAt" IS NULL ORDER BY "createdAt","id"`, orgId, rootId)
-
 export async function keepLimits(q: Query, orgId: string, rootId: string, limits: readonly string[], now: Date): Promise<void> {
   for (const [i, l] of limits.entries()) {
     // One that was taken back stays so when an older step is run again.

@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
+import { shortName } from './words'
 
 export const MAX_FILE = 20 * 1024 * 1024
 export const MAX_PER_MESSAGE = 10
@@ -23,7 +24,7 @@ const COLUMNS = `"id","no","name","type","size","source","messageId","createdAt"
 const view = (f: FileDb): FileView => ({ id: f.id, no: f.no, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt, gone: f.gone })
 
 /** What a coworker calls a file: `f1`, `f2` … Long random names are often copied wrong. It never changes and is never used again. */
-export const shortName = (f: { no: number | null; id: string }): string => (f.no === null ? f.id : `f${f.no}`)
+export { shortName }
 const numberOf = (name: string): number | null => { const m = /^\s*f(\d{1,6})\s*$/i.exec(name); return m ? Number(m[1]) : null }
 
 const TEXTS = ['txt', 'csv', 'md', 'json', 'xml']

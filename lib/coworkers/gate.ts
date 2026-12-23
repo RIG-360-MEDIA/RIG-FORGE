@@ -11,6 +11,7 @@ import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import { appendRecord, cutText } from './record'
+import { lookAsk, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
@@ -30,6 +31,8 @@ export interface GateConfig {
   lookAfterMs?: readonly number[]
   /** Is this person still in the firm, with coworkers turned on? Asked before every step, so a leaver's jobs stop. */
   stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
+  /** Looks at each change, send and delete before the person is asked (see second-look.ts). */
+  secondLook?: SecondLook
   /** Each coworker has its own tools. Without this every coworker may use every tool (tests only). */
   mayUse?: (coworkerId: string, tool: string, action: string, who: { orgId: string; userId: string }) => boolean | Promise<boolean>
 }
@@ -100,6 +103,8 @@ export interface ActionRow {
   startedAt: Date | null
   approvedBy: string | null
   words?: string | null
+  fit?: Fit | null
+  fitWhy?: string | null
   createdAt?: Date
   finishedAt?: Date | null
 }
@@ -171,14 +176,33 @@ export class Gate {
     }
     if (text.length > MAX_ARGS_CHARS) return this.refuseUnstored(t.claims, req, 'too-large', 'The details are too long.')
 
-    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data))
+    const looked = await this.lookFirst(t.claims, req, def, parsed.data)
+    // Stopped while it was being looked at: nothing is stored, so another run can still have it looked at properly.
+    if (looked && req.signal?.aborted) return refusal(null, 'stopped', 'The job was stopped.')
+    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked))
     if ('answer' in step) return step.answer
     return this.run(step.action, step.job, def, false, req.signal)
   }
 
+  /** The second look, outside any lock: a model takes its time. Nothing for what will not be asked, or was asked already. */
+  private async lookFirst(c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<Looked | null> {
+    const second = this.cfg.secondLook
+    if (!second || !hasEffect(def.risk) || def.waitsForAnswer || def.refuse?.(args)) return null
+    const wanted = await this.cfg.db.tx(async (q) => {
+      const [job] = await q<JobRow & { seen: boolean }>(`SELECT j.*, EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3) AS "seen" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 AND j."userId" = $4`, c.orgId, c.jobId, req.requestKey, c.userId)
+      const now = new Date(this.now())
+      if (!job || job.seen || job.planFirst === 'asked' || (await this.blockedState(q, job, req.tool, now, REQUEST_STATES))) return null
+      const [root] = await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, c.orgId, c.jobId)
+      return wantedOf(q, c.orgId, root?.id ?? c.jobId, now)
+    })
+    if (!wanted) return null
+    const { ask, whole } = lookAsk(wanted, { tool: `${req.tool}.${req.action}`, summary: def.summary(args), args })
+    return readLook(await second.ask(c, `fits:${req.requestKey}`, ask, req.signal).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' })), whole)
+  }
+
   /** Stores and records the decision. Returns the action to run now, or the answer. */
   private async admit(
-    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown,
+    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null,
   ): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow }> {
     const now = new Date(this.now())
     const job = await lockJob(q, c.orgId, c.jobId)
@@ -200,7 +224,7 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? decide({
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -208,7 +232,8 @@ export class Gate {
       outsideFirm: def.outsideFirm?.(args) ?? false,
       unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
       unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
-      allowRule: rules.allow,
+      // A standing yes is for what the person asked for, nothing else.
+      allowRule: rules.allow && (looked === null || looked.fit === 'fits'),
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args)),
       seniorUserId: rules.senior,
     })
@@ -217,18 +242,23 @@ export class Gate {
     const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
-      summary: def.summary(args), status, reason: decision.why, now,
+      summary: def.summary(args), status, reason: decision.why, now, looked,
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
     })
     const event = decision.kind === 'allow' ? 'started' : decision.kind === 'ask' ? 'asked' : 'refused'
-    await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${decision.why})`, contentHash: hash }, now)
+    await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${decision.why})${looked ? `, second look: ${looked.fit}` : ''}`, contentHash: hash }, now)
     if (def.leadAnswers && decision.kind === 'ask' && (await askedTheLead(q, job)) > MOST_QUESTIONS) {
       await setStatus(q, action, 'done', 'asked-enough', now, NO_ANSWER)
       return { answer: answerOf({ ...action, status: 'done', result: NO_ANSWER, finishedAt: now }) }
     }
     return decision.kind === 'allow' ? { action, job } : { answer: answerOf(action) }
+  }
+
+  private async sentBack(q: Query, job: JobRow, looked: Looked | null): Promise<PolicyDecision | null> {
+    if (looked?.fit !== 'no' || !this.cfg.secondLook?.strict || (await personDecides(q, job.organizationId, job.id))) return null
+    return { kind: 'refuse', why: 'does-not-fit' }
   }
 
   /** Runs one action a person said yes to. Only one caller can win; everyone else gets the stored answer. */
@@ -577,7 +607,7 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
 
 const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
 
-function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null }): GateAnswer {
+function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt' | 'fitWhy'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null }): GateAnswer {
   // What the coworker was told once stays so in its talk.
   if (a.told && a.clearedAt) return answerOf({ ...a, status: 'unsure', clearedAt: null })
   const why = a.reason ?? a.status
@@ -595,7 +625,7 @@ function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'wo
     case 'unsure':
       return { status: 'unsure', actionId: a.id, ...saidOf(a.result), ...at }
     case 'refused':
-      return { ...refusal(a.id, why, why in REFUSALS ? `Never allowed: ${REFUSALS[why as RefusalId]}.` : 'Not allowed.'), ...at }
+      return { ...refusal(a.id, why, why === 'does-not-fit' ? `Forge checked this against what the person wrote, and it does not fit: ${a.fitWhy || 'no reason given'} Nothing was done. Do what they asked, or ask them.` : why in REFUSALS ? `Never allowed: ${REFUSALS[why as RefusalId]}.` : 'Not allowed.'), ...at }
     // Not "job-…": the person may have gone on with the job since, and then the coworker must simply hear of it.
     case 'cancelled':
       return { ...refusal(a.id, a.reason === 'job-stopped' ? 'person-stopped' : why, 'The person stopped this step. Nothing was done.'), ...at }
@@ -631,15 +661,15 @@ export async function setStatus(q: Query, a: Pick<ActionRow, 'organizationId' | 
 
 interface NewAction {
   orgId: string; jobId: string; requestKey: string; tool: string; action: string; risk: Risk; args: unknown; hash: string
-  summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date
+  summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date; looked: Looked | null
 }
 
 async function insertAction(q: Query, a: NewAction): Promise<ActionRow> {
   const [row] = await q<ActionRow>(
-    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz) RETURNING *`,
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19) RETURNING *`,
     randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, cutText(a.summary, 2000), a.status, a.reason,
-    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null,
+    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null,
   )
   if (!row) throw new Error('action was not stored')
   return row

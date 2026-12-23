@@ -3,12 +3,13 @@
  * what is waiting for their yes. It runs in the web app, which has no tools and cannot carry anything out: the
  * separate worker does that, so a fault in one cannot act through the other.
  */
-import { limitsOf } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
+import { limitsOf } from './limits'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
+import type { Fit } from './second-look'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { actionName } from './visible'
 
@@ -21,6 +22,8 @@ export interface WaitingView {
   task: string | null
   /** The same thing was already asked for, done, or may have been done, in this job. */
   repeat: boolean
+  /** What a separate look said about it, seeing only the person's words and this action. Never a reason to skip reading the card. */
+  fit: Fit | null; fitWhy: string | null
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
@@ -122,6 +125,6 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
 }
 
 const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
-  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat',
+  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })

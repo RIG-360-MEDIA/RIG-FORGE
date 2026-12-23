@@ -219,3 +219,6 @@ export function isPromise(text: string): boolean {
 }
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/** What a coworker calls a file of its job. */
+export const shortName = (f: { no: number | null; id: string }): string => (f.no === null ? f.id : `f${f.no}`)

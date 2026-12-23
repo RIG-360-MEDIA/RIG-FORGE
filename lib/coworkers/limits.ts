@@ -4,6 +4,7 @@
  * this program, into every brief, every reminder and every check. A model may point at more of them, but only by an
  * exact quote, which is looked up here.
  */
+import type { Query } from './db'
 import { plainWords } from './quotes'
 
 export const MAX_LIMITS = 20
@@ -84,3 +85,7 @@ export function quotedLimits(answer: string, text: string): string[] {
 
 /** Newer ones are added at the end. When there are too many, the oldest go: the first message itself always stays in the talk. */
 export const withMore = (have: readonly string[], more: readonly string[]): string[] => tidy([...have, ...more]).slice(-MAX_LIMITS)
+
+/** What the person set as limits in this job, for its helpers, its checks and the page. */
+export const limitsOf = (q: Query, orgId: string, rootId: string): Promise<Array<{ id: string; quote: string }>> =>
+  q(`SELECT "id","quote" FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "jobId" = $2 AND "goneAt" IS NULL ORDER BY "createdAt","id"`, orgId, rootId)

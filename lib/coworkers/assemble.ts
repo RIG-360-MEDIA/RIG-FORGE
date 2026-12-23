@@ -5,7 +5,7 @@ import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
-import { ModelDoor, type ModelCaller, type ModelRow } from './model-door'
+import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
 import { Office } from './office'
 import { Notes } from './notes'
 import { bell } from './notify'
@@ -21,7 +21,7 @@ import { Shown } from './shown'
 import { Skills } from './skills'
 import { staffOf } from './staff'
 import { teamTool } from './team'
-import { issueTicket, type TicketKeys } from './ticket'
+import { issueTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { appTools } from './tools-apps'
@@ -58,6 +58,8 @@ export interface WorkerParts {
   atOnce: number
   /** Answers one of our own model machines gives at the same time. */
   modelPlaces: number
+  /** Turned on only for a model that passed the exam for it (see tests/coworkers-lab/second-look). */
+  strictLook?: boolean
   onError: (part: string, error: unknown) => void
 }
 export interface Crew { registry: ToolRegistry; workers: Worker[]; run: () => Promise<void>; stop: () => void }
@@ -77,7 +79,8 @@ export function assemble(p: WorkerParts): Crew {
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
     ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf), planTool(db), personTool(), ...resultTools(db),
   ])
-  const gate = new Gate({ db, tools: registry, keys, stillHere, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
+  const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
+  const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
   const lines = new Map<string, FairQueue>()
   /** Two models on one machine share its line. */
   const queueFor = (m: ModelRow): FairQueue | null => {
