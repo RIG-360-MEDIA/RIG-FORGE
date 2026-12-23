@@ -10,8 +10,8 @@ import { isAdmin } from './staff'
 import type { TicketSubject } from './ticket'
 import { CHECKER } from './tools-check'
 
-/** Longer than any check takes. After this the one that had it is gone. */
-const LOST_MS = 10 * 60_000
+/** Longer than any check of this kind takes, waiting in line included. After this the one that had it is gone. */
+const LOST_MS: Readonly<Record<CheckKind, number>> = { tool: 10 * 60_000, model: 45 * 60_000 }
 const MOST_TRIES = 3
 const CHECK_STEPS = 10
 
@@ -52,7 +52,7 @@ export class CheckRunner {
     const [c] = await q<CheckRow>(
       `UPDATE "CoworkerCheck" SET "status" = 'running', "startedAt" = $2::timestamptz, "tries" = "tries" + 1 WHERE "id" = (
          SELECT "id" FROM "CoworkerCheck" WHERE "kind" = $1 AND ("status" = 'asked' OR ("status" = 'running' AND "startedAt" <= $3::timestamptz)) ORDER BY "askedAt", "id" LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,
-      kind, now.toISOString(), new Date(now.getTime() - LOST_MS).toISOString())
+      kind, now.toISOString(), new Date(now.getTime() - LOST_MS[kind]).toISOString())
     return c ?? null
   }
 
@@ -64,7 +64,7 @@ export class CheckRunner {
     const id = randomUUID()
     await q(
       `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","maxSteps","checkId") VALUES ($1,$2,$3,$4,$5,'planning',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::int,$10)`,
-      id, c.organizationId, c.userId, CHECKER, c.kind === 'model' ? 'Check of a model' : 'Test of a connection', c.kind === 'model' ? c.target : null, now.toISOString(), new Date(now.getTime() + LOST_MS).toISOString(), CHECK_STEPS, c.id)
+      id, c.organizationId, c.userId, CHECKER, c.kind === 'model' ? 'Check of a model' : 'Test of a connection', c.kind === 'model' ? c.target : null, now.toISOString(), new Date(now.getTime() + LOST_MS[c.kind]).toISOString(), CHECK_STEPS, c.id)
     return { orgId: c.organizationId, userId: c.userId, projectId: null, coworkerId: CHECKER, jobId: id }
   }
 

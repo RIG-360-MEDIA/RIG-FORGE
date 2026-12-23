@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { asksFirst } from './asks-first'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -236,6 +237,7 @@ export class Gate {
       allowRule: rules.allow && (looked === null || looked.fit === 'fits'),
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args)),
       seniorUserId: rules.senior,
+      askFirst: await asksFirst(q, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
     })
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
     await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())

@@ -7,9 +7,12 @@ import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
 import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
 import { Office } from './office'
+import { ReportMaker } from './job-report-file'
+import { LookOver } from './look-over'
 import { Notes } from './notes'
 import { bell } from './notify'
 import { CheckRunner } from './check-run'
+import { modelTest } from './check-model'
 import { toolTest } from './check-tool'
 import { Errands } from './errands'
 import { Mates } from './mates'
@@ -101,8 +104,13 @@ export function assemble(p: WorkerParts): Crew {
     db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
-  const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }) } })
+  const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor }) } })
+  const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
-  const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }], p.onError)
-  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { errands.stop(); for (const w of workers) w.stop() } }
+  const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }], p.onError)
+  // A check of a model takes minutes, so it has a round of its own and holds none of the others up.
+  const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError)
+  const lookOver = new LookOver({ db, door, keys, office, stillHere })
+  const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError)
+  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { errands.stop(); slow.stop(); readers.stop(); for (const w of workers) w.stop() } }
 }

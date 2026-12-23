@@ -1,0 +1,54 @@
+/**
+ * Plain words for what stands in the record: how a step ended, why, and what started a job. A state without words here is
+ * "not known". It is never shown as done, and nobody is named as the one who started a job by a guess.
+ */
+import type { Query } from './db'
+import { REFUSALS } from './refusals'
+
+export type Outcome = 'done' | 'blocked' | 'not-done' | 'open' | 'unsure' | 'unknown'
+const OUTCOMES: Readonly<Record<string, Outcome>> = { done: 'done', refused: 'blocked', rejected: 'blocked', failed: 'not-done', expired: 'not-done', cancelled: 'not-done', waiting: 'open', approved: 'open', running: 'open', unsure: 'unsure' }
+export const outcomeOf = (status: string): Outcome => (Object.hasOwn(OUTCOMES, status) ? OUTCOMES[status]! : 'unknown')
+export const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = { done: 'Done', blocked: 'Blocked', 'not-done': 'Did not happen', open: 'Still open', unsure: 'Not sure', unknown: 'Not known' }
+
+const ASKED: Readonly<Record<string, string>> = {
+  read: 'Only looked something up, which needs no yes.', draft: 'Only made a draft, which needs no yes.', 'allow-rule': 'The firm allows this one change without asking.', change: 'It changes something, so it needs a yes.', send: 'It leaves the firm, so it needs a yes each time.',
+  delete: 'It deletes something, so it needs a yes each time.', senior: 'The firm wants a senior to say yes to this.', 'own-rule': 'The person wants to be asked first about this.', repeat: 'The same thing was already asked for in this job.', 'leaving-check': 'It would have used an address or details that nobody gave, after reading text from outside.',
+}
+const ENDED: Readonly<Record<string, string>> = {
+  question: 'It asked a question.', plan: 'It showed its plan first.', 'plan-first': 'The plan was not agreed yet.', 'does-not-fit': 'A second look found that nobody asked for this.', 'said-no': 'The person had already said no to exactly this.', rejected: 'The person said no.', 'done-by-person': 'The person did it themselves.', 'unknown-risk': 'Forge did not know how risky this is.', 'only-for-helpers': 'Only a helper may do this.', 'asked-enough': 'It had asked often enough.',
+  expired: 'Nobody answered in time.', 'person-left': 'The person no longer works here.', 'job-stopped': 'The job was stopped.', stopped: 'The job was stopped.', 'switched-off': 'An admin had turned this off.', 'tool-changed': 'The tool changed after the yes, so it was not used.', 'changed-since-yes': 'Something changed after the yes, so it was not done.', interrupted: 'It was cut off halfway.', 'no-answer': 'No answer came back.',
+  'job-out-of-time': 'The job ran out of time.', 'job-out-of-steps': 'The job used all its steps.', 'tool-error': 'The tool did not work.', 'did-not-happen': 'It was looked at again later: it did not happen.', 'looked-again': 'It was looked at again later.', 'tool-said': 'The other side said no.', timeout: 'It did not answer in time.',
+}
+const BY_OUTCOME: Readonly<Record<Outcome, string>> = { done: 'It was allowed.', blocked: 'It is not allowed here.', 'not-done': 'It did not work.', open: 'It still waits.', unsure: 'No clear answer came back. Please check.', unknown: 'Forge has no words for what became of this.' }
+export const WHY_KNOWN: readonly string[] = [...Object.keys(ASKED), ...Object.keys(ENDED)]
+/** The stored reason in plain words. An unknown one is never shown raw: it may hold words from outside. */
+export function whyWords(status: string, reason: string | null): string {
+  const o = outcomeOf(status)
+  const id = (reason ?? '').split(':')[0]!
+  if (Object.hasOwn(REFUSALS, id)) return `Coworkers never do this: ${REFUSALS[id as keyof typeof REFUSALS]}.`
+  if (Object.hasOwn(ENDED, id)) return ENDED[id]!
+  // Why it was asked says nothing about why it failed.
+  return Object.hasOwn(ASKED, id) && (o === 'done' || o === 'open') ? ASKED[id]! : BY_OUTCOME[o]
+}
+
+export type Starter = 'person' | 'schedule' | 'helper' | 'mail' | 'reminder' | 'watch' | 'check' | 'not-known'
+/** The event in the record that began a job. A new way to start a job needs its own event, or it shows as not known. */
+const STARTS: Readonly<Record<string, Starter>> = { 'job-started': 'person', 'job-started-by-schedule': 'schedule', 'helper-asked': 'helper', 'job-started-by-mail': 'mail', 'job-started-by-reminder': 'reminder', 'job-started-by-watch': 'watch' }
+export const STARTER_WORDS: Readonly<Record<Starter, string>> = { person: 'The person', schedule: 'A repeating job', helper: 'Another coworker', mail: 'An email', reminder: 'A reminder', watch: 'Something that is watched', check: 'A check', 'not-known': 'Not known' }
+
+/** What started each of these jobs, from the record alone. */
+export async function whatStarted(q: Query, orgId: string, jobIds: readonly string[]): Promise<Map<string, Starter>> {
+  if (jobIds.length === 0) return new Map()
+  const rows = await q<{ id: string; userId: string; checkId: string | null; event: string | null; actorId: string | null }>(
+    `SELECT j."id", j."userId", j."checkId", r."event", r."actorId" FROM "CoworkerJob" j LEFT JOIN LATERAL (SELECT "event","actorId" FROM "CoworkerRecord" x WHERE x."organizationId" = $1 AND x."jobId" = j."id" AND x."event" = ANY($3::text[]) ORDER BY x."seq" LIMIT 1) r ON true
+     WHERE j."organizationId" = $1 AND j."id" = ANY($2::text[])`, orgId, [...new Set(jobIds)], Object.keys(STARTS))
+  return new Map(rows.map((r) => {
+    const by = r.checkId ? 'check' : r.event ? STARTS[r.event]! : 'not-known'
+    return [r.id, by === 'person' && r.actorId !== r.userId ? 'not-known' : by]
+  }))
+}
+
+/** The states of a step that the chain also holds. When the two tell different stories, the line is not to be trusted. */
+const FITS: Readonly<Record<string, readonly string[]>> = { waiting: ['asked'], approved: ['approved'], running: ['started'], done: ['done', 'answered'], refused: ['refused'], rejected: ['rejected', 'done-by-person'], failed: ['failed'], expired: ['expired'], cancelled: ['cancelled'], unsure: ['unsure'] }
+const STATES = new Set(Object.values(FITS).flat())
+export const sameStory = (status: string, events: readonly string[]): boolean => { const last = events.filter((e) => STATES.has(e)).at(-1); return last !== undefined && (FITS[status]?.includes(last) ?? false) }
