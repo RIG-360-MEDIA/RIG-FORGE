@@ -35,7 +35,8 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
         save: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers.',
-          args: z.strictObject({ about: z.enum(['person', 'project']), topic, text }), summary: (a) => `Remember: ${a.topic}`,
+          args: z.strictObject({ about: z.enum(['person', 'project']), topic, text }), // The summary goes into the firm's record, which admins read: a person's own note is not named there.
+          summary: (a) => (a.about === 'person' ? 'Remember something about you' : `Remember about this project: ${a.topic}`),
           run: async (a, c) => {
             if (a.about === 'project' && !c.projectId) throw new NotDoneError('this-job-has-no-project')
             return kept(await o.notes.fromCoworker(c, { scope: a.about === 'person' ? 'me' : 'project', projectId: c.projectId, topic: a.topic, text: a.text, source: null }))
@@ -43,7 +44,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
         }),
         forget: defineAction({
           returns: all({ forgotten: YES }),
-          risk: 'X', describe: 'Forget one note.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }) }), summary: (a) => `Forget: ${a.note.topic}`,
+          risk: 'X', describe: 'Forget one note.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }) }), summary: () => 'Forget a note',
           run: async (a, c) => {
             const [n] = (await o.notes.list(c)).filter((x) => x.id === a.note.id && x.scope !== 'firm')
             if (!n) throw new NotDoneError('not-found')
