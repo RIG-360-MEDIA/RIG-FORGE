@@ -253,3 +253,22 @@ test('two at once, a crash in between, and a second go: the words are gone all t
   await Promise.all([wipeJobs(t.db, () => w.s.clock.ms), wipeJobs(t.db, () => w.s.clock.ms)])
   assert.deepEqual(await standsIn(SECRET, ['CoworkerRecord']), [])
 })
+
+test('a figure that was named on a yes card as found nowhere goes too, and nothing else can be changed there', { skip }, async () => {
+  await t.q(`DELETE FROM "CoworkerNote"`)
+  await t.q(`DELETE FROM "CoworkerForgotten"`)
+  const w = await makeWorld(t, (h) => (h.goal.startsWith('Work out') ? (h.turn === 1 ? [['memory.save', { about: 'person', topic: 'Pavilion fee', text: 'The pavilion fee is 73,480 rupees' }]] : 'Saved.') : h.turn === 1 ? [['mail.send', { to: 'client@example.com', text: 'The pavilion fee is 73,480 rupees and the gate costs 12,900 rupees.' }]] : 'Sent.'), { more: own })
+  await w.job('Work out the pavilion fee')
+  await w.drain()
+  const j = await w.job('Write to the client about the pavilion fee')
+  for (let i = 0; i < 2; i++) { await w.drain(); await w.sayYes() }
+  await w.drain()
+  const card = async (): Promise<string[]> => (await t.q<{ nowhere: string[] }>(`SELECT "nowhere" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'mail'`, j.jobId))[0]!.nowhere
+  assert.equal((await card()).length, 2, 'a coworker wrote both itself')
+  const n = (await notesAt(w).list(asha)).find((x) => x.topic === 'Pavilion fee')!
+  assert.equal(await notesAt(w).remove(asha, n.id), true)
+  assert.deepEqual(await standsIn(/73,?480/, ['CoworkerRecord']), [])
+  const left = await card()
+  assert.ok(left.includes('[forgotten]') && left.some((x) => x.includes('12,900')), left.join(' | '))
+  for (const to of [`'{}'`, `ARRAY['[forgotten]','1 rupee']`]) await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "nowhere" = ${to}, "wipedAt" = now() WHERE "jobId" = $1 AND "tool" = 'mail'`, j.jobId), /cannot be changed/)
+})

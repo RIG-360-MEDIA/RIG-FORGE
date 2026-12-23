@@ -41,7 +41,8 @@ function fit(notes: readonly NoteDb[], room: number): NoteDb[] {
   return notes.filter((n) => { const size = tokensOf(line(n)); if (size > left) return false; left -= size; return true })
 }
 
-const WHO = { person: 'the person said this', learned: 'the person said this', coworker: 'a coworker noted this' } as const
+export const NOTED = 'a coworker noted this'
+const WHO = { person: 'the person said this', learned: 'the person said this', coworker: NOTED } as const
 function line(n: NoteDb): string {
   const text = n.text.replace(/\s+/g, ' ')
   const by = n.fromOutside ? 'from text that came from outside' : WHO[n.writtenBy ?? 'person']

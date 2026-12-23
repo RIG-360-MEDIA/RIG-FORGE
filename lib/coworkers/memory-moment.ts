@@ -7,7 +7,7 @@ import type { Query } from './db'
 import { labelRank } from './labels'
 import { whereWeAre } from './memory-card'
 import { asksAboutPast } from './memory-past'
-import { chooseForMessage, notesForStart, type StartingJob } from './memory-start'
+import { chooseForMessage, NOTED, notesForStart, type StartingJob } from './memory-start'
 import { lookInTalks, talkLines } from './memory-talks'
 import { remindersFor } from './memory-when'
 import { memoryOn } from './notes'
@@ -42,6 +42,9 @@ export function momentNote(stored: string | null): string {
 
 /** The firm's rules as they were when the job began: they are repeated after each result, and must read the same on a second run. */
 export const firmRulesIn = (stored: string | null): string => (stored ? partsIn(stored).find((p) => p.startsWith(`${mark('firm')}\n`))?.slice(mark('firm').length + 1).trimEnd() ?? '' : '')
+
+/** What the person, their firm or a read text says in it. A coworker's own notes and older answers are no source for a figure. */
+export const sourcesIn = (stored: string): string => partsIn(stored).filter((p) => ['firm', 'notes', 'tell'].some((n) => p.startsWith(`${mark(n)}\n`))).join('\n').split('\n').filter((l) => !l.includes(`[${NOTED}, `)).join('\n')
 
 export async function atStart(q: Query, job: StartingJob & { parentJobId?: string | null }, now: Date): Promise<Found> {
   const notes = await notesForStart(q, job, now)

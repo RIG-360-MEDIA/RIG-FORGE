@@ -55,7 +55,7 @@ export function webTools(o: { search: SearchService; fetcher: Fetcher; forgeHost
   if (o.forgeHosts.length === 0) throw new Error("Forge's own addresses are needed, so coworkers can be kept off them")
   const usable = (a: string): boolean => webAddress.safeParse(a).success && pageRefusal(a, o.forgeHosts) === null
   return [{
-    id: 'web', name: 'Web',
+    id: 'web', name: 'Web', about: 'search the web and read pages',
     actions: {
       search: defineAction({
         returns: all({ results: list({ title: T, address: T, about: T, date: maybe(T) }) }),

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
 import { say } from '../../../lib/coworkers/chat'
+import { makeCards } from '../../../lib/coworkers/memory-card'
 import { FIRM_CHARS } from '../../../lib/coworkers/memory-near'
 import { toldFromMemory } from '../../../lib/coworkers/memory-told'
 import { Mates } from '../../../lib/coworkers/mates'
@@ -120,4 +121,21 @@ test('what the program told a job and its helpers from memory can be read by a c
   await say(t.db, asha, j.jobId, 'What is the crane rent?', new Date(x.w.s.clock.ms))
   assert.match((await t.db.tx((q) => toldFromMemory(q, 'firm-a', j.jobId))).join('\n'), /7,350/)
   assert.deepEqual(await t.db.tx((q) => toldFromMemory(q, zoya.orgId, j.jobId)), [])
+})
+
+test('a figure that stands in the person’s own note is not called "found nowhere"; one from a coworker’s own note or an older answer is', { skip }, async () => {
+  const x = await world((h) => (h.goal.startsWith('Write') && h.turn === 1 ? [['mail.send', { to: 'client@example.com', text: 'The survey fee is 48,500 rupees, the crane costs 7,350 rupees, the lift costs 91,200 rupees and the drain costs 33,300 rupees.' }]] : 'The lift costs 91,200 rupees.'))
+  await x.notes.write(asha, { scope: 'me', projectId: null, topic: 'Survey fee', text: 'The survey fee is 48,500 rupees' })
+  const crane = await x.notes.write(asha, { scope: 'me', projectId: null, topic: 'Crane cost', text: 'The crane costs 7,350 rupees' })
+  await t.q(`UPDATE "CoworkerNote" SET "writtenBy" = 'coworker' WHERE "id" = $1`, crane.ok ? crane.id : '')
+  await x.run('What does the lift cost?')
+  x.w.s.clock.ms += 1000
+  await makeCards(t.db)
+  const j = await x.w.job('Write to the client. What did we find out last time: survey fee, crane cost, lift, drain?')
+  await x.w.drain()
+  const [row] = await t.q<{ remembered: string }>(`SELECT "remembered" FROM "CoworkerJob" WHERE "id" = $1`, j.jobId)
+  assert.match(row!.remembered, /48,500[^]*91,200/, 'it was told all of them')
+  assert.match(row!.remembered, /7,350/)
+  const [a] = await t.q<{ nowhere: string[] }>(`SELECT "nowhere" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'mail'`, j.jobId)
+  assert.deepEqual(a!.nowhere.map((n) => n.replace(/[^\d,]/g, '')).sort(), ['33,300', '7,350', '91,200'])
 })

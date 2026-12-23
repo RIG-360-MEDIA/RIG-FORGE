@@ -54,14 +54,14 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
     if (!same(answer, c.answer)) await q(`UPDATE "CoworkerModelCall" SET "answer" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, c.id, JSON.stringify(answer))
   }
   // An action that may still turn out to have happened is looked up by what it was asked with: it is left until then.
-  for (const a of await q<{ id: string; tool: string; args: unknown; summary: string; result: unknown; words: string | null; fitWhy: string | null; cover: unknown }>(
-    `SELECT "id","tool","args","summary","result","words","fitWhy","cover" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("status" IN ('done','failed','rejected','expired','cancelled','refused') OR ("status" = 'unsure' AND "lookAt" IS NULL))`, ...mine)) {
+  for (const a of await q<{ id: string; tool: string; args: unknown; summary: string; result: unknown; words: string | null; fitWhy: string | null; cover: unknown; nowhere: string[] }>(
+    `SELECT "id","tool","args","summary","result","words","fitWhy","cover","nowhere" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("status" IN ('done','failed','rejected','expired','cancelled','refused') OR ("status" = 'unsure' AND "lookAt" IS NULL))`, ...mine)) {
     const t = a.tool === 'memory' || a.tool === 'knowledge' ? all : own
-    const next = { args: wipeAny(a.args, t, sum, 'asked'), summary: wipeText(a.summary, t, sum), result: wipeAny(a.result, HANDS_ON.includes(a.tool) ? t : read, sum, 'loose'), words: text(a.words, own), fitWhy: text(a.fitWhy, own), cover: wipeAny(a.cover, own, sum, 'stored') }
-    if (same(next, { args: a.args, summary: a.summary, result: a.result, words: a.words, fitWhy: a.fitWhy, cover: a.cover })) continue
+    const next = { args: wipeAny(a.args, t, sum, 'asked'), summary: wipeText(a.summary, t, sum), result: wipeAny(a.result, HANDS_ON.includes(a.tool) ? t : read, sum, 'loose'), words: text(a.words, own), fitWhy: text(a.fitWhy, own), cover: wipeAny(a.cover, own, sum, 'stored'), nowhere: a.nowhere.map((n) => wipeText(n, t, sum)) }
+    if (same(next, { args: a.args, summary: a.summary, result: a.result, words: a.words, fitWhy: a.fitWhy, cover: a.cover, nowhere: a.nowhere })) continue
     await q(
-      `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = $9::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
-      orgId, a.id, JSON.stringify(next.args), next.summary, next.result === null ? null : JSON.stringify(next.result), next.words, next.fitWhy, next.cover === null ? null : JSON.stringify(next.cover), now.toISOString())
+      `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = $9::timestamptz, "nowhere" = $10::text[] WHERE "organizationId" = $1 AND "id" = $2`,
+      orgId, a.id, JSON.stringify(next.args), next.summary, next.result === null ? null : JSON.stringify(next.result), next.words, next.fitWhy, next.cover === null ? null : JSON.stringify(next.cover), now.toISOString(), next.nowhere)
   }
   for (const l of await q<{ id: string; quote: string }>(`SELECT "id","quote" FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
     if (wipeText(l.quote, own, sum) !== l.quote) await q(`DELETE FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "id" = $2`, orgId, l.id)

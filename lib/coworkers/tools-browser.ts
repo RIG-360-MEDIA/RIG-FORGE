@@ -45,7 +45,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
   const refusePage = (a: string): RefusalId | null => pageRefusal(a, forgeHosts)
   return [
     {
-      id: 'page', name: 'Your Chrome', oneAtATime: true,
+      id: 'page', name: 'Your Chrome', about: 'read the page that is open in the person’s Chrome', oneAtATime: true,
       actions: {
         read: defineAction({
           returns: all({ address: T, title: T, text: T }),
@@ -58,7 +58,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
       },
     },
     {
-      id: 'forms', name: 'Web forms', oneAtATime: true,
+      id: 'forms', name: 'Web forms', about: 'look at and fill in a web form', oneAtATime: true,
       actions: {
         look: defineAction({
           returns: all({ address: T, title: T, check: T, text: T, robotCheck: YES, fields: list({ label: T, type: T, value: T, required: YES }), buttons: list({ label: T, sendsTo: maybe(T) }), notes: z.array(T) }),

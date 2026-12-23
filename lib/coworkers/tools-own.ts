@@ -40,7 +40,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
   const jobOf = async (c: ToolContext): Promise<{ modelId: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
   return [
     {
-      id: 'memory', name: 'Memory',
+      id: 'memory', name: 'Memory', about: 'what is remembered about this person and project',
       actions: {
         recall: defineAction({
           returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T, until: maybe(T) }), jobs: list({ date: T, asked: T, answer: T, talk: z.array(T), files: list({ id: T, name: T }), left: z.array(T) }), here: z.array(T), note: maybe(T) }),
@@ -100,7 +100,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
       },
     },
     {
-      id: 'knowledge', name: 'Company knowledge',
+      id: 'knowledge', name: 'Company knowledge', about: 'what the company knows, and putting something forward for it',
       actions: {
         search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T, until: maybe(T) }), note: maybe(T) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words), await o.notes.searchEnded(c, ['firm'], a.words)) }),
         propose: defineAction({
@@ -112,7 +112,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
       },
     },
     {
-      id: 'skills', name: 'Skills',
+      id: 'skills', name: 'Skills', about: 'written ways of working for a kind of job',
       actions: {
         find: defineAction({
           returns: all({ skills: list({ id: T, name: T, useWhen: T }) }),
@@ -138,7 +138,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
       },
     },
     {
-      id: 'coworkers', name: 'Coworkers people make',
+      id: 'coworkers', name: 'Coworkers people make', about: 'make a new coworker for this person',
       actions: {
         list: defineAction({ returns: list({ id: T, name: T, does: T }), risk: 'R', describe: 'Coworkers this person made.', args: z.strictObject({}), summary: () => 'Look at own coworkers', run: async (_a, c) => mine((await o.mates.list(c)).map((m) => ({ id: m.id, name: m.name, does: m.does }))) }),
         create: defineAction({
@@ -153,7 +153,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
       },
     },
     {
-      id: 'schedules', name: 'Repeating jobs',
+      id: 'schedules', name: 'Repeating jobs', about: 'jobs that repeat by themselves',
       actions: {
         list: defineAction({ returns: list({ id: T, goal: T, when: T, status: T, next: maybe(T) }), risk: 'R', describe: 'This person’s repeating jobs.', args: z.strictObject({}), summary: () => 'Look at repeating jobs', run: async (_a, c) => mine((await o.schedules.list(c)).map((s) => ({ id: s.id, goal: s.goal, when: s.when, status: s.status, next: s.nextAt?.toISOString() ?? null }))) }),
         create: defineAction({

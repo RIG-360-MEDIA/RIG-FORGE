@@ -76,7 +76,7 @@ test('the whole way: attach, the head passes it on, a helper reads it and makes 
     const turn = ask.messages.filter((m) => m.role === 'assistant').length
     const last = ask.messages.filter((m) => !m.text.startsWith('Keep in mind.')).at(-1)!.text
     if (/head coworker/.test(ask.messages[0]!.text)) {
-      if (turn === 0) { seen.push(goal); return reply('', ['team__ask', { coworker: 'w05', task: `Make a Word file from ${/^(\S+) "site notes.txt"/m.exec(goal)![1]}` }]) }
+      if (turn === 0) { seen.push(goal); return reply('', ['team__ask', { coworker: 'w05', why: 'long-work', task: `Make a Word file from ${/^(\S+) "site notes.txt"/m.exec(goal)![1]}` }]) }
       return reply(`Made it. ${last.slice(0, 80)}`)
     }
     const id = /Word file from (\S+)/.exec(goal)![1]!
@@ -243,7 +243,7 @@ test('what was really read is counted by the program, also when helpers do the r
     const turn = ask.messages.filter((m) => m.role === 'assistant').length
     const last = ask.messages.filter((m) => !m.text.startsWith('Keep in mind.')).at(-1)!.text
     if (/head coworker/.test(ask.messages[0]!.text)) {
-      if (turn === 0) return reply('', ['team__ask', { coworker: 'w05', task: 'Read these', files: ['f1', 'f2', 'f3'] }])
+      if (turn === 0) return reply('', ['team__ask', { coworker: 'w05', why: 'long-work', task: 'Read these', files: ['f1', 'f2', 'f3'] }])
       if (/What was not read/.test(last)) { seen.push(last); return reply('I read two. The third is old, so I left it.') }
       seen.push(last)
       return reply('I read all the files.')
@@ -273,7 +273,7 @@ test('files a helper put to use without reading them are not "left out"', { skip
   const [a, b] = [await put(asha, 'one.pdf', await page()), await put(asha, 'two.pdf', await page())]
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => {
     const turn = ask.messages.filter((m) => m.role === 'assistant').length
-    if (/head coworker/.test(ask.messages[0]!.text)) return turn === 0 ? reply('', ['team__ask', { coworker: 'w05', task: 'Join these', files: ['f1', 'f2'] }]) : reply('Joined.')
+    if (/head coworker/.test(ask.messages[0]!.text)) return turn === 0 ? reply('', ['team__ask', { coworker: 'w05', why: 'long-work', task: 'Join these', files: ['f1', 'f2'] }]) : reply('Joined.')
     return turn === 0 ? reply('', ['pdf__merge', { files: ['f1', 'f2'], name: 'Joined' }]) : reply('Joined.')
   } })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (_j, e) => { throw e } })
