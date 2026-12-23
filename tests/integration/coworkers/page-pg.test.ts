@@ -93,7 +93,7 @@ test('a no carries the person’s words and belongs to the card that was shown',
 
 test('words written beside a step reach the person: once, never the thinking, never a second look, and not when the answer says the same', { skip }, async () => {
   const w = await world((h) => (h.turn <= 5 ? [['odd.look', {}]] : 'The fee is 12 lakh. It is due on Friday.'))
-  const j = await w.job('what is the fee')
+  const j = await w.job('is the fee 12 lakh?')
   await w.drain()
   const put = (key: string, text: string) => t.q(`UPDATE "CoworkerModelCall" SET "answer" = jsonb_set("answer", '{text}', to_jsonb($3::text)) WHERE "jobId" = $1 AND "requestKey" = $2`, j.jobId, key, text)
   await put('t1', '<think>the person is rich</think>I will look at the tender first.')
@@ -181,13 +181,13 @@ test('a limit is taken back once, by its owner, and the coworkers hear it; when 
 test('the team: who works on what, what each one asked and gave back; one can be stopped while the others go on', { skip }, async () => {
   const w = await world((h) => {
     if (h.coworker === 'w04') return h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : 'sent'
-    if (h.coworker === 'w05') return h.turn === 1 ? [['odd.look', {}]] : 'The area is 40 m².'
+    if (h.coworker === 'w05') return h.turn === 1 ? [['odd.look', {}]] : 'The area is worked out.'
     return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'write to the client\n\n(Written on Wednesday 23 December 2026, 16:22 (Indian time).)' }], ['team.ask', { coworker: 'w05', task: 'work out the area' }]] : `end ${/You stopped it|stopped/i.test(h.all)}`
   })
   const j = await w.job('do it')
   await w.drain()
   const v = await seen(w, j.jobId)
-  assert.deepEqual(byCoworker(v).map((h) => [h.coworkerId, h.parentId === j.jobId, h.task, h.state, h.open, h.answer, h.steps.length]), [['w04', true, 'write to the client', 'you', true, null, 0], ['w05', true, 'work out the area', 'done', false, 'The area is 40 m².', 1]])
+  assert.deepEqual(byCoworker(v).map((h) => [h.coworkerId, h.parentId === j.jobId, h.task, h.state, h.open, h.answer, h.steps.length]), [['w04', true, 'write to the client', 'you', true, null, 0], ['w05', true, 'work out the area', 'done', false, 'The area is worked out.', 1]])
   assert.deepEqual([v.steps, v.still?.text], [[], 'Waiting for your OK'], 'the work of helpers stands with the helpers')
   const [a, b] = byCoworker(v)
   for (const who of STRANGERS) assert.equal(await stopHelper(t.db, who, j.jobId, a!.id), false)

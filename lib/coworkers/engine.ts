@@ -172,6 +172,8 @@ class Run {
   private readonly cover = new Coverage()
   /** All that was given or read, for its figures. What the model wrote itself is never in it. */
   private readonly read = new ReadFigures()
+  /** Steps in which helpers read something, as the leader names them (`t1h0:t4c0`). */
+  private readonly helpersRead = new Set<string>()
   private toldNowhere = false
   /** Helpers whose results are not read yet. More than those of this turn only when the person wrote in between. */
   private pending: string[] = []
@@ -684,10 +686,18 @@ class Run {
     return found.size > 0 ? `\nThe nearest that this job knows:\n${asData([...found.values()])}` : ''
   }
 
+  /** Of a second look at older results only what a helper read: that was read for this job, and is new to the leader. */
+  private lookedUp(args: unknown, result: unknown): unknown {
+    if (isRecord(args) && args.step !== undefined) return this.helpersRead.has(String(args.step)) ? result : null
+    const places = isRecord(result) && Array.isArray(result.places) ? result.places : []
+    return places.filter((p) => isRecord(p) && this.helpersRead.has(String(p.where).split(' ')[1] ?? ''))
+  }
+
   /** Counts what a step opened. What was cut out of a result was not read. */
   private count(tool: Pick<EngineTool, 'gateName' | 'risk'>, step: string, args: unknown, answer: GateAnswer & { status: 'done' }, shown: number): void {
     // What a tool made or changed holds the coworker's own words, and so may its older results.
     if ((tool.risk === 'R' && !tool.gateName.startsWith('results.')) || tool.gateName.startsWith('person.')) this.read.add(answer.result)
+    else if (tool.gateName.startsWith('results.')) this.read.add(this.lookedUp(args, answer.result))
     const again = tool.gateName === 'results.read'
     const raw = answer.cover || again ? readable(answer.result) : ''
     const part = shownParts(raw, shown)
@@ -750,7 +760,10 @@ class Run {
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.did)) this.steps.push(...(got.result.did as Step[]).map((d) => ({ ...d, step })))
       if (got.status === 'done') this.cover.take(got.cover, step)
       if (got.status === 'done' && isRecord(got.result)) this.read.add({ ...got.result, did: null })
-      if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.sources)) this.shelf.need('results.read', 'results.find')
+      if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.sources)) {
+        this.shelf.need('results.read', 'results.find')
+        for (const s of got.result.sources) this.helpersRead.add(`${step}:${String(s).split(':')[0]}`)
+      }
       const text = describe(got, { step, gateName: 'team.collect', parameters: {}, canRead: this.canRead, shown: this.shown })
       this.push({ m: { role: 'user', text: `A coworker you asked has finished.\n${text}${'at' in got && got.at ? this.timeNote(new Date(got.at)) : ''}` }, step, tool: 'team.collect' })
     }
