@@ -18,7 +18,6 @@ import { FORWARDED, header, mailText, type MailFile } from './mail-text'
 import { tell } from './notify'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
-import { NotDoneError } from './tools'
 
 export const NOTE_MODES = ['off', 'short', 'whole'] as const
 export type NoteMode = (typeof NOTE_MODES)[number]
@@ -123,17 +122,12 @@ export class MailNotes {
       return { subject: `Forge: ${name} waits for you [forge ${mark}]`, text: await this.words(q, who, d, mode, name) }
     })
     if (!mail) return
-    try {
-      const r = await this.cfg.mail.send(who, { to: [own], cc: [], subject: mail.subject, text: mail.text, attachments: [], mark })
-      await this.cfg.db.tx(async (q) => {
-        await q(`UPDATE "CoworkerMailNote" SET "state" = 'sent', "sentAt" = $3::timestamptz, "mailId" = $4 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, now.toISOString(), r.id)
-        await appendRecord(q, { orgId: who.orgId, event: 'mail-note-sent', jobId: d.jobId, actorId: 'forge', summary: `A note to the person themselves: ${mail.subject.replace(NOTE_MARK, '').trim()}` }, now)
-      })
-    } catch (e) {
-      // Certainly not sent: tried again at the next look. Anything else is looked for in Sent first.
-      if (e instanceof NotDoneError) await this.drop(who, id)
-      throw e
-    }
+    // If this fails the note stays "sending": the next look finds it in Sent, or writes it again.
+    const r = await this.cfg.mail.send(who, { to: [own], cc: [], subject: mail.subject, text: mail.text, attachments: [], mark })
+    await this.cfg.db.tx(async (q) => {
+      await q(`UPDATE "CoworkerMailNote" SET "state" = 'sent', "sentAt" = $3::timestamptz, "mailId" = $4 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, now.toISOString(), r.id)
+      await appendRecord(q, { orgId: who.orgId, event: 'mail-note-sent', jobId: d.jobId, actorId: 'forge', summary: `A note to the person themselves: ${mail.subject.replace(NOTE_MARK, '').trim()}` }, now)
+    })
   }
 
   private async words(q: Query, who: Person, d: Due, mode: NoteMode, name: string): Promise<string> {

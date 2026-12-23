@@ -147,7 +147,7 @@ export class MailStarts {
       if (m.labels.includes('SENT') || s.said.includes(own) || !/^[\w-]{1,100}$/.test(m.id)) continue
       const subject = header(m.payload, 'Subject') ?? ''
       const rule = rules.find((r) => m.at > r.since && s.said.some((a) => fits(r, a, subject)))
-      if (rule && !(await this.take(who, rule, m, s, subject))) break
+      if (rule) await this.take(who, rule, m, s, subject)
     }
     return true
   }
@@ -155,8 +155,8 @@ export class MailStarts {
     await this.cfg.db.tx((q) => q(`UPDATE "CoworkerMailStart" SET "statusReason" = $3 WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'on' AND ($3::text IS NOT NULL OR "statusReason" LIKE '%google%' OR "statusReason" LIKE '%not-connected%')`, who.orgId, who.userId, why))
   }
 
-  /** false: this person has no room for another job now; the email stays for the next look. */
-  private async take(who: Person, rule: Rule, m: RawMail, s: Sender, subject: string): Promise<boolean> {
+  /** When this person has no room for another job now, the email stays for the next look. */
+  private async take(who: Person, rule: Rule, m: RawMail, s: Sender, subject: string): Promise<void> {
     const now = new Date(this.now())
     try {
       await this.cfg.db.tx(async (q) => {
@@ -176,12 +176,10 @@ export class MailStarts {
         await q(`UPDATE "CoworkerMailSeen" SET "jobId" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "mailId" = $3`, who.orgId, who.userId, m.id, id)
         await q(`UPDATE "CoworkerMailStart" SET "lastAt" = $2::timestamptz, "statusReason" = NULL WHERE "id" = $1`, rule.id, now.toISOString())
       })
-      return true
     } catch (e) {
       if (!(e instanceof Stop)) throw e
       const full = e.why === 'too-many-jobs'
       await this.cfg.db.tx((q) => q(`UPDATE "CoworkerMailStart" SET "status" = $2, "statusReason" = $3 WHERE "id" = $1`, rule.id, full ? 'on' : 'paused', e.why))
-      return !full
     }
   }
 

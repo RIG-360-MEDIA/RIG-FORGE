@@ -59,7 +59,7 @@ after(async () => { if (skip) return; await gmail.stop(); await t.close() })
 beforeEach(() => { if (skip) return; book = new Map([['old', { summary: 'Lunch', start: { dateTime: '2027-01-15T13:00:00+05:30' }, end: { dateTime: '2027-01-15T14:00:00+05:30' } }]]); blind = false; told.length = 0; gmail.mails = [] })
 
 let n = 0
-interface Row { id: string; status: string; reason: string | null; summary: string; proof: string | null; wayBack: { args: unknown } | null; hash: string; risk: string }
+interface Row { id: string; status: string; reason: string | null; result: unknown; summary: string; proof: string | null; wayBack: { args: unknown } | null; hash: string; risk: string }
 const row = async (id: string): Promise<Row> => (await t.q<Row>(`SELECT * FROM "CoworkerAction" WHERE "id" = $1`, id))[0]!
 async function yes(id: string): Promise<string> {
   const shown = [{ id, hash: (await row(id)).hash }]
@@ -85,15 +85,15 @@ test('an event is taken out again: the calendar is just as it was, and nobody is
   const a = await did('calendar.add', EVENT)
   assert.equal(book.size, 2)
   const u = await undo(a.id)
-  assert.deepEqual([u.status, u.risk, u.summary, book.size], ['waiting', 'X', 'Take back "Add "Site visit " to your calendar": Take "Site visit" out of your calendar', 2], 'nothing before the yes')
+  assert.deepEqual([u.status, u.risk, u.summary, book.size], ['waiting', 'X', 'Take back "Add "Site visit " to your calendar": Cancel "Site visit"', 2], 'nothing before the yes')
   assert.equal(await yes(u.id), 'done')
   assert.deepEqual([[...book], told], [was, []])
 })
 
 test('somebody changed it in between: it stays, whatever it was that changed', { skip }, async () => {
   const changes: Array<[string, RawEvent]> = [
-    ['title', { summary: 'Site visit with Ravi' }], ['start', { start: { dateTime: '2027-01-15T11:30:00+05:30' } }], ['end', { end: { dateTime: '2027-01-15T12:30:00+05:30' } }], ['place', { location: 'Gate 3' }], ['notes', { description: 'My own notes' }],
-    ['a guest', { attendees: [{ email: 'ravi@build.example' }] }], ['it repeats', { recurrence: ['RRULE:FREQ=WEEKLY'] }], ['a file', { attachments: [{}] }],
+    ['the title', { summary: 'Site visit with Ravi' }], ['the time it begins', { start: { dateTime: '2027-01-15T11:30:00+05:30' } }], ['the time it ends', { end: { dateTime: '2027-01-15T12:30:00+05:30' } }], ['the place', { location: 'Gate 3' }], ['the notes', { description: 'My own notes' }],
+    ['the guests', { attendees: [{ email: 'ravi@build.example' }] }], ['a file or a repeat', { recurrence: ['RRULE:FREQ=WEEKLY'] }], ['a file or a repeat', { attachments: [{}] }],
   ]
   for (const [what, change] of changes) {
     book.clear()
@@ -102,9 +102,32 @@ test('somebody changed it in between: it stays, whatever it was that changed', {
     const [id] = [...book.keys()]
     book.set(id!, { ...book.get(id!), ...change })
     assert.equal(await yes(u.id), 'failed', what)
-    assert.match((await row(u.id)).reason ?? '', /changed-meanwhile/, what)
+    const r = await row(u.id)
+    assert.deepEqual([r.reason, r.result], ['changed-since', { said: `Nothing was taken back, because it was changed since: not the same any more: ${what}.` }])
     assert.deepEqual([book.size, told], [1, []], what)
   }
+})
+
+test('it is gone already, or cancelled: nothing is done and the person reads why', { skip }, async () => {
+  for (const how of ['gone', 'cancelled']) {
+    book.clear()
+    const u = await undo((await did('calendar.add', EVENT)).id)
+    const [id] = [...book.keys()]
+    if (how === 'gone') book.clear(); else book.set(id!, { ...book.get(id!), status: 'cancelled' })
+    assert.equal(await yes(u.id), 'failed', how)
+    assert.deepEqual((await row(u.id)).result, { said: 'Nothing was taken back, because it was changed since: it is not in the calendar any more.' }, how)
+  }
+})
+
+test('Google does not answer when it is to be taken out: nothing happens, and it can be asked again', { skip }, async () => {
+  const a = await did('calendar.add', EVENT)
+  const u = await undo(a.id)
+  blind = true
+  assert.equal(await yes(u.id), 'failed')
+  assert.equal(book.size, 2)
+  blind = false
+  assert.equal(await yes((await undo(a.id)).id), 'done')
+  assert.equal(book.size, 1)
 })
 
 test('the same event in another way of writing the time is still the same', { skip }, async () => {
@@ -119,6 +142,7 @@ test('Google does not say how it keeps the event: it stands, and there is no way
   blind = true
   const a = await did('calendar.add', EVENT)
   assert.deepEqual([a.status, a.wayBack, book.size], ['done', null, 2])
+  assert.ok(a.reason !== 'looked-again' && (a.result as { id?: string }).id, 'it was made, and that is certain')
   assert.deepEqual(await askUndo(t.db, asha, a.id, new Date(NOW)), { ok: false, why: 'nothing-to-undo' })
 })
 

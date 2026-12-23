@@ -132,6 +132,16 @@ test('a password the person did not write: no card at all, the coworker hears wh
   assert.ok(has(await notes(s, 'mail.send', mail(['ravi@build.example'], 'Password: Site2027')), '!There is a password'))
 })
 
+test('a second email to somebody of the first is pointed at, also in copy; one that was stopped as a mistake does not count', { skip }, async () => {
+  const s = await job('Write to ravi@build.example, meera@studio.example and om@studio.example')
+  const why = async (args: unknown): Promise<string> => { const a = await ask(s, 'mail.send', args); return (await row(a.actionId!)).reason }
+  assert.match(await why(mail(['ravi@build.example'], 'Password: Hidden99x')), /^a-secret-in-the-text/)
+  assert.equal(await why(mail(['ravi@build.example'], 'First')), 'send')
+  assert.equal(await why(mail(['om@studio.example'], 'Second')), 'send')
+  assert.equal(await why(mail(['meera@studio.example'], 'Third', { cc: ['Ravi@build.example'] })), 'same-person')
+  assert.deepEqual((await desk.waiting({ orgId: 'firm-a', userId: 'asha' })).filter((w) => w.jobId === s.jobId).map((w) => w.samePerson).sort(), [false, false, true])
+})
+
 test('an email that is gone, or a changed event: nobody is asked about it', { skip }, async () => {
   const s = await job('Answer Ravi')
   assert.equal((await ask(s, 'mail.send', mail(['ravi@build.example'], 'Yes', { subject: 'Re: Slab', replyTo: { id: 'nothere', name: 'Slab' } }))).status, 'failed')
@@ -152,6 +162,14 @@ test('an event: the day in words, against what the person wrote; past, at night,
   events = [{ id: 'e1', title: 'Client call', start: '2027-01-11T23:30:00+05:30', end: '2027-01-12T00:30:00+05:30', guests: [] }]
   const past = await notes(await job('Note the visit'), 'calendar.add', event('2027-01-11T23:00:00+05:30', '2027-01-12T00:00:00+05:30'))
   assert.ok(has(past, '!This time has already passed.') && has(past, '!It begins at 23:00, at night.') && has(past, '!At the same time you have "Client call".'), past.join('\n'))
+})
+
+test('the check itself breaks: the card says so, and never looks as if all were fine', { skip }, async () => {
+  const s = await job('Put it in the calendar')
+  const tools = googleTools(door, t.db).map((x) => (x.id === 'calendar' ? { ...x, actions: { ...x.actions, add: { ...x.actions.add!, before: async () => { throw new Error('x') } } } } : x))
+  const broken = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(tools), keys, now: () => NOW, stillHere: async () => true })
+  const a = await broken.request({ ticket: issueTicket(s, 'gate', keys, NOW), tool: 'calendar', action: 'add', args: { title: 'Visit', start: '2027-01-15T11:00:00+05:30', end: '2027-01-15T12:00:00+05:30', place: '', notes: '', video: false }, requestKey: `k${++n}` })
+  assert.deepEqual([a.status, (await row(a.actionId!)).notes], ['waiting', [{ kind: 'warn', text: 'Forge could not check this one beforehand. Read it closely.' }]])
 })
 
 test('a standing yes counts only where there is no warning', { skip }, async () => {

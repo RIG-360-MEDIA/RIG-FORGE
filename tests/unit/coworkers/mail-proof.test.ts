@@ -29,6 +29,7 @@ test('not proven: no line, another machine wrote it, it failed, or it passed for
     ['nothing there', null], ['empty', ''], ['another machine', GOOD.replace('mx.google.com', 'mx.evil.example')], ['nearly Google', GOOD.replace('mx.google.com', 'mx.google.com.evil.example')],
     ['the rule failed', GOOD.replace('dmarc=pass', 'dmarc=fail')], ['the rule passed for another domain', GOOD.replace('header.from=build.example', 'header.from=evil.example')], ['a part of the domain', GOOD.replace('header.from=build.example', 'header.from=xbuild.example')],
     ['only the way back passed', 'mx.google.com; spf=pass smtp.mailfrom=ravi@build.example'], ['sealed by another domain', 'mx.google.com; dkim=pass header.i=@evil.example'], ['the seal is broken', 'mx.google.com; dkim=fail header.i=@build.example'],
+    ['it stops in the middle of a remark', 'mx.google.com; dmarc=pass header.from=build.example (p=NONE'], ['it stops in the middle of a quote', 'mx.google.com; dmarc=pass header.from=build.example smtp.mailfrom="x'],
     ['two rules', `${GOOD}; dmarc=fail header.from=build.example`], ['no result', 'mx.google.com; none'],
   ]
   for (const [what, line] of no) assert.equal(proven(RAVI, line), null, what)

@@ -75,6 +75,7 @@ test('the next email of the same talk begins a new job that is told about the ea
   const [one, ...more] = all
   assert.equal(more.length, 2)
   assert.deepEqual(more.map((j) => j.goal.includes(`already started the job ${one!.id}`)).sort(), [false, true])
+  assert.equal(more.filter((j) => j.goal.includes('An earlier email of the same talk')).length, 1, 'an email of another talk is told about none')
   assert.ok(!all.some((j) => /One more page|Offer for/.test(j.goal)))
 })
 
@@ -127,6 +128,13 @@ test('everybody else is left alone: not listed, other words, older than the rule
   await rule({ words: 'drawing SLAB' })
   comes({ from: 'x@evil.example', proof: google('evil.example') }); comes({ from: '"ravi@build.example" <x@evil.example>', proof: google('evil.example') }); comes({ from: 'meera@build.example' })
   comes({ subject: 'Holiday' }); comes({ labels: ['SPAM'] }); comes({ labels: ['INBOX', 'SENT'], from: gmail.own })
+  // Their own firm is listed: what they write themselves, also from a second address of theirs, starts nothing.
+  await rule({ from: '@studio.example' })
+  comes({ from: gmail.own, proof: google('studio.example') }); comes({ from: 'asha.rao@studio.example', proof: google('studio.example'), labels: ['INBOX', 'SENT'] })
+  // Older than its own rule, though another rule was there already.
+  comes({ from: 'late@build.example', at: now + 60_000 })
+  now += 120_000; gmail.now = now
+  await rule({ from: 'late@build.example' })
   await later()
   assert.deepEqual([await jobs(), await starts().held(asha), errors], [[], [], []])
   comes({ subject: 'Re: Slab (new drawing)' })

@@ -105,6 +105,10 @@ test('the day passes: said once, nothing is sent; a late answer still counts; tw
   await look(); await look()
   assert.deepEqual([(await one()).state, (await one()).late], ['waiting', true])
   assert.deepEqual(await bells(), ['No answer from Ravi yet | You wanted it by Thursday 14 January 2027: Q-184. Nothing was sent to them.'])
+  await t.q(`UPDATE "Notification" SET "read" = true`)
+  now += 3_600_000
+  await look()
+  assert.equal((await bells()).length, 1, 'they have read it: it is not said again')
   assert.ok(gmail.asked.every((x) => x.startsWith('GET ')), 'only looked')
   comes('Re: Q-184', 'Approved.')
   await look()

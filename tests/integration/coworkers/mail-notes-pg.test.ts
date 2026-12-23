@@ -106,6 +106,12 @@ test('their answer goes into the same job once, as their message: the question i
   assert.ok((await bells()).includes('Your OK is still needed in Forge'))
   await later(60_000); await Promise.all([later(1), later(1)])
   assert.equal((await messages()).length, 1)
+  // Two look at once, and both have read the next answer before either wrote it down.
+  let read = 0
+  const both = { ...mail, get: async (...a: Parameters<MailDoor['get']>) => { const m = await mail.get(...a); read += 1; while (read < 2) await new Promise((r) => setTimeout(r, 5)); return m } }
+  reply('And the beam is 300 mm')
+  await Promise.all([later(60_000, both), later(1, both)])
+  assert.deepEqual([read, (await messages()).length], [2, 2])
   assert.equal(await card('j-1-send'), 'waiting')
 })
 
@@ -229,6 +235,8 @@ test('no permission from Google is shown at the setting; two at once write one n
 
 test('another person’s job, and another person’s answer to it, stay theirs; old rows go', { skip }, async () => {
   await job('om-1', { user: 'om' })
+  // A line under this person's bell that leads to somebody else's job.
+  await t.q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ('odd','firm-a','asha','ADMIN_MESSAGE','x','y','/dashboard/coworkers?job=om-1',$1::timestamptz AT TIME ZONE 'UTC')`, new Date(now).toISOString())
   await on()
   await later()
   assert.equal(sent().length, 1)

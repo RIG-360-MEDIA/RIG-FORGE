@@ -46,6 +46,11 @@ test('two million letters of boxes in boxes: said to be unreadable, at once', { 
   assert.deepEqual(mailText(part('text/html', '<div>'.repeat(400_000)), 'x').notes, ['A part of this email could not be read.'])
   assert.ok(performance.now() - at < 3000, `${Math.round(performance.now() - at)} ms`)
 })
+test('a row of very many empty cells with a word at its end is read at once', { timeout: 120_000 }, () => {
+  const at = performance.now()
+  assert.match(mailText(part('text/html', `<table><tr>${'<td></td>'.repeat(120_000)}<td>x</td></tr></table>`), 'x').own, /x$/)
+  assert.ok(performance.now() - at < 5000, `${Math.round(performance.now() - at)} ms`)
+})
 check('a line of addresses', 60_000, (x) => addresses(x))
 check('a packed line', 60_000, (x) => decodeWords(x))
 check('the rules of the sorting', 100_000, (x) => waitsByRule(line(x)))
