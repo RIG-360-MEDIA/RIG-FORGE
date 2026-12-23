@@ -257,7 +257,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             continue
         good.append(Part(text, words, source, UNCLEAR.strip() in words or _unclear_nearby(words, source.body), shown=whole(words, source.body)))
     if wrong:
-        dropped_log.debug("CODE question=%r %s", question, " ## ".join(wrong))
+        dropped_log.debug("CODE question=%r %s words=%r", question, " ## ".join(wrong), [part["words"][:200] for part in raw])
     return good, wrong
 
 

@@ -55,6 +55,7 @@ class Looked:
     parts: Sequence[Part]
     detail: str = ""  # what the answer depends on, when the cases differ
     hits: Sequence[Hit] = ()
+    noted: str = ""  # what the reader wrote when nothing answered the question: often the page rules it in another way
 
 
 class CanLook(Protocol):
@@ -72,7 +73,7 @@ class Task:
     tongue: str
     here: Place | None
     day: str | None
-    look_up: Callable[[Place, str], Looked]
+    look_up: Callable[..., Looked]  # place, question, and the words a rule book may use
     office: Look | None = None
     places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names; when it names some, no other place is looked at
     english: str = ""  # the question in the words of the rules
@@ -136,7 +137,8 @@ FIGURE = {"type": "string", "pattern": "^[0-9][0-9.,-]{0,18}$"}  # never empty: 
 SUM_INPUT = {"type": "object", "additionalProperties": False, "required": ["name", "source", "words", "value", "unit"],
              "properties": {"name": _text(30), "source": NUMBER, "words": _text(300), "value": FIGURE, "unit": {"enum": ["", *UNIT_NAMES]}}}
 TOOLS: dict[str, dict[str, Any]] = {
-    "rules": _tool("rules", questions={"type": "array", "minItems": 1, "maxItems": 5, "items": _text(300)}, places={"type": "array", "minItems": 1, "maxItems": 12, "items": _text(80)}),
+    "rules": _tool("rules", questions={"type": "array", "minItems": 1, "maxItems": 5, "items": {
+        "type": "object", "additionalProperties": False, "required": ["ask", "rule_words"], "properties": {"ask": _text(300), "rule_words": _text(60)}}}, places={"type": "array", "minItems": 1, "maxItems": 12, "items": _text(80)}),
     "papers": _tool("papers", place=_text(80)),
     "contents": _tool("contents", paper=NUMBER),
     "open_pages": _tool("open_pages", paper=NUMBER, first=NUMBER, last=NUMBER),
@@ -147,11 +149,12 @@ TOOLS: dict[str, dict[str, Any]] = {
     "done": _tool("done", use={"type": "array", "maxItems": 12, "items": NUMBER}),
 }
 ASKED = {"type": "array", "minItems": 1, "maxItems": 8, "items": {  # the to-do list: no line is forgotten, because it is written again at every step
-    "type": "object", "additionalProperties": False, "required": ["thing", "state", "sources"],
-    "properties": {"thing": _text(100), "state": {"enum": ["open", "found", "worked_out", "not_there"]}, "sources": {"type": "array", "maxItems": 3, "items": NUMBER}}}}
+    "type": "object", "additionalProperties": False, "required": ["place", "thing", "state", "sources"],
+    "properties": {"place": _text(40), "thing": _text(90), "state": {"enum": ["open", "found", "worked_out", "not_there"]}, "sources": {"type": "array", "maxItems": 3, "items": NUMBER}}}}
 OPENING = ("rules", "office")  # the first step only looks up what is asked: a model left alone opens lists of papers first and loses its time there
 SAID = {"plot_size": "plot", "road_width": "road", "height": "height"}  # what the code reads in the person's own words
 BACK = 3  # how often the code sends the model back to work that it calls done
+BROWSING = ("papers", "contents", "open_pages", "exact_words")  # only while something is missing: a model that may open pages opens them to confirm what is already proven
 SEARCHING = ("rules", "papers", "contents", "open_pages", "exact_words", "office")
 FINAL_FORM: dict[str, Any] = {
     "type": "object", "additionalProperties": False, "required": ["parts", "short", "open"],
@@ -164,20 +167,21 @@ FINAL_FORM: dict[str, Any] = {
 FOLLOWS_FORM: dict[str, Any] = {"type": "object", "additionalProperties": False, "required": ["follows"], "properties": {"follows": {"type": "boolean"}}}
 PLAN = """You work out answers for architects from official building papers{office_words}. You plan, the tools do the work. You never answer from memory.
 Every step has three things.
-asked: the to-do list. One line for every single thing the person wants to know, for each place and each measure on its own; a total, a number of cars or an area is a line of its own, and so is every charge or gap that goes into it. Write the same lines in every step, add lines when new ones turn up, and mark each: open; found (sources: the numbers that prove it); worked_out (sources: the number of its calculation); not_there (looked for in two ways and not found).
+asked: the to-do list. One line for every single thing the person wants to know, for each place and each measure on its own; a total, a number of cars or an area is a line of its own, and so is every charge or gap that goes into it. place: where it is asked for; thing: the thing in at most eight words. Write the same lines in every step, add lines when new ones turn up, and mark each: open; found (sources: the numbers that prove it); worked_out (sources: the number of its calculation); not_there (looked for in two ways and not found).
 plan: one or two short sentences: what to do about the open lines.
 calls: the tools to use now, several at once when they do not need each other. Go on until no line is open.
 
 If a result says that it depends on something, look up next what the papers mean by it (for example which house counts as Residential A) and take the case that fits what the person said.
-rules: questions: in English, each one for ONE single figure or rule, never two in one (how many cars, and how large a car space, are two questions), each complete in itself with every figure the person gave (plot, road, height, use). places: every place it is asked for, or "all". Gives points with source numbers, already checked word for word against the page (never open a page only to confirm one), or says that nothing was found.
+rules: questions: in English. ask: ONE single figure or rule, never two in one (how many cars, and how large a car space, are two questions), complete in itself with every figure the person gave (plot, road, height, use), and nothing the person did not say (no "per year", no class name of another town). rule_words: other names a rule book has for this thing (toilet: water closet, W.C.; balcony wall: parapet, railing), three at most; empty if there are none. places: every place it is asked for, or "all". Gives points with source numbers, already checked word for word against the page (never open a page only to confirm one), or says that nothing was found.
 papers: which papers we hold for a place, and whether each one counts today.
 contents: the headings of a paper with their pages. paper is the number shown as paper N.
 open_pages: read up to {most} pages of a paper.
 exact_words: passages that hold all of these words exactly as written.
 {office_tool}sum: every calculation, difference, comparison with a limit and last day; never do one yourself. what: a short name for the result. kind and the names of its inputs:
-  floor_area: plot, ratio. ground_cover: plot, share. left_after: whole, takes (one input for each thing taken away). total: takes (one for each). difference: a, b.
+  floor_area: plot, ratio. ground_cover: plot, share. left_after: whole, takes (one input for each thing taken away). total: takes (one for each, at least two).
+  buildable: width, depth, front, back, left, right (what one floor can be inside the open spaces of a plot; give left and right each, also when one rule speaks for both sides). difference: a, b.
   is_enough: kept, least (for a rule that says at least). is_within: kept, most (for a rule that says at most). how_many: amount, per (rounded up, such as car spaces).
-  share_of: part, whole. fee: amount, rate. last_day: start, period. change_unit: value, and unit is the unit wanted.
+  share_of: part, whole. fee: amount (an area, a number, or the years of a yearly fee), rate. last_day: start, period. change_unit: value, and unit is the unit wanted.
   own: only when none of these fits; then formula holds the names of the inputs with + - * / ( ), min, max, ceil, floor. formula is empty for all others.
   Each input is one figure. source: the number of its source, with words copied exactly from it, for a table the one whole row that fits the person's plot or road; or source 0 and no words when the person said the figure. value: then the one figure from these words, as it stands, and unit: its own unit.
 ask_person: only when the answer changes with a detail that only the person knows and did not say.
@@ -233,7 +237,8 @@ def _single(call: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     if "questions" not in call:
         return [call]
     rest = {name: value for name, value in call.items() if name != "questions"}
-    return [{**rest, "question": question} for question in dict.fromkeys(q.strip() for q in call["questions"]) if question]
+    asked = {(q["ask"] if isinstance(q, Mapping) else q).strip(): q["rule_words"].strip() if isinstance(q, Mapping) else "" for q in reversed(call["questions"])}
+    return [{**rest, "question": question, **({"rule_words": words} if words else {})} for question, words in reversed(asked.items()) if question]
 
 
 def _key(place: Place, question: str) -> tuple[int, bool, str]:
@@ -261,6 +266,8 @@ class _Run:
         self.list: list[Mapping[str, Any]] = []  # the to-do list as the model wrote it last
         self.told: set[str] = set()  # what it was sent back for: never twice for the same
         self.idle = 0  # steps in a row that only repeat what is there
+        self.shelves: list[str] = []  # the papers of the places asked about, shown while pages may be opened
+        self.stuck = False  # the last step had a sum refused or a line sent back: then the pages may be opened again
 
     # ---- limits
     def may_search(self) -> bool:
@@ -268,11 +275,17 @@ class _Run:
         return (self.searched < limits.rounds and self.calls < limits.calls and self.stale < limits.stale
                 and self.agent.clock() - self.started < limits.seconds)
 
+    def settled(self) -> bool:
+        """Every look-up so far has an answer that is checked against its page. When everything that applies is asked for, there is always more to look for."""
+        return bool(self.found.quotes) and not (self.missing or self.depends or self.stuck or "list" in self.task.needs)
+
     def form(self) -> dict[str, Any]:
         names = [n for n in TOOLS if n in ("sum", "done") or (self.may_search() and (n != "office" or self.task.office is not None))]
         names = [n for n in names if n == "done" or not self.agent.limits.tools or n in self.agent.limits.tools]
         if self.opening and self.may_search():
             names = [n for n in names if n in OPENING] or names
+        elif self.settled():
+            names = [n for n in names if n not in BROWSING]
         places = self.places()
         tools = [_only_places(TOOLS[n], places) if places else TOOLS[n] for n in names]
         return {"type": "object", "additionalProperties": False, "required": ["asked", "plan", "calls"], "properties": {
@@ -340,12 +353,14 @@ class _Run:
             self.told |= set(left)
             over, self.sent_back = not left, self.sent_back + bool(left)
             results += left
+        self.stuck = any(r.startswith(("RESULT sum: refused", "done: not yet")) for r in results)
         self.log.append(f"PLAN {_clean(given['plan'])}\n" + "\n".join(results))
         return not over and self.idle < 2
 
     def _keep_list(self, lines: Sequence[Mapping[str, Any]]) -> None:
         """The list as it stands now. A line that the model dropped comes back as open."""
-        now = {line["thing"].strip().lower(): line for line in lines if line["thing"].strip()}
+        named = [{**line, "thing": f"{line['place'].strip()}: {line['thing'].strip()}" if line.get("place", "").strip() and line["place"].strip().lower() not in line["thing"].lower() else line["thing"]} for line in lines]
+        now = {line["thing"].strip().lower(): line for line in named if line["thing"].strip()}
         lost = [line for line in self.list if line["thing"].strip().lower() not in now and line["state"] == "open"] if len(now) < len(self.list) else []
         self.list = [*now.values(), *lost][:10] if now else self.list
 
@@ -393,8 +408,8 @@ class _Run:
             lines = [f"RESULT of a first look at the whole question ({here.name if here else 'office files'}):"]
             lines += [f"it depends on {_clean(looked.detail)}"] if looked.detail else []
             self.log.append("\n".join([*lines, *(map(self._point, looked.parts) if looked.parts else ["nothing found that answers it"])]))
-        for place in {place.id: place for place in [*(place for _, place in self.task.places), here] if place is not None}.values():
-            self.log.append(f"RESULT papers for {place.name}:\n{self.shelf_list(place)}")
+        self.shelves = [f"==== PAPERS for {place.name}\n{self.shelf_list(place)}"
+                        for place in {place.id: place for place in [*(place for _, place in self.task.places), here] if place is not None}.values()]
 
     def _place(self, name: str) -> Place | None:
         here, wanted = self.task.here, name.strip().lower()
@@ -421,7 +436,7 @@ class _Run:
 
     def _look_ahead(self, calls: Sequence[Mapping[str, Any]]) -> None:
         """All look-ups of one step side by side. Towns without a paper of their own share the look-up in the rules of their state."""
-        jobs = {_key(place, call["question"]): (place, call["question"]) for call in calls for place in self._wanted(call)[0].values() if place is not None}
+        jobs = {_key(place, call["question"]): (place, call["question"], call.get("rule_words", "")) for call in calls for place in self._wanted(call)[0].values() if place is not None}
         jobs = {key: job for key, job in list(jobs.items())[:self.agent.limits.looks] if key not in self.looked}
         with ThreadPoolExecutor(self.agent.at_once) as pool:
             self.looked.update(zip(jobs, pool.map(lambda job: self._one(*job), jobs.values()), strict=True))
@@ -448,7 +463,8 @@ class _Run:
                 lines.append(f"{name}: this could not be looked up now.")
             elif not got.parts:
                 near = "; ".join(dict.fromkeys(f"{hit.heading or hit.paper}, page {hit.page}" for hit in got.hits[:4]))
-                lines.append(f"{name}: nothing found that answers this." + (f" Nearest: {_clean(near)}" if near else ""))
+                lines.append(f"{name}: nothing found that answers this." + (f" The reader noted: {_clean(got.noted)}." if got.noted else "")
+                             + (f" Nearest: {_clean(near)}. If the note speaks of this thing in another way, ask again in that way." if near else ""))
                 self.missing.setdefault(place.id, (place.not_held or place.name, call["question"]))
             else:
                 lines.append(f"{name}:" + (f" it depends on {_clean(got.detail)}" if got.detail else ""))
@@ -459,11 +475,11 @@ class _Run:
         self.skipped = [name for name in self.skipped if name not in places]
         return "\n".join(lines)
 
-    def _one(self, place: Place, question: str) -> Looked | None:
+    def _one(self, place: Place, question: str, rule_words: str = "") -> Looked | None:
         if self.agent.clock() - self.started > self.agent.limits.seconds:
             return None
         try:
-            return self.task.look_up(place, question)
+            return self.task.look_up(place, question, rule_words)
         except NoAnswer:
             return None
 
@@ -574,12 +590,15 @@ class _Run:
             shown = text if weight(text) <= room else text[:600] + "\n(shortened; its sources keep their numbers)"
             room -= min(weight(text), room)
             steps.append(shown)
-        lines = [f"==== STEP {n}\n{text}" for n, text in enumerate(reversed(steps), 1)]
+        lines = [*([] if self.opening or self.settled() else self.shelves), *(f"==== STEP {n}\n{text}" for n, text in enumerate(reversed(steps), 1))]
         lines += [f"==== YOUR LIST SO FAR, bring it up to date\n{self.list_words()}"] if self.list else []
         if self.opening:
             lines.append("==== This is the first step: only look-ups. One call for every single thing the person wants to know, with every place asked about in the same call and no place name inside the question. "
                          "Every measure of a design that is to be checked is one such thing, and so is every rate or share that a sum needs. Never ask for the same thing twice. "
                          "Put into each question what the person said about the building: use, plot, floor area, road, height, floors.")
+        elif self.settled():
+            lines.append("==== Every look-up above found an answer, and each one was checked against its page. Do not confirm them. What is left: work out every amount that is asked for "
+                         "with sum, compare, look up with rules what was not asked yet, or done.")
         elif not self.may_search():
             lines.append("==== The searching is over. Only sum and done are left.")
         return "\n".join([*top, *lines])
@@ -636,13 +655,21 @@ class Agent:
         except NoAnswer:
             return Work(safe, hits=hits, trail=run.trail, model_away=True)
         if raw["parts"] and not parts:  # nothing of the answer could be proven: the points that were proven on the way are still true
-            return Work(proven(self.model, safe, task.question), hits=hits, trail=run.trail)
+            return Work(proven(self.model, safe, task.question) or safe[:6], hits=hits, trail=run.trail)
         parts = list({(id(p.source), p.words, frozenset(_figures(p.text)) or p.text): p for p in reversed(parts)}.values())[::-1]  # the same point twice is one
-        parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in proven(self.model, parts, task.question)]
+        held = proven(self.model, parts, task.question)
+        parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in [*held, *self._still_true(run, parts, held)]]
         parts += self._untold(run, parts)
         parts += [replace(run.found.quotes[n][0], based_on=run.found.based_on.get(n, ())) for n in dict.fromkeys(n for _, n in run.left_out(parts))][:4]
         still_open = [line.strip() for line in raw["open"] if line.strip() and _figures(line) <= _figures(task.said) and not LINK.search(line)]
         return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away and not parts)
+
+    @staticmethod
+    def _still_true(run: _Run, written: Sequence[Part], held: Sequence[Part]) -> list[Part]:
+        """A sentence that the second look dropped may only have said too much. What the look-up proved on that page goes out in its place."""
+        kept, lost = {part.source.piece for part in held}, dict.fromkeys(part.source.piece for part in written)
+        numbers = {hit.piece: n for n, hit in enumerate(run.found.hits, 1)}
+        return [run.found.quotes[numbers[piece]][0] for piece in lost if piece not in kept and numbers.get(piece) in run.found.quotes]
 
     @staticmethod
     def _untold(run: _Run, parts: Sequence[Part]) -> list[Part]:

@@ -210,3 +210,59 @@ def test_a_limit_that_was_worked_out_before_is_a_limit():
     check = {"kind": "is_within", "what": "Floor area", "formula": "", "unit": "", "inputs": [put("kept", "1250", "sqm"), put("most", "750", "sqm", 1, "= 750 sqm")]}
     line = calculate(check, lambda n: allowed, "all floors 1250 sq m").line
     assert line == "Floor area: 1250 sqm ≤ 750 sqm: no"
+
+
+# ---- the two sums that went wrong most often: the open spaces on both sides, and a yearly fee for several years
+
+GAPS = hit(21, "| Plot area | Front (m) | Rear (m) | Each side (m) |\n|---|---|---|---|\n| 100 to 200 | 1.5 | 0.9 | 0.9 |", kind="table")
+ROW = "| 100 to 200 | 1.5 | 0.9 | 0.9 |"
+DEEP = "The plot is 10 m wide and 14 m deep (plot of 140 sq m)."
+
+
+def _building(*gaps, said=DEEP):
+    inputs = [put("width", "10", "m"), put("depth", "14", "m"), *(put(name, value, "m", 21, ROW) for name, value in gaps)]
+    return calculate({"kind": "buildable", "what": "One floor at most", "formula": "", "unit": "", "inputs": inputs}, lambda n: GAPS, said).line
+
+
+def test_what_may_be_built_inside_the_open_spaces_takes_both_sides_away():
+    line = _building(("front", "1.5"), ("back", "0.9"), ("left", "0.9"), ("right", "0.9"))
+    assert line == "One floor at most: (10 m − 0.9 m − 0.9 m) × (14 m − 1.5 m − 0.9 m) = 95.12 sqm"
+
+
+def test_a_side_that_was_forgotten_is_asked_for():
+    with pytest.raises(CannotSum, match="left.*right.*each side"):
+        _building(("front", "1.5"), ("back", "0.9"), ("left", "0.9"))
+
+
+def test_nothing_is_left_when_the_open_spaces_are_wider_than_the_plot():
+    inputs = [put("width", "1.5", "m"), put("depth", "14", "m"), *(put(n, v, "m", 21, ROW) for n, v in (("front", "1.5"), ("back", "0.9"), ("left", "0.9"), ("right", "0.9")))]
+    with pytest.raises(CannotSum, match="nothing is left"):
+        calculate({"kind": "buildable", "what": "x", "formula": "", "unit": "", "inputs": inputs}, lambda n: GAPS, "a strip 1.5 m wide and 14 m deep")
+
+
+YEARLY = hit(22, "(ii) Renewal fees per annum\n(iii) For Group/ Firm\nRs. 2000.00 (Two Thousand)")
+ONCE = hit(23, "Fee for the permit of a firm\nRs. 2000.00 (Two Thousand)")
+MONTHLY = hit(24, "Rent per month\nRs. 500 for a stall")
+
+
+def _fee(page, value, words, years="3", unit="year", said="We renew for 3 years at one go"):
+    inputs = [put("amount", years, unit), put("rate", value, "rs", 22, words)]
+    return calculate({"kind": "fee", "what": "Renewal", "formula": "", "unit": "", "inputs": inputs}, lambda n: page, said).line
+
+
+def test_a_yearly_fee_counts_once_for_every_year():
+    assert _fee(YEARLY, "2000.00", "(iii) For Group/ Firm\nRs. 2000.00 (Two Thousand)") == "Renewal: 3 year × 2000 rs = 6000 rs"
+
+
+def test_years_of_a_monthly_rent_are_counted_in_months():
+    assert _fee(MONTHLY, "500", "Rs. 500 for a stall", "2", "year", "a stall for 2 years").endswith("= 12000 rs")
+
+
+def test_a_fee_that_does_not_say_per_what_is_not_multiplied_with_years():
+    with pytest.raises(CannotSum, match="for how long"):
+        _fee(ONCE, "2000.00", "Rs. 2000.00 (Two Thousand)")
+
+
+def test_one_figure_alone_is_no_total():
+    with pytest.raises(CannotSum, match="at least two"):
+        named("total", put("takes", "3.0", "m", 2, "| 200 to 300 | 3.0 | 2.0 |"))

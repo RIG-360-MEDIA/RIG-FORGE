@@ -51,6 +51,7 @@ class Card:
     not_in: tuple[dict[str, Any], ...] = ()  # towns the paper itself leaves out
     agreed: bool = False
     doubts: tuple[str, ...] = field(default=())
+    notes: tuple[dict[str, str], ...] = ()  # kind (replaced, maybe_replaced, warning) and words
 
     @property
     def role(self) -> str:

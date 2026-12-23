@@ -233,3 +233,20 @@ def test_nobody_can_write_a_card_around_the_function(lib):
                     con.execute(f"INSERT INTO {table} DEFAULT VALUES")
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     con.execute(f"UPDATE {table} SET part_id = 1" if table != "paper_part" else "UPDATE paper_part SET stage = 'final'")
+
+
+def test_a_note_can_put_a_paper_away_and_warn_but_never_bring_one_back(lib, city):
+    old = lib.add(city, "Panchayat Rules, 2011", "main", "2011-02-14", notes=[{"kind": "replaced", "words": "Panchayat Rules, 2019"}])
+    maybe = lib.add(city, "Land Rules, 2004", "main", "2004-02-14", notes=[{"kind": "maybe_replaced", "words": "Land Rules, 2020"}])
+    warned = lib.add(city, "Height Code, 2020", "main", "2020-02-14", notes=[{"kind": "warning", "words": "The part on four floors is stopped by a court."}])
+    draft = lib.add(city, "Tree Rules, 2025", "main", "2025-02-14", stage="draft", notes=[{"kind": "warning", "words": "x"}])
+    assert lib.standing(old) == ("replaced", "replaced by: Panchayat Rules, 2019")
+    assert lib.standing(maybe)[0] == "not_sure" and "a later edition exists: Land Rules, 2020" in lib.standing(maybe)[1]
+    code, words = lib.standing(warned)
+    assert code == "latest" and words.endswith("; warning: The part on four floors is stopped by a court.")
+    assert lib.standing(draft)[0] == "draft"
+
+
+def test_a_note_of_an_unknown_kind_is_refused(lib, city):
+    with pytest.raises(psycopg.Error):
+        lib.add(city, "Odd Rules, 2020", "main", "2020-02-14", notes=[{"kind": "counts_again", "words": "x"}])

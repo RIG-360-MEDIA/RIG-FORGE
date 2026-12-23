@@ -109,7 +109,8 @@ def store(settings: Settings, database: str, state: str, found: Mapping[str, Seq
     with login(settings, database, "loader", autocommit=True) as con:
         known = places.add_states(con)
         numbers, shown, left_out = {}, {}, {}
-        here = {state: known[state]}
+        known.setdefault(places.COUNTRY, con.execute("SELECT add_place(%s, NULL, %s)", (places.COUNTRY, places.SAID_IN)).fetchone()[0])
+        here = {state: known[state], places.COUNTRY: known[places.COUNTRY]}
 
         def place(name: str, file_hash: str) -> tuple[int, str]:
             number, name = places.find_place(name, state, here)
@@ -153,7 +154,7 @@ def _part(card: Card, place: int, names: Mapping[str, str]) -> dict[str, Any]:
         "stage": card.stage, "title": card.title, "number": card.number, "dated": day(card.dated), "starts": day(card.starts),
         "text_date": day(card.text_date), "agreed": card.agreed, "proof": list(card.proof) + [{"field": "doubt", "words": d} for d in card.doubts],
         "replaces": [{"family": names.get(r["name"], r["name"]), "page": r["page"], "words": r["words"]} for r in card.replaces],
-        "touches": list(card.touches),
+        "touches": list(card.touches), "notes": list(card.notes),
     }
 
 

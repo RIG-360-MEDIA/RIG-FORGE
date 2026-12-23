@@ -320,7 +320,7 @@ def test_the_first_step_only_looks_up_and_only_in_the_places_the_question_names(
     assert chat(model).status == "answered"
     first, second = [form["properties"]["calls"]["items"]["anyOf"] for form in model.forms if "calls" in form["properties"]]
     assert [one["properties"]["tool"]["const"] for one in first] == ["rules"] and first[0]["properties"]["places"]["items"] == {"enum": ["North", "South"]}
-    assert {"papers", "open_pages", "sum", "done"} <= {one["properties"]["tool"]["const"] for one in second}
+    assert {"rules", "sum", "done"} <= {one["properties"]["tool"]["const"] for one in second}
 
 
 def test_a_town_without_a_paper_of_its_own_gets_the_rules_of_its_state():
@@ -574,3 +574,73 @@ def test_a_question_that_names_its_place_is_asked_there_only():
     finder = PlaceFinder()
     chat(Script([[rules("North", "South", question="front setback in South")], [DONE]], BOTH), finder=finder, question="North or South: front gap?")
     assert {ask.place for ask in finder.asked if ask.question == "front setback in South"} == {SOUTH.id}
+
+
+def test_the_words_of_a_rule_book_go_into_the_search_of_a_look_up():
+    ask = {"tool": "rules", "questions": [{"ask": "How large must a toilet be?", "rule_words": "water closet, W.C."}], "places": ["North"]}
+    finder = PlaceFinder()
+    model = Script([[ask], [DONE]], BOTH)
+    chat(model, finder=finder)
+    assert [a.also for a in finder.asked if a.question == "How large must a toilet be?"] == [("water closet, W.C.",)]
+    assert any("water closet, W.C." in seen for seen, form in zip(model.seen, model.forms, strict=True) if "verdict" in form["properties"])
+
+
+def test_a_look_up_without_an_answer_says_what_the_reader_saw():
+    def reads(asked):
+        return {"verdict": "not_there", "detail": "the page gives one charge for 3 years, not a yearly one", "parts": []}
+    model = Script([[rules("North", question="Roof rent per year")], [DONE]], BOTH, reads=reads)
+    chat(model)
+    assert any("The reader noted: the page gives one charge for 3 years" in seen for seen in model.seen)
+
+
+def test_a_point_that_was_proven_on_the_way_survives_a_bad_final_text():
+    """The final writing adds words that the page does not hold, and the second look drops it: the checked look-up is then shown in its place."""
+    class Strict(Script):
+        def ask(self, system, question, form, *, longest=1500):
+            if "looks" in form["properties"]:
+                super().ask(system, question, form, longest=longest)
+                return {"looks": [{"says": "", "holds": "everywhere else" not in point} for point in question.split("\nPoint: ")[1:]]}
+            return super().ask(system, question, form, longest=longest)
+    final = {"short": "", "open": [], "parts": [{"source": 1, "words": "shall not be less than 3 m", "text": "North: at least 3 m, and it does not count everywhere else."}, BOTH["parts"][1]]}
+    got = chat(Strict([[rules("North", "South")], [DONE]], final))
+    assert got.status == "answered" and [p.source.file for p in got.parts] == ["fs", "fn"] and "At least 3 m." in got.text
+
+
+def tools_in(form):
+    return {option["properties"]["tool"]["const"] for option in form["properties"]["calls"]["items"]["anyOf"]}
+
+
+def step_forms(model):
+    return [tools_in(form) for form in model.forms if "calls" in form["properties"]]
+
+
+def test_when_every_look_up_has_an_answer_no_page_is_opened_to_confirm_it():
+    model = Script([[rules("North", "South")], [DONE]], BOTH)
+    chat(model)
+    assert step_forms(model)[1] == {"rules", "sum", "ask_person", "done"}
+    assert any("Do not confirm them" in seen for seen in model.seen)
+
+
+def test_pages_may_be_opened_when_something_was_not_found_or_everything_is_asked_for():
+    none = {"short": "", "open": ["East"], "parts": BOTH["parts"][:1]}
+    model = Script([[rules("North", question="cars")], [DONE]], none, reads=lambda asked: {"verdict": "not_there", "detail": "", "parts": []})
+    chat(model)
+    assert "open_pages" in step_forms(model)[1]
+    listing = Script([[rules("North", "South")], [DONE]], BOTH, needs=["list"])
+    chat(listing)
+    assert "open_pages" in step_forms(listing)[1]
+
+
+def test_pages_may_be_opened_again_when_a_line_stays_open_or_a_sum_was_refused():
+    bad = {"tool": "sum", "kind": "own", "what": "x", "formula": "a", "unit": "", "inputs": []}
+    model = Script([[rules("North", "South")], [bad], [DONE]], BOTH)
+    chat(model)
+    assert "open_pages" not in step_forms(model)[1] and "open_pages" in step_forms(model)[2]
+
+
+def test_two_lines_about_one_thing_in_two_places_are_two_lines():
+    steps = [{"asked": [{**line("floor area"), "place": "North"}, {**line("floor area"), "place": "South"}], "calls": [rules("North")]},
+             {"asked": [{**line("floor area", "found", 1), "place": "North"}, {**line("floor area"), "place": "South"}], "calls": [DONE]}, [DONE]]
+    model = Script(steps, BOTH)
+    chat(model)
+    assert any("Still open on your list: South: floor area" in seen for seen in model.seen)

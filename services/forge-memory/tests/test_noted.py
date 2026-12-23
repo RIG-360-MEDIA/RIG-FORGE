@@ -1,0 +1,65 @@
+"""Cards from the collectors' notes. An older edition must never look like today's rule because nobody wrote down that it was replaced."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+pytest.importorskip("psycopg")
+pytest.importorskip("rapidfuzz")
+
+from forge_memory.read.noted import card_of, clauses_in, edition, older_editions, state_name
+
+ROW = {"id": "a", "state": "Kerala", "law": "Sample Building Rules, 2019", "place": "", "role": "main", "stage": "final", "dated": "2019-11-08", "number": "77", "replaces": [],
+       "replaced_by": "", "sure": True, "note": "Sample rules, 2019-11-08"}
+
+
+def test_a_line_becomes_a_card_that_says_where_it_comes_from():
+    card = card_of(ROW, {1: "x", 2: "y"})
+    assert (card.start, card.end, card.stage, card.dated, card.agreed) == (1, 2, "final", date(2019, 11, 8), True)
+    assert card.proof[0]["field"] == "note" and card.notes == ()
+
+
+def test_an_older_edition_is_put_away_even_when_only_a_change_of_the_new_one_is_here():
+    old, new = {**ROW, "id": "old", "law": "Sample Building Rules, 2011"}, {**ROW, "id": "new", "role": "change"}
+    assert older_editions([old, new]) == {"old": "Sample Building Rules, 2019"}
+    assert card_of(old, {1: ""}, newer="Sample Building Rules, 2019").notes == ({"kind": "maybe_replaced", "words": "Sample Building Rules, 2019"},)
+
+
+@pytest.mark.parametrize("new", [{"stage": "draft"}, {"sure": False}, {"place": "Kochi"}, {"role": "notice"}, {"law": "Other Building Rules, 2019"}])
+def test_a_draft_an_unsure_paper_or_another_place_makes_no_newer_edition(new):
+    assert older_editions([{**ROW, "id": "old", "law": "Sample Building Rules, 2011"}, {**ROW, "id": "new", **new}]) == {}
+
+
+def test_what_the_note_says_about_a_successor_wins_over_the_guess_by_name():
+    old = {**ROW, "id": "old", "law": "Sample Building Rules, 2011", "replaced_by": "Sample Code, 2018"}
+    assert older_editions([old, ROW]) == {} and card_of(old, {1: ""}).notes[0] == {"kind": "replaced", "words": "Sample Code, 2018"}
+
+
+def test_the_year_is_no_part_of_the_name():
+    assert edition("The Sample Bye-Laws, 2016") == ("the sample bye laws", 2016) and edition("Sample Order")[1] == 0
+
+
+def test_a_change_names_its_clauses_page_by_page():
+    texts = {1: "In exercise of the powers under section 75 of the Act", 2: "In rule 13, in sub-rule (3), for the words. In rule 5.2 (a) and Annexure B", 3: "नियम 26 में"}
+    assert [(t["clause"], t["page"]) for t in clauses_in(texts, "Sample Building Rules, 2019")] == [("13", 2), ("5.2(a)", 2), ("B", 2), ("26", 3)]
+    assert [t["clause"] for t in clauses_in({1: "In section 12, after rule 4"}, "Sample Planning Act, 1973")] == ["12"]
+
+
+def test_a_kind_of_area_is_a_rule_of_the_state_with_a_warning():
+    card = card_of({**ROW, "place": "village panchayats"}, {1: ""})
+    assert card.place == "" and card.notes == ({"kind": "warning", "words": "This rule is made for: village panchayats."},)
+    assert card_of({**ROW, "place": "Kolkata Municipal Corporation area"}, {1: ""}).place == "Kolkata Municipal Corporation area"
+    assert card_of({**ROW, "place": "Jaipur"}, {1: ""}).place == "Jaipur"
+
+
+def test_the_state_is_written_as_the_library_writes_it():
+    assert state_name("Jammu & Kashmir") == "Jammu and Kashmir" and state_name("National") == "India"
+    with pytest.raises(ValueError, match="Atlantis"):
+        state_name("Atlantis")
+
+
+def test_a_card_with_a_gap_is_refused():
+    with pytest.raises(ValueError, match="leaves out"):
+        card_of({k: v for k, v in ROW.items() if k != "stage"}, {})

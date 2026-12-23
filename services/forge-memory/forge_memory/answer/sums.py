@@ -57,6 +57,7 @@ KINDS: dict[str, Kind] = {
     "floor_area": Kind("plot * ratio", "sqm", ("ratio",), ("ratio", RATIO_WORDS, "floor area ratio")),
     "ground_cover": Kind("plot * share", "sqm", ("share",), ("share", COVER_WORDS, "ground cover")),
     "left_after": Kind("whole - takes"),
+    "buildable": Kind("(width - left - right) * (depth - front - back)", "sqm", ("left", "right", "front", "back")),
     "is_enough": Kind("kept >= least", "", ("least",), ("least", LEAST, "a least measure")),
     "is_within": Kind("kept <= most", "", ("most",), ("most", MOST, "a highest measure")),
     "how_many": Kind("ceil(amount / per)", "", ("per",)),
@@ -68,6 +69,11 @@ KINDS: dict[str, Kind] = {
     "change_unit": Kind("value"),
     "own": Kind(""),
 }
+PER = {  # how long a rate counts, as its page says it, in months
+    12: re.compile(r"per\s*(?:year|annum)|annual|yearly|(?:a|each|every)\s+year|प्रति\s*वर्ष|वार्षिक|सालाना", re.I),
+    1: re.compile(r"per\s*month|monthly|(?:a|each|every)\s+month|प्रति\s*माह|मासिक", re.I),
+}
+MONTHS = (("month", 1),)
 OWN = " (the assistant's own sum, please check it)"
 
 
@@ -255,8 +261,13 @@ def _made(call: Mapping[str, Any]) -> tuple[Kind, str, list[dict[str, Any]]]:
         turned = {"amount": "rate", "rate": "amount"}
         many = inputs = [{**given, "name": turned[given["name"]]} for given in many]
     names = [given["name"] for given in many]
+    if call["kind"] == "buildable" and roles - set(names) and roles - set(names) <= {"left", "right", "front", "back"}:
+        raise CannotSum(f"buildable needs left and right, front and back, each side as its own input: {', '.join(sorted(roles - set(names)))} is missing. "
+                        "Where one rule speaks for both sides, give it twice")
     if set(names) != roles or any(names.count(name) > 1 for name in roles - {"takes"}):
         raise CannotSum(f"{call['kind']} needs these inputs by name: {', '.join(sorted(roles))}" + ("; takes may come several times" if "takes" in roles else ""))
+    if call["kind"] == "total" and len(takes) < 2:
+        raise CannotSum("a total needs at least two figures. For several years of one fee use fee, with the years as amount")
     formula = {"left_after": " - ".join(["whole", *takes]), "total": " + ".join(takes)}.get(call["kind"], kind.formula)
     return kind, formula, inputs
 
@@ -286,11 +297,28 @@ def _right_page(kind: Kind, inputs: Sequence[Mapping[str, Any]], source: Callabl
     return note
 
 
+def _over_time(known: dict[str, tuple[Amount, str]], rate: Mapping[str, Any], source: Callable[[int], Hit | None]) -> dict[str, tuple[Amount, str]]:
+    """Years of a yearly fee: how often the fee is due. Only when its page says for how long one fee counts."""
+    (amount, shown), page = known["amount"], source(rate["source"]) if rate["source"] else None
+    if amount.dims != MONTHS or known["rate"][0].dims != UNITS["rs"][1]:
+        return known
+    around = f"{page.heading}\n{table_top(page.body)}\n{whole(rate['words'], page.body)}\n{page.body}" if page else ""
+    near = [months for months, says in PER.items() if says.search(whole(rate["words"], page.body))] if page else []
+    lasts = near or [months for months, says in PER.items() if says.search(around)]
+    if len(lasts) != 1:
+        raise CannotSum("the page does not say for how long this fee counts, so it can not be multiplied with a time")
+    return {**known, "amount": (Amount(amount.value / lasts[0]), shown)}
+
+
 def calculate(call: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> Sum:
     """source: the numbered evidence. said: the person's own words; only there a figure needs no page."""
     kind, formula, inputs = _made(call)
     note = _right_page(kind, inputs, source) if call["kind"] != "own" else OWN
     known = {given["name"]: _input(given, source, said) for given in inputs}
+    if call["kind"] == "fee":
+        known = _over_time(known, next(given for given in inputs if given["name"] == "rate"), source)
+    if call["kind"] == "buildable" and any(known[side][0].value <= sum(known[gap][0].value for gap in gaps) for side, gaps in (("width", ("left", "right")), ("depth", ("front", "back")))):
+        raise CannotSum("nothing is left of the plot inside these open spaces: check width, depth and the gaps")
     done = _calculated({**call, "formula": formula, "inputs": inputs, "unit": call.get("unit") or kind.unit}, known)
     return Sum(done.line + note, done.sources)
 

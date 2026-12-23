@@ -89,7 +89,8 @@ UNDERSTAND = (
     "You prepare a question about Indian building rules for a search. Do not answer it.\n"
     "language: en, hi (Hindi letters) or hinglish (Hindi in English letters).\n"
     "english: the full question in English, in the words a building rule would use (setback / open space, floor area ratio, ground coverage, "
-    "means of access, parking ...). Keep every figure.\n"
+    "means of access, parking ...). Keep every figure. Hindi words of building: munder = parapet, chhajja = sunshade or projection, aangan = courtyard, zeena = staircase, "
+    "tehkhana = basement, kursi = plinth, manzil = storey, chaardeewari = boundary wall, roshandaan = ventilator, naksha = building plan, gali = lane, chhat = roof or terrace.\n"
     "other_words: up to two short searches with other words a rule might use for the same thing.\n"
     "places: every town, city, village, authority or state that the question names, spelled in English; empty if it names none. state: the Indian state it "
     "lies in; if two places have this name, the one in the state where the person works. Do not list a state by itself when a town in it is named.\n"
@@ -113,7 +114,8 @@ ANSWER = (
     "verdict: comes last. 'answer' if the sources answer the question. 'depends' only if the question leaves out one deciding detail (such as plot size, road "
     "width, height or use) AND the sources give different answers for it: then detail names what is missing, and parts lists the different cases. "
     "It is 'depends' too when the figures differ for named classes (Residential A and B, Type I and II) and no source says which class this building is: never pick one. "
-    "'not_there' if the sources do not answer it; then parts is empty. A source about a similar thing is not an answer.\n"
+    "'not_there' if the sources do not answer it; then parts is empty, and detail says in a few words what the nearest source rules instead. A source about a similar thing is not an answer. But a source that rules this very thing "
+    "in another way than the question takes for granted (once for three years instead of every year, for a floor instead of the building, under another name) is the answer: give it, and say in text how it counts.\n"
     "parts: one short point each. words: first copy the exact words from the source that prove it, for a table the one whole row; "
     "when the rule is a sentence with a list under it, copy the sentence, then ... and then the line of the list. text: then the point in simple words for the "
     "architect, in the language asked for, never a word about sources or their numbers. Every figure in text must stand in words; write figures with digits, as the source does. Take the row and column that fit the question. If a source "
@@ -273,19 +275,22 @@ class Answerer:
         kept = again[1] if again[0] == "answer" else [*parts, *(part for part in again[1] if part.source.piece not in {page.piece for page in there})]
         return again[0], kept, again[2] or detail, [*used, *(hit for hit in fresh if hit not in used)]
 
-    def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[[Place, str], Looked]:
+    def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[..., Looked]:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
-        def look(place: Place, question: str) -> Looked:
-            ask = Ask(question, place.id, asked.day, (), FEW, bool(place.not_held))
+        def look(place: Place, question: str, rule_words: str = "") -> Looked:
+            also = (rule_words,) if rule_words else ()
+            ask = Ask(question, place.id, asked.day, also, FEW, bool(place.not_held))
+            told = f"{question} (rule books may call it: {rule_words})" if rule_words else question
             found = self._rules(asked.seal, ask)[1]
             drafts.extend(found.drafts[:1])
             if not found.hits:
                 return Looked([])
-            verdict, parts, detail, used = self._read(question, asked.said, "en", found.hits)
+            verdict, parts, detail, used = self._read(told, asked.said, "en", found.hits, also)
+            noted = detail
             if not parts:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits, "en") or (verdict, parts, detail, used)
             verdict, parts, detail, used = self._with_meanings(asked, ask, "en", (verdict, parts, detail, used))
-            return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits)
+            return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits, "" if parts else noted or detail)
         return look
 
     def _deep(self, asked: _Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
