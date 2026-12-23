@@ -170,6 +170,25 @@ test('somebody changed it since: nothing is taken back, and the person reads wha
   }
 })
 
+test('a helper did it: the person reads why it was not taken back in their own talk, not in one they never see', { skip }, async () => {
+  start()
+  const w = await world((h) => (h.coworker === 'w04' ? (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : 'It is in B.') : h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'Move the plan to B' }]] : 'Done.'))
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  assert.equal(at.plan, 'B')
+  w.s.clock.ms += 1000
+  const [done] = await t.q<{ id: string; jobId: string }>(`SELECT a."id", a."jobId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE j."parentJobId" = $1 AND a."action" = 'move'`, jobId)
+  assert.ok(done && done.jobId !== jobId, 'the helper did it')
+  const asked = await askUndo(t.db, asha, done.id, new Date(w.s.clock.ms))
+  assert.ok(asked.ok)
+  at.plan = 'C'
+  await w.sayYes()
+  assert.equal(at.plan, 'C')
+  const view = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).job(asha, jobId))!
+  assert.match(JSON.stringify(view.messages), /it is in C now/)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'note'`, done.jobId)).length, 0)
+})
+
 test('an undo can be taken back too: the change counts as done again, and can be undone once more', { skip }, async () => {
   const { w, jobId, done, now } = await moved()
   const first = await askUndo(t.db, asha, done.id, now())
