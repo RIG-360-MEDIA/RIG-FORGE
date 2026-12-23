@@ -172,8 +172,7 @@ test('try all: one call for each connection, those without a test are named, and
 test('a key refused in real work is told to the admin, and a good answer there counts too', { skip }, async () => {
   const { id, s, accept } = await server(GOOD_KEY)
   must(await accept(null))
-  const j = await w.job()
-  const call = () => j.act('added', 'read', { tool: { id, name: 'Materials' }, action: 'get_rate', details: { item: 'cement' } })
+  const call = async () => (await w.job()).act('added', 'read', { tool: { id, name: 'Materials' }, action: 'get_rate', details: { item: 'cement' } })
   assert.equal((await call()).status, 'done')
   assert.deepEqual([(await w.view(id)).health.state, (await w.view(id)).health.goodAt?.getTime()], ['ready', w.now()])
   s.key = 'changed'

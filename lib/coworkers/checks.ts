@@ -14,7 +14,7 @@ const KEEP = 5
 
 /** Call as an admin, inside a transaction. Asking again while one is open changes nothing. */
 export async function askCheck(q: Query, who: Person, kind: CheckKind, target: string, now: Date): Promise<string> {
-  await q(`DELETE FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "status" = 'done' AND "id" IN (SELECT "id" FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "kind" = $2 AND "target" = $3 AND "status" = 'done' ORDER BY "askedAt" DESC, "id" OFFSET ${KEEP})`, who.orgId, kind, target)
+  await q(`DELETE FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "status" = 'done' AND "id" IN (SELECT "id" FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "kind" = $2 AND "target" = $3 AND "status" = 'done' ORDER BY "no" DESC OFFSET ${KEEP})`, who.orgId, kind, target)
   await q(`INSERT INTO "CoworkerCheck" ("id","organizationId","userId","kind","target","askedAt") VALUES ($1,$2,$3,$4,$5,$6::timestamptz) ON CONFLICT ("organizationId","kind","target") WHERE "status" <> 'done' DO NOTHING`, randomUUID(), who.orgId, who.userId, kind, target, now.toISOString())
   const [open] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "kind" = $2 AND "target" = $3 AND "status" <> 'done'`, who.orgId, kind, target)
   return open!.id
@@ -22,7 +22,7 @@ export async function askCheck(q: Query, who: Person, kind: CheckKind, target: s
 
 /** The newest finished check of each target, and which ones are still open. */
 export async function lastChecks(q: Query, orgId: string, kind: CheckKind): Promise<{ done: Map<string, { at: Date; result: unknown }>; open: Set<string> }> {
-  const rows = await q<CheckRow>(`SELECT * FROM (SELECT DISTINCT ON ("target", "status" = 'done') * FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "kind" = $2 ORDER BY "target", "status" = 'done', "askedAt" DESC, "id") x`, orgId, kind)
+  const rows = await q<CheckRow>(`SELECT * FROM (SELECT DISTINCT ON ("target", "status" = 'done') * FROM "CoworkerCheck" WHERE "organizationId" = $1 AND "kind" = $2 ORDER BY "target", "status" = 'done', "no" DESC) x`, orgId, kind)
   return { done: new Map(rows.filter((r) => r.status === 'done').map((r) => [r.target, { at: r.doneAt ?? r.askedAt, result: r.result }])), open: new Set(rows.filter((r) => r.status !== 'done').map((r) => r.target)) }
 }
 

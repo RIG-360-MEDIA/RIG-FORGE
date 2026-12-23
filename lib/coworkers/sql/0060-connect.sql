@@ -14,6 +14,8 @@ ALTER TABLE "CoworkerPlugin" ADD COLUMN IF NOT EXISTS "fault" text;
 -- What an admin asked to be checked. The web app only writes the wish; the worker carries it out through the gate.
 CREATE TABLE IF NOT EXISTS "CoworkerCheck" (
   "id"             text        NOT NULL PRIMARY KEY,
+  -- Two can be asked within the same moment: this says which came later.
+  "no"             bigserial   NOT NULL,
   "organizationId" text        NOT NULL,
   -- The admin who asked.
   "userId"         text        NOT NULL,
@@ -29,6 +31,6 @@ CREATE TABLE IF NOT EXISTS "CoworkerCheck" (
 );
 -- Pressing the button twice asks once.
 CREATE UNIQUE INDEX IF NOT EXISTS "CoworkerCheck_open" ON "CoworkerCheck" ("organizationId", "kind", "target") WHERE "status" <> 'done';
-CREATE INDEX IF NOT EXISTS "CoworkerCheck_latest" ON "CoworkerCheck" ("organizationId", "kind", "target", "askedAt");
+CREATE INDEX IF NOT EXISTS "CoworkerCheck_latest" ON "CoworkerCheck" ("organizationId", "kind", "target", "no");
 -- A check goes through the gate and the model door like all work, so it has a job of its own. It is no job of a person.
 ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "checkId" text;
