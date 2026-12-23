@@ -10,6 +10,7 @@ import { Office } from './office'
 import { Notes } from './notes'
 import { bell } from './notify'
 import { MailLook } from './mail-look'
+import { MailNotes } from './mail-notes'
 import { MailStarts } from './mail-starts'
 import { Mates } from './mates'
 import { allows, defOf, hasMore, mayAsk, nameOf } from './people'
@@ -80,7 +81,8 @@ export function assemble(p: WorkerParts): Crew {
   const mates = new Mates({ db })
   const plugins = new Plugins({ db })
   const starts = new MailStarts({ db, mail: p.google.mail })
-  const mailLook = new MailLook({ db, parts: [starts, new ReplyWatch({ db, mail: p.google.mail })], stillHere, onError: p.onError })
+  const mailNotes = new MailNotes({ db, mail: p.google.mail, host: p.forgeHosts[0] ?? '' })
+  const mailLook = new MailLook({ db, parts: [starts, new ReplyWatch({ db, mail: p.google.mail }), mailNotes], stillHere, onError: p.onError })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
   const askModel: AskModel = (ctx, key, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), key, ask, 'coworker', ctx.signal)
@@ -100,7 +102,7 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await starts.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   return { registry, workers, // Looking at emails has its own round, so that a slow Google never holds up a job.

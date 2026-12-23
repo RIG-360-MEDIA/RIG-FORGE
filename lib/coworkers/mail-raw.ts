@@ -14,6 +14,8 @@ export interface MailOut {
   mark?: string | null
 }
 export const MARK_HEADER = 'X-Forge-Mail'
+/** Stands in the subject of a note that Forge sends to its own person (see mail-notes.ts). No coworker may write below one. */
+export const NOTE_MARK = /\[forge ([a-z2-9]{26})\]/
 /** From the number of the step, but it does not give that number away. */
 export const markOf = (actionId: string): string => createHash('sha256').update(`mail\n${actionId}`).digest('hex').slice(0, 32)
 export const messageIdOf = (mark: string, own: string): string => `<forge-${mark}@${own.slice(own.lastIndexOf('@') + 1) || 'localhost'}>`

@@ -11,7 +11,7 @@ import { SENT_WORDS, type MailWho, type RawMail } from './google-mail'
 import { all, list, maybe, N, T } from './gives'
 import { appeared, inList, LIST_MAX, sameText, several } from './look-back'
 import { addresses } from './mail-address'
-import { markOf, type MailOut } from './mail-raw'
+import { type MailOut, markOf, NOTE_MARK } from './mail-raw'
 import { header, mailText } from './mail-text'
 import { subjectOf, wholeText } from './tools-mail-read'
 import { attached, done, email, files, id, line, MAX_ATTACHED, outside, rows } from './tools-google-kit'
@@ -39,6 +39,8 @@ export function sameMail(m: RawMail, name: string): void {
   if (is !== said && !(short.length >= 20 && is.startsWith(short))) throw new NotDoneError('name-does-not-match: the subject is not that of this email')
 }
 export async function replyOf(g: GoogleDoor, c: MailWho, ref: { id: string; name: string } | null, subject: string): Promise<MailOut['reply']> {
+  // What stands below such a note counts as the person's own words. So no coworker writes there, also not as a draft.
+  if (NOTE_MARK.test(subject)) throw new NotDoneError('a-note-from-forge: that email is a note from Forge to the person. Write to them here instead')
   if (!ref) return null
   const m = await beforehand(g.mail.get(c, ref.id, false))
   sameMail(m, ref.name)
