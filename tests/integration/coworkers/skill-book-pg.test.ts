@@ -295,6 +295,11 @@ test('a coworker takes its own copy of a file into the job, once, also after a r
   assert.deepEqual(files.map((f) => f.name), ['Form.pdf'])
   must(await keepWithSkill(t.db, asha, (await skillOf()).id, files[0]!.id))
   assert.deepEqual(await keepWithSkill(t.db, ravi, (await skillOf()).id, files[0]!.id), { ok: false, why: 'not-found' })
+  // Into a skill of one's own neither: the file is somebody else's.
+  for (const who of [ravi, zoya]) {
+    await write({ name: 'Rates' }, who)
+    assert.deepEqual(await keepWithSkill(t.db, who, (await skillOf('rates', who)).id, files[0]!.id), { ok: false, why: 'not-found' })
+  }
   await t.q(`UPDATE "CoworkerJob" SET "status" = 'queued' WHERE "id" = $1`, jobId)
   await w.drain()
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerFile" WHERE "jobId" = $1`, jobId)).length, 1)

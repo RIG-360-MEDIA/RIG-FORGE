@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
 import { proposals } from '../../../lib/coworkers/skill-book'
-import { Skills } from '../../../lib/coworkers/skills'
+import { tellOpenJobs } from '../../../lib/coworkers/skill-news'
+import { skillFor, Skills } from '../../../lib/coworkers/skills'
 import { Mates } from '../../../lib/coworkers/mates'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
@@ -104,6 +105,22 @@ test('the firm’s skill is told to the open jobs of the admin who took it, not 
   await w.write(STEPS, boss, 'firm')
   assert.deepEqual((await w.news()).map((n) => n.jobId), [b.jobId])
   assert.ok(a.jobId !== b.jobId)
+})
+
+test('on a model outside the firm a job hears only of a skill that is no more private than the job itself', { skip }, async () => {
+  const w = await world(() => 'Done.')
+  const id = await w.write()
+  const j = await w.job(GOAL)
+  const s = (await t.db.tx((q) => skillFor(q, asha, id)))!
+  const tell = async (own: boolean, job: number): Promise<number> => {
+    await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = $1 WHERE "id" = 'qwen'`, own)
+    await t.q(`UPDATE "CoworkerJob" SET "status" = 'waiting', "offered" = '[]'::jsonb, "label" = $2::smallint WHERE "id" = $1`, j.jobId, job)
+    return t.db.tx((q) => tellOpenJobs(q, asha, { ...s, label: 'private' }, new Date(w.s.clock.ms)))
+  }
+  assert.deepEqual([await tell(false, 1), (await w.news()).length], [0, 0])
+  assert.equal(await tell(false, 2), 1, 'the job is as private')
+  assert.equal(await tell(true, 1), 1, 'the firm’s own model may hear it')
+  assert.equal((await t.q<{ label: number }>(`SELECT "label" FROM "CoworkerJob" WHERE "id" = $1`, j.jobId))[0]!.label, 2, 'and the job is private from then on')
 })
 
 test('what stands on the card: tools its coworker does not have', { skip }, async () => {
