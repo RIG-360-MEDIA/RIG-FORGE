@@ -20,7 +20,7 @@ test('what the person says they will do, with its day, in three ways of writing'
 test('what is no promise of theirs, or names no clear day, gives nothing', () => {
   for (const s of [
     'Send the drawing on Monday.', "I'll send the drawing.", "I won't send the drawing Monday.", "If they agree, I'll send it Monday.", "Shall I send it Monday or I'll send it Friday?", 'Ravi said I will send it on Monday', '"I will send it on Monday" is what the mail says', 'He will send it on Monday.',
-    "I'll be in Pune on Monday.", "I'll think about it tomorrow.", "I'll send it on Monday or Tuesday.", 'main kal nahi bhej dunga', 'अगर वे मानें तो मैं कल भेज दूँगा', 'क्या मैं कल भेज दूँगा?', 'agar time mila to kal bhej dunga', '', 'x'.repeat(9000),
+    "I'll be in Pune on Monday.", "I'll think about it tomorrow.", "I'll send it on Monday or Tuesday.", "I'll send it by Tuesday.", 'main kal nahi bhej dunga', 'अगर वे मानें तो मैं कल भेज दूँगा', 'क्या मैं कल भेज दूँगा?', 'agar time mila to kal bhej dunga', '', 'x'.repeat(9000),
   ]) assert.deepEqual(read(s), [], s)
 })
 

@@ -14,6 +14,7 @@ import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { meanings } from './skill-words'
 import { OPEN, startJob } from './start'
+import { nameJob } from './title'
 import { STOPPED_BY_PERSON } from './stop'
 import { NotDoneError } from './tools'
 
@@ -132,6 +133,7 @@ async function goOn(q: Query, orgId: string, id: string, now: Date, stillHere: S
   const r = await startJob(q, { orgId, userId: b.userId }, { goal: taskFor(b.name), coworkerId: b.coworkerId, modelId: b.modelId, notTyped: { label: 2, fromOutside: true } }, now)
   if (!r.ok) { await q(`UPDATE "CoworkerBook" SET "waitUntil" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, new Date(now.getTime() + WAIT_MS).toISOString()); return }
   await q(`UPDATE "CoworkerJob" SET "mode" = 'prepare', "standing" = $3::jsonb, "offered" = '[]'::jsonb, "books" = '[]'::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, r.id, JSON.stringify({ kind: 'book', bookId: id }))
+  await nameJob(q, orgId, r.id, `Learn: ${b.name}`)
   await q(`UPDATE "CoworkerBookPart" SET "jobId" = $2 WHERE "bookId" = $1 AND "no" = ANY($3::int[])`, id, r.id, open.map((p) => p.no))
   await q(`UPDATE "CoworkerBook" SET "jobId" = $3, "waitUntil" = NULL WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, r.id)
 }

@@ -51,11 +51,11 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const heard: Heard[] = []
   let n = 0
   const say = async (h: Heard): Promise<ModelReply> => {
-    const out = await script(h)
+    const said = await script(h)
+    const [out, beside] = typeof said === 'object' && !Array.isArray(said) ? [said.calls, said.text] : [said, '']
     const base = { tokensIn: 1, tokensOut: 1 }
     if (typeof out === 'string') return { ...base, text: out, toolCalls: [], finish: 'stop' }
-    const [text, asked] = Array.isArray(out) ? ['', out] : [out.text, out.calls]
-    return { ...base, text, finish: 'tool-calls', toolCalls: asked.map(([name, a]) => [name, name === 'team.ask' && typeof a === 'object' && a !== null && !('why' in a) ? { why: 'much-reading', ...a } : a] as const).map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
+    return { ...base, text: beside, finish: 'tool-calls', toolCalls: out.map(([name, a]) => [name, name === 'team.ask' && typeof a === 'object' && a !== null && !('why' in a) ? { why: 'much-reading', ...a } : a] as const).map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
   }
   let looks = 0
   const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),

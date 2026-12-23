@@ -219,7 +219,7 @@ export const lookOf = {
     (await prisma.task.count({ where: { title: a.title, projectId: inside(c, a.project.id), assigneeId: a.person?.id ?? null, dueDate: day(a.due) ?? null, createdAt: { gte: after } } })) > 0),
   newTicket: (w: ForgeWho, a: { project: Named; title: string }, after: Date) => as(w, async (c) =>
     (await prisma.ticket.count({ where: { title: a.title, projectId: inside(c, a.project.id), raisedById: c.userId, createdAt: { gte: after } } })) > 0),
-  project: (w: ForgeWho, id: string) => as(w, async (c) => prisma.project.findFirst({ where: { id: inside(c, id) }, select: { name: true, description: true, status: true, priority: true, deadline: true, leadId: true, isActive: true, members: { select: { userId: true } } } })),
+  project: (w: ForgeWho, id: string) => as(w, async (c) => prisma.project.findFirst({ where: { id: inside(c, id) }, select: { name: true, description: true, status: true, priority: true, deadline: true, leadId: true, lead: { select: { name: true } }, isActive: true, members: { select: { userId: true } } } })),
   task: (w: ForgeWho, id: string) => as(w, async () => prisma.task.findFirst({ where: { id }, select: { title: true, status: true } })),
   proposal: (w: ForgeWho, id: string) => as(w, async (c) => { money(c, 'proposals'); return prisma.proposal.findFirst({ where: { id }, select: { status: true } }) }),
   /** A change is in when making it once more would change nothing. */

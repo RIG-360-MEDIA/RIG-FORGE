@@ -72,6 +72,7 @@ test('a tender of twelve cards: one at a time, none before what it needs is acce
   const jobs = await w.jobs()
   assert.equal(jobs.length, 12, 'each card once')
   assert.equal(jobs.at(-1)!.coworkerId, 'w07', 'the coworker of the card does it')
+  assert.ok((await t.q<{ title: string }>(`SELECT "title" FROM "CoworkerJob" WHERE "standing"->>'kind' = 'board'`)).some((j) => j.title === 'Check the set'))
   assert.equal(w.s.world.effects.length, 1)
   // The card that checks the set was told what the cards before it brought, as information.
   const set = w.heard.find((h) => h.goal === 'Card: Check the set')!

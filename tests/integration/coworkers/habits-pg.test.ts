@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from 'node:test'
 
 import { healthOf, OFTEN } from '../../../lib/coworkers/health'
 import { offersFor } from '../../../lib/coworkers/offer-take'
+import { makeOffer } from '../../../lib/coworkers/offers'
 import { watchOver } from '../../../lib/coworkers/overseer'
 import { noteOwnWords, type TaskMaker } from '../../../lib/coworkers/own-word'
 import { reminders } from '../../../lib/coworkers/reminders'
@@ -26,7 +27,7 @@ before(async () => {
   t = await freshDatabase({ withForge: true })
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, org, role] of [['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['boss', 'firm-a', 'ADMIN'], ['zoya', 'firm-b', 'ADMIN']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$1 || '@example.com','x',$3::"Role",false,now())`, id, org, role)
-  for (const [id, org, lead] of [['p1', 'firm-a', 'asha'], ['p2', 'firm-a', 'boss'], ['p3', 'firm-b', 'zoya']]) await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ($1,$2,$1,'ACTIVE','MEDIUM',$3,now())`, id, org, lead)
+  for (const [id, org, lead] of [['p1', 'firm-a', 'asha'], ['p2', 'firm-a', 'boss'], ['p3', 'firm-b', 'zoya']]) await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ($1,$2,'House ' || $1,'ACTIVE','MEDIUM',$3,now())`, id, org, lead)
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','q','q','http://x',true,60000,4000,0,0,'{tools}',true) ON CONFLICT DO NOTHING`)
 })
 after(async () => { if (!skip) await t.close() })
@@ -65,6 +66,7 @@ test('asked on three Fridays: one card, and yes makes the weekly job in the same
   assert.ok(r.ok, JSON.stringify(r))
   const [s] = await list()
   assert.deepEqual([s!.goal, s!.rule, s!.coworkerId, s!.extras.mode, s!.nextAt!.toISOString()], [ASK, { every: 'week', days: [5], time: '09:30' }, 'w06', null, '2026-12-25T04:00:00.000Z'])
+  assert.deepEqual(await t.q(`SELECT "projectId","modelId" FROM "CoworkerSchedule"`), [{ projectId: 'p1', modelId: 'qwen' }])
   await job(ASK, now)
   now += HOUR
   assert.equal(await habits(), 0, 'it is done by itself already')
@@ -78,6 +80,9 @@ test('a no is kept for good, also in other words; only one card is open at a tim
   assert.equal(await habits(), 0, 'one is open')
   const [first] = await cards()
   assert.ok(await offers().no(asha, first!.id))
+  // Also the same card itself: other kinds may come back after two weeks, this one never.
+  const again = await t.q<{ source: string; jobId: string }>(`SELECT "source","jobId" FROM "CoworkerOffer" WHERE "id" = $1`, first!.id)
+  assert.deepEqual(await t.db.tx((q) => makeOffer(q, asha, { kind: 'repeat', ...again[0]!, title: 'x', why: 'x', body: {} }, new Date(FRIDAY + 60 * DAY))), { ok: false, why: 'already-offered' })
   now = FRIDAY + 7 * DAY
   await job(first!.body.goal === ASK ? 'Make the site report of all the open projects, please' : other, now)
   now += HOUR
@@ -97,6 +102,12 @@ test('other weekdays, other people, jobs of the program and requests with a date
   assert.equal(await habits(), 0)
   for (const w of [2, 1]) await job(ASK, FRIDAY - w * 7 * DAY)
   assert.equal(await habits(async () => false), 0, 'not for someone who left')
+  // They made it a repeating job themself, without any card.
+  const own = new Schedules({ db: t.db, now: () => now })
+  const s = await own.create(asha, { kind: 'job', goal: ASK, coworkerId: 'w06', modelId: 'qwen', projectId: null, rule: { every: 'week', days: [5], time: '09:00' }, needsComputer: false })
+  assert.ok(s.ok)
+  assert.equal(await habits(), 0, 'it repeats already')
+  await t.q(`DELETE FROM "CoworkerSchedule"`)
   assert.equal(await habits(), 1)
 })
 
@@ -139,7 +150,7 @@ test('"I will send the drawing Monday" becomes a card; one press makes the task 
   assert.deepEqual(await offers(make).yes(ravi, drawing!.id, { how: 'task' }), { ok: false, why: 'not-found' })
   const twice = await Promise.all([offers(make).yes(asha, drawing!.id, { how: 'task' }), offers(make).yes(asha, drawing!.id, { how: 'task' })])
   assert.deepEqual(twice.map((r) => r.ok).sort(), [false, true])
-  assert.deepEqual(made, [['asha', { projectId: 'p1', title: 'Send the drawing', description: 'You wrote: "I\'ll send the drawing Monday."', due: '2026-12-21' }]])
+  assert.deepEqual(made, [['asha', { project: { id: 'p1', name: 'House p1' }, title: 'Send the drawing', description: 'You wrote: "I\'ll send the drawing Monday."', due: '2026-12-21' }]])
   assert.ok((await offers().yes(asha, quote!.id)).ok)
   assert.deepEqual((await t.db.tx((q) => reminders(q, asha))).map((r) => r.dates.map((d) => [d.on, d.time])), [[['2026-12-19', '09:00']]])
   now += HOUR
@@ -149,7 +160,10 @@ test('"I will send the drawing Monday" becomes a card; one press makes the task 
 test('when Forge says no to the task the card stays; words of a coworker, of a helper and of long ago make none', { skip }, async () => {
   const id = await job("I'll send the drawing today", now, { project: 'p1' })
   await t.q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","createdAt") VALUES ('c1','firm-a',$1,'coworker','I will send the list tomorrow.',$2::timestamptz)`, id, new Date(now).toISOString())
-  await says(await job('Old', now - 3 * DAY), "I'll call Ravi on Wednesday", now - 2 * DAY)
+  // A talk of three days ago in which something was said again today.
+  const old = await job('Old', now - 3 * DAY)
+  await says(old, "I'll call Ravi on Monday", now - 2 * DAY)
+  await t.q(`UPDATE "CoworkerJob" SET "updatedAt" = $2::timestamptz WHERE "id" = $1`, old, new Date(now).toISOString())
   await job("I'll send it on Monday", now, { schedule: true })
   const helper = await job("I'll send the plan on Monday"); await t.q(`UPDATE "CoworkerJob" SET "parentJobId" = $2 WHERE "id" = $1`, helper, id)
   assert.equal(await noteOwnWords(t.db, new Date(now), here), 1)

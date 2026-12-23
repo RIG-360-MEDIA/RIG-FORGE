@@ -78,6 +78,7 @@ test('a document of 12 chapters: small jobs, nothing usable before the yes, then
   const jobs = await w.jobs()
   assert.equal(jobs.length, Math.ceil(12 / PARTS_A_JOB), 'a few chapters for each job')
   assert.ok(jobs.every((j) => j.status === 'done' && j.mode === 'prepare'))
+  assert.equal((await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, jobs[0]!.id))[0]!.title, 'Learn: Town Rule Book')
   // One chapter in the talk at a time, and only the two tools it needs.
   const mine = w.heard.filter((h) => h.goal.startsWith('Read some chapters') && h.coworker !== 'aside')
   assert.deepEqual([...new Set(mine.map((h) => h.tools!.filter((x) => !x.startsWith('job__')).sort().join()))], ['library__next,library__write'])

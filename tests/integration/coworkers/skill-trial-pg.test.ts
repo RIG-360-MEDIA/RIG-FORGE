@@ -152,6 +152,7 @@ test('the files the person gave then are there again as copies, with the privacy
   assert.ok((await w.trial(id)).ok)
   const [j] = await t.q<{ id: string; label: number }>(`SELECT * FROM "CoworkerJob" WHERE "mode" = 'trial'`)
   assert.equal(j!.label, 2)
+  assert.match((await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, j!.id))[0]!.title!, /^Try out: /)
   assert.deepEqual((await t.q<{ name: string; no: number }>(`SELECT "name","no" FROM "CoworkerFile" WHERE "jobId" = $1`, j!.id)).map((f) => [f.name, f.no]), [['walk.txt', 1]])
 })
 

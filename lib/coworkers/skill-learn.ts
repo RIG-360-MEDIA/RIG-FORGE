@@ -13,6 +13,7 @@ import { alike } from './skill-check'
 import { meanings } from './skill-words'
 import { skillsFor } from './skills'
 import { MAX_GOAL, startJob } from './start'
+import { nameJob } from './title'
 import { asData } from './words'
 
 const DAY = 86_400_000
@@ -130,6 +131,8 @@ Only the method: no names, addresses, amounts or dates of this one job. Where so
   // Too long together: the record is only a help, and the coworker can read the skill itself.
   const short = `${ask}\n\nWhat the person asked for and corrected:\n${asData({ asked: cutText(past.asked, 600), corrections: past.corrections })}${old ? '\n\nRead the skill first with skills__find and skills__read.' : ''}`
   const r = await startJob(q, who, { goal: goal.length <= MAX_GOAL ? goal : short, coworkerId: from.coworkerId, modelId: from.modelId, notTyped: { label: o.label, fromOutside: o.fromOutside } }, now)
-  if (r.ok) await q(`UPDATE "CoworkerJob" SET "mode" = 'prepare', "standing" = $3::jsonb, "offered" = '[]'::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, JSON.stringify({ kind: 'learn', jobId: o.jobId, skill: old?.name ?? null }))
+  if (!r.ok) return r
+  await q(`UPDATE "CoworkerJob" SET "mode" = 'prepare', "standing" = $3::jsonb, "offered" = '[]'::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, JSON.stringify({ kind: 'learn', jobId: o.jobId, skill: old?.name ?? null }))
+  await nameJob(q, who.orgId, r.id, old ? `Mend the skill: ${old.name}` : 'Write down how it was done')
   return r
 }

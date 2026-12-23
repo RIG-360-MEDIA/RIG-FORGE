@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { CoworkerDb } from './db'
 import { GROUPS, type Mates } from './mates'
 import type { Notes, NoteResult } from './notes'
-import type { Schedules } from './schedules'
+import type { Schedules, ScheduleView } from './schedules'
 import { blanksIn } from './blanks'
 import { skillFiles, takeSkillFile } from './skill-files'
 import { mayLoad } from './skill-offer'
@@ -29,8 +29,17 @@ function kept(r: NoteResult | { ok: false; why: string }): ToolOutcome {
   return mine(r.status === 'kept' ? { remembered: true } : { remembered: false, note: 'Written down for a person to accept. It is not used until then.' })
 }
 
+/** Id and task together, so that a mixed-up id is noticed. */
+const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) }) })
+
 export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
   const jobOf = async (c: ToolContext): Promise<{ modelId: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
+  const scheduleOf = async (c: ToolContext, a: z.infer<typeof oneSchedule>): Promise<ScheduleView> => {
+    const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)
+    if (!s) throw new NotDoneError('not-found')
+    if (s.goal !== a.schedule.goal) throw new NotDoneError('name-does-not-match')
+    return s
+  }
   return [
     {
       id: 'memory', name: 'Memory', about: 'what is remembered about this person and project',
@@ -141,21 +150,33 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             if (a.coworker && (await o.mates.list(c)).find((m) => m.id === a.coworker!.id)?.name !== a.coworker.name) throw new NotDoneError('no-such-coworker')
             const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId: modelId ?? '', projectId: c.projectId })
             if (!r.ok) throw new NotDoneError(r.why)
-            return mine({ id: r.id, first: r.nextAt.toISOString() })
+            return { ...mine({ id: r.id, first: r.nextAt.toISOString() }), undo: { tool: 'schedules', action: 'pause', args: { schedule: { id: r.id, goal: a.goal.trim() } } } }
           },
-          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal && s.when === ruleInWords(a.rule)), c),
+          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule)), c),
         }),
         pause: defineAction({
           returns: all({ paused: YES }),
-          risk: 'C', describe: 'Pause a repeating job.', args: z.strictObject({ schedule: z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) }) }), summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,
+          risk: 'C', describe: 'Pause a repeating job.', args: oneSchedule, summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,
           run: async (a, c) => {
-            const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)
-            if (!s) throw new NotDoneError('not-found')
-            if (s.goal !== a.schedule.goal) throw new NotDoneError('name-does-not-match')
+            const s = await scheduleOf(c, a)
+            // It stood still already: there is nothing to take back.
+            if (s.status !== 'on') return mine({ paused: true })
             await o.schedules.turn(c, s.id, false)
-            return mine({ paused: true })
+            return { ...mine({ paused: true }), undo: { tool: 'schedules', action: 'resume', args: a } }
           },
           check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status !== 'on', c),
+        }),
+        resume: defineAction({
+          returns: all({ on: YES, next: maybe(T) }),
+          risk: 'C', describe: 'Switch a paused repeating job on again. It goes on from now; what it missed stays missed.', args: oneSchedule, summary: (a) => `Switch on again: ${a.schedule.goal.slice(0, 200)}`,
+          run: async (a, c) => {
+            const s = await scheduleOf(c, a)
+            const was = s.status
+            if (was !== 'on' && !(await o.schedules.turn(c, s.id, true))) throw new NotDoneError('its-last-day-is-over: change its last day first, or make a new one')
+            const now = await scheduleOf(c, a)
+            return { ...mine({ on: true, next: now.nextAt?.toISOString() ?? null }), ...(was === 'on' ? {} : { undo: { tool: 'schedules', action: 'pause', args: a } }) }
+          },
+          check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status === 'on', c),
         }),
       },
     },

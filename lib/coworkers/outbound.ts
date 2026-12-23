@@ -25,6 +25,10 @@ export interface OutboundRequest {
   maxRedirects?: number
   httpsOnly?: boolean
   signal?: AbortSignal
+  /** For answers that come in pieces: how long until the first piece, and at most between two. Longer counts as a timeout. */
+  pace?: { firstMs: number; nextMs: number }
+  /** Shown each piece. When it says yes, the line is closed and what came so far is the answer. */
+  enough?: (piece: Buffer) => boolean
 }
 export interface OutboundResponse {
   url: string
@@ -133,6 +137,11 @@ function once(url: URL, ip: string, req: OutboundRequest): Promise<OutboundRespo
   return new Promise((resolve, reject) => {
     const fail = (e: unknown): void => reject(e instanceof OutboundError ? e : new OutboundError(req.signal?.aborted ? 'timeout' : 'connection-failed', (e as Error)?.message))
     const lib = url.protocol === 'https:' ? https : http
+    let clock: ReturnType<typeof setTimeout> | undefined
+    const wait = (ms: number | undefined): void => {
+      clearTimeout(clock)
+      if (ms !== undefined) clock = setTimeout(() => { fail(new OutboundError('timeout', 'no sign of life')); r.destroy() }, ms)
+    }
     const r = lib.request(
       url,
       {
@@ -150,18 +159,25 @@ function once(url: URL, ip: string, req: OutboundRequest): Promise<OutboundRespo
       (res) => {
         const chunks: Buffer[] = []
         let size = 0
+        const done = (): void => { wait(undefined); resolve({ url: url.href, status: res.statusCode ?? 0, headers: flat(res.headers), body: Buffer.concat(chunks) }) }
         res.on('data', (c: Buffer) => {
+          wait(req.pace?.nextMs)
           size += c.length
           if (size > max) {
             fail(new OutboundError('too-large'))
             r.destroy()
-          } else chunks.push(c)
+            return
+          }
+          chunks.push(c)
+          if (req.enough?.(c)) { done(); r.destroy() }
         })
         res.on('error', fail)
-        res.on('end', () => resolve({ url: url.href, status: res.statusCode ?? 0, headers: flat(res.headers), body: Buffer.concat(chunks) }))
+        res.on('end', done)
       },
     )
     r.on('error', fail)
+    r.on('close', () => clearTimeout(clock))
+    wait(req.pace?.firstMs)
     r.end(req.body)
   })
 }

@@ -74,7 +74,7 @@ async function card(q: Query, who: Person, r: { jobId: string; label: number }, 
 }
 
 /** Makes the task in Forge as this person, the way the task page does. Given by the web app: the engine cannot reach Forge's tables. */
-export type TaskMaker = (who: Person, task: { projectId: string; title: string; description: string; due: string }) => Promise<unknown>
+export type TaskMaker = (who: Person, task: { project: { id: string; name: string }; title: string; description: string; due: string }) => Promise<unknown>
 
 /** `how: 'task'` needs a project: the one of the talk, or one the person picks. Else it becomes a private reminder. */
 export const takeOwnWord = (make: TaskMaker | null): Taker => async (q, who, o, now) => {
@@ -89,8 +89,9 @@ export const takeOwnWord = (make: TaskMaker | null): Taker => async (q, who, o, 
   const [j] = o.jobId ? await q<{ projectId: string | null }>(`SELECT "projectId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, o.jobId, who.userId) : []
   const projectId = o.projectId ?? j?.projectId ?? null
   if (!make || !projectId || !(await mayWorkOn(q, who, projectId))) return { ok: false, why: 'choose-a-project' }
+  const [project] = await q<{ id: string; name: string }>(`SELECT "id","name" FROM "Project" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, projectId)
   try {
-    await make(who, { projectId, title: cutText(what, 200), description: o.why, due: on })
+    await make(who, { project: project!, title: cutText(what, 200), description: o.why, due: on })
   } catch (e) {
     if (e instanceof NotDoneError) return { ok: false, why: 'not-allowed' }
     throw e

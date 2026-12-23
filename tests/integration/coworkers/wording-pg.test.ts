@@ -69,6 +69,7 @@ test('two failures in a row: one look, old and new side by side, and the task ch
   await w.drain()
   const [job] = await w.looking()
   assert.deepEqual([job!.mode, job!.status, job!.scheduleId], ['look', 'done', null])
+  assert.match((await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, job!.id))[0]!.title!, /^Better words for: /)
   assert.ok(w.talk()[0]!.tools!.includes('standing__wording'))
   for (const name of ['person__suggest', 'mail__send', 'standing__notes']) assert.ok(!w.talk()[0]!.tools!.includes(name), name)
   assert.match(w.talk()[0]!.brief, /did not finish: It went in circles[^]*old\.example\.com/)

@@ -127,6 +127,7 @@ test('yes: a coworker writes it down from the record, may do nothing else, and t
   await w.drain()
   const [j] = await t.q<{ id: string; mode: string; status: string; goal: string }>(`SELECT * FROM "CoworkerJob" WHERE "standing"->>'kind' = 'learn'`)
   assert.deepEqual([j!.mode, j!.status], ['prepare', 'done'])
+  assert.equal((await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, j!.id))[0]!.title, 'Write down how it was done')
   const brief = w.heard.find((h) => h.goal.startsWith('Write down how'))!.brief
   assert.match(brief, /bills\.read: Read bill 1/)
   assert.match(brief, /transport must be its own line/)

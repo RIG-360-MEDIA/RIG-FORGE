@@ -13,6 +13,7 @@ import { chooseSkills } from './skill-choose'
 import { Skills, skillsFor, type Skill, type SkillFailure } from './skills'
 import { outcomeOf, type Ended } from './standing-outcome'
 import { startJob, type StartFailure } from './start'
+import { nameJob } from './title'
 
 const MOST_JOBS = 2
 /** Earlier requests looked at for choosing. */
@@ -74,6 +75,7 @@ export async function startTrial(db: CoworkerDb, who: Person, noteId: string, jo
       const r = await startJob(q, who, { goal: p.goal, coworkerId: p.coworkerId, modelId: p.modelId, projectId: p.projectId, notTyped: { label: 0, fromOutside: d.fromOutside } }, now)
       if (!r.ok) throw new NotStarted(r.why)
       await q(`UPDATE "CoworkerJob" SET "mode" = 'trial', "method" = $3, "standing" = $4::jsonb, "offered" = '[]'::jsonb, "label" = GREATEST("label", (SELECT o."label" FROM "CoworkerJob" o WHERE o."organizationId" = $1 AND o."id" = $5)) WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, `${d.name}\n${d.steps}`, JSON.stringify({ kind: 'trial', trialId: id, jobId: p.id }), p.id)
+      await nameJob(q, who.orgId, r.id, `Try out: ${d.name}`)
       // The same files the person gave then, as copies.
       await q(`INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","messageId","source","name","type","size","sha256","bytes","text","notes","createdAt","no")
                SELECT gen_random_uuid()::text, "organizationId", "userId", $4, NULL, 'person', "name", "type", "size", "sha256", "bytes", "text", "notes", $5::timestamptz, row_number() OVER (ORDER BY "no")

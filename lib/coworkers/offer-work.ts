@@ -9,6 +9,7 @@ import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { makeOffer, type Taker } from './offers'
 import { MAX_GOAL, startJob } from './start'
+import { nameJob } from './title'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
 import { isRecord, stamp } from './words'
 
@@ -69,6 +70,8 @@ export const takeWork: Taker = async (q, who, o, now) => {
   const [from] = o.jobId ? await q<{ coworkerId: string; modelId: string; projectId: string | null }>(`SELECT "coworkerId","modelId","projectId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, who.orgId, o.jobId, who.userId) : []
   if (!from || task === '') return { ok: false, why: 'not-found' }
   const r = await startJob(q, who, { goal: task.slice(0, MAX_GOAL), coworkerId: from.coworkerId, modelId: from.modelId, projectId: from.projectId, notTyped: { label: o.label, fromOutside: o.fromOutside } }, now)
-  if (r.ok) await q(`UPDATE "CoworkerJob" SET "standing" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, JSON.stringify({ kind: 'card', source: o.sourceLine }))
+  if (!r.ok) return r
+  await q(`UPDATE "CoworkerJob" SET "standing" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, JSON.stringify({ kind: 'card', source: o.sourceLine }))
+  await nameJob(q, who.orgId, r.id, o.title)
   return r
 }

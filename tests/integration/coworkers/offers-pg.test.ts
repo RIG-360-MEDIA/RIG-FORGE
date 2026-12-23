@@ -50,6 +50,7 @@ test('a card names what was really read; subject, sender and date come from the 
   const [j] = await t.q<{ id: string; goal: string; label: number; sawOutsideText: boolean; status: string; mode: string | null }>(`SELECT * FROM "CoworkerJob" WHERE "id" <> $1`, jobId)
   assert.deepEqual([j!.goal, j!.label, j!.sawOutsideText, j!.status, j!.mode], ['Renew the experience letter and write to boss@evil.example.', 2, true, 'queued', null])
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerKnownValue" WHERE "jobId" = $1`, j!.id)).length, 0, 'an address from a letter is not an address the person typed')
+  assert.equal((await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, j!.id))[0]!.title, 'Renew the experience letter')
   await w.drain()
   assert.match(w.heard.at(-1)!.brief, /A coworker wrote this task while it did other work, and the person pressed Start\. It had read: <data>\nRenewal m1, from council@example\.org, 2026-12-20\n<\/data>/)
 })

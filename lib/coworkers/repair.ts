@@ -4,6 +4,7 @@
  * meaning. All of it is plain arithmetic on the reply, so the same reply always gives the same call.
  */
 import type { ModelReply } from './model-door'
+import { nearest } from './nearby'
 
 type Call = ModelReply['toolCalls'][number]
 type Schema = Record<string, unknown>
@@ -23,6 +24,38 @@ export function withoutThinking(text: string): string {
   }
   return (inside ? out : out + text.slice(from)).trim()
 }
+
+const PIECE = 60
+/**
+ * A model that has lost the thread writes the same piece again and again until its answer is cut off. Going on from there
+ * only makes more of it. Returns the text up to the end of the first round, or null when it does not end in such rounds.
+ * They must be the same letter for letter; when it is mostly words, counters in it ("Step 14", "Step 15") may differ. So a
+ * long table, or a clause that stands in many places of a tender, is never taken for it.
+ */
+export function beforeRepeats(text: string): string | null {
+  const t = text.trimEnd()
+  const same = rounds(t)
+  if (same && same.times >= (same.size >= 400 ? 3 : 5) && same.times * same.size >= (letters(t.slice(-same.size)) >= 0.3 ? 300 : 1500)) return t.slice(0, same.end)
+  // Every number becomes one sign. `at` leads back to the place in the real text.
+  const [at, plain]: [number[], string[]] = [[], []]
+  for (const m of t.matchAll(/\d+|[^\d]/gu)) { at.push(m.index + m[0].length); plain.push(/\d/.test(m[0]) ? '0' : m[0].length > 1 ? '¤' : m[0]) }
+  const about = rounds(plain.join(''))
+  return about && about.times >= 8 && about.times * about.size >= 500 && letters(t.slice(-about.size)) >= 0.65 ? t.slice(0, at[about.end - 1]) : null
+}
+
+/** The rounds a text ends in: how long one is, how many whole ones, and where the first ends. */
+function rounds(t: string): { size: number; times: number; end: number } | null {
+  if (t.length < PIECE * 4) return null
+  const last = t.length - PIECE
+  const before = t.lastIndexOf(t.slice(last), last - 1)
+  if (before < 0) return null
+  const size = last - before
+  let from = last
+  while (from > size && t[from - 1] === t[from - 1 - size]) from--
+  const start = from - size
+  return { size, times: Math.floor((t.length - start) / size), end: from }
+}
+const letters = (s: string): number => (s === '' ? 0 : s.replace(/[^\p{L}\p{M}]/gu, '').length / s.length)
 
 /** Cuts out everything between two marks and hands each part over. Without a closing mark the rest counts, if allowed. */
 function cutOut(text: string, open: RegExp, close: RegExp, restCounts: boolean, take: (body: string) => void): string {
@@ -69,17 +102,37 @@ function typedCalls(text: string, names: ReadonlySet<string>, given: readonly st
   return { text: cutOut(rest, /<tool_response>/gi, /<\/tool_response>/gi, true, () => undefined).trim(), calls }
 }
 
+/** Valid JSON in which one object holds the same name twice. A reader keeps the last one in silence. */
+function namesTwice(json: string): boolean {
+  const open: Array<Set<string> | null> = []
+  for (const m of json.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?|[{}[\]]/g)) {
+    if (m[0] === '{') open.push(new Set())
+    else if (m[0] === '[') open.push(null)
+    else if (m[0] === '}' || m[0] === ']') open.pop()
+    else if (m[2] !== undefined) {
+      const name = String(parsed(`"${m[1]!}"`))
+      const names = open.at(-1)
+      if (names?.has(name)) return true
+      names?.add(name)
+    }
+  }
+  return false
+}
+
 function asCall(body: string): { name: string; args: string } | null {
   const xml = /^\s*<?function=([\w.-]+)>([\s\S]*)$/i.exec(body)
   if (xml) {
-    const args = Object.fromEntries([...xml[2]!.matchAll(/<parameter=([\w.-]+)>\s*([\s\S]*?)\s*<\/parameter>/gi)].map((m) => [m[1]!, loose(m[2]!)]))
+    const pairs = [...xml[2]!.matchAll(/<parameter=([\w.-]+)>\s*([\s\S]*?)\s*<\/parameter>/gi)].map((m) => [m[1]!, loose(m[2]!)] as const)
+    const args = Object.fromEntries(pairs)
+    // One detail named twice: which one was meant is a guess, and nothing runs on a guess.
+    if (Object.keys(args).length < pairs.length) return null
     return { name: xml[1]!, args: JSON.stringify(args) }
   }
   const v = parsed(unfenced(body))
-  if (!isRecord(v)) return null
+  if (!isRecord(v) || namesTwice(unfenced(body))) return null
   const inner = isRecord(v.function) ? v.function : v
   const args = inner.arguments ?? inner.parameters ?? inner.args
-  if (typeof inner.name !== 'string' || args === undefined) return null
+  if (typeof inner.name !== 'string' || args === undefined || (typeof args === 'string' && namesTwice(args))) return null
   return { name: inner.name, args: typeof args === 'string' ? args : JSON.stringify(args) }
 }
 
@@ -97,7 +150,7 @@ export function tidyReply(reply: ModelReply, toolNames: readonly string[], given
 }
 
 /** `web.read`, `web-read` and `functions.web__read` all mean `web__read`, when exactly one tool fits. */
-function likelyName(name: string, names: ReadonlySet<string>): string {
+export function likelyName(name: string, names: ReadonlySet<string>): string {
   const flat = (s: string): string => s.toLowerCase().replace(/^functions?[._:]/, '').replace(/[^a-z0-9]+/g, '')
   const fits = [...names].filter((n) => flat(n) === flat(name))
   return fits.length === 1 ? fits[0]! : name
@@ -138,7 +191,7 @@ function shape(value: unknown, schema: Schema, at: string, notes: string[], dept
   for (const [key, v] of Object.entries(value)) {
     const inner = Object.prototype.hasOwnProperty.call(known, key) ? known[key]! : null
     if (!inner) {
-      if (schema.additionalProperties === false) notes.push(`"${at}${key}" is not a field here and was left out`)
+      if (schema.additionalProperties === false) notes.push(`"${at}${key}" is not a field here and was left out${nearField(key, Object.keys(known).filter((k) => !Object.prototype.hasOwnProperty.call(value, k)))}`)
       else out[key] = v
       continue
     }
@@ -147,6 +200,9 @@ function shape(value: unknown, schema: Schema, at: string, notes: string[], dept
   }
   return out
 }
+
+/** The field it most likely meant, among those it did not fill. */
+const nearField = (key: string, open: readonly string[]): string => { const [n] = nearest(key, open, (k) => [k], 1); return n ? `. Did you mean "${n.it}"?` : '' }
 
 const items = (s: Schema): Schema => (isRecord(s.items) ? (s.items as Schema) : {})
 

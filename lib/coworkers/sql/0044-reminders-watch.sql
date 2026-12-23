@@ -54,3 +54,6 @@ CREATE TABLE IF NOT EXISTS "CoworkerFinding" (
   "overAt"         timestamptz,
   PRIMARY KEY ("organizationId","userId","kind","about")
 );
+
+-- What failed in the last week, for the admins.
+CREATE INDEX IF NOT EXISTS "CoworkerAction_failed" ON "CoworkerAction" ("createdAt") WHERE "status" IN ('failed','unsure');

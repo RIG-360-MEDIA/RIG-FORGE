@@ -10,6 +10,7 @@ import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { MAX_GOAL, OPEN, startJob, type StartFailure } from './start'
 import { STOPPED_BY_PERSON } from './stop'
+import { nameJob } from './title'
 import { indiaDate } from './when'
 
 export const boardLink = (id: string): string => `/dashboard/coworkers?board=${encodeURIComponent(id)}`
@@ -107,6 +108,7 @@ async function begin(q: Query, b: BoardRow, c: CardRow, cards: readonly CardRow[
      WHERE f."n" <= ${MOST_FILES} AND f."sum" <= ${MOST_BYTES} RETURNING "id"`, who.orgId, who.userId, r.id, from.map((x) => x.jobId), now.toISOString())
   const told: BoardTold = { kind: 'board', boardId: b.id, no: c.no, goal: b.goal, before, files: files.length, sentBack: c.note }
   await q(`UPDATE "CoworkerJob" SET "standing" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, JSON.stringify(told))
+  await nameJob(q, who.orgId, r.id, c.title)
   await q(`UPDATE "CoworkerBoardCard" SET "state" = 'working', "jobId" = $3, "why" = NULL WHERE "boardId" = $1 AND "no" = $2::int`, b.id, c.no, r.id)
   await appendRecord(q, { orgId: who.orgId, event: 'job-started-by-board', jobId: r.id, actorId: who.userId, summary: `card ${c.no}: ${cutText(c.title, 100)}` }, now)
   return true

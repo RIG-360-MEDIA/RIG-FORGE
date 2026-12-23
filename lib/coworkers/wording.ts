@@ -12,6 +12,7 @@ import { changedLines, rulesLost } from './skill-check'
 import { editSchedule } from './standing-set'
 import { outcomeOf, type Ended } from './standing-outcome'
 import { MAX_GOAL, startJob } from './start'
+import { nameJob } from './title'
 import { NotDoneError, type ToolContext } from './tools'
 import { asData } from './words'
 
@@ -95,6 +96,7 @@ async function one(q: Query, orgId: string, id: string, why: Why, now: Date, sti
   const r = await startJob(q, { orgId, userId: s.userId }, { goal: taskFor(s, runs, found), coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, notTyped: { label: Math.max(...runs.map((x) => x.label)), fromOutside: runs.some((x) => x.sawOutsideText) } }, now)
   if (!r.ok) return false
   await q(`UPDATE "CoworkerJob" SET "mode" = 'look', "standing" = $3::jsonb, "offered" = '[]'::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, r.id, JSON.stringify({ kind: 'wording', scheduleId: id, was: s.goal, why }))
+  await nameJob(q, orgId, r.id, `Better words for: ${s.goal}`)
   return true
 }
 

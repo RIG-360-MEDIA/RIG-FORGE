@@ -60,6 +60,15 @@ const world = async (script: Script, o: WorldOptions = {}) => {
 const actions = (jobId: string) => t.q<{ name: string; status: string; reason: string | null }>(`SELECT "tool" || '.' || "action" AS "name", "status", "reason" FROM "CoworkerAction" WHERE "jobId" = $1 ORDER BY "createdAt", "requestKey"`, jobId)
 const row = async (id: string) => (await t.q<{ status: string; statusReason: string | null; notes: string; notesNo: number; nextAt: Date | null; goal: string; mode: string | null; byHand: string[] }>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1`, id))[0]!
 
+test('each run has its title at once, in the first words of the task, and no model is asked for one', { skip }, async () => {
+  const w = await world(() => 'Nothing to tell.')
+  const id = await w.make('Look at the tender portal of the city every morning and write a list of all new school buildings')
+  const j = await w.day(id)
+  assert.equal(j!.status, 'done')
+  assert.equal((await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, j!.id))[0]!.title, 'Look at the tender portal of the city every morning and…')
+  assert.ok(w.heard.length > 0 && !w.heard.some((h) => h.goal.startsWith('The request:')))
+})
+
 const EVERYTHING: Array<[string, unknown]> = [
   ['files.move', { folder: 'x', name: 'a' }], ['mail.send', { to: 'a@b.example', text: 'hi' }], ['files.delete', { folder: 'x', name: 'a' }], ['letters.draft', { text: 'x' }], ['person.ask', { questions: [{ question: 'May I?' }] }], ['letters.read', { id: 'm1' }],
 ]
