@@ -32,7 +32,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
   }
   const fits = (p: Plugin, t: string): void => { const max = PLATFORMS[platformOf(p)].chars; if ([...t].length > max) throw new NotDoneError(`too long: ${[...t].length} of ${max} letters`) }
   return [{
-    id: 'social', name: 'Social media',
+    id: 'social', name: 'Social media', about: 'the company’s social media',
     actions: {
       accounts: defineAction({ returns: list({ id: T, name: T, platform: T, canPublish: YES, longest: N }), risk: 'R', describe: 'The company’s social media accounts, and what each allows.', args: z.strictObject({}), summary: () => 'Look at social media accounts', run: async (_a, c) => ({ result: (await accounts(c)).map((p) => ({ id: p.id, name: p.name, platform: PLATFORMS[platformOf(p)].name, canPublish: PLATFORMS[platformOf(p)].publish, longest: PLATFORMS[platformOf(p)].chars })), label: 'work', outsideText: false }) }),
       posts: defineAction({ returns: all({ posts: list({ id: T, text: T }) }), risk: 'R', describe: 'The newest posts with likes, comments and shares.', args: z.strictObject({ account, howMany: z.number().int().min(1).max(50) }), summary: (a) => `Look at posts on ${a.account.name}`, run: async (a, c) => outside({ posts: await o.social.posts(await pick(c, a.account), a.howMany, c.signal) }) }),

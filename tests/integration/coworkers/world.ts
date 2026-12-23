@@ -12,10 +12,10 @@ import { defineAction, ToolRegistry, toolsForModel, type ToolDef } from '../../.
 import { oddResult, fakeTools, keys, setup, type TestDb } from './harness'
 
 /** `goal` is the first part of `brief`: what was asked, without what Forge adds. */
-export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string }
+export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string; tools?: string[] }
 const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
 export const FROM_LEAD_TASK = 'This task comes from the coworker who leads this job, not from the person.\n\n'
-export type Say = string | Array<[string, unknown]>
+export type Say = string | Array<[string, unknown]> | { text: string; calls: Array<[string, unknown]> }
 export type Script = (h: Heard) => Say | Promise<Say>
 
 const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'team.question', 'team.stop', 'odd.order', 'odd.look']
@@ -33,6 +33,9 @@ export interface WorldOptions {
   notify?: (what: string) => void
   /** The separate look before a card is made: only a warning, or it also sends the action back. The script hears it as coworker `look`. */
   secondLook?: 'warn' | 'strict'
+  /** Shows only these at the start; the rest is opened. The script gets what it sees as `tools`. */
+  first?: readonly string[]
+  hasMore?: (to: string, from: string) => boolean
   /** Changes the words of a tool, as an update of Forge would. */
   words?: () => string
 }
@@ -46,16 +49,17 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const heard: Heard[] = []
   let n = 0
   const say = async (h: Heard): Promise<ModelReply> => {
-    const out = await script(h)
+    const said = await script(h)
+    const [out, beside] = typeof said === 'object' && !Array.isArray(said) ? [said.calls, said.text] : [said, '']
     const base = { tokensIn: 1, tokensOut: 1 }
     if (typeof out === 'string') return { ...base, text: out, toolCalls: [], finish: 'stop' }
-    return { ...base, text: '', finish: 'tool-calls', toolCalls: out.map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
+    return { ...base, text: beside, finish: 'tool-calls', toolCalls: out.map(([name, a]) => [name, name === 'team.ask' && typeof a === 'object' && a !== null && !('why' in a) ? { why: 'much-reading', ...a } : a] as const).map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
   }
   let looks = 0
   const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),
     look: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'look', run: async () => ({ result: { files: looks++ }, label: 'public', outsideText: false }) }) } }
   const more = o.more?.(now) ?? []
-  const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now), ...more])
+  const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now, undefined, o.hasMore), ...more])
   const drifted: string[] = []
   const secondLook = o.secondLook && { strict: o.secondLook === 'strict', ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, now()), key, ask, 'coworker', signal) }
   const gate: Gate = new Gate({ secondLook, oddResult, db: t.db, tools: registry, keys, now, lookAfterMs: o.lookAfterMs, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
@@ -66,6 +70,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
       await o.service?.(calls, signal)
       const texts = ask.messages.map((m) => m.text)
       const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)?.[1] ?? (texts[0] === LOOK_RULES ? 'look' : 'aside'), goal: texts[1]!.replace(FROM_LEAD_TASK, '').split('\n\n')[0]!, brief: texts[1]!, note: texts.filter(isNote).at(-1) ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.filter((x) => !isNote(x)).at(-1)!, all: texts.slice(2).join('\n') }
+      h.tools = (ask.tools ?? []).map((x) => x.name)
       heard.push(h)
       return say(h)
     },
@@ -75,7 +80,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
              VALUES ('*','qwen','q','q','http://x',true,$1::int,4000,0,0,'{tools}',true)`, o.contextTokens ?? 1_000_000)
   const extra = more.flatMap((d) => Object.keys(d.actions).map((a) => `${d.id}.${a}`))
   const real = toolsForModel(registry, [...TOOLS, ...extra])
-  const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real })
+  const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real, ...(o.first ? { shelf: { first: o.first, about: {} } } : {}) })
   const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
   const main = runner()
   const job = async (goal = 'do it', over: Parameters<typeof s.job>[0] = {}) => {

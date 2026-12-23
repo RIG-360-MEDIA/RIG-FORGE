@@ -1,0 +1,101 @@
+/**
+ * Which of its tools a coworker sees at a step. A model that sees many tools, or two that look alike, picks badly, and a
+ * tool that is not in sight is not used for something a web page asks for. So a coworker begins with the few it needs most
+ * and opens a group when it wants more. This is only about what is shown: the gate still checks every call against the full
+ * list. Everything here follows from the talk, so a second run of a job shows the same.
+ */
+export interface ShelfTool { gateName: string }
+export interface Shelf {
+  /** `tool.action` names seen from the start. */
+  first: readonly string[]
+  /** What each group is for, and how its own coworker works with it. */
+  about: Readonly<Record<string, { about: string; how?: string }>>
+  /** The model's own number, when its list says one. */
+  start?: number
+}
+
+/** For models up to about 40 billion numbers. Bigger ones carry 30, set in the model list. */
+export const SHOWN_AT_START = 15
+/** Room for one more group on top. */
+const MORE = 6
+export const OPEN_TOOL = 'tools.open'
+
+/** Shown only once there is a reason for them. */
+export const LATER = ['plan.tick', 'team.again', 'team.stop', 'results.read', 'results.find'] as const
+/** Always in sight: how it works with the person and the plan. */
+const ALWAYS = ['plan.set', 'person.ask', 'person.help', 'team.question']
+
+const groupOf = (gateName: string): string => gateName.slice(0, gateName.indexOf('.'))
+
+export class ToolShelf<T extends ShelfTool> {
+  /** What is put away at the start, by group. Empty when everything fits: then there is nothing to open. */
+  readonly groups: ReadonlyMap<string, readonly T[]>
+  private readonly first: readonly T[]
+  private readonly added: T[] = []
+  /** Open groups, in the order they were opened, so the list moves as little as it can. */
+  private open: string[] = []
+  private readonly usedAt = new Map<string, number>()
+  private uses = 0
+  private readonly most: number
+
+  constructor(private readonly all: readonly T[], private readonly shelf?: Shelf) {
+    const start = shelf?.start ?? SHOWN_AT_START
+    this.most = start + MORE
+    const later = all.filter((t) => (LATER as readonly string[]).includes(t.gateName))
+    const rest = all.filter((t) => !later.includes(t))
+    // One place is for the call that ends the job.
+    const put = shelf && rest.length + 1 > start ? rest.filter((t) => !shelf.first.includes(t.gateName) && !ALWAYS.includes(t.gateName)) : []
+    this.first = rest.filter((t) => !put.includes(t))
+    const groups = new Map<string, T[]>()
+    for (const t of put) groups.set(groupOf(t.gateName), [...(groups.get(groupOf(t.gateName)) ?? []), t])
+    this.groups = groups
+    // A set that fits is shown whole.
+    if (!shelf || all.length + 1 <= start) this.added.push(...later)
+  }
+
+  /** New ones come at the end, so what stands before them stays as it was. */
+  get shown(): T[] {
+    return [...this.first, ...this.added, ...this.open.flatMap((g) => this.groups.get(g)!)]
+  }
+
+  /** The reason for them has come: a plan was made, a result was cut, a helper was asked. */
+  need(...names: Array<(typeof LATER)[number]>): void {
+    for (const n of names) {
+      const t = this.all.find((x) => x.gateName === n)
+      if (t && !this.added.includes(t)) this.added.push(t)
+    }
+  }
+
+  /** Null when there is no such group. */
+  openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[] } | null {
+    const now = this.groups.get(id)
+    if (!now) return null
+    const was = this.open.includes(id)
+    if (!was) this.open = [...this.open, id]
+    this.usedAt.set(id, ++this.uses)
+    const closed: string[] = []
+    // Two more places: the call that ends the job and the one that opens groups.
+    while (this.shown.length + 2 > this.most && this.open.length > 1) {
+      const oldest = this.open.reduce((a, b) => (this.usedAt.get(a)! < this.usedAt.get(b)! ? a : b))
+      this.open = this.open.filter((g) => g !== oldest)
+      closed.push(oldest)
+    }
+    return { now: [...now], was, how: this.shelf?.about[id]?.how ?? null, closed }
+  }
+
+  /** A call to a tool that is put away works as well, and brings its group into sight. */
+  use(t: T): void {
+    if (this.groups.get(groupOf(t.gateName))?.includes(t)) this.openGroup(groupOf(t.gateName))
+  }
+
+  /** The words for the call that opens a group. They never change during a job. */
+  opener(toModelName: (n: string) => string): { name: string; description: string; parameters: Record<string, unknown> } | null {
+    if (this.groups.size === 0) return null
+    const line = ([id, tools]: [string, readonly T[]]): string => `- ${id} (${tools.map((t) => t.gateName.slice(id.length + 1)).join(', ')}): ${this.shelf?.about[id]?.about ?? id}`
+    return {
+      name: toModelName(OPEN_TOOL),
+      description: `You have more tools than you see here. Open a group to use it from your next step on. If a job needs a tool you do not see, look here before you say it cannot be done.\n${[...this.groups].map(line).join('\n')}`,
+      parameters: { type: 'object', additionalProperties: false, required: ['group'], properties: { group: { enum: [...this.groups.keys()] } } },
+    }
+  }
+}

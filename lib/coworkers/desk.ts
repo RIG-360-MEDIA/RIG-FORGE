@@ -24,6 +24,8 @@ export interface WaitingView {
   repeat: boolean
   /** What a separate look said about it, seeing only the person's words and this action. Never a reason to skip reading the card. */
   fit: Fit | null; fitWhy: string | null
+  /** Figures and dates in it that stand in nothing that was read and that the person never wrote: worked out, or made up. */
+  nowhere: string[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
@@ -125,6 +127,6 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
 }
 
 const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
-  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
+  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, nowhere: a.nowhere ?? [],
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })

@@ -50,7 +50,7 @@ export function workOut(sum: string): number {
 }
 
 export const mathTools = (): ToolDef[] => [{
-  id: 'math', name: 'Sums',
+  id: 'math', name: 'Sums', about: 'add up and work out figures',
   actions: {
     sum: defineAction({
       returns: list({ sum: T, answer: N }),
