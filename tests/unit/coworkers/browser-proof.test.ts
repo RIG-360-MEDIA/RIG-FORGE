@@ -17,6 +17,7 @@ test('the words of the page when it has taken it: the number first, then that it
     ['# Thank you\nYour application no. AP/2026/118 has been received.', 'Your application no. AP/2026/118 has been received.'],
     ['Thank you. Your application no. 4711 will be looked at in 3 days.', 'Your application no. 4711 will be looked at in 3 days.'],
     ['Received. Number R-12.', 'Number R-12.'],
+    ['Regd. with thanks. Ref. No. PWD/77/A.', 'Ref. No. PWD/77/A.'],
     ['Reference number\nBP-7781', 'Reference number: BP-7781'],
     ['| Acknowledgement No. | 202612230004711 |', 'Acknowledgement No. 202612230004711'],
     ['Saved as S-14', 'Saved as S-14'],

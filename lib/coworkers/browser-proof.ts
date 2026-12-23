@@ -45,8 +45,8 @@ const ORDER = /\b(?:ignore|instructions?|assistant|coworker|robot|language model
 /** The marks of our own page text are not the page's words. */
 const isOurs = (line: string): boolean => /^\s*\[\d+/.test(line) || /^\s*---/.test(line) || /^\s*Table \d+ \(/.test(line)
 const plain = (line: string): string => line.replace(/^\s*#{1,6} /, '').replace(/’/g, "'").replace(/\s*\|\s*/g, ' ').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
-/** "Ref. no. 12" stays whole: a full stop ends a sentence only after a longer word or a number. */
-const sentences = (line: string): string[] => line.split(/(?<=(?:[\p{L}\p{M}]{4}|[\d०-९)])[.!?]|[।!?])\s+/u).map((s) => s.trim()).filter(Boolean)
+/** "Ref. no. 12" stays whole. */
+const sentences = (line: string): string[] => line.split(/(?<=(?:[\p{L}\p{M}]{3}|[\d०-९)])(?<!\b(?:ref|nos|app|appl|reg|regd|ack|govt|dept|smt|mrs))[.!?]|[।!?])\s+/iu).map((s) => s.trim()).filter(Boolean)
 const numbered = (s: string): boolean => NUMBERED.some((r) => r.test(s))
 
 function worth(s: string): number {
