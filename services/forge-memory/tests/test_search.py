@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from forge_memory.index.store import IndexStore  # noqa: E402
 from forge_memory.index.worker import Worker, home_of  # noqa: E402
 from forge_memory.search.find import Ask, Finder, join_lists  # noqa: E402
 from test_paper_cards import Papers, part  # noqa: E402
+
+COUNT = itertools.count(1)
 
 
 class WordEmbedder:
@@ -44,7 +47,7 @@ def lib(settings, library) -> Papers:
 
 class World:
     def __init__(self, lib: Papers, client: QdrantClient) -> None:
-        self.lib = lib
+        self.lib, self.name = lib, f"search{next(COUNT)}"
         self.state, self.other = lib.place("Search state"), lib.place("Search other state")
         with lib.login("loader") as con:
             self.city = con.execute("SELECT add_place('Search city', %s, 'made up')", (self.state,)).fetchone()[0]
@@ -58,8 +61,8 @@ class World:
         self.elsewhere = self.rule(self.other, "other rules", "main", "2022-01-01", "front setback is 7 metres")
         self.con = lib.login("worker")
         with admin(lib.settings, lib.database) as con:
-            self.build = con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES ('search', 'words', 'x') RETURNING id").fetchone()[0]
-        self.store = IndexStore(client, f"{lib.database}__search", home_of(self.con))
+            self.build = con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES (%s, 'words', %s) RETURNING id", (self.name, self.name)).fetchone()[0]
+        self.store = IndexStore(client, f"{lib.database}__{self.name}", home_of(self.con))
         self.store.make(256)
         Worker(self.con, self.store, WordEmbedder(), self.build).run_until_quiet()
         self.chat = lib.login("chat")

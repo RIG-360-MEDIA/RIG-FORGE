@@ -58,6 +58,11 @@ SAID = {
         "hi": "{name} के अपने नियम हमारे पास नहीं हैं। यह {place} के काग़ज़ों से है; जाँचें कि वे वहाँ लागू हैं।",
         "hinglish": "{name} ke apne rules hamare paas nahi hain. Yeh {place} ke papers se hai; check karein ki woh wahan lagu hain.",
     },
+    "moved": {
+        "en": "These are the rules for {name} in {state}.",
+        "hi": "ये {state} के {name} के नियम हैं।",
+        "hinglish": "Yeh {state} ke {name} ke rules hain.",
+    },
     "which_place": {
         "en": "Rules differ from place to place. Which city and state is this for?",
         "hi": "नियम हर जगह अलग होते हैं। यह किस शहर और राज्य के लिए है?",

@@ -133,3 +133,11 @@ def x(settings: Settings, firm_x: str) -> Firm:
 @pytest.fixture(scope="session")
 def y(settings: Settings, firm_y: str) -> Firm:
     return Firm(settings, firm_y)
+
+
+@pytest.fixture(scope="session")
+def office(x: Firm):
+    pytest.importorskip("qdrant_client")
+    from made_office import open_office
+
+    yield from open_office(x)

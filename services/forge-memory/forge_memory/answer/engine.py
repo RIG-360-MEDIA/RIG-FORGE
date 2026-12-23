@@ -33,6 +33,8 @@ class CanFind(Protocol):
 class Place:
     id: int
     name: str
+    not_held: str = ""  # a town inside it that is meant, but that we hold no paper for: other towns' rules never count then
+    state: str = ""  # the state a town lies in
 
 
 @dataclass(frozen=True)
@@ -133,11 +135,11 @@ class Answerer:
         understood = self._understand(question, before[-KEEP_TURNS:])
         seconds["understood"] = round(time.monotonic() - started, 1)
         language, full = understood["language"], understood["full"]
-        place, strict, warnings = self._where(understood, question, here, language)
+        place, warnings = self._where(understood, question, here, language)
         if place is None and understood["asks_rule"]:
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
-        ask = Ask(full, place.id, day or understood["asked_day"] or None, also, FIRST, strict) if place else None
+        ask = Ask(full, place.id, day or understood["asked_day"] or None, also, FIRST, bool(place.not_held)) if place else None
         ask, found = self._rules(seal, ask)
         files, away = self._files(full, also)
         warnings += [say("office_away", language)] if away else []
@@ -166,15 +168,17 @@ class Answerer:
             return Reply("ask", language, say("ask", language, detail=detail), parts, detail, warnings, note, seconds=seconds, place=place)
         return Reply("answered", language, _grouped(parts, language), parts, "", warnings, note, seconds=seconds, place=place)
 
-    def _where(self, understood: dict[str, Any], question: str, here: Place | None, language: str) -> tuple[Place | None, bool, list[str]]:
-        named = understood["named_place"].strip()
-        if not named or not self._really_named(named, question, understood["english"]):
-            return here, False, []
-        place = self.known_place(named) or here
-        if place is None or place != here or named.lower() in here.name.lower() or here.name.lower() in named.lower():
-            return place, False, []
-        # We hold no paper for that town: the wider rule may count there, another town's rule never.
-        return place, True, [say("other_place", language, name=named, place=here.name)]
+    def _where(self, understood: dict[str, Any], question: str, here: Place | None, language: str) -> tuple[Place | None, list[str]]:
+        named, place = understood["named_place"].strip(), here
+        if named and self._really_named(named, question, understood["english"]):
+            same = here is not None and (named.lower() in here.name.lower() or here.name.lower() in named.lower())
+            place = self.known_place(named) or (here if here is None or same else replace(here, not_held=named))
+        if place is None:
+            return None, []
+        if place.not_held:
+            return place, [say("other_place", language, name=place.not_held, place=place.name)]
+        moved = here is not None and place != here and place.state and place.state not in (here.name, here.state)
+        return place, [say("moved", language, name=place.name, state=place.state)] if moved else []
 
     def _rules(self, seal: str, ask: Ask | None) -> tuple[Ask | None, Found]:
         if ask is None:

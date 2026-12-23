@@ -1,4 +1,4 @@
-"""Command line: upgrade, keys, new-pass-key, backup, restore."""
+"""Command line: upgrade, keys, new-pass-key, door-key, backup, restore."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import backup, keys, migrate
+from . import backup, keys, migrate, secrets_store
 from .config import Settings
 
 
@@ -17,6 +17,7 @@ def main(argv: list[str] | None = None) -> int:
         ("upgrade", "make or upgrade a database, then load its keys"),
         ("keys", "load the keys after a start of the server"),
         ("new-pass-key", "change the key that signs passes"),
+        ("door-key", "make the key the app signs its requests with; it stays in its file and is never shown"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("databases", nargs="+")
@@ -44,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
             keys.load(settings, database)
         elif args.command == "keys":
             keys.load(settings, database)
+        elif args.command == "door-key":
+            secrets_store.make(settings.secrets_dir, database, "door.key")
+            print(f"{database}: the key is in its secrets folder, file door.key")
         else:
             keys.change_pass_key(settings, database)
     return 0
