@@ -4,6 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 
+import type { Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
 
@@ -117,6 +118,12 @@ export async function attach(q: Query, who: Person, jobId: string, messageId: st
 export async function filesNote(q: Query, orgId: string, jobId: string, messageId: string | null): Promise<string> {
   const rows = await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" = 'person' AND "messageId" IS NOT DISTINCT FROM $3 ORDER BY "no"`, orgId, jobId, messageId)
   return rows.length === 0 ? '' : `\n\nAttached files (id, name, bytes):\n${rows.map((f) => `${shortName(f)} ${JSON.stringify(f.name)} ${f.size}`).join('\n')}`
+}
+
+/** The same files, for the count of what was really opened. */
+export async function givenFiles(q: Query, orgId: string, jobId: string, messageId: string | null): Promise<Thing[]> {
+  const rows = await q<FileDb>(`SELECT ${COLUMNS} FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" = 'person' AND "messageId" IS NOT DISTINCT FROM $3 ORDER BY "no"`, orgId, jobId, messageId)
+  return rows.map((f) => ({ id: shortName(f), name: f.name }))
 }
 
 export interface JobPlace { orgId: string; userId: string; jobId: string; actionId: string }

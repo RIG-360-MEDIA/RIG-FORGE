@@ -51,6 +51,7 @@ const begin = async (who: typeof asha, files: string[], coworkerId = 'w05', goal
   await t.q(`UPDATE "CoworkerJob" SET "status" = 'working' WHERE "id" = $1`, r.id)
   return r.id
 }
+const reply = (text: string, call?: [string, unknown]): ModelReply => ({ text, finish: call ? 'tool-calls' : 'stop', tokensIn: 1, tokensOut: 1, toolCalls: call ? [{ id: 'x', name: call[0], args: JSON.stringify(call[1]) }] : [] })
 let n = 0
 const act = (who: typeof asha, jobId: string, what: string, args: unknown, requestKey = `k${n++}`) => {
   const [tool, action] = what.split('.') as [string, string]
@@ -70,7 +71,6 @@ const failed = async (who: typeof asha, jobId: string, what: string, args: unkno
 test('the whole way: attach, the head passes it on, a helper reads it and makes a Word file, the person downloads it', { skip }, async () => {
   const notes = await put(asha, 'site notes.txt', 'Plot P-412. Setback 3 m. Owner wants a garage.')
   const seen: string[] = []
-  const reply = (text: string, call?: [string, unknown]): ModelReply => ({ text, finish: call ? 'tool-calls' : 'stop', tokensIn: 1, tokensOut: 1, toolCalls: call ? [{ id: 'x', name: call[0], args: JSON.stringify(call[1]) }] : [] })
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => {
     const goal = ask.messages[1]!.text
     const turn = ask.messages.filter((m) => m.role === 'assistant').length
@@ -232,4 +232,38 @@ test('limits hold: waiting files, files in one message, size of a job', { skip }
   await keep(t.db, { ...lim, jobId: job, actionId: 'a' }, 'coworker', 'x', Buffer.from('x'))
   await t.q(`UPDATE "CoworkerFile" SET "size" = 209715200 WHERE "jobId" = $1`, job)
   assert.deepEqual(await keep(t.db, { ...lim, jobId: job, actionId: 'b' }, 'coworker', 'x', Buffer.from('x')), { ok: false, why: 'too-many-files' })
+})
+
+test('what was really read is counted by the program, also when helpers do the reading; long files come in parts without a hidden gap', { skip }, async () => {
+  const words = Array.from({ length: 5200 }, (_, i) => `w${i}`).join('\n')
+  const [short, long, never] = [await put(asha, 'short.txt', 'Road 9 m'), await put(asha, 'long.txt', words), await put(asha, 'old.txt', 'old')]
+  const seen: string[] = []
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => {
+    const goal = ask.messages[1]!.text
+    const turn = ask.messages.filter((m) => m.role === 'assistant').length
+    const last = ask.messages.filter((m) => !m.text.startsWith('Keep in mind.')).at(-1)!.text
+    if (/head coworker/.test(ask.messages[0]!.text)) {
+      if (turn === 0) return reply('', ['team__ask', { coworker: 'w05', task: 'Read these', files: ['f1', 'f2'] }])
+      if (/What was not read/.test(last)) { seen.push(last); return reply('I read two. The third is old, so I left it.') }
+      seen.push(last)
+      return reply('I read all the files.')
+    }
+    assert.match(goal, /Files to use/)
+    if (turn === 0) return reply('', ['files__read', { file: 'f1', from: 0 }])
+    seen.push(last)
+    const next = /"next":(\d+)/.exec(last)
+    return next || turn === 1 ? reply('', ['files__read', { file: 'f2', from: Number(next?.[1] ?? 0) }]) : reply('Read both.')
+  } })
+  const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (_j, e) => { throw e } })
+  const s = await desk.start(asha, { goal: 'Read all three files and sum them up', coworkerId: 'w01', modelId: 'qwen', files: [short, long, never] })
+  assert.ok(s.ok)
+  for (let i = 0; i < 20 && (await runner.runOne()); i++);
+  const j = (await desk.job(asha, s.id))!
+  assert.equal(j.answer, "I read two. The third is old, so I left it.\n\nForge's count: read 2 of 3 files in full. Not opened: old.txt.", JSON.stringify(j, null, 1))
+  // The helper saw every single word: no part lost its end on the way.
+  const all = seen.join('\n')
+  for (const i of [0, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5199]) assert.match(all, new RegExp(`\\bw${i}\\b`))
+  const missing = Array.from({ length: 5200 }, (_, i) => `w${i}`).filter((x) => !new RegExp(`(?<!\\w)${x}(?!\\d)`).test(all))
+  assert.deepEqual(missing, [])
+  assert.ok(seen.some((x) => /"read":\["short\.txt","long\.txt"\]/.test(x)), 'the head is told what its helper opened')
 })

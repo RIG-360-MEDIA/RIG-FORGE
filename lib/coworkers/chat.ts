@@ -4,9 +4,10 @@
  */
 import { randomUUID } from 'node:crypto'
 
+import { typedAddresses } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import type { Said } from './engine'
-import { attach, filesNote } from './files'
+import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import type { Person } from './passkeys'
@@ -23,12 +24,6 @@ const MAX_OPEN_JOBS = 20
 export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'empty' | 'no-such-job' | 'too-many-messages' | 'too-old' | 'too-many-jobs' | 'files-not-found' }
 
 class NoFiles extends Error {}
-
-/** Web addresses in what a person typed: a coworker may open exactly these without asking again. */
-export function typedAddresses(text: string): string[] {
-  const found = [...text.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)].map((m) => m[0].replace(/[.,;:!?)\]}।]+$/u, ''))
-  return [...new Set(found.filter((a) => URL.canParse(a)))].slice(0, 100)
-}
 
 export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = []): Promise<SayResult> {
   const text = raw.trim()
@@ -120,7 +115,7 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     }
     const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null }>(`SELECT "id", "text", "createdAt", "role", "drops" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
-    for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
+    for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
     return out
   })
 }

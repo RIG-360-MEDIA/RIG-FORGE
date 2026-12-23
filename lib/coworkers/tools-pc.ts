@@ -31,18 +31,19 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
   }
   const look = { label: 'private' as const, outsideText: true }
   const changed = { label: 'private' as const, outsideText: false }
+  const seenFiles = (r: { files: ReadonlyArray<{ path: string }>; more: boolean }) => ({ listed: r.files.map((f) => ({ id: f.path, name: f.path.slice(f.path.lastIndexOf('\\') + 1) })), more: r.more })
   return [{
     id: 'pc', name: 'Your folders', oneAtATime: true,
     actions: {
       list: defineAction({
         returns: all({ folders: z.array(T), files: list({ path: T, bytes: N, changed: T, seen: T }), more: YES }),
         risk: 'R', describe: 'List a folder on the person’s PC. null = the folders you may use.', args: z.strictObject({ folder: z.string().max(240).nullable() }), summary: (a) => (a.folder ? `Look in ${a.folder}` : 'See which folders you may use'),
-        run: async (a, ctx) => ({ result: await ask(ctx, 'pc.list', a, false, listed), ...look }),
+        run: async (a, ctx) => { const result = await ask(ctx, 'pc.list', a, false, listed); return { result, cover: seenFiles(result), ...look } },
       }),
       search: defineAction({
         returns: all({ files: list({ path: T, bytes: N, changed: T, seen: T }), more: YES }),
         risk: 'R', describe: 'Find files by words in their name, in the allowed folders.', args: z.strictObject({ words: z.string().min(1).max(200) }), summary: (a) => `Look for "${a.words}" on your PC`,
-        run: async (a, ctx) => ({ result: await ask(ctx, 'pc.search', a, false, z.object({ files: z.array(entry), more: z.boolean() })), ...look }),
+        run: async (a, ctx) => { const result = await ask(ctx, 'pc.search', a, false, z.object({ files: z.array(entry), more: z.boolean() })); return { result, cover: seenFiles(result), ...look } },
       }),
       get: defineAction({
         returns: FILE,
@@ -61,7 +62,7 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
           }
           const k = await keep(cfg.db, ctx, 'computer', a.path, Buffer.concat(parts))
           if (!k.ok) throw new NotDoneError(k.why)
-          return { result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size }, ...look }
+          return { result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size }, cover: { same: [[a.path, shortName(k.file)]] }, ...look }
         },
       }),
       save: defineAction({

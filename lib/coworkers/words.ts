@@ -6,6 +6,21 @@ import { NAMES } from './when'
 export const FINISH = 'job.finish'
 /** A result longer than this is shown in part; the rest is read by step. A model that can read less at once gets smaller parts. */
 export const SHOWN_CHARS = 12_000
+/**
+ * Where a part of a long text ends: after a line, else after a word. Cut in the middle, "30 m" would be read as "3" and,
+ * one part later, as "0 m".
+ */
+export function partEnd(text: string, from: number, room: number): number {
+  const most = from + room
+  if (most >= text.length) return text.length
+  const tail = text.slice(most - Math.min(400, Math.floor(room / 4)), most)
+  const line = tail.lastIndexOf('\n')
+  const at = line >= 0 ? line : tail.search(/\s\S*$/)
+  return at >= 0 ? most - tail.length + at + 1 : most
+}
+
+/** Tokens a model is taken to read when nobody has said how many. */
+export const DEFAULT_ROOM = 60_000
 export const shownFor = (contextTokens: number): number => Math.max(4000, Math.min(SHOWN_CHARS, Math.floor(contextTokens * 0.3)))
 
 export const HOUSE_RULES = `You are a coworker inside RIG Forge. Work step by step with the tools you are given.
@@ -76,7 +91,7 @@ export function readable(value: unknown): string {
 /** Closing marks inside the text are broken up, so outside text cannot pretend the data has ended. */
 export function asData(value: unknown, more: { step?: string; canRead?: boolean; shown?: number } = {}): string {
   const raw = readable(value)
-  const shown = more.shown ?? SHOWN_CHARS
+  const shown = partEnd(raw, 0, more.shown ?? SHOWN_CHARS)
   const left = raw.length - shown
   const again = more.canRead && more.step ? ` Read on with results__read, step "${more.step}", from ${shown}, or look for words with results__find.` : ''
   const cut = left > 0 ? raw.slice(0, shown) : raw
@@ -138,7 +153,7 @@ function answered(result: unknown): string {
   return `The person answered:\n${given.map((x) => `- ${String(x.question)} → ${String(x.answer)}`).join('\n')}\nAn answer is not a yes to send, change or delete anything.`
 }
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -147,6 +162,7 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('What did not work:', o.trouble)}${
     list('Values you were asked for and have not given (use `values` in job__finish):', o.missing ?? [])}${
     list('Your answer says this, but the record does not show it:', o.false)}${
+    o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
     list('Limits the person set. Is each one kept, in your answer and in all you did?', o.limits ?? [])}
 If something is missing, do it now with a tool. If all is right, call job__finish and write nothing else: your answer above is then sent. If the answer must change, write the whole new answer and call job__finish. Say first what did not work.`
 }

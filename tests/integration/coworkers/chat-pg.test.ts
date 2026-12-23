@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
-import { say, typedAddresses } from '../../../lib/coworkers/chat'
+import { say } from '../../../lib/coworkers/chat'
+import { typedAddresses } from '../../../lib/coworkers/coverage'
 import { Desk } from '../../../lib/coworkers/desk'
 import type { EngineTool } from '../../../lib/coworkers/engine'
 import { Gate } from '../../../lib/coworkers/gate'

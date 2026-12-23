@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
-import { typedAddresses } from './chat'
+import { typedAddresses } from './coverage'
 import { lockAction, lockJob, rememberKnown, setStatus, type ActionRow, type JobRow } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import { answerFor } from './tools-person'

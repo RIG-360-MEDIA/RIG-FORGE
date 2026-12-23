@@ -5,13 +5,14 @@
 import { randomUUID } from 'node:crypto'
 
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
+import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { appendRecord, cutText } from './record'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
-import { isRecord, readable } from './words'
+import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
 import { NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
@@ -45,7 +46,7 @@ export interface GateRequest {
 
 export type GateAnswer =
   // `at` is when it ended, as stored, so the engine may tell the time and still read the same on a second run.
-  | { status: 'done'; actionId: string; result: unknown; at?: string }
+  | { status: 'done'; actionId: string; result: unknown; cover?: Cover; at?: string }
   | { status: 'waiting'; actionId: string; why: string }
   /** `words`: what the person wrote with their no. */
   | { status: 'refused'; actionId: string | null; why: string; message: string; words?: string; at?: string }
@@ -54,6 +55,8 @@ export type GateAnswer =
   | { status: 'unsure'; actionId: string; said?: string; at?: string }
 
 export interface JobRow {
+  /** What its model reads at once, in tokens. Set at the first run. */
+  room?: number | null
   id: string
   organizationId: string
   userId: string
@@ -69,6 +72,7 @@ export interface JobRow {
 }
 
 export interface ActionRow {
+  cover?: Cover | null
   id: string
   organizationId: string
   jobId: string
@@ -226,7 +230,7 @@ export class Gate {
     if (!hasEffect(def.risk)) { if (outer?.aborted) stop(); else outer?.addEventListener('abort', stop, { once: true }) }
     const ctx: ToolContext = {
       orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id,
-      actionId: action.id, idempotencyKey: action.id, signal: abort.signal,
+      actionId: action.id, idempotencyKey: action.id, signal: abort.signal, shown: shownFor(job.room ?? DEFAULT_ROOM),
     }
     let outcome: ToolOutcome
     let begun = false
@@ -281,12 +285,12 @@ export class Gate {
            WHERE "organizationId" = $1 AND "id" = $2`,
           orgId, job.id, labelRank(parseLabel(outcome.label)), outcome.outsideText ?? true, now.toISOString(),
         )
-        if (outcome.outsideText ?? true) await q(`UPDATE "CoworkerAction" SET "outside" = true WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id)
+        await q(`UPDATE "CoworkerAction" SET "outside" = $3::boolean, "cover" = $4::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id, outcome.outsideText ?? true, outcome.cover ? JSON.stringify(outcome.cover) : null)
         await rememberKnown(q, orgId, job.id, outcome.known ?? [])
       }
       await setStatus(q, action, status, why, now, result)
       await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
-      return answerOf({ ...action, status, reason: why, result, finishedAt: now })
+      return answerOf({ ...action, status, reason: why, result, cover: outcome?.cover ?? null, finishedAt: now })
     })
   }
 
@@ -441,13 +445,13 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
 
 const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
 
-function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'>): GateAnswer {
+function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'> & { cover?: Cover | null }): GateAnswer {
   const why = a.reason ?? a.status
   const ended = a.finishedAt ?? a.createdAt
   const at = ended ? { at: ended.toISOString() } : {}
   switch (a.status) {
     case 'done':
-      return { status: 'done', actionId: a.id, result: a.result, ...at }
+      return { status: 'done', actionId: a.id, result: a.result, ...(a.cover ? { cover: a.cover } : {}), ...at }
     case 'waiting':
     case 'approved':
     case 'running':

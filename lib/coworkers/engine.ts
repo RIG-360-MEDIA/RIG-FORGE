@@ -6,6 +6,7 @@
  * to hold, nothing here may depend on the time, chance or anything outside its input and those stored answers.
  */
 import { falseClaims, type Ran } from './claims'
+import { asksAll, Coverage, saysAll, typedAddresses, type Thing } from './coverage'
 import { FOLD_RULES, factsIn, foldQuestion, foldOutput, foldedLine, goodFold, mustFold, putAway, roomFor, skillsIn, split, talkSize, tokensOf, middle, type Line, type Room } from './fold'
 import type { GateAnswer } from './gate'
 import type { DoorAnswer, ModelAsk, ModelMessage, ModelReply } from './model-door'
@@ -15,7 +16,7 @@ import { parseArgs, shapeArgs, tidyReply } from './repair'
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
-import { askedNote, closingCheck, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, personsWords, REASONS, shownFor, sortedJson, stamp, toModelName } from './words'
+import { askedNote, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, partEnd, personsWords, readable, REASONS, shownFor, sortedJson, stamp, toModelName } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -27,7 +28,7 @@ export interface EngineTool {
   sideBySide?: boolean
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; more?: string; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; more?: string; files?: readonly Thing[]; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 export interface EngineInput {
   instructions: string
@@ -35,6 +36,8 @@ export interface EngineInput {
   goal: string
   /** What Forge adds to it: ways of working, what is remembered, the files. */
   more?: string
+  /** Files the person gave with it. */
+  files?: readonly Thing[]
   /** Who wrote the goal. A helper's task comes from another coworker, and never has the weight of the person's own words. */
   from?: 'person' | 'coworker'
   /** For a helper: what the person wrote and the limits they set, copied by the program. */
@@ -49,7 +52,7 @@ export interface EngineInput {
   give?: readonly string[]
 }
 
-export interface Brought { said: string[]; limits: string[] }
+export interface Brought { said: string[]; limits: string[]; files?: Thing[] }
 
 export interface EngineDoors {
   askModel: (requestKey: string, ask: ModelAsk) => Promise<DoorAnswer>
@@ -82,7 +85,6 @@ const EMPTY_LIMIT = 2
 const MAX_CHECKS = 2
 const MAX_PIECES = 4
 const SIDE_BY_SIDE = 4
-const DEFAULT_CONTEXT = 60_000
 /** Less than this for the talk itself, and no work is possible. */
 const LEAST_ROOM = 2_500
 /** The time is told again when this much has passed since it was last told. */
@@ -120,6 +122,8 @@ class Run {
   private readonly steps: Step[] = []
   private plan: Plan | null = null
   private empty = 0
+  /** The count of what was left unread, as told to the model. Told once: it may be right to leave it so. */
+  private toldUnread: string | null = null
   private checks = 0
   private left: number
   private pieces: string[] = []
@@ -131,6 +135,7 @@ class Run {
   private asked: string[]
   /** The person's limits, word for word. */
   private limits: string[]
+  private readonly cover = new Coverage()
   /** How hard to think next: deep at the start, after the person wrote and at the last look, less when an answer was cut off. */
   private think: Think = 'deep'
 
@@ -146,12 +151,13 @@ class Run {
     const goal = `${helper ? 'This task comes from the coworker who leads this job, not from the person.\n\n' : ''}${input.goal}${input.more ?? ''}${input.askedAt ? `\n\n(Written on ${stamp(input.askedAt)}.)` : ''}`
     this.asked = [input.goal]
     this.limits = [...(input.brought?.limits ?? [])]
+    this.cover.give([...(input.files ?? []), ...(input.brought?.files ?? []), ...pagesIn(input.goal)])
     this.head = [
       { m: { role: 'system', text: [HOUSE_RULES, ...(own.length > 0 ? [HOW_TO_WORK] : []), input.instructions].join('\n\n') } },
-      { m: { role: 'user', text: goal }, person: !helper },
-      ...(input.brought?.said.length ? [{ m: { role: 'user' as const, text: personsWords(input.brought.said) }, person: true }] : []),
+      { m: { role: 'user', text: goal } },
+      ...(input.brought?.said.length ? [{ m: { role: 'user' as const, text: personsWords(input.brought.said) } }] : []),
     ]
-    const context = input.contextTokens ?? DEFAULT_CONTEXT
+    const context = input.contextTokens ?? DEFAULT_ROOM
     this.answerRoom = Math.min(MAX_ANSWER, Math.floor(context / 5))
     this.shown = shownFor(context)
     this.most = roomFor(context, this.answerRoom)
@@ -242,6 +248,7 @@ class Run {
     if (said.length === 0) return false
     this.push(...said.map((s): Line => ({ m: { role: 'user', text: (s.from ? FROM_LEAD : '') + s.text + (s.more ?? '') + (s.at ? this.timeNote(s.at) : '') }, person: s.from === undefined })))
     this.asked = [...this.asked, ...said.map((s) => s.text)]
+    this.cover.give(said.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
       if (s.from) continue
       if (s.drops?.length) this.limits = this.limits.filter((l) => !s.drops!.includes(l))
@@ -251,6 +258,7 @@ class Run {
     this.think = 'deep'
     this.empty = 0
     this.checks = 0
+    this.toldUnread = null
     this.answer = ''
     this.pieces = []
     this.left = this.input.maxTurns ?? MAX_TURNS
@@ -322,16 +330,20 @@ class Run {
     const promise = finish === null && this.tools.length > 0 && isPromise(text)
     const did = this.steps.filter(hasEffect)
     const trouble = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName))
+    const all = asksAll(this.asked) || saysAll(text)
+    const gap = this.cover.gap(all)
+    const unread = gap.closed.length + gap.partly.length > 0 ? this.cover.line(all) : null
     const missing = (this.input.give ?? []).filter((n) => !finish?.values[n])
     const first = this.checks === 0 && (did.length > 0 || trouble.length > 0 || (this.limits.length > 0 && this.steps.length > 0))
-    if (!finish?.stuck && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise)) {
+    if (!finish?.stuck && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unread !== null && !this.toldUnread))) {
       this.checks += 1
+      this.toldUnread = unread
       this.think = 'deep'
       this.answer = text
-      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits }))
+      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread }))
       return null
     }
-    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong)
+    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, this.cover.line(all))
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     return finish?.stuck ? { state: 'stopped', why: 'stuck', answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
@@ -345,7 +357,7 @@ class Run {
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }
     const wrong = words ? falseClaims(words, this.steps) : []
-    const answer = words && !isPromise(words) ? withNotDone(words, [], wrong) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
+    const answer = words && !isPromise(words) ? withNotDone(words, [], wrong, this.cover.line(asksAll(this.asked))) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
     if (!(await this.willHear(turn, answer))) return { state: 'stopped', why, answer, place: before(turn + 1) }
     this.own(answer)
     return null
@@ -444,11 +456,22 @@ class Run {
       helper,
       line: { m: { role: 'tool', callId: call.id, text: helper ? 'Asked. The result will follow.' : text }, step: call.id, tool: tool.gateName, ...(tool.gateName === 'skills.read' && answer.status === 'done' ? { skill: true } : {}) },
       note: () => {
+        if (answer.status === 'done') this.count(tool, call.id, args, answer)
         this.steps.push({ step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: answer.status, about: middle(about, 160), why: 'why' in answer ? answer.why : null })
         if (toolId === 'plan') { if (answer.status === 'done') this.plan = planAfter(this.plan, action, args); return null }
         return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done')
       },
     }
+  }
+
+  /** Counts what a step opened. What was cut off at the end of a result was not read. */
+  private count(tool: Pick<EngineTool, 'gateName'>, step: string, args: unknown, answer: GateAnswer & { status: 'done' }): void {
+    const raw = answer.cover ? readable(answer.result) : ''
+    this.cover.take(answer.cover, step, { size: raw.length, to: partEnd(raw, 0, this.shown) })
+    // Handing a file to a helper is not using it: what the helper did with it comes back with its answer.
+    if (!answer.cover?.opened && !tool.gateName.startsWith('team.')) this.cover.use(args)
+    const r = answer.result
+    if (tool.gateName === 'results.read' && isRecord(r) && isRecord(args)) this.cover.readOn(String(args.step), Number(r.from), typeof r.next === 'number' ? r.next : Number(r.size), Number(r.size))
   }
 
   /** Puts a result into the talk, in the order asked, with a hint and the time when there is a reason for them. */
@@ -469,6 +492,7 @@ class Run {
       const got = await this.doors.act(step, COLLECT.tool, COLLECT.action, { jobId })
       if (isJobStop(got)) return { state: 'blocked', why: got.status === 'refused' ? got.why : got.status, message: got.status === 'refused' ? got.message : 'The job was stopped.' }
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.did)) this.steps.push(...(got.result.did as Step[]).map((d) => ({ ...d, step })))
+      if (got.status === 'done') this.cover.take(got.cover, step)
       const text = describe(got, { step, gateName: 'team.collect', parameters: {}, canRead: this.canRead, shown: this.shown })
       this.push({ m: { role: 'user', text: `A coworker you asked has finished.\n${text}${'at' in got && got.at ? this.timeNote(new Date(got.at)) : ''}` }, step, tool: 'team.collect' })
     }
@@ -517,10 +541,13 @@ const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|pers
 const oneLine = (s: Step): string => `${s.gateName} ${s.about}: ${s.state}${s.why && s.state !== 'done' ? ` (${s.why})` : ''}`
 
 /** What stays undone, or was claimed without being so, is said by the program, whatever the model wrote. */
-function withNotDone(text: string, open: readonly string[], wrong: readonly string[]): string {
+function withNotDone(text: string, open: readonly string[], wrong: readonly string[], count: string | null = null): string {
   const missing = open.filter((o) => !text.includes(o))
-  return `${text}${missing.length > 0 ? `\n\nNot done:\n${missing.map((o) => `- ${o}`).join('\n')}` : ''}${wrong.length > 0 ? `\n\nForge's check: ${wrong.join('; ')}.` : ''}`
+  return `${text}${missing.length > 0 ? `\n\nNot done:\n${missing.map((o) => `- ${o}`).join('\n')}` : ''}${wrong.length > 0 ? `\n\nForge's check: ${wrong.join('; ')}.` : ''}${count ? `\n\n${count}` : ''}`
 }
+
+/** Pages the person typed. A long pasted text full of links is not a list of things to read. */
+const pagesIn = (text: string): Thing[] => (text.length > 1500 ? [] : typedAddresses(text).slice(0, 10).map((a) => ({ id: a, name: a, kind: 'page' })))
 
 const notAnswered = (said: DoorAnswer & { ok: false }): EngineResult => (said.why === 'model-away' ? { state: 'later', why: 'model-away' } : { state: 'blocked', why: said.why, message: said.message })
 

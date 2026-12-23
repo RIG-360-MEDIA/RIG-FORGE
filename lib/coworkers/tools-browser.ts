@@ -53,7 +53,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           summary: (a) => `Read ${a.address} in your Chrome`,
           refuse: (a) => refusePage(a.address),
           outgoing: (a) => [{ kind: 'address', value: a.address }],
-          run: async (a, ctx) => ({ result: await ask(sender, ctx, 'page.read', a, false, read), label: 'private', outsideText: true }),
+          run: async (a, ctx) => { const result = await ask(sender, ctx, 'page.read', a, false, read); return { result, label: 'private', outsideText: true, cover: { opened: [{ id: a.address, name: result.title || a.address, kind: 'page', span: { from: 0, to: result.text.length, of: result.text.length } }] } } },
         }),
       },
     },

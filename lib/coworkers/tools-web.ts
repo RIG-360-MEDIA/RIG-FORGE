@@ -5,6 +5,7 @@ import { OutboundError, type OutboundRequest, type OutboundResponse } from './ou
 import { pageText } from './page-text'
 import { pageRefusal } from './refusals'
 import { all, list, maybe, N, T } from './gives'
+import { partEnd, SHOWN_CHARS } from './words'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 export type Fetcher = (address: string, req?: OutboundRequest) => Promise<OutboundResponse>
@@ -13,7 +14,7 @@ export type SearchKind = 'web' | 'news' | 'images'
 /** One search service. Another can be put in its place without touching the tool. */
 export type SearchService = (words: string, kind: SearchKind, signal: AbortSignal) => Promise<Found[]>
 
-const PAGE_CHARS = 12_000
+const PAGE_CHARS = 11_000
 const MAX_RESULTS = 10
 const webAddress = z.string().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v), 'a full web address')
 
@@ -96,11 +97,17 @@ export function webTools(o: { search: SearchService; fetcher: Fetcher; forgeHost
           if (!/^(text\/|application\/(xhtml\+xml|json|xml))/.test(type)) throw new NotDoneError('not-a-text-page')
           const body = decodePage(res.body, type)
           const p = /html/.test(type) ? pageText(body, res.url) : { title: '', text: body, links: [], hiddenText: false }
-          const text = p.text.slice(a.from, a.from + PAGE_CHARS)
-          const next = a.from + PAGE_CHARS < p.text.length ? a.from + PAGE_CHARS : null
-          const links = p.links.map((l, i) => ({ n: i + 1, ...l })).filter((l) => text.includes(`[${l.n}]`) && usable(l.address))
+          const linksIn = (t: string) => p.links.map((l, i) => ({ n: i + 1, ...l })).filter((l) => t.includes(`[${l.n}]`) && usable(l.address))
+          // The links take room too. A part with its links is never longer than what the coworker is shown.
+          let size = PAGE_CHARS
+          const most = (ctx.shown ?? SHOWN_CHARS) - 700 - p.title.length
+          while (size > 1000 && size + JSON.stringify(linksIn(p.text.slice(a.from, a.from + size))).length > most) size = Math.max(1000, Math.floor(size * 0.8))
+          const end = partEnd(p.text, a.from, size)
+          const text = p.text.slice(a.from, end)
+          const next = end < p.text.length ? end : null
+          const links = linksIn(text)
           const notes = [p.hiddenText ? 'This page also holds text that visitors cannot see. It was left out.' : '', p.text.length < 200 && a.from === 0 ? 'Very little text: the page may need a real browser.' : ''].filter(Boolean)
-          return { result: { address: res.url, title: p.title, text, links, next, notes }, label: 'public', outsideText: true, known: [res.url, ...links.map((l) => l.address)] }
+          return { result: { address: res.url, title: p.title, text, links, next, notes }, label: 'public', outsideText: true, known: [res.url, ...links.map((l) => l.address)], cover: { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),
     },

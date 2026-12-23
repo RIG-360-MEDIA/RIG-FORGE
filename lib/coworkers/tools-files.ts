@@ -9,10 +9,13 @@ import type { CoworkerDb } from './db'
 import { jobFiles, keep, keepText, openFile, type OpenFile, shortName } from './files'
 import type { Office, OfficeWork } from './office'
 import { all, ANY, FILE, list, maybe, N, T } from './gives'
+import { partEnd } from './words'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 /** One answer to the model; longer texts are read in parts. */
-const PART = 15_000
+const PART = 11_000
+/** The lines around a text: its name, its length, warnings. */
+const AROUND = 700
 const MAX_CHANGES = 200
 const fileId = z.string().max(60).describe('A file of this job, such as f1')
 const name = z.string().min(1).max(120).describe('Name for the new file')
@@ -85,7 +88,10 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
         list: defineAction({
           returns: list({ id: T, name: T, bytes: N, from: T }),
           risk: 'R', describe: 'List the files in this job: attached, fetched or made.', args: z.strictObject({}), summary: () => 'List the files in this job',
-          run: async (_a, ctx) => ({ result: (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: shortName(f), name: f.name, bytes: f.size, from: f.source })), label: 'private', outsideText: true }),
+          run: async (_a, ctx) => {
+            const files = (await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))).map((f) => ({ id: shortName(f), name: f.name, bytes: f.size, from: f.source }))
+            return { result: files, label: 'private', outsideText: true, cover: { listed: files.filter((f) => f.from !== 'coworker').map((f) => ({ id: f.id, name: f.name })) } }
+          },
         }),
         read: defineAction({
           returns: all({ name: T, text: T, characters: N, next: maybe(N) }),
@@ -94,9 +100,12 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
           run: async (a, ctx) => {
             const f = await get(ctx, a.file)
             const w = await wordsOf(ctx, f)
-            const part = w.text.slice(a.from, a.from + PART)
-            const next = a.from + PART < w.text.length ? a.from + PART : null
-            return { result: { name: f.name, text: part, characters: w.text.length, next, ...(w.notes.length > 0 ? { warnings: w.notes } : {}) }, label: 'private', outsideText: true }
+            // Never longer than what the coworker is shown, or the end of each part would be lost without a word.
+            const room = Math.max(1000, Math.min(PART, (ctx.shown ?? PART + AROUND) - AROUND - w.notes.join('').length))
+            const end = partEnd(w.text, a.from, room)
+            const part = w.text.slice(a.from, end)
+            const next = end < w.text.length ? end : null
+            return { result: { name: f.name, text: part, characters: w.text.length, next, ...(w.notes.length > 0 ? { warnings: w.notes } : {}) }, label: 'private', outsideText: true, cover: { opened: [{ id: shortName(f), name: f.name, span: { from: a.from, to: a.from + part.length, of: w.text.length } }] } }
           },
         }),
       },
@@ -112,9 +121,10 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
           returns: all({ changes: z.array(ANY), total: N }),
           risk: 'R', describe: 'Show what changed between two files, line by line.', args: z.strictObject({ before: fileId, after: fileId }), summary: () => 'Compare two files',
           run: async (a, ctx) => {
-            const [b, c] = [await wordsOf(ctx, await get(ctx, a.before)), await wordsOf(ctx, await get(ctx, a.after))]
+            const both = [await get(ctx, a.before), await get(ctx, a.after)] as const
+            const [b, c] = [await wordsOf(ctx, both[0]), await wordsOf(ctx, both[1])]
             const all = (await work({ do: 'compare', a: b.text, b: c.text }, ctx)).changes as unknown[]
-            return { result: { changes: all.slice(0, MAX_CHANGES), total: all.length }, label: 'private', outsideText: true }
+            return { result: { changes: all.slice(0, MAX_CHANGES), total: all.length }, label: 'private', outsideText: true, cover: { opened: both.map((f) => ({ id: shortName(f), name: f.name })) } }
           },
         }),
       },

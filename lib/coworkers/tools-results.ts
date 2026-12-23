@@ -5,7 +5,7 @@ import type { CoworkerDb } from './db'
 import { LABELS } from './labels'
 import { all, list, maybe, N, T } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
-import { readable, SHOWN_CHARS } from './words'
+import { partEnd, readable, SHOWN_CHARS } from './words'
 
 const step = z.string().regex(/^t\d{1,4}[ch]\d{1,2}$/).describe('Step id, such as t3c0')
 const AROUND = 220
@@ -32,7 +32,7 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
           const { text, rest } = await load(ctx, a.step)
           const from = Math.min(a.from ?? 0, text.length)
           // Room for the lines around it, so a part is never cut a second time.
-          const to = Math.min(text.length, from + SHOWN_CHARS - 200)
+          const to = partEnd(text, from, (ctx.shown ?? SHOWN_CHARS) - 200)
           return { result: { step: a.step, from, next: to < text.length ? to : null, size: text.length, text: `\n${text.slice(from, to)}` }, ...rest }
         },
       }),

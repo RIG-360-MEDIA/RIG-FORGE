@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { runEngine, type EngineInput, type EngineResult, type EngineTool, type Said } from '@/lib/coworkers/engine'
+import type { Cover } from '@/lib/coworkers/coverage'
 import type { GateAnswer } from '@/lib/coworkers/gate'
 import type { ModelAsk, ModelReply } from '@/lib/coworkers/model-door'
 import { tokensOf } from '@/lib/coworkers/fold'
@@ -30,6 +31,8 @@ class World {
   shown: string[] = []
   heard = 0
   left = Infinity
+  /** What a tool says it listed or opened. */
+  covers: (name: string, args: Record<string, unknown>) => Cover | undefined = () => undefined
   now = T0
   constructor(private readonly model: (a: Ask) => Out | Promise<Out>, private readonly tool: (name: string, args: Record<string, unknown>, key: string) => unknown = () => ({ ok: true }), readonly input: Partial<EngineInput> = {}, private readonly count: (guess: number) => number = () => 1, private readonly tooLongAt = Infinity) {}
 
@@ -89,7 +92,8 @@ class World {
     try {
       const result = this.tool(name, args, key)
       this.ran.push(name)
-      answer = { status: 'done', actionId: key, result, at: new Date(this.now).toISOString() } as GateAnswer
+      const cover = this.covers(name, args)
+      answer = { status: 'done', actionId: key, result, ...(cover ? { cover } : {}), at: new Date(this.now).toISOString() } as GateAnswer
     } catch (e) {
       answer = { status: 'failed', actionId: key, why: (e as Error).message, at: new Date(this.now).toISOString() } as GateAnswer
     }
@@ -442,4 +446,55 @@ test('killed at every single point: same end, every action once, every request t
     points++
   }
   assert.ok(points > 40, `${points} points`)
+})
+
+/** Five files in a folder. Reading gives a file in one part. */
+const five = (name: string, args: Record<string, unknown>): Cover | undefined => {
+  if (name === 'web.read') return { listed: [1, 2, 3, 4, 5].map((n) => ({ id: `f${n}`, name: `plan ${n}.pdf` })) }
+  if (name === 'files.read') return { opened: [{ id: String(args.id), name: `plan ${String(args.id).slice(1)}.pdf`, span: { from: 0, to: 900, of: 900 } }] }
+  return undefined
+}
+const reads = (...n: number[]): Array<[string, unknown]> => n.map((i) => ['files.read', { id: `f${i}` }])
+
+test('"I read all five" is checked: the coworker is told what it left out, reads it, and the count stands under the answer', async () => {
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : /What was not read/.test(a.last) ? reads(4, 5) : 'I read all five files. The road is 9 m wide.'), undefined, { goal: 'Read all the files and tell me the road width.' })
+  w.covers = five
+  const r = await w.run()
+  assert.equal(r.state, 'done')
+  assert.equal((r as { answer: string }).answer, "I read all five files. The road is 9 m wide.\n\nForge's count: read all 5 files.")
+  assert.match(w.asks.find((a) => /What was not read/.test(a.last))!.last, /Forge's count: read 3 of 5 files in full\. Not opened: plan 4\.pdf, plan 5\.pdf\. Read it now if it can matter/)
+  assert.deepEqual(await w.run(), r)
+})
+
+test('it may be right to leave files out: it is told once, and the person sees which ones', async () => {
+  let told = 0
+  const w = new World((a) => { if (/What was not read/.test(a.last)) { told++; return 'The width is on plan 1: 9 m. I left 4 and 5 out, they are old.' } return a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : 'The road is 9 m wide.' }, undefined, { goal: 'Read every file. How wide is the road?' })
+  w.covers = five
+  const r = await w.run()
+  assert.equal(told, 1)
+  assert.match((r as { answer: string }).answer, /I left 4 and 5 out, they are old\.\n\nForge's count: read 3 of 5 files in full\. Not opened: plan 4\.pdf, plan 5\.pdf\.$/)
+})
+
+test('nobody asked for all of them: no count. A file the person attached is another matter, unless it was used', async () => {
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1) : '9 m.'), undefined, { goal: 'How wide is the road?' })
+  w.covers = five
+  assert.equal(((await w.run()) as { answer: string }).answer, '9 m.')
+  const attached = { goal: 'How wide is the road?', files: [{ id: 'f1', name: 'plan 1.pdf' }, { id: 'f2', name: 'letterhead.docx' }] }
+  const w2 = new World((a) => (a.n === 1 ? [['files.make', { id: 'x', files: ['f2'] }]] : '9 m.'), undefined, attached)
+  w2.covers = five
+  assert.equal(((await w2.run()) as { answer: string }).answer, "9 m.\n\nForge's count: read 1 of 2 files in full. Not opened: plan 1.pdf.")
+  const w3 = new World((a) => (a.n === 1 ? reads(1, 2) : '9 m.'), undefined, attached)
+  w3.covers = five
+  assert.equal(((await w3.run()) as { answer: string }).answer, '9 m.')
+})
+
+test('what was cut off at the end was not read, until the coworker reads on', async () => {
+  const long = 'x'.repeat(20_000)
+  const cut = (go: boolean) => {
+    const w = new World((a) => (a.n === 1 ? reads(1) : go && /What was not read/.test(a.last) ? [['results.read', { step: 't1c0', from: 12_000 }]] : 'Fine.'), (name) => (name === 'results.read' ? { step: 't1c0', from: 12_000, next: null, size: 20_000, text: long.slice(12_000) } : name === 'files.read' ? long : { ok: true }), { goal: 'Check this.', files: [{ id: 'f1', name: 'plan 1.pdf' }] })
+    w.covers = (name) => (name === 'files.read' ? { opened: [{ id: 'f1', name: 'plan 1.pdf', span: { from: 0, to: 20_000, of: 20_000 } }] } : undefined)
+    return w.run()
+  }
+  assert.match(((await cut(false)) as { answer: string }).answer, /read 0 of 1 file in full\. Only in part: plan 1\.pdf/)
+  assert.equal(((await cut(true)) as { answer: string }).answer, 'Fine.')
 })

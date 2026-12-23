@@ -1,6 +1,7 @@
 /** What a tool must declare before the gate will run it. An action with no valid risk label cannot be registered. */
 import { z } from 'zod'
 
+import type { Cover } from './coverage'
 import type { Label } from './labels'
 import type { RefusalId } from './refusals'
 import { shortSchema } from './repair'
@@ -19,6 +20,8 @@ export interface ToolContext {
   /** Pass to services that can drop a repeated request. */
   idempotencyKey: string
   signal: AbortSignal
+  /** How many characters of one result the coworker sees. A part that is longer would lose its end unseen. */
+  shown?: number
 }
 
 export interface ToolOutcome {
@@ -29,6 +32,8 @@ export interface ToolOutcome {
   outsideText?: boolean
   /** Addresses a search returned, which may be opened unchanged later. */
   known?: readonly string[]
+  /** Files, emails or pages this step listed or opened, and how far. Counted by the program, never shown to the model as such. */
+  cover?: Cover
 }
 
 export interface OutgoingValue {

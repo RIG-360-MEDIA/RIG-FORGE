@@ -1,7 +1,7 @@
 /** Starting a job. The page and the schedules both come through here, so the same limits hold for both. */
 import { randomUUID } from 'node:crypto'
 
-import { typedAddresses } from './chat'
+import { typedAddresses } from './coverage'
 import type { Query } from './db'
 import { attach } from './files'
 import { rememberKnown } from './gate'

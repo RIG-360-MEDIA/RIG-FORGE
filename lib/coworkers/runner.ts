@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { addMessage, hear, keepLimits, unread } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
-import { filesNote, rootJob, wipePictures } from './files'
+import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
@@ -16,7 +16,7 @@ import { startNotes } from './notes'
 import { appendRecord } from './record'
 import { FINISHED, helpersDone, openHelpers, nothingWaits, wake } from './wake'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
-import { asData, REASONS } from './words'
+import { asData, DEFAULT_ROOM, REASONS } from './words'
 
 export interface CoworkerDef {
   id: string
@@ -53,7 +53,6 @@ const WATCH_MS = 2_000
 /** When the model is away: after half a minute, then a little later each time, for one day. */
 const AWAY_STEPS_MS = [30_000, 60_000, 120_000, 300_000, 600_000]
 const AWAY_FOR_MS = 24 * 60 * 60_000
-const DEFAULT_ROOM = 60_000
 
 const PLAN_FIRST = '\n\nThe person wants to see your plan before you begin. Read what you need, then write it with plan__set. Nothing else runs before they agree.'
 
@@ -155,7 +154,7 @@ export class Runner {
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const input: EngineInput = {
       instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools,
-      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, give: job.give ?? undefined,
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined,
       more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
