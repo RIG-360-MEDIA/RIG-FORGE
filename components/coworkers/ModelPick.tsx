@@ -116,7 +116,7 @@ export default function ModelPick({ coworkerId, goal, files, skillId, value, onP
 }
 
 /** For a talk under way: the new one works from the next step on. Plan, files and open questions stay. */
-export function ModelChange({ jobId, onChanged }: Running) {
+export function ModelChange({ jobId, label, onChanged }: Running & { /** On the button, in place of the model's name. */ label?: string }) {
   const [view, setView] = useState<View | null>(null)
   const [open, setOpen] = useState(false)
   const [told, setTold] = useState<string | null>(null)
@@ -124,7 +124,8 @@ export function ModelChange({ jobId, onChanged }: Running) {
   const load = useCallback(() => api<View>('models/pick', { jobId }).then(setView, () => {}), [jobId])
   useEffect(() => { setTold(null); void load() }, [load])
   if (!view?.now) return null
-  const id = view.now.modelId
+  // What was chosen last, also while the old one still finishes its step.
+  const { modelId: id, name } = view.coming ?? view.now
   const pick = async (to: Picked) => {
     const ok = await go(async () => {
       const r = await api<{ name: string; from: 'now' | 'next-step' | 'same' }>('models/change', { jobId, modelId: to })
@@ -135,11 +136,12 @@ export function ModelChange({ jobId, onChanged }: Running) {
     await load()
     onChanged()
   }
+  const show = () => { clear(); void load(); setOpen(true) }
   return (
     <>
-      <Opener name={view.now.name} where={whereOf(view.models.find((m) => m.id === id))} busy={busy} onOpen={() => { clear(); void load(); setOpen(true) }} />
+      {label ? <button type="button" className={css.pill} aria-haspopup="dialog" disabled={busy} onClick={show}>{label}</button> : <Opener name={name} where={whereOf(view.models.find((m) => m.id === id))} busy={busy} onOpen={show} />}
       {open && <List view={view} value={id} usual={false} error={error} onClose={() => setOpen(false)} onPick={(x) => void pick(x)} />}
-      <span role="status" className="text-[13px] text-[color:var(--soft)]">{told}</span>
+      <span role="status" className="min-w-0 text-[13px] text-[color:var(--soft)]">{told ?? (view.coming ? `${view.coming.name} goes on from the next step.` : null)}</span>
     </>
   )
 }
@@ -155,7 +157,7 @@ export function StandsStill({ jobId, reason, onChanged }: Running & { reason: st
   return (
     <section aria-label="This job stands still" className={cn(own.note, own.page)}>
       <span>{reason === 'needs-money' ? 'This job stands still: the money for outside models is used up. Nothing is lost.' : 'This job stands still: its model may not go on. Nothing was sent to it.'}</span>
-      <span className="flex flex-wrap items-center gap-2"><ModelChange jobId={jobId} onChanged={onChanged} />
+      <span className="flex flex-wrap items-center gap-2"><ModelChange jobId={jobId} label="Choose another model" onChanged={onChanged} />
         {reason === 'needs-money' && !asked && !asking && <button type="button" className={css.pill} onClick={() => setAsking(true)}>Ask for more money</button>}
       </span>
       {asked && <span role="status">Your admin was asked. The job goes on by itself after a yes.</span>}

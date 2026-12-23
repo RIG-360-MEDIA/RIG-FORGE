@@ -11,6 +11,7 @@ import { maySee, needsOf, WHY_NOT, whyNotModel, type ModelNo } from './model-rul
 import { purses, rupees } from './money'
 import type { Person } from './passkeys'
 import { skillFor } from './skills'
+import { wishedModel } from './model-moves'
 import { labelAtStart } from './start'
 
 /** Words a usual job reads and writes, with all its steps, as models count them. */
@@ -32,7 +33,7 @@ export interface PickModel {
   /** Why it cannot be used for this job. Null: it can. */
   no: { why: ModelNo; words: string } | null
 }
-export interface Picker { models: PickModel[]; /** What Forge would take by itself. */ auto: { modelId: string; name: string; words: string } | null; /** What does or would do the job, and who chose it. */ now: { modelId: string; name: string; by: string; words: string } | null; /** Set when it only holds outside models back. */ privateTalk: boolean }
+export interface Picker { models: PickModel[]; /** What Forge would take by itself. */ auto: { modelId: string; name: string; words: string } | null; /** What does or would do the job, and who chose it. */ now: { modelId: string; name: string; by: string; words: string } | null; /** Chosen for this talk already, but not at work before its next step. */ coming: { modelId: string; name: string } | null; /** Set when it only holds outside models back. */ privateTalk: boolean }
 export interface PickAsk { coworkerId?: string; /** A talk that is under way. */ jobId?: string; /** What the person has typed so far, and whether files go along: they decide which models may read it. */ goal?: string; files?: boolean; skillId?: string }
 
 const USUAL: JobSize = { reads: 150_000, writes: 8_000, mostReads: 500_000, mostWrites: 25_000, from: 0 }
@@ -67,7 +68,10 @@ export class ModelPicker {
       const ask = { coworkerId: c.id, tools: c.tools, label, now: at }
       const [auto, next] = [await chooseModel(q, who, { ...ask, job: AUTO }), job ? null : await chooseModel(q, who, ask)]
       const has = job ? all.find((m) => m.id === job.modelId) : undefined
+      const wish = job ? await wishedModel(q, who.orgId, job.id) : null
+      const coming = all.find((m) => m.id === wish)
       return {
+        coming: coming ? { modelId: coming.id, name: coming.name } : null,
         privateTalk: labelRank(label) >= labelRank('private'),
         auto: auto.ok ? { modelId: auto.modelId, name: auto.name, words: auto.why } : null,
         now: job ? { modelId: job.modelId ?? '', name: has?.name ?? 'A model that is gone', by: forTalk(job) === null ? 'usual' : 'talk', words: job.modelWhy ?? '' } : next?.ok ? { modelId: next.modelId, name: next.name, by: next.by, words: [...next.fell, next.why].join(' ') } : null,

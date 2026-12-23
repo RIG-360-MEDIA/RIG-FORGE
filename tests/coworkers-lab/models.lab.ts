@@ -191,7 +191,7 @@ test('in the middle: another model from the next step on; out of money the job s
   await page.getByText('Yes, it may cost that much').click()
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   const still = page.getByRole('region', { name: 'This job stands still' })
-  await still.waitFor()
+  await still.getByRole('button', { name: 'Choose another model' }).waitFor()
   await app.shot(page, '12-stands-still')
   await still.getByRole('button', { name: 'Ask for more money' }).click()
   await still.getByLabel('What is it for?').fill('The report for Friday')
@@ -214,7 +214,11 @@ test('in the middle: another model from the next step on; out of money the job s
   await page.getByRole('button', { name: 'AI model: Atlas, outside company' }).click()
   await page.getByRole('dialog').getByRole('radio', { name: /^House/ }).click()
   await page.getByText('House goes on from the next step.').waitFor()
+  await page.getByRole('button', { name: 'AI model: House, in our office' }).waitFor()
   await app.shot(page, '14-changed')
+  // Still so when the page is opened again.
+  await page.goto(`${page.url()}&job=${(await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob"`))[0]!.id}`)
+  await page.getByText('House goes on from the next step.').waitFor()
   readable()
 })
 
