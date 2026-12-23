@@ -69,3 +69,10 @@ export const ACTIONS: Readonly<Record<string, string>> = {
   'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`
+
+/** "sendAt" or "send_at" as a person would write it. What is no name from a program stays as it is. */
+export function labelOf(key: string): string {
+  if (!/^[A-Za-z][\w-]*$/.test(key)) return key
+  const w = key.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()
+  return w.charAt(0).toUpperCase() + w.slice(1)
+}

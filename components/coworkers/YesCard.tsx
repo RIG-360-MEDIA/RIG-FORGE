@@ -3,6 +3,7 @@
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
+import { labelOf } from '@/lib/coworkers/visible'
 
 import { api, sayYes, type JobFile, type Waiting } from './api'
 import { Plain, useAct, useReady } from './bits'
@@ -19,8 +20,16 @@ const named = (v: unknown): { id: string; name: string } | null => {
   return typeof id === 'string' && typeof name === 'string' ? { id, name } : null
 }
 
+/** The database keeps the parts in no useful order. People read who, then what about, then the text. */
+const FIRST = ['to', 'cc', 'bcc', 'subject', 'title', 'name', 'date', 'start', 'end']
+const LAST = ['text', 'body', 'message', 'files']
+const rank = (k: string): number => (FIRST.includes(k) ? FIRST.indexOf(k) : LAST.includes(k) ? 100 + LAST.indexOf(k) : 50)
+const isEmpty = (v: unknown): boolean => v === null || v === '' || (Array.isArray(v) && v.length === 0)
+const isPlain = (v: unknown): boolean => v !== null && (typeof v !== 'object' || named(v) !== null)
+
 /** Shows everything a yes covers, in full, never cut and never inside a scrolling box: the buttons come after all of it. */
 function Details({ value, inside = false }: { value: unknown; inside?: boolean }) {
+  if (Array.isArray(value) && value.length === 1 && isPlain(value[0])) return <Details value={value[0]} inside />
   if (Array.isArray(value) && value.length > 0) {
     return <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm marker:text-[color:var(--faint)]">{value.map((v, i) => <li key={i}><Details value={v} inside /></li>)}</ol>
   }
@@ -28,17 +37,20 @@ function Details({ value, inside = false }: { value: unknown; inside?: boolean }
   if (ref) return <span className="break-words text-sm"><Plain text={ref.name} /> <span className="text-xs text-[color:var(--faint)]">(id <Plain text={ref.id} />)</span></span>
   if (value === null || (Array.isArray(value) && value.length === 0)) return <span className="text-sm text-[color:var(--faint)]">(none)</span>
   if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const all = Object.entries(value).sort(([a], [b]) => rank(a) - rank(b))
+    const empty = all.filter(([, v]) => isEmpty(v)).map(([k]) => labelOf(k))
     return (
       <dl className={inside ? 'flex flex-col gap-1.5 pt-1' : 'flex flex-col gap-1.5'}>
-        {Object.entries(value).map(([k, v]) => {
+        {all.filter(([, v]) => !isEmpty(v)).map(([k, v]) => {
           const group = v !== null && typeof v === 'object' && !Array.isArray(v) && !named(v)
           return (
             <div key={k} className={group ? 'pt-1' : 'grid gap-x-4 sm:grid-cols-[7.5rem_1fr]'}>
-              <dt className="min-w-0 break-words text-[13px] text-[color:var(--faint)] sm:pt-px"><Plain text={k} /></dt>
+              <dt className="min-w-0 break-words text-[13px] text-[color:var(--faint)] sm:pt-px"><Plain text={labelOf(k)} /></dt>
               <dd className="min-w-0"><Details value={v} inside /></dd>
             </div>
           )
         })}
+        {empty.length > 0 && <div className="text-[13px] text-[color:var(--faint)]"><dt className="inline">Left empty: </dt><dd className="inline"><Plain text={empty.join(', ')} /></dd></div>}
       </dl>
     )
   }

@@ -23,7 +23,7 @@ function Entry({ l, firm, onJob }: { l: Entry; firm: boolean; onJob: (id: string
     <li className="border-b border-[color:var(--line)] py-2.5">
       <details>
         <summary className={css.entry}>
-          <span className="min-w-0 flex-1"><span className="block break-words">{l.what}{l.words && <span className="text-[color:var(--soft)]"> · <Plain text={l.words} /></span>}</span><span className="block text-[13px] text-[color:var(--soft)]">{timeOf(l.at)} · {firm && `${l.who} · `}{l.coworker}{l.alone && ' · nobody was watching'}</span></span>
+          <span className="min-w-0 flex-1"><span className="block break-words">{/* The person's own line says it all, so the kind is not said twice. */ l.words?.startsWith(l.what) ? <Plain text={l.words} /> : <>{l.what}{l.words && <span className="text-[color:var(--soft)]"> · <Plain text={l.words} /></span>}</>}</span><span className="block text-[13px] text-[color:var(--soft)]">{timeOf(l.at)} · {firm && `${l.who} · `}{l.coworker}{l.alone && ' · nobody was watching'}</span></span>
           <span className={css.outcome} data-outcome={l.outcome}>{OUTCOME[l.outcome]}</span>
           <span className="inline-flex items-center text-[13px] text-[color:var(--soft)]">Why?<ChevronRight size={14} aria-hidden="true" /></span>
         </summary>

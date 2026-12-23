@@ -61,7 +61,7 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .box:focus-within { border-color: var(--ring); }
 .box textarea { flex: 1; min-width: 0; resize: none; background: transparent; padding: 7px 0; max-height: 14rem; color: var(--ink); outline: none; }
 .box textarea::placeholder { color: var(--faint); }
-.send { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); transition: opacity 0.15s, transform 0.15s; }
+.send { margin-left: auto; display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); transition: opacity 0.15s, transform 0.15s; }
 .bare { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 36px; margin-left: -10px; border-radius: 999px; color: var(--soft); }
 .bare:hover { color: var(--ink); }
 .file .bare { width: 24px; height: 24px; margin: 0 -4px 0 0; }

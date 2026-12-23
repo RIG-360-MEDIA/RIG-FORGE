@@ -2,6 +2,7 @@
 import type { CoworkerDb } from './db'
 import type { Person } from './passkeys'
 import { cutText } from './record'
+import { labelOf } from './visible'
 import { isRecord, readable } from './words'
 
 const SHOWN = 2000
@@ -16,7 +17,6 @@ export function withoutCodes(text: string): string {
 }
 
 const NAME = /pass\s?word|pass\s?code|passwd|\bpwd\b|\bpin\b(?!\s?code)|\botp\b|\bcvv\b|\bsecret\b|\btoken\b|\bapi ?key\b/i
-const labelOf = (k: string): string => { const w = k.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1) }
 const flat = (v: unknown): v is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof v)
 const said = (v: string | number | boolean): string => (typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))
 
