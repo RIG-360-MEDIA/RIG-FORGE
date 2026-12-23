@@ -16,6 +16,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
   'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
+  // What an admin asked to be checked: the wish, the worker's side of it, and the one tool that tries a connection.
+  'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
@@ -93,7 +95,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

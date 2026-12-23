@@ -5,13 +5,18 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 process.env.FIELD_ENCRYPTION_KEY ??= randomBytes(24).toString('hex')
 
+import { CheckRunner } from '../../../lib/coworkers/check-run'
+import { toolTest } from '../../../lib/coworkers/check-tool'
 import { Gate } from '../../../lib/coworkers/gate'
 import type { OutboundRequest, OutboundResponse } from '../../../lib/coworkers/outbound'
 import { describePlugin } from '../../../lib/coworkers/plugin-client'
 import { Plugins, type PluginAction, type PluginInput } from '../../../lib/coworkers/plugins'
+import { socialDoor } from '../../../lib/coworkers/social'
+
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { addedTools, lookAtNew } from '../../../lib/coworkers/tools-added'
+import { CHECK_TOOL, CHECKER, checkTools } from '../../../lib/coworkers/tools-check'
 import { fakeTools, freshDatabase, keys, newWorld, oddResult, type TestDb } from './harness'
 
 export const GOOD_KEY = 'forge-test-key-0123456789'
@@ -67,8 +72,10 @@ export async function connectWorld() {
   const now = (): number => clock.ms
   const out = new Outside()
   const plugins = new Plugins({ db: t.db, now })
-  const registry = new ToolRegistry([...fakeTools(newWorld()), ...addedTools({ plugins, fetcher: out.fetch })])
-  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, stillHere: async (q, orgId, userId) => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $2 AND "organizationId" = $1 AND "isActive"`, orgId, userId)).length === 1 })
+  const registry = new ToolRegistry([...fakeTools(newWorld()), ...addedTools({ plugins, fetcher: out.fetch }), ...checkTools({ plugins, fetcher: out.fetch, social: socialDoor(out.fetch) })])
+  const stillHere = async (q: TestDb['q'], orgId: string, userId: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $2 AND "organizationId" = $1 AND "isActive"`, orgId, userId)).length === 1
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, stillHere, mayUse: async (id, tool) => (tool === CHECK_TOOL) === (id === CHECKER) })
+  const checks = new CheckRunner({ db: t.db, stillHere, now, does: { tool: toolTest({ db: t.db, gate, keys, plugins, now }) } })
   const look = (): Promise<void> => lookAtNew(plugins, (p) => describePlugin(p, out.fetch))
   const view = async (id: string, who = boss) => (await plugins.list(who)).find((p) => p.id === id)!
   /** Adds the tool server and accepts these actions. */
@@ -85,7 +92,9 @@ export async function connectWorld() {
     await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt") VALUES ($1,$2,$3,$4,'Find the price of cement','working','qwen',$5::timestamptz,$5::timestamptz,$6::timestamptz)`, jobId, who.orgId, who.userId, coworkerId, at, new Date(now() + 7 * 86_400_000).toISOString())
     return { jobId, act: (tool: string, action: string, args: unknown, requestKey: string = randomUUID()) => gate.request({ ticket: issueTicket({ ...who, projectId: null, jobId, coworkerId }, 'gate', keys, now()), tool, action, args, requestKey }) }
   }
-  const clean = async (): Promise<void> => { await t.q(`DELETE FROM "CoworkerPlugin"`); out.hosts.clear(); out.seen.length = 0 }
-  return { t, q: t.q, db: t.db, clock, now, out, plugins, registry, gate, look, view, accepted, job, clean, close: t.close }
+  /** Everything the admin asked for, as the worker does it. */
+  const check = async (): Promise<number> => { let n = 0; while (await checks.runOne('tool')) n++; return n }
+  const clean = async (): Promise<void> => { await t.q(`DELETE FROM "CoworkerPlugin"`); await t.q(`DELETE FROM "CoworkerCheck"`); await t.q(`DELETE FROM "CoworkerSwitch"`); out.hosts.clear(); out.seen.length = 0 }
+  return { t, q: t.q, db: t.db, clock, now, out, plugins, registry, gate, checks, check, look, view, accepted, job, clean, close: t.close }
 }
 export type ConnectWorld = Awaited<ReturnType<typeof connectWorld>>

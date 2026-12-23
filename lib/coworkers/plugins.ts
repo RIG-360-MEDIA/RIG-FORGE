@@ -10,6 +10,7 @@ import { z } from 'zod'
 
 import { cleanActions, type TextNote } from './added-text'
 import { canonicalJson } from './canonical'
+import { askCheck, healthOf, lastChecks, type Health } from './checks'
 import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import type { Person } from './passkeys'
@@ -21,9 +22,12 @@ export interface PluginAction { name: string; describe: string; schema: Record<s
 export interface Plugin {
   id: string; organizationId: string; kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>
   actions: PluginAction[]; seen: PluginAction[] | null; /** What was taken out of its texts, or left out. */ notes: TextNote[]; status: 'checking' | 'review' | 'on' | 'off' | 'changed'; statusReason: string | null; version: number; older: Array<{ version: number; actions: PluginAction[] }>
+  test: PluginTest | null; /** Off until its test gives a good answer, then on by itself. */ onWhenGood: boolean; goodAt: Date | null; faultAt: Date | null; fault: string | null
 }
-export type PluginView = Omit<Plugin, 'secret' | 'organizationId' | 'older'> & { hasSecret: boolean; canGoBack: boolean; fingerprint: string | null }
-export type PluginFailure = 'not-allowed' | 'not-found' | 'bad-tool' | 'name-taken' | 'no-lock' | 'too-many-tools' | 'content-changed'
+/** One reading action with its details, that the admin chose to try the connection with. */
+export interface PluginTest { action: string; details: Record<string, unknown> }
+export type PluginView = Omit<Plugin, 'secret' | 'organizationId' | 'older' | 'goodAt' | 'faultAt' | 'fault'> & { hasSecret: boolean; canGoBack: boolean; fingerprint: string | null; health: Health }
+export type PluginFailure = 'not-allowed' | 'not-found' | 'bad-tool' | 'name-taken' | 'no-lock' | 'too-many-tools' | 'content-changed' | 'bad-test'
 export type PluginResult = { ok: true; id: string } | { ok: false; why: PluginFailure }
 
 export const MAX_PLUGINS = 200
@@ -75,7 +79,16 @@ function cleanOwn(read: PluginAction[] | null): { actions: PluginAction[]; notes
 
 const admin = async (q: Query, who: Person): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $1 AND "organizationId" = $2 AND "isActive" AND "role"::text IN ('ADMIN','SUPER_ADMIN')`, who.userId, who.orgId)).length === 1
 
-export interface PluginInput { kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>; actions: unknown }
+/** With a test it stays off until that gave a good answer. */
+export interface PluginInput { kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>; actions: unknown; test?: PluginTest | null }
+/** Reading the newest post: the one thing every social account can be tried with. */
+export const SOCIAL_TEST: PluginTest = { action: 'posts', details: {} }
+
+function testFits(kind: PluginKind, actions: readonly PluginAction[], t: PluginTest): boolean {
+  if (kind === 'social') return t.action === SOCIAL_TEST.action && Object.keys(t.details).length === 0
+  const a = actions.find((x) => x.name === t.action && x.on && x.risk === 'R')
+  return a !== undefined && JSON.stringify(t.details).length <= 4000 && (argsOf(a.schema)?.safeParse(t.details).success ?? false)
+}
 
 export class Plugins {
   private readonly now: () => number
@@ -93,7 +106,8 @@ export class Plugins {
     return this.cfg.db.tx(async (q) => {
       if (!(await admin(q, who))) return []
       const rows = await q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "organizationId" = $1 ORDER BY "createdAt" DESC`, who.orgId)
-      return rows.map(({ secret, organizationId: _o, older, ...p }) => ({ ...p, hasSecret: secret !== null, canGoBack: older.length > 0, fingerprint: p.seen && fingerprint(p.seen) }))
+      const checks = await lastChecks(q, who.orgId, 'tool')
+      return rows.map(({ secret, organizationId: _o, older, goodAt, faultAt, fault, ...p }) => ({ ...p, hasSecret: secret !== null, canGoBack: older.length > 0, fingerprint: p.seen && fingerprint(p.seen), health: healthOf({ goodAt, faultAt, fault }, checks.done.get(p.id) ?? null, checks.open.has(p.id)) }))
     })
   }
 
@@ -105,6 +119,7 @@ export class Plugins {
       if (name === '' || name.length > 60 || !actions || (a.kind === 'service' && actions.length === 0) || url?.protocol !== 'https:' || url.username || url.password || !HEADER.test(a.secretHeader)) return { ok: false, why: 'bad-tool' }
       const own = cleanOwn(actions)
       if (!own) return { ok: false, why: 'bad-tool' }
+      if (a.test && (a.kind === 'mcp' || !testFits(a.kind, own.actions, a.test))) return { ok: false, why: 'bad-test' }
       const secret = a.secret ? encryptSecret(a.secret) : null
       if (a.secret && !secret) return { ok: false, why: 'no-lock' }
       await q(`SELECT pg_advisory_xact_lock(7210, hashtext($1))::text`, who.orgId)
@@ -114,24 +129,27 @@ export class Plugins {
       const id = randomUUID()
       const now = new Date(this.now()).toISOString()
       await q(
-        `INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","secret","secretHeader","settings","actions","status","version","createdBy","createdAt","changedAt","notes")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::int,$12,$13::timestamptz,$13::timestamptz,$14::jsonb)`,
-        id, who.orgId, a.kind, name, url.href, secret, a.secretHeader.toLowerCase(), JSON.stringify(a.settings), JSON.stringify(own.actions), a.kind === 'mcp' ? 'checking' : 'on', a.kind === 'mcp' ? 0 : 1, who.userId, now, JSON.stringify(own.notes),
+        `INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","secret","secretHeader","settings","actions","status","version","createdBy","createdAt","changedAt","notes","test","onWhenGood")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::int,$12,$13::timestamptz,$13::timestamptz,$14::jsonb,$15::jsonb,$15::jsonb IS NOT NULL)`,
+        id, who.orgId, a.kind, name, url.href, secret, a.secretHeader.toLowerCase(), JSON.stringify(a.settings), JSON.stringify(own.actions), a.kind === 'mcp' ? 'checking' : a.test ? 'off' : 'on', a.kind === 'mcp' ? 0 : 1, who.userId, now, JSON.stringify(own.notes), a.test ? JSON.stringify(a.test) : null,
       )
+      if (a.test) await askCheck(q, who, 'tool', id, new Date(this.now()))
       await this.note(q, who, 'tool-added', `${name} (${url.host})`)
       return { ok: true, id }
     })
   }
 
   /** The admin accepts exactly the list they saw, with a risk for each action. */
-  review(who: Person, id: string, a: { fingerprint: string; choices: Array<{ name: string; risk: Risk; on: boolean }> }): Promise<PluginResult> {
+  review(who: Person, id: string, a: { fingerprint: string; choices: Array<{ name: string; risk: Risk; on: boolean }>; test?: PluginTest | null }): Promise<PluginResult> {
     return this.asAdmin(who, async (q): Promise<PluginResult> => {
       const p = await lock(q, who.orgId, id)
       if (!p?.seen) return { ok: false, why: 'not-found' }
       if (fingerprint(p.seen) !== a.fingerprint) return { ok: false, why: 'content-changed' }
       const actions = checkActions(p.kind, p.seen.map((s) => { const c = a.choices.find((x) => x.name === s.name); return { ...s, risk: c?.risk ?? 'S', on: c?.on ?? false } }))
       if (!actions) return { ok: false, why: 'bad-tool' }
-      await this.put(q, p, actions, 'on')
+      if (a.test && !testFits(p.kind, actions, a.test)) return { ok: false, why: 'bad-test' }
+      await this.put(q, p, actions, a.test ? 'off' : 'on')
+      if (a.test) await this.wishTest(q, who, p.id, a.test, true)
       await this.note(q, who, 'tool-accepted', `${p.name}: ${actions.filter((x) => x.on).map((x) => `${x.name} (${x.risk})`).join(', ')}`.slice(0, 1000))
       return { ok: true, id }
     })
@@ -167,10 +185,55 @@ export class Plugins {
       const p = await lock(q, who.orgId, id)
       // Something that changed, or was never accepted, cannot be switched on: it must be read first.
       if (!p || (on ? p.status !== 'off' : p.status !== 'on')) return { ok: false, why: 'not-found' }
-      await q(`UPDATE "CoworkerPlugin" SET "status" = $2, "changedAt" = $3::timestamptz WHERE "id" = $1`, id, on ? 'on' : 'off', new Date(this.now()).toISOString())
+      await q(`UPDATE "CoworkerPlugin" SET "status" = $2, "onWhenGood" = false, "changedAt" = $3::timestamptz WHERE "id" = $1`, id, on ? 'on' : 'off', new Date(this.now()).toISOString())
       await this.note(q, who, on ? 'tool-on' : 'tool-off', p.name)
       return { ok: true, id }
     })
+  }
+
+  /** Tries it once, with this test or the one chosen before. Whether it is on or off stays as it is. */
+  tryOut(who: Person, id: string, test: PluginTest | null = null): Promise<PluginResult> {
+    return this.asAdmin(who, async (q): Promise<PluginResult> => {
+      const p = await lock(q, who.orgId, id)
+      if (!p || !['on', 'off'].includes(p.status)) return { ok: false, why: 'not-found' }
+      const t = test ?? p.test ?? (p.kind === 'social' ? SOCIAL_TEST : null)
+      if (!t || !testFits(p.kind, p.actions, t)) return { ok: false, why: 'bad-test' }
+      await this.wishTest(q, who, id, t, p.onWhenGood)
+      return { ok: true, id }
+    })
+  }
+
+  /** One reading call for each connection. `without`: these have no test yet, so nothing is known about them. */
+  tryAll(who: Person): Promise<{ ok: true; asked: number; without: string[] } | { ok: false; why: PluginFailure }> {
+    return this.asAdmin(who, async (q) => {
+      const all = await q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "status" IN ('on','off') ORDER BY "createdAt", "id"`, who.orgId)
+      const ready = all.flatMap((p) => { const t = p.test ?? (p.kind === 'social' ? SOCIAL_TEST : null); return t ? [{ p, t }] : [] })
+      for (const { p, t } of ready) await this.wishTest(q, who, p.id, t, p.onWhenGood)
+      return { ok: true as const, asked: ready.length, without: all.filter((p) => !ready.some((r) => r.p.id === p.id)).map((p) => p.name) }
+    })
+  }
+
+  /** A new key is tried before anyone works with it. Without a test it counts as not tried. */
+  newKey(who: Person, id: string, a: { secret: string; secretHeader?: string }): Promise<PluginResult> {
+    return this.asAdmin(who, async (q): Promise<PluginResult> => {
+      const p = await lock(q, who.orgId, id)
+      if (!p) return { ok: false, why: 'not-found' }
+      if (a.secret === '' || (a.secretHeader && !HEADER.test(a.secretHeader))) return { ok: false, why: 'bad-tool' }
+      const secret = encryptSecret(a.secret)
+      if (!secret) return { ok: false, why: 'no-lock' }
+      const t = p.test ?? (p.kind === 'social' ? SOCIAL_TEST : null)
+      const wait = t !== null && (p.status === 'on' || p.onWhenGood)
+      const status = p.kind === 'mcp' && ['review', 'changed', 'checking'].includes(p.status) ? 'checking' : wait ? 'off' : p.status
+      await q(`UPDATE "CoworkerPlugin" SET "secret" = $2, "secretHeader" = $3, "status" = $4, "statusReason" = NULL, "goodAt" = NULL, "faultAt" = NULL, "fault" = NULL, "changedAt" = $5::timestamptz WHERE "id" = $1`, id, secret, (a.secretHeader ?? p.secretHeader).toLowerCase(), status, new Date(this.now()).toISOString())
+      if (t && status !== 'checking') await this.wishTest(q, who, id, t, wait)
+      await this.note(q, who, 'tool-key-changed', p.name)
+      return { ok: true, id }
+    })
+  }
+
+  private async wishTest(q: Query, who: Person, id: string, t: PluginTest, thenOn: boolean): Promise<void> {
+    await q(`UPDATE "CoworkerPlugin" SET "test" = $2::jsonb, "onWhenGood" = $3::boolean WHERE "id" = $1`, id, JSON.stringify(t), thenOn)
+    await askCheck(q, who, 'tool', id, new Date(this.now()))
   }
 
   /** Ask the worker to look at the server again. */
@@ -192,7 +255,9 @@ export class Plugins {
 
   private async put(q: Query, p: Plugin, actions: PluginAction[], status: Plugin['status']): Promise<void> {
     const older = p.version > 0 ? [...p.older, { version: p.version, actions: p.actions }].slice(-10) : p.older
-    await q(`UPDATE "CoworkerPlugin" SET "actions" = $2::jsonb, "older" = $3::jsonb, "version" = "version" + 1, "seen" = NULL, "status" = $4, "statusReason" = NULL, "changedAt" = $5::timestamptz WHERE "id" = $1`, p.id, JSON.stringify(actions), JSON.stringify(older), status, new Date(this.now()).toISOString())
+    // A test of something that is gone, or no longer only reads, is no test.
+    const test = p.test && testFits(p.kind, actions, p.test) ? JSON.stringify(p.test) : null
+    await q(`UPDATE "CoworkerPlugin" SET "actions" = $2::jsonb, "older" = $3::jsonb, "version" = "version" + 1, "seen" = NULL, "status" = $4, "statusReason" = NULL, "changedAt" = $5::timestamptz, "test" = $6::jsonb WHERE "id" = $1`, p.id, JSON.stringify(actions), JSON.stringify(older), status, new Date(this.now()).toISOString(), test)
   }
 
   // The rest is for the worker only.
@@ -207,6 +272,23 @@ export class Plugins {
 
   usable(orgId: string): Promise<Plugin[]> {
     return this.cfg.db.tx((q) => q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "status" = 'on' ORDER BY "createdAt", "id"`, orgId))
+  }
+  /** For a test only: it may be switched off still. */
+  async forCheck(orgId: string, id: string): Promise<Plugin | null> {
+    return (await this.cfg.db.tx((q) => q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "organizationId" = $1 AND "id" = $2 AND "status" IN ('on','off')`, orgId, id)))[0] ?? null
+  }
+  /** How a call went, from a test or from real work. It only counts for the key and the version it was made with. */
+  async went(p: Plugin, fault: string | null, tested = false): Promise<void> {
+    const now = new Date(this.now())
+    // Once a minute is enough to know when it last answered.
+    if (!fault && !tested && p.goodAt && !p.fault && now.getTime() - p.goodAt.getTime() < 60_000) return
+    await this.cfg.db.tx(async (q) => {
+      const same = `"id" = $1 AND "version" = $2::int AND "secret" IS NOT DISTINCT FROM $3`
+      if (fault) { await q(`UPDATE "CoworkerPlugin" SET "faultAt" = $4::timestamptz, "fault" = $5 WHERE ${same}`, p.id, p.version, p.secret, now.toISOString(), fault.slice(0, 300)); return }
+      await q(`UPDATE "CoworkerPlugin" SET "goodAt" = $4::timestamptz, "faultAt" = NULL, "fault" = NULL WHERE ${same}`, p.id, p.version, p.secret, now.toISOString())
+      const on = tested ? await q(`UPDATE "CoworkerPlugin" SET "status" = 'on', "onWhenGood" = false, "changedAt" = $4::timestamptz WHERE ${same} AND "status" = 'off' AND "onWhenGood" RETURNING "id"`, p.id, p.version, p.secret, now.toISOString()) : []
+      if (on.length === 1) await appendRecord(q, { orgId: p.organizationId, event: 'tool-on', jobId: null, actorId: 'gate', summary: `${p.name}: its test gave a good answer` }, now)
+    })
   }
   waiting(): Promise<Plugin[]> {
     return this.cfg.db.tx((q) => q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "status" = 'checking' ORDER BY "createdAt" LIMIT 5`))

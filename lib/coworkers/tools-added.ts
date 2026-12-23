@@ -30,6 +30,21 @@ function answersFor(kept: unknown, answers: Record<string, Record<string, unknow
   return { asked: asked.data, answers }
 }
 
+/** A good answer is written down, and so is a refused key: the admin who can repair it is not the person who meets it. */
+async function telling<R>(plugins: Plugins, p: Plugin, call: () => Promise<R>): Promise<R> {
+  let r: R
+  try {
+    r = await call()
+  } catch (e) {
+    if (e instanceof NotDoneError && KEY_FAULTS.includes(e.message)) await plugins.went(p, e.message)
+    throw e
+  }
+  // The call was made: a fault while writing this down must not turn a sent thing into "failed".
+  await plugins.went(p, null).catch(() => undefined)
+  return r
+}
+const KEY_FAULTS: readonly string[] = ['key-refused', 'key-cannot-be-opened', 'account-needs-connecting-again']
+
 export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): ToolDef[] {
   const pick = async (a: Use, c: ToolContext, risk: 'R' | 'C' | 'S' | 'X'): Promise<{ p: Plugin; action: PluginAction }> => {
     const p = (await o.plugins.usable(c.orgId)).find((x) => x.id === a.tool.id && x.kind !== 'social')
@@ -50,7 +65,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
       const checked = argsOf(action.schema)!.safeParse(a.details)
       if (!checked.success) throw new NotDoneError(`wrong details: ${checked.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'all'}: ${i.message}`).join('; ')}`.slice(0, 300))
       const given = a.answers ? answersFor(await o.plugins.askedBefore(c.orgId, c.jobId, { tool: a.tool, action: a.action, details: a.details }), a.answers) : undefined
-      const text = await callPlugin(p, action, a.details, {
+      const text = await telling(o.plugins, p, () => callPlugin(p, action, a.details, {
         given, fetcher: o.fetcher, signal: c.signal, idempotencyKey: c.idempotencyKey,
         check: async (now) => {
           const changed = changedActions(p.actions, now.actions)
@@ -58,7 +73,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
           await o.plugins.looked(p, now.actions, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed', now.notes)
           throw new NotDoneError('tool-changed')
         },
-      })
+      }))
       return { result: { answer: text }, label: 'private', outsideText: true }
     },
   })
