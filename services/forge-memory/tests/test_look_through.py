@@ -1,0 +1,89 @@
+"""Looking through the library without searching: what we hold, the headings of a paper, its pages, and exact words."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("psycopg")
+
+from test_paper_cards import Papers, part  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def lib(settings, library) -> Papers:
+    return Papers(settings, library)
+
+
+@pytest.fixture(scope="module")
+def shelf(lib):
+    class Shelf:
+        state = lib.place("Look state")
+        other = lib.place("Look other state")
+
+        def __init__(self) -> None:
+            with lib.login("loader") as con:
+                self.town = con.execute("SELECT add_place('Look town', %s, 'made up')", (self.state,)).fetchone()[0]
+            self.old = lib.add(self.state, "look rules", "main", "2014-01-01", 5)
+            self.new = lib.add(self.state, "look rules", "main", "2024-01-01", 5)
+            self.draft = lib.add(self.state, "look rules", "main", "2026-01-01", 5, stage="draft")
+            self.town_rule = lib.add(self.town, "town rules", "main", "2020-01-01", 5)
+            self.away = lib.add(self.other, "away rules", "main", "2020-01-01", 5)
+            self.chat = lib.login("chat")
+
+        def seal(self, *names: str) -> str:
+            with lib.login("app") as con:
+                return con.execute("SELECT make_pass(%s, 5)", (list(names or ("user:1", "group:everyone")),)).fetchone()[0]
+
+        def ask(self, words: str, *more, names=()) -> list[tuple]:
+            return self.chat.execute(f"SELECT * FROM {words}", (self.seal(*names), *more)).fetchall()
+
+        def part(self, title: str) -> int:
+            return next(row[0] for row in self.ask("list_papers(%s, %s)", self.state) if row[1] == title)
+
+    one = Shelf()
+    yield one
+    one.chat.close()
+
+
+def test_every_paper_of_a_place_is_listed_with_its_standing(shelf):
+    papers = {row[1]: row[5] for row in shelf.ask("list_papers(%s, %s)", shelf.state)}
+    assert papers == {"look rules 2024-01-01": "latest", "look rules 2014-01-01": "replaced", "look rules 2026-01-01": "draft", "town rules 2020-01-01": "latest"}
+
+
+def test_a_town_sees_its_own_papers_first_and_never_those_of_another_state(shelf):
+    papers = [row[1] for row in shelf.ask("list_papers(%s, %s)", shelf.town)]
+    assert papers[0] == "town rules 2020-01-01" and "away rules 2020-01-01" not in papers and "look rules 2024-01-01" in papers
+
+
+def test_someone_without_rights_sees_no_paper_no_heading_no_page_and_no_word(shelf):
+    part = shelf.part("look rules 2024-01-01")
+    for words, more in (("list_papers(%s, %s)", (shelf.state,)), ("paper_contents(%s, %s)", (part,)), ("pieces_on(%s, %s, 1, 5)", (part,)),
+                        ("pieces_with(%s, %s, %s)", (shelf.state, ["clause"]))):
+        assert shelf.ask(words, *more, names=("user:9",)) == []
+
+
+def test_pages_are_opened_in_order_and_never_beyond_the_paper(shelf):
+    ids = [row[0] for row in shelf.ask("pieces_on(%s, %s, 2, 99)", shelf.part("look rules 2024-01-01"))]
+    rows = shelf.ask("open_rules(%s, %s, %s)", ids, shelf.state)
+    assert [row[2] for row in sorted(rows, key=lambda row: ids.index(row[0]))] == [2, 3, 4, 5]
+
+
+def test_exact_words_are_found_only_in_papers_that_count(shelf):
+    ids = [row[0] for row in shelf.ask("pieces_with(%s, %s, %s)", shelf.state, ["clause 3", "of"])]
+    files = {row[1] for row in shelf.ask("open_rules(%s, %s, %s)", ids, shelf.state)}
+    assert files == {shelf.new, shelf.town_rule}
+
+
+def test_a_percent_sign_or_an_empty_word_is_no_way_to_get_everything(shelf):
+    assert shelf.ask("pieces_with(%s, %s, %s)", shelf.state, ["%%"]) == []
+    for words in ([], [""], [" ", "clause"], None):
+        with pytest.raises(Exception, match="which words"):
+            shelf.ask("pieces_with(%s, %s, %s)", shelf.state, words)
+
+
+def test_the_headings_of_a_paper_come_with_their_pages(shelf, lib):
+    place = lib.place("Look heading state")
+    paper = lib.paper(4, {1: "Open spaces", 2: "Open spaces", 3: "Parking"})
+    lib.sort(paper, part(place, "heading rules", "main", "2021-01-01", 4))
+    known = shelf.ask("list_papers(%s, %s)", place)[0][0]
+    assert shelf.ask("paper_contents(%s, %s)", known) == [(1, "Open spaces", "1"), (3, "Parking", "3")]

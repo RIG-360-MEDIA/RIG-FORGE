@@ -16,7 +16,7 @@ USABLE = {"latest", "change"}
 
 
 class Papers(Library):
-    def paper(self, pages: int = 10) -> str:
+    def paper(self, pages: int = 10, headings: dict[int, str] | None = None) -> str:
         """A read paper with one clause per page: clause 1 on page 1, clause 2 on page 2, and so on."""
         file_hash = f"cardpaper{next(COUNT)}"
         with self.login("loader") as con:
@@ -29,8 +29,8 @@ class Papers(Library):
                                   (file_hash, pages)).fetchone()[0]
             for page in range(1, pages + 1):
                 con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, %s, 'text')", (reading, page))
-                piece = con.execute("INSERT INTO piece (reading_id, seq, kind, body, clause_key) VALUES (%s, %s, 'clause', %s, %s) RETURNING id",
-                                    (reading, page, f"clause {page} of {file_hash}", str(page))).fetchone()[0]
+                piece = con.execute("INSERT INTO piece (reading_id, seq, kind, body, clause_key, heading) VALUES (%s, %s, 'clause', %s, %s, %s) RETURNING id",
+                                    (reading, page, f"clause {page} of {file_hash}", str(page), (headings or {}).get(page))).fetchone()[0]
                 con.execute("INSERT INTO piece_place (piece_id, page) VALUES (%s, %s)", (piece, page))
             con.execute("SELECT use_reading(%s)", (reading,))
         return file_hash
