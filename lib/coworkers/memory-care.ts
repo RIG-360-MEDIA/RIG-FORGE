@@ -1,14 +1,16 @@
-/** What memory needs done by itself, a little at a time, by the worker: forgotten things wiped from jobs that ended, and a card for each. */
+/** What memory needs done by itself, a little at a time, by the worker: forgotten things wiped from jobs that ended, a card for each, and learning from a talk when nobody needs the model. */
 import type { CoworkerDb } from './db'
 import { makeCards } from './memory-card'
+import { learnOnce, type LearnConfig } from './memory-learn'
 import { wipeJobs } from './memory-wipe'
 
-export interface CareConfig { db: CoworkerDb; now?: () => number }
+export interface CareConfig extends Partial<Pick<LearnConfig, 'notes' | 'ask' | 'lookMs'>> { db: CoworkerDb; now?: () => number }
 
 export function memoryCare(cfg: CareConfig): () => Promise<void> {
   const now = cfg.now ?? Date.now
   return async () => {
     await wipeJobs(cfg.db, now)
     await makeCards(cfg.db)
+    if (cfg.notes && cfg.ask) await learnOnce({ db: cfg.db, notes: cfg.notes, ask: cfg.ask, now, lookMs: cfg.lookMs })
   }
 }

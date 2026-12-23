@@ -11,6 +11,7 @@ import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import { atMessage, momentNote } from './memory-moment'
+import { partsOf } from './memory-typed'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
@@ -26,7 +27,7 @@ export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'emp
 
 class NoFiles extends Error {}
 
-export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = []): Promise<SayResult> {
+export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = [], /** Which parts were typed, as the page saw it. */ parts?: unknown): Promise<SayResult> {
   const text = raw.trim()
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
   return db.tx(async (q): Promise<SayResult> => {
@@ -45,6 +46,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     const messageId = await addMessage(q, who.orgId, jobId, 'person', text, null, now, drops)
     if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
     await rememberKnown(q, who.orgId, jobId, typedAddresses(text))
+    if (parts !== undefined) await q(`UPDATE "CoworkerMessage" SET "parts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, messageId, JSON.stringify(partsOf(raw, parts)))
     await atMessage(q, who, jobId, messageId, text, now)
     await q(
       `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,

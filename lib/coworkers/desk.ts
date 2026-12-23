@@ -44,7 +44,7 @@ const line = (j: JobDb, nameOf: NameOf): JobLine => ({ id: j.id, goal: j.goal, c
 /** This job and every helper under it. */
 const TREE = `WITH RECURSIVE tree AS (
   SELECT "id","coworkerId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
-  UNION SELECT c."id", c."coworkerId" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
+  UNION SELECT c."id", c."coworkerId" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1 AND NOT c."quiet")`
 
 export class Desk {
   private readonly now: () => number

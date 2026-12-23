@@ -11,6 +11,7 @@ import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { shownFor } from './shown'
 import { stepWords } from './step-words'
+import { partsOf } from './memory-typed'
 import { skillFor } from './skills'
 
 export const MAX_GOAL = 8000
@@ -22,7 +23,7 @@ export const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
 
 export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'too-many-jobs' | 'empty' | 'files-not-found'
 export type StartResult = { ok: true; id: string } | { ok: false; why: StartFailure }
-export interface StartInput { goal: string; coworkerId: string; modelId: string; projectId?: string | null; skillId?: string | null; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; turn?: { scheduleId: string; dueAt: Date } }
+export interface StartInput { goal: string; coworkerId: string; modelId: string; projectId?: string | null; skillId?: string | null; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; /** Which parts of the goal were typed, as the page saw it. */ parts?: unknown; turn?: { scheduleId: string; dueAt: Date } }
 
 /** Forge's own rule for projects: its people, its lead, and the firm's admins. */
 export async function mayWorkOn(q: Query, who: Person, projectId: string): Promise<boolean> {
@@ -61,6 +62,7 @@ export async function startJob(q: Query, who: Person, input: StartInput, now: Da
     id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public')), JOB_STEPS,
     input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill ? `${skill.name}\n${skill.steps}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, skill?.fromOutside ?? shown !== null, input.planFirst ? 'asked' : null,
   )
+  if (input.parts !== undefined) await q(`UPDATE "CoworkerJob" SET "goalParts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, JSON.stringify(partsOf(input.goal, input.parts)))
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
   await rememberKnown(q, who.orgId, id, typedAddresses(goal))
   await appendRecord(q, { orgId: who.orgId, event: input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)

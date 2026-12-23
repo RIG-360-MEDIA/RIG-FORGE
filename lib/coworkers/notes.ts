@@ -8,9 +8,10 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerDb, Query } from './db'
 import { datesIn, dayOf, spanOf } from './memory-dates'
 import { forgetNote, mayLearn, placesOf, type NotePlaces } from './memory-forget'
-import { CARD, CARD_CHARS, nearNotes, overPins, type NearNote } from './memory-near'
+import { CARD, CARD_CHARS, nearNotes, overPins, sameFact, shareWord, type NearNote } from './memory-near'
 import { neverLearn } from './memory-never'
 import { rank, subjectOf } from './memory-pick'
+import { saidIn } from './memory-typed'
 import { areaOf, goesOut, isDelicate, isRule, type Area } from './memory-rules'
 import { soundOf } from './memory-sound'
 import { wipeJobs } from './memory-wipe'
@@ -63,6 +64,11 @@ export class Notes {
 
   async isAdmin(who: Person): Promise<boolean> { return this.cfg.db.tx((q) => isAdmin(q, who)) }
   async memoryOn(who: Person): Promise<boolean> { return this.cfg.db.tx((q) => memoryOn(q, who)) }
+  /** Learning by itself after a talk. Remembering what the person or a coworker writes down stays as it is. */
+  async setLearning(who: Person, on: boolean): Promise<void> {
+    await this.cfg.db.tx((q) => q(`INSERT INTO "CoworkerPerson" ("organizationId","userId","learnOn") VALUES ($1,$2,$3::boolean) ON CONFLICT ("organizationId","userId") DO UPDATE SET "learnOn" = $3::boolean`, who.orgId, who.userId, on))
+  }
+  learning(who: Person): Promise<boolean> { return this.cfg.db.tx((q) => learnOn(q, who)) }
   async setMemory(who: Person, on: boolean): Promise<void> {
     await this.cfg.db.tx((q) => q(`INSERT INTO "CoworkerPerson" ("organizationId","userId","memoryOn") VALUES ($1,$2,$3::boolean) ON CONFLICT ("organizationId","userId") DO UPDATE SET "memoryOn" = $3::boolean`, who.orgId, who.userId, on))
   }
@@ -115,6 +121,32 @@ export class Notes {
       if (old && own && old.text === tidy(a.text)) return { ok: true, id: old.id, status: 'kept' }
       const text = this.kind === 'fact' ? datesIn(a.text, new Date(this.now())).text : a.text
       return this.put(q, who, { ...a, text: text.length <= MAX_NOTE ? text : a.text, useWhen: a.useWhen ?? null, jobId: who.jobId, fromOutside: outside, status: own && learn === 'yes' && old?.writtenBy !== 'person' ? 'kept' : 'proposed', writtenBy: 'coworker', ends: true, replaces: named?.id })
+    })
+  }
+
+  /**
+   * Found by the program after a talk (M9), with the person's own words as proof. It takes the place of a note only when
+   * that has the same name and was not typed by the person; anything less sure waits for them, old and new side by side.
+   */
+  async learned(who: Person & { jobId: string }, a: { topic: string; text: string; quote: string; saidAt: Date; pasted: boolean; corrects: boolean; projectId: string | null; most: number }): Promise<'kept' | 'asked' | 'known' | 'no'> {
+    return this.cfg.db.tx(async (q) => {
+      if (!(await learnOn(q, who))) return 'no'
+      const today = new Date(this.now() - 86_400_000).toISOString()
+      const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "writtenBy" = 'learned' AND "createdAt" > $3::timestamptz`, who.orgId, who.userId, today)
+      if (Number(n!.n) >= a.most) return 'no'
+      const place = { scope: a.projectId ? 'project' as const : 'me' as const, projectId: a.projectId }
+      if (a.projectId && isDelicate(`${a.topic} ${a.text}`)) return 'no'
+      const learn = await mayLearn(q, who, { ...a, ...place, typed: await typedIn(q, who) })
+      if (learn === 'no') return 'no'
+      const all = await this.like(q, who, place)
+      const waits = await q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = 'fact' AND "status" = 'proposed' LIMIT 500`, who.orgId, who.userId)
+      const same = all.find((x) => x.topic.toLowerCase() === a.topic.toLowerCase())
+      const near = nearNotes(a.topic, a.text, all)[0]
+      if ([...all, ...waits].some((x) => sameFact(x.text, a.text))) return 'known'
+      const old = same ?? all.find((x) => x.id === near?.id)
+      const sure = !a.pasted && learn === 'yes' && !a.projectId && (!old || (old === same && old.writtenBy !== 'person' && (a.corrects || shareWord(old.text, a.text))))
+      const r = await this.put(q, who, { ...place, topic: a.topic, text: a.text, status: sure ? 'kept' : 'proposed', fromOutside: a.pasted, source: null, jobId: who.jobId, useWhen: null, writtenBy: 'learned', quote: a.quote, saidAt: a.saidAt, ends: true, replaces: old && old !== same ? old.id : undefined })
+      return !r.ok ? 'no' : r.status === 'kept' ? 'kept' : 'asked'
     })
   }
 
@@ -316,6 +348,10 @@ async function mayAccept(q: Query, who: Person, scope: Scope, projectId: string 
   if (scope === 'me') return true // MINE already allows only their own
   return scope === 'firm' ? isAdmin(q, who) : projectId !== null && leads(q, who, projectId)
 }
+async function learnOn(q: Query, who: Person): Promise<boolean> {
+  const [p] = await q<{ on: boolean }>(`SELECT "memoryOn" AND "learnOn" AS on FROM "CoworkerPerson" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
+  return p?.on ?? true
+}
 export async function memoryOn(q: Query, who: Person): Promise<boolean> {
   const [p] = await q<{ memoryOn: boolean }>(`SELECT "memoryOn" FROM "CoworkerPerson" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
   return p?.memoryOn ?? true
@@ -330,9 +366,7 @@ export async function usedBy(q: Query, orgId: string, jobId: string, noteIds: re
 
 /** What the person typed in this job, with when. Only that can bring back what they had forgotten. */
 async function typedIn(q: Query, who: Person & { jobId: string }): Promise<Array<{ text: string; at: Date }>> {
-  return q<{ text: string; at: Date }>(
-    `SELECT "goal" AS text, "createdAt" AS at FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL UNION ALL
-     SELECT "text", "createdAt" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, who.jobId, who.userId)
+  return (await saidIn(q, who.orgId, who.userId, who.jobId)).flatMap((m) => m.typed.map((text) => ({ text, at: m.at })))
 }
 
 const isoDay = (d: Date): string => dayOf(d)

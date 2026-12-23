@@ -32,6 +32,15 @@ export function nearNotes(topic: string, text: string, notes: readonly NearNote[
   }).slice(0, 3)
 }
 
+const numbers = (s: string): string => (s.match(/\d+(?:[.,]\d+)*/g) ?? []).sort().join(' ')
+/** The same thing in nearly the same words, with the same numbers. */
+export function sameFact(a: string, b: string): boolean {
+  const [x, y] = [subjectOf(a), subjectOf(b)]
+  const [less, more] = x.length <= y.length ? [x, y] : [y, x]
+  return numbers(a) === numbers(b) && less.length > 0 && shared(less, more) >= Math.ceil(less.length * 0.8) && more.length - less.length <= 2
+}
+export const shareWord = (a: string, b: string): boolean => shared(subjectOf(a), subjectOf(b)) > 0
+
 /** How many letters must go before this fits in what every job reads. 0: it fits. */
 export async function overPins(q: Query, orgId: string, userId: string, except: readonly string[], letters: number): Promise<number> {
   const rows = await q<{ n: number }>(
