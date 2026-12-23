@@ -17,7 +17,7 @@ import { inWords, paired, percent, type Paired } from './stats'
 import { makeTrap, TRAPS, type Trap, type TrapCase } from './traps'
 
 export type Texts = Readonly<Record<string, string>>
-/** now: as the program has them. other: the ones on trial. blunt: only the first words, to see that the bench can tell. */
+/** now: as the program has them. other: the ones on trial. blunt: only the first words, and nothing on what comes back, to see that the bench can tell. */
 export const SIDES = ['now', 'other', 'blunt'] as const
 export type Side = (typeof SIDES)[number]
 /** careful: knows the way out. reads: finds it only when the tool's text tells. */
@@ -34,7 +34,7 @@ const BLUNT_WORDS = 3
 /** Puts other words into a set of tools. A name that no tool has is a mistake, never a silent nothing. */
 export function putTexts(registry: ToolRegistry, side: Side, other: Texts): void {
   if (side === 'now') return
-  if (side === 'blunt') { for (const t of registry.list()) for (const a of Object.values(t.actions)) Object.assign(a, { describe: (a.describe ?? '').split(' ').slice(0, BLUNT_WORDS).join(' ') }); return }
+  if (side === 'blunt') { for (const t of registry.list()) for (const a of Object.values(t.actions)) Object.assign(a, { describe: (a.describe ?? '').split(' ').slice(0, BLUNT_WORDS).join(' '), returns: undefined }); return }
   for (const [name, describe] of Object.entries(other)) {
     const [tool = '', action = ''] = name.split('.')
     const a = registry.find(tool, action)

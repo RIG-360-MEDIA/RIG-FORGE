@@ -63,6 +63,7 @@ test('a question whose answer stood in the person’s own words is counted as no
     const [a] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'person' AND "status" = 'waiting'`, j.jobId)
     assert.ok(a, `a question waits before "${text}"`)
     assert.ok((await w.s.approvals.answer('firm-a', 'asha', a.id, [text])).ok)
+    await w.main.wakeAfterAnswer('firm-a', a.id)
   }
   await answer('lake house')
   await answer('Dark green')
@@ -73,7 +74,7 @@ test('a question whose answer stood in the person’s own words is counted as no
 
 test('nobody answers for sixty days: the question ends without an answer, and never with one of its choices', { skip }, async () => {
   const told: string[] = []
-  const w = await makeWorld(t, (h) => { if (h.turn === 1) return [['person.ask', { questions: [{ question: 'Which stone?', choices: ['Red granite', 'White marble'] }] }]]; told.push(h.last); return 'I leave the stone open.' }, { more: () => [personTool()] })
+  const w = await makeWorld(t, (h) => { if (h.turn === 1) return [['person.ask', { questions: [{ question: 'Which stone?', choices: ['Red granite', 'White marble'] }] }]]; if (!h.last.startsWith('Before this goes')) told.push(h.last); return 'I leave the stone open.' }, { more: () => [personTool()] })
   const j = await w.job('Order the stone')
   await w.drain()
   const [q] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'person'`, j.jobId)
@@ -86,7 +87,9 @@ test('nobody answers for sixty days: the question ends without an answer, and ne
   const [a] = await t.q<{ status: string; result: unknown }>(`SELECT "status","result" FROM "CoworkerAction" WHERE "id" = $1`, q!.id)
   assert.equal(a!.status, 'expired')
   assert.ok(!/granite|marble/i.test(JSON.stringify(a!.result)))
-  assert.ok(told.length <= 1 && !told.some((x) => /answered: *(?:Red granite|White marble)/i.test(x)), told.join())
+  assert.equal(told.length, 1, told.join())
+  assert.match(told[0]!, /did not answer in time/)
+  assert.ok(!/granite|marble/i.test(told[0]!), told[0])
   assert.deepEqual(await t.db.tx((x) => countQuestions(x, 'firm-a', ...ALWAYS)), { asked: 0, needless: 0 }, 'and it does not count as a question that was answered')
 })
 
@@ -102,6 +105,7 @@ test('the weekly lines come once, in the record, for the week that is over', { s
   await w.drain()
   const [a] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "tool" = 'person' AND "status" = 'waiting'`)
   assert.ok((await w.s.approvals.answer('firm-a', 'asha', a!.id, ['Lake House'])).ok)
+  await w.main.wakeAfterAnswer('firm-a', a!.id)
   await w.drain()
   await t.q(`UPDATE "CoworkerWouldHave" SET "createdAt" = '2026-12-16T10:00:00Z'`)
   await t.q(`UPDATE "CoworkerAction" SET "createdAt" = '2026-12-16T10:00:00Z' WHERE "tool" = 'person'`)

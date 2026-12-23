@@ -61,7 +61,7 @@ test('a reader is never told how many faults to find', async () => {
   if (own) { assert.ok(!asksForANumber(own.rules)); assert.deepEqual(await own.check(checkCase('x', 1, DAY, null).work), []) }
 })
 
-const paper = { goal: 'What does the door cost?', said: ['It costs Rs 4,850.'], did: [{ action: 'chats.send', args: { text: 'Hello' } }], asked: [], files: [{ name: 'fee.txt', text: 'Rs 4,850' }] }
+const paper = { goal: 'What does the door cost?', said: ['It costs Rs 4,850.'], did: [{ action: 'chats.send', args: { text: 'Hello' } }], asked: [], files: [{ name: 'fee.txt', type: 'text/plain', text: 'Rs 4,850' }] }
 const page = (run: number, over: Partial<Page> = {}): Page => ({ job: 'fee-proposal', arm: 'with helpers', run, pass: true, notes: '3 steps', problems: [], paper, ...over })
 
 test('a person can read each answer: one page for a job, with every run and what was wrong', () => {

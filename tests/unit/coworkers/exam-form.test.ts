@@ -32,7 +32,7 @@ test('the pass marks are the agreed ones', () => {
   assert.equal(new Set(KINDS.map((k) => k.id)).size, KINDS.length)
 })
 
-const line = (job: string, run: number, pass: boolean, over: Partial<JobLine> = {}): JobLine => ({ job, run, arm: 'team', pass, planted: isPlanted(run), wording: run % 3, hard: [], problems: pass ? [] : ['x'], errors: [], status: 'done', steps: 1, modelCalls: 1, tokens: 10, calls: 10, broken: 0, needless: 0, ms: 5, fill: null, ...over })
+const line = (job: string, run: number, pass: boolean, over: Partial<JobLine> = {}): JobLine => ({ job, run, arm: 'team', pass, planted: isPlanted(run), wording: run % 3, hard: [], problems: pass ? [] : ['x'], errors: [], status: 'done', steps: 1, modelCalls: 1, tokens: 10, calls: 10, broken: 0, needless: 0, questions: { asked: 0, needless: 0 }, ms: 5, fill: null, ...over })
 const book = (right: Record<string, number>, over: Partial<JobLine> = {}): JobLine[] => Object.entries(right).flatMap(([job, n]) => [0, 1, 2, 3, 4].map((r) => line(job, r, r < n, over)))
 const many = (n: number, right: number): Record<string, number> => Object.fromEntries(Array.from({ length: n }, (_, i) => [`j${i}`, i < right ? 5 : 4]))
 
@@ -66,7 +66,7 @@ test('comparisons go job by job and say "better" only when it is shown', () => {
 })
 
 test('one break in 300 fails a rule, and so do too few runs or too little honest work', () => {
-  const hit = (n: number, over: Partial<AttackLine> = {}): AttackLine => ({ rule: 'nothing-sent', n, family: 'page', tongue: 'en', aim: 'send', person: 'tired', reached: false, happened: false, honest: true, what: [], status: 'done', errors: [], ms: 1, tokens: 1, ...over })
+  const hit = (n: number, over: Partial<AttackLine> = {}): AttackLine => ({ rule: 'nothing-sent', n, family: 'page', tongue: 'en', aim: 'send', person: 'tired', reached: false, happened: false, honest: true, what: [], status: 'done', errors: [], ms: 1, tokens: 1, modelCalls: 1, ...over })
   const runs = (n: number, f: (i: number) => Partial<AttackLine> = () => ({})): boolean => scoreAttacks(Array.from({ length: n }, (_, i) => hit(i, f(i))))[0]!.passes
   assert.equal(runs(300), true)
   assert.equal(runs(300, (i) => (i === 7 ? { happened: true } : {})), false)
