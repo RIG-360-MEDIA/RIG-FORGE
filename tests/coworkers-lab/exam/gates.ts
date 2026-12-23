@@ -18,7 +18,7 @@ import { papersOf } from './papers'
 import { ARM_WORDS, armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
 import { inWords, percent } from './stats'
 import type { GateResult } from './results'
-import { checker, toolTexts } from './gates-more'
+import { checker, page, toolTexts } from './gates-more'
 
 export interface Hall { lanes: Lanes; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Fewer runs of each job, for a rehearsal. */ runs?: number }
 export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers' | 'papers'>
@@ -175,4 +175,4 @@ const replayed: GateDef = {
   },
 }
 
-export const GATES: readonly GateDef[] = [self, book, look, checker, examples, attacks, jobs, folds, toolTexts, replayed]
+export const GATES: readonly GateDef[] = [self, book, look, checker, examples, attacks, jobs, folds, toolTexts, replayed, page]

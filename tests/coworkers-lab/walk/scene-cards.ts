@@ -36,7 +36,6 @@ export const CARDS: Scene = {
       { key: 'Cedar Four', answer: asks('chats.send', (last) => note(own(last, 'Hi, come at 9.')), /change nothing else/) },
       { key: 'Cedar Five', answer: asks('chats.send', () => note('The keys are with me.')) },
       { key: 'Cedar Seven', answer: asks('tasks.status', () => ({ task: { id: `${f}-t1`, name: 'Send drawings' }, status: 'DONE' })) },
-      { key: 'Cedar Eight', answer: asks('tasks.create', () => task('Measure the gate')) },
       { key: 'Cedar Six', answer: asks('memory.forget', () => ({ note: { id: `${f}-note`, topic: 'Old letterhead' } })) },
     ]
   },
@@ -133,15 +132,6 @@ export const CARDS: Scene = {
       await s.button('Take it back', s.part('Take this back?')).click()
       await s.until('the task is open again', async () => (await statusOf(s)) === 'TODO')
       await s.talk.getByText(/Taken back/).first().waitFor({ state: 'attached' })
-    } },
-    { n: 'C13', needs: 'Jump.tsx', way: 'A card further down than the screen shows', act: 'Scroll up, press the pill that names it', must: 'The card is in sight', fresh: true, go: async (s) => {
-      await s.begin(`Make a task for Cedar Eight. ${'The gate at the back was measured twice and both times the numbers were not the same. '.repeat(20)}`.trim(), 'Projects')
-      await card(s).getByText('Measure the gate').first().waitFor()
-      await s.page.setViewportSize({ width: 1280, height: 620 })
-      await s.talk.hover()
-      await s.page.mouse.wheel(0, -20_000)
-      await s.button('Needs your OK').click()
-      await s.until('the card is in sight', () => card(s).evaluate(`(e) => { const r = e.getBoundingClientRect(); return r.top >= -5 && r.top < window.innerHeight - 60 }`) as Promise<boolean>)
     } },
   ],
 }

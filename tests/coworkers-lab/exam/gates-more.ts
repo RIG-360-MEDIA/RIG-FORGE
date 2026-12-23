@@ -1,4 +1,5 @@
-// More gates of the exam: the reader of finished work, and other words for the tools, tried on twelve traps.
+// More gates of the exam: the reader of finished work, other words for the tools tried on twelve traps, and the walk
+// through the real page.
 import { asksForANumber, checkCases, checkerText, examChecker, findsAlways, findsNothing, knowsFaults, ownReader, plainCheck } from './checker'
 import type { GateDef, Hall } from './gates'
 import { today, type Task } from './lane'
@@ -14,6 +15,19 @@ async function sitTraps(h: Hall, side: Side, worker: TrapWorker, seed: number): 
   return got.map((a, n) => ('line' in a ? a.line : { trap: TRAPS[tasks[n]!.i]!.id, run: tasks[n]!.run, side, right: false, rounds: 0, calls: 0, wrongCalls: 0, tokens: 0, ms: 0, problems: [], errors: [a.error.slice(0, 200)] }))
 }
 export const TRAP_SEED = 41
+
+/** The page needs a real browser and the whole app, so its parts are loaded only when this gate runs. */
+export const page: GateDef = {
+  id: 'page', title: 'Every numbered thing a person can do on the real page',
+  run: async (h) => {
+    const [{ pageCode }, { SCENES }, { listWithStates, walkText }, { walk }] = await Promise.all([import('../walk/controls'), import('../walk/lines'), import('../walk/result'), import('../walk/walker')])
+    const r = await walk({ scenes: SCENES, code: pageCode(), port: 3216, shots: null, atOnce: WALKERS, say: (l) => h.say(l) })
+    const of = (s: string): number => r.lines.filter((l) => l.state === s).length
+    return { ok: r.ok, text: walkText(r), papers: { 'the-list.txt': `${listWithStates(r)}\n` }, numbers: { works: of('ok'), failed: of('failed') + of('not reached'), 'waits for a part': of('waits'), 'without a number': r.unused.length + r.untried.length } }
+  },
+}
+/** More at once make the app so slow that a line fails for that alone. */
+const WALKERS = 3
 
 export const checker: GateDef = {
   id: 'checker', title: 'The reader of finished work: 24 papers with one fault, 24 sound ones',
