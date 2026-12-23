@@ -21,7 +21,7 @@ import { realModel, type RealModel } from './model'
 import { isOwnName, ownModel, WrongSetting } from './own'
 import { notReady, sizeOf, standIn } from './rehearse'
 import { keepPages, keepResult, lastResult, type ExamResult, type GateResult } from './results'
-import { noOtherSettings } from './own-settings'
+import { noOtherSettings, officeWorks } from './own-settings'
 import { clean } from './secret'
 import { settings, type Settings } from './settings'
 import { SoFar } from './so-far'
@@ -120,7 +120,7 @@ async function main(): Promise<number> {
   const s = settings()
   if (s.model && !hasPg) throw new WrongSetting('COWORKERS_TEST_DATABASE_URL must be a throwaway database at 127.0.0.1')
   // This computer is somebody's desk: everything else goes first. Not the very lowest rank: on a busy desk that gets no turn at all. The key is read, so no program started from here gets it.
-  if (s.model?.own) { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); delete process.env.DGX_API_KEY; await noOtherSettings(PG_URL) }
+  if (s.model?.own) { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); delete process.env.DGX_API_KEY; await noOtherSettings(PG_URL); await officeWorks() }
   if (s.rehearse) { const r = await rehearse(s, aloud); process.stdout.write(`\n${r.text}`); return r.ready ? 0 : 1 }
   try {
     const { result, text, file } = await runExam(s)

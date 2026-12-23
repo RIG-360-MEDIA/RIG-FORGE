@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { isDown, markDown, places, watched } from '../../coworkers-lab/exam/line-down'
 import { realModel } from '../../coworkers-lab/exam/model'
 import { dgxLines, ownModel } from '../../coworkers-lab/exam/own'
-import { noOtherSettings } from '../../coworkers-lab/exam/own-settings'
+import { noOtherSettings, officeWorks } from '../../coworkers-lab/exam/own-settings'
 import { clean, keepSecret } from '../../coworkers-lab/exam/secret'
 import { settings } from '../../coworkers-lab/exam/settings'
 import { keyOf, SoFar } from '../../coworkers-lab/exam/so-far'
@@ -85,6 +85,12 @@ test('the settings of the real program never come along with the database client
   await noOtherSettings('postgres://x@127.0.0.1:1/x', env, loads({}))
   await assert.rejects(noOtherSettings('postgres://x@127.0.0.1:1/x', env, loads({ DATABASE_URL: 'the-live-one', SMTP_PASS: 'very-secret' })), (e: unknown) => e instanceof Error && /loaded 2 settings/.test(e.message) && !/live-one|very-secret|SMTP/.test(e.message))
   assert.deepEqual(env, { COWORKERS_EXAM_MODEL: 'dgx' }, 'and they are gone again')
+})
+
+test('the exam does not begin where no documents can be made', async () => {
+  await officeWorks()
+  await assert.rejects(officeWorks({ open: async () => ({ ok: false, why: 'cannot-be-opened' }) }), /no word file can be made here \(cannot-be-opened\)/)
+  await assert.rejects(officeWorks({ open: async (w) => ({ ok: true, value: w.do === 'make' ? { bytes: new Uint8Array(3) } : { text: '' } }) }), /it came back empty/)
 })
 
 test('a key is taken out in every form it may come back in', () => {

@@ -2,6 +2,7 @@
 // yes, look-back, record. Only the world outside, the model and the person are played. Then it looks at how things stand.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 
 import { Approvals } from '../../../lib/coworkers/approvals'
@@ -67,7 +68,8 @@ export interface Sat { pass: boolean; hard: string[]; problems: string[]; status
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
 export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
-export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }
+/** The packages may lie behind a link, and the box looks at where a file really is. */
+export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.resolve(p, '*'), path.join(realpathSync(p), '*')]) }
 export const MODEL = 'exam'
 const VERSION = programVersion()
 const USER = { name: 'Asha', role: 'ADMIN' }
