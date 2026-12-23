@@ -1,0 +1,40 @@
+"""The places papers are for: the country, its states, and every town or authority an official paper names."""
+
+from __future__ import annotations
+
+import re
+
+import psycopg
+from rapidfuzz import fuzz
+
+COUNTRY = "India"
+STATES = (
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand",
+    "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan",
+    "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
+)
+SAID_IN = "list of states and union territories, Government of India"
+TOWN_WORDS = re.compile(r"\b(?:municipal|corporation|council|committee|city|town|area|areas|limits|within|the|of|nagar\s+nigam|nagar\s+parishad)\b", re.I)
+
+
+def add_states(con: psycopg.Connection) -> dict[str, int]:
+    """Safe to run again: a place that is known is given back, not made twice."""
+    country = con.execute("SELECT add_place(%s, NULL, %s)", (COUNTRY, SAID_IN)).fetchone()[0]
+    return {name: con.execute("SELECT add_place(%s, %s, %s)", (name, country, SAID_IN)).fetchone()[0] for name in STATES}
+
+
+def short_name(place: str) -> str:
+    """ "Aizawl Municipal Corporation area" and "Aizawl" are one place. A development authority is a place of its own."""
+    return " ".join(TOWN_WORDS.sub(" ", place).replace(",", " ").split()).strip(" .-") or place.strip()
+
+
+def find_place(name: str, state: str, known: dict[str, int]) -> tuple[int | None, str]:
+    """The known place with this name, or no number and the short name to add. An empty name is the whole state."""
+    wanted = short_name(name)
+    if not wanted or wanted.lower() in (state.lower(), f"state {state.lower()}", f"whole state {state.lower()}", "whole state", "all towns"):
+        return known[state], state
+    for there, number in known.items():
+        if there.lower() == wanted.lower() or (len(wanted) > 5 and fuzz.ratio(there.lower(), wanted.lower()) >= 90):
+            return number, there
+    return None, wanted

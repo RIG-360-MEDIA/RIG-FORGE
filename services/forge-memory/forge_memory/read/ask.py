@@ -1,0 +1,69 @@
+"""Questions to our own model on our own server. Answers come back in a fixed form, or not at all."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+
+class NoAnswer(RuntimeError):
+    """The model gave nothing usable. The caller must treat that as "not sure", never as "no"."""
+
+
+class Model(Protocol):
+    name: str
+
+    def ask(self, system: str, question: str, form: dict[str, Any], *, longest: int = 1500) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class OwnModel:
+    """A llama.cpp server. No paid service is ever called from here."""
+
+    url: str
+    name: str
+    wait: float = 300.0
+    patience: float = 0.0  # seconds to wait for a model that is away, because another product has the graphics card
+
+    @classmethod
+    def from_env(cls) -> OwnModel:
+        return cls(os.environ["FORGE_MODEL_URL"].rstrip("/"), os.environ.get("FORGE_MODEL_NAME", "own-model"),
+                   patience=float(os.environ.get("FORGE_MODEL_PATIENCE", "0")))
+
+    def ask(self, system: str, question: str, form: dict[str, Any], *, longest: int = 1500) -> dict[str, Any]:
+        body = {
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": question}],
+            "temperature": 0, "seed": 1, "max_tokens": longest, "cache_prompt": True,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": form}},
+        }
+        request = urllib.request.Request(f"{self.url}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        until = time.monotonic() + self.patience
+        while True:
+            try:
+                with urllib.request.urlopen(request, timeout=self.wait) as reply:
+                    choice = json.load(reply)["choices"][0]
+                break
+            except urllib.error.HTTPError as problem:
+                if problem.code != 503 or time.monotonic() > until:  # 503: still loading
+                    raise NoAnswer(f"the model refused: {problem.code}") from problem
+            except TimeoutError as problem:
+                raise NoAnswer("the model took too long") from problem
+            except (OSError, http.client.HTTPException) as problem:
+                if time.monotonic() > until:
+                    raise NoAnswer(f"no model there: {type(problem).__name__}") from problem
+            except (KeyError, IndexError, ValueError) as problem:
+                raise NoAnswer(f"{type(problem).__name__}: {problem}") from problem
+            time.sleep(5)
+        if choice.get("finish_reason") == "length":
+            raise NoAnswer("the answer was cut off")
+        try:
+            return json.loads(choice["message"]["content"])
+        except (KeyError, TypeError, ValueError) as problem:
+            raise NoAnswer("the answer is not in the asked form") from problem

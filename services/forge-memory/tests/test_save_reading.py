@@ -94,3 +94,15 @@ def test_search_entries_name_the_law_and_the_clause(lib, paper):
         bodies = [r[0] for r in con.execute("SELECT w.body FROM view w JOIN piece p ON p.id = w.piece_id JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s", (paper,))]
     assert all(b.startswith("Made up town | Made up rules 2020") for b in bodies)
     assert any("Plot area = 200 to 299; Front (m) = 2.5" in b for b in bodies)
+
+
+def test_a_new_card_renews_the_entries_and_a_file_with_two_papers_has_two_labels(lib, paper):
+    with lib.login("worker") as con:
+        save.save_reading(con, paper, PAGES, pieces())
+        save.make_views(con, paper, label="old name")
+        made = save.make_views(con, paper, label={1: "Town | Rules", 2: "Town | Rules | change"})
+    with admin(lib.settings, lib.database) as con:
+        rows = con.execute("SELECT w.kind, w.body FROM view w JOIN piece p ON p.id = w.piece_id JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s",
+                           (paper,)).fetchall()
+    assert made == len(rows) == 5 and not any("old name" in body for _, body in rows)
+    assert all(body.startswith("Town | Rules | change") == (kind != "text") for kind, body in rows)

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .cut import DIGITS, Piece
+from .cut import DIGITS, Piece, cut_rows_from_body
 from .numbers import UNCLEAR
 from .paper import READER, READER_VERSION, Page
 
@@ -104,26 +105,38 @@ def _save_tables(con: psycopg.Connection, reading: int, pieces: Sequence[Piece],
                 for r, row in enumerate(table.body, 1) for c, cell in enumerate(row) if cell.strip()])
 
 
-def make_views(con: psycopg.Connection, file_hash: str, *, label: str) -> int:
-    """Search entries of the reading in use. Each one names the place and the law, so a bare clause can still be found."""
-    from .cut import cut_rows_from_body
+def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[int, str]) -> int:
+    """Search entries of the reading in use. Each one names the place and the law, so a bare clause can still be found.
 
+    label: one for the whole file, or one per first page when a file holds several papers. Old entries go in the same step."""
+    labels = {1: label} if isinstance(label, str) else dict(label)
     with con.transaction():
         con.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", VIEW_RECIPE)
         recipe = con.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", VIEW_RECIPE).fetchone()[0]
-        rows = con.execute("SELECT p.id, p.kind, coalesce(p.heading, ''), p.body, p.lang FROM piece p JOIN reading r ON r.id = p.reading_id "
-                           "WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
-        entries = []
-        for piece, kind, heading, body, lang in rows:
-            top = " | ".join(part for part in (label, heading) if part)
-            if kind == "table":
-                entries.append((piece, "table", f"{top}\n{body[:1500]}", lang, recipe))
-                entries.extend((piece, "row", f"{top}\n{words}", lang, recipe) for words in cut_rows_from_body(body))
-            else:
-                entries.append((piece, "text", f"{top}\n{body}", lang, recipe))
-        made = 0
-        for piece, kind, body, lang, used in entries:
-            made += con.execute(
-                "INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (piece, kind, body, hashlib.sha256(body.encode("utf8")).hexdigest(), lang, used)).rowcount
-    return made
+        rows = con.execute(
+            "SELECT p.id, p.kind, coalesce(p.heading, ''), p.body, p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id) "
+            "FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
+        entries = [(piece, kind, body, hashlib.sha256(body.encode("utf8")).hexdigest(), lang, recipe)
+                   for row in rows for piece, kind, body, lang in _entries(row, labels)]
+        there = {tuple(r) for r in con.execute(
+            "SELECT w.piece_id, w.kind, w.body_hash FROM view w JOIN piece p ON p.id = w.piece_id JOIN reading r ON r.id = p.reading_id "
+            "WHERE r.hash = %s AND r.live", (file_hash,))}
+        if there == {(piece, kind, body_hash) for piece, kind, _, body_hash, _, _ in entries}:
+            return 0
+        con.execute("SELECT drop_views(%s)", (file_hash,))
+        with con.cursor() as cur:
+            cur.executemany("INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s) "
+                            "ON CONFLICT DO NOTHING", entries)
+    return len({entry[:2] + entry[3:4] for entry in entries})
+
+
+def _entries(row: Sequence[Any], labels: Mapping[int, str]) -> Iterator[tuple[int, str, str, str]]:
+    piece, kind, heading, body, lang, page = row
+    label = next((labels[first] for first in sorted(labels, reverse=True) if first <= (page or 1)), "")
+    top = " | ".join(part for part in (label, heading) if part)
+    if kind != "table":
+        yield piece, "text", f"{top}\n{body}", lang
+        return
+    yield piece, "table", f"{top}\n{body[:1500]}", lang
+    for words in cut_rows_from_body(body):
+        yield piece, "row", f"{top}\n{words}", lang
