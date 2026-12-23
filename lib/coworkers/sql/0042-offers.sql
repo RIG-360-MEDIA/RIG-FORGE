@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS "CoworkerOffer" (
   "id"             text        NOT NULL PRIMARY KEY,
   "organizationId" text        NOT NULL,
   "userId"         text        NOT NULL,
-  "kind"           text        NOT NULL CHECK ("kind" IN ('work','goal-met','skill','skill-change','skill-keep','skill-unused','wording')),
+  "kind"           text        NOT NULL CHECK ("kind" IN ('work','goal-met','skill','skill-change','skill-keep','skill-unused','wording','book')),
   -- Where it comes from. The thing itself, not its title: the same mail in other words is still the same mail.
   "jobId"          text,
   "scheduleId"     text,

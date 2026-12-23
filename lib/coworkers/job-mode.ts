@@ -12,6 +12,8 @@ export const SUGGEST = 'person.suggest'
 export const HAND_ON = 'standing.notes'
 /** Only in a job Forge started to find better words for a repeating one. Its only effect is a card. */
 export const WORDING = 'standing.wording'
+/** Only in a job that learns a document. */
+const BOOK: readonly string[] = ['library.next', 'library.write']
 /** Its own plan, its own helpers and its own notes: nothing the person would see change. */
 const INSIDE = ['plan.', 'team.', 'standing.']
 /** Drafts that stay in the job. Anything not named here is held back in a trial. */
@@ -38,10 +40,13 @@ export const HELD_WORDS: Readonly<Record<HeldBack, string>> = {
 }
 
 export interface ModeJob { mode: JobMode | null; scheduleId: string | null; parentJobId: string | null; standing?: unknown }
-const looksAtWords = (s: unknown): boolean => typeof s === 'object' && s !== null && 'kind' in s && s.kind === 'wording'
+const isKind = (s: unknown, kind: string): boolean => typeof s === 'object' && s !== null && 'kind' in s && s.kind === kind
+const looksAtWords = (s: unknown): boolean => isKind(s, 'wording')
 /** Tools that could never run in this job, or make no sense in it, are not shown. The gate would refuse them anyway. */
 export function fits(job: ModeJob, name: string, risk: Risk | undefined): boolean {
-  if (job.parentJobId) return !name.startsWith('standing.') && name !== SUGGEST
+  if (job.parentJobId) return !name.startsWith('standing.') && name !== SUGGEST && !BOOK.includes(name)
+  // Learning a document needs these two and nothing else.
+  if (BOOK.includes(name) || isKind(job.standing, 'book')) return BOOK.includes(name) && isKind(job.standing, 'book')
   if (name === WORDING || (name === SUGGEST && looksAtWords(job.standing))) return name === WORDING && looksAtWords(job.standing)
   // In a trial it may reach for a send: that it would do so is part of what is tried out.
   if (job.mode !== 'trial' && heldBack(job.mode, risk ?? 'X', name) !== null) return false

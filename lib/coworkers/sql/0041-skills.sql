@@ -143,3 +143,55 @@ CREATE TABLE IF NOT EXISTS "CoworkerSkillTrial" (
 CREATE INDEX IF NOT EXISTS "CoworkerSkillTrial_note" ON "CoworkerSkillTrial" ("organizationId","userId","noteId","at");
 -- The program has looked whether something can be learned from this job. Once is enough.
 ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "learnedAt" timestamptz;
+
+-- Documents that were learned: a bylaw, a standard, tender conditions. Read once, chapter by chapter, and looked up later.
+CREATE TABLE IF NOT EXISTS "CoworkerBook" (
+  "id"             text        NOT NULL PRIMARY KEY,
+  "organizationId" text        NOT NULL,
+  -- Who asked for it. A document for the firm is taken into use by an admin.
+  "userId"         text        NOT NULL,
+  "scope"          text        NOT NULL CHECK ("scope" IN ('me','firm')),
+  "name"           text        NOT NULL,
+  "useWhen"        text        NOT NULL,
+  "fileName"       text        NOT NULL,
+  "fileId"         text,
+  "pages"          integer     NOT NULL DEFAULT 0,
+  -- false: the file has no pages, so its text is counted in pieces.
+  "realPages"      boolean     NOT NULL DEFAULT true,
+  "state"          text        NOT NULL DEFAULT 'reading' CHECK ("state" IN ('reading','check','in-use','off','stuck')),
+  "why"            text,
+  "coworkerId"     text        NOT NULL,
+  "modelId"        text        NOT NULL,
+  -- The job that reads now, and how often a job got nothing done.
+  "jobId"          text,
+  "idleRuns"       smallint    NOT NULL DEFAULT 0,
+  "readTries"      smallint    NOT NULL DEFAULT 0,
+  "takenAt"        timestamptz,
+  "waitUntil"      timestamptz,
+  "at"             timestamptz NOT NULL,
+  "usedFrom"       timestamptz
+);
+CREATE INDEX IF NOT EXISTS "CoworkerBook_firm" ON "CoworkerBook" ("organizationId","state");
+CREATE INDEX IF NOT EXISTS "CoworkerBook_reading" ON "CoworkerBook" ("at") WHERE "state" = 'reading';
+CREATE TABLE IF NOT EXISTS "CoworkerBookPart" (
+  "bookId"         text        NOT NULL REFERENCES "CoworkerBook" ("id") ON DELETE CASCADE,
+  "no"             integer     NOT NULL,
+  "chapter"        text        NOT NULL,
+  "piece"          integer     NOT NULL,
+  "pieces"         integer     NOT NULL,
+  "from"           integer     NOT NULL,
+  "to"             integer     NOT NULL,
+  -- The exact words, with the page marks in them.
+  "text"           text        NOT NULL,
+  "about"          text        NOT NULL DEFAULT '',
+  -- [{say, page}]: checked against the page when they were written.
+  "points"         jsonb       NOT NULL DEFAULT '[]',
+  "state"          text        NOT NULL DEFAULT 'open' CHECK ("state" IN ('open','done','skipped')),
+  "tries"          smallint    NOT NULL DEFAULT 0,
+  "jobId"          text,
+  "givenAt"        timestamptz,
+  "doneAt"         timestamptz,
+  PRIMARY KEY ("bookId","no")
+);
+-- Which of them were named to a job at its start. Fixed, so a second run reads the same.
+ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "books" jsonb;

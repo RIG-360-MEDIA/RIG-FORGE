@@ -61,3 +61,48 @@ CREATE TABLE IF NOT EXISTS "CoworkerAgain" (
 );
 CREATE INDEX IF NOT EXISTS "CoworkerAgain_due" ON "CoworkerAgain" ("at") WHERE "status" = 'open';
 CREATE INDEX IF NOT EXISTS "CoworkerAgain_person" ON "CoworkerAgain" ("organizationId","userId","createdAt");
+
+-- A board of cards for long work, such as a tender: cards that need each other, one job at a time, and the person accepts
+-- each result before the next card that needs it begins.
+CREATE TABLE IF NOT EXISTS "CoworkerBoard" (
+  "id"             text        NOT NULL PRIMARY KEY,
+  "organizationId" text        NOT NULL,
+  "userId"         text        NOT NULL,
+  "goal"           text        NOT NULL,
+  "doneWhen"       text,
+  "projectId"      text,
+  "coworkerId"     text        NOT NULL,
+  "modelId"        text        NOT NULL,
+  -- So many jobs may start in one day.
+  "perDay"         smallint    NOT NULL DEFAULT 10 CHECK ("perDay" BETWEEN 1 AND 50),
+  -- proposed: a coworker made it and nothing starts before the person presses. ready: every card is accepted.
+  "state"          text        NOT NULL CHECK ("state" IN ('proposed','on','paused','ready','done','stopped')),
+  "fromJobId"      text,
+  "fromOutside"    boolean     NOT NULL DEFAULT false,
+  "label"          smallint    NOT NULL DEFAULT 0,
+  "createdAt"      timestamptz NOT NULL,
+  "endedAt"        timestamptz
+);
+CREATE INDEX IF NOT EXISTS "CoworkerBoard_person" ON "CoworkerBoard" ("organizationId","userId","state");
+CREATE INDEX IF NOT EXISTS "CoworkerBoard_on" ON "CoworkerBoard" ("id") WHERE "state" = 'on';
+CREATE TABLE IF NOT EXISTS "CoworkerBoardCard" (
+  "boardId"        text        NOT NULL REFERENCES "CoworkerBoard" ("id") ON DELETE CASCADE,
+  -- Its name on the board. It never changes; "place" is where it stands in the line.
+  "no"             integer     NOT NULL,
+  "place"          integer     NOT NULL,
+  "title"          text        NOT NULL,
+  "task"           text        NOT NULL,
+  "needs"          integer[]   NOT NULL DEFAULT '{}',
+  "coworkerId"     text,
+  -- Indian day before which it does not start.
+  "notBefore"      text,
+  "state"          text        NOT NULL DEFAULT 'todo' CHECK ("state" IN ('todo','working','check','done','stuck','dropped')),
+  "tries"          smallint    NOT NULL DEFAULT 0,
+  "jobId"          text,
+  "why"            text,
+  -- What the person wrote when they sent it back.
+  "note"           text,
+  "endedAt"        timestamptz,
+  PRIMARY KEY ("boardId","no")
+);
+CREATE INDEX IF NOT EXISTS "CoworkerJob_board" ON "CoworkerJob" ("organizationId",("standing"->>'boardId'),"createdAt") WHERE "standing"->>'kind' = 'board';

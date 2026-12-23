@@ -9,7 +9,7 @@ import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 
-export type OfferKind = 'work' | 'goal-met' | 'skill' | 'skill-change' | 'skill-keep' | 'skill-unused' | 'wording'
+export type OfferKind = 'work' | 'goal-met' | 'skill' | 'skill-change' | 'skill-keep' | 'skill-unused' | 'wording' | 'book'
 export interface NewOffer {
   kind: OfferKind; jobId?: string | null; scheduleId?: string | null
   /** The thing it is about, so the same thing in other words is not offered twice. */
@@ -32,7 +32,7 @@ const LONGEST_DAYS = 32
 const OFF_AFTER = 3
 const OFF_SHARE = 0.7
 /** These answer something the person set up, so they do not have to earn their place. */
-const ALWAYS: readonly OfferKind[] = ['goal-met']
+const ALWAYS: readonly OfferKind[] = ['goal-met', 'book']
 
 /** May a card of this kind be put before this person now? The same rows always give the same answer. */
 export async function mayOffer(q: Query, who: Person, kind: OfferKind, now: Date): Promise<NotOffered | null> {

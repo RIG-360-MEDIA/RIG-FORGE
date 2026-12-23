@@ -17,7 +17,7 @@ export interface Coworker {
 }
 
 /** Memory and company knowledge, for everyone. */
-const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'pictures.*'] as const
+const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'library.*', 'pictures.*'] as const
 /** How every coworker works: its plan, reading long results again, reaching the person, and asking back when another coworker gave the task. */
 export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'standing.*'] as const
 /** Done by the engine itself, never the model's to call. */

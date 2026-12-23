@@ -16,7 +16,7 @@ export async function bell(q: Query, job: { id: string; organizationId: string; 
   if (!job.scheduleId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
   if (what === 'done' && job.scheduleId && (await nothingNew(q, job.organizationId, job.id))) return
   // Forge started it for itself. If it found something, a card is there.
-  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "standing"->>'kind' = 'wording'`, job.organizationId, job.id)).length > 0) return
+  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "standing"->>'kind' IN ('wording','book')`, job.organizationId, job.id)).length > 0) return
   const link = `/dashboard/coworkers?job=${encodeURIComponent(job.id)}`
   await note(q, { orgId: job.organizationId, userId: job.userId }, KIND[what], `${(await namesFor(q, job.organizationId))(job.coworkerId)} ${TITLE[what]}`, cutText(job.goal.replace(/\s+/g, ' '), 140), link, now)
 }

@@ -25,7 +25,7 @@ export interface StandingRow {
 /** Fixed on the job at its start. */
 export interface Told { kind: 'run'; due: string; started: string; first: boolean; doneWhen: string | null; notes: string; notesNo: number; lastGoodAt: string | null; hidden: string[]; /** What happened in Forge and started it. */ things?: string[] }
 interface FromCard { kind: 'card'; source: string | null }
-interface Aside { kind: 'learn' | 'trial' | 'wording' }
+interface Aside { kind: 'learn' | 'trial' | 'wording' | 'book' }
 
 // --- when it may run ---------------------------------------------------------------------------------------------------
 
@@ -82,7 +82,7 @@ export function standingNote(job: { standing: unknown; mode: JobMode | null; par
   if (!t) return mode
   if (t.kind === 'card') return `\n\nA coworker wrote this task while it did other work, and the person pressed Start. It had read: ${asData(t.source ?? 'not known')}\nLook that up first. If the task does not fit what you find there, say so.${mode}`
   // A try-out, or writing a skill down: all of it stands in the task.
-  if (t.kind !== 'run') return t.kind === 'wording' ? '' : mode
+  if (t.kind !== 'run') return t.kind === 'wording' || t.kind === 'book' ? '' : mode
   const [due, started] = [new Date(t.due), new Date(t.started)]
   const late = started.getTime() - due.getTime() >= LATE_MS
   const lines = [

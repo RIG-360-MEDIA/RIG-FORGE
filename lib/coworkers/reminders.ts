@@ -102,12 +102,18 @@ const LINK = '/dashboard/coworkers?reminders=1'
  */
 export async function ringDue(db: CoworkerDb, now: Date, stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<number> {
   let rung = 0
+  const busy: string[] = []
   for (let n = 0; n < 500; n++) {
     const did = await db.tx(async (q): Promise<boolean> => {
-      const [first] = await q<{ organizationId: string; userId: string }>(`SELECT "organizationId","userId" FROM "CoworkerReminderDate" WHERE "ringAt" <= $1::timestamptz ORDER BY "ringAt", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
+      const [first] = await q<{ organizationId: string; userId: string }>(`SELECT "organizationId","userId" FROM "CoworkerReminderDate" WHERE "ringAt" <= $1::timestamptz AND NOT ("organizationId" || E'\\n' || "userId") = ANY($2::text[]) ORDER BY "ringAt", "id" LIMIT 1`, now.toISOString(), busy)
       if (!first) return false
       const who: Person = { orgId: first.organizationId, userId: first.userId }
-      const due = await q<{ id: string; on: string; time: string }>(`SELECT "id","on","time" FROM "CoworkerReminderDate" WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" <= $3::timestamptz FOR UPDATE SKIP LOCKED`, who.orgId, who.userId, now.toISOString())
+      // One worker for one person, or two of them would share the list and ring twice.
+      const key = `${who.orgId}\n${who.userId}`
+      const [mine] = await q<{ ok: boolean }>(`SELECT pg_try_advisory_xact_lock(7247, hashtext($1)) AS "ok"`, key)
+      if (!mine!.ok) { busy.push(key); return true }
+      const due = await q<{ id: string; on: string; time: string }>(`SELECT "id","on","time" FROM "CoworkerReminderDate" WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" <= $3::timestamptz FOR UPDATE`, who.orgId, who.userId, now.toISOString())
+      if (due.length === 0) return true
       for (const d of due) {
         const at = momentOf(d.on, d.time)!
         // The early bell has rung; the one on the day is still to come.

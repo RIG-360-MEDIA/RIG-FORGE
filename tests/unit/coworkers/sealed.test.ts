@@ -17,7 +17,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
   'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Work that goes on by itself, and cards: made-up ids and checked details only.
-  'again.ts': ['node:crypto'], 'reminders.ts': ['node:crypto'], 'standing-round.ts': ['node:crypto'], 'skill-files.ts': ['node:crypto'], 'skill-trial.ts': ['node:crypto'], 'remind-from.ts': ['zod'], 'offers.ts': ['node:crypto'], 'offer-work.ts': ['zod'], 'standing-set.ts': ['zod'], 'tools-standing.ts': ['zod'],
+  'again.ts': ['node:crypto'], 'reminders.ts': ['node:crypto'], 'standing-round.ts': ['node:crypto'], 'library-learn.ts': ['node:crypto'], 'tools-library.ts': ['zod'], 'skill-files.ts': ['node:crypto'], 'skill-trial.ts': ['node:crypto'], 'remind-from.ts': ['zod'], 'offers.ts': ['node:crypto'], 'offer-work.ts': ['zod'], 'standing-set.ts': ['zod'], 'tools-standing.ts': ['zod'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],

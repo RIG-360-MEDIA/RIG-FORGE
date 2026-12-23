@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
+import { planTool } from '../../../lib/coworkers/plan'
 import { repeatForm, repeatJob, type RepeatInput } from '../../../lib/coworkers/repeat-job'
 import { Skills } from '../../../lib/coworkers/skills'
 import { startJob } from '../../../lib/coworkers/start'
@@ -26,7 +27,7 @@ const FIRST = /meera|joshi|lake|184|4,50,000|january|marble/i
 const PLAN = { steps: [{ what: 'Look up what Meera Joshi was told about Lake House' }, { what: 'Read the bill of Marble Mart of 12 December' }, { what: 'Write the letter in plain words', check: 'The amount is Rs 4,50,000' }, { what: 'Check every name and date' }] }
 const writes: Script = (h) => (h.turn === 1 ? [['plan.set', PLAN]] : 'The letter to Meera Joshi of Marble Mart is written.')
 const world = async (script: Script = writes) => {
-  const w = await makeWorld(t, script)
+  const w = await makeWorld(t, script, { more: () => [planTool(t.db)] })
   const now = () => new Date((w.s.clock.ms += 1000))
   const first = async (goal = GOAL, over: Partial<Parameters<typeof startJob>[2]> = {}, who = asha): Promise<string> => {
     const r = await t.db.tx((q) => startJob(q, who, { goal, coworkerId: 'w03', modelId: 'qwen', projectId: 'p1', ...over }, now()))
