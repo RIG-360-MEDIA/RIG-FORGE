@@ -8,6 +8,7 @@ import type { Label } from './labels'
 import { clockWords, opensAt } from './model-hours'
 import { listModels, type ListedModel } from './model-list'
 import { needsOf, WHY_NOT, whyNotModel, type ModelNo, type Need } from './model-rule'
+import { canPay } from './money'
 import { coworkerFor } from './mates'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
@@ -18,7 +19,7 @@ const STAY = 'stay-inside'
 export type Level = 'job' | 'talk' | 'coworker' | 'person' | 'firm' | 'auto' | 'change'
 export interface Chosen { ok: true; modelId: string; name: string; inside: boolean; by: Level; why: string; /** What was chosen but may not be used, one line each. */ fell: string[] }
 export type Choice = Chosen | { ok: false; why: ModelNo | 'no-such-model' }
-export interface ChoiceAsk { coworkerId: string; /** Names of all its tools. */ tools: readonly string[]; label: Label; job?: string | null; talk?: string | null; now: Date }
+export interface ChoiceAsk { coworkerId: string; /** Names of all its tools. */ tools: readonly string[]; label: Label; job?: string | null; talk?: string | null; now: Date; /** Does not answer just now, whatever its hours say. */ away?: string | null }
 
 const FROM: Readonly<Record<Exclude<Level, 'auto' | 'change'>, { why: string; was: string }>> = {
   job: { why: 'It was chosen for this job.', was: 'was chosen for this job' },
@@ -39,16 +40,26 @@ export async function chooseModel(q: Query, who: Person, ask: ChoiceAsk): Promis
     if (!id) continue
     if (id === AUTO) break
     const m = all.find((x) => x.id === id) ?? null
+    const name = m?.name ?? (await goneName(q, who, id))
     const no = whyNotModel(m, wanted) ?? (inside && !m!.isPrivate ? STAY : null)
     if (!no) return { ok: true, modelId: m!.id, name: m!.name, inside: m!.isPrivate, by: level, why: FROM[level].why, fell }
     if (m?.isPrivate) inside = true
-    fell.push(`${m?.name ?? 'A model that is gone'} ${FROM[level].was}, but it is not used. ${no === STAY ? 'It is outside our office, and this job was meant to stay inside.' : WHY_NOT[no]}`)
+    fell.push(`${name} ${FROM[level].was}, but it is not used. ${no === STAY ? 'It is outside our office, and this job was meant to stay inside.' : WHY_NOT[no]}`)
   }
   const may = all.filter((m) => whyNotModel(m, wanted) === null && (!inside || m.isPrivate))
-  // One whose machine is off at this time of day is only taken when nothing else may do it.
-  const best = cheapest(may.filter((m) => offUntil(m, ask.now) === null)) ?? cheapest(may)
+  // One that costs money, when none is left, would only stand still. One whose machine is off at this time of day waits, but goes on by itself.
+  const paid = may.some((m) => stepPrice(m) > BigInt(0)) && (await canPay(q, { organizationId: who.orgId, userId: who.userId, id: null }, ask.now))
+  const pays = may.filter((m) => paid || stepPrice(m) === BigInt(0))
+  const on = (m: ListedModel): boolean => m.id !== ask.away && offUntil(m, ask.now) === null
+  const best = cheapest(pays.filter(on)) ?? cheapest(pays) ?? cheapest(may.filter(on)) ?? cheapest(may)
   if (!best) return { ok: false, why: all.map((m) => whyNotModel(m, wanted)).find((w) => w !== null && w !== 'model-not-available') ?? 'no-such-model' }
-  return { ok: true, modelId: best.id, name: best.name, inside: best.isPrivate, by: 'auto', why: autoWhy(best, wanted, ask.now), fell }
+  return { ok: true, modelId: best.id, name: best.name, inside: best.isPrivate, by: 'auto', why: autoWhy(best, wanted, ask.now, pays.length < may.length), fell }
+}
+
+/** A model that was taken away keeps its row, so people read which one it was. */
+async function goneName(q: Query, who: Person, id: string): Promise<string> {
+  const [m] = await q<{ name: string }>(`SELECT "name" FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, who.orgId, id)
+  return m?.name ?? 'A model that is gone'
 }
 
 /** For a job that will start by itself: no name, or one that is on now. */
@@ -77,9 +88,9 @@ export function offUntil(m: Pick<ListedModel, 'settings'>, now: Date): string | 
   const h = m.settings.hours
   return h && opensAt(h, now) ? `on from ${clockWords(h.from)} to ${clockWords(h.to)}` : null
 }
-function autoWhy(m: ListedModel, wanted: { label: Label; needs: readonly Need[] }, now: Date): string {
+function autoWhy(m: ListedModel, wanted: { label: Label; needs: readonly Need[] }, now: Date, noMoney: boolean): string {
   const off = offUntil(m, now)
-  return `${autoReason(m, wanted)}${off ? ` It is off now (${off}), and nothing else may do this, so the job waits for it.` : ''}`
+  return `${autoReason(m, wanted)}${off ? ` It is off now (${off}), and ${noMoney ? 'there is no money left for one that costs something' : 'nothing else may do this'}, so the job waits for it.` : ''}`
 }
 function autoReason(m: ListedModel, wanted: { label: Label; needs: readonly Need[] }): string {
   if (wanted.label === 'private') return 'Chosen by Forge: this job holds private content, so it stays on our own machines.'
@@ -100,6 +111,11 @@ export class ModelChoices {
       const rows = await q<{ userId: string; target: string; modelId: string }>(`SELECT "userId","target","modelId" FROM "CoworkerModelChoice" WHERE "organizationId" = $1 AND "userId" IN ($2, '*') AND "target" NOT LIKE 'side:%' ORDER BY "userId","target"`, who.orgId, who.userId)
       return rows.map((r) => ({ coworkerId: r.target === '*' ? null : r.target, forAll: r.userId === '*', modelId: r.modelId, name: r.modelId === AUTO ? 'Auto' : names.get(r.modelId) ?? 'A model that is gone' }))
     })
+  }
+
+  /** Those the person can choose from at all. What a job holds may still rule one out. */
+  open(who: Person): Promise<Array<{ id: string; name: string; inside: boolean }>> {
+    return this.cfg.db.tx(async (q) => (await listModels(q, who)).filter((m) => m.enabled && m.forYou && !m.off).map((m) => ({ id: m.id, name: m.name, inside: m.isPrivate })))
   }
 
   /** `modelId` null takes the choice back. Only an admin chooses for everybody. */

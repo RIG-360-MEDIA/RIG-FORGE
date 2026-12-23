@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS "CoworkerModelChange" (
   "why"            text,
   "state"          text        NOT NULL DEFAULT 'asked' CHECK ("state" IN ('asked','counts','refused','replaced')),
   "requestKey"     text,
+  -- How much the talk may take from then on. Kept, so a second run shortens it at the same place.
+  "room"           integer,
   "at"             timestamptz NOT NULL,
   FOREIGN KEY ("organizationId", "jobId") REFERENCES "CoworkerJob" ("organizationId", "id") ON DELETE CASCADE
 );

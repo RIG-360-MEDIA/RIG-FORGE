@@ -83,6 +83,8 @@ export interface EngineDoors {
   questions?: (turn: number, place: number, asked: ReadonlyArray<{ step: string; jobId: string }>) => Promise<ReadonlyArray<{ id: string; coworker: string; question: string; guess: string }>>
   /** Something for the person to read while the job goes on. */
   tell?: (place: number, text: string) => Promise<void>
+  /** The talk does not fit into the model that was changed to at this question: the job stays with the one before. */
+  stay?: (requestKey: string) => Promise<void>
 }
 
 export type EngineResult =
@@ -157,10 +159,11 @@ class Run {
   /** Every name it may call, also of tools that are put away: a stored answer must be read the same way each time. */
   private names!: string[]
   private head: Line[]
-  private readonly most: number
+  /** Changes only when the person changes the model, at a question that is kept with the job. */
+  private most: number
   /** How far the model's own count is from our guess. Learned from its answers, which are stored, so a second run learns the same. */
   private scale = 1
-  private readonly answerRoom: number
+  private answerRoom: number
   private canRead!: boolean
   private readonly shown: number
   /** Everything the model was ever given: a typed call that stands in it is a quote and never runs. */
@@ -282,6 +285,33 @@ class Run {
   }
   private get fixed(): number { return talkSize(this.head) + tokensOf(JSON.stringify(this.tools)) }
 
+  /**
+   * Every question goes through here. When the person changed the model, the first question without an answer is where the new
+   * one begins: the talk is first made short enough for it, by the one before where that is still allowed.
+   */
+  private async askDoor(key: string, make: () => ModelAsk): Promise<DoorAnswer> {
+    let k = key
+    for (let said = await this.doors.askModel(k, make()); ; said = await this.doors.askModel(k, make())) {
+      if (said.ok || said.why !== 'model-changed') return said
+      await this.moveTo(k, said.room ?? DEFAULT_ROOM)
+      k = `${k}m`
+    }
+  }
+  private async moveTo(key: string, context: number): Promise<void> {
+    const had = { most: this.most, answerRoom: this.answerRoom, scale: this.scale }
+    this.scale = 1
+    this.answerRoom = Math.min(MAX_ANSWER, Math.floor(context / 5))
+    this.most = roomFor(context, this.answerRoom)
+    if (this.most < had.most && this.room.most - this.fixed >= LEAST_ROOM) await this.makeRoom(`${key}f`, talkSize(this.lines) + this.room.fixed > this.room.most * 0.8, true)
+    if (this.room.most - this.fixed >= LEAST_ROOM && talkSize(this.lines) + this.room.fixed <= this.room.most) {
+      // What one model thought is of no use to another.
+      this.lines = this.lines.map((l) => (l.m.role === 'assistant' && l.m.thought ? { ...l, m: { ...l.m, thought: undefined } } : l))
+      return
+    }
+    Object.assign(this, had)
+    await this.doors.stay?.(key)
+  }
+
   private get room(): Room { return { most: Math.floor(this.most / this.scale), fixed: this.fixed + tokensOf(this.note()) } }
 
   /** Always last, so the talk before it stays still: what was asked, the limits, the plan. */
@@ -297,7 +327,7 @@ class Run {
     if (this.tools.length === 0) return
     let more: string[] = []
     if (text.length > ASK_FROM) {
-      const said = await this.doors.askModel(key, { messages: [{ role: 'system', text: LIMIT_RULES }, { role: 'user', text: `<data>\n${middle(text, 12_000).replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>` }], tools: [], maxOutput: 800, think: 'off' })
+      const said = await this.askDoor(key, () => ({ messages: [{ role: 'system', text: LIMIT_RULES }, { role: 'user', text: `<data>\n${middle(text, 12_000).replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>` }], tools: [], maxOutput: 800, think: 'off' }))
       if (!said.ok && said.why === 'model-away') throw new ModelAway()
       if (said.ok) more = quotedLimits(tidyReply(said.reply, [], this.given).text, text)
     }
@@ -319,7 +349,7 @@ class Run {
 
   /** Once, before a plan the person will see: what is not said and would change the result. Asked by the program, because no model does it by itself. */
   private async whatIsMissing(): Promise<void> {
-    const said = await this.doors.askModel('g1', { messages: [...this.head.map((l) => l.m), { role: 'user', text: MISSING_ASK }], tools: [], maxOutput: 800, think: 'normal' })
+    const said = await this.askDoor('g1', () => ({ messages: [...this.head.map((l) => l.m), { role: 'user', text: MISSING_ASK }], tools: [], maxOutput: 800, think: 'normal' }))
     if (!said.ok && said.why === 'model-away') throw new ModelAway()
     const list = said.ok ? tidyReply(said.reply, [], this.given).text.trim() : ''
     if (list === '' || /^\W*nothing\b/i.test(list)) return
@@ -372,9 +402,10 @@ class Run {
   }
 
   private async askModel(key: string): Promise<DoorAnswer> {
-    const words = this.note()
-    const note = words ? [{ role: 'user' as const, text: words }] : []
-    const said = await this.doors.askModel(key, { messages: [...this.talk(), ...note], tools: this.tools, maxOutput: this.answerRoom, think: this.think, ...(this.strong ? { strong: true } : {}) })
+    const said = await this.askDoor(key, () => {
+      const words = this.note()
+      return { messages: [...this.talk(), ...(words ? [{ role: 'user' as const, text: words }] : [])], tools: this.tools, maxOutput: this.answerRoom, think: this.think, ...(this.strong ? { strong: true } : {}) }
+    })
     this.think = 'normal'
     this.strong = false
     const guess = this.room.fixed + talkSize(this.lines)
@@ -566,7 +597,7 @@ class Run {
   private async stop(turn: number, why: StopWhy): Promise<EngineResult | null> {
     let words = ''
     if (why !== 'empty-answers') {
-      const said = await this.doors.askModel(`last${turn}`, { messages: [...this.talk(), { role: 'user', text: lastWordsAsk(why) }], tools: [], maxOutput: this.answerRoom, think: 'light' })
+      const said = await this.askDoor(`last${turn}`, () => ({ messages: [...this.talk(), { role: 'user', text: lastWordsAsk(why) }], tools: [], maxOutput: this.answerRoom, think: 'light' }))
       if (!said.ok && said.why === 'model-away') return { state: 'later', why: 'model-away' }
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }
@@ -884,7 +915,7 @@ class Run {
   private async answerHelpers(turn: number, asked: ReadonlyArray<{ step: string; jobId: string }>): Promise<EngineResult | null> {
     for (const [i, x] of ((await this.doors.questions?.(turn, before(turn + 1), asked)) ?? []).entries()) {
       // The question's own name: an answer that was thought of but never given must not go to the next question.
-      const said = await this.doors.askModel(`q${x.id}`, { messages: [...this.talk(), { role: 'user', text: helperAsks(x.coworker, x.question, x.guess) }], tools: [], maxOutput: 1000, think: 'normal' })
+      const said = await this.askDoor(`q${x.id}`, () => ({ messages: [...this.talk(), { role: 'user', text: helperAsks(x.coworker, x.question, x.guess) }], tools: [], maxOutput: 1000, think: 'normal' }))
       if (!said.ok && said.why === 'model-away') throw new ModelAway()
       const words = said.ok ? tidyReply(said.reply, [], this.given).text.trim() : ''
       const answer = words === '' || (words.length < 120 && NOT_KNOWN.test(words)) || isPromise(words) ? null : middle(words, 4000)
@@ -921,7 +952,8 @@ class Run {
 
   // --- room --------------------------------------------------------------------------------------------------------
 
-  private async makeRoom(key: string, must: boolean): Promise<EngineResult | null> {
+  /** `moving`: for a model that reads less. Then the one before writes the account, and nothing may change the model a second time meanwhile. */
+  private async makeRoom(key: string, must: boolean, moving = false): Promise<EngineResult | null> {
     const lines = putAway(this.lines, this.room, this.canRead)
     const some = lines.some((l, i) => l !== this.lines[i])
     this.lines = lines
@@ -932,7 +964,8 @@ class Run {
     if (older.length === 0) { this.lines = keep; return null }
     const ask: ModelMessage[] = [{ role: 'system', text: FOLD_RULES }, { role: 'user', text: `<data>\n${foldQuestion(older, this.room.most * 0.55).replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>` }]
     const write = async (k: string, messages: ModelMessage[]): Promise<string> => {
-      const said = await this.doors.askModel(k, { messages, tools: [], maxOutput: foldOutput(this.room), think: 'off' })
+      const make = (): ModelAsk => ({ messages, tools: [], maxOutput: foldOutput(this.room), think: 'off', ...(moving ? { before: true } : {}) })
+      const said = await (moving ? this.doors.askModel(k, make()) : this.askDoor(k, make))
       if (!said.ok && said.why === 'model-away') throw new ModelAway()
       return said.ok ? tidyReply(said.reply, [], this.given).text.trim() : ''
     }

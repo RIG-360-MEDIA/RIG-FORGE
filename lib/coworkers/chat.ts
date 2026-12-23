@@ -13,6 +13,7 @@ import { labelOfTyped, labelRank } from './labels'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
+import { wakeStanding } from './stand-still'
 import { FINISHED, wake, wakeLead } from './wake'
 
 export const MAX_MESSAGE = 8000
@@ -55,6 +56,8 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
     await closeQuestions(q, who, [jobId, ...team], now)
     if (team.length > 0) await wakeLead(q, who.orgId, jobId, now)
+    // It stands still for money or for its model. It looks again, and says so again when nothing changed.
+    await wakeStanding(q, { orgId: who.orgId, jobIds: [jobId, ...team] }, now)
     return { ok: true, reopened }
   }).catch((e: unknown) => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' as const }; throw e })
 }

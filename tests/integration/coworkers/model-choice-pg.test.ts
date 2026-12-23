@@ -21,6 +21,7 @@ after(async () => { if (!skip) await t.close() })
 beforeEach(async () => {
   if (skip) return
   await clean(t)
+  await t.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") VALUES ('firm-a','firm','*',1000000000),('firm-b','firm','*',1000000000)`)
   await addModel(t, 'qwen', { inside: true, price: 3000 })
   for (const [id, price] of [['swift', 1000], ['atlas', 5000], ['cedar', 6000], ['delta', 7000]] as const) await addModel(t, id, { price })
 })
@@ -141,6 +142,18 @@ test('auto: a machine that is off at this time of day is only taken when nothing
   // Chosen on purpose, it is kept: the job waits for it, and nothing goes to another service by itself.
   await t.q(`UPDATE "CoworkerModel" SET "enabled" = true`)
   assert.deepEqual(await chosen(await start(asha, { modelId: 'night' })), ['night', 'job'])
+})
+
+test('auto: with no money left it takes one that costs nothing, also when that one is off now; a choice made on purpose is kept', { skip }, async () => {
+  await addModel(t, 'house', { inside: true, settings: { hours: { from: '18:07', to: '08:55' } } })
+  assert.deepEqual(await chosen(await start(asha)), ['swift', 'auto'], 'ours is off now, and there is money')
+  await t.q(`INSERT INTO "CoworkerModelCall" ("id","organizationId","userId","jobId","modelId","requestKey","requestHash","status","reservedMicros","costMicros","createdAt") SELECT gen_random_uuid()::text, 'firm-a', 'ravi', "id", 'swift', 'x', 'x', 'done', 0, 1000000000, '2026-12-22T00:00:00Z' FROM "CoworkerJob" LIMIT 1`)
+  const id = await start(asha)
+  assert.deepEqual(await chosen(id), ['house', 'auto'])
+  assert.match((await jobRow(t, id)).modelWhy!, /off now .* there is no money left for one that costs something/)
+  assert.deepEqual(await chosen(await start(asha, { modelId: 'swift' })), ['swift', 'job'], 'the person is asked about the money then')
+  await t.q(`DELETE FROM "CoworkerBudget"`)
+  assert.deepEqual(await chosen(await start(asha)), ['house', 'auto'], 'no limit at all means no outside model')
 })
 
 test('a model that is for other people is not used, by nobody’s choice', { skip }, async () => {

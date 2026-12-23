@@ -19,6 +19,7 @@ import { lockJob, type JobRow } from './gate'
 import { LABELS } from './labels'
 import { coworkerFor } from './mates'
 import { chooseModel, forTalk } from './model-choice'
+import { wishedModel } from './model-moves'
 import { limitsIn, limitsOf, withMore } from './limits'
 import { copiedRun } from './quotes'
 import { appendRecord } from './record'
@@ -153,7 +154,9 @@ async function modelFor(q: Query, parent: FullJob, coworkerId: string, now: Date
   const who = { orgId: parent.organizationId, userId: parent.userId }
   const c = await coworkerFor(q, who, coworkerId)
   if (!c) return { id: parent.modelId, by: 'talk', why: null, fell: [] }
-  const m = await chooseModel(q, who, { coworkerId: c.id, tools: c.tools, label: LABELS[parent.label] ?? 'identity', talk: forTalk(parent), now })
+  // The person just changed the model of this job, and it counts from the next step: also for who starts now.
+  const talk = (await wishedModel(q, parent.organizationId, parent.id)) ?? forTalk(parent)
+  const m = await chooseModel(q, who, { coworkerId: c.id, tools: c.tools, label: LABELS[parent.label] ?? 'identity', talk, now })
   if (!m.ok) throw new NotDoneError('no AI model may do this part. Tell the person that an admin has to allow one')
   return { id: m.modelId, by: m.by, why: m.why, fell: m.fell.map((l) => `${l} ${m.name} does the part of ${c.name}.`) }
 }
