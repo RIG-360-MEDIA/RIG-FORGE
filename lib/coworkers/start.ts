@@ -6,7 +6,7 @@ import { typedAddresses } from './coverage'
 import type { Query } from './db'
 import { attach } from './files'
 import { rememberKnown } from './gate'
-import { labelOfTyped, LABELS, labelRank } from './labels'
+import { labelOfTyped, labelRank, strictest, type Label } from './labels'
 import { coworkerFor } from './mates'
 import { AUTO, chooseModel } from './model-choice'
 import { listModels } from './model-list'
@@ -43,6 +43,9 @@ export function projectsOf(q: Query, who: Person, only: string | null = null): P
 }
 
 /** Call inside a transaction, and take it back if this says no after `files-not-found`. */
+/** How strict a job is from its first word on. The picker asks the same, so it never offers what is refused a moment later. */
+export const labelAtStart = (goal: string, files: boolean, skill: Label | null): Label => strictest(files ? 'private' : labelOfTyped(goal), skill ?? 'public')
+
 export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' }, now: Date): Promise<StartResult> {
   const goal = input.goal.trim()
   if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
@@ -64,8 +67,9 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
   if (input.shownId && !shown) return { ok: false, why: 'no-such-skill' }
   const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[])`, who.orgId, who.userId, OPEN)
   if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
-  const label = Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public'))
-  const model = await chooseModel(q, who, { coworkerId: coworker.id, tools: coworker.tools, label: LABELS[label] ?? 'identity', job: input.modelId, now })
+  const begins = labelAtStart(goal, files.length > 0, skill?.label ?? null)
+  const label = labelRank(begins)
+  const model = await chooseModel(q, who, { coworkerId: coworker.id, tools: coworker.tools, label: begins, job: input.modelId, now })
   if (!model.ok) return { ok: false, why: 'no-such-model' }
   const id = randomUUID()
   await q(
