@@ -7,9 +7,12 @@ import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import { datesIn, dayOf, spanOf } from './memory-dates'
+import { forgetNote, mayLearn, placesOf, type NotePlaces } from './memory-forget'
+import { neverLearn } from './memory-never'
 import { rank, subjectOf } from './memory-pick'
 import { areaOf, goesOut, isDelicate, isRule, type Area } from './memory-rules'
 import { soundOf } from './memory-sound'
+import { wipeJobs } from './memory-wipe'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { MAX_NOTE, MAX_SKILL, MAX_TOPIC, MAX_WHEN } from './sizes'
@@ -18,11 +21,12 @@ import { mayWorkOn } from './start'
 export type Scope = 'me' | 'project' | 'firm'
 export interface NoteView { id: string; scope: Scope; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; by: string; changedAt: Date; before: string | null; canChange: boolean; canUndo: boolean; /** Given to every job. */ always: boolean; area: Area; writtenBy: WrittenBy; /** The person's own words behind it. */ quote: string | null; saidAt: Date; /** Days, as 2026-12-23. */ trueFrom: string | null; trueUntil: string | null; /** Jobs it was given to, and when last. */ used: number; usedAt: Date | null; wrong: number }
 export type WrittenBy = 'person' | 'coworker' | 'learned'
-export type NoteFailure = 'not-found' | 'not-allowed' | 'empty' | 'holds-a-secret' | 'too-many-notes' | 'memory-is-off' | 'too-personal'
+export type NoteFailure = 'not-found' | 'not-allowed' | 'empty' | 'holds-a-secret' | 'too-many-notes' | 'memory-is-off' | 'too-personal' | /** A fault of a day, or a guess (HE2). */ 'not-worth-keeping' | /** The person had it forgotten (M4). */ 'was-forgotten'
 export type NoteResult = { ok: true; id: string; status: 'kept' | 'proposed' } | { ok: false; why: NoteFailure }
 export interface NoteFound { id: string; scope: Scope; topic: string; text: string; useWhen: string | null; source: string | null; /** When it was said. */ changedAt: Date; fromOutside: boolean; /** The day it stopped being true. */ until: string | null }
 export interface NoteVersion { id: string; text: string; quote: string | null; writtenBy: WrittenBy; from: string; /** The last day it was true. */ until: string | null; state: 'now' | 'ended' | 'corrected' }
-export interface NoteDb { id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
+export interface NoteDb {
+  organizationId: string; id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
 
 /** Skills (F24) are kept by the same rules: who sees them, who accepts them, and what is never written down. */
 export type NoteKind = 'fact' | 'skill'
@@ -75,7 +79,11 @@ export class Notes {
 
   /** A person writes or changes a note on the page. */
   write(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string; /** Give it to every job. Left out: worked out from the words. */ always?: boolean; /** The fact itself changed: the old one is kept with its dates instead of being corrected. */ changed?: boolean }): Promise<NoteResult> {
-    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'kept', fromOutside: false, source: null, jobId: null, writtenBy: 'person', ends: a.changed ?? false }))
+    return this.cfg.db.tx(async (q) => {
+      // Typed by the person themselves: that takes back an earlier "forget this".
+      if (this.kind === 'fact') await mayLearn(q, who, { ...a, typed: true })
+      return this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'kept', fromOutside: false, source: null, jobId: null, writtenBy: 'person', ends: a.changed ?? false })
+    })
   }
 
   /** A person suggests one; someone who may accept it decides. */
@@ -89,13 +97,16 @@ export class Notes {
       const [job] = await q<{ sawOutsideText: boolean }>(`SELECT "sawOutsideText" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, who.jobId)
       if (this.kind === 'fact' && a.scope === 'me' && !(await memoryOn(q, who))) return { ok: false, why: 'memory-is-off' }
       if (this.kind === 'fact' && a.scope !== 'me' && isDelicate(`${a.topic} ${a.text}`)) return { ok: false, why: 'too-personal' }
+      if (this.kind === 'fact' && neverLearn(`${a.topic}. ${a.text}`)) return { ok: false, why: 'not-worth-keeping' }
+      const learn = this.kind === 'fact' ? await mayLearn(q, who, { ...a, typed: await typedIn(q, who) }) : 'yes'
+      if (learn === 'no') return { ok: false, why: 'was-forgotten' }
       const outside = job?.sawOutsideText ?? true
       const own = this.kind === 'fact' && a.scope === 'me' && !outside
       // What the person typed themselves is not written over by a coworker: that waits for them.
       const old = own ? await this.live(q, who, a) : null
       if (old && old.text === tidy(a.text)) return { ok: true, id: old.id, status: 'kept' }
       const text = this.kind === 'fact' ? datesIn(a.text, new Date(this.now())).text : a.text
-      return this.put(q, who, { ...a, text: text.length <= MAX_NOTE ? text : a.text, useWhen: a.useWhen ?? null, jobId: who.jobId, fromOutside: outside, status: own && old?.writtenBy !== 'person' ? 'kept' : 'proposed', writtenBy: 'coworker', ends: true })
+      return this.put(q, who, { ...a, text: text.length <= MAX_NOTE ? text : a.text, useWhen: a.useWhen ?? null, jobId: who.jobId, fromOutside: outside, status: own && learn === 'yes' && old?.writtenBy !== 'person' ? 'kept' : 'proposed', writtenBy: 'coworker', ends: true })
     })
   }
 
@@ -164,16 +175,28 @@ export class Notes {
   }
 
   /** Gone for good, with every older version of it. */
-  async remove(who: Person, id: string): Promise<boolean> {
-    return this.cfg.db.tx(async (q) => {
+  async remove(who: Person & { jobId?: string }, id: string): Promise<boolean> {
+    const gone = await this.cfg.db.tx(async (q) => {
       const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND n."status" <> 'old' AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
       if (!n || !(await mayAccept(q, who, n.scope, n.projectId))) return false
-      await q(
+      if (this.kind === 'fact') await forgetNote(q, n, new Date(this.now()), who.jobId ?? null)
+      else await q(
         `DELETE FROM "CoworkerNote" WHERE "id" = $2 OR ("organizationId" = $1 AND "kind" = '${this.kind}' AND "status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6))`,
         who.orgId, id, n.scope, n.topic, n.projectId, n.userId,
       )
       await appendRecord(q, { orgId: who.orgId, event: 'note-deleted', jobId: null, actorId: who.userId, summary: n.scope === 'me' ? 'own memory' : `${n.scope}: ${n.topic}` }, new Date(this.now()))
       return true
+    })
+    // Now, so the person can see that it is gone. What is left over is done by the worker.
+    if (gone && this.kind === 'fact') await wipeJobs(this.cfg.db, () => this.now(), 25, who.orgId)
+    return gone
+  }
+
+  /** Where else it stands, to show before it is forgotten. Null: not yours to see. */
+  async places(who: Person, id: string): Promise<NotePlaces | null> {
+    return this.cfg.db.tx(async (q) => {
+      const [n] = await q<NoteDb>(`SELECT n.* FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = 'fact' AND ${MINE}`, who.orgId, who.userId, id)
+      return n && (await mayAccept(q, who, n.scope, n.projectId)) ? placesOf(q, n) : null
     })
   }
 
@@ -276,6 +299,13 @@ export async function usedBy(q: Query, orgId: string, jobId: string, noteIds: re
   if (noteIds.length === 0) return
   const fresh = await q<{ noteId: string }>(`INSERT INTO "CoworkerNoteUse" ("organizationId","jobId","noteId","place","at") SELECT $1, $2, n, $4, $5::timestamptz FROM unnest($3::text[]) n ON CONFLICT DO NOTHING RETURNING "noteId"`, orgId, jobId, [...noteIds], place, now.toISOString())
   if (fresh.length > 0) await q(`UPDATE "CoworkerNote" SET "used" = "used" + 1, "usedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, orgId, fresh.map((f) => f.noteId), now.toISOString())
+}
+
+/** What the person typed in this job, with when. Only that can bring back what they had forgotten. */
+async function typedIn(q: Query, who: Person & { jobId: string }): Promise<Array<{ text: string; at: Date }>> {
+  return q<{ text: string; at: Date }>(
+    `SELECT "goal" AS text, "createdAt" AS at FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL UNION ALL
+     SELECT "text", "createdAt" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, who.jobId, who.userId)
 }
 
 const isoDay = (d: Date): string => dayOf(d)

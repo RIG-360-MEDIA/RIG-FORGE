@@ -38,7 +38,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
         recall: defineAction({ returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T, until: maybe(T) }), note: maybe(T) }), risk: 'R', describe: 'Look up what is remembered about this person, and this project if the job has one. "until": it is no longer true.', args: z.strictObject({ words }), summary: () => 'Look in memory', run: async (a, c) => found(await o.notes.search(c, ['me', 'project'], a.words), await o.notes.searchEnded(c, ['me', 'project'], a.words)) }),
         save: defineAction({
           returns: all({ remembered: YES }),
-          risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers.',
+          risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers, a guess, or that something did not work.',
           args: z.strictObject({ about: z.enum(['person', 'project']), topic, text }), // The summary goes into the firm's record, which admins read: a person's own note is not named there.
           summary: (a) => (a.about === 'person' ? 'Remember something about you' : `Remember about this project: ${a.topic}`),
           run: async (a, c) => {

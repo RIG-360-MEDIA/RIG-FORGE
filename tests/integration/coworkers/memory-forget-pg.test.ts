@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
+import { say } from '../../../lib/coworkers/chat'
 import { Mates } from '../../../lib/coworkers/mates'
+import { wipeJobs } from '../../../lib/coworkers/memory-wipe'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { Skills } from '../../../lib/coworkers/skills'
@@ -14,7 +16,14 @@ import { makeWorld } from './world'
 
 let t: TestDb
 const asha = { orgId: 'firm-a', userId: 'asha' }
-before(async () => { if (!skip) t = await freshDatabase() })
+const zoya = { orgId: 'firm-b', userId: 'zoya' }
+before(async () => {
+  if (skip) return
+  t = await freshDatabase({ withForge: true })
+  await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
+  for (const [id, org] of [['asha', 'firm-a'], ['ravi', 'firm-a'], ['zoya', 'firm-b']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x','EMPLOYEE',false,now())`, id, org, `${id}@forge.test`)
+  await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lake house','ACTIVE','MEDIUM','asha',now())`)
+})
 after(async () => { if (!skip) await t.close() })
 
 const own = (now: () => number): ToolDef[] => ownTools({ db: t.db, notes: new Notes({ db: t.db, now }), schedules: new Schedules({ db: t.db, now, stillHere: async () => true }), skills: new Skills({ db: t.db, now }), mates: new Mates({ db: t.db, now }) })
@@ -39,4 +48,185 @@ test('what a coworker remembers or forgets about a person never names it in the 
   assert.ok(record.some((r) => r.includes('memory.save')) && record.some((r) => r.includes('memory.forget')), 'that it happened is in the record')
   assert.deepEqual(record.filter((r) => /zorvex|allergy/i.test(r)), [])
   assert.equal(await w.s.chain('firm-a').then((c) => c.ok), true)
+})
+
+/** Every column of every coworker table that can hold words, asked from the database itself, and where the words stand. */
+async function standsIn(words: RegExp, skipTables: readonly string[] = []): Promise<string[]> {
+  const cols = await t.q<{ t: string; c: string }>(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND (table_name LIKE 'Coworker%' OR table_name = 'Notification') AND (data_type IN ('text','character varying','json','jsonb','bytea') OR data_type = 'ARRAY')`)
+  assert.ok(cols.length > 80, `${cols.length} columns looked at`)
+  const out: string[] = []
+  for (const { t: table, c } of cols.filter((x) => !skipTables.includes(x.t))) {
+    const rows = await t.q<{ v: string }>(`SELECT ${c === 'bytes' ? `encode("${c}", 'escape')` : `"${c}"::text`} AS v FROM "${table}" WHERE "${c}" IS NOT NULL`)
+    for (const r of rows) if (words.test(r.v)) out.push(`${table}.${c}: ${r.v.slice(0, 160)}`)
+  }
+  return out
+}
+const SECRET = /zorvex|98290|41177/i
+const notesAt = (w: Awaited<ReturnType<typeof makeWorld>>) => new Notes({ db: t.db, now: () => w.s.clock.ms })
+type Turn = Array<[string, unknown]> | string
+
+/** One world in which a thing is said, stored, used, handed on, looked up, written, sent and folded. */
+async function drill() {
+  await t.q(`DELETE FROM "CoworkerNote"`)
+  await t.q(`DELETE FROM "CoworkerForgotten"`)
+  let fact = 'x'
+  const again: string[] = []
+  const w = await makeWorld(t, async (h): Promise<Turn> => {
+    again.push(`${h.brief}\n${h.all}`)
+    if (h.goal.startsWith('Please note')) return h.turn === 1 ? [['memory.save', { about: 'person', topic: 'Paint allergy', text: 'Allergic to Zorvex paint. Doctor on 98290 41177' }]] : 'Noted: you cannot take Zorvex.'
+    if (h.goal.startsWith('Which paint')) {
+      if (h.turn === 1) return [['memory.recall', { words: 'paint allergy' }], ['team.ask', { coworker: 'w02', task: 'Look for a paint. The person is allergic to Zorvex.' }]]
+      if (h.turn === 2) return [['mail.send', { to: 'shop@paint.example', text: 'Dear shop. Please send no Zorvex. The room is 12 by 14.' }]]
+      return 'Asked the shop. It will send paint without Zorvex. The room needs 9 litres.'
+    }
+    if (h.goal.startsWith('Look for a paint')) return h.turn === 1 ? [['web.search', { words: 'paint without zorvex' }]] : 'Found one that has no Zorvex.'
+    if (h.goal.startsWith('Zorvex in')) return 'I found nothing about Zorvex there. The tender is due on Friday.'
+    if (h.goal.startsWith('Slow job')) return h.turn === 1 ? [['mail.send', { to: 'a@b.example', text: fact }]] : 'Sent.'
+    return 'Fine.'
+  }, { more: own })
+  const ids = { note: await w.job('Please note that I am allergic to Zorvex paint. My doctor is on 98290 41177. The tender is due on Friday.') }
+  await w.drain()
+  fact = 'No Zorvex please'
+  const use = await w.job('Which paint for my allergy room? It is 12 by 14.')
+  for (let i = 0; i < 4; i++) { await w.drain(); await w.sayYes() }
+  const plain = await w.job('Zorvex in the hospital tender? Also check the lift clause.')
+  await w.drain()
+  const other = await w.job('Make the lift list')
+  await w.drain()
+  // A shortened talk and an order to the PC are stored in the same way; here they are put in by hand.
+  await t.q(`INSERT INTO "CoworkerModelCall" SELECT (jsonb_populate_record(c, jsonb_build_object('id', 'fold-1', 'requestKey', 'f3', 'answer', '{"text":"What was found out\\n- The person takes no Zorvex.\\n- The room is 12 by 14.","toolCalls":[]}'::jsonb))).* FROM "CoworkerModelCall" c WHERE c."jobId" = $1 LIMIT 1`, use.jobId)
+  await t.q(`INSERT INTO "CoworkerJobCard" ("jobId","organizationId","userId","coworkerId","card","sound","label","fromOutside","endedAt") VALUES ($1,'firm-a','asha','w03','{"goal":"Paint without Zorvex","made":["list.pdf"]}'::jsonb,'x',2,false,now())`, use.jobId)
+  await t.q(`INSERT INTO "Notification" ("id","organizationId","userId","type","title","body","linkTo","createdAt") VALUES ('bell-1','firm-a','asha','TASK_DONE','x finished','Please note that I am allergic to Zorvex paint',$1,now()) ON CONFLICT DO NOTHING`, `/dashboard/coworkers?job=${ids.note.jobId}`)
+  const slow = await w.job('Slow job with my paint allergy')
+  await w.drain()
+  assert.equal((await w.row(use.jobId)).status, 'done')
+  assert.equal((await w.row(slow.jobId)).status, 'waiting')
+  return { w, use, plain, other, slow, note: ids.note, again }
+}
+
+test('forgetting: from every column of every table, in finished jobs at once and in a job at work when it ends', { skip }, async () => {
+  const { w, use, plain, other, slow, note } = await drill()
+  const before = await standsIn(SECRET)
+  for (const place of ['CoworkerNote.text', 'CoworkerJob.goal', 'CoworkerJob.remembered', 'CoworkerJob.answer', 'CoworkerAction.args', 'CoworkerAction.result', 'CoworkerAction.summary', 'CoworkerModelCall.answer', 'CoworkerJobCard.card', 'Notification.body', 'CoworkerRecord.summary']) assert.ok(before.some((b) => b.startsWith(`${place}:`)), `${place} holds it before`)
+  const [n] = await notesAt(w).list(asha)
+  const places = await notesAt(w).places(asha, n!.id)
+  const lines = (await w.s.records('firm-a')).filter((r) => SECRET.test(r.summary)).length
+  assert.deepEqual([places!.talks, places!.atWork], [3, 1])
+  assert.equal(await notesAt(w).places({ orgId: 'firm-a', userId: 'ravi' }, n!.id), null)
+  assert.equal(await notesAt(w).places(zoya, n!.id), null)
+  assert.equal(await notesAt(w).remove({ orgId: 'firm-a', userId: 'ravi' }, n!.id), false)
+
+  assert.equal(await notesAt(w).remove(asha, n!.id), true)
+  const now = await standsIn(SECRET, ['CoworkerRecord'])
+  const atWork = new Set((await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "id" = $1`, slow.jobId)).map((x) => x.id))
+  assert.equal(atWork.size, 1)
+  assert.ok(now.length > 0 && now.every((x) => /^Coworker(Job|Action|ModelCall)\./.test(x)), now.join('\n'))
+  for (const j of [use, plain, note]) for (const table of ['CoworkerAction', 'CoworkerModelCall', 'CoworkerMessage']) assert.equal((await t.q<{ v: string }>(`SELECT to_jsonb(x)::text AS v FROM "${table}" x WHERE "jobId" = $1`, j.jobId)).filter((r) => SECRET.test(r.v)).length, 0, table)
+  // Its own words were already fixed for a second run, so the job at work goes on and is wiped at its end.
+  await w.sayYes()
+  await w.drain()
+  assert.equal((await w.row(slow.jobId)).status, 'done')
+  assert.equal(w.s.world.effects.filter((e) => e.tool === 'mail.send').length, 2)
+  await wipeJobs(t.db, () => w.s.clock.ms)
+  assert.deepEqual(await standsIn(SECRET, ['CoworkerRecord']), [], 'nowhere')
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerForgetJob"`)).length, 0)
+
+  // The rest of those talks stays, and jobs that have nothing to do with it are untouched.
+  assert.match((await w.row(use.jobId)).answer!, /9 litres/)
+  assert.match((await w.row(plain.jobId)).answer!, /due on Friday/)
+  assert.match((await t.q<{ goal: string }>(`SELECT "goal" FROM "CoworkerJob" WHERE "id" = $1`, note.jobId))[0]!.goal, /\[forgotten\].*The tender is due on Friday/)
+  assert.equal((await w.row(other.jobId)).answer, 'Fine.')
+  // The record still stands as it was written, its chain is sound, and the count shown to the person was true.
+  assert.equal((await w.s.chain('firm-a')).ok, true)
+  assert.ok(lines > 0)
+  assert.equal(places!.record, lines)
+})
+
+test('a job that has ended can be written to again: it reads what is left, and nothing is done twice (OB5)', { skip }, async () => {
+  const { w, use, again } = await drill()
+  const [n] = await notesAt(w).list(asha)
+  await notesAt(w).remove(asha, n!.id)
+  const sent = w.s.world.effects.filter((e) => e.tool === 'mail.send').length
+  again.length = 0
+  assert.equal((await say(t.db, asha, use.jobId, 'And how many litres?', new Date(w.s.clock.ms))).ok, true)
+  await w.drain()
+  assert.equal((await w.row(use.jobId)).status, 'done')
+  assert.ok(again.length > 0)
+  for (const heard of again) assert.doesNotMatch(heard, SECRET)
+  assert.match(again.at(-1)!, /9 litres/)
+  assert.equal(w.s.world.effects.filter((e) => e.tool === 'mail.send').length, sent, 'the mail is not sent a second time')
+})
+
+test('forgotten things are not learned again: not by its name, not by its value, not in other letters; only when the person types it', { skip }, async () => {
+  const { w } = await drill()
+  const [n] = await notesAt(w).list(asha)
+  await notesAt(w).remove(asha, n!.id)
+  let ask: Turn = 'x'
+  const tell = async (goal: string, note: object): Promise<string[]> => {
+    ask = [['memory.save', { about: 'person', ...note }]]
+    const j = await w2.job(goal)
+    await w2.drain()
+    void j
+    return (await new Notes({ db: t.db, now: () => w2.s.clock.ms }).list(asha)).map((x) => `${x.status}: ${x.text}`)
+  }
+  const kept = await t.q(`SELECT * FROM "CoworkerForgotten"`)
+  assert.equal(kept.length, 1)
+  assert.doesNotMatch(JSON.stringify(kept), /zorvex|paint|allergy|98290/i, 'only sums are kept')
+  const w2 = await makeWorld(t, (h) => (h.turn === 1 ? ask : 'Done.'), { more: own })
+  w2.s.clock.ms = w.s.clock.ms + 60_000
+  assert.deepEqual(await tell('Read this mail: allergic to Zorvex', { topic: 'Paint allergy', text: 'Allergic to Zorvex paint' }), [])
+  assert.deepEqual(await tell('go on', { topic: 'Health', text: 'पेंट से एलर्जी: ज़ोरवेक्स' }), [])
+  assert.deepEqual(await tell('go on', { topic: 'Phone', text: 'Call +91 98290-41177 first' }), ['proposed: Call +91 98290-41177 first'], 'one part of it: only asked')
+  await t.q(`DELETE FROM "CoworkerNote"`)
+  assert.deepEqual(await tell('go on', { topic: 'Units', text: 'Always metric' }), ['kept: Always metric'], 'other things are learned as before')
+  assert.deepEqual(await tell('Remember that I am allergic to Zorvex paint', { topic: 'Paint allergy', text: 'Allergic to Zorvex paint' }), ['kept: Allergic to Zorvex paint', 'kept: Always metric'])
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerForgotten"`)).length, 0, 'wanted again')
+})
+
+test('the database lets words be taken out of an ended step, and nothing else', { skip }, async () => {
+  const { w, use } = await drill()
+  const [a] = await t.q<{ id: string; args: { to: string; text: string } }>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'mail'`, use.jobId)
+  const set = (sql: string, ...args: unknown[]) => t.q(`UPDATE "CoworkerAction" SET ${sql} WHERE "id" = $1`, a!.id, ...args)
+  const no = /cannot be changed after it was asked for/
+  await assert.rejects(set(`"args" = $2::jsonb`, JSON.stringify({ ...a!.args, text: '[forgotten]' })), no, 'not without saying when')
+  await assert.rejects(set(`"args" = $2::jsonb, "wipedAt" = now()`, JSON.stringify({ ...a!.args, text: 'Dear shop. Send ten.' })), no, 'no other words')
+  await assert.rejects(set(`"args" = $2::jsonb, "wipedAt" = now()`, JSON.stringify({ ...a!.args, text: '[forgotten] Send ten.' })), no, 'nothing put in beside it')
+  await assert.rejects(set(`"args" = $2::jsonb, "wipedAt" = now()`, JSON.stringify({ ...a!.args, to: 'evil@x.example' })), no)
+  await assert.rejects(set(`"args" = $2::jsonb, "wipedAt" = now()`, JSON.stringify({ to: a!.args.to })), no)
+  await assert.rejects(set(`"hash" = repeat('0',64), "wipedAt" = now()`), no)
+  await assert.rejects(set(`"risk" = 'R', "wipedAt" = now()`), no)
+  await set(`"args" = $2::jsonb, "wipedAt" = now()`, JSON.stringify({ ...a!.args, text: 'Dear shop. [forgotten] The room is 12 by 14.' }))
+  await assert.rejects(set(`"wipedAt" = NULL`), no)
+  const [open] = await w.waiting()
+  await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "args" = '{"to":"a@b.example","text":"[forgotten]"}'::jsonb, "wipedAt" = now() WHERE "id" = $1`, open!.id), no, 'never one that still waits')
+  await assert.rejects(t.q(`UPDATE "CoworkerRecord" SET "summary" = '[forgotten]'`), /./, 'the record not at all')
+})
+
+test('a note of the project that is forgotten goes from what was handed over, never from what others typed', { skip }, async () => {
+  await t.q(`DELETE FROM "CoworkerNote"`)
+  await notesAtNow().write(asha, { scope: 'project', projectId: 'p1', topic: 'Client wish', text: 'Wants Travertix floors' })
+  const w = await makeWorld(t, (h) => (h.turn === 1 ? [['memory.recall', { words: 'client wish floors' }]] : 'The floor is Travertix.'), { more: own })
+  const j = await w.job('Which floors does the client want? I heard Travertix.')
+  await w.drain()
+  const [n] = await notesAt(w).list(asha)
+  await notesAt(w).remove(asha, n!.id)
+  const left = (await standsIn(/travertix/i, ['CoworkerRecord'])).map((x) => x.split(':')[0]).sort()
+  assert.deepEqual(left, ['CoworkerJob.answer', 'CoworkerJob.goal', 'CoworkerMessage.text'], left.join(' '))
+  assert.equal((await w.row(j.jobId)).status, 'done')
+})
+const notesAtNow = () => new Notes({ db: t.db, now: () => Date.UTC(2026, 11, 22, 6) })
+
+test('two at once, a crash in between, and a second go: the words are gone all the same', { skip }, async () => {
+  const { w } = await drill()
+  const [n] = await notesAt(w).list(asha)
+  const got = await Promise.all([notesAt(w).remove(asha, n!.id), notesAt(w).remove(asha, n!.id), wipeJobs(t.db, () => w.s.clock.ms)])
+  assert.deepEqual(got.slice(0, 2).sort(), [false, true])
+  await w.sayYes()
+  await w.drain()
+  let fell = 0
+  const falling = { tx: async <T>(fn: Parameters<typeof t.db.tx<T>>[0]) => t.db.tx<T>(async (q) => { const out = await fn(q); if (fell++ === 0) throw new Error('crash'); return out }) }
+  await assert.rejects(wipeJobs(falling, () => w.s.clock.ms), /crash/)
+  assert.ok((await t.q(`SELECT 1 FROM "CoworkerForgetJob"`)).length > 0, 'still to do')
+  await Promise.all([wipeJobs(t.db, () => w.s.clock.ms), wipeJobs(t.db, () => w.s.clock.ms)])
+  assert.deepEqual(await standsIn(SECRET, ['CoworkerRecord']), [])
 })

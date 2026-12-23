@@ -84,6 +84,8 @@ export interface ActionRow {
   looks?: number
   lookAt?: Date | null
   clearedAt?: Date | null
+  /** Words were taken out because the person had them forgotten: it is known by its step alone. */
+  wipedAt?: Date | null
   id: string
   organizationId: string
   jobId: string
@@ -215,7 +217,7 @@ export class Gate {
       `SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3`, c.orgId, c.jobId, req.requestKey,
     )
     if (seen) {
-      if (seen.hash !== hash && hasEffect(seen.risk)) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
+      if (seen.hash !== hash && !seen.wipedAt && hasEffect(seen.risk)) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
       return { answer: answerOf(seen) }
     }
     const stopped = await this.blockedState(q, job, req.tool, now, REQUEST_STATES)

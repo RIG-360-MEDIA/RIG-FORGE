@@ -35,6 +35,9 @@ test('numbers are never near each other, and odd input does no harm', () => {
   assert.equal(same('2026', '2025'), false)
   assert.equal(same('९८', '98'), true)
   assert.equal(same('A-12', 'a12'), true)
+  // A slip of one letter is forgiven, but a sheet size or a drawing number is a different thing.
+  for (const [a, b] of [['a3a', 'a3e'], ['a3', 'a3h'], ['12a', '12u']] as const) assert.equal(same(a, b), false, `${a} ${b}`)
+  assert.equal(soundKey('chhat'), soundKey('chat'), 'one key for both')
   for (const odd of ['', '   ', '\u093F\u093F', '🙂', '्', 'ə', '~', 'अ'.repeat(5000), 'a'.repeat(5000)]) assert.equal(typeof soundKey(odd), 'string')
   assert.equal(soundOf('छत की मरम्मत, 12 June').split(' ').length, 5)
 })

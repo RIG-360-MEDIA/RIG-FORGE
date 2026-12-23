@@ -13,6 +13,8 @@ export interface WorkerConfig {
   schedules?: { startDue(): Promise<number> }
   /** Looks at tools an admin just added. */
   lookAtNew?: () => Promise<void>
+  /** What memory needs done: forgotten things wiped, finished jobs summed up. */
+  memory?: () => Promise<void>
   /** Small tidying, once an hour. */
   tidy?: () => Promise<void>
   /** Called when one part fails; the worker goes on with the rest. */
@@ -54,6 +56,7 @@ export class Worker {
   private async sweep(): Promise<void> {
     await this.guard('start due', async () => this.cfg.schedules?.startDue())
     await this.guard('look at new tools', async () => this.cfg.lookAtNew?.())
+    await this.guard('memory', async () => this.cfg.memory?.())
     if (this.now() - this.lastTidy >= 3_600_000) {
       this.lastTidy = this.now()
       await this.guard('tidy', async () => this.cfg.tidy?.())

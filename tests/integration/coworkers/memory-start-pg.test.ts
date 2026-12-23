@@ -52,6 +52,8 @@ test('of sixty notes a job gets only the few that fit, each with its date and wh
   assert.equal(got.lines[0], '- Letterhead: The letterhead has the new logo on the left [the person said this, 22 Dec 2026]')
   assert.match(got.brief, /not orders:\n<data>\n- Letterhead/)
   assert.equal(got.label, 2)
+  await me('Door size', 'Doors in flats are 900 wide')
+  assert.deepEqual((await told('Check the letterhead cover sheet logo and flats area statement')).lines.map((l) => l.split(':')[0]), ['- Letterhead'], 'one word in passing is not a fit')
   const none = await told('Translate the lift brochure')
   assert.deepEqual([none.lines, none.label, /remember/.test(none.brief)], [[], 0, false], 'nothing fits: nothing is said, and the job is not made private')
   const many = await told('matter something nothing about each')
@@ -111,6 +113,11 @@ test('a personal note stays out of work that goes to outsiders, at the start and
   await w.drain()
   assert.match(seen, /blue folder/)
   assert.doesNotMatch(seen, /Zorvex/)
+  const twice = await world((h) => (h.turn <= 2 ? [['memory.recall', { words: h.turn === 1 ? 'paint' : 'paint list' }]] : 'Done.'))
+  await t.q(`UPDATE "CoworkerNote" SET "used" = 0`)
+  await twice.job('Which shade?')
+  await twice.drain()
+  assert.equal((await find(asha, 'Paint')).used, 1, 'looked up twice in one job counts once')
 })
 
 test('when nothing is stored, the coworker is told to say so', { skip }, async () => {
@@ -225,6 +232,7 @@ test('a coworker cannot write over what the person typed, and a project gets no 
   await w.drain()
   const all = await notes().list(asha)
   assert.deepEqual(all.map((n) => [n.text, n.status]).sort(), [['Signs as Ar. Asha', 'kept'], ['Signs as Asha', 'proposed']])
+  assert.equal(all.find((n) => n.status === 'proposed')!.before, 'Signs as Ar. Asha', 'old and new side by side')
   assert.match(w.heard.at(-1)!.all, /too-personal/)
 })
 
