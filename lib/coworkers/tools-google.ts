@@ -6,7 +6,7 @@ import type { Busy, GoogleDoor } from './google'
 import { all, ANY, list, maybe, T, YES } from './gives'
 import { appeared, inList, LIST_MAX, sameText } from './look-back'
 import { done, email, id, line, listedIn, outside, rows, thing } from './tools-google-kit'
-import { mailTools } from './tools-mail'
+import { mailTools, type MailExtras } from './tools-mail'
 import { type LookContext, type LookedBack, defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const at = z.iso.datetime({ offset: true }).describe('With the time zone, such as 2027-01-15T10:00:00+05:30')
@@ -36,7 +36,7 @@ export function freeSlots(busy: readonly Busy[], a: { from: string; to: string; 
 }
 const clock = (ms: number): string => `${new Date(ms + OFFSET).toISOString().slice(0, 16)}:00+05:30`
 
-export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
+export function googleTools(g: GoogleDoor, db: CoworkerDb, x: MailExtras = {}): ToolDef[] {
   /** Same title, start and end. The list holds all events of that time, unless there are too many to list. */
   const inCalendar = async (a: { title: string; start: string; end: string }, c: LookContext): Promise<LookedBack> => {
     const all = rows(await g.calendar.list(c, { from: a.start, to: a.end, words: null }))
@@ -57,7 +57,7 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
   const eventRef = z.strictObject({ id, title: z.string().max(1000), start: z.string().max(40) }).describe('id, title and start, exactly as listed')
   const eventArgs = { title: line(300).min(1), start: at, end: at, place: z.string().max(500), notes: z.string().max(4000), video: z.boolean().describe('Add a Google Meet link') }
   return [
-    ...mailTools(g, db),
+    ...mailTools(g, db, x),
     {
       id: 'calendar', name: 'Calendar', about: 'meetings: see, find a free time, add, invite, move, cancel',
       actions: {

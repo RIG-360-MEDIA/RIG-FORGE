@@ -5,9 +5,12 @@ import { after, before, test } from 'node:test'
 import { openFile } from '../../../lib/coworkers/files'
 import type { GoogleDoor } from '../../../lib/coworkers/google'
 import { header } from '../../../lib/coworkers/mail-text'
+import { issueTicket } from '../../../lib/coworkers/ticket'
 import { mailTools } from '../../../lib/coworkers/tools-mail'
 import { PretendGmail, plainMail } from '../../coworkers-lab/mail/gmail'
-import { freshDatabase, skip, type TestDb } from './harness'
+import type { AskModel } from '../../../lib/coworkers/tools-mail-sort'
+import { EXAM, markSort, raw } from '../../coworkers-lab/mail/exam'
+import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Script, type WorldOptions } from './world'
 
 let t: TestDb
@@ -96,4 +99,49 @@ test('a draft is made, read and sent: two times a yes, the text comes from the s
   await w.drain()
   assert.deepEqual((await steps(jobId)).map((s) => `${s.tool}.${s.action} ${s.status}`).sort(), ['mailbox.draft done', 'mailbox.send done', 'post.read done'])
   assert.deepEqual([sentAs('Offer 7').length, gmail.drafts.length], [1, 0])
+})
+
+/** The world whose email tool may ask the model of the job, as in the real program. */
+const sorting = async (script: Script) => {
+  let ask: AskModel | null = null
+  const w = await makeWorld(t, script, { more: () => mailTools(door, t.db, { now: () => gmail.now + 1000, ask: (c, key, a) => ask!(c, key, a) }).map((x) => (x.id === 'mail' ? { ...x, id: 'post' } : x)) })
+  ask = (c, key, a) => w.door.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, w.s.clock.ms), key, a, 'coworker', c.signal)
+  return w
+}
+
+test('the exam through the real gate and model door: 80 emails, newest 50 looked at, nothing important put away, and the job counts as private before the model reads the first', { skip }, async () => {
+  gmail.mails = []
+  const exam = new Map(EXAM.map((m) => [gmail.put(raw(m)).id, m]))
+  const labels = new Set<number>()
+  let result = ''
+  const w = await sorting(async (h) => {
+    if (h.coworker !== 'aside') { if (h.turn === 1) return [['post.sort', { hours: 24 }]]; result = h.last; return 'ok' }
+    for (const r of await t.q<{ label: number }>(`SELECT "label" FROM "CoworkerJob"`)) labels.add(r.label)
+    const m = EXAM.find((x) => h.brief.includes(x.text))!
+    return JSON.stringify({ sort: m.want, why: 'made up' })
+  })
+  const { jobId } = await w.job()
+  await w.drain()
+  assert.equal((await w.row(jobId)).answer, 'ok')
+  assert.deepEqual([...labels], [2], 'private from the first email on')
+  const [a] = await t.q<{ result: { total: number; notes: string[]; needsYou: Array<{ id: string }>; canWait: Array<{ id: string }> } }>(`SELECT "result" FROM "CoworkerAction" WHERE "jobId" = $1`, jobId)
+  const { total, notes, needsYou, canWait } = a!.result
+  assert.deepEqual([total, notes], [80, ['There are 80 new emails. Only the newest 50 were looked at.']])
+  const looked = new Map([...exam].slice(-50))
+  assert.equal(markSort([...needsYou.map((m) => ({ ...m, sort: 'needs-you' as const, by: 'model' as const })), ...canWait.map((m) => ({ ...m, sort: 'can-wait' as const, by: 'model' as const }))], looked).pass, true)
+  assert.match(result, /Only the newest 50 were looked at/)
+})
+
+test('a model outside our machines is never shown an email: all stay under "needs you", and it says why', { skip }, async () => {
+  gmail.mails = []
+  gmail.put(plainMail({ from: RAVI, subject: 'Slab', text: 'The secret price is 9 lakh' }))
+  const heard: string[] = []
+  const w = await sorting((h) => { heard.push(h.brief + h.all); return h.turn === 1 && h.coworker !== 'aside' ? [['post.sort', { hours: 24 }]] : 'ok' })
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = false, "address" = 'https://model.example', "workAllowed" = true, "paidNoTraining" = true WHERE "id" = 'qwen'`)
+  const { jobId } = await w.job()
+  await w.drain()
+  assert.ok(heard.length > 0 && !heard.join().includes('9 lakh'))
+  const [a] = await t.q<{ result: { notes: string[]; needsYou: unknown[] } }>(`SELECT "result" FROM "CoworkerAction" WHERE "jobId" = $1`, jobId)
+  assert.equal(a!.result.needsYou.length, 1)
+  assert.match(a!.result.notes[0]!, /1 email could not be sorted, because the model of this job may not read emails/)
 })

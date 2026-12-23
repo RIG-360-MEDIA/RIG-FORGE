@@ -107,6 +107,17 @@ export function mailDoor(within: Within, whole: boolean) {
     sent: (w: MailWho) => within(w, (g) => list(g, { labelIds: ['SENT'] }, LIST_MAX.mail)),
     /** The newest in one place, by its label. Works with either permission. */
     newest: (w: MailWho, labelIds: string[], most: number) => within(w, (g) => list(g, { labelIds }, most)),
+    /** What came into the inbox since then, newest first. All of it is counted; only the newest `most` come along. */
+    fresh: (w: MailWho, since: Date, most: number, full: boolean) => within(w, async (g): Promise<{ total: number; orMore: boolean; mails: RawMail[] }> => {
+      const search = full && whole
+      const r = (await g.users.messages.list({ ...user, labelIds: ['INBOX'], ...(search ? { q: `after:${Math.floor(since.getTime() / 1000)}` } : {}), maxResults: search ? 500 : 100 })).data
+      const ids = (r.messages ?? []).flatMap((m) => (m.id ? [m.id] : []))
+      if (search) return { total: ids.length, orMore: Boolean(r.nextPageToken), mails: (await each(ids.slice(0, most), (id) => get(g, id, true))).filter((m) => m.at >= since) }
+      // Without a search the newest are looked at until one is too old.
+      const mails: RawMail[] = []
+      for (let i = 0; i < ids.length && mails.length === i; i += 10) mails.push(...(await each(ids.slice(i, i + 10), (id) => get(g, id, false))).filter((m) => m.at >= since))
+      return { total: mails.length, orMore: mails.length === ids.length && Boolean(r.nextPageToken), mails: mails.slice(0, most) }
+    }),
     get: (w: MailWho, id: string, full: boolean) => within(w, (g) => get(g, id, full && whole)),
     /** Oldest first, by the time Google got them. */
     thread: (w: MailWho, id: string) => within(w, async (g) => {

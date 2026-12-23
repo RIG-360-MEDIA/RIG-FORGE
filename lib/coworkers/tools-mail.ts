@@ -3,12 +3,14 @@ import type { CoworkerDb } from './db'
 import type { GoogleDoor } from './google'
 import type { ToolDef } from './tools'
 import { mailReading } from './tools-mail-read'
+import { mailSorting, type AskModel } from './tools-mail-sort'
 import { mailWriting } from './tools-mail-write'
 
-export function mailTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
+export interface MailExtras { ask?: AskModel; now?: () => number }
+export function mailTools(g: GoogleDoor, db: CoworkerDb, x: MailExtras = {}): ToolDef[] {
   const w = mailWriting(g, db)
   return [
-    { id: 'mail', name: 'Email', about: 'find, read, send and answer email', actions: { ...mailReading(g, db), ...w.send } },
+    { id: 'mail', name: 'Email', about: 'find, read, sort, send and answer email', actions: { ...mailReading(g, db), ...mailSorting(g, db, x.ask ?? null, x.now ?? Date.now), ...w.send } },
     ...(w.box ? [{ id: 'mailbox', name: 'Drafts and labels', about: 'draft emails, labels, take emails out of the inbox', actions: w.box }] : []),
   ]
 }

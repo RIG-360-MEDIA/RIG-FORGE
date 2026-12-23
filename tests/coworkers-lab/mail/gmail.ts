@@ -80,10 +80,13 @@ export class PretendGmail {
     return kept
   }
 
+  /** One server, however many doors: a second one left open would keep the test from ending. */
   async start(): Promise<string> {
+    const at = (): string => `http://127.0.0.1:${(this.server!.address() as AddressInfo).port}/`
+    if (this.server) return at()
     this.server = createServer((q, s) => { void this.answer(q, s) })
     await new Promise<void>((r) => this.server!.listen(0, '127.0.0.1', r))
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/`
+    return at()
   }
   async stop(): Promise<void> { this.server?.closeAllConnections(); await new Promise((r) => (this.server ? this.server.close(r) : r(null))) }
 
