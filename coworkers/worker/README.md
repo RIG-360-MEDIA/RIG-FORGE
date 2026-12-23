@@ -13,6 +13,7 @@ The web app only stores jobs and answers. This separate program carries them out
 | `COWORKERS_TICKET_KEYS_OLD` | Older keys while you change over |
 | `COWORKERS_COMMAND_PRIVATE_KEY` | Signs commands to people's computers (P-256, PKCS8, base64). **Never give it to the web app** |
 | `COWORKERS_COMMAND_KEY` | Its public half, the same value the web app has. Given here it is checked |
+| `COWORKERS_BROWSER_URL` | The coworkers' own browser program (see `coworkers/browser/README.md`). Without it, only the person's own Chrome can be used |
 | `COWORKERS_SEARCH_URL` | Our own SearXNG search service. Without it, web search says it is not set up |
 | `COWORKERS_KEY_<NAME>` | The key of an outside model whose stored key name is `<name>` |
 | `COWORKERS_AT_ONCE` | Jobs at the same time (4) |

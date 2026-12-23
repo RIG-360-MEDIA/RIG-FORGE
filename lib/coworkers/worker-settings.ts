@@ -10,6 +10,10 @@ export interface WorkerSettings {
   forgeHosts: string[]
   /** Our own search service. Null: searching says it is not set up. */
   searchUrl: string | null
+  /** The coworkers' own browser program (coworkers/browser). Null: only the person's Chrome can be used. */
+  browserUrl: string | null
+  /** Locks the sign-ins people keep. Empty: none are kept. */
+  signInSecret: string
   atOnce: number
   modelPlaces: number
   /** A stored key by its name, such as "openai" for COWORKERS_KEY_OPENAI. */
@@ -44,13 +48,15 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   need('COWORKERS_COMMAND_PRIVATE_KEY', isPair(commandKey, env.COWORKERS_COMMAND_KEY), 'is missing, or is not the other half of COWORKERS_COMMAND_KEY')
   const searchUrl = env.COWORKERS_SEARCH_URL || null
   need('COWORKERS_SEARCH_URL', searchUrl === null || /^https?:\/\/[^/@]+(\/|$)/.test(searchUrl), 'is not a web address')
+  const browserUrl = env.COWORKERS_BROWSER_URL || null
+  need('COWORKERS_BROWSER_URL', browserUrl === null || /^https?:\/\/[^/@]+\/?$/.test(browserUrl), 'is not a web address without a path')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
   const modelPlaces = count('COWORKERS_MODEL_PLACES', 2, 50)
   if (problems.length > 0 || !current) return { ok: false, problems }
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, atOnce, modelPlaces,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', atOnce, modelPlaces,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || null : null),
     },
   }

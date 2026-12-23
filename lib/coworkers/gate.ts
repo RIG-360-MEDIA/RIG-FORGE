@@ -168,20 +168,50 @@ export class Gate {
     if (filled.missing) return this.refuseUnstored(t.claims, req, 'bad-arguments', `${filled.missing} is not a finished step of this job, so its text cannot be put in.`)
     const parsed = def.args.safeParse(filled.args)
     if (!parsed.success) return this.refuseUnstored(t.claims, req, 'bad-arguments', shortIssues(parsed.error.issues))
+    const ready = def.prepare ? await this.prepared(t.claims, req, def, parsed.data) : { args: parsed.data, failed: null }
+    if (ready.failed && req.signal?.aborted) return refusal(null, 'stopped', 'The job was stopped.')
     let text: string
     try {
-      text = canonicalJson(parsed.data)
+      text = canonicalJson(ready.args)
     } catch {
       return this.refuseUnstored(t.claims, req, 'bad-arguments', 'The details contain something that cannot be stored.')
     }
     if (text.length > MAX_ARGS_CHARS) return this.refuseUnstored(t.claims, req, 'too-large', 'The details are too long.')
 
-    const looked = await this.lookFirst(t.claims, req, def, parsed.data)
+    const looked = ready.failed ? null : await this.lookFirst(t.claims, req, def, ready.args)
     // Stopped while it was being looked at: nothing is stored, so another run can still have it looked at properly.
     if (looked && req.signal?.aborted) return refusal(null, 'stopped', 'The job was stopped.')
-    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked))
+    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, ready.args, looked, ready.failed))
     if ('answer' in step) return step.answer
     return this.run(step.action, step.job, def, false, req.signal)
+  }
+
+  /** What the program itself adds to the details. A second run of the job reads what was stored, and looks at nothing again. */
+  private async prepared(c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<{ args: unknown; failed: string | null }> {
+    const first = await this.cfg.db.tx(async (q): Promise<{ seen: unknown } | { job: JobRow | null }> => {
+      const [seen] = await q<{ args: unknown }>(`SELECT "args" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3`, c.orgId, c.jobId, req.requestKey)
+      if (seen) return { seen: seen.args }
+      const [job] = await q<JobRow>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, c.orgId, c.jobId, c.userId)
+      return { job: job && job.planFirst !== 'asked' && !(await this.blockedState(q, job, req.tool, new Date(this.now()), REQUEST_STATES)) ? job : null }
+    })
+    if ('seen' in first) {
+      const same = isRecord(first.seen) && isRecord(args) && canonicalJson(Object.fromEntries(Object.keys(args).map((k) => [k, (first.seen as Record<string, unknown>)[k]]))) === canonicalJson(args)
+      return { args: same ? first.seen : args, failed: null }
+    }
+    // Refused below anyway; and if that changed in this very moment, nothing goes to the person without the program's own part.
+    if (!first.job || def.refuse?.(args)) return { args, failed: 'not-looked-at' }
+    const abort = new AbortController()
+    const stop = (): void => abort.abort()
+    if (req.signal?.aborted) stop(); else req.signal?.addEventListener('abort', stop, { once: true })
+    const id = `${c.jobId}.${req.requestKey}.ready`
+    const ctx: ToolContext = { orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId, actionId: id, idempotencyKey: id, signal: abort.signal, shown: shownFor(first.job.room ?? DEFAULT_ROOM) }
+    try {
+      return { args: await withTimeout(this.toolTimeoutMs, abort, () => def.prepare!(args, ctx)), failed: null }
+    } catch (e) {
+      return { args, failed: e instanceof NotDoneError ? e.message : e instanceof ToolTimeout ? 'timeout' : 'tool-error' }
+    } finally {
+      req.signal?.removeEventListener('abort', stop)
+    }
   }
 
   /** The second look, outside any lock: a model takes its time. Nothing for what will not be asked, or was asked already. */
@@ -202,7 +232,7 @@ export class Gate {
 
   /** Stores and records the decision. Returns the action to run now, or the answer. */
   private async admit(
-    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null,
+    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null, unready: string | null = null,
   ): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow }> {
     const now = new Date(this.now())
     const job = await lockJob(q, c.orgId, c.jobId)
@@ -239,15 +269,20 @@ export class Gate {
     })
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
     await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
-    const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
+    const broken = decision.kind === 'refuse' ? null : unready
+    const status = broken ? 'failed' : decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
-      summary: def.summary(args), status, reason: decision.why, now, looked,
+      summary: def.summary(args), status, reason: broken ?? decision.why, now, looked,
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
     })
     const event = decision.kind === 'allow' ? 'started' : decision.kind === 'ask' ? 'asked' : 'refused'
+    if (broken) {
+      await appendRecord(q, { orgId: c.orgId, event: 'failed', jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${broken})`, contentHash: hash }, now)
+      return { answer: answerOf(action) }
+    }
     await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${decision.why})${looked ? `, second look: ${looked.fit}` : ''}`, contentHash: hash }, now)
     if (def.leadAnswers && decision.kind === 'ask' && (await askedTheLead(q, job)) > MOST_QUESTIONS) {
       await setStatus(q, action, 'done', 'asked-enough', now, NO_ANSWER)
@@ -666,10 +701,10 @@ interface NewAction {
 
 async function insertAction(q: Query, a: NewAction): Promise<ActionRow> {
   const [row] = await q<ActionRow>(
-    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19) RETURNING *`,
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy","finishedAt")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19,$20::timestamptz) RETURNING *`,
     randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, cutText(a.summary, 2000), a.status, a.reason,
-    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null,
+    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null, a.status === 'failed' ? a.now.toISOString() : null,
   )
   if (!row) throw new Error('action was not stored')
   return row

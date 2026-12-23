@@ -28,6 +28,7 @@ async function main(): Promise<void> {
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
     call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }),
+    ownBrowser: s.browserUrl, signInSecret: s.signInSecret,
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: googleDoor,
@@ -35,7 +36,7 @@ async function main(): Promise<void> {
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })
-  log('started', { firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null })
+  log('started', { firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null, ownBrowser: s.browserUrl !== null })
   await crew.run()
   await prisma.$disconnect()
   log('stopped')

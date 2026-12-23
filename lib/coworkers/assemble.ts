@@ -2,6 +2,9 @@
 import type { CoworkerDb } from './db'
 import { wipeOldPictures } from './files'
 import type { ForgeDoor } from './forge'
+import { BrowserDoor } from './browser-door'
+import { BrowserHands } from './browser-hands'
+import { SignIns } from './browser-signins'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
@@ -36,6 +39,7 @@ import { pcTools } from './tools-pc'
 import { personTool } from './tools-person'
 import { pictureTools } from './tools-pictures'
 import { resultTools } from './tools-results'
+import { siteTools } from './tools-site'
 import { socialTools } from './tools-social'
 import { webTools, type SearchService } from './tools-web'
 import { Worker } from './worker'
@@ -54,6 +58,10 @@ export interface WorkerParts {
   forge: ForgeDoor
   google: GoogleDoor
   office: { box: string; readable: readonly string[] }
+  /** Where the coworkers' own browser program runs. Null: only the person's Chrome can be used. */
+  ownBrowser?: string | null
+  /** Locks the sign-ins people keep for their coworkers. */
+  signInSecret?: string
   /** Jobs at the same time. */
   atOnce: number
   /** Answers one of our own model machines gives at the same time. */
@@ -75,8 +83,9 @@ export function assemble(p: WorkerParts): Crew {
   const plugins = new Plugins({ db })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
+  const signIns = new SignIns({ db, secret: p.signInSecret ?? '' })
   const registry = new ToolRegistry([
-    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...siteTools({ hands: new BrowserHands(p.ownBrowser ? new BrowserDoor('worker', { url: p.ownBrowser, privateKey: p.commandKey }) : null, sender, signIns), db, forgeHosts: p.forgeHosts }), ...appTools(sender),
     ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db),
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
@@ -91,7 +100,7 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await signIns.tidy(staffOf(p.orgIds)) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }

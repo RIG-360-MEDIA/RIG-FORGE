@@ -76,6 +76,8 @@ export interface ActionDef<A = unknown> {
   leadAnswers?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
+  /** Adds what only the program can know, such as the page as it is now. Once, before the question; it is stored with the step. */
+  prepare?: (args: A, ctx: ToolContext) => Promise<A>
   /** Looks again just before an approved action runs. 'changed' asks the person afresh. */
   recheck?: (args: A, ctx: ToolContext) => Promise<'same' | 'changed'>
   run: (args: A, ctx: ToolContext) => Promise<ToolOutcome>

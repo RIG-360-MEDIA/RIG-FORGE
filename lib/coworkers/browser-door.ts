@@ -6,7 +6,7 @@ import { browserTicket, type BrowserWho, type LiveMode, type Signer } from './br
 import { OutboundError, outboundFetch } from './outbound'
 
 export interface BrowserPlace { url: string; privateKey: string }
-export interface BrowserOutcome { status: 'done' | 'failed' | 'unsure'; result: unknown }
+export interface BrowserOutcome { status: 'done' | 'failed' | 'unsure'; result: unknown; /** Someone is or was signed in in that browser. */ personal?: boolean }
 
 /** `reached` false: the request surely never arrived, so nothing was done. */
 export class BrowserDoorError extends Error {
@@ -18,18 +18,18 @@ const MOST = 40 * 1024 * 1024
 export class BrowserDoor {
   constructor(private readonly by: Signer, private readonly place: BrowserPlace) {}
 
-  /** For the person's own page. Good for a minute, once. */
-  view(who: BrowserWho, mode: LiveMode): string {
-    return browserTicket({ by: this.by, privateKey: this.place.privateKey }, who, 'view', '', { mode })
+  /** Begins a line to the live picture. Whether it may only watch, or also take over, stands in the ticket itself. */
+  view(who: BrowserWho, mode: LiveMode): Promise<unknown> {
+    return this.json(who, 'view', {}, { mode, timeoutMs: 25_000 })
   }
 
-  async ask(who: BrowserWho, path: string, content: unknown, o: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ type: string; headers: Readonly<Record<string, string>>; body: Buffer }> {
+  async ask(who: BrowserWho, path: string, content: unknown, o: { timeoutMs?: number; signal?: AbortSignal; mode?: LiveMode } = {}): Promise<{ type: string; headers: Readonly<Record<string, string>>; body: Buffer }> {
     const body = JSON.stringify(content)
     let res: Awaited<ReturnType<typeof outboundFetch>>
     try {
       res = await outboundFetch(`${this.place.url.replace(/\/+$/, '')}/${path}`, {
         method: 'POST', body, maxRedirects: 0, timeoutMs: o.timeoutMs ?? 100_000, maxBytes: MOST, signal: o.signal,
-        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), authorization: `Ticket ${browserTicket({ by: this.by, privateKey: this.place.privateKey }, who, path, body)}` },
+        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), authorization: `Ticket ${browserTicket({ by: this.by, privateKey: this.place.privateKey }, who, path, body, { mode: o.mode })}` },
       }, { allowAddress: () => true })
     } catch (e) {
       const refused = e instanceof OutboundError && (e.why === 'not-found' || /ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/.test(e.message))
@@ -42,7 +42,7 @@ export class BrowserDoor {
     throw new BrowserDoorError(why, res.status >= 500 && res.status !== 503)
   }
 
-  async json(who: BrowserWho, path: string, content: unknown, o: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<unknown> {
+  async json(who: BrowserWho, path: string, content: unknown, o: { timeoutMs?: number; signal?: AbortSignal; mode?: LiveMode } = {}): Promise<unknown> {
     return JSON.parse((await this.ask(who, path, content, o)).body.toString('utf8')) as unknown
   }
 }

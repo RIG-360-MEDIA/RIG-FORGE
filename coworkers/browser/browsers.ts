@@ -15,6 +15,9 @@ export class Browsers {
   private readonly addOn: string
   private readonly timer: NodeJS.Timeout
   private stopping = false
+  private readonly since = Date.now()
+  /** What became of each send, also after that person's browser was closed. No words from any page. */
+  private readonly sent = new Map<string, { status: 'done' | 'failed' | 'unsure' }>()
 
   constructor(private readonly s: BrowserSettings, private readonly deps: BrowserDeps = {}) {
     mkdirSync(s.folder, { recursive: true })
@@ -26,6 +29,17 @@ export class Browsers {
   }
 
   get size(): number { return this.open.size }
+
+  remember(w: Who, id: string, hasEffect: boolean, o: { status: 'done' | 'failed' | 'unsure' }): void {
+    if (!hasEffect) return
+    this.sent.set(JSON.stringify([w.orgId, w.userId, id]), { status: o.status })
+    for (const old of [...this.sent.keys()].slice(0, Math.max(0, this.sent.size - 5_000))) this.sent.delete(old)
+  }
+  /** Only for the person whose send it was. */
+  did(w: Who, args: unknown): { known: { status: string; result: null } | null; upSince: number } {
+    const s = this.sent.get(JSON.stringify([w.orgId, w.userId, String((args as { id?: unknown } | null)?.id ?? '')]))
+    return { known: s ? { ...s, result: null } : null, upSince: this.since }
+  }
 
   /** The person's browser when it is open; never starts one. */
   async find(w: Who): Promise<PersonBrowser | null> {
@@ -53,7 +67,7 @@ export class Browsers {
   /** The browser unused for longest gives its place, if it was quiet for a minute. */
   private async makeRoom(): Promise<boolean> {
     const all = (await Promise.all([...this.open.values()].map((p) => p.catch(() => null)))).filter((b): b is PersonBrowser => b !== null && !b.closed)
-    const quiet = all.filter((b) => !b.busy && Date.now() - b.lastUsed > 60_000).sort((a, b) => a.lastUsed - b.lastUsed)[0]
+    const quiet = all.filter((b) => !b.busy && Date.now() > b.heldUntil && Date.now() - b.lastUsed > 60_000).sort((a, b) => a.lastUsed - b.lastUsed)[0]
     if (!quiet) return this.open.size < this.s.limits.browsers
     await quiet.close('place-needed')
     return true
@@ -63,7 +77,7 @@ export class Browsers {
     let closed = 0
     for (const p of [...this.open.values()]) {
       const b = await p.catch(() => null)
-      if (b && !b.closed && !b.busy && now - b.lastUsed > this.s.limits.idleMinutes * 60_000) { await b.close('not-used'); closed++ }
+      if (b && !b.closed && !b.busy && now > b.heldUntil && now - b.lastUsed > this.s.limits.idleMinutes * 60_000) { await b.close('not-used'); closed++ }
     }
     return closed
   }

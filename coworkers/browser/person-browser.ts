@@ -10,6 +10,7 @@ import { chromium, type BrowserContext, type Worker } from '@playwright/test'
 import { startFilter, type Filter, type FilterDeps } from './filter'
 import { memoryOf, partsOf } from './memory'
 import type { BrowserSettings } from './settings'
+import { putSignIn, type SignIn } from './sign-ins'
 
 export interface Command { id: string; what: string; args: unknown; hasEffect: boolean }
 export interface Outcome { status: 'done' | 'failed' | 'unsure'; result: unknown }
@@ -20,6 +21,8 @@ export interface BrowserDeps extends FilterDeps {
 
 const REMEMBER = 500
 const CLOSE_MS = 5_000
+const HOLD_MS = 2 * 60 * 60_000
+const HANDS_MS = 20_000
 export const VIEW = { width: 1280, height: 800 }
 
 /** Nothing of this program's surroundings goes to Chromium, so nothing in it can be read by a page that breaks out of its tab. */
@@ -32,6 +35,10 @@ export class PersonBrowser {
   lastUsed = Date.now()
   readonly startedAt = Date.now()
   closed: string | null = null
+  /** A page waits for the person's yes: this browser is not closed for being quiet. */
+  heldUntil = 0
+  /** Someone is or was signed in here, so what it shows may be private. */
+  personal = false
   private readonly done = new Map<string, Promise<Outcome>>()
   private readonly lines = new Map<string, Promise<unknown>>()
   private watch: NodeJS.Timeout | null = null
@@ -56,6 +63,8 @@ export class PersonBrowser {
           '--disk-cache-size=52428800', '--js-flags=--max-old-space-size=512', ...(deps.extraArgs ?? []),
         ],
       })
+      // The guard answers "are you sure?" boxes. Without this line Playwright would say no to each of them first.
+      ctx.on('dialog', () => {})
       const guard = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker', { timeout: 20_000 }))
       await guard.evaluate(() => (globalThis as unknown as { forgeOwn: { ready: () => Promise<boolean> } }).forgeOwn.ready())
       const b = new PersonBrowser(s, profile, ctx, guard, filter, onClosed)
@@ -96,7 +105,25 @@ export class PersonBrowser {
     const late = new Promise<Outcome>((r) => setTimeout(() => r(lost('took-too-long')), this.s.limits.commandSeconds * 1000).unref())
     const work = this.guard.evaluate(([what, args, effect, job]) => (globalThis as unknown as { forgeOwn: { perform: (...a: unknown[]) => Promise<unknown> } }).forgeOwn.perform(what, args, effect, job), [c.what, c.args, c.hasEffect, jobId] as const)
       .then((o) => o as Outcome, () => lost(this.closed ?? 'browser-stopped'))
+      .then((o) => { if (o.status === 'done' && c.what === 'site.ready') this.heldUntil = Date.now() + HOLD_MS; else if (c.what === 'site.send') this.heldUntil = 0; return o })
     return Promise.race([work, late])
+  }
+
+  /** The live picture and the person's hands. They never wait behind a command of the coworker. */
+  hands(what: string, args: unknown): Promise<{ ok: true; result: unknown } | { ok: false; why: string }> {
+    const late = new Promise<{ ok: false; why: string }>((r) => setTimeout(() => r({ ok: false, why: 'took-too-long' }), HANDS_MS).unref())
+    const work = this.guard.evaluate(([w, a]) => (globalThis as unknown as { forgeOwn: { hands: (...x: unknown[]) => Promise<unknown> } }).forgeOwn.hands(w, a), [what, args] as const)
+      .then((r) => r as { ok: true; result: unknown }, () => ({ ok: false as const, why: this.closed ?? 'browser-stopped' }))
+    return Promise.race([work, late])
+  }
+
+  /** Once in the life of this browser: what the site has changed since then is newer than what was kept. */
+  private readonly signedIn = new Set<string>()
+  async signIn(s: SignIn): Promise<void> {
+    if (this.signedIn.has(s.site)) return
+    this.signedIn.add(s.site)
+    this.personal = true
+    await putSignIn(this.ctx, s)
   }
 
   async close(why: string): Promise<void> {

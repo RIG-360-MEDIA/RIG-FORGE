@@ -1,0 +1,516 @@
+/**
+ * Working through a site, page by page, in one tab for each job. The same commands serve the person's own Chrome and the
+ * coworker's own browser. Reading and going to the next page run freely. Whatever would change something on the site is
+ * stopped at once by the guard, shown, and done afresh after the yes.
+ */
+import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
+import * as guard from './guard.js'
+import { readSite, readTable, restOf } from './page-code.js'
+
+const MAX_TEXT = 200_000
+const MAX_ITEMS = 1_500
+const REST_MS = 200
+const LONGEST_REST_MS = 10_000
+const IDLE_MS = 45 * 60_000
+/** A page that waits for the person's yes is kept, but not for long: until then this site stands still in the person's own tabs. */
+let heldMs = 30 * 60_000
+export const holdFor = (ms) => { heldMs = ms }
+
+const stop = (why) => Object.assign(new Error(why), { notDone: true })
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const squash = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim()
+
+/** job -> { tab, page, items, text, stopped, files, used, held } */
+const jobs = new Map()
+
+/**
+ * While another job of the same person holds unapproved text on this site, the site is shut for every tab. Said plainly,
+ * because a half-loaded page would be read as if it were the real one.
+ */
+function alone(job, address) {
+  let host = ''
+  try { host = new URL(address).hostname } catch { return }
+  for (const [other, s] of jobs) if (other !== job && guard.shutSites(s.tab).some((h) => host === h || host.endsWith(`.${h}`))) throw stop('site-busy-with-another-job')
+}
+
+async function of(job, page, onlyReads = false) {
+  const s = jobs.get(job)
+  if (!s || !guard.status(s.tab)) { jobs.delete(job); throw stop('no-page-open') }
+  if (guard.status(s.tab).state === 'locked') { await drop(job); throw stop('page-was-closed') }
+  s.used = Date.now()
+  if (page !== undefined && page !== s.page) throw stop('look-again')
+  if (page !== undefined && !onlyReads) alone(job, s.address)
+  return s
+}
+
+async function drop(job) {
+  const s = jobs.get(job)
+  jobs.delete(job)
+  if (s) await guard.close(s.tab)
+}
+
+/** Waits until the page has come to rest: three looks in a row that agree. */
+async function rest(tab) {
+  let last = '', same = 0
+  for (const end = Date.now() + LONGEST_REST_MS; Date.now() < end && same < 3;) {
+    let now = null
+    try { now = (await Promise.all((await guard.framesOf(tab)).map((f, i) => guard.lookIn(tab, f, `(${restOf.toString()})(${i === 0})`).catch(() => '')))).join('§') } catch (e) { if (e.notDone || /cannot be used|guard lost/.test(e.message)) throw e }
+    same = now !== null && now === last && !now.includes('|loading|') ? same + 1 : 0
+    last = now
+    await wait(REST_MS)
+  }
+}
+
+const hostOf = (url) => { try { return new URL(url).host } catch { return '' } }
+/** A short name nobody can guess, so an old number can never fit a new page. */
+const pageName = () => `p${[...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(36)).join('').slice(0, 6)}`
+
+/** Reads the whole page, frames too, and gives everything on it a new number. */
+async function readAll(s) {
+  const frames = (await guard.framesOf(s.tab)).filter((f, i) => i === 0 || /^https?:|^about:srcdoc/.test(f.url))
+  const items = new Map(), parts = [], links = []
+  const sum = { rows: 0, tables: 0, password: false, code: false, robot: false, hiddenText: false, tooMany: false }
+  let head = null
+  s.tableFrames = []
+  const hiddenFields = []
+  for (const f of frames) {
+    const r = await guard.lookIn(s.tab, f, `(${readSite.toString()})(${items.size + 1},${MAX_TEXT},${MAX_ITEMS - items.size})`).catch((e) => { if (f.parent) return null; throw e })
+    if (!r) continue
+    head ??= r
+    if (f.parent && !r.text && r.items.length === 0) continue
+    for (const i of r.items) items.set(i.n, { ...i, frame: { at: f.at, id: f.id } })
+    if (f.parent) parts.push(`\n--- part of the page from ${hostOf(r.address) || 'this site'} ---\n`)
+    parts.push(f.parent && sum.tables > 0 ? r.text.replace(/^Table (\d+) \(/gm, (_, n) => `Table ${Number(n) + sum.tables} (`) : r.text)
+    for (let n = 1; n <= r.tables; n++) s.tableFrames.push({ frame: { at: f.at, id: f.id }, n })
+    links.push(...r.links)
+    hiddenFields.push(...r.hiddenFields)
+    sum.rows += r.rows; sum.tables += r.tables
+    for (const k of ['password', 'code', 'robot', 'hiddenText', 'tooMany']) sum[k] ||= r[k]
+  }
+  Object.assign(s, { items, text: parts.join('\n').slice(0, MAX_TEXT), address: head.address, title: head.title, sum, links: [...new Set(links)].slice(0, 400), hiddenFields })
+}
+
+/** What the coworker gets: the page as text with numbers, from one place on. */
+function show(s, from = 0, most = 12_000) {
+  let end = Math.min(s.text.length, from + most)
+  if (end < s.text.length) { const cut = s.text.lastIndexOf('\n', end); if (cut > from + most / 2) end = cut + 1 }
+  return { page: s.page, address: s.address, title: s.title, text: s.text.slice(from, end), next: end < s.text.length ? end : null, size: s.text.length, links: s.links, ...s.sum }
+}
+
+/** Takes a cookie box out of the way. What "reject" tries to send is stopped by the guard, like everything else. */
+async function noCookieBox(s) {
+  if (guard.status(s.tab).state !== 'free') return {}
+  const pressed = []
+  let hidden = 0
+  const frames = await guard.framesOf(s.tab).catch(() => [])
+  for (const [i, f] of frames.entries()) {
+    if (i > 0 && !/cookie|consent|gdpr|\bcmp\b|sp_message|privacy/i.test(f.url)) continue
+    const r = await guard.lookIn(s.tab, f, `(${closeCookieBox.toString()})(${i === 0})`).catch(() => null)
+    if (!r) continue
+    pressed.push(...r.pressed); hidden += r.hidden
+    if (i > 0) await guard.lookIn(s.tab, frames[0], `(${hideCookieFrames.toString()})()`).catch(() => 0)
+  }
+  if (pressed.length === 0 && hidden === 0) return {}
+  await rest(s.tab)
+  return { cookies: { pressed, hidden } }
+}
+
+async function look(s, most, extra = {}) {
+  await rest(s.tab)
+  const box = await noCookieBox(s)
+  await readAll(s)
+  s.page = pageName()
+  s.stopped = null
+  return { ...show(s, 0, most), ...news(s), ...box, ...extra }
+}
+
+/** Files, messages and windows that came by. File bytes stay here until they are fetched part by part. */
+function news(s) {
+  const n = guard.takeNews(s.tab)
+  s.lastBlocked = n.blocked
+  const files = n.files.map((f) => {
+    if (f.why) return { name: f.name, why: f.why }
+    const key = pageName()
+    s.files.set(key, f)
+    for (const old of [...s.files.keys()].slice(0, Math.max(0, s.files.size - 5))) s.files.delete(old)
+    return { name: f.name, size: f.size, key }
+  })
+  return { files, said: n.said, opened: n.opened }
+}
+
+// ---- commands ----
+
+/** The person said "done" to a question. Each such word gives the page back once, never a later time. */
+async function handedBack(s, done) {
+  if (!done || !s || !guard.status(s.tab) || s.words?.has(done)) return
+  s.words = (s.words ?? new Set()).add(done)
+  await guard.toCoworker(s.tab)
+}
+
+export async function openSite({ job, address, most, done }) {
+  alone(job, address)
+  const old = jobs.get(job)
+  await handedBack(old, done)
+  let s = old && guard.status(old.tab) && guard.status(old.tab).state !== 'locked' ? old : null
+  if (old && !s) await drop(job)
+  if (s) {
+    await of(job)
+    if (guard.status(s.tab).state === 'sealed') await guard.discard(s.tab, false)
+    await guard.open(s.tab, address)
+  } else {
+    s = { tab: await guard.openNew(address, true), files: new Map(), used: Date.now(), held: 0 }
+    jobs.set(job, s)
+  }
+  return look(s, most)
+}
+
+export async function lookSite({ job, page, from = 0, most, done }) {
+  await handedBack(jobs.get(job), done)
+  if (from > 0) return show(await of(job, page, true), from, most)
+  return look(await of(job), most)
+}
+
+/** The numbered thing, when it is still what the coworker saw. */
+function itemOf(s, n, name) {
+  const i = s.items.get(n)
+  if (!i) throw stop('no-such-number')
+  if (name !== undefined && squash(name).replace(/…$/, '') !== squash(i.name).replace(/…$/, '')) throw stop('another-name')
+  return i
+}
+
+/** A field by the name it was shown with, or by its number. */
+function fieldOf(s, key) {
+  const want = squash(key).replace(/\s*[:*]+$/, '')
+  const all = [...s.items.values()].filter((i) => i.kind === 'field')
+  const f = all.find((i) => squash(i.name) === want) ?? all.find((i) => String(i.n) === want) ?? all.filter((i) => squash(i.name).toLowerCase() === want.toLowerCase()).at(0)
+  if (!f) throw stop('no-such-field')
+  return f
+}
+
+const sameSite = (a, b) => { const [x, y] = [hostOf(a).split(':')[0], hostOf(b).split(':')[0]]; return x !== '' && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`)) }
+const changes = (t) => !['GET', 'HEAD', 'OPTIONS'].includes(t.method)
+
+/**
+ * Of everything the press tried to send: the one that counts. Counters and helpers of other companies are not it. When
+ * two could be meant, none is: then only the person can do it.
+ */
+function mainTry(tries, address) {
+  const own = tries.filter((t) => t.type === 'Document' || sameSite(t.url, address))
+  const list = own.length > 0 ? own : tries.filter((t) => ['XHR', 'Fetch'].includes(t.type) && t.body)
+  const pages = list.filter((t) => t.type === 'Document')
+  const pick = pages.length > 0 ? pages : list
+  const different = pick.filter((t, i) => pick.findIndex((o) => o.method === t.method && o.url === t.url && o.body === t.body) === i)
+  return different.length === 1 ? { one: different[0] } : { one: null, many: different.length }
+}
+
+/** Same window, whatever the page would like: a new one would be outside the guard. */
+const SAME_WINDOW = `(() => { const e = globalThis.forge.items.get(N); const l = e?.closest?.('a[target],area[target]'); if (l) l.removeAttribute('target'); const f = e?.form ?? e?.closest?.('form'); if (f) f.removeAttribute('target'); e?.removeAttribute?.('formtarget') })()`
+
+async function pressIt(s, item, quickMs) {
+  const sel = { n: item.n, frame: item.frame }
+  await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
+  const same = await guard.lookIn(s.tab, item.frame, `(() => { const e = globalThis.forge.items.get(${item.n}); return !!e && e.isConnected && globalThis.forge.names.get(${item.n}) === ${JSON.stringify(item.name)} && !e.disabled })()`)
+  if (!same) throw stop('page-moved')
+  return guard.press(s.tab, sel, 250, quickMs)
+}
+
+/** After any press: where are we now, and was something stopped? */
+async function after(s, item, tries, most) {
+  const status = guard.status(s.tab)
+  if (status.state === 'locked') { throw stop('page-not-allowed') }
+  const before = { address: s.address, text: s.text }
+  await rest(s.tab)
+  const n = guard.takeNews(s.tab)
+  // A window the page wanted to open comes into this same tab.
+  const next = n.opened.filter((u) => /^https?:/.test(u)).at(-1)
+  if (next && status.state === 'free') await guard.open(s.tab, next).catch(() => { throw stop('page-not-allowed') })
+  const box = await noCookieBox(s)
+  if (box.cookies) n.said.push(...guard.takeNews(s.tab).said)
+  await readAll(s)
+  s.page = pageName()
+  s.stopped = null
+  const more = next ? news(s) : { files: [], said: [], opened: [] }
+  const kept = keepFiles(s, n.files)
+  const all = [...tries, ...n.blocked].filter((t, i, l) => l.indexOf(t) === i)
+  const out = { ...show(s, 0, most), ...box, files: [...kept, ...more.files], said: [...n.said, ...more.said], opened: next ? [next] : [], moved: s.address !== before.address || s.text !== before.text }
+  const wanted = status.state === 'sealed' ? all : all.filter(changes)
+  if (wanted.length === 0 || s.address !== before.address) return { ...out, quietly: wanted.length }
+  const { one, many } = mainTry(wanted, s.address)
+  if (!one) return many > 1 ? { ...out, stopped: { why: 'more-than-one', count: many } } : { ...out, quietly: wanted.length }
+  // The numbers are new, so the button is looked up again by its name.
+  const again = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === item.name)
+  s.stopped = { name: item.name, request: { method: one.method, url: one.url, body: one.body } }
+  return { ...out, stopped: { button: item.name, n: again?.n ?? null, method: one.method, to: one.url.split(/[?#]/)[0], changes: changes(one) } }
+}
+
+function keepFiles(s, files) {
+  return files.map((f) => { if (f.why) return { name: f.name, why: f.why }; const key = pageName(); s.files.set(key, f); return { name: f.name, size: f.size, key } })
+}
+
+export async function pressOn({ job, page, n, name, most }) {
+  const s = await of(job, page)
+  const item = itemOf(s, n, name)
+  if (item.kind === 'field') throw stop('this-is-a-field')
+  if (item.off) throw stop('is-off')
+  if (ACCEPTS_COOKIES.test(item.name)) throw stop('cookies-not-accepted')
+  guard.takeNews(s.tab)
+  const inside = await blobOf(s, item)
+  if (inside) return { ...show(s, 0, most), files: keepFiles(s, [inside]), said: [], opened: [], moved: false }
+  return after(s, item, await pressIt(s, item, 1_000), most)
+}
+
+/** A file the page made itself and offers as a link: it never goes over the net, so it is read here. */
+async function blobOf(s, item) {
+  const got = await guard.lookIn(s.tab, item.frame, `(async () => { const e = globalThis.forge.items.get(${item.n}); const a = e?.closest?.('a[href]'); if (!a || !/^(blob|data):/.test(a.href)) return null;
+    const b = await (await fetch(a.href)).blob(); if (b.size > ${20 * 1024 * 1024}) return { name: a.download || 'file', why: 'too-big' };
+    const url = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b) }); return { name: a.download || 'file', size: b.size, data: String(url).split(',')[1] ?? '' } })()`).catch(() => null)
+  if (!got || got.why) return got
+  const bytes = Uint8Array.from(atob(got.data), (c) => c.charCodeAt(0))
+  return { name: got.name, size: bytes.length, parts: [bytes] }
+}
+
+/** Puts values in and reads them back. `openly`: the gate has allowed these words to go to this site. */
+async function fill(s, values, openly) {
+  const list = Object.entries(values).map(([key, value]) => ({ f: fieldOf(s, key), value }))
+  for (const { f, value } of list) {
+    if (f.secret) throw stop('person-fills-this')
+    if (f.type === 'file') throw stop('use-attach')
+    if (f.fixed) throw stop('field-cannot-change')
+    if (f.type === 'choice' && !f.options.some((o) => squash(o) === squash(value))) throw stop(`no-such-choice: ${near(f.options, value).join(' / ')}`)
+    if (f.type === 'tick' && !['yes', 'no'].includes(value)) throw stop('write-yes-or-no')
+  }
+  for (const { f, value } of list) {
+    const v = f.type === 'choice' ? f.options.find((o) => squash(o) === squash(value)) : value
+    if (f.type !== 'tick' || f.value !== v) await (openly ? guard.setOpenly : guard.setField)(s.tab, { n: f.n, frame: f.frame }, v)
+  }
+}
+const near = (options, value) => { const v = squash(value).toLowerCase(); const hit = options.filter((o) => o.toLowerCase().includes(v) || v.includes(o.toLowerCase())); return (hit.length > 0 ? hit : options).slice(0, 8) }
+
+const valuesNow = (s) => [...s.items.values()].filter((i) => i.kind === 'field').map((i) => [i.name, i.value])
+
+export async function typeInto({ job, page, values, most }) {
+  const s = await of(job, page)
+  const before = JSON.stringify([...s.items.values()].map((i) => [i.kind, i.name]))
+  guard.takeNews(s.tab)
+  await fill(s, values, false)
+  await rest(s.tab)
+  const wanted = Object.entries(values).map(([key, v]) => [fieldOf(s, key).name, v])
+  await readAll(s)
+  s.stopped = null
+  const now = new Map(valuesNow(s))
+  const plain = (x) => squash(x).replace(/\r\n?/g, '\n')
+  const wrong = wanted.filter(([name, v]) => plain(now.get(name)) !== plain(v)).map(([name]) => `${name} = "${now.get(name) ?? 'gone'}"`)
+  const n = guard.takeNews(s.tab)
+  const same = JSON.stringify([...s.items.values()].map((i) => [i.kind, i.name])) === before
+  if (!same) s.page = pageName()
+  return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map(([name]) => name), wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
+}
+
+/** Words to look for on this site, and the press that starts it. Only a reading request can come of it. */
+export async function searchOn({ job, page, values, n, name, most }) {
+  const s = await of(job, page)
+  if (guard.status(s.tab).state === 'sealed') throw stop('typed-text-waiting')
+  const item = itemOf(s, n, name)
+  guard.takeNews(s.tab)
+  await fill(s, values, true)
+  return after(s, item, await pressIt(s, item, 1_000), most)
+}
+
+/** Everything the person is shown before a yes: read from the page now, not from what the coworker says about it. */
+async function cardOf(s, item) {
+  const fields = [...s.items.values()].filter((i) => i.kind === 'field')
+  const shown = Object.fromEntries(fields.filter((f) => f.type !== 'file' && !(f.type === 'tick' && f.value === 'no') && f.value !== '').map((f) => [f.name, f.value]))
+  const files = []
+  for (const f of fields.filter((x) => x.type === 'file' && x.value !== '')) {
+    files.push(...(await guard.lookIn(s.tab, f.frame, `[...globalThis.forge.items.get(${f.n}).files].map((x) => ({ field: ${JSON.stringify(f.name)}, name: x.name, bytes: x.size, mark: String(x.lastModified) }))`)))
+  }
+  const r = s.stopped.request
+  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
+}
+
+async function printOf(text) {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Who the site says is signed in. */
+export function accountOf(text) {
+  const m = /(?:signed in as|logged in as|you are|welcome(?: back)?|hello|hi|account|user(?: ?name| ?id)?|नमस्ते|स्वागत है|लॉग इन)\s*[:,-]?\s*(?:\[\d+(?: button)?\] )?([^\n|[\]]{2,60})/i.exec(text.slice(0, 6_000))
+  const name = m?.[1]?.trim().replace(/[.!,]+$/, '')
+  return name && !/^(to|our|not|here|guest|a |the |is|must|can|will|and|or|for|on|in|at)\b/i.test(name) ? name.slice(0, 60) : null
+}
+
+/** Before the question: presses once, while everything is shut, to see what would be sent. */
+export async function readyOn({ job, page, n, name }) {
+  const s = await of(job, page)
+  const item = itemOf(s, n, name)
+  if (item.kind === 'field') throw stop('this-is-a-field')
+  if (item.off) throw stop('is-off')
+  if (s.stopped?.name !== item.name) {
+    guard.takeNews(s.tab)
+    const at = s.address
+    const tries = await pressIt(s, item, 1_500)
+    await rest(s.tab)
+    const all = [...tries, ...guard.takeNews(s.tab).blocked]
+    await readAll(s)
+    if (s.address !== at) { s.page = pageName(); throw stop('it-only-went-on') }
+    const { one, many } = mainTry(guard.status(s.tab).state === 'sealed' ? all : all.filter(changes), s.address)
+    if (!one) throw stop(many > 1 ? 'more-than-one-request' : 'nothing-would-be-sent')
+    s.stopped = { name: item.name, request: { method: one.method, url: one.url, body: one.body } }
+  }
+  if (s.sum.robot) throw stop('robot-check')
+  if ([...s.items.values()].some((i) => i.secret && i.value !== '')) throw stop('person-sends-this')
+  const now = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === item.name)
+  if (!now) throw stop('page-moved')
+  s.held = Date.now()
+  return cardOf(s, now)
+}
+
+/** The page as it is now, against the card the person said yes to. */
+export async function sameOn({ job, card }) {
+  const s = await of(job)
+  await rest(s.tab)
+  const page = s.page, stopped = s.stopped
+  await readAll(s)
+  s.page = page
+  s.stopped = stopped
+  const item = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === card.button)
+  if (!item || !stopped || stopped.name !== card.button) return { same: false }
+  return { same: JSON.stringify(sorted(await cardOf(s, item))) === JSON.stringify(sorted(card)) }
+}
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v)
+
+/** After the yes: read again, compare, press afresh. Exactly the one approved request passes. */
+export async function sendOn({ job, card, most }) {
+  if (!(await sameOn({ job, card })).same) throw stop('changed-since-yes')
+  const s = await of(job)
+  alone(job, s.address)
+  const item = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === card.button)
+  await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
+  const { request } = s.stopped
+  if (request.method !== card.method || request.url.split('#')[0] !== card.to) throw stop('changed-since-yes')
+  s.stopped = null
+  const done = await guard.release(s.tab, { n: item.n, frame: item.frame }, { form: null, request })
+  s.held = 0
+  if (!done.sent) throw stop(done.why)
+  try {
+    await wait(600)
+    return { sent: true, ...(await look(s, most)) }
+  } catch {
+    return { sent: true, page: null, address: card.address, title: '', text: '', next: null, size: 0, links: [], files: [], said: [], opened: [], note: 'sent, but the page after it could not be read' }
+  }
+}
+
+const NEXT = /^(?:next(?: page)?|older|more results|show more|load more|अगला(?: पृष्ठ| पेज)?|अगले|आगे|>|›|»|→|>>)$/i
+export async function nextOn({ job, page, most }) {
+  const s = await of(job, page)
+  const all = [...s.items.values()].filter((i) => i.kind !== 'field')
+  let hit = null
+  for (const f of new Set(all.map((i) => i.frame))) {
+    const n = await guard.lookIn(s.tab, f, `(() => { for (const [n, e] of globalThis.forge.items) if (e.isConnected && (e.rel === 'next' || /(^|\\s)next(\\s|$)/i.test(e.getAttribute('aria-label') ?? '') || /(^|[-_\\s])next([-_\\s]|$)/i.test(e.className?.baseVal ?? e.className ?? '') && /^(A|BUTTON)$/.test(e.tagName))) return n; return null })()`).catch(() => null)
+    if (n !== null) { hit = s.items.get(n); break }
+  }
+  hit ??= all.find((i) => NEXT.test(squash(i.name).replace(/\s*\(\d+\)$/, '').replace(/^[^\p{L}\d>›»→]+|[^\p{L}\d>›»→]+$/gu, '')))
+  if (!hit || hit.off) return { last: true, page: s.page }
+  guard.takeNews(s.tab)
+  const before = s.text
+  const out = await after(s, hit, await pressIt(s, hit, 600), most)
+  return s.text === before && !out.stopped ? { last: true, page: s.page } : out
+}
+
+export async function backOn({ job, most }) {
+  const s = await of(job)
+  alone(job, s.address)
+  const typed = guard.status(s.tab).state === 'sealed'
+  if (!(await guard.back(s.tab))) throw stop('no-page-before')
+  return look(s, most, typed ? { note: 'What was typed and not sent is gone.' } : {})
+}
+
+export async function tableOn({ job, page, table, from = 0, most = 100 }) {
+  const s = await of(job, page, true)
+  const at = s.tableFrames[table - 1]
+  const got = at && (await guard.lookIn(s.tab, at.frame, `(${readTable.toString()})(${at.n},${Number(from)},${Number(most)})`))
+  if (!got) throw stop('no-such-table')
+  return got
+}
+
+/** One part of a file for the page. The last part puts it in its field. Nothing leaves: the page is shut first. */
+const coming = new Map()
+export async function attachPart({ job, page, field, name, type, part, parts, data, mark }) {
+  const s = await of(job, page)
+  const f = fieldOf(s, field)
+  if (f.type !== 'file') throw stop('not-a-file-field')
+  if (f.fixed) throw stop('field-cannot-change')
+  const key = `${job}:${mark}`
+  if (part === 0) coming.set(key, [])
+  const have = coming.get(key)
+  if (!have || have.length !== part) { coming.delete(key); throw stop('file-parts-lost') }
+  have.push(data)
+  if (part + 1 < parts) return { kept: part }
+  coming.delete(key)
+  await guard.fileInto(s.tab, { n: f.n, frame: f.frame }, { name, type, mark, parts: have })
+  await rest(s.tab)
+  await readAll(s)
+  s.stopped = null
+  const now = [...s.items.values()].find((i) => i.kind === 'field' && i.type === 'file' && i.value.includes(name))
+  if (!now) throw stop('page-did-not-take-the-file')
+  s.page = pageName()
+  return { page: s.page, attached: name, field: now.name }
+}
+
+/** A file the site gave, in parts. */
+export async function filePart({ job, key, part, size }) {
+  const s = await of(job)
+  const f = s.files.get(key)
+  if (!f) throw stop('file-gone')
+  if (!f.whole) { f.whole = new Uint8Array(f.size); let at = 0; for (const p of f.parts) { f.whole.set(p, at); at += p.length } f.parts = [] }
+  const bytes = f.whole.subarray(part * size, (part + 1) * size)
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 32_768) text += String.fromCharCode(...bytes.subarray(i, i + 32_768))
+  return { data: btoa(text), last: (part + 1) * size >= f.size, bytes: f.size }
+}
+
+/** Leaves a page that no longer answers. Nothing is asked of it, not even to throw text away: it is closed from outside. */
+export async function forget(job) {
+  const s = jobs.get(job)
+  jobs.delete(job)
+  if (s) await chrome.tabs.remove(s.tab).catch(() => {})
+}
+
+export async function closeSite({ job }) {
+  await drop(job)
+  return { closed: true }
+}
+
+/** Which tab belongs to a job, and whose hands are on it. For the browser program and the person's own window. */
+export async function handsOf({ job }) {
+  const s = jobs.get(job)
+  const st = s && guard.status(s.tab)
+  return st ? { tab: s.tab, state: st.state, byHand: st.byHand, address: s.address, title: s.title } : { tab: null }
+}
+export async function takeWheel({ job, keep }) {
+  const s = jobs.get(job)
+  if (!s || !guard.status(s.tab)) throw stop('no-page-open')
+  s.used = Date.now()
+  // Nothing the coworker knew of the page counts any more.
+  s.page = pageName()
+  s.stopped = null
+  await guard.toPerson(s.tab, keep)
+  return handsOf({ job })
+}
+export async function giveWheel({ job }) {
+  const s = jobs.get(job)
+  if (!s || !guard.status(s.tab)) throw stop('no-page-open')
+  await guard.toCoworker(s.tab)
+  return handsOf({ job })
+}
+
+/** Tabs nobody works in any more are closed. */
+export async function tidySites(now = Date.now()) {
+  for (const [job, s] of jobs) {
+    const st = guard.status(s.tab)
+    if (!st) jobs.delete(job)
+    else if (st.state !== 'hands' && !st.byHand && (s.held > 0 ? now - s.held > heldMs : now - s.used > IDLE_MS)) await drop(job)
+  }
+}
+chrome.alarms.onAlarm.addListener(({ name }) => { if (name === 'forge-sites') void tidySites() })
+void chrome.alarms.create('forge-sites', { periodInMinutes: 5 })

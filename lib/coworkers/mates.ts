@@ -14,7 +14,7 @@ import { appendRecord } from './record'
 export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
   { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*'] },
-  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read'] },
+  { id: 'browser', name: 'Work on websites and fill in forms', tools: ['site.*', 'forms.*', 'page.read'] },
   { id: 'pc', name: 'Files on your PC', tools: ['pc.*'] },
   { id: 'apps', name: 'Programs on your PC', tools: ['apps.*'] },
   { id: 'projects', name: 'Projects, tasks and chats', tools: ['projects.*', 'tasks.*', 'people.list', 'tickets.*', 'chats.*'] },

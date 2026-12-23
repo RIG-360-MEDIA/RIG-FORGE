@@ -1,0 +1,208 @@
+// H-2, take over and sign-ins, the browser's half: pictures only for who may look, one pair of hands at a time.
+//   node --import tsx --test tests/coworkers-lab/browser-hands.lab.ts
+import './plain-ok'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { after, afterEach, before, test } from 'node:test'
+
+import type { Page } from '@playwright/test'
+
+import type { BrowserWho } from '../../lib/coworkers/browser-ticket'
+import { OUTSIDE, startKit, until, wait, type Kit } from './browser-kit'
+import { PASSWORD, startPortal, type Portal } from './browser-portal'
+
+let portal: Portal
+let kit: Kit
+before(async () => {
+  portal = await startPortal(OUTSIDE)
+  kit = await startKit((h) => (['tender.localhost', 'two.localhost'].includes(h) ? [OUTSIDE] : null))
+}, { timeout: 60_000 })
+after(async () => { await kit?.close(); portal?.close() })
+const open: Array<() => Promise<unknown>> = []
+afterEach(async () => { for (const c of open.splice(0)) await c().catch(() => {}) })
+
+interface Shown { page: string; text: string; address: string }
+interface Pic { open: boolean; no: number; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
+const at = (path: string): string => `http://tender.localhost:${portal.port}${path}`
+const why = (e: unknown): string => (e as { why?: string }).why ?? String(e)
+const refusal = async (p: Promise<unknown>): Promise<string> => p.then(() => 'went through', why)
+
+function job(over: Partial<BrowserWho> = {}) {
+  const who: BrowserWho = { orgId: 'firm-a', userId: 'asha', jobId: randomUUID(), ...over }
+  const say = async (what: string, args: Record<string, unknown> = {}): Promise<{ status: string; result: Shown & { why?: string } }> => (await kit.run(who, `site.${what}`, { job: who.jobId, ...args })) as never
+  open.push(() => say('close'))
+  const line = async (mode: 'watch' | 'drive') => ((await kit.web.view(who, mode)) as { line: string }).line
+  const look = async (l: string, since?: number, as = who) => (await kit.web.json(as, 'live', { line: l, ...(since === undefined ? {} : { since }) })) as Pic
+  const hands = (l: string, body: Record<string, unknown>, as = who) => kit.web.json(as, 'hands', { line: l, ...body }) as Promise<{ ok: true; signIn?: { site: string; cookies: Array<{ name: string }> } | null }>
+  /** The window the person sees, only to know where things stand on it. */
+  const window = async (): Promise<Page> => (await kit.program.browsers.find(who))!.ctx.pages().filter((p) => p.url().startsWith('http')).at(-1)!
+  const click = async (l: string, selector: string): Promise<void> => {
+    const b = (await (await window()).locator(selector).first().boundingBox())!
+    const [x, y] = [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]
+    await hands(l, { do: 'input', events: [{ kind: 'mouse', type: 'move', x, y }, { kind: 'mouse', type: 'down', x, y, button: 'left', clicks: 1 }, { kind: 'mouse', type: 'up', x, y, button: 'left', clicks: 1 }] })
+  }
+  const type = (l: string, text: string) => hands(l, { do: 'input', events: [...text].flatMap((c) => [{ kind: 'key', type: 'down', key: c, text: c }, { kind: 'key', type: 'up', key: c }]) })
+  return { who, say, line, look, hands, window, click, type, open: async (path: string) => { const r = await say('open', { address: at(path) }); assert.equal(r.status, 'done', JSON.stringify(r)); return r.result } }
+}
+
+test('a picture is made only when somebody asks, small, not more than four a second, and none is left when nobody looks', { timeout: 90_000 }, async () => {
+  const j = job()
+  await j.open('/tenders')
+  assert.deepEqual([kit.program.live.watching, kit.program.live.kept], [0, 0])
+  const l = await j.line('watch')
+  const first = await j.look(l)
+  const bytes = Buffer.from(first.picture!, 'base64')
+  assert.deepEqual([first.open, first.hands, bytes.subarray(0, 3).toString('hex')], [true, 'coworker', 'ffd8ff'])
+  assert.ok(bytes.length > 3_000 && bytes.length < 200_000, `${bytes.length} bytes`)
+  assert.equal(first.address, at('/tenders'))
+  const same = await j.look(l, first.no)
+  assert.equal(same.picture === undefined || same.no !== first.no, true, 'an old picture is not sent twice')
+  const seen = new Set<number>()
+  const other = await j.line('watch')
+  for (const end = Date.now() + 2_000; Date.now() < end;) for (const x of [l, other]) seen.add((await j.look(x)).no)
+  assert.ok(seen.size >= 2 && seen.size <= 10, `${seen.size} pictures in two seconds for two who look`)
+  kit.program.live.tidy(Date.now() + 16_000)
+  assert.deepEqual([kit.program.live.watching, kit.program.live.kept], [0, 0])
+  assert.equal(await refusal(j.look(l)), 'line-ended')
+})
+
+test('a line works only for its own firm, person and job, and one for watching never drives', { timeout: 90_000 }, async () => {
+  const j = job()
+  await j.open('/tenders')
+  const l = await j.line('watch')
+  for (const over of [{ orgId: 'firm-b' }, { userId: 'ravi' }, { jobId: randomUUID() }]) assert.equal(await refusal(j.look(l, undefined, { ...j.who, ...over })), 'line-ended')
+  assert.equal(await refusal(j.look('made-up')), 'line-ended')
+  for (const what of ['take', 'give', 'input']) assert.equal(await refusal(j.hands(l, { do: what })), 'only-watching')
+  assert.equal(await refusal(kit.web.json(j.who, 'do', { id: 'x', what: 'site.look', args: { job: j.who.jobId }, hasEffect: false })), 'wrong-use', 'the page may never give a coworker’s command')
+  assert.equal(await refusal(kit.door.view(j.who, 'drive')), 'wrong-use', 'nor the coworker’s side look on')
+  const d = await j.line('drive')
+  assert.equal(await refusal(j.hands(d, { do: 'input', events: [{ kind: 'mouse', type: 'down', x: 1, y: 1, button: 'left' }] })), 'not-your-turn', 'first take over, then press')
+})
+
+test('take over locks the coworker out at once; after "carry on" it must look again', { timeout: 120_000 }, async () => {
+  const j = job()
+  const p = await j.open('/tenders')
+  const l = await j.line('drive')
+  const watcher = await j.line('watch')
+  // A step of the coworker is under way in this very moment.
+  const running = j.say('next', { page: p.page })
+  await j.hands(l, { do: 'take' })
+  await running
+  for (const [what, args] of [['press', { page: p.page, n: 1, name: 'Home' }], ['look', {}], ['open', { address: at('/') }], ['back', {}], ['type', { page: p.page, values: { 'Search words': 'x' } }], ['same', { card: {} }]] as const) {
+    const r = await j.say(what, args)
+    assert.deepEqual([what, r.status, /person-is-using-it|look-again/.test(r.result.why ?? '')], [what, 'failed', true], JSON.stringify(r))
+  }
+  const [mine, theirs] = [await j.look(l), await j.look(watcher)]
+  assert.deepEqual([mine.hands, Boolean(mine.picture), theirs.hands, theirs.picture], ['person', true, 'person', undefined], 'no pictures for anyone else while the person drives')
+  await j.click(l, 'a[href="/apply"]')
+  assert.ok(await until(async () => (await j.look(l)).address === at('/login')))
+  await j.hands(l, { do: 'give' })
+  assert.equal((await j.say('press', { page: p.page, n: 1, name: 'Home' })).result.why, 'look-again')
+  const again = await j.say('look')
+  assert.deepEqual([again.status, again.result.address], ['done', at('/login')])
+  assert.equal(await refusal(j.hands(l, { do: 'input', events: [{ kind: 'text', text: 'x' }] })), 'not-your-turn')
+})
+
+test('a sign-in with a one-time code by the person: kept for this person only, never in anything the coworker gets', { timeout: 180_000 }, async () => {
+  const j = job()
+  const told: string[] = []
+  const p = await j.open('/apply')
+  told.push(JSON.stringify(p))
+  const l = await j.line('drive')
+  await j.hands(l, { do: 'take' })
+  await j.click(l, 'input[name=user]'); await j.type(l, 'Asha Rao')
+  await j.click(l, 'input[name=password]'); await j.type(l, PASSWORD)
+  await j.hands(l, { do: 'input', events: [{ kind: 'key', type: 'down', key: 'Enter', code: 'Enter', number: 13, text: '\r' }, { kind: 'key', type: 'up', key: 'Enter', code: 'Enter', number: 13 }] })
+  assert.ok(await until(async () => (await j.look(l)).address === at('/otp')))
+  await j.click(l, 'input[name=otp]'); await j.type(l, portal.codes()); await j.click(l, 'main button')
+  assert.ok(await until(async () => (await j.look(l)).address === at('/')))
+  const { signIn } = await j.hands(l, { do: 'give', keepSignIn: true })
+  assert.deepEqual([signIn!.site, signIn!.cookies.map((c) => c.name)], ['tender.localhost', ['sid']])
+  const back = await j.say('look')
+  told.push(JSON.stringify(back.result))
+  assert.match(back.result.text, /Welcome, Asha Rao/)
+  assert.match((await j.open('/apply')).text, /Bid, step 1/)
+  assert.doesNotMatch(told.join(), new RegExp(`${PASSWORD}|${portal.codes()}|"sid"|${(signIn as unknown as { cookies: Array<{ value: string }> }).cookies[0]!.value}`))
+  // The browser ends. A new one knows nothing, until the kept sign-in is put back.
+  await kit.door.json(j.who, 'end', {})
+  const fresh = job()
+  assert.match((await fresh.open('/apply')).text, /Password/)
+  await kit.door.json(j.who, 'end', {})
+  await kit.door.json(fresh.who, 'sign-in', signIn)
+  assert.match((await fresh.open('/apply')).text, /Bid, step 1/)
+  const mate = job({ userId: 'ravi' })
+  assert.match((await mate.open('/apply')).text, /Password/)
+  assert.equal(await refusal(kit.web.json(fresh.who, 'sign-in', signIn)), 'wrong-use')
+})
+
+test('a kept sign-in brings nothing to any other site', { timeout: 60_000 }, async () => {
+  const j = job({ userId: 'nila' })
+  const c = (domain: string) => ({ name: 'x', value: '1', domain, path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' as const })
+  await kit.door.json(j.who, 'sign-in', { site: 'tender.localhost', origin: at(''), cookies: [c('tender.localhost'), c('two.localhost')], store: {} })
+  const b = (await kit.program.browsers.find(j.who))!
+  assert.deepEqual((await b.ctx.cookies()).map((x) => x.domain), ['tender.localhost'])
+  assert.equal(b.personal, true)
+})
+
+test('text the coworker typed is asked about first: thrown away, or it becomes the person’s own', { timeout: 120_000 }, async () => {
+  const j = job()
+  portal.setPage('/form', '<form method=post action="/save?via=hands"><label>Firm <input name=firm></label><button>Hand in</button></form>')
+  portal.changes.length = 0
+  const typed = async (): Promise<string> => { const p = await j.open('/form'); await j.say('type', { page: p.page, values: { Firm: 'From the coworker' } }); return j.line('drive') }
+  const l = await typed()
+  assert.equal(await refusal(j.hands(l, { do: 'take' })), 'typed-text-waiting')
+  await j.hands(l, { do: 'take', keep: false })
+  assert.equal(await (await j.window()).locator('input').inputValue(), '')
+  await j.hands(l, { do: 'give' })
+  const l2 = await typed()
+  await j.hands(l2, { do: 'take', keep: true })
+  assert.equal(portal.changes.length, 0)
+  await j.click(l2, 'button')
+  assert.ok(await until(() => portal.changes.length === 1))
+  assert.equal(new URLSearchParams(portal.changes[0]!.body).get('firm'), 'From the coworker')
+  await j.hands(l2, { do: 'give' })
+  assert.match((await j.say('look')).result.text, /Received/)
+})
+
+test('a box asking "are you sure?" and a new window are shown to the person who drives', { timeout: 120_000 }, async () => {
+  const j = job()
+  portal.changes.length = 0
+  await j.open('/odd/confirm')
+  const l = await j.line('drive')
+  await j.hands(l, { do: 'take' })
+  for (const yes of [false, true]) {
+    void j.click(l, 'button').catch(() => {})
+    let asks: Pic['asks'] = null
+    assert.ok(await until(async () => { asks = (await j.look(l)).asks; return Boolean(asks) }), 'the box is shown')
+    assert.deepEqual(asks, { type: 'confirm', text: 'Send the bid for good?' })
+    assert.equal(portal.changes.length, 0)
+    await j.hands(l, { do: 'input', events: [{ kind: 'answer', yes }] })
+    await wait(500)
+  }
+  assert.equal(portal.changes.length, 1)
+  await j.hands(l, { do: 'give' })
+  await j.open('/odd/popup')
+  await j.hands(l, { do: 'take' })
+  await j.click(l, 'button')
+  assert.ok(await until(async () => (await j.look(l)).address === at('/tender/T-102')), 'the new window is the one shown')
+  await j.hands(l, { do: 'give' })
+  assert.equal((await j.say('look')).result.address, at('/odd/popup'))
+  assert.equal((await kit.program.browsers.find(j.who))!.ctx.pages().filter((p) => p.url().includes('/tender/')).length, 0)
+})
+
+test('a real press by the person in the coworker’s tab gives them the page at once, until they say they are done', { timeout: 120_000 }, async () => {
+  const j = job()
+  const p = await j.open('/tenders')
+  assert.equal((await j.say('search', { page: p.page, values: { 'Search words': 'road' }, n: Number(/\[(\d+) button\] Search/.exec(p.text)![1]), name: 'Search' })).status, 'done', 'the coworker’s own presses are not taken for the person’s')
+  // Playwright's mouse stands in for the person's hand: Chromium cannot tell the difference.
+  await (await j.window()).mouse.click(600, 600)
+  await wait(300)
+  assert.equal((await j.say('look')).result.why, 'person-is-using-it')
+  assert.equal((await j.say('open', { address: at('/') })).result.why, 'person-is-using-it')
+  const back = await j.say('look', { done: 'answer-1' })
+  assert.equal(back.status, 'done', JSON.stringify(back))
+  await (await j.window()).keyboard.press('a')
+  await wait(300)
+  assert.equal((await j.say('look', { done: 'answer-1' })).result.why, 'person-is-using-it', 'one "done" is good for one time')
+  assert.equal((await j.say('look', { done: 'answer-2' })).status, 'done')
+})

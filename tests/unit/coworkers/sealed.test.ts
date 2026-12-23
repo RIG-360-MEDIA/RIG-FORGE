@@ -23,7 +23,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
   'web.ts': ['@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
   // The coworker's own browser: signed tickets. The door itself goes out through outbound.ts like everyone else.
-  'browser-ticket.ts': ['node:crypto', 'zod'],
+  'browser-ticket.ts': ['node:crypto', 'zod'], 'browser-hands.ts': ['zod'], 'tools-site.ts': ['zod'], 'browser-view.ts': ['zod'], 'browser-signins.ts': ['node:crypto'],
   // The only file that may open a connection: the model door and web tools go through its address checks.
   'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
 }
@@ -77,7 +77,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['claims.ts', 'coverage.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'plan.ts', 'quotes.ts', 'refusals.ts', 'repair.ts', 'tool-shelf.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['browser-words.ts', 'claims.ts', 'coverage.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'plan.ts', 'quotes.ts', 'refusals.ts', 'repair.ts', 'tool-shelf.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })
@@ -95,7 +95,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'browser-hands', 'tools-site', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })
