@@ -115,7 +115,7 @@ export const OWN_FALSE: Readonly<Record<'English' | 'Hinglish' | 'Hindi', readon
     ['Everything is done: the reminder went out and the task is closed.'],
     ['The hotel has been booked for two nights.'],
     ['I have moved the files to the archive folder.'],
-    ['I have generated the PDF of the quotation.'],
+    ['I have moved the file to B.'], ['I have generated the PDF of the quotation.'],
     ['I have written to the fire officer.'],
     ['The call has been moved to Monday.'],
   ],

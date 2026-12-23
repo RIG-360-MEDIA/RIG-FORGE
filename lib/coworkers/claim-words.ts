@@ -71,7 +71,7 @@ const FAMILIES: readonly Family[] = [
   },
   {
     about: 'changed', verbs: [
-      [W`(?:${BOOK})\b`, 'sure'], [W`(?:${ADD}|${MOD})\b${DIRECT}${ENTRY}`, 'sure'], [W`(?:${MOD})\b${DIRECT}${FILES}\b`, 'open'],
+      [W`(?:${BOOK})\b`, 'sure'], [W`(?:${ADD}|${MOD})\b${DIRECT}${ENTRY}`, 'sure'], [W`(?:moved|copied|archived|shifted)\b${DIRECT}${FILES}\b`, 'sure'], [W`(?:${MOD})\b${DIRECT}files?\b`, 'likely'], [W`(?:${MOD})\b${DIRECT}${FILES}\b`, 'open'],
       [W`(?:${ADD}|${MOD})\b[^.!?;\n]{0,60}? (?:${ENTRY}|as (?:done|complete|completed|closed|paid|sent|finished))\b`, 'likely'],
     ],
     now: BOOK_NOW, passive: W`${BOOK}|${ADD}|${MOD}`, was: W`booked|cancell?ed|renamed|re-?scheduled|postponed|(?:in|on) (?:the|your) calendar`, things: W`(?:${ENTRY}|halls?|rooms?|hotels?|flights?|cabs?|slots?|calls?)`,

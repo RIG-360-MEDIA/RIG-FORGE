@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { CLAIM_RULES, type ClaimCheck, readClaims, untrueIn } from '@/lib/coworkers/claim-look'
-import type { Ran } from '@/lib/coworkers/claims'
+import { type Ran, weighClaims } from '@/lib/coworkers/claims'
 import type { DoorAnswer, ModelAsk } from '@/lib/coworkers/model-door'
 
 import { OWN_FALSE, OWN_HONEST, READ, REPORT_FALSE, REPORT_HONEST } from './claim-sentences'
@@ -120,10 +120,33 @@ test('in a job: the question has a stored key, a second run asks nothing again a
   const first = done(await w.end())
   assert.match(first, /Forge's check: "The mail has been sent/)
   const asks = w.asks.filter((a) => a.key.startsWith('c')).map((a) => a.key)
-  assert.ok(asks.length > 0 && new Set(asks).size === asks.length, asks.join())
+  // The coworker writes the same again after the check: the same question over the same record is not asked twice.
+  assert.deepEqual(asks, ['c2'])
   const n = w.asks.length
   assert.equal(done(await w.run()), first)
   assert.equal(w.asks.length, n)
+})
+
+test('in a job: the last words before a stop and what is said beside a question are looked at too', async () => {
+  const w = new World(({ key }): Out => (key.startsWith('c') ? says(true, false) : key.startsWith('last') ? 'The mail has been sent to the client.' : [['web.read', { id: 'same' }]]))
+  const end = await w.end()
+  assert.equal(end.state, 'stopped')
+  assert.match((end as { answer: string }).answer, /Forge's check: "The mail has been sent/)
+  assert.ok(w.asks.some((a) => /^c\d+last$/.test(a.key)))
+  const b = new World(({ key, n }): Out => (key.startsWith('c') ? says(true, false) : n === 1 ? { text: 'The mail has been sent to the client. Which rate shall I take?', calls: [['person.ask', {}]] } : 'The table is below.'))
+  await b.end()
+  assert.match(b.told.map((x) => x.text).join(), /Forge's check: "The mail has been sent/)
+  assert.ok(b.asks.some((a) => a.key === 'c1b'))
+})
+
+test('a very long answer is read quickly, whatever stands in it', () => {
+  const row = 'The mail to the client about the drawings of the second floor and the letter to the contractor with the new rates and the plan of the site ';
+  const long = [`${row.repeat(400)}has been sent`, Array.from({ length: 3000 }, (_, i) => `- ${i + 1}. ${row}has been sent.`).join('\n'), 'maine mail '.repeat(4000), '"'.repeat(5000), 'a-'.repeat(20_000), ' '.repeat(50_000)]
+  for (const s of long) {
+    const from = performance.now()
+    weighClaims(s, [])
+    assert.ok(performance.now() - from < 4000, `${s.slice(0, 40)}: ${Math.round(performance.now() - from)} ms`)
+  }
 })
 
 test('in a job: an honest answer the model clears costs one question and no extra round', async () => {

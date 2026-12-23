@@ -559,10 +559,16 @@ class Run {
 
   /** What it says it did and did not. The model is asked only for what the record does not settle, and once for each key. */
   private untrue = (key: string, text: string): Promise<string[]> => untrueIn({ answer: text, ran: this.steps, since: this.since, lastAsked: this.wish, asked: this.asked }, key, async (k, ask) => {
+    const same = JSON.stringify(ask.messages)
+    const had = this.lookedAt.get(same)
+    if (had) return had
     const said = await this.doors.askModel(k, ask)
     if (!said.ok && said.why === 'model-away') throw new ModelAway()
+    this.lookedAt.set(same, said)
     return said
   })
+  /** The same words over the same record get the same verdict: an answer that is only written again costs no new question. */
+  private readonly lookedAt = new Map<string, DoorAnswer>()
 
   /** The lines of "finished when", each with the step that shows it. "The mail was sent" is shown by a send and by nothing else; planning and looking up a method show nothing. */
   private ends = (): Array<{ line: number; what: string; kind: Kind | null; step: string | null }> => (this.plan?.finishedWhen ?? []).map((what, i) => {
