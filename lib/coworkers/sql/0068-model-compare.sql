@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS "CoworkerCompare" (
   "rightJob"       text        NOT NULL,
   "pick"           text        CHECK ("pick" IN ('left','right','same')),
   "pickedAt"       timestamptz,
-  "at"             timestamptz NOT NULL
+  "at"             timestamptz NOT NULL,
+  -- When its talks are deleted the question goes with them.
+  FOREIGN KEY ("organizationId", "leftJob")  REFERENCES "CoworkerJob" ("organizationId", "id") ON DELETE CASCADE,
+  FOREIGN KEY ("organizationId", "rightJob") REFERENCES "CoworkerJob" ("organizationId", "id") ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "CoworkerCompare_person" ON "CoworkerCompare" ("organizationId", "userId", "at" DESC);

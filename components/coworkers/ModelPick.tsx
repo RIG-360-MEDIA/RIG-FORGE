@@ -62,7 +62,7 @@ function List({ view, value, usual, onPick, onClose, error }: { view: View; valu
         <div className={own.scroll} role="radiogroup" aria-label="Models">
           {error && <div className="px-3 pb-2"><Problem words={error} /></div>}
           {usual && view.now && plain('', `The usual one: ${view.now.name}`, view.now.words)}
-          {view.auto ? plain('auto', `Let Forge choose: ${view.auto.name}`, view.auto.words) : null}
+          {view.auto && !(usual && view.now?.by === 'auto') ? plain('auto', `Let Forge choose: ${view.auto.name}`, view.auto.words) : null}
           {can.length > 0 && <p className={own.head}>Or choose yourself</p>}
           {can.map((m) => <Row key={m.id} m={m} chosen={m.id === value} onPick={() => onPick(m.id)} />)}
           {cannot.length > 0 && <p className={own.head}>Not for this job</p>}

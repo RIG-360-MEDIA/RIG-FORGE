@@ -7,7 +7,7 @@ import { LABELS, labelRank } from './labels'
 import { coworkerFor } from './mates'
 import { cheapest, chooseModel, forTalk, offUntil, stepPrice, AUTO } from './model-choice'
 import { listModels, type ListedModel } from './model-list'
-import { mayAct, maySee, needsOf, WHY_NOT, whyNotModel, type ModelNo } from './model-rule'
+import { maySee, needsOf, WHY_NOT, whyNotModel, type ModelNo } from './model-rule'
 import { purses, rupees } from './money'
 import type { Person } from './passkeys'
 import { skillFor } from './skills'
@@ -20,6 +20,7 @@ export interface PickModel {
   id: string; name: string; inside: boolean
   /** One or two words of praise, at most two. */
   labels: string[]
+  /** Only what an exam or a check has shown. One of ours may work in a browser before its exam, but is not called tested. */
   marks: { tools: boolean; browser: boolean; desktop: boolean; hindi: boolean; pictures: boolean }
   /** "Reads about 45 pages at once" */
   reads: string
@@ -92,7 +93,7 @@ export function facts(m: ListedModel, now: Date): Omit<PickModel, 'labels' | 'es
   const off = offUntil(m, now)
   return {
     id: m.id, name: m.name, inside: m.isPrivate, reads: `Reads about ${pages(m.contextTokens)} at once`, price: priceWords(m),
-    marks: { tools: m.marks.includes('tools'), browser: mayAct(m, 'browser') && m.marks.includes('tools'), desktop: mayAct(m, 'desktop') && m.marks.includes('tools'), hindi: m.marks.includes('hindi'), pictures: m.isPrivate && maySee(m) },
+    marks: { tools: m.marks.includes('tools'), browser: m.marks.includes('browser'), desktop: m.marks.includes('desktop'), hindi: m.marks.includes('hindi'), pictures: m.isPrivate && maySee(m) },
     hours: h ? (off ? `Off now, ${off}` : `On now, until ${hourEnd(m)}`) : null, offNow: off !== null,
   }
 }

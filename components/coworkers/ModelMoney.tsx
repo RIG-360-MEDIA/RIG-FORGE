@@ -7,7 +7,7 @@ import type { FirmMoney, MyMoney, Purse } from '@/lib/coworkers/money-page'
 
 import { api, type Sent } from './api'
 import css from './coworkers.module.css'
-import { day, num, Problem, rs, useDo } from './modelBits'
+import { amount, day, Problem, rs, useDo } from './modelBits'
 import own from './models.module.css'
 
 export interface Money { mine: Sent<MyMoney>; firm: Sent<FirmMoney> | null }
@@ -28,7 +28,7 @@ export function Limit({ label, value, empty, onSave }: { label: string; value: n
   const { busy, error, go } = useDo()
   const same = text.trim() === (value === null ? '' : String(value))
   return (
-    <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void go(() => onSave(text.trim() === '' ? null : num(text))) }}>
+    <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void go(async () => { await onSave(text.trim() === '' ? null : amount(text)) }) }}>
       <label className={css.label}>{label}
         <span className="flex items-center gap-2"><span aria-hidden="true">₹</span><input className={cn(css.field, own.amount)} inputMode="decimal" autoComplete="off" placeholder="No limit" value={text} onChange={(e) => setText(e.target.value)} />{!same && <button type="submit" className={cn(css.pill, css.solid)} disabled={busy}>Save</button>}</span>
       </label>
@@ -41,13 +41,13 @@ export function Limit({ label, value, empty, onSave }: { label: string; value: n
 function Ask({ a, onDone }: { a: Sent<FirmMoney>['asks'][number]; onDone: () => void }) {
   const [text, setText] = useState('')
   const { busy, error, go } = useDo()
-  const answer = (rupees: number | null) => void go(async () => { await api('models/money', { what: 'answer', id: a.id, rupees }); onDone() })
+  const answer = (typed: string | null) => void go(async () => { await api('models/money', { what: 'answer', id: a.id, rupees: typed === null ? null : amount(typed) }); onDone() })
   const what = a.scope === 'firm' ? 'the whole firm' : a.scope === 'user' ? `${a.name}, each month` : 'this job'
   return (
     <li className={own.note}>
       <span><span className="font-medium">{a.name}</span> asks for more money for a job of {a.coworker}. {a.words && `“${a.words}”`}</span>
       <span className={own.fine}>Used: {rs(a.used)} of {rs(a.limit)} for {what}.</span>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); answer(num(text)) }}>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); answer(text) }}>
         <label className={css.label}>New limit for {what}<span className="flex items-center gap-2"><span aria-hidden="true">₹</span><input className={cn(css.field, own.amount)} inputMode="decimal" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} /></span></label>
         <button type="submit" className={cn(css.pill, css.solid)} disabled={busy || text.trim() === ''}>Allow</button>
         <button type="button" className={css.pill} disabled={busy} onClick={() => answer(null)}>No</button>

@@ -20,7 +20,7 @@ button.one:hover:not([aria-disabled='true']) { background: var(--hover); }
 .tag[data-tone='bad'] { color: var(--bad); }
 .mark { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; }
 .head { padding: 14px 12px 5px; font-size: 13px; color: var(--soft); }
-.note { display: flex; flex-direction: column; gap: 9px; padding: 12px 15px; border-radius: 16px; background: color-mix(in srgb, #e0a526 15%, var(--panel)); font-size: 14px; }
+.note { display: flex; flex-direction: column; gap: 9px; padding: 12px 15px; border-radius: 16px; background: var(--warn, var(--bubble)); font-size: 14px; }
 .tickBox { display: flex; align-items: flex-start; gap: 10px; min-height: 28px; cursor: pointer; }
 .tickBox input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--ink); }
 
@@ -55,3 +55,4 @@ button.one:hover:not([aria-disabled='true']) { background: var(--hover); }
 .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .page :is(button, select, textarea, input):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .open, .one, .line svg { transition: none; } }
+.page ::placeholder, .amount::placeholder { color: var(--soft); opacity: 1; }

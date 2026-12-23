@@ -24,7 +24,7 @@ const priceOf = (m: Known): string => (m.rupeesIn + m.rupeesOut === 0 ? (m.insid
 
 function forWhom(m: Known, page: Page): string {
   if (m.roles.length + m.people.length === 0) return 'Everybody'
-  return [...m.roles.map((r) => `Everybody who is ${r.toLowerCase().replace(/_/g, ' ')}`), ...m.people.map((id) => page.people.find((p) => p.id === id)?.name ?? 'Someone who left')].join(', ')
+  return [...m.roles.map((r) => `everybody with the role ${r.toLowerCase().replace(/_/g, ' ')}`), ...m.people.map((id) => page.people.find((p) => p.id === id)?.name ?? 'Someone who left')].join(', ')
 }
 
 function One({ m, page, onChanged }: { m: Known; page: Page; onChanged: () => void }) {
@@ -157,7 +157,7 @@ function Sides() {
     <div className="flex flex-col gap-5">
       <p className="text-sm text-[color:var(--soft)]">These help beside the model that does the job. Without a choice here, our own machines do it.</p>
       {sides?.map((s) => (
-        <label key={s.side} className={css.label}><span className="text-[15px] font-medium text-[color:var(--ink)]">{s.name}</span>{s.does}. Now: {s.now}.
+        <label key={s.side} className={css.label}><span className="text-[15px] font-medium text-[color:var(--ink)]">{s.name}</span>{s.does}. {s.ready ? `Now: ${s.now}.` : 'Forge does not do this yet. Your choice counts once it does.'}
           <select className={css.field} disabled={busy} value={s.chosen ?? ''} onChange={(e) => void go(async () => { await api('models/side', { side: s.side, modelId: e.target.value || null }); await load() })}>
             <option value="">Our own machines</option>{s.options.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.inside ? 'in our office' : 'outside company'})</option>)}{s.canBeOff && <option value="off">Switched off</option>}
           </select>

@@ -19,13 +19,15 @@ export const OFF = 'off'
 const NOT_LISTED: readonly Side[] = ['speech']
 /** The look for tricks protects people, so nobody switches it off. */
 const ALWAYS: readonly Side[] = ['tricks']
+/** What Forge asks for today. The settings of the others are kept until the part that needs them is there. */
+const READY: readonly Side[] = ['pictures', 'speech']
 const WORDS: Readonly<Record<Side, { name: string; does: string; note: string }>> = {
   pictures: { name: 'Pictures', does: 'Reads photos, scans and screens', note: 'Pictures can show anything, so they never leave our machines.' },
   speech: { name: 'Speech', does: 'Turns what you say into text', note: 'Your voice is heard on our own machine only, and never kept.' },
   meaning: { name: 'Search by meaning', does: 'Finds notes that say the same in other words', note: 'An outside model is only asked about work content you allowed it.' },
   tricks: { name: 'Look for tricks', does: 'Reads text from outside for hidden orders', note: 'This one protects you, so it cannot be switched off.' },
 }
-export interface SideView { side: Side; name: string; does: string; note: string; /** Null: our own machines, the usual way. */ chosen: string | null; /** Who does it now. */ now: string; canBeOff: boolean; options: Array<{ id: string; name: string; inside: boolean }> }
+export interface SideView { side: Side; name: string; does: string; note: string; /** Null: our own machines, the usual way. */ chosen: string | null; /** Who does it now. */ now: string; canBeOff: boolean; /** False: no part of Forge asks for it yet. */ ready: boolean; options: Array<{ id: string; name: string; inside: boolean }> }
 export type SideFailure = 'not-allowed' | 'no-such-model' | 'must-stay-on' | ModelNo
 
 const target = (s: Side): string => `side:${s}`
@@ -61,7 +63,7 @@ export class SideSettings {
         const chosen = await chosenFor(q, who.orgId, s)
         const does = s === 'speech' ? null : await sideModel(q, who, s, { label: 'work', own: null, now: new Date(this.now()) })
         return {
-          side: s, ...WORDS[s], chosen, canBeOff: !ALWAYS.includes(s),
+          side: s, ...WORDS[s], chosen, canBeOff: !ALWAYS.includes(s), ready: READY.includes(s),
           now: chosen === OFF && !ALWAYS.includes(s) ? 'Switched off' : !does ? 'Our own speech program' : 'modelId' in does ? all.find((m) => m.id === does.modelId)!.name : 'Nobody: no model of ours can do it',
           options: NOT_LISTED.includes(s) ? [] : all.filter((m) => may(m, s, 'work') === null).map((m) => ({ id: m.id, name: m.name, inside: m.isPrivate })),
         }

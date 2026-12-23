@@ -57,6 +57,12 @@ export const rs = (n: number): string => `₹${n.toLocaleString('en-IN', { maxim
 export const day = (at: string): string => new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 /** An empty box is no number, never zero. */
 export const num = (text: string): number => (text.trim() === '' ? NaN : Number(text.replace(/[,₹\s]/g, '')))
+/** An amount that is typed. What is not one stops here with words: sent on, it would arrive as "no limit". */
+export function amount(text: string): number {
+  const n = num(text)
+  if (!Number.isFinite(n) || n < 0) throw new Error(WORDS['bad-amount'])
+  return n
+}
 export function Problem({ words }: { words: string | null }) {
   return words ? <p role="alert" className="text-sm text-[color:var(--bad)]">{words}</p> : null
 }

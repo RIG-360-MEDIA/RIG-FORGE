@@ -116,6 +116,10 @@ test('labels come from what is known, never from the name', { skip }, async () =
   // A mark that only an exam may give counts for nothing when somebody writes it into the list.
   await t.q(`UPDATE "CoworkerModel" SET "marks" = '{chat,tools,browser}' WHERE "id" = 'a'`)
   assert.deepEqual([(await labels()).a, (await one('a')).marks.browser], [[], false])
+  // One of ours may act before its exam, but nobody is told that it was tested.
+  await addModel(t, 'ours', { inside: true })
+  const ours = await one('ours', { coworkerId: 'w02' })
+  assert.deepEqual([ours.no, ours.marks.browser, ours.marks.desktop], [null, false, false])
 })
 
 test('price, size and hours in plain words; a machine that is off now is not what Forge takes when another one is on', { skip }, async () => {

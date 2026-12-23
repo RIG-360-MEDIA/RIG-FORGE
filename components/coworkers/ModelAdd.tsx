@@ -78,7 +78,7 @@ export default function ModelAdd({ page, onDone, onClose }: { page: Page; onDone
           {chosen?.dollars && <p className={own.fine}>The service says ${chosen.dollars.in} for a million read and ${chosen.dollars.out} for a million written. Enter it in rupees, with tax.</p>}
           {remote.trim() !== '' && (
             <>
-              <ModelForm value={typed} page={page} about={s?.about ?? null} onChange={setTyped} />
+              <ModelForm value={typed} page={page} about={s?.about ?? null} onChange={(t) => { setTyped(t); clear() }} />
               <Problem words={error} />
               <span className="flex flex-wrap items-center gap-3"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy}>Add and check it</button><span className={own.fine}>The check asks it four small things. That costs a few paise.</span></span>
             </>

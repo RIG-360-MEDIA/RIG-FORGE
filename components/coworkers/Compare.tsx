@@ -11,7 +11,7 @@ import { Problem, rs, useDo } from './modelBits'
 import own from './models.module.css'
 
 type View = Sent<CompareView>
-const seconds = (s: number): string => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`)
+const seconds = (s: number): string => (s < 1 ? 'under a second' : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`)
 
 function Side({ s, won }: { s: CompareSide; won: boolean }) {
   return (

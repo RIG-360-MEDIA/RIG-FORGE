@@ -74,6 +74,9 @@ test('both get the same question and only tools that read; the answers stand sid
   assert.deepEqual(await compares().counts(boss), [{ a: { id: 'atlas', name: 'Atlas', won: 1 }, b: { id: 'house', name: 'House', won: 1 }, same: 0 }])
   const [j] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "coworkerId" = $1 AND "modelId" = 'atlas' LIMIT 1`, COMPARER)
   assert.ok((await t.db.tx((q) => costOfJob(q, 'firm-a', j!.id))).all.rupees > 0, 'it counts as cost like all work')
+  // A talk that is deleted takes the question with it.
+  await t.q(`DELETE FROM "CoworkerJob" WHERE "id" = $1`, j!.id)
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerCompare" WHERE $1 IN ("leftJob","rightJob")`, j!.id)).length, 0)
 })
 
 test('it can change nothing: a tool that is not for reading is refused, even when a model names it', { skip }, async () => {
@@ -177,7 +180,7 @@ test('pictures never go outside, speech is ours only, the look for tricks cannot
   must(await settings().set(boss, 'speech', 'off'))
   assert.deepEqual([await d.ask('house', 1, { side: 'meaning' }), await d.ask('house', 1, see)], ['side-off', 'side-off'])
   assert.deepEqual(await t.db.tx(async (q) => [await speechOn(q, 'firm-a'), await speechOn(q, 'firm-b')]), [false, true])
-  assert.deepEqual((await settings().list(boss))!.map((s) => [s.side, s.now, s.canBeOff]), [['pictures', 'Switched off', true], ['speech', 'Switched off', true], ['meaning', 'Switched off', true], ['tricks', 'House', false]])
+  assert.deepEqual((await settings().list(boss))!.map((s) => [s.side, s.now, s.canBeOff, s.ready]), [['pictures', 'Switched off', true, true], ['speech', 'Switched off', true, true], ['meaning', 'Switched off', true, false], ['tricks', 'House', false, false]])
   assert.equal(await settings().list(asha), null)
   assert.ok(!(await settings().list(boss))![0]!.options.some((o) => !o.inside), 'an outside model is not offered for pictures')
 })
