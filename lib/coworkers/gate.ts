@@ -7,7 +7,9 @@ import { randomUUID } from 'node:crypto'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { asksFirst } from './asks-first'
 import { JOB_FAMILY } from './job-family'
+import { isClosed } from './rights'
 import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
 import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
@@ -283,6 +285,7 @@ export class Gate {
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args, sameAs, def.passingAfterNo ?? [])),
       samePerson: toWhom.length > 0 && (await wroteBefore(q, job, req.tool, req.action, toWhom)),
       seniorUserId: rules.senior,
+      askFirst: await asksFirst(q, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
     })
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
     await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
@@ -430,6 +433,7 @@ export class Gate {
     if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (states && now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
+    if (await isClosed(q, job, tool)) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
     return (await this.switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
 

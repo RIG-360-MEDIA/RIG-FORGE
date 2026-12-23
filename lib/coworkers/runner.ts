@@ -37,7 +37,7 @@ export interface RunnerConfig {
   gate: Gate
   door: ModelDoor
   keys: TicketKeys
-  coworker: (orgId: string, id: string, userId: string) => Promise<CoworkerDef | null>
+  coworker: (orgId: string, id: string, userId: string, jobId: string) => Promise<CoworkerDef | null>
   now?: () => number
   leaseMs?: number
   /** Jobs one person may have running at once (B02), so nobody fills every place. */
@@ -165,7 +165,7 @@ export class Runner {
   }
 
   private async engine(job: Job, signal: AbortSignal): Promise<EngineResult> {
-    const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId)
+    const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId, job.id)
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     // The run stands in every ticket: a run that lost the job, and does not know it yet, starts nothing more.
