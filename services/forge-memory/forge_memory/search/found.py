@@ -1,0 +1,50 @@
+"""What is asked and what is found, as plain data."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Ask:
+    question: str
+    place: int | None
+    day: str | None = None  # yyyy-mm-dd; empty means today
+    also: tuple[str, ...] = ()  # the same question in other words or in the other language
+    how_many: int = 12
+
+
+@dataclass(frozen=True)
+class Hit:
+    piece: int
+    file: str
+    page: int
+    spots: list[dict[str, Any]]
+    paper: str
+    dated: date | None
+    heading: str
+    clause: str | None
+    kind: str
+    body: str
+    how: str | None
+    code: str
+    words: str
+    only_in: str | None
+    by_person: bool
+    changes: tuple[int, ...] = ()  # pieces it is changed by
+
+
+@dataclass(frozen=True)
+class Draft:
+    file: str
+    title: str
+    dated: date | None
+    page: int
+
+
+@dataclass(frozen=True)
+class Found:
+    hits: list[Hit] = field(default_factory=list)
+    drafts: list[Draft] = field(default_factory=list)

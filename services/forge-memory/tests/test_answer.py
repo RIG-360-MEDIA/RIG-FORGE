@@ -1,0 +1,184 @@
+"""The answer is only as good as its checks: every figure must stand in the quoted words, and the quoted words on a real page."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+pytest.importorskip("rapidfuzz")
+
+from forge_memory.answer.engine import Answerer, Place  # noqa: E402
+from forge_memory.read.ask import NoAnswer  # noqa: E402
+from forge_memory.search.found import Draft, Found, Hit  # noqa: E402
+
+HERE = Place(7, "Sample State")
+TABLE = "Open spaces\n| Plot area | Front (m) | Rear (m) |\n|---|---|---|\n| 100 to 200 | 2.5 | 1.5 |\n| 200 to 300 | 3.0 | 2.0 |"
+
+
+def hit(n=1, body="5. The front setback shall not be less than 3 m.", **more):
+    base = dict(piece=n, file=f"f{n}", page=4, spots=[], paper="Sample Building Rules", dated=date(2020, 3, 5), heading="", clause="5", kind="clause",
+                body=body, how="text", code="latest", words="latest rule we hold", only_in=None, by_person=False)
+    return Hit(**{**base, **more})
+
+
+class StandFinder:
+    def __init__(self, *rounds, drafts=()):
+        self.rounds, self.drafts, self.asked = list(rounds), list(drafts), []
+
+    def find(self, seal, ask):
+        self.asked.append(ask)
+        return Found(list(self.rounds[min(len(self.asked), len(self.rounds)) - 1]), self.drafts)
+
+
+class StandModel:
+    name = "stand-in"
+
+    def __init__(self, *answers, **understood):
+        self.answers = list(answers)
+        self.understood = {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", **understood}
+        self.seen = []
+
+    def ask(self, system, question, form, *, longest=1500):
+        self.seen.append(question)
+        if "language" in form["properties"]:
+            return self.understood
+        given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+
+def says(text, words, source=1, verdict="answer", detail=""):
+    return {"verdict": verdict, "detail": detail, "parts": [{"words": words, "source": source, "text": text}]}
+
+
+def reply(finder, model, question="How much front setback?", **more):
+    return Answerer(finder, model, lambda name: more.pop("known", {}).get(name)).answer("seal", question, HERE)
+
+
+def test_a_backed_answer_goes_out_with_its_page():
+    got = reply(StandFinder([hit()]), StandModel(says("The front setback is at least 3 m.", "front setback shall not be less than 3 m")))
+    assert got.status == "answered" and got.parts[0].source.page == 4
+    assert "not checked by a person" in got.note
+
+
+def test_a_figure_that_is_not_in_the_quoted_words_never_goes_out():
+    got = reply(StandFinder([hit()]), StandModel(says("The front setback is 4 m.", "front setback shall not be less than 3 m")))
+    assert got.status == "not_found" and got.parts == []
+
+
+def test_invented_words_never_go_out():
+    got = reply(StandFinder([hit()]), StandModel(says("The front setback is 4 m.", "the front setback shall be 4 m in all zones")))
+    assert got.status == "not_found"
+
+
+def test_a_second_try_is_told_what_was_wrong():
+    good = says("At least 3 m.", "front setback shall not be less than 3 m")
+    model = StandModel(says("It is 4 m.", "front setback shall not be less than 3 m"), good)
+    assert reply(StandFinder([hit()]), model).status == "answered"
+    assert "4" in model.seen[-1] and "not in the words" in model.seen[-1]
+
+
+def test_a_table_answer_must_quote_one_row():
+    table = hit(body=TABLE, kind="table")
+    right = says("3.0 m in front for a plot of 200 to 300", "| 200 to 300 | 3.0 | 2.0 |")
+    wrong_row = says("2.5 m in front for a plot of 200 to 300", "| 200 to 300 | 3.0 | 2.0 |")
+    assert reply(StandFinder([table]), StandModel(right)).status == "answered"
+    assert reply(StandFinder([table]), StandModel(wrong_row)).status == "not_found"
+
+
+def test_a_figure_from_the_question_may_be_repeated():
+    got = reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel(says("For your 250 sq m plot: 3.0 m", "| 200 to 300 | 3.0 | 2.0 |")),
+                question="front setback for a 250 sq m plot?")
+    assert got.status == "answered"
+
+
+def test_it_asks_back_only_when_the_pages_really_give_different_answers():
+    two = {"verdict": "depends", "detail": "plot size", "parts": [
+        {"words": "| 100 to 200 | 2.5 | 1.5 |", "source": 1, "text": "100 to 200: 2.5 m"},
+        {"words": "| 200 to 300 | 3.0 | 2.0 |", "source": 1, "text": "200 to 300: 3.0 m"}]}
+    got = reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel(two))
+    assert got.status == "ask" and got.missing == "plot size" and len(got.parts) == 2
+    one = {**two, "parts": two["parts"][:1]}
+    assert reply(StandFinder([hit(body=TABLE, kind="table")]), StandModel(one)).status == "answered"
+
+
+def test_not_found_looks_once_more_with_other_passages_then_says_so():
+    nothing = {"verdict": "not_there", "detail": "", "parts": []}
+    finder = StandFinder([hit(1)], [hit(1), hit(2, "Rear setback 2 m")])
+    model = StandModel(nothing)
+    got = reply(finder, model)
+    assert got.status == "not_found" and len(finder.asked) == 2
+    assert "Rear setback" in model.seen[-1] and "shall not be less" not in model.seen[-1], "the second look brings new passages only"
+
+
+def test_nothing_found_at_all_does_not_even_ask_the_model():
+    model = StandModel(says("3 m", "3 m"))
+    assert reply(StandFinder([]), model).status == "not_found" and len(model.seen) == 1
+
+
+def test_a_later_change_of_the_quoted_clause_is_always_named():
+    change = hit(2, "In rule 5 for 3 m the words 4 m shall be substituted", code="change", paper="Sample Amendment 2022")
+    main = hit(1, changes=(2,))
+    got = reply(StandFinder([main, change]), StandModel(says("At least 3 m.", "front setback shall not be less than 3 m")))
+    assert any("Sample Amendment 2022" in line for line in got.warnings)
+
+
+def test_an_unclear_figure_from_a_scan_says_so():
+    got = reply(StandFinder([hit(body="5. The front setback shall not be less than 15 or 1.5 (unclear) m.")]),
+                StandModel(says("The front setback is 1.5 m.", "front setback shall not be less than 15 or 1.5 (unclear) m")))
+    assert got.status == "answered" and any("hard to read" in line for line in got.warnings)
+
+
+def test_a_known_draft_is_named_but_not_used():
+    got = reply(StandFinder([hit()], drafts=[Draft("d", "Sample Rules 2026", date(2026, 1, 1), 1)]),
+                StandModel(says("At least 3 m.", "front setback shall not be less than 3 m")))
+    assert any("Sample Rules 2026" in line and "draft" in line for line in got.warnings)
+
+
+def test_a_named_place_that_is_known_moves_the_search_there():
+    finder = StandFinder([hit()])
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), named_place="Oldtown")
+    Answerer(finder, model, lambda name: Place(9, "Oldtown") if name == "Oldtown" else None).answer("seal", "setback in Oldtown?", HERE)
+    assert finder.asked[0].place == 9
+
+
+def test_a_named_place_that_is_not_known_is_said_openly():
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), named_place="Newtown")
+    got = reply(StandFinder([hit()]), model, question="setback in Newtown?")
+    assert any("Newtown" in line for line in got.warnings)
+
+
+def test_a_place_the_model_invented_is_ignored():
+    finder = StandFinder([hit()])
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), named_place="Oldtown")
+    got = Answerer(finder, model, lambda name: Place(9, "Oldtown")).answer("seal", "how much setback?", HERE)
+    assert finder.asked[0].place == 7 and got.warnings == []
+
+
+def test_a_model_that_is_away_gives_the_passages_and_no_answer():
+    got = reply(StandFinder([hit()]), StandModel(NoAnswer("no model there")))
+    assert got.status == "no_model" and got.parts == [] and got.closest
+
+
+def test_a_hindi_question_is_also_searched_in_english():
+    finder = StandFinder([hit()])
+    model = StandModel(says("कम से कम 3 m.", "front setback shall not be less than 3 m"), language="hi", english="How much front setback is needed?")
+    got = reply(finder, model, question="सामने कितनी जगह छोड़नी है?")
+    assert "How much front setback is needed?" in finder.asked[0].also and "जाँच" in got.note
+
+
+def test_the_page_number_is_no_proof_for_a_figure():
+    got = reply(StandFinder([hit()]), StandModel(says("Page 4: the front setback is 4 m.", "front setback shall not be less than 3 m")))
+    assert got.status == "not_found"
+
+
+def test_a_figure_taken_only_from_the_question_is_no_proof():
+    got = reply(StandFinder([hit()]), StandModel(says("Yes, 2 m is enough.", "front setback shall not be less than 3 m")), question="is 2 m in front enough?")
+    assert got.status == "not_found"
+
+
+def test_naming_the_rule_and_the_page_is_fine():
+    got = reply(StandFinder([hit()]), StandModel(says("At least 3 m (rule 5, page 4).", "front setback shall not be less than 3 m")))
+    assert got.status == "answered"

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import date
-from typing import Any, Protocol
+from typing import Protocol
 
 import psycopg
 from qdrant_client import models as m
 
 from ..index.store import MEANING, WORDS, IndexStore
 from ..index.words import sparse_question
+from .found import Ask, Draft, Found, Hit
 
 USABLE = ("latest", "change")
 POOL = 60  # entries each single search may bring
@@ -24,49 +25,6 @@ class QuestionEmbedder(Protocol):
 
 class Sorter(Protocol):
     def order(self, question: str, texts: Sequence[str]) -> list[int]: ...
-
-
-@dataclass(frozen=True)
-class Ask:
-    question: str
-    place: int | None
-    day: str | None = None  # yyyy-mm-dd; empty means today
-    also: tuple[str, ...] = ()  # the same question in other words or in the other language
-    how_many: int = 12
-
-
-@dataclass(frozen=True)
-class Hit:
-    piece: int
-    file: str
-    page: int
-    spots: list[dict[str, Any]]
-    paper: str
-    dated: date | None
-    heading: str
-    clause: str | None
-    kind: str
-    body: str
-    how: str | None
-    code: str
-    words: str
-    only_in: str | None
-    by_person: bool
-    changes: tuple[int, ...] = ()  # pieces it is changed by
-
-
-@dataclass(frozen=True)
-class Draft:
-    file: str
-    title: str
-    dated: date | None
-    page: int
-
-
-@dataclass(frozen=True)
-class Found:
-    hits: list[Hit] = field(default_factory=list)
-    drafts: list[Draft] = field(default_factory=list)
 
 
 def join_lists(first: Sequence[int], second: Sequence[int], *, keep_first: int, at_most: int) -> list[int]:
