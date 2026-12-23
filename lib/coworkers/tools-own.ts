@@ -16,10 +16,14 @@ const text = z.string().min(1).max(4000)
 const words = z.string().max(300).describe('Words to look for, or empty for the newest')
 const mine = (result: unknown): ToolOutcome => ({ result, label: 'private', outsideText: false })
 
+/** Ten are enough to look through. */
+const SHOWN = 10
+const NOTHING = 'Nothing is stored about this. Say so, or ask. Do not guess.'
+
 /** A note that came from outside text still counts as outside text when it is read again later. */
-const found = (rows: Awaited<ReturnType<Notes['search']>>): ToolOutcome => ({
-  result: { notes: rows.map((r) => ({ id: r.id, about: r.scope, topic: r.topic, text: r.text, source: r.source, date: r.changedAt.toISOString().slice(0, 10) })) }, label: 'private', outsideText: rows.some((r) => r.fromOutside),
-})
+const found = (live: Awaited<ReturnType<Notes['search']>>, ended: Awaited<ReturnType<Notes['search']>>): ToolOutcome => { const rows = [...live.slice(0, SHOWN), ...ended]; return {
+  result: { notes: rows.map((r) => ({ id: r.id, about: r.scope, topic: r.topic, text: r.text, source: r.source, date: r.changedAt.toISOString().slice(0, 10), until: r.until })), note: rows.length === 0 ? NOTHING : null }, label: 'private', outsideText: rows.some((r) => r.fromOutside),
+} }
 function kept(r: NoteResult | { ok: false; why: string }): ToolOutcome {
   if (!r.ok) throw new NotDoneError(r.why)
   return mine(r.status === 'kept' ? { remembered: true } : { remembered: false, note: 'Written down for a person to accept. It is not used until then.' })
@@ -31,7 +35,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'memory', name: 'Memory',
       actions: {
-        recall: defineAction({ returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T }) }), risk: 'R', describe: 'Look up what is remembered about this person, and this project if the job has one.', args: z.strictObject({ words }), summary: () => 'Look in memory', run: async (a, c) => found(await o.notes.search(c, ['me', 'project'], a.words)) }),
+        recall: defineAction({ returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T, until: maybe(T) }), note: maybe(T) }), risk: 'R', describe: 'Look up what is remembered about this person, and this project if the job has one. "until": it is no longer true.', args: z.strictObject({ words }), summary: () => 'Look in memory', run: async (a, c) => found(await o.notes.search(c, ['me', 'project'], a.words), await o.notes.searchEnded(c, ['me', 'project'], a.words)) }),
         save: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers.',
@@ -59,7 +63,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'knowledge', name: 'Company knowledge',
       actions: {
-        search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T }) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words)) }),
+        search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T, until: maybe(T) }), note: maybe(T) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words), await o.notes.searchEnded(c, ['firm'], a.words)) }),
         propose: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Suggest something the whole firm should know. An admin must accept it before any coworker uses it. Say where it comes from.',

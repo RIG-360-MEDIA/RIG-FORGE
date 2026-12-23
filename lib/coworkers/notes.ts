@@ -6,24 +6,34 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { datesIn, dayOf, spanOf } from './memory-dates'
+import { rank, subjectOf } from './memory-pick'
+import { areaOf, goesOut, isDelicate, isRule, type Area } from './memory-rules'
+import { soundOf } from './memory-sound'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { MAX_NOTE, MAX_SKILL, MAX_TOPIC, MAX_WHEN } from './sizes'
 import { mayWorkOn } from './start'
 
 export type Scope = 'me' | 'project' | 'firm'
-export interface NoteView { id: string; scope: Scope; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; by: string; changedAt: Date; before: string | null; canChange: boolean; canUndo: boolean }
-export type NoteFailure = 'not-found' | 'not-allowed' | 'empty' | 'holds-a-secret' | 'too-many-notes' | 'memory-is-off'
+export interface NoteView { id: string; scope: Scope; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; by: string; changedAt: Date; before: string | null; canChange: boolean; canUndo: boolean; /** Given to every job. */ always: boolean; area: Area; writtenBy: WrittenBy; /** The person's own words behind it. */ quote: string | null; saidAt: Date; /** Days, as 2026-12-23. */ trueFrom: string | null; trueUntil: string | null; /** Jobs it was given to, and when last. */ used: number; usedAt: Date | null; wrong: number }
+export type WrittenBy = 'person' | 'coworker' | 'learned'
+export type NoteFailure = 'not-found' | 'not-allowed' | 'empty' | 'holds-a-secret' | 'too-many-notes' | 'memory-is-off' | 'too-personal'
 export type NoteResult = { ok: true; id: string; status: 'kept' | 'proposed' } | { ok: false; why: NoteFailure }
-interface NoteDb { id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
+export interface NoteFound { id: string; scope: Scope; topic: string; text: string; useWhen: string | null; source: string | null; /** When it was said. */ changedAt: Date; fromOutside: boolean; /** The day it stopped being true. */ until: string | null }
+export interface NoteVersion { id: string; text: string; quote: string | null; writtenBy: WrittenBy; from: string; /** The last day it was true. */ until: string | null; state: 'now' | 'ended' | 'corrected' }
+export interface NoteDb { id: string; scope: Scope; userId: string; projectId: string | null; topic: string; text: string; useWhen: string | null; kind: NoteKind; jobId: string | null; status: 'kept' | 'proposed' | 'old'; fromOutside: boolean; source: string | null; changedAt: Date; createdAt: Date; sound: string | null; quote: string | null; writtenBy: WrittenBy | null; area: Area; always: boolean; saidAt: Date | null; trueFrom: Date | null; trueUntil: Date | null; endedBy: string | null; used: number; usedAt: Date | null; wrong: number; byName?: string | null; before?: string | null; canChange?: boolean; canUndo?: boolean }
 
 /** Skills (F24) are kept by the same rules: who sees them, who accepts them, and what is never written down. */
 export type NoteKind = 'fact' | 'skill'
 const MAX_NOTES: Record<Scope, number> = { me: 300, project: 500, firm: 3000 }
 const UNDO_DAYS = 30
-/** Notes shown to a coworker at the start of a job. The rest are found by searching. */
-const AT_START = 40
-const AT_START_CHARS = 6000
+/** A search shows ten; skills and the page may take more of the list. */
+const MOST_FOUND = 20
+const ENDED_FOUND = 3
+const MOST_READ = 5000
+/** Marked wrong this often, a note is no longer handed over at the start of a job. */
+export const TOO_WRONG = 2
 
 /** Keys, passwords, codes, card and id numbers are never remembered. */
 export function holdsSecret(text: string): boolean {
@@ -31,13 +41,13 @@ export function holdsSecret(text: string): boolean {
     || /(pass\s?word|passcode|passwd|\bpwd\b|\bm?pin\b(?!\s?code)|\botp\b|\bcvv\b|पासवर्ड|ओटीपी)\s*(?:is|=|:|-|है)?\s*\S*\d/iu.test(text)
 }
 
-const tidy = (s: string): string => s.normalize('NFC').replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').trim()
+export const tidy = (s: string): string => s.normalize('NFC').replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').trim()
 const isAdmin = async (q: Query, who: Person): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $1 AND "organizationId" = $2 AND "isActive" AND "role"::text IN ('ADMIN','SUPER_ADMIN')`, who.userId, who.orgId)).length === 1
 const leads = async (q: Query, who: Person, projectId: string): Promise<boolean> =>
   (await q(`SELECT 1 AS x FROM "Project" WHERE "id" = $1 AND "organizationId" = $2 AND "leadId" = $3`, projectId, who.orgId, who.userId)).length === 1 || isAdmin(q, who)
 
 /** Everything a person may read: their own, their projects', and the firm's. `$1` firm, `$2` person. */
-const MINE = `n."organizationId" = $1 AND ((n."scope" = 'me' AND n."userId" = $2) OR n."scope" = 'firm' OR (n."scope" = 'project' AND EXISTS (
+export const MINE = `n."organizationId" = $1 AND ((n."scope" = 'me' AND n."userId" = $2) OR n."scope" = 'firm' OR (n."scope" = 'project' AND EXISTS (
   SELECT 1 FROM "Project" p JOIN "User" u ON u."id" = $2 AND u."organizationId" = $1 WHERE p."id" = n."projectId" AND p."organizationId" = $1
     AND (u."role"::text IN ('ADMIN','SUPER_ADMIN') OR p."leadId" = $2 OR EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = p."id" AND m."userId" = $2)))))`
 
@@ -60,17 +70,17 @@ export class Notes {
               (SELECT "name" FROM "User" WHERE "id" = n."userId") AS "byName",
               (SELECT o."text" FROM "CoworkerNote" o WHERE o."organizationId" = $1 AND n."status" = 'proposed' AND o."status" = 'kept' AND o."kind" = n."kind" AND o."scope" = n."scope" AND lower(o."topic") = lower(n."topic") AND o."projectId" IS NOT DISTINCT FROM n."projectId" AND (n."scope" <> 'me' OR o."userId" = n."userId") LIMIT 1) AS "before"
        FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND n."status" <> 'old' ORDER BY (n."status" = 'proposed') DESC, n."changedAt" DESC, n."id" LIMIT 1000`, who.orgId, who.userId))
-    return rows.map((n) => ({ id: n.id, scope: n.scope, projectId: n.projectId, topic: n.topic, text: n.text, useWhen: n.useWhen, status: n.status as NoteView['status'], fromOutside: n.fromOutside, source: n.source, by: n.byName ?? 'Someone who left', changedAt: n.changedAt, before: n.before ?? null, canChange: n.canChange ?? false, canUndo: (n.canUndo ?? false) && (n.canChange ?? false) }))
+    return rows.map((n) => ({ id: n.id, scope: n.scope, projectId: n.projectId, topic: n.topic, text: n.text, useWhen: n.useWhen, status: n.status as NoteView['status'], fromOutside: n.fromOutside, source: n.source, by: n.byName ?? 'Someone who left', changedAt: n.changedAt, before: n.before ?? null, canChange: n.canChange ?? false, canUndo: (n.canUndo ?? false) && (n.canChange ?? false), ...more(n) }))
   }
 
   /** A person writes or changes a note on the page. */
-  write(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string }): Promise<NoteResult> {
-    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'kept', fromOutside: false, source: null, jobId: null }))
+  write(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string; /** Give it to every job. Left out: worked out from the words. */ always?: boolean; /** The fact itself changed: the old one is kept with its dates instead of being corrected. */ changed?: boolean }): Promise<NoteResult> {
+    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'kept', fromOutside: false, source: null, jobId: null, writtenBy: 'person', ends: a.changed ?? false }))
   }
 
   /** A person suggests one; someone who may accept it decides. */
   suggest(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string }): Promise<NoteResult> {
-    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'proposed', fromOutside: false, source: null, jobId: null }))
+    return this.cfg.db.tx((q) => this.put(q, who, { ...a, useWhen: a.useWhen ?? null, status: 'proposed', fromOutside: false, source: null, jobId: null, writtenBy: 'person' }))
   }
 
   /** A coworker writes one down. */
@@ -78,12 +88,18 @@ export class Notes {
     return this.cfg.db.tx(async (q) => {
       const [job] = await q<{ sawOutsideText: boolean }>(`SELECT "sawOutsideText" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, who.jobId)
       if (this.kind === 'fact' && a.scope === 'me' && !(await memoryOn(q, who))) return { ok: false, why: 'memory-is-off' }
+      if (this.kind === 'fact' && a.scope !== 'me' && isDelicate(`${a.topic} ${a.text}`)) return { ok: false, why: 'too-personal' }
       const outside = job?.sawOutsideText ?? true
-      return this.put(q, who, { ...a, useWhen: a.useWhen ?? null, jobId: who.jobId, fromOutside: outside, status: this.kind === 'fact' && a.scope === 'me' && !outside ? 'kept' : 'proposed' })
+      const own = this.kind === 'fact' && a.scope === 'me' && !outside
+      // What the person typed themselves is not written over by a coworker: that waits for them.
+      const old = own ? await this.live(q, who, a) : null
+      if (old && old.text === tidy(a.text)) return { ok: true, id: old.id, status: 'kept' }
+      const text = this.kind === 'fact' ? datesIn(a.text, new Date(this.now())).text : a.text
+      return this.put(q, who, { ...a, text: text.length <= MAX_NOTE ? text : a.text, useWhen: a.useWhen ?? null, jobId: who.jobId, fromOutside: outside, status: own && old?.writtenBy !== 'person' ? 'kept' : 'proposed', writtenBy: 'coworker', ends: true })
     })
   }
 
-  private async put(q: Query, who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; jobId: string | null; useWhen: string | null }): Promise<NoteResult> {
+  private async put(q: Query, who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; status: 'kept' | 'proposed'; fromOutside: boolean; source: string | null; jobId: string | null; useWhen: string | null; writtenBy: WrittenBy; quote?: string | null; saidAt?: Date; always?: boolean; ends?: boolean }): Promise<NoteResult> {
     const [topic, text] = [tidy(a.topic).replace(/\s+/g, ' '), tidy(a.text)]
     if (topic === '' || text === '' || topic.length > MAX_TOPIC || text.length > (this.kind === 'skill' ? MAX_SKILL : MAX_NOTE)) return { ok: false, why: 'empty' }
     const useWhen = this.kind === 'skill' ? tidy(a.useWhen ?? '').replace(/\s+/g, ' ') : null
@@ -97,21 +113,33 @@ export class Notes {
     if (Number(n!.n) >= MAX_NOTES[a.scope]) return { ok: false, why: 'too-many-notes' }
     const id = randomUUID()
     const now = new Date(this.now())
-    const replaced = a.status === 'kept' ? await this.retire(q, who.orgId, a.scope, who.userId, projectId, topic, now) : null
+    const said = a.saidAt ?? now
+    const span = this.kind === 'fact' ? spanOf(text, said) : { from: dayOf(said), until: null }
+    const replaced = a.status === 'kept' ? await this.retire(q, who.orgId, a.scope, who.userId, projectId, topic, now, a.ends ? { by: id, on: span.from } : null) : null
+    // Only the person's own words make a rule: a coworker cannot give itself an order for ever.
+    const always = a.always ?? (this.kind === 'fact' && a.scope !== 'firm' && !a.fromOutside && a.writtenBy !== 'coworker' && isRule(a.quote ?? text))
     await q(
-      `INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","projectId","topic","text","status","fromOutside","source","jobId","replacesId","acceptedBy","createdAt","changedAt","kind","useWhen")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::boolean,$10,$11,$12,$13,$14::timestamptz,$14::timestamptz,$15,$16)`,
+      `INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","projectId","topic","text","status","fromOutside","source","jobId","replacesId","acceptedBy","createdAt","changedAt","kind","useWhen","writtenBy","quote","saidAt","area","always","sound","trueFrom","trueUntil")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::boolean,$10,$11,$12,$13,$14::timestamptz,$14::timestamptz,$15,$16,$17,$18,$19::timestamptz,$20,$21::boolean,$22,$23::date,$24::date)`,
       id, who.orgId, a.scope, who.userId, projectId, topic, text, a.status, a.fromOutside, a.source?.slice(0, 500) ?? null, a.jobId, replaced, a.status === 'kept' ? who.userId : null, now.toISOString(), this.kind, useWhen,
+      a.writtenBy, a.quote ?? null, said.toISOString(), areaOf(`${topic} ${text}`), always, soundOf(`${topic} ${useWhen ?? ''} ${text}`), span.from, span.until,
     )
     // The words themselves stay out of the record for a person's own memory: admins can read the record.
     await appendRecord(q, { orgId: who.orgId, event: `note-${a.status}`, jobId: a.jobId, actorId: who.userId, summary: a.scope === 'me' ? 'own memory' : `${a.scope}: ${topic}` }, now)
     return { ok: true, id, status: a.status }
   }
 
-  private async retire(q: Query, orgId: string, scope: Scope, userId: string, projectId: string | null, topic: string, now: Date): Promise<string | null> {
+  /** The live note with this name, if there is one. */
+  private async live(q: Query, who: Person, a: { scope: Scope; projectId: string | null; topic: string }): Promise<NoteDb | null> {
+    const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "kind" = '${this.kind}' AND "scope" = $2 AND "status" = 'kept' AND ($2 <> 'me' OR "userId" = $3) AND "projectId" IS NOT DISTINCT FROM $4 AND lower("topic") = lower($5)`, who.orgId, a.scope, who.userId, a.scope === 'project' ? a.projectId : null, tidy(a.topic).replace(/\s+/g, ' '))
+    return n ?? null
+  }
+
+  /** `ended`: it was true and no longer is, so it stays, with its dates. Without it, it was put right, and goes after 30 days. */
+  private async retire(q: Query, orgId: string, scope: Scope, userId: string, projectId: string | null, topic: string, now: Date, ended: { by: string; on: string } | null): Promise<string | null> {
     const [old] = await q<{ id: string }>(
-      `UPDATE "CoworkerNote" SET "status" = 'old', "changedAt" = $6::timestamptz WHERE "organizationId" = $1 AND "kind" = '${this.kind}' AND "scope" = $2 AND "status" = 'kept' AND ($2 <> 'me' OR "userId" = $3) AND "projectId" IS NOT DISTINCT FROM $4 AND lower("topic") = lower($5) RETURNING "id"`,
-      orgId, scope, userId, projectId, topic, now.toISOString(),
+      `UPDATE "CoworkerNote" SET "status" = 'old', "changedAt" = $6::timestamptz, "endedBy" = $7, "trueUntil" = CASE WHEN $7::text IS NULL THEN "trueUntil" ELSE GREATEST(COALESCE("trueFrom", $8::date - 1), $8::date - 1) END WHERE "organizationId" = $1 AND "kind" = '${this.kind}' AND "scope" = $2 AND "status" = 'kept' AND ($2 <> 'me' OR "userId" = $3) AND "projectId" IS NOT DISTINCT FROM $4 AND lower("topic") = lower($5) RETURNING "id"`,
+      orgId, scope, userId, projectId, topic, now.toISOString(), ended?.by ?? null, ended?.on ?? null,
     )
     return old?.id ?? null
   }
@@ -128,7 +156,7 @@ export class Notes {
         await q(`DELETE FROM "CoworkerNote" WHERE "id" = $1`, id)
         return { ok: true, id, status: 'proposed' }
       }
-      const replaced = await this.retire(q, who.orgId, n.scope, n.userId, n.projectId, n.topic, now)
+      const replaced = await this.retire(q, who.orgId, n.scope, n.userId, n.projectId, n.topic, now, n.writtenBy !== 'person' && this.kind === 'fact' ? { by: n.id, on: dayOf(n.trueFrom ?? now) } : null)
       await q(`UPDATE "CoworkerNote" SET "status" = 'kept', "acceptedBy" = $2, "replacesId" = $3, "changedAt" = $4::timestamptz WHERE "id" = $1`, id, who.userId, replaced, now.toISOString())
       await appendRecord(q, { orgId: who.orgId, event: 'note-accepted', jobId: null, actorId: who.userId, summary: n.scope === 'me' ? 'own memory' : `${n.scope}: ${n.topic}` }, now)
       return { ok: true, id, status: 'kept' }
@@ -156,29 +184,81 @@ export class Notes {
       if (!n?.replacesId || !(await mayAccept(q, who, n.scope, n.projectId))) return false
       if ((await q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "id" = $1 AND "organizationId" = $2 AND "status" = 'old'`, n.replacesId, who.orgId)).length === 0) return false
       await q(`DELETE FROM "CoworkerNote" WHERE "id" = $1`, id)
-      await q(`UPDATE "CoworkerNote" SET "status" = 'kept', "changedAt" = $2::timestamptz WHERE "id" = $1`, n.replacesId, new Date(this.now()).toISOString())
+      await q(`UPDATE "CoworkerNote" SET "status" = 'kept', "changedAt" = $2::timestamptz, "endedBy" = NULL, "trueUntil" = NULL WHERE "id" = $1`, n.replacesId, new Date(this.now()).toISOString())
       return true
     })
   }
 
-  /** For a coworker. Only accepted notes, of this person, this job's project, and the firm. Best match first. */
-  async search(who: Person & { projectId: string | null }, scopes: readonly Scope[], text: string): Promise<Array<{ id: string; scope: Scope; topic: string; text: string; useWhen: string | null; source: string | null; changedAt: Date; fromOutside: boolean }>> {
-    const words = [...new Set(tidy(text).toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 1))].slice(0, 12)
+  /**
+   * For a coworker. Only accepted notes, of this person, this job's project, and the firm. Best match first. A personal
+   * note is left out of work that goes to outsiders.
+   */
+  search(who: Person & { projectId: string | null; jobId?: string }, scopes: readonly Scope[], text: string): Promise<NoteFound[]> { return this.find(who, scopes, text, `n."status" = 'kept'`, MOST_FOUND) }
+  /** What used to be true, with the day it ended. */
+  searchEnded(who: Person & { projectId: string | null; jobId?: string }, scopes: readonly Scope[], text: string): Promise<NoteFound[]> { return subjectOf(text).length === 0 ? Promise.resolve([]) : this.find(who, scopes, text, `n."status" = 'old' AND n."endedBy" IS NOT NULL`, ENDED_FOUND) }
+
+  private async find(who: Person & { projectId: string | null; jobId?: string }, scopes: readonly Scope[], text: string, which: string, most: number): Promise<NoteFound[]> {
     return this.cfg.db.tx(async (q) => {
       const use = this.kind === 'fact' && scopes.includes('me') && !(await memoryOn(q, who)) ? scopes.filter((s) => s !== 'me') : scopes
-      return q(
-        `SELECT * FROM (SELECT n."id", n."scope", n."topic", n."text", n."useWhen", n."source", n."changedAt", n."fromOutside",
-           (SELECT count(*) + count(*) FILTER (WHERE strpos(lower(n."topic"), w) > 0) FROM unnest($4::text[]) w WHERE strpos(lower(n."topic" || ' ' || COALESCE(n."useWhen", '') || ' ' || n."text"), w) > 0) AS hits
-         FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND n."status" = 'kept' AND n."scope" = ANY($3::text[]) AND (n."scope" <> 'project' OR n."projectId" = $5)) f
-         WHERE hits > 0 OR cardinality($4::text[]) = 0 ORDER BY hits DESC, "changedAt" DESC, "id" LIMIT 20`,
-        who.orgId, who.userId, use, words, who.projectId,
-      )
+      const all = await q<NoteDb>(
+        `SELECT n.* FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND ${which} AND n."scope" = ANY($3::text[]) AND (n."scope" <> 'project' OR n."projectId" = $4)
+         ORDER BY n."changedAt" DESC, n."id" LIMIT ${MOST_READ}`, who.orgId, who.userId, use, who.projectId)
+      const rows = (await this.goesOut(q, who)) ? all.filter((n) => areaNow(n) !== 'personal') : all
+      const byId = new Map(rows.map((n) => [n.id, n]))
+      const found = (subjectOf(text).length === 0 ? rows : rank(text, rows.map((n) => (n.useWhen ? { ...n, text: `${n.useWhen} ${n.text}` } : n))).map((r) => byId.get(r.note.id)!)).slice(0, most)
+      if (who.jobId && this.kind === 'fact') await usedBy(q, who.orgId, who.jobId, found.map((n) => n.id), 'search', new Date(this.now()))
+      return found.map((n) => ({ id: n.id, scope: n.scope, topic: n.topic, text: n.text, useWhen: n.useWhen, source: n.source, changedAt: n.saidAt ?? n.changedAt, fromOutside: n.fromOutside, until: n.status === 'old' && n.trueUntil ? isoDay(n.trueUntil) : null }))
+    })
+  }
+
+  private async goesOut(q: Query, who: Person & { jobId?: string }): Promise<boolean> {
+    if (!who.jobId || this.kind !== 'fact') return false
+    const [j] = await q<{ coworkerId: string; goal: string }>(`SELECT "coworkerId","goal" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, who.jobId)
+    return j !== undefined && goesOut(j.coworkerId, j.goal)
+  }
+
+  /** Every version of one note, newest first, with the days it was true. Only for who may read the note. */
+  async history(who: Person, id: string): Promise<NoteVersion[]> {
+    return this.cfg.db.tx(async (q) => {
+      const [n] = await q<NoteDb>(`SELECT n.* FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND ${MINE}`, who.orgId, who.userId, id)
+      if (!n) return []
+      const rows = await q<NoteDb>(
+        `SELECT n.* FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND n."scope" = $3 AND n."projectId" IS NOT DISTINCT FROM $4 AND lower(n."topic") = lower($5) AND n."status" <> 'proposed' ORDER BY (n."status" = 'kept') DESC, n."changedAt" DESC, n."id" LIMIT 100`,
+        who.orgId, who.userId, n.scope, n.projectId, n.topic)
+      return rows.map((r) => ({ id: r.id, text: r.text, quote: r.quote, writtenBy: r.writtenBy ?? 'person', from: isoDay(r.trueFrom ?? r.createdAt), until: r.trueUntil ? isoDay(r.trueUntil) : null, state: r.status === 'kept' ? 'now' as const : r.endedBy ? 'ended' as const : 'corrected' as const }))
+    })
+  }
+
+  /** What was true on a day. Null when nothing is known for it. */
+  async asOf(who: Person, id: string, day: string): Promise<NoteVersion | null> {
+    return (await this.history(who, id)).find((v) => v.state !== 'corrected' && v.from <= day && (v.until === null || day <= v.until)) ?? null
+  }
+
+  /** Give it to every job, or only when it fits. */
+  setAlways(who: Person, id: string, always: boolean): Promise<boolean> { return this.mark(who, id, `"always" = $4::boolean`, always) }
+  /** The person says a coworker used it wrongly. Twice, and it is no longer handed over at the start; it can still be looked up. */
+  markWrong(who: Person, id: string): Promise<boolean> { return this.mark(who, id, `"wrong" = CASE WHEN $4::boolean THEN "wrong" + 1 ELSE 0 END`, true) }
+  markRight(who: Person, id: string): Promise<boolean> { return this.mark(who, id, `"wrong" = CASE WHEN $4::boolean THEN "wrong" + 1 ELSE 0 END`, false) }
+
+  private async mark(who: Person, id: string, set: string, value: boolean): Promise<boolean> {
+    return this.cfg.db.tx(async (q) => {
+      const [n] = await q<NoteDb>(`SELECT n.* FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = 'fact' AND n."status" = 'kept' AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
+      if (!n || !(await mayAccept(q, who, n.scope, n.projectId))) return false
+      await q(`UPDATE "CoworkerNote" SET ${set} WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, n.userId, id, value)
+      return true
     })
   }
 
   /** Old versions go after 30 days; notes of people who left, and of no use to anyone, go too. */
   async clean(): Promise<void> {
-    await this.cfg.db.tx((q) => q(`DELETE FROM "CoworkerNote" WHERE "status" = 'old' AND "changedAt" < $1::timestamptz`, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString()))
+    await this.cfg.db.tx((q) => q(`DELETE FROM "CoworkerNote" WHERE "status" = 'old' AND "endedBy" IS NULL AND "changedAt" < $1::timestamptz`, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString()))
+    // What was true until a day that has passed ends by itself. It can still be looked up, with its dates.
+    await this.cfg.db.tx((q) => q(`UPDATE "CoworkerNote" SET "status" = 'old', "endedBy" = 'its-date', "changedAt" = $1::timestamptz WHERE "status" = 'kept' AND "trueUntil" < $2::date`, new Date(this.now()).toISOString(), dayOf(new Date(this.now()))))
+    await this.cfg.db.tx(async (q) => {
+      // Notes from before these were worked out.
+      const rows = await q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE "sound" IS NULL ORDER BY "id" LIMIT 500 FOR UPDATE SKIP LOCKED`)
+      for (const n of rows) await q(`UPDATE "CoworkerNote" SET "sound" = $2, "area" = $3, "always" = "always" OR $4::boolean WHERE "id" = $1`, n.id, soundOf(`${n.topic} ${n.useWhen ?? ''} ${n.text}`), areaNow(n), n.kind === 'fact' && n.scope !== 'firm' && !n.fromOutside && n.jobId === null && isRule(n.text))
+    })
   }
 }
 
@@ -186,18 +266,21 @@ async function mayAccept(q: Query, who: Person, scope: Scope, projectId: string 
   if (scope === 'me') return true // MINE already allows only their own
   return scope === 'firm' ? isAdmin(q, who) : projectId !== null && leads(q, who, projectId)
 }
-async function memoryOn(q: Query, who: Person): Promise<boolean> {
+export async function memoryOn(q: Query, who: Person): Promise<boolean> {
   const [p] = await q<{ memoryOn: boolean }>(`SELECT "memoryOn" FROM "CoworkerPerson" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
   return p?.memoryOn ?? true
 }
 
-/** What a coworker is told at the start of a job: this person's own notes, and the project's. Empty when there are none. */
-export async function startNotes(q: Query, who: Person & { projectId: string | null }): Promise<string> {
-  const rows = await q<{ topic: string; text: string; scope: Scope }>(
-    `SELECT n."topic", n."text", n."scope" FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = 'fact' AND n."status" = 'kept' AND ((n."scope" = 'me' AND $4::boolean) OR (n."scope" = 'project' AND n."projectId" = $3)) ORDER BY n."changedAt" DESC, n."id" LIMIT ${AT_START}`,
-    who.orgId, who.userId, who.projectId, await memoryOn(q, who),
-  )
-  let left = AT_START_CHARS
-  const lines = rows.map((r) => `- ${r.scope === 'project' ? '(this project) ' : ''}${r.topic}: ${r.text.replace(/\s+/g, ' ')}`).filter((l) => (left -= l.length) >= 0)
-  return lines.length > 0 ? lines.join('\n') : ''
+/** Remembers which job was given which note: the page shows it, and forgetting follows it. */
+export async function usedBy(q: Query, orgId: string, jobId: string, noteIds: readonly string[], place: 'start' | 'search', now: Date): Promise<void> {
+  if (noteIds.length === 0) return
+  const fresh = await q<{ noteId: string }>(`INSERT INTO "CoworkerNoteUse" ("organizationId","jobId","noteId","place","at") SELECT $1, $2, n, $4, $5::timestamptz FROM unnest($3::text[]) n ON CONFLICT DO NOTHING RETURNING "noteId"`, orgId, jobId, [...noteIds], place, now.toISOString())
+  if (fresh.length > 0) await q(`UPDATE "CoworkerNote" SET "used" = "used" + 1, "usedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, orgId, fresh.map((f) => f.noteId), now.toISOString())
 }
+
+const isoDay = (d: Date): string => dayOf(d)
+/** Notes from before areas were worked out get theirs when they are read. */
+export const areaNow = (n: Pick<NoteDb, 'area' | 'sound' | 'topic' | 'text'>): Area => (n.sound === null ? areaOf(`${n.topic} ${n.text}`) : n.area)
+const more = (n: NoteDb): Pick<NoteView, 'always' | 'area' | 'writtenBy' | 'quote' | 'saidAt' | 'trueFrom' | 'trueUntil' | 'used' | 'usedAt' | 'wrong'> => ({
+  always: n.always, area: areaNow(n), writtenBy: n.writtenBy ?? 'person', quote: n.quote, saidAt: n.saidAt ?? n.changedAt, trueFrom: n.trueFrom && isoDay(n.trueFrom), trueUntil: n.trueUntil && isoDay(n.trueUntil), used: n.used, usedAt: n.usedAt, wrong: n.wrong,
+})

@@ -126,7 +126,8 @@ test('at the start a coworker on our own model is told what is remembered, once 
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now: clock, stillHere: async () => true })
   const door = new ModelDoor({ db: t.db, keys, now: clock, call: async (_m, ask) => { seen.push(ask.messages[1]!.text); return { text: 'ok', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } } })
   const runner = new Runner({ db: t.db, gate, door, keys, now: clock, coworker: async (_o, id) => { if (fail) { fail = false; throw new Error('stop before the first run') } return { id, instructions: 'x', tools: [] } } })
-  const own = await jobFor(asha, { projectId: 'lake', goal: 'write a letter' })
+  // Both notes have to do with this job: since M2 only notes that fit are given.
+  const own = await jobFor(asha, { projectId: 'lake', goal: 'write a letter to the client' })
   await runner.runOne()
   now += 120_000
   await runner.runOne()

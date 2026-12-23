@@ -42,9 +42,12 @@ function spelled(word: string): string {
   return out.replaceAll(HUSHED, 'a').replace(/aai(?=[^aeiou])/g, 'i')
 }
 
+/** No word is longer; what is, is a code or nonsense. */
+const LONGEST = 40
+
 /** The sound of one word. Two spellings of a word should give the same. */
 export function soundKey(word: string): string {
-  const low = word.toLowerCase()
+  const low = word.slice(0, LONGEST).toLowerCase()
   const hindi = HINDI.test(low)
   let k = (hindi ? spelled(low) : low.normalize('NFD').replace(/[\u0300-\u036F]/g, '')).replace(/[^a-z0-9]/g, '')
   if (k === '' || /\d/.test(k)) return k
