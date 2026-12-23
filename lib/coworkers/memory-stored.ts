@@ -8,12 +8,11 @@ import type { Query } from './db'
 import { GONE_ADDRESS, same, wipeAny, wipeText, type Form, type Sum, type Trace } from './memory-trace'
 import { isRecord } from './words'
 
-/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording. */
-export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording'; id: string; name: string }
+/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders. */
+export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer'; id: string; name: string }
 export interface Marks { /** What people typed, and what was made of it. */ own: readonly Trace[]; /** What came from outside: one rare word proves nothing there. */ read: readonly Trace[]; sum: Sum }
 type Who = { orgId: string; userId: string }
 
-const made = async (q: Query, table: string): Promise<boolean> => (await q<{ there: boolean }>(`SELECT to_regclass($1) IS NOT NULL AS there`, `"${table}"`))[0]!.there
 const wiper = (sum: Sum) => ({
   text: (v: string | null, t: readonly Trace[]): string | null => (v === null ? null : wipeText(v, t, sum)),
   form: (v: unknown, t: readonly Trace[], how: Form): unknown => wipeAny(v, t, sum, how),
@@ -36,12 +35,11 @@ export async function wipeStored(q: Query, orgId: string, jobId: string, m: Mark
     if (!same(next, [l.name, l.result])) await q(`UPDATE "CoworkerLookOver" SET "name" = $2, "result" = $3::jsonb WHERE "id" = $1`, l.id, next[0], json(next[1]))
   }
   // A row starts with its number in the file. That is a place, not something that was said, and it is read again as one.
-  if (await made(q, 'CoworkerTable')) for (const t of await q<{ id: string; name: string; columns: unknown; rows: unknown[][]; notes: string[] }>(`SELECT "id","name","columns","rows","notes" FROM "CoworkerTable" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
+  for (const t of await q<{ id: string; name: string; columns: unknown; rows: unknown[][]; notes: string[] }>(`SELECT "id","name","columns","rows","notes" FROM "CoworkerTable" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
     const next = { name: text(t.name, m.read), columns: form(t.columns, m.read, 'stored'), rows: t.rows.map(([at, ...cells]) => [at, ...(form(cells, m.read, 'loose') as unknown[])]), notes: form(t.notes, m.read, 'stored') as string[] }
     if (!same(next, { name: t.name, columns: t.columns, rows: t.rows, notes: t.notes })) await q(`UPDATE "CoworkerTable" SET "name" = $2, "columns" = $3::jsonb, "rows" = $4::jsonb, "notes" = $5::text[] WHERE "id" = $1`, t.id, next.name, json(next.columns), json(next.rows), next.notes)
   }
-  // Read as a whole row: this column comes with the voice part.
-  for (const s of await q<{ id: string; aloud: string | null }>(`SELECT "id", to_jsonb(x)->>'aloud' AS "aloud" FROM "CoworkerMessage" x WHERE "organizationId" = $1 AND "jobId" = $2 AND to_jsonb(x)->>'aloud' IS NOT NULL`, orgId, jobId)) {
+  for (const s of await q<{ id: string; aloud: string }>(`SELECT "id","aloud" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "aloud" IS NOT NULL`, orgId, jobId)) {
     const next = text(s.aloud, m.own)
     if (next !== s.aloud) await q(`UPDATE "CoworkerMessage" SET "aloud" = $3 WHERE "organizationId" = $1 AND "id" = $2`, orgId, s.id, next)
   }
@@ -89,26 +87,26 @@ export interface Letters { /** As they were typed. */ raw: readonly string[]; /*
 export async function storedIn(q: Query, who: Who, l: Letters): Promise<string[]> {
   // The text is made small once, not once for each word: a page can be a million letters.
   const has = (text: string): string => `(SELECT count(*) >= $5::int OR COALESCE(bool_or(w = ANY($4::text[])), false) FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
-  const tables = (await made(q, 'CoworkerTable')) ? `UNION SELECT t."jobId" FROM "CoworkerTable" t JOIN "CoworkerJob" j ON j."id" = t."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE t."organizationId" = $1 AND ${has(`concat_ws(' ', t."name", t."columns"::text, t."rows"::text, t."notes"::text)`)}` : ''
   return (await q<{ id: string }>(
     `SELECT p."jobId" AS id FROM "CoworkerKeptPage" p WHERE p."organizationId" = $1 AND p."userId" = $2 AND ${has(`concat_ws(' ', p."asked", p."address", p."title", p."text", p."links"::text, p."notes"::text)`)}
      UNION SELECT n."jobId" FROM "CoworkerNews" n WHERE n."organizationId" = $1 AND n."userId" = $2 AND n."jobId" IS NOT NULL AND ${has(`concat_ws(' ', n."body"::text, n."line")`)}
      UNION SELECT c."jobId" FROM "CoworkerCall" c WHERE c."organizationId" = $1 AND c."userId" = $2 AND c."jobId" IS NOT NULL AND ${has(`concat_ws(' ', c."body", c."thing")`)}
      UNION SELECT l."jobId" FROM "CoworkerLookOver" l WHERE l."organizationId" = $1 AND l."userId" = $2 AND ${has(`concat_ws(' ', l."name", l."result"::text)`)}
-     UNION SELECT m."jobId" FROM "CoworkerMessage" m JOIN "CoworkerJob" j ON j."id" = m."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE m."organizationId" = $1 AND ${has(`concat_ws(' ', m."extra", m."drops"::text, to_jsonb(m)->>'aloud')`)}
-     UNION SELECT q."jobId" FROM "CoworkerLimit" q JOIN "CoworkerJob" j ON j."id" = q."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE q."organizationId" = $1 AND ${has('q."quote"')} ${tables}`, who.orgId, who.userId, l.raw, l.telling, l.need)).map((r) => r.id)
+     UNION SELECT m."jobId" FROM "CoworkerMessage" m JOIN "CoworkerJob" j ON j."id" = m."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE m."organizationId" = $1 AND ${has(`concat_ws(' ', m."extra", m."drops"::text, m."aloud")`)}
+     UNION SELECT q."jobId" FROM "CoworkerLimit" q JOIN "CoworkerJob" j ON j."id" = q."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE q."organizationId" = $1 AND ${has('q."quote"')}
+     UNION SELECT t."jobId" FROM "CoworkerTable" t JOIN "CoworkerJob" j ON j."id" = t."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE t."organizationId" = $1 AND ${has(`concat_ws(' ', t."name", t."columns"::text, t."rows"::text, t."notes"::text)`)}`, who.orgId, who.userId, l.raw, l.telling, l.need)).map((r) => r.id)
 }
 
 /** What stays because it is the person's own to keep or to end. */
 export async function stillKept(q: Query, who: Who, raw: readonly string[], holds: (v: unknown) => boolean): Promise<StillKept[]> {
-  const args = [who.orgId, who.userId] as const
   const mine = `"organizationId" = $1 AND "userId" = $2`
   const rows = await q<{ kind: StillKept['kind']; id: string; name: string; all: unknown }>(
     `SELECT 'caller' AS kind, "id", "name", jsonb_build_array("name", "goal", "fits", "thing") AS "all" FROM "CoworkerCaller" WHERE ${mine} AND "status" <> 'ended'
      UNION ALL SELECT 'call', x."id", c."name", jsonb_build_array(x."body", x."thing") FROM "CoworkerCall" x JOIN "CoworkerCaller" c ON c."id" = x."callerId" WHERE x."organizationId" = $1 AND x."userId" = $2 AND x."state" IN ('waits','held')
      UNION ALL SELECT 'ask-first', "id", "place", jsonb_build_array("place") FROM "CoworkerOwnRule" WHERE ${mine} AND "endedAt" IS NULL AND "place" IS NOT NULL
-     ${(await made(q, 'CoworkerWord')) ? `UNION ALL SELECT 'word', "id", "word", jsonb_build_array("word") FROM "CoworkerWord" WHERE ${mine}` : ''}
-     ${(await made(q, 'CoworkerSound')) ? `UNION ALL SELECT 'recording', "id", "name", jsonb_build_array("name", "text") FROM "CoworkerSound" WHERE ${mine}` : ''}`, ...args)
+     UNION ALL SELECT 'word', "id", "word", jsonb_build_array("word") FROM "CoworkerWord" WHERE ${mine}
+     UNION ALL SELECT 'recording', "id", "name", jsonb_build_array("name", "text") FROM "CoworkerSound" WHERE ${mine}
+     UNION ALL SELECT 'computer', "id", "name", jsonb_build_array("name", "about") FROM "CoworkerComputer" WHERE ${mine} AND "removedAt" IS NULL`, who.orgId, who.userId)
   const near = (v: unknown): boolean => { const t = JSON.stringify(v).toLowerCase(); return raw.some((w) => t.includes(w)) }
   return rows.filter((r) => near(r.all) && holds(r.all)).map(({ kind, id, name }) => ({ kind, id, name }))
 }
@@ -120,6 +118,7 @@ const OVER = {
   caller: `SELECT "id" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" = 'ended'`,
   rule: `SELECT "id" FROM "CoworkerOwnRule" WHERE "organizationId" = $1 AND "userId" = $2 AND "endedAt" IS NOT NULL`,
   call: `SELECT "id" FROM "CoworkerCall" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL AND "state" IN ('dropped','left-out')`,
+  computer: `SELECT "id" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NOT NULL`,
 } as const
 type Over = keyof typeof OVER
 const OVERS = Object.keys(OVER) as Over[]
@@ -157,11 +156,14 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
     await q(`UPDATE "CoworkerCaller" SET "name" = $2, "goal" = $3, "fits" = $4::jsonb, "thing" = $5 WHERE "id" = $1`, c.id, text(c.name, all.own), text(c.goal, all.own), json(form(c.fits, all.own, 'stored')), text(c.thing, all.own))
   }
   for (const r of await q<{ id: string; place: string | null }>(`SELECT "id","place" FROM "CoworkerOwnRule" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'rule', now))) await q(`UPDATE "CoworkerOwnRule" SET "place" = $2 WHERE "id" = $1`, r.id, text(r.place, all.own))
+  // What programs and folders a PC has is of no use once it was taken away.
+  for (const c of await q<{ id: string; name: string }>(`SELECT "id","name" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'computer', now))) await q(`UPDATE "CoworkerComputer" SET "name" = $2, "about" = NULL WHERE "id" = $1`, c.id, text(c.name, all.own))
   // What came in after that day is news, whatever it says.
   for (const c of await q<{ id: string; body: string | null; thing: string | null; at: Date }>(`SELECT "id","body","thing","at" FROM "CoworkerCall" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'call', now))) await wipeCall(q, c, marks(c.at))
   for (const n of await q<{ id: string; body: unknown; line: string; at: Date }>(`SELECT "id","body","line","at" FROM "CoworkerNews" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL`, who.orgId, who.userId)) await wipeNews(q, n, marks(n.at))
   // The bell of a watch shows the first lines of what was new. That table is Forge's own.
-  if (await made(q, 'Notification')) for (const b of await q<{ id: string; title: string; body: string | null; at: Date }>(`SELECT "id","title","body","createdAt" AS "at" FROM "Notification" WHERE "organizationId" = $1 AND "userId" = $2 AND "linkTo" LIKE '/dashboard/coworkers%'`, who.orgId, who.userId)) {
+  const [bell] = await q<{ there: boolean }>(`SELECT to_regclass('"Notification"') IS NOT NULL AS there`)
+  if (bell?.there) for (const b of await q<{ id: string; title: string; body: string | null; at: Date }>(`SELECT "id","title","body","createdAt" AS "at" FROM "Notification" WHERE "organizationId" = $1 AND "userId" = $2 AND "linkTo" LIKE '/dashboard/coworkers%'`, who.orgId, who.userId)) {
     const next = [b.title, b.body].map((v) => text(v, marks(b.at).read))
     if (!same(next, [b.title, b.body])) await q(`UPDATE "Notification" SET "title" = $3, "body" = $4 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, b.id, ...next)
   }

@@ -11,7 +11,7 @@ import { wipeJobs, wipeWhatEnded } from '../../../lib/coworkers/memory-wipe'
 import { Notes, type NoteDb } from '../../../lib/coworkers/notes'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
-import { COMING, NO_WORDS, OWN, WIPED } from './word-columns'
+import { NO_WORDS, OWN, WIPED } from './word-columns'
 
 let t: TestDb
 const asha = { orgId: 'firm-a', userId: 'asha' }
@@ -24,20 +24,11 @@ const iso = (ms = clock): string => new Date(ms).toISOString()
 
 interface Col { c: string; type: string; needs: boolean }
 let columns = new Map<string, Col[]>()
-/** Tables that come with the files, PC and voice part, as that part makes them. They can go from here once it is merged. */
-const FROM_FILES = [
-  `CREATE TABLE IF NOT EXISTS "CoworkerTable" ("id" text NOT NULL PRIMARY KEY, "organizationId" text NOT NULL, "jobId" text NOT NULL REFERENCES "CoworkerJob" ("id") ON DELETE CASCADE, "no" integer NOT NULL CHECK ("no" >= 1), "actionId" text NOT NULL, "part" integer NOT NULL CHECK ("part" >= 0), "name" text NOT NULL, "file" text NOT NULL DEFAULT '', "columns" jsonb NOT NULL CHECK (jsonb_typeof("columns") = 'array'), "rows" jsonb NOT NULL CHECK (jsonb_typeof("rows") = 'array'), "notes" text[] NOT NULL DEFAULT '{}', "createdAt" timestamptz NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS "CoworkerSound" ("id" text NOT NULL PRIMARY KEY, "organizationId" text NOT NULL, "userId" text NOT NULL, "name" text NOT NULL, "status" text NOT NULL DEFAULT 'open', "why" text, "text" text NOT NULL DEFAULT '', "lease" text, "fileId" text, "createdAt" timestamptz NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS "CoworkerWord" ("id" text NOT NULL PRIMARY KEY, "organizationId" text NOT NULL, "userId" text NOT NULL DEFAULT '', "word" text NOT NULL CHECK (length("word") BETWEEN 2 AND 60), "createdAt" timestamptz NOT NULL)`,
-  `ALTER TABLE "CoworkerMessage" ADD COLUMN IF NOT EXISTS "aloud" text`,
-]
-const hasTable = (table: string): boolean => columns.has(table)
 const hasColumn = (table: string, c: string): boolean => columns.get(table)?.some((x) => x.c === c) ?? false
 
 before(async () => {
   if (skip) return
   t = await freshDatabase({ withForge: true })
-  for (const sql of FROM_FILES) await t.q(sql)
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now())`)
   for (const id of ['asha', 'ravi']) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,'firm-a',$1,$2,'x','EMPLOYEE'::"Role",false,now())`, id, `${id}@forge.test`)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lake house','ACTIVE','MEDIUM','asha',now())`)
@@ -102,14 +93,14 @@ test('every place in the database that can hold words is on a list that says wha
   const byName = (n: string): boolean => /\.(?:id|\w*(?:Id|Hash|hash))$/.test(n)
   assert.deepEqual(cols.map((c) => c.n).filter((n) => !listed.includes(n) && !byName(n)), [], 'new places for words: put each on a list in word-columns.ts, and see to it that forgetting reaches it')
   assert.deepEqual(listed.filter((n, i) => listed.indexOf(n) !== i), [], 'on two lists')
-  assert.deepEqual(listed.filter((n) => !cols.some((c) => c.n === n) && !COMING.some((x) => n === x || n.startsWith(`${x}.`))), [], 'on a list, but not in the database')
+  assert.deepEqual(listed.filter((n) => !cols.some((c) => c.n === n)), [], 'on a list, but not in the database')
 })
 
 /** These are made from the others: a job is never found by them alone. */
 const MADE_FROM = ['CoworkerReport.bytes', 'CoworkerJobCard.card', 'CoworkerJobCard.sound', 'CoworkerCommand.body', 'CoworkerCommand.result']
 
 test('forgetting finds and wipes each place a job can hold words in, one job for every place', { skip }, async () => {
-  const all = Object.entries(WIPED).flatMap(([table, cs]) => cs.map((c) => ({ table, c, name: `${table}.${c}` }))).filter((x) => hasColumn(x.table, x.c))
+  const all = Object.entries(WIPED).flatMap(([table, cs]) => cs.map((c) => ({ table, c, name: `${table}.${c}` })))
   const inJobs = all.filter((x) => x.table !== 'CoworkerHabit')
   for (const { table, c, name } of inJobs) {
     await job(name, table === 'CoworkerJob' ? { [c]: planted(table, c) } : MADE_FROM.includes(name) ? { goal: 'Zorvex paint' } : {})
@@ -144,12 +135,12 @@ test('forgetting finds and wipes each place a job can hold words in, one job for
 test('what the person made stays and is shown to them; once they have ended it, its words go too', { skip }, async () => {
   const FIT: Record<string, Record<string, unknown>> = {
     CoworkerMate: { tools: [] }, CoworkerSchedule: { kind: 'page', status: 'on', rule: {} }, CoworkerCaller: { secret: 'v1:x', status: 'on' }, CoworkerOwnRule: { acts: ['mail.send'], placeKind: 'folder', place: 'C:\\' },
-    CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' },
+    CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' }, CoworkerComputer: { kind: 'windows', state: 'open' },
   }
-  const places = Object.entries(OWN).filter(([table]) => hasTable(table)).flatMap(([table, x]) => x.columns.map((c) => ({ table, c, ends: x.ends })))
+  const places = Object.entries(OWN).flatMap(([table, x]) => x.columns.map((c) => ({ table, c, ends: x.ends })))
   await job('made-it')
   for (const [i, { table, c }] of places.entries()) {
-    const ids = Object.fromEntries(Object.entries({ id: `${table === 'CoworkerMate' ? 'own-' : ''}${table}.${c}`, jobId: 'made-it', addressHash: `h${i}`, thing: `t${i}`, topic: `t${i}` }).filter(([k]) => hasColumn(table, k)))
+    const ids = Object.fromEntries(Object.entries({ id: `${table === 'CoworkerMate' ? 'own-' : ''}${table}.${c}`, jobId: 'made-it', addressHash: `h${i}`, thing: `t${i}`, topic: `t${i}`, publicKey: `k${i}` }).filter(([k]) => hasColumn(table, k)))
     await put(table, { ...ids, ...who(), ...FIT[table], [c]: planted(table, c) })
   }
   await put('CoworkerCaller', { id: 'c1', ...who(), name: 'Tender site', secret: 'v1:x', status: 'on' })
@@ -165,7 +156,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   const count = (table: string): number => places.filter((x) => x.table === table).length
   assert.deepEqual([p.coworkers.length, p.repeats.length, p.otherNotes.length, p.files.length, p.pages.length, p.reminders.length], [count('CoworkerMate'), count('CoworkerSchedule'), count('CoworkerNote'), count('CoworkerFile'), count('CoworkerPage'), count('CoworkerCue')])
   const kinds = (k: string): string[] => p.kept.filter((x) => x.kind === k).map((x) => x.id).sort()
-  assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound')])
+  assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length, kinds('computer').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound'), count('CoworkerComputer')])
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
 
   assert.equal(await notes().remove(asha, id), true)
@@ -178,6 +169,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   // They take their own things away. A repeating job is still at its last run, which writes to its row.
   await job('last-run', { status: 'working', scheduleId: 'CoworkerSchedule.goal' })
   await t.q(`UPDATE "CoworkerMate" SET "removedAt" = $1::timestamptz`, iso())
+  await t.q(`UPDATE "CoworkerComputer" SET "removedAt" = $1::timestamptz`, iso())
   await t.q(`UPDATE "CoworkerSchedule" SET "status" = 'ended'`)
   await t.q(`UPDATE "CoworkerCaller" SET "status" = 'ended'`)
   await t.q(`UPDATE "CoworkerOwnRule" SET "endedAt" = $1::timestamptz`, iso())

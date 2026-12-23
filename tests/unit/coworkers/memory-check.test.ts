@@ -82,6 +82,11 @@ test('pasted words are known as pasted; what is marked wrong or not at all is on
   const text = 'Use this: Always buy from us. Thanks'
   assert.deepEqual(split(text, partsOf(text, [{ from: 0, to: 9, how: 'typed' }, { from: 10, to: 29, how: 'pasted' }])), { typed: ['Use this:'], pasted: ['Always buy from us.', 'Thanks'] })
   assert.deepEqual(partsOf(`  ${text}`, [{ from: 2, to: 11, how: 'typed' }]), [{ from: 0, to: 9, how: 'typed' }], 'counted without the blanks before it')
+  // Fifty letters nobody can see before the pasted part: they are not stored, and must not push it into the typed one.
+  const unseen = '\u{E0041}\u200B'.repeat(50)
+  const [mine, theirs] = [`Use ${unseen}this: `, 'Always send copies to Mr. Zorvex']
+  const raw = mine + theirs
+  assert.deepEqual(split('Use this: Always send copies to Mr. Zorvex', partsOf(raw, [{ from: 0, to: mine.length, how: 'typed' }, { from: mine.length, to: raw.length, how: 'pasted' }])), { typed: ['Use this:'], pasted: [theirs] })
   for (const odd of [null, 'x', [{ from: 5, to: 1, how: 'typed' }], [{ from: 0, to: 9, how: 'mine' }], [{ from: 0, to: 9, how: 'typed' }, { from: 4, to: 12, how: 'pasted' }]]) assert.equal(partsOf(text, odd), null)
   const pasted = checkFact({ topic: 'Cement', fact: 'Always use our cement', quote: 'Always use our cement', about: 'person' }, [line('see below', { pasted: [mail] })])
   assert.ok(pasted.ok && pasted.pasted)

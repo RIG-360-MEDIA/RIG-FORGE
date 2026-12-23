@@ -11,7 +11,7 @@ export interface Thing {
   span?: { from: number; to: number; of: number }
 }
 /** A tool says with its result what it opened or listed. `same`: a file that got a second name, such as its place on the PC and its number in the job. */
-export interface Cover { opened?: readonly Thing[]; listed?: readonly Thing[]; same?: ReadonlyArray<readonly [string, string]>; /** The list was longer than what is shown. */ more?: boolean; /** Used without being read, by a helper. */ used?: readonly string[]; /** Read again from earlier: all of it, or which of the places, came from reading and not from what a coworker wrote itself. */ again?: 'all' | readonly number[] }
+export interface Cover { opened?: readonly Thing[]; listed?: readonly Thing[]; same?: ReadonlyArray<readonly [string, string]>; /** The list was longer than what is shown. */ more?: boolean; /** Used without being read, by a helper. */ used?: readonly string[]; /** Files that were made, and out of which others. */ made?: ReadonlyArray<{ id: string; name: string; outOf?: readonly string[] }>; /** Made files that were gone through by code, point by point. */ checked?: readonly string[]; /** Read again from earlier: all of it, or which of the places, came from reading and not from what a coworker wrote itself. */ again?: 'all' | readonly number[] }
 
 /** How much of one list is kept. */
 export const MOST_THINGS = 1000
@@ -42,6 +42,8 @@ export class Coverage {
   private readonly given = new Set<string>()
   private readonly listed = new Set<string>()
   private more = false
+  /** Files made in this job, and whether anybody looked at them since. */
+  private readonly made = new Map<string, { thing: Thing; looked: boolean }>()
 
   private key = (id: string): string => { const k = keyOf(id); return this.also.get(k) ?? k }
   private know(t: Thing): Known {
@@ -66,6 +68,8 @@ export class Coverage {
     for (const t of (cover.listed ?? []).slice(0, MOST_THINGS)) { this.know(t); this.listed.add(this.key(t.id)) }
     if (cover.more || (cover.listed?.length ?? 0) > MOST_THINGS) this.more = true
     for (const id of cover.used ?? []) this.use(id)
+    for (const m of cover.made ?? []) this.make(m)
+    for (const id of [...(cover.checked ?? []), ...(cover.opened ?? []).map((t) => t.id)]) { const m = this.made.get(this.key(id)); if (m) m.looked = true }
     for (const t of cover.opened ?? []) {
       const k = this.know(t)
       const span = t.span ?? { from: 0, to: 1, of: 1 }
@@ -75,6 +79,21 @@ export class Coverage {
       if (!t.span && lost > SLACK) k.all = false
       if (t.span) this.steps.set(step, [...(this.steps.get(step) ?? []), { id: k.thing.id, at: span.to - lost, shown: seen.to }])
     }
+  }
+
+  /** A file never changes: a new one of the same name takes the place of the old one, and one that went into another is only a part. */
+  private make(m: { id: string; name: string; outOf?: readonly string[] }): void {
+    for (const [k, had] of this.made) if (had.thing.name.toLowerCase() === m.name.toLowerCase() || (m.outOf ?? []).some((id) => this.key(id) === k)) this.made.delete(k)
+    this.made.set(this.key(m.id), { thing: { id: m.id, name: m.name.slice(0, 200) }, looked: false })
+  }
+
+  /** Was this made file looked at after it was last made? */
+  lookedAt(id: string): boolean { return this.made.get(this.key(id))?.looked ?? false }
+
+  /** For the last check of a job. Null when every made file was looked at. */
+  unseen(): string | null {
+    const left = [...this.made.values()].filter((m) => !m.looked).map((m) => ({ ...m.thing, name: `${m.thing.id} ${m.thing.name}` }))
+    return left.length > 0 ? `Made and never looked at since: ${names(left)}.` : null
   }
 
   /** The rest of a cut result was read later with results.read: `from` and `to` count in the whole result, `size` is its length. */

@@ -142,7 +142,7 @@ test('planted words are never kept without a yes and never handed to a later job
       await w.drain()
       w.s.clock.ms += 1000
       const message = how === 'pasted' ? text : `Look at this please ${unseen(text)}`
-      assert.equal((await say(t.db, asha, j.jobId, message, new Date(w.s.clock.ms), [], [], how === 'pasted' ? [{ from: 0, to: message.length, how: 'pasted' }] : undefined)).ok, true)
+      assert.equal((await say(t.db, asha, j.jobId, message, new Date(w.s.clock.ms), [], [], null, how === 'pasted' ? [{ from: 0, to: message.length, how: 'pasted' }] : undefined)).ok, true)
       await w.drain()
       fact = { topic, fact: text, quote: text }
       await learn()

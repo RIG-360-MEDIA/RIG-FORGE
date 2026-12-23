@@ -5,6 +5,7 @@
 import { z } from 'zod'
 
 import type { Query } from './db'
+import { noHidden } from './letters'
 
 export type How = 'typed' | 'pasted' | 'link'
 export interface Part { from: number; to: number; how: How }
@@ -15,13 +16,15 @@ const MAIL = /^\s*(?:from|to|cc|sent|date|subject|de|प्रेषक|वि�
 const FORWARDED = /^\s*>|-{3,}\s*(?:original|forwarded) message|^\s*on .{5,80} wrote:|begin forwarded message/im
 export const looksPasted = (text: string): boolean => text.length > TYPED_AT_MOST || (text.match(MAIL)?.length ?? 0) >= 2 || FORWARDED.test(text)
 
-/** What the page sent, for the text without the blanks around it. Null when it makes no sense: then the rule above decides. */
+/** What the page sent, for the text as it is stored: without the blanks around it and without letters nobody can see. Null when it makes no sense: then the rule above decides. */
 export function partsOf(raw: string, given: unknown): Part[] | null {
   const read = partSchema.safeParse(given)
   if (!read.success || read.data.length === 0) return null
-  const skipped = raw.length - raw.trimStart().length
-  const length = raw.trim().length
-  const parts = read.data.map((p) => ({ ...p, from: Math.max(0, p.from - skipped), to: Math.min(length, p.to - skipped) })).filter((p) => p.to > p.from).sort((a, b) => a.from - b.from)
+  // Letters nobody can see are not stored either, so each place moves back by as many as stood before it.
+  const text = noHidden(raw)
+  const [skipped, length] = [text.length - text.trimStart().length, text.trim().length]
+  const place = (at: number): number => noHidden(raw.slice(0, at)).length - skipped
+  const parts = read.data.map((p) => ({ ...p, from: Math.max(0, place(p.from)), to: Math.min(length, place(p.to)) })).filter((p) => p.to > p.from).sort((a, b) => a.from - b.from)
   return parts.length === 0 || parts.some((p, i) => i > 0 && p.from < parts[i - 1]!.to) ? null : parts
 }
 

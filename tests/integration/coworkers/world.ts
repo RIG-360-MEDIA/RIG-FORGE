@@ -31,6 +31,8 @@ export interface WorldOptions {
   /** Instead of the script: what the model service itself does. */
   service?: (n: number, signal: AbortSignal) => Promise<void>
   contextTokens?: number; watchMs?: number
+  /** Which model was asked what, also with a picture. */
+  saw?: (model: string, ask: ModelAsk) => void
   /** What the bell of the person rings for. */
   notify?: (what: string) => void
   /** The separate look before a card is made: only a warning, or it also sends the action back. The script hears it as coworker `look`. */
@@ -77,8 +79,9 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const door = new ModelDoor({
     ...(o.reads ? { sizes: new ModelSizes({ now, read: async () => o.reads!() }) } : {}),
     db: t.db, keys, now, onDrift: (_job, key) => { drifted.push(key) },
-    call: async (_m, ask, signal) => {
+    call: async (m, ask, signal) => {
       calls += 1
+      o.saw?.(m.id, ask)
       await o.service?.(calls, signal)
       const texts = ask.messages.map((m) => m.text)
       const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)?.[1] ?? (texts[0] === LOOK_RULES ? 'look' : texts[0] === PLANTED_RULES ? 'lines' : 'aside'), goal: texts[1]!.replace(FROM_LEAD_TASK, '').split('\n\n')[0]!, brief: texts[1]!, note: texts.filter(isNote).at(-1) ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.filter((x) => !isNote(x)).at(-1)!, all: texts.slice(2).join('\n') }

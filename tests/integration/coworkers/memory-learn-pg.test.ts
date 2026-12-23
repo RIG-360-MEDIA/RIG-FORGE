@@ -41,7 +41,7 @@ async function world(learns: (second: boolean, lines: string) => Fact[] | Promis
   const talk = async (goal: string, more: readonly string[] = [], over: object = {}, parts?: unknown) => {
     const j = await w.job(goal, over)
     await w.drain()
-    for (const text of more) { w.s.clock.ms += 1000; assert.equal((await say(t.db, asha, j.jobId, text, new Date(now()), [], [], parts)).ok, true); await w.drain() }
+    for (const text of more) { w.s.clock.ms += 1000; assert.equal((await say(t.db, asha, j.jobId, text, new Date(now()), [], [], null, parts)).ok, true); await w.drain() }
     return j
   }
   const have = async (who = asha) => (await notes.list(who)).map((n) => `${n.status === 'proposed' ? '? ' : ''}${n.topic}: ${n.text}`).sort()

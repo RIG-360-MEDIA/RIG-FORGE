@@ -39,6 +39,7 @@ export const OWN: Readonly<Record<string, { ends: boolean; columns: readonly str
   CoworkerCue: { ends: false, columns: ['say', 'phrases'] },
   CoworkerWord: { ends: false, columns: ['word'] },
   CoworkerSound: { ends: false, columns: ['name', 'text'] },
+  CoworkerComputer: { ends: true, columns: ['name', 'about'] },
 }
 
 export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<string, readonly string[]>> }> = [
@@ -74,7 +75,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
   },
   {
     why: 'keys, and names of computers',
-    columns: { CoworkerComputer: ['kind', 'name', 'publicKey', 'session', 'about', 'state'], CoworkerPasskey: ['name', 'publicKey'], CoworkerPasskeySetup: ['kind', 'challenge'], CoworkerStepUp: ['challenge'], CoworkerCommand: ['signature', 'status'], CoworkerCaller: ['secret', 'status', 'acceptedBy'], CoworkerJobComputer: ['kind'] },
+    columns: { CoworkerComputer: ['kind', 'publicKey', 'session', 'state'], CoworkerPasskey: ['name', 'publicKey'], CoworkerPasskeySetup: ['kind', 'challenge'], CoworkerStepUp: ['challenge'], CoworkerCommand: ['signature', 'status'], CoworkerCaller: ['secret', 'status', 'acceptedBy'], CoworkerJobComputer: ['kind'] },
   },
   {
     why: 'one of a few fixed words, a place in a text, a number of a step, or the id of something',
@@ -87,6 +88,3 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
     },
   },
 ]
-
-/** These come with the part for files, PC and voice. Until it is there, their tables may be missing. */
-export const COMING: readonly string[] = ['CoworkerTable', 'CoworkerSound', 'CoworkerSoundPiece', 'CoworkerWord', 'CoworkerJobComputer', 'CoworkerComputer.about', 'CoworkerComputer.state', 'CoworkerMessage.aloud']

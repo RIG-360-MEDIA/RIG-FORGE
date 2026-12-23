@@ -22,7 +22,7 @@ export interface NotePlaces {
   talks: number; atWork: number
   /** These are left as they are: the person decides about each. */
   files: string[]; repeats: Array<{ id: string; goal: string }>; otherNotes: Array<{ id: string; topic: string }>; coworkers: string[]; pages: string[]; reminders: string[]
-  /** Made by the person in other places: addresses that start jobs, calls that wait, "ask me first", words for the microphone, recordings. */
+  /** Made by the person in other places: addresses that start jobs, calls that wait, "ask me first", words for the microphone, recordings, PCs. */
   kept: StillKept[]
   /** Lines of the firm's record that hold it. They cannot be changed. */
   record: number
