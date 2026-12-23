@@ -137,6 +137,14 @@ test('sent, never left, or nobody knows: what the network says about the one req
   assert.equal(landed('Network.dataReceived', {}, true), null)
 })
 
+test('a price or a room with the number of a fault is no fault; a fault is, however it is written', () => {
+  const list = (n: number): string => `Rates of this week\n${[n, n + 1, 77].map((p) => `Cement: Rs ${p} a bag`).join('\n')}\n${n}\n${'Prices hold until Friday for all kinds of cement. '.repeat(5)}`
+  for (const n of [401, 403, 404, 500, 502, 503, 504]) assert.equal(pageKind({ text: list(n) }), 'page', String(n))
+  for (const fine of ['Room 404 is on the fourth floor', '500 bags of cement', 'Tender 503: road repair', 'Status: 500 bags sent', '500 sq m of tiles']) assert.equal(pageKind({ text: fine }), 'page', fine)
+  for (const bad of ['404', '404 Not Found', 'Error 404', 'HTTP Status 500 – Internal Server Error', 'HTTP ERROR 503', '502 Bad Gateway', 'Error code: 403', '500 - Internal server error.', 'HTTP/1.1 403 Forbidden', '404 | Sorry, we lost it']) assert.equal(pageKind({ text: bad }), 'not-working', bad)
+  assert.equal(pageKind({ title: '503 Service Unavailable', text: 'Come back later. '.repeat(30) }), 'not-working')
+})
+
 test('a short page that only warns about its session is a page that works; one that says it is over is not', () => {
   const page = (line: string): string => `Rates of this week\n${Array.from({ length: 14 }, (_, i) => `Cement of kind ${i + 1}: Rs ${400 + i} a bag`).join('\n')}\n${line}`
   for (const warns of ['If your session has expired, log in again.', 'Your session will be ended after 10 minutes.', 'You can log in again at any time.']) assert.equal(pageKind({ text: page(warns) }), 'page', warns)

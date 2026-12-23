@@ -34,7 +34,15 @@ const SIGN_IN = /^(?:(?:please |kindly )?(?:sign|log)[\s-]?in|(?:user|member|bid
 const NONE = /\bno (?:matching |active |open |new |such |more )?(?:records?|results?|data|entries|entry|tenders?|items?|rows?|matches|documents?|notices?|applications?|bids?|files?)\b(?: (?:were|was|are|is|have been|has been))?(?: ?(?:found|available|exist|to (?:display|show)|match(?:es|ing)?|yet|published|in this list|at (?:this|the) (?:time|moment)))|\b(?:nothing|none) (?:was |were )?found\b|\b0 (?:records?|results?|tenders?|items?|entries|matches)\b|\bshowing 0 (?:to|of|-)\b|\b(?:did|does) not match any\b|\blist is empty\b|कोई (?:भी )?(?:रिकॉर्ड|परिणाम|डेटा|निविदा|जानकारी|दस्तावेज़?)[^।\n]{0,20}(?:नहीं|उपलब्ध नहीं)|(?:रिकॉर्ड|परिणाम|निविदा) (?:नहीं|उपलब्ध नहीं)/iu
 /** The same, said in other ways. */
 const EMPTY = /\b(?:no|0|zero) (?:\w+ ){0,3}?(?:records?|results?|tenders?|data|items?|entries|notices?|notifications?|bids?|matches|documents?)\b(?: (?:(?:are|is|was|were|have been|has been) )?(?:found|available|published|listed|to (?:show|display)|at (?:present|this time|the moment)|exist))|nothing (?:was |is )?(?:found|to (?:show|display))|(?:there (?:are|is) (?:currently |at present )?no (?:\w+ ){0,3}?(?:records?|tenders?|notices?|bids?|results?))|कोई (?:\S+ ){0,3}?(?:रिकॉर्ड|निविदा|निविदाएं|परिणाम|सूचना|डेटा|डाटा)[^।\n]{0,30}नही/i
-const NOT_WORKING = /\b(?:40[134]|50[0234])\b(?! ?(?:sq|m\b|rs|lakh))|(?:page|file|site) (?:was |is |could )?not (?:be )?found|\b(?:temporarily |currently )?unavailable\b|under maintenance|access denied|\bforbidden\b|internal server error|something went wrong|रखरखाव|(?:पेज|पृष्ठ|साइट|वेबसाइट|सेवा)[^।\n]{0,20}(?:उपलब्ध नहीं|नहीं मिल)/i
+const NOT_WORKING = /(?:page|file|site) (?:was |is |could )?not (?:be )?found|\b(?:temporarily |currently )?unavailable\b|under maintenance|access denied|\bforbidden\b|internal server error|something went wrong|रखरखाव|(?:पेज|पृष्ठ|साइट|वेबसाइट|सेवा)[^।\n]{0,20}(?:उपलब्ध नहीं|नहीं मिल)/i
+
+/** "404 Not Found" and "Error 503" are faults; "Cement: Rs 403 a bag" is a price. A number alone counts only on a page that says next to nothing. */
+const CODE = String.raw`(?:40[134]|50[0234])`
+const CODE_WORDS = '(?:error|not found|forbidden|unauthori[sz]ed|internal|bad (?:gateway|request)|service|gateway|access denied|sorry|oops)'
+const FAULT_LINE = new RegExp(String.raw`^[^\p{L}\p{N}]*${CODE}[^\p{L}\p{N}]+${CODE_WORDS}|\b(?:error|http(?:/[\d.]+)?|status|code)[^\p{L}\p{N}]{0,3}${CODE}(?=[^\p{L}\p{N}]*(?:$|${CODE_WORDS}))`, 'iu')
+const CODE_ALONE = new RegExp(String.raw`^[^\p{L}\p{N}]*${CODE}[^\p{L}\p{N}]*$`, 'u')
+const NEXT_TO_NOTHING = 200
+const outOfOrder = (first: readonly string[], size: number): boolean => has(first, NOT_WORKING) || has(first, FAULT_LINE) || (size < NEXT_TO_NOTHING && has(first, CODE_ALONE))
 
 const LONG_LINE = 220
 /** Longer pages are about something: a help text about sessions is not an expired one. */
@@ -57,7 +65,7 @@ export function pageKind(p: PageFacts): PageKind {
     if (text.length <= THIN && has(lines, SIGN_IN)) return p.passwordField === false && text.length > 400 ? 'page' : 'sign-in'
   }
   // Asked before the empty list: a site that is out of order often shows an empty list as well.
-  if (rows === 0 && text.length <= THIN && has([...lines.slice(0, 12)], NOT_WORKING)) return 'not-working'
+  if (rows === 0 && text.length <= THIN && outOfOrder(lines.slice(0, 12), text.length)) return 'not-working'
   if (rows === 0 && (has(lines, NONE) || has(lines, EMPTY))) return 'no-records'
   return text.replace(/\s/g, '').length < 20 && !smallNotice(text) && title.length < 60 && rows === 0 ? 'blank' : 'page'
 }
