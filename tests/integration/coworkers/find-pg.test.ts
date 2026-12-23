@@ -271,3 +271,29 @@ test('a page is counted under the address the person typed, also when it leads o
   assert.deepEqual(await counted('web.ask', { page: site.at('/old'), questions: [questions[2]] }), [site.at('/old')])
   assert.deepEqual(await counted('web.ask', { page: 'P1', questions: [questions[2]] }), [site.at('/old')])
 })
+
+/** Each reading takes `ms(body)`. */
+const slowly = (ms: (body: string) => number, found: (search: number) => ReturnType<typeof hit>[]) => {
+  reads = []
+  nexts = []
+  const count = { searches: 0, asked: 0 }
+  const c = crew({ t, site, now: () => now, findMs: 900, found: () => found((count.searches += 1)), say: async (a) => {
+    if (a.messages[0]!.text === READ_RULES) { count.asked += 1; await wait(ms(a.messages[1]!.text)) }
+    return reader({})(a)
+  } })
+  return { c, count }
+}
+test('a page on which the model never got done is not tried again when it comes up in the next search', { skip }, async () => {
+  build()
+  const { c, count } = slowly(() => 3000, () => [hit('/people')])
+  const rounds = await all(c, [questions[2]], await c.start(asha, 'x'))
+  assert.deepEqual([rounds.length, rounds.at(-1)!.finished, count], [2, true, { searches: 2, asked: 1 }])
+  await wait(2500)
+})
+
+test('no time left after the last search: what came up is still read before it says that this is all', { skip }, async () => {
+  build()
+  const { c, count } = slowly(() => 600, (n) => (n === 1 ? [hit('/code')] : n === 2 ? [] : [hit('/people'), hit('/rules')]))
+  const rounds = await all(c, [questions[2]], await c.start(asha, 'x'))
+  assert.deepEqual([rounds.map((r) => r.finished), rounds.at(-1)!.found.map((f) => f.answer), count.searches], [[false, false, false, true], ['3 m'], 3])
+})
