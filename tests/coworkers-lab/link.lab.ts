@@ -3,8 +3,8 @@
 //   node --import tsx --test tests/coworkers-lab/link.lab.ts
 import './plain-ok'
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
@@ -116,6 +116,10 @@ before(async () => {
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_DIR ?? os.tmpdir(), 'link-'))
   const ext = copyAddOn(dir, null, FORGE)
+  // As if this person had allowed the add-on the microphone. Chrome gives it a name made from its folder.
+  const name = [...createHash('sha256').update(realpathSync(ext)).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('')
+  mkdirSync(path.join(dir, 'profile', 'Default'), { recursive: true })
+  writeFileSync(path.join(dir, 'profile', 'Default', 'Preferences'), JSON.stringify({ profile: { content_settings: { exceptions: { media_stream_mic: { [`chrome-extension://${name}/,*`]: { setting: 1 } } } } } }))
   ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
     channel: 'chromium', headless: process.env.HEADED !== '1', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${spokenFile(dir)}%noloop`],
   })
@@ -288,18 +292,16 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
 })
 
 test('saying why while showing: the reason stands before what it explains, the sound is kept nowhere, and without a microphone it still watches', { skip, timeout: 120_000 }, async () => {
-  const mine = `chrome-extension://${new URL(popup.url()).host}`
   const page = await ctx.newPage()
   await page.goto(`${at}/teach`)
   const said = () => popup.locator('#said').innerText()
-  const begin = async () => { await popup.reload(); await popup.evaluate(() => { (document.getElementById('why') as HTMLInputElement).checked = true }); await page.bringToFront(); await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click()) }
+  const begin = async (state?: string) => { await popup.reload(); await popup.evaluate((s) => { if (s) navigator.permissions.query = async () => ({ state: s }) as PermissionStatus; (document.getElementById('why') as HTMLInputElement).checked = true }, state); await page.bringToFront(); await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click()) }
   const finish = async () => { await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click()); await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''), undefined, { timeout: 30_000 }) }
   const last = async () => (await t.q<{ steps: Array<{ how: string; what: string }> }>(`SELECT "steps" FROM "CoworkerShown" ORDER BY "createdAt" DESC LIMIT 1`))[0]!.steps.map((s) => [s.how, s.what])
   reasons = ['I take the smaller area because the terrace does not count, ask 98765 43210']
   sounds = []
-  await ctx.grantPermissions(['microphone'], { origin: mine })
   await begin()
-  await popup.waitForFunction(() => /do your work/.test(document.getElementById('said')!.textContent ?? ''))
+  await popup.waitForFunction(() => /^Close this and do your work/.test(document.getElementById('said')!.textContent ?? ''), undefined, { timeout: 10_000 }).catch(async () => assert.fail(await said()))
   await page.getByRole('button', { name: 'Add line' }).click()
   // In the middle of the phrase.
   await page.waitForTimeout(2_600)
@@ -317,14 +319,22 @@ test('saying why while showing: the reason stands before what it explains, the s
   assert.doesNotMatch(kept.all, /smaller area|data:audio/)
 
   // Not allowed: it only watches, and says so.
-  const cdp = await ctx.newCDPSession(page)
-  await cdp.send('Browser.setPermission', { permission: { name: 'microphone' }, setting: 'denied', origin: mine })
-  await begin()
+  await begin('denied')
   await popup.waitForFunction(() => /not allowed, so it only watches/.test(document.getElementById('said')!.textContent ?? ''), undefined, { timeout: 10_000 }).catch(async () => assert.fail(await said()))
   await page.getByRole('button', { name: 'Add line' }).click()
   await page.waitForTimeout(300)
   await finish()
   assert.deepEqual((await last()).map(([how]) => how), ['open', 'press'])
+
+  // Not asked yet: Chrome's question needs a page of its own, and nothing is watched before that.
+  const asks = ctx.waitForEvent('page')
+  await begin('prompt')
+  const ask = await asks
+  await ask.getByRole('button', { name: 'Allow the microphone' }).click()
+  await ask.waitForFunction(() => /Thank you/.test(document.getElementById('said')!.textContent ?? ''))
+  await ask.close()
+  await popup.reload()
+  assert.equal(await popup.getByRole('button', { name: 'Show how on this tab' }).isVisible(), true)
   await page.close()
 })
 

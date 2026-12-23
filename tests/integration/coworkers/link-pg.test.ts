@@ -38,6 +38,7 @@ class Pc {
     return h !== null
   }
   next = () => this.link.next(this.req('next'), this.session)
+  known = (over: Partial<SignedRequest> = {}) => this.link.known({ ...this.req('why'), ...over })
   done = (id: string, status: 'done' | 'failed' | 'unsure' = 'done', result: unknown = { ok: 1 }) => this.link.result(this.req('result'), this.session, id, { status, result })
 }
 function world(org = `f${randomUUID().slice(0, 8)}`) {
@@ -104,6 +105,24 @@ test('requests: repeated, copied, changed, moved or unsigned ones are refused', 
   const burst = pc.req('next')
   const out = await Promise.all(Array.from({ length: 30 }, () => w.link.next(burst, pc.session)))
   assert.equal(out.filter(Boolean).length, 1, 'thirty copies at once: one counts')
+})
+
+test('sound to be heard is taken only from a connected computer of somebody who still works here', { skip }, async () => {
+  const w = world()
+  const pc = await w.joined()
+  assert.equal(await pc.known(), true)
+  const once = pc.req('why', 'x')
+  assert.deepEqual([await w.link.known(once), await w.link.known(once)], [true, false], 'the same request twice')
+  assert.equal(await pc.known({ body: 'other sound' }), false)
+  assert.equal(await pc.known({ path: 'shown' }), false)
+  assert.equal(await pc.known({ computerId: randomUUID() }), false)
+  assert.equal(await new Pc(w.link).known(), false, 'never connected')
+  // Said while the add-on still waits for its next task: neither gets in the way of the other.
+  const waiting = pc.next()
+  assert.equal(await pc.known(), true)
+  await waiting
+  w.left.add('asha')
+  assert.equal(await pc.known(), false, 'gone from the firm')
 })
 
 test('one live link: a second one ends the first', { skip }, async () => {

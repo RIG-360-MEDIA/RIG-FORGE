@@ -131,6 +131,34 @@ test('the wheel passes when the running step has ended, the page says so, and no
   assert.deepEqual([(await j.look(l)).hands, (await j.say('look')).status], ['coworker', 'done'])
 })
 
+test('a part from another site takes the words of the coworker and of the person, each time in the right field', { timeout: 180_000 }, async () => {
+  const j = job()
+  // The cursor stood in the part from elsewhere; on the next page it must find the way back.
+  for (const part of ['far part', 'own part', 'far part', 'own part']) {
+    const p = await j.open('/odd/frames')
+    const n = /\[(\d+) field\] Reason/.exec(p.text.slice(p.text.indexOf(part)))![1]!
+    const r = await j.say('type', { page: p.page, values: { [n]: `सड़क for the ${part}` } })
+    assert.equal(r.status, 'done', JSON.stringify(r))
+    const { text } = (await j.say('look')).result
+    assert.ok(text.slice(text.indexOf(part)).split('Send part')[0]!.includes(`Reason = "सड़क for the ${part}"`), text)
+  }
+  await j.open('/odd/frames')
+  const l = await j.line('drive')
+  await j.take(l)
+  const w = await j.window()
+  await j.hands(l, { do: 'input', events: [{ kind: 'mouse', type: 'wheel', x: 100, y: 100, dx: 0, dy: 2_000 }] })
+  const field = w.frameLocator('iframe[title=far]').locator('input[name=reason]')
+  assert.ok(await until(async () => ((await field.boundingBox())?.y ?? 9_999) < 700, 10_000))
+  await wait(500)
+  const b = (await field.boundingBox())!
+  const [x, y] = [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]
+  await j.hands(l, { do: 'input', events: [{ kind: 'mouse', type: 'move', x, y }, { kind: 'mouse', type: 'down', x, y, button: 'left', clicks: 1 }, { kind: 'mouse', type: 'up', x, y, button: 'left', clicks: 1 }] })
+  await j.type(l, 'by hand')
+  await j.hands(l, { do: 'input', events: [{ kind: 'text', text: ' हाँ' }] })
+  assert.equal(await field.inputValue(), 'by hand हाँ')
+  assert.equal(portal.changes.length, 0)
+})
+
 test('secret fields are covered in every picture but the one of the person who drives', { timeout: 120_000 }, async () => {
   const j = job()
   const box = 'style="position:absolute;left:100px;width:300px;height:60px;font-size:40px;border:0;background:#fff'

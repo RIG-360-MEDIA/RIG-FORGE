@@ -9,7 +9,7 @@
  */
 export function keeper(words, postal, autocomplete) {
   if (globalThis.forge) return
-  const f = { items: new Map(), names: new Map(), secret: new WeakSet(), secretNames: new Set(), expect: null, missed: false, look: 0 }
+  const f = { items: new Map(), names: new Map(), secret: new WeakSet(), secretNames: new Set(), expect: null, missed: false, heard: false, look: 0 }
   globalThis.forge = f
   const WORDS = new RegExp(words, 'iu'), POSTAL = new RegExp(postal, 'giu'), AUTO = new RegExp(autocomplete, 'i')
   const plain = (s) => { const c = (s ?? '').normalize('NFKC').replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/g, ''); return [c.replace(/([a-z\d])([A-Z])/g, '$1 $2'), c].map((t) => t.replace(/[_\-./:[\]]+/g, ' ')).join(' | ') }
@@ -36,7 +36,7 @@ export function keeper(words, postal, autocomplete) {
     if (e.type === 'keydown') return
     const path = e.composedPath()
     // A press on the button's own label or frame counts as on the button.
-    if (x.el && (path.includes(x.el) || (path[0]?.contains?.(x.el) && path[0].closest?.('a,button,label,[role=button]')))) return
+    if (x.el && (path.includes(x.el) || (path[0]?.contains?.(x.el) && path[0].closest?.('a,button,label,[role=button]')))) { if (e.type === 'click') f.heard = true; return }
     e.preventDefault(); e.stopImmediatePropagation()
     f.missed = true
   }

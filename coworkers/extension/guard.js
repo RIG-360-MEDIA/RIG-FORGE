@@ -198,8 +198,7 @@ export async function typeText(tabId, selector, text) {
   const t = active(tabId)
   await seal(tabId)
   t.typed.push(text)
-  await focus(tabId, selector)
-  await send(tabId, 'Input.insertText', { text })
+  await writeInto(tabId, selector, String(text))
 }
 
 /** A choice, tick or attached file is content too, so it seals the page like typing does. */
@@ -231,18 +230,17 @@ export async function setField(tabId, selector, value, openly = false) {
   if (how === 'click') await click(tabId, selector)
   if (how === 'type') await writeInto(tabId, selector, String(value))
 }
-/** With parts of other sites in the page the cursor arrives a moment after the press. Text sent too early would go nowhere. */
+/**
+ * Written by the field itself, as when a person pastes. Chrome's own "type here" goes to where Chrome thinks the cursor is, and
+ * that is wrong after a part from another site had it.
+ */
 async function writeInto(tabId, selector, text) {
-  await focus(tabId, selector)
-  const look = () => at(tabId, selector, `(() => { const e = ${elementOf(selector)}; let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return { here: document.hasFocus() && !!a && (a === e || e.contains(a)), empty: (e.value ?? e.textContent) === '' } })()`)
-  for (let i = 0; i < 20 && !(await look()).here; i++) await pause(50)
-  if (text === '') return
-  for (let i = 0; i < 2; i++) {
-    await send(sessionOf(tabId, selector), 'Input.insertText', { text })
-    if (!(await look()).empty) return
-    await pause(150)
-    if (!(await look()).empty) return
-  }
+  await click(tabId, selector)
+  const written = await at(tabId, selector, `(() => { const e = ${elementOf(selector)}, v = ${JSON.stringify(text)};
+    const here = () => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return !!a && (a === e || e.contains(a)) };
+    if (!here()) e.focus({ preventScroll: true });
+    return here() && (v === '' || document.execCommand('insertText', false, v)) })()`)
+  if (!written) throw new Error('this field takes no text')
 }
 
 /** Runs a read-only look at the page, in a world the page's scripts cannot touch. For this add-on's own code only. */
@@ -659,31 +657,31 @@ export async function cornerOf(tabId, frame) {
  * lands on something else, it is swallowed there and nothing on the page hears of it.
  */
 async function click(tabId, selector) {
-  try { await clickOnce(tabId, selector) } catch (e) {
-    // After scrolling, Chrome itself may still think a part from elsewhere stands at its old place. Nothing heard the press.
-    if (!String(e.message).startsWith(ELSEWHERE) || !selector.frame?.at.sessionId) throw e
-    await pause(300)
-    await clickOnce(tabId, selector)
+  // After scrolling, Chrome itself may for a moment still think a part from elsewhere stands at its old place.
+  const again = selector.frame?.at.sessionId ? [300, 800, 1_600] : []
+  for (let i = 0; ; i++) {
+    const went = await clickOnce(tabId, selector)
+    if (went === 'pressed') return
+    if (went === 'half' || i >= again.length) throw stopWith('page-moved: something else stood there')
+    await pause(again[i])
   }
 }
-const ELSEWHERE = 'page-moved: something else stood there'
+/** 'missed': nothing on the page heard it. 'half': the right thing was pressed, but something else heard it too. */
 async function clickOnce(tabId, selector) {
   const { x, y } = await box(tabId, selector)
   const frames = await framesOf(tabId)
   const mine = typeof selector === 'string' ? frames[0].id : selector.frame.id
   const tell = (f, code) => inFrame(f, code).catch(() => null)
-  await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.missed = false; f.expect = { el: ${f.id === mine ? 'f.aim' : 'null'} } })()`)))
+  await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.missed = f.heard = false; f.expect = { el: ${f.id === mine ? 'f.aim' : 'null'} } })()`)))
+  let told = []
   try {
     for (const type of ['mousePressed', 'mouseReleased']) await send(tabId, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
     await pause(30)
   } finally {
-    const missed = await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.expect = null; return f.missed })()`)))
-    if (missed.includes(true)) throw stopWith(ELSEWHERE)
+    told = await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.expect = null; return { missed: f.missed, heard: f.heard } })()`)))
   }
-}
-
-async function focus(tabId, selector) {
-  await click(tabId, selector)
+  if (!told.some((t) => t?.missed)) return 'pressed'
+  return told.some((t) => t?.heard) ? 'half' : 'missed'
 }
 
 const goneFrames = new Set()
