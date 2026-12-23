@@ -21,7 +21,7 @@ export class Keeper {
   constructor(private readonly cfg: { db: CoworkerDb; now?: () => number; most?: number; bite?: number }) { this.now = () => new Date((cfg.now ?? Date.now)()) }
 
   /** Every firm that has anything here, also one that no longer uses coworkers. One that fails does not hold up the next. */
-  async run(onError: (error: unknown) => void = (e) => { throw e }): Promise<void> {
+  async allFirms(onError: (error: unknown) => void = (e) => { throw e }): Promise<void> {
     const firms = await this.cfg.db.tx((q) => q<{ o: string }>(`SELECT DISTINCT "organizationId" AS o FROM "CoworkerJob" UNION SELECT DISTINCT "organizationId" FROM "CoworkerRecord" ORDER BY 1`))
     for (const { o } of firms) await this.firm(o).catch(onError)
   }

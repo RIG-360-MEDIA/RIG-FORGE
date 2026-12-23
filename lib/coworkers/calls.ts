@@ -128,7 +128,7 @@ async function waits(q: Query, call: CallRow, why: string, now: Date): Promise<{
 
 export const HELD_WORDS: Readonly<Record<string, string>> = {
   'asks-first': 'You wanted to look at each call first.', 'hidden-letters': 'It holds letters nobody can see. Look at it first.', 'too-many-today': `${STARTS_A_DAY} jobs were started by calls today already.`, 'waited-too-long': 'It waited a whole day for its turn.',
-  'switched-off': 'An admin had stopped this coworker when it came.', 'no-such-coworker': 'The coworker is not there for you any more.', 'no-such-model': 'The model is not there any more.', 'no-such-project': 'You can no longer work on this project.',
+  restored: 'An older copy of Forge was put back. Look whether this was done already.', 'switched-off': 'An admin had stopped this coworker when it came.', 'no-such-coworker': 'The coworker is not there for you any more.', 'no-such-model': 'The model is not there any more.', 'no-such-project': 'You can no longer work on this project.',
 }
 /** No model reads it until the person presses. One unread note for each address. */
 async function held(q: Query, c: CallerRow, call: CallRow, why: string, now: Date): Promise<{ why: string }> {

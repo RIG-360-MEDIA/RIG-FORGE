@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerDb, Query } from './db'
 import { firmName } from './firm-leaves'
 import { DAY_MS } from './keep'
+import { AGAIN_BY } from './restore-again'
 import { endSignIns } from './sign-in'
 import { BITE, here, presentTables, quoted, TABLES } from './tables'
 import { hasBell } from './take-away'
@@ -77,7 +78,7 @@ export class FirmDeleter {
       const [u] = await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, l.organizationId, l.confirmedBy)
       await q(
         `INSERT INTO "CoworkerFirmGone" ("id","organizationId","firm","byUserId","byName","askedAt","confirmedAt","doneAt","counts","files","lastLine","lastHash") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8::timestamptz,$9::jsonb,$10::int,$11::bigint,$12)`,
-        randomUUID(), l.organizationId, await firmName(q, l.organizationId), l.confirmedBy, u?.name ?? 'An admin', l.askedAt.toISOString(), l.confirmedAt.toISOString(), this.now().toISOString(), JSON.stringify(l.counts), l.place.files ?? 0, l.place.last?.seq ?? null, l.place.last?.hash ?? null)
+        randomUUID(), l.organizationId, await firmName(q, l.organizationId), l.confirmedBy, l.confirmedBy === AGAIN_BY ? 'Forge, again after an older copy was put back' : (u?.name ?? 'An admin'), l.askedAt.toISOString(), l.confirmedAt.toISOString(), this.now().toISOString(), JSON.stringify(l.counts), l.place.files ?? 0, l.place.last?.seq ?? null, l.place.last?.hash ?? null)
       await q(`DELETE FROM "CoworkerSwitch" WHERE "organizationId" = $1 AND "scope" <> 'all'`, l.organizationId)
       await q(`DELETE FROM "CoworkerLeaving" WHERE "organizationId" = $1`, l.organizationId)
       // Written last: the list outside the database then knows to delete it again after a restore.
@@ -95,13 +96,4 @@ export async function leftOf(q: Query, orgId: string): Promise<string[]> {
     if ((await q(`SELECT 1 AS x FROM ${quoted(name)} WHERE "organizationId" = $1 LIMIT 1`, orgId)).length > 0) out.push(name)
   }
   return out
-}
-
-/** The confirmation as a small text to keep. */
-export const confirmationText = (c: { firm: string; by: string; askedAt: Date; confirmedAt: Date; doneAt: Date; files: number; counts: Record<string, number>; lastLine: number | null; lastHash: string | null }): string => {
-  const time = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`
-  return ['Confirmation of deletion', '', `Company: ${c.firm}`, `Asked for on: ${time(c.askedAt)}`, `Confirmed by: ${c.by}, on ${time(c.confirmedAt)}, with the name of the company typed and a device check`, `Finished on: ${time(c.doneAt)}`, `Files taken before: ${c.files}`, '',
-    'Everything the coworkers in Forge held of this company was deleted for good:', ...Object.entries(c.counts).sort().map(([k, n]) => `  ${k.replace(/^Coworker/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}: ${n}`), '',
-    ...(c.lastHash ? [`Last line of the record in your files: number ${c.lastLine}, ${c.lastHash}`, 'The record is whole when its last line has this number and this sum, and every line fits the one before.', ''] : []),
-    'Still there: this confirmation, and the switch that keeps coworkers off. Copies in backups go when the backups run out; if one is ever put back, the deletion is done again.', ''].join('\r\n')
 }

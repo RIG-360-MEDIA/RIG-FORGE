@@ -4,9 +4,11 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 
+import { PrismaClient } from '@prisma/client'
+
 import { NO_FIRM, TABLES } from '../../../lib/coworkers/tables'
 import { appendRecord } from '../../../lib/coworkers/record'
-import { freshDatabase, type TestDb } from './harness'
+import { freshDatabase, PG_URL, type TestDb } from './harness'
 
 export const P = (orgId: string, userId: string) => ({ orgId, userId })
 export const [boss, asha, ravi, meera, zoya, omar] = [P('firm-a', 'boss'), P('firm-a', 'asha'), P('firm-a', 'ravi'), P('firm-a', 'meera'), P('firm-b', 'zoya'), P('firm-b', 'omar')]
@@ -35,6 +37,8 @@ export interface AdminWorld {
   counts: (orgId: string) => Promise<Record<string, number>>
   /** Lines in the record, so many days ago. */
   lines: (orgId: string, n: number, daysAgo: number) => Promise<void>
+  /** A real copy of the whole database as it is now. Calling what comes back puts that copy in its place. */
+  copy: () => Promise<() => Promise<void>>
   /** Empties everything but the record. */
   clear: () => Promise<void>
   close: () => Promise<void>
@@ -102,8 +106,22 @@ export async function adminWorld(): Promise<AdminWorld> {
     await t.db.tx((q) => appendRecord(q, { orgId: org, event: 'job-started', jobId, actorId: user, summary: mark }, at(1)))
     return jobId
   }
+  const copies: string[] = []
+  const admin = async (...sql: string[]): Promise<void> => {
+    const a = new PrismaClient({ datasourceUrl: PG_URL })
+    try { for (const s of sql) await a.$executeRawUnsafe(s) } finally { await a.$disconnect() }
+  }
+  const name = /\/(cw_[0-9a-f]{12})\?/.exec(t.url)![1]!
+  const copy = async (): Promise<() => Promise<void>> => {
+    const c = `${name}_c${copies.length}`
+    copies.push(c)
+    // A copy can only be made while nobody is connected.
+    await t.prisma.$disconnect()
+    await admin(`CREATE DATABASE "${c}" TEMPLATE "${name}"`)
+    return async () => { await t.prisma.$disconnect(); await admin(`DROP DATABASE "${name}" WITH (FORCE)`, `CREATE DATABASE "${name}" TEMPLATE "${c}"`) }
+  }
   return {
-    t, q: t.q, db: t.db, clock, now: () => clock.ms, at, put, fill, job, count,
+    copy, t, q: t.q, db: t.db, clock, now: () => clock.ms, at, put, fill, job, count,
     counts: async (orgId) => Object.fromEntries(await Promise.all(Object.keys(TABLES).filter((x) => columns.some((c) => c.t === x)).map(async (x) => [x, await count(x, orgId)] as const))),
     lines: async (orgId, n, daysAgo) => { await t.db.tx(async (q) => { for (let i = 0; i < n; i++) await appendRecord(q, { orgId, event: 'job-started', jobId: null, actorId: 'boss', summary: `line ${i}` }, new Date(at(daysAgo).getTime() + i)) }) },
     clear: async () => {
@@ -111,7 +129,7 @@ export async function adminWorld(): Promise<AdminWorld> {
       await t.q(`DELETE FROM "CoworkerModel" WHERE "organizationId" <> '*'`)
       for (const x of ['Notification', 'CoworkerGone']) await t.q(`DELETE FROM "${x}"`)
     },
-    close: t.close,
+    close: async () => { await admin(...copies.map((c) => `DROP DATABASE IF EXISTS "${c}" WITH (FORCE)`)); await t.close() },
   }
 }
 

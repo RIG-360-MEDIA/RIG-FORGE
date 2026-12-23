@@ -189,7 +189,7 @@ describe('how long things are kept', { skip }, () => {
     const failed: unknown[] = []
     await w.q(`CREATE OR REPLACE FUNCTION no_a() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."organizationId" = 'firm-a' THEN RAISE EXCEPTION 'no'; END IF; RETURN OLD; END $$`)
     await w.q(`CREATE TRIGGER no_a BEFORE DELETE ON "CoworkerJob" FOR EACH ROW EXECUTE FUNCTION no_a()`)
-    await keeper.run((e) => { failed.push(e) })
+    await keeper.allFirms((e) => { failed.push(e) })
     await w.q(`DROP TRIGGER no_a ON "CoworkerJob"`)
     assert.equal(failed.length, 1)
     assert.deepEqual([(await ids('firm-a')).length, (await ids('firm-b')).length], [3, 0])

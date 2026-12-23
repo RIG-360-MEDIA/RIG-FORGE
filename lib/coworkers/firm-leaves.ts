@@ -148,3 +148,12 @@ export class FirmLeaves {
 
 const partsOf = (q: Query, orgId: string, leavingId: string): Promise<PartView[]> =>
   q<PartView>(`SELECT "no","what","size",("loadedAt" IS NOT NULL) AS "taken" FROM "CoworkerExportPart" WHERE "organizationId" = $1 AND "leavingId" = $2 ORDER BY "no"`, orgId, leavingId)
+
+/** The confirmation as a small text to keep. */
+export const confirmationText = (c: Confirmation): string => {
+  const time = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  return ['Confirmation of deletion', '', `Company: ${c.firm}`, `Asked for on: ${time(c.askedAt)}`, `Confirmed by: ${c.by}, on ${time(c.confirmedAt)}, with the name of the company typed and a device check`, `Finished on: ${time(c.doneAt)}`, `Files taken before: ${c.files}`, '',
+    'Everything the coworkers in Forge held of this company was deleted for good:', ...Object.entries(c.counts).sort().map(([k, n]) => `  ${k.replace(/^Coworker/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}: ${n}`), '',
+    ...(c.lastHash ? [`Last line of the record in your files: number ${c.lastLine}, ${c.lastHash}`, 'The record is whole when its last line has this number and this sum, and every line fits the one before.', ''] : []),
+    'Still there: this confirmation, and the switch that keeps coworkers off. Copies in backups go when the backups run out; if one is ever put back, the deletion is done again.', ''].join('\r\n')
+}

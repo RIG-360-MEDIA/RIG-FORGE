@@ -123,16 +123,20 @@ END $$;
 CREATE TABLE IF NOT EXISTS "CoworkerGone" (
   "no" bigserial NOT NULL PRIMARY KEY,
   "organizationId" text NOT NULL,
-  "kind" text NOT NULL CHECK ("kind" IN ('job','steps','file','note','schedule','mate','passkey','plugin','caller','switch-off','switch-on','person','firm')),
+  "kind" text NOT NULL CHECK ("kind" IN ('job','steps','file','note','schedule','schedule-end','mate','passkey','plugin','caller','switch-off','switch-on','hold-on','hold-off','person','firm')),
   "ref" text NOT NULL,
-  "at" timestamptz NOT NULL DEFAULT now()
+  "at" timestamptz NOT NULL DEFAULT now(),
+  -- When it was written into the book.
+  "bookedAt" timestamptz
 );
+CREATE INDEX IF NOT EXISTS "CoworkerGone_unbooked" ON "CoworkerGone" ("no") WHERE "bookedAt" IS NULL;
 CREATE INDEX IF NOT EXISTS "CoworkerGone_firm" ON "CoworkerGone" ("organizationId");
--- How far the book is. One row. "restoreAt": a restore was noticed and is being put right; until it is, nothing works.
+-- A number that only grows, here and in the book. When the book is further than this, an older copy of the database was put
+-- back. One row. "restoreAt": that was noticed and is being put right; until it is, nothing works.
 CREATE TABLE IF NOT EXISTS "CoworkerBeat" (
   "one" boolean NOT NULL PRIMARY KEY DEFAULT true CHECK ("one"),
   "beat" bigint NOT NULL,
-  "booked" bigint NOT NULL DEFAULT 0,
+  "beatAt" timestamptz,
   "restoreAt" timestamptz,
   "restorePlace" jsonb NOT NULL DEFAULT '{}'
 );
@@ -140,7 +144,7 @@ CREATE TABLE IF NOT EXISTS "CoworkerBeat" (
 CREATE OR REPLACE FUNCTION coworker_gone() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   r jsonb := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
-  what text := CASE TG_ARGV[1] WHEN 'switch' THEN (r->>'scope') || ':' || (r->>'target') ELSE r->>'id' END;
+  what text := CASE TG_ARGV[1] WHEN 'switch' THEN (r->>'scope') || ':' || (r->>'target') WHEN 'hold' THEN (r->>'scope') || ':' || (r->>'target') || ':' || (CASE WHEN (r->>'byAdmin')::boolean THEN 'admin' ELSE 'own' END) || ':' || (r->>'byUserId') ELSE r->>'id' END;
 BEGIN
   -- A whole firm is one line, written where that is done.
   IF NOT coworker_firm_goes(r->>'organizationId') THEN
@@ -167,7 +171,7 @@ CREATE TRIGGER "CoworkerNote_gone" AFTER DELETE ON "CoworkerNote" FOR EACH ROW E
 DROP TRIGGER IF EXISTS "CoworkerSchedule_gone" ON "CoworkerSchedule";
 CREATE TRIGGER "CoworkerSchedule_gone" AFTER DELETE ON "CoworkerSchedule" FOR EACH ROW EXECUTE FUNCTION coworker_gone('schedule','id');
 DROP TRIGGER IF EXISTS "CoworkerSchedule_ended" ON "CoworkerSchedule";
-CREATE TRIGGER "CoworkerSchedule_ended" AFTER UPDATE ON "CoworkerSchedule" FOR EACH ROW WHEN (OLD."status" <> 'ended' AND NEW."status" = 'ended') EXECUTE FUNCTION coworker_gone('schedule','id');
+CREATE TRIGGER "CoworkerSchedule_ended" AFTER UPDATE ON "CoworkerSchedule" FOR EACH ROW WHEN (OLD."status" <> 'ended' AND NEW."status" = 'ended') EXECUTE FUNCTION coworker_gone('schedule-end','id');
 DROP TRIGGER IF EXISTS "CoworkerPlugin_gone" ON "CoworkerPlugin";
 CREATE TRIGGER "CoworkerPlugin_gone" AFTER DELETE ON "CoworkerPlugin" FOR EACH ROW EXECUTE FUNCTION coworker_gone('plugin','id');
 DROP TRIGGER IF EXISTS "CoworkerMate_gone" ON "CoworkerMate";
@@ -180,3 +184,8 @@ DROP TRIGGER IF EXISTS "CoworkerSwitch_off" ON "CoworkerSwitch";
 CREATE TRIGGER "CoworkerSwitch_off" AFTER INSERT ON "CoworkerSwitch" FOR EACH ROW EXECUTE FUNCTION coworker_gone('switch-off','switch');
 DROP TRIGGER IF EXISTS "CoworkerSwitch_on" ON "CoworkerSwitch";
 CREATE TRIGGER "CoworkerSwitch_on" AFTER DELETE ON "CoworkerSwitch" FOR EACH ROW EXECUTE FUNCTION coworker_gone('switch-on','switch');
+-- What is kept on purpose must still be kept after a restore, or the clean-up would take it.
+DROP TRIGGER IF EXISTS "CoworkerHold_on" ON "CoworkerHold";
+CREATE TRIGGER "CoworkerHold_on" AFTER INSERT ON "CoworkerHold" FOR EACH ROW WHEN (NEW."endedAt" IS NULL) EXECUTE FUNCTION coworker_gone('hold-on','hold');
+DROP TRIGGER IF EXISTS "CoworkerHold_off" ON "CoworkerHold";
+CREATE TRIGGER "CoworkerHold_off" AFTER UPDATE ON "CoworkerHold" FOR EACH ROW WHEN (OLD."endedAt" IS NULL AND NEW."endedAt" IS NOT NULL) EXECUTE FUNCTION coworker_gone('hold-off','hold');

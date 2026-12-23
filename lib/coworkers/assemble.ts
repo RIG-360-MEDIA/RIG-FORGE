@@ -1,4 +1,5 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
+import type { Book } from './book'
 import type { CoworkerDb } from './db'
 import { wipeOldPictures } from './files'
 import type { ForgeDoor } from './forge'
@@ -22,7 +23,9 @@ import { Mates } from './mates'
 import { allows, defOf, hasMore, mayAsk, nameOf } from './people'
 import { describePlugin } from './plugin-client'
 import { Plugins } from './plugins'
+import { House } from './house'
 import { FairQueue } from './queue'
+import type { Restored } from './restore'
 import { Runner } from './runner'
 import { Schedules } from './schedules'
 import { socialDoor } from './social'
@@ -74,11 +77,21 @@ export interface WorkerParts {
   modelPlaces: number
   /** Turned on only for a model that passed the exam for it (see tests/coworkers-lab/second-look). */
   strictLook?: boolean
+  /** The list of deletions, outside the database. The real worker does not start without it. */
+  book?: Book
+  /** Which build this is. Shown to RIG. */
+  version?: string
+  /** The owner says that an older copy of the database was put back. It is also noticed without this. */
+  afterRestore?: boolean
+  onRestored?: (r: Restored) => void
   onError: (part: string, error: unknown) => void
 }
-export interface Crew { registry: ToolRegistry; workers: Worker[]; run: () => Promise<void>; stop: () => void }
+export interface Crew { registry: ToolRegistry; workers: Worker[]; house: House; run: () => Promise<void>; stop: () => void }
 
-export function assemble(p: WorkerParts): Crew {
+export function assemble(parts: WorkerParts): Crew {
+  const house: House = new House({ db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
+  // Everything that goes wrong is counted on its way to the log.
+  const p: WorkerParts = { ...parts, onError: (part, e) => { house.faults.note(part, e); parts.onError(part, e) } }
   const { db, keys } = p
   const sender = new CommandSender({ db, privateKey: p.commandKey })
   const office = new Office(p.office)
@@ -109,17 +122,26 @@ export function assemble(p: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
+    jobsOnly: i > 0, db, gate, door, schedules, mayWork: house.mayWork, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
     tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await calls.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) } })
   const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
-  const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }], p.onError)
+  const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }], p.onError, house.mayWork)
   // A check of a model takes minutes, so it has a round of its own and holds none of the others up.
-  const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError)
+  const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError, house.mayWork)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })
-  const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError)
-  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { errands.stop(); slow.stop(); readers.stop(); for (const w of workers) w.stop() } }
+  const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError, house.mayWork)
+  const groups = [errands, slow, readers, house, ...workers]
+  return {
+    registry, workers, house,
+    run: async () => {
+      await house.start(p.afterRestore)
+      await Promise.all(groups.map((g) => g.keepGoing()))
+      await house.ended()
+    },
+    stop: () => { for (const g of groups) g.stop() },
+  }
 }

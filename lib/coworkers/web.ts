@@ -18,6 +18,7 @@ import { Passkeys, type Person } from './passkeys'
 import type { SpeechPlace } from './speech'
 import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
+import { isRestoring } from './book'
 import type { StillHere, Taken } from './calls'
 import { firmGoing } from './firm-leaves'
 
@@ -84,6 +85,8 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
     const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechPlace() }
     try {
+      // An older copy of the database is being put right: a yes given now could be for something done long ago.
+      if (request.method !== 'GET' && (await db.tx(isRestoring))) return refused('restoring', 503)
       // While everything of a firm is being deleted nothing new may be written for it. Only the page about that still answers.
       if (!request.nextUrl.pathname.startsWith('/api/coworkers/leave-firm') && (await db.tx((q) => firmGoing(q, orgId))) === 'deleting') return refused('firm-leaves')
       const out = await handler(c, body, ctx?.params ?? {}, request)
