@@ -17,8 +17,10 @@ import { askAndWait, type WaitOptions } from './wait'
 
 export interface ChatQuestion {
   organizationId: string
-  /** The one who asks, and the only one who sees the answer. Never an external (client) account. */
+  /** The one who asks. Never an external (client) account. */
   user: { id: string }
+  /** Everybody else who will see the answer: it then holds only what all of them may see. None of them external. */
+  alsoSeenBy?: ReadonlyArray<{ id: string }>
   conversationId: string
   question: string
   format?: FormatOptions
@@ -70,7 +72,7 @@ export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnsw
     if (!plan) return null
     const got = await askAndWait(
       deps.open(access),
-      { readers: [readerFor(q.user)], question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}) },
+      { readers: [q.user, ...(q.alsoSeenBy ?? [])].map(readerFor), question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}) },
       { ...deps.clock, onSteps: q.onSteps },
     )
     const always = { source: plan.source, provider: 'door' as const, latencyMs: now() - started }

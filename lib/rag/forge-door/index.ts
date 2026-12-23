@@ -11,6 +11,9 @@ import { askDoor, type ChatQuestion, type DoorAnswer } from './chat'
 import { openDoor } from './client'
 import { doorFor } from './config'
 import type { StoredTurn } from './talk'
+import { askDoorInTeam, type TeamMember, type TeamMessage } from './team'
+
+export { holdsOfficeText } from './team'
 
 const RECENT = 9 // the question itself and four turns before it
 /** A silent line may be cut on the way: say something at least this often. */
@@ -68,4 +71,27 @@ export async function answerThroughDoor(q: { userId: string; conversationId: str
     done: { type: 'done', provider, model, fallback: false, latencyMs, pendingActions: [], toolsUsed: [RAG_TOOL[source]], ...queryLogId },
     saved: { provider, model, latencyMs, toolCalls: got.toolCalls.map((c) => ({ ...c, result: { ...c.result, ...queryLogId } })) },
   }
+}
+
+async function membersOf(conversationId: string): Promise<TeamMember[]> {
+  const rows = await prisma.conversationMember.findMany({
+    where: { conversationId },
+    select: { user: { select: { id: true, isActive: true, customRole: { select: { isExternal: true } } } } },
+  })
+  return rows.map(({ user }) => ({ id: user.id, isActive: user.isActive, isExternal: user.customRole?.isExternal === true }))
+}
+
+const messagesOf = (conversationId: string): Promise<TeamMessage[]> => prisma.chatMessage.findMany({
+  where: { conversationId, deletedAt: null, type: 'TEXT' },
+  orderBy: { createdAt: 'desc' },
+  take: RECENT,
+  select: { kind: true, content: true, senderId: true },
+})
+
+/** For a team chat (lib/chat/forgie.ts). Null: answer it as always. */
+export function askForgeDoorInTeam(conversationId: string, userId: string): Promise<DoorAnswer | null> {
+  return askDoorInTeam(
+    { organizationId: getOrgId(), conversationId, userId, site: process.env.NEXT_PUBLIC_APP_URL },
+    { access: doorFor, open: openDoor, members: membersOf, messages: messagesOf },
+  )
 }
