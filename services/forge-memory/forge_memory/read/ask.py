@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -11,9 +12,15 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+log = logging.getLogger("forge.model")
+
 
 class NoAnswer(RuntimeError):
     """The model gave nothing usable. The caller must treat that as "not sure", never as "no"."""
+
+
+class _Unusable(NoAnswer):
+    """The model answered, but not to the end or not in the form."""
 
 
 class Model(Protocol):
@@ -37,9 +44,17 @@ class OwnModel:
                    wait=float(os.environ.get("FORGE_MODEL_WAIT", "300")), patience=float(os.environ.get("FORGE_MODEL_PATIENCE", "0")))
 
     def ask(self, system: str, question: str, form: dict[str, Any], *, longest: int = 1500) -> dict[str, Any]:
+        """A small model sometimes runs in circles until its room is used up. Then it is asked once more, a little less strictly."""
+        try:
+            return self._ask(system, question, form, longest, 0.0)
+        except _Unusable as problem:
+            log.warning("asked again: %s", problem)
+            return self._ask(system, question, form, longest, 0.4)
+
+    def _ask(self, system: str, question: str, form: dict[str, Any], longest: int, temperature: float) -> dict[str, Any]:
         body = {
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": question}],
-            "temperature": 0, "seed": 1, "max_tokens": longest, "cache_prompt": True,
+            "temperature": temperature, "seed": 1, "max_tokens": longest, "cache_prompt": True,
             "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": form}},
         }
@@ -62,8 +77,8 @@ class OwnModel:
                 raise NoAnswer(f"{type(problem).__name__}: {problem}") from problem
             time.sleep(5)
         if choice.get("finish_reason") == "length":
-            raise NoAnswer("the answer was cut off")
+            raise _Unusable("the answer was cut off")
         try:
             return json.loads(choice["message"]["content"])
         except (KeyError, TypeError, ValueError) as problem:
-            raise NoAnswer("the answer is not in the asked form") from problem
+            raise _Unusable("the answer is not in the asked form") from problem

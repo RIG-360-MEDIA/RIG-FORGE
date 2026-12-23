@@ -106,6 +106,13 @@ def pieces(words: str) -> list[str]:
     return [piece for piece in re.split(r"\s*(?:\.{3,}|…)\s*", words) if len(_plain(piece)) >= 4] or [words]
 
 
+def from_body(words: str, source: Hit) -> str:
+    """The quoted words without the heading: the heading is shown above a passage and often copied with it, but it is no part of its text."""
+    heads = [_plain(line) for line in source.heading.split("\n") if line.strip()]
+    kept = [line for line in words.split("\n") if _found(line, source.body) is not None or not any(_plain(line) and _plain(line) in head for head in heads)]
+    return "\n".join(kept) if any(line.strip() for line in kept) else words
+
+
 def whole(words: str, body: str) -> str:
     """The sentences or rows of the page that the words come from, as the page has them."""
     return " ... ".join(" ".join(_lines(piece, body))[:900] or piece for piece in pieces(words))
@@ -166,6 +173,13 @@ def nots(text: str) -> int:
     return len(NOT.findall(text))
 
 
+def misprinted(text: str, words: str, source: Hit) -> bool:
+    """The point speaks of metres where the heading of the page says mm."""
+    row = _row(words, source.body)
+    columns = column_units(row, table_top(source.body)) if row.strip().startswith("|") else {}
+    return any("m" in units and columns.get(figure) == {"mm", "m"} for figure, units in units_of(text).items())
+
+
 def _wrong_unit(text: str, words: str, source: Hit, said: str) -> str:
     """A figure keeps its unit: 3 m on the page is never 3 ft in the answer."""
     there = units_of(words)
@@ -203,6 +217,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             wrong.append(f'"{text[:80]}": there is no source {number}.')
             continue
         source = sources[number - 1]
+        words = from_body(words, source)
         strange = next((piece for piece in pieces(words) if quoted(piece, source.body) is None), None)
         if strange is not None:
             wrong.append(f'"{text[:80]}": the words "{strange[:80]}" do not stand in source {number}. Copy them exactly.')
@@ -215,6 +230,8 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
         said, proof = _figures(POINTER.sub(" ", text)), _figures(words)
         backed = proof | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
         missing = sorted(said - backed)
+        if missing and source.kind == "sum":  # the model told the sum in its own words and got a figure wrong: the line that the code made is right
+            text, said, missing = source.body, proof, []
         if missing:
             wrong.append(f'"{text[:80]}": the figure {", ".join(missing)} is not in the words you copied. '
                          'Copy the whole passage that holds it, two places of the source joined with "...", or leave it out.')

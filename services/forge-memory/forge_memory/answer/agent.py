@@ -6,7 +6,9 @@ or comes out of the calculator."""
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +43,7 @@ class Limits:
     seconds: float = 120.0
     stale: int = 2  # searching rounds in a row that bring no new page
     places: int = 12  # at most in one look-up; what is left out is said
+    looks: int = 12  # look-ups of one step, every rule in every place counted
     second_look: bool = False  # also for a simple rule question that found nothing
     tools: tuple[str, ...] = ()  # only these, to measure what each one brings; empty means all
 
@@ -72,6 +75,7 @@ class Task:
     look_up: Callable[[Place, str], Looked]
     office: Look | None = None
     places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names; when it names some, no other place is looked at
+    english: str = ""  # the question in the words of the rules
 
 
 @dataclass(frozen=True)
@@ -94,7 +98,7 @@ class Evidence:
         self.hits: list[Hit] = []
         self.quotes: dict[int, list[Part]] = {}  # what was proven from a source, word for word
         self.based_on: dict[int, tuple[Hit, ...]] = {}
-        self.papers: dict[int, tuple[Paper, int]] = {}  # papers the model was shown, and the place they were looked up for
+        self.papers: dict[int, tuple[Paper, int]] = {}  # papers the model was shown, and the place they count in when there is one
         self.found_for: dict[int, list[str]] = {}  # the places a source was looked up for: a rule of the state counts in many towns
 
     def add(self, hit: Hit, quote: Part | None = None) -> int:
@@ -127,8 +131,9 @@ def _tool(name: str, **fields: Any) -> dict[str, Any]:
 
 
 NUMBER = {"type": "integer"}
-SUM_INPUT = {"type": "object", "additionalProperties": False, "required": ["name", "value", "unit", "source", "words"],
-             "properties": {"name": _text(30), "value": _text(20), "unit": {"enum": ["", *UNIT_NAMES]}, "source": NUMBER, "words": _text(300)}}
+FIGURE = {"type": "string", "pattern": "^[0-9][0-9.,-]{0,18}$"}  # never empty: a model that copies the words often forgets the figure
+SUM_INPUT = {"type": "object", "additionalProperties": False, "required": ["name", "source", "words", "value", "unit"],
+             "properties": {"name": _text(30), "source": NUMBER, "words": _text(300), "value": FIGURE, "unit": {"enum": ["", *UNIT_NAMES]}}}
 TOOLS: dict[str, dict[str, Any]] = {
     "rules": _tool("rules", question=_text(400), places={"type": "array", "minItems": 1, "maxItems": 12, "items": _text(80)}),
     "papers": _tool("papers", place=_text(80)),
@@ -155,7 +160,7 @@ FOLLOWS_FORM: dict[str, Any] = {"type": "object", "additionalProperties": False,
 PLAN = """You work out answers for architects from official building papers{office_words}. You plan, the tools do the work. You never answer from memory.
 Every step has a plan (one or two short sentences: what is proven, what is still missing) and calls (the tools to use now; several at once when they do not need each other).
 
-rules: one question about ONE rule, in English, with every figure the person gave (plot, road, height, use). places: every place it is asked for, or "all". Gives proven points with source numbers, or says that nothing was found.
+rules: one question about ONE rule, in English, with every figure the person gave (plot, road, height, use). places: every place it is asked for, or "all". Gives points with source numbers, already checked word for word against the page (never open a page only to confirm one), or says that nothing was found.
 papers: which papers we hold for a place, and whether each one counts today.
 contents: the headings of a paper with their pages. paper is the number shown as paper N.
 open_pages: read up to {most} pages of a paper.
@@ -165,7 +170,7 @@ exact_words: passages that hold all of these words exactly as written.
   is_enough: kept, least (for a rule that says at least). is_within: kept, most (for a rule that says at most). how_many: amount, per (rounded up, such as car spaces).
   share_of: part, whole. fee: amount, rate. last_day: start, period. change_unit: value, and unit is the unit wanted.
   own: only when none of these fits; then formula holds the names of the inputs with + - * / ( ), min, max, ceil, floor. formula is empty for all others.
-  Each input is one figure as it stands: value and its own unit; source: the number of its source, with words copied exactly from it, for a table the one whole row that fits the person's plot or road; or source 0 and no words when the person said the figure.
+  Each input is one figure. source: the number of its source, with words copied exactly from it, for a table the one whole row that fits the person's plot or road; or source 0 and no words when the person said the figure. value: then the one figure from these words, as it stands, and unit: its own unit.
 ask_person: only when the answer changes with a detail that only the person knows and did not say.
 done: every part of the question is proven, or was looked for in two ways and not found. use: numbers of opened pages the answer needs.
 
@@ -176,7 +181,7 @@ FINAL = """You write the answer for an architect, only from the numbered sources
 parts: one short point for each thing asked. words: first copy the exact words of the source that prove it; for a table the one whole row; for a sentence with a list under it the sentence, then ... and then the line of the list; for a calculation the end of its line. text: the point in simple words in the language asked for. Every figure in text must stand in words; write figures with digits. Name the place when more than one place is asked about: a source counts for the places it was looked up for. Use a calculation where there is one.
 short: then the direct reply to the question in one or two sentences, only what the parts prove. Use no figure that is not in the parts. Empty if the parts already say it all. Never say that a whole design is fine or approved, only which of the checked limits it keeps.
 open: every thing that was asked and that no source answers, named in a few words, in the language asked for. No guesses.
-A figure marked (unclear) is hard to read in the scan: give it as it stands. If a source changes another one, use the changed rule."""
+A figure marked (unclear) is hard to read in the scan: give it as it stands. If a source changes another one, use the changed rule. If the printed unit can not be right (a house 19 mm high), write the unit that must be meant."""
 FOLLOWS = """Does the sentence follow from the points alone? Look at which place or thing is higher, lower, allowed or not allowed, and at every figure. false if anything in it is not in the points or is the wrong way round."""
 
 
@@ -208,6 +213,11 @@ def _head(number: int, hit: Hit, found_for: Sequence[str] = ()) -> str:
     return _clean(", ".join(about))
 
 
+def _same(call: Mapping[str, Any]) -> str:
+    """Two calls that ask for the same thing, whatever name the model gives the result."""
+    return json.dumps({name: value for name, value in call.items() if name != "what"}, sort_keys=True, ensure_ascii=False)
+
+
 def _key(place: Place, question: str) -> tuple[int, bool, str]:
     return place.id, bool(place.not_held), question.strip().lower()
 
@@ -224,7 +234,10 @@ class _Run:
         self.ask, self.use, self.skipped, self.checked = "", [], [], False
         self.facts, self.about = facts_of(task.said), task.question
         self.looked: dict[tuple[int, bool, str], Looked | None] = {}
-        self.opening = True
+        self.missing: dict[int, tuple[str, str]] = {}  # per place the look-up that found nothing, until its papers were looked into in another way
+        self.opening, self.sent_back = True, False
+        self.before: dict[str, str] = {}  # every call but rules that was made, and the sources it gave
+        self.idle = 0  # steps in a row that only repeat what is there
 
     # ---- limits
     def may_search(self) -> bool:
@@ -240,7 +253,7 @@ class _Run:
         places = self.places()
         tools = [_only_places(TOOLS[n], places) if places else TOOLS[n] for n in names]
         return {"type": "object", "additionalProperties": False, "required": ["plan", "calls"], "properties": {
-            "plan": _text(400), "calls": {"type": "array", "minItems": 1, "maxItems": 8 if self.opening else 6, "items": {"anyOf": tools}}}}
+            "plan": _text(400), "calls": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"anyOf": tools}}}}
 
     def places(self) -> list[str]:
         """What the model may look in: the places the question names. When it names none, the place of the person and all others."""
@@ -252,9 +265,9 @@ class _Run:
     # ---- steps
     def step(self, given: Mapping[str, Any]) -> bool:
         """Do the calls of one step. False when the work is over."""
-        before, results, searching, over = len(self.found.hits), [], False, False
-        self.opening = False
-        if self.may_search():
+        before, results, searching, over, new = len(self.found.hits), [], False, False, False
+        self.opening, allowed = False, self.may_search()  # decided once: what a step has already looked up is never thrown away for being slow
+        if allowed:
             self._look_ahead([call for call in given["calls"] if call["tool"] == "rules"][:self.agent.limits.calls - self.calls])
         for call in given["calls"]:
             name = call["tool"]
@@ -267,20 +280,36 @@ class _Run:
                     continue
                 self.ask = call["detail"]
                 return False
+            known = self.before.get(_same(call))
+            if known is not None:
+                results.append(f"{name}: this was already done, see {known}. Do not repeat it. Go on with what is missing, or with done.")
+                continue
+            new = True
             if name in SEARCHING:
-                if not self.may_search():
+                if not allowed or self.calls >= self.agent.limits.calls:
                     results.append(f"{name}: no more searching. Finish with what is there.")
                     continue
                 searching = True
                 self.calls += 1
             try:
                 results.append(getattr(self, f"_{name}")(call))
+                if name != "rules":
+                    self.before[_same(call)] = ", ".join(dict.fromkeys(re.findall(r"^\[\d+\]", results[-1], re.M))) or "above"
             except Exception:
                 log.exception("a step failed: %s", name)
                 results.append(f"{name}: this did not work.")
+        self.idle = 0 if new else self.idle + 1
+        if self.idle > 1:
+            over = self.sent_back = True
         if searching:
             self.searched += 1
             self.stale = 0 if len(self.found.hits) > before else self.stale + 1
+        if over and not self.sent_back:  # sent back once: a place not looked into in another way, or a sum that was refused
+            left = [f"done: not yet. Nothing was found for {name}: {_clean(question)} Open the pages of its own papers where this must stand, or use exact_words."
+                    for name, question in self.missing.values()] if self.may_search() else []
+            left += ["done: not yet. Put the refused sum right, or leave it out if no sum is needed."] if any(r.startswith("RESULT sum: refused") for r in results) else []
+            over, self.sent_back = not left, bool(left)
+            results += left
         self.log.append(f"PLAN {_clean(given['plan'])}\n" + "\n".join(results))
         return not over
 
@@ -292,8 +321,8 @@ class _Run:
             lines = [f"RESULT of a first look at the whole question ({here.name if here else 'office files'}):"]
             lines += [f"it depends on {_clean(looked.detail)}"] if looked.detail else []
             self.log.append("\n".join([*lines, *(map(self._point, looked.parts) if looked.parts else ["nothing found that answers it"])]))
-        if here is not None:
-            self.log.append(f"RESULT papers for {here.name}:\n{self.shelf_list(here)}")
+        for place in {place.id: place for place in [*(place for _, place in self.task.places), here] if place is not None}.values():
+            self.log.append(f"RESULT papers for {place.name}:\n{self.shelf_list(place)}")
 
     def _place(self, name: str) -> Place | None:
         here, wanted = self.task.here, name.strip().lower()
@@ -312,7 +341,7 @@ class _Run:
     def _look_ahead(self, calls: Sequence[Mapping[str, Any]]) -> None:
         """All look-ups of one step side by side. Towns without a paper of their own share the look-up in the rules of their state."""
         jobs = {_key(place, call["question"]): (place, call["question"]) for call in calls for place in self._wanted(call)[0].values() if place is not None}
-        jobs = {key: job for key, job in jobs.items() if key not in self.looked}
+        jobs = {key: job for key, job in list(jobs.items())[:self.agent.limits.looks] if key not in self.looked}
         with ThreadPoolExecutor(self.agent.at_once) as pool:
             self.looked.update(zip(jobs, pool.map(lambda job: self._one(*job), jobs.values()), strict=True))
 
@@ -325,19 +354,19 @@ class _Run:
             return "RESULT rules: this was already asked, word for word. See above, or look in another way."
         self.asked |= {(name.lower(), call["question"].strip().lower()) for name, _ in known}
         self.trail.append(f"{call['question']} ({', '.join(places)})")
-        self._look_ahead([call])
         lines = [f"RESULT rules: {_clean(call['question'])}"]
         for name, place in places.items():
             if place is None:
                 lines.append(f"{name}: we hold no papers for {name}")
                 continue
-            got = self.looked[_key(place, call["question"])]
+            got = self.looked.get(_key(place, call["question"]))
             name += f" (no paper of its own; rules of {place.name} that count in such towns)" if place.not_held else ""
             if got is None:
                 lines.append(f"{name}: this could not be looked up now.")
             elif not got.parts:
                 near = "; ".join(dict.fromkeys(f"{hit.heading or hit.paper}, page {hit.page}" for hit in got.hits[:4]))
                 lines.append(f"{name}: nothing found that answers this." + (f" Nearest: {_clean(near)}" if near else ""))
+                self.missing.setdefault(place.id, (place.not_held or place.name, call["question"]))
             else:
                 lines.append(f"{name}:" + (f" it depends on {got.detail}" if got.detail else ""))
                 lines += [self._point(part, place.not_held or place.name) for part in got.parts]
@@ -346,6 +375,8 @@ class _Run:
         return "\n".join(lines)
 
     def _one(self, place: Place, question: str) -> Looked | None:
+        if self.agent.clock() - self.started > self.agent.limits.seconds:
+            return None
         try:
             return self.task.look_up(place, question)
         except NoAnswer:
@@ -368,9 +399,11 @@ class _Run:
     def shelf_list(self, place: Place) -> str:
         papers = self.agent.shelf.papers(self.task.seal, place.id, self.task.day)
         for paper in papers:
-            self.found.papers.setdefault(paper.number, (paper, place.id))
+            known = self.found.papers.get(paper.number)
+            if known is None or (paper.counts and not known[0].counts):  # a paper of the state may count in one asked town and not in the other
+                self.found.papers[paper.number] = (paper, place.id)
         self.trail.append(f"papers of {place.name}")
-        useful = [p for p in papers if p.counts] + [p for p in papers if not p.counts]
+        useful = [p for p in papers if p.counts] + [p for p in papers if not p.counts][:6]
         lines = [f"paper {p.number}: {_clean(p.title[:120])}, {p.of_place}, {p.dated or 'no date'}, pages {p.first} to {p.last}: "
                  + ("counts today" if p.counts else f"DOES NOT COUNT: {_clean(p.words[:100])}") for p in useful[:30]]
         return "\n".join(lines) or "none"
@@ -396,6 +429,7 @@ class _Run:
         paper, place = known
         first, last = max(call["first"], paper.first), min(max(call["last"], call["first"]), paper.last)
         self.trail.append(f"{paper.title}, pages {first} to {min(last, first + MOST_PAGES - 1)}")
+        self.missing = {at: what for at, what in self.missing.items() if at != place}
         return "RESULT open_pages:\n" + self._show(self.agent.shelf.pages(self.task.seal, call["paper"], first, last, place, self.task.day))
 
     def _exact_words(self, call: Mapping[str, Any]) -> str:
@@ -403,6 +437,7 @@ class _Run:
         if place is None or not words:
             return f"RESULT exact_words: we hold no papers for {call['place']}" if words else "RESULT exact_words: which words?"
         self.trail.append(f"the words {', '.join(words)} ({place.name})")
+        self.missing = {at: what for at, what in self.missing.items() if at != place.id}
         return "RESULT exact_words:\n" + self._show(self.agent.shelf.words(self.task.seal, place.id, words, self.task.day)[:8])
 
     def _office(self, call: Mapping[str, Any]) -> str:
@@ -443,7 +478,7 @@ class _Run:
     def prompt(self) -> str:
         task = self.task
         here = task.here.not_held or task.here.name if task.here else "not said"
-        top = [f"Question: {task.question}", f"Places asked about: {', '.join(name for name, _ in task.places)}" if task.places else f"The person works in: {here}",
+        top = [f"Question: {task.question}", *([f"In English: {task.english}"] if task.english and task.english != task.question else []), f"Places asked about: {', '.join(name for name, _ in task.places)}" if task.places else f"The person works in: {here}",
                f"Day asked for: {task.day or 'today'}", *([] if task.places else [f"Places we hold papers for: {', '.join(self.agent.held)}"])]
         steps, room = [], STEP_WINDOW
         for text in reversed(self.log):  # the newest steps in full, older ones shortened
@@ -452,8 +487,9 @@ class _Run:
             steps.append(shown)
         lines = [f"==== STEP {n}\n{text}" for n, text in enumerate(reversed(steps), 1)]
         if self.opening:
-            lines.append("==== This is the first step: only look-ups. Ask one question for every single thing the person wants to know, each for every place asked about. "
-                         "Every measure of a design that is to be checked is one such thing, and so is every rate or share that a sum needs.")
+            lines.append("==== This is the first step: only look-ups. One call for every single thing the person wants to know, with every place asked about in the same call. "
+                         "Every measure of a design that is to be checked is one such thing, and so is every rate or share that a sum needs. Never ask for the same thing twice. "
+                         "Put into each question what the person said about the building: use, plot, floor area, road, height, floors.")
         elif not self.may_search():
             lines.append("==== The searching is over. Only sum and done are left.")
         return "\n".join([*top, *lines])
@@ -505,6 +541,8 @@ class Agent:
                     raw, parts = again, better
         except NoAnswer:
             return Work(safe, hits=hits, trail=run.trail, model_away=True)
+        if raw["parts"] and not parts:  # nothing of the answer could be proven: the points that were proven on the way are still true
+            return Work(proven(self.model, safe, task.question), hits=hits, trail=run.trail)
         parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in proven(self.model, parts, task.question)]
         still_open = [line.strip() for line in raw["open"] if line.strip() and _figures(line) <= _figures(task.said) and not LINK.search(line)]
         return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away and not parts)

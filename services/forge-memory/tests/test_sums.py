@@ -136,8 +136,6 @@ def test_named_sums():
 
 
 @pytest.mark.parametrize("kind, inputs, said, why", [
-    ("floor_area", [put("plot", "200", "sqm"), put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5")], "a 200 gaj plot", "200 is in gaj"),
-    ("left_after", [put("whole", "20", "m"), put("takes", "10", "m")], "20 m deep, 10 feet kept", "10 is in ft"),
     ("floor_area", [PLOT, put("ratio", "60", "percent", 11, "ground cover shall not exceed 60 percent")], SAID, "floor area ratio"),
     ("floor_area", [PLOT, PLOT, put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5")], SAID, "needs these inputs"),
     ("left_after", [put("whole", "20", "m"), put("takes", "2.5", "m", 2, "| 100 to 200 | 2.5 | 1.5 |")], "My plot is 250 sq m, 20 m deep", "another plot size"),
@@ -158,3 +156,49 @@ def test_what_an_office_file_says_is_never_shown_as_the_rule():
 def test_a_sum_without_a_name_says_so():
     line = calculate({"kind": "own", "what": "x", "formula": "plot * 2", "unit": "", "inputs": [PLOT]}, SOURCES.get, SAID).line
     assert line.endswith(OWN) and "400 sqm" in line
+
+
+def test_a_row_copied_without_its_first_bar_still_knows_its_columns():
+    table = "| Ground area | First storey (Rs) | Second and further storeys (Rs) |\n|---|---|---|\n| more than 100 but not above 250 | 200 | 400 per storey |"
+    page = hit(9, table)
+    row = "more than 100 but not above 250 | 200 | 400 per storey"
+    takes = [{"name": "takes", "source": 1, "words": row, "value": value, "unit": "rs"} for value in ("200", "400", "400", "400")]
+    done = calculate({"kind": "total", "what": "total_plan_fee", "formula": "", "unit": "rs", "inputs": takes}, lambda n: page, "")
+    assert "total plan fee: 200 rs + 400 rs + 400 rs + 400 rs = 1400 rs" in done.line
+
+
+WIDE = hit(10, "| Plot (sq.m) | FAR | Coverage (%) | Height (in m) | Front (in m) |\n|---|---|---|---|---|\n| 150 to 300 | 3.00 | 60 | 19.00 | 3.00 |", kind="table")
+
+
+def test_a_ratio_has_no_unit_whatever_the_model_calls_it():
+    said = "My plot is 200 sq m."
+    plot, far = put("plot", "200", "sqm"), put("far", "3.00", "sqm", 10, "| 150 to 300 | 3.00 | 60 | 19.00 | 3.00 |")
+    done = calculate({"kind": "own", "what": "Floor area", "formula": "plot * far", "unit": "sqm", "inputs": [plot, far]}, lambda n: WIDE, said)
+    assert "200 sqm × 3 = 600 sqm" in done.line
+    named_so = calculate({"kind": "floor_area", "what": "Floor area", "formula": "", "unit": "sqm", "inputs": [plot, {**far, "name": "ratio", "unit": "m"}]}, lambda n: WIDE, said)
+    assert "= 600 sqm" in named_so.line
+
+
+def test_the_unit_of_the_page_wins_over_the_one_the_model_wrote():
+    high = put("a", "19.00", "ft", 10, "150 to 300 | 3.00 | 60 | 19.00")
+    front = put("b", "3.00", "m", 10, "| 150 to 300 | 3.00 | 60 | 19.00 | 3.00 |")
+    assert "19 m − 3 m = 16 m" in calculate({"kind": "difference", "what": "x", "formula": "", "unit": "m", "inputs": [high, front]}, lambda n: WIDE, "").line
+
+
+def test_the_parts_of_a_total_may_carry_their_own_names():
+    fee = [put(name, "60000", "rs", 11, "Rs. 60,000") for name in ("first tower", "second tower")]
+    page = hit(11, "The fee for a tower shall be Rs. 60,000.")
+    assert "120000 rs" in calculate({"kind": "total", "what": "x", "formula": "", "unit": "rs", "inputs": fee}, lambda n: page, "").line.replace(",", "")
+
+
+def test_the_unit_that_the_person_said_wins_over_the_one_the_model_wrote():
+    ratio = put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5")
+    assert "200 gaj × 1.5" in named("floor_area", put("plot", "200", "sqm"), ratio, said="a 200 gaj plot") and "250.84 sqm" in named("floor_area", put("plot", "200", "sqm"), ratio, said="a 200 gaj plot")
+    assert "20 m − 10 ft" in named("left_after", put("whole", "20", "m"), put("takes", "10", "m"), said="20 m deep, 10 feet kept")
+
+
+def test_a_rate_per_square_foot_fits_an_area_in_square_feet_whichever_way_round_it_is_put():
+    page = hit(12, "| Roof charge for 3 years | 300 per sq ft | 200 per sq ft |")
+    inputs = [put("amount", "300", "rs per sqm", 12, "| Roof charge for 3 years | 300 per sq ft | 200 per sq ft |"), put("rate", "120", "sqm")]
+    line = calculate({"kind": "fee", "what": "Roof charge", "formula": "", "unit": "rs", "inputs": inputs}, lambda n: page, "120 sq ft of roof").line
+    assert line.endswith("= 36000 rs")

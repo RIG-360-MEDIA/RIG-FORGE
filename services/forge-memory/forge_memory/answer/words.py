@@ -136,6 +136,11 @@ SAID = {
         "hinglish": "{name} ek gaon hai. {place} ke jo papers hamare paas hain woh sheheron ke liye hain, isliye unka koi figure nahi deta. Agar plot kisi "
                     "sheher ke planning area me hai, to sheher ka naam bataiye.",
     },
+    "misprint": {
+        "en": "Page {page} prints this measure in mm; metres must be meant. Please check the page.",
+        "hi": "पन्ना {page} पर यह माप मिमी में छपा है; मतलब मीटर ही होगा। कृपया पन्ना देख लें।",
+        "hinglish": "Panna {page} par yeh measure mm me chhapa hai; matlab meter hi hoga. Page dekh lein.",
+    },
     "moved": {
         "en": "These are the rules for {name} in {state}.",
         "hi": "ये {state} के {name} के नियम हैं।",

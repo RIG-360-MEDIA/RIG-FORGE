@@ -15,8 +15,8 @@ from typing import Any
 
 from ..read.numbers import UNCLEAR
 from ..search.found import Hit
-from .check import _figures, _unclear_nearby, quoted, whole
-from .measures import column_units, facts_of, misfit, table_top, units_of
+from .check import _figures, _row, _unclear_nearby, from_body, pieces, quoted, whole
+from .measures import column_units, facts_of, misfit, table_top, titles_of, units_of
 
 Dims = tuple[tuple[str, int], ...]
 FREE = {1, 2}  # figures a formula may hold by itself: "both sides", "one more"
@@ -27,6 +27,7 @@ UNITS: dict[str, tuple[Fraction, Dims]] = {
     "sqm": (Fraction(1), _AREA), "sqft": (Fraction("0.09290304"), _AREA), "gaj": (Fraction("0.83612736"), _AREA),
     "acre": (Fraction("4046.8564224"), _AREA), "hectare": (Fraction(10000), _AREA), "cum": (Fraction(1), (("m", 3),)),
     "rs": (Fraction(1), (("rs", 1),)), "rs per sqm": (Fraction(1), (("m", -2), ("rs", 1))),
+    "rs per sqft": (1 / Fraction("0.09290304"), (("m", -2), ("rs", 1))),
     "day": (Fraction(1), (("day", 1),)), "month": (Fraction(1), (("month", 1),)), "year": (Fraction(12), (("month", 1),)),
 }
 UNIT_NAMES = [name for name in UNITS if name] + ["date"]
@@ -47,6 +48,7 @@ class Kind:
     speaks: tuple[str, re.Pattern[str], str] | None = None  # a role, words its page must hold, and what they mean
 
 
+MONEY = re.compile(r"\bfees?\b|\bcharges?\b|\bfines?\b|penalt|\brs\b|rupee|₹|शुल्क|फीस|फ़ीस|जुर्माना|रुपय|रु०", re.I)
 RATIO_WORDS = re.compile(r"floor\s*(?:area|space)\s*(?:ratio|index)|\bf\W{0,2}a\W{0,2}r\b|\bf\W{0,2}s\W{0,2}i\b|एफ\W{0,2}\s?ए\W{0,2}\s?आर|एफ\W{0,2}\s?एस\W{0,2}\s?आई|तल\s*क्षेत्र", re.I)
 COVER_WORDS = re.compile(r"cover|आच्छाद|आवरण", re.I)
 LEAST = re.compile(r"not\s+be\s+less|not\s+less|minimum|at\s*least|\bmin\b|not\s+be\s+(?:narrower|smaller|lower)|न्यूनतम|कम\s*से\s*कम|से\s*कम\s*न", re.I)
@@ -110,18 +112,29 @@ def _dims(a: Dims, b: Dims, sign: int) -> Dims:
     return tuple(sorted((base, power) for base, power in total.items() if power))
 
 
-def _same_unit(name: str, value: float, unit: str, words: str, page: Hit | None, said: str) -> None:
-    """The unit is read from the page or from the person's words, never taken from the model."""
-    figure = f"{value:g}"
+def _true_unit(name: str, value: float, unit: str, words: str, page: Hit | None, said: str) -> str:
+    """The unit is read from the page or from the person's words, never taken from the model. Refused only where the page leaves it open."""
+    figure, there = f"{value:g}", set()
     if page is None:
         there = units_of(said).get(figure, set())
     else:
-        there = units_of(words).get(figure) or (column_units(words, table_top(page.body)).get(figure) if words.strip().startswith("|") else None) or set()
-        there = there or units_of(whole(words, page.body)).get(figure, set())
+        row, top = _row(words, page.body), table_top(page.body)
+        in_table = row.strip().startswith("|")
+        there = units_of(words).get(figure) or (column_units(row, top).get(figure) if in_table else None) or units_of(whole(words, page.body)).get(figure, set())
+        titles = titles_of(figure, row, top) if in_table else [whole(words, page.body)]
+        if (name == "ratio" or unit not in there) and any(RATIO_WORDS.search(title) for title in titles):
+            return "number"  # a floor area ratio has no unit, whatever the model calls it
+    if there == {"mm", "m"}:
+        return "m"
+    if len(there) == 1:
+        return next(iter(there))
     if there and unit not in there:
         raise CannotSum(f"{name}: {figure} is in {' or '.join(sorted(there))}, not in {unit or 'a plain number'}")
+    if not there and unit == "rs" and page is not None and MONEY.search(f"{page.heading}\n{table_top(page.body)}\n{whole(words, page.body)}"):
+        return unit  # a table of fees in an official Indian paper is in rupees, also where no column says so
     if not there and unit not in ("", "number"):
         raise CannotSum(f"{name}: the unit of {figure} does not stand " + ("in what the person said: ask for it" if page is None else "with it on the page: copy the words that name it"))
+    return unit
 
 
 def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> tuple[Amount, str]:
@@ -134,7 +147,8 @@ def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: 
         page = source(number)
         if page is None:
             raise CannotSum(f"{name}: there is no source {number}")
-        if quoted(given["words"], page.body) is None:
+        given = {**given, "words": from_body(given["words"], page)}
+        if any(quoted(piece, page.body) is None for piece in pieces(given["words"])):
             raise CannotSum(f'{name}: the words "{given["words"][:80]}" do not stand in source {number}. Copy them exactly')
         if misfit(given["words"], table_top(page.body), facts_of(said)):
             raise CannotSum(f"{name}: this row of the table is for another plot size, road or height than the person has")
@@ -154,7 +168,7 @@ def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: 
         raise CannotSum(f"{name}: {text} is not a plain figure") from None
     if f"{float(value):g}" not in _figures(given["words"] if number else said):
         raise CannotSum(f"{name}: {text} is not in the words you copied" if number else f"{name}: nobody said {text}")
-    _same_unit(name, float(value), unit, given["words"], source(number) if number else None, said)
+    unit = _true_unit(name, float(value), unit, given["words"], source(number) if number else None, said)
     factor, dims = UNITS[unit]
     sign = "%" if unit == "percent" else f" {unit}" if unit not in ("", "number") else ""
     return Amount(value * factor, dims), f"{float(value):g}{sign}"
@@ -169,7 +183,7 @@ def _work(node: ast.AST, known: Mapping[str, tuple[Amount, str]], used: set[str]
         return known[node.id]
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         if node.value not in FREE:
-            raise CannotSum(f"{node.value} must be an input with its source, not a figure inside the formula")
+            raise CannotSum(f"{node.value} must be an input with its source, not a figure inside the formula. A figure that stands on a page needs no sum")
         return Amount(Fraction(node.value)), str(node.value)
     if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in COMPARE:
         (a, left), (b, right) = _work(node.left, known, used), _work(node.comparators[0], known, used)
@@ -234,9 +248,13 @@ def _made(call: Mapping[str, Any]) -> tuple[Kind, str, list[dict[str, Any]]]:
     if call["kind"] == "own":
         return kind, call["formula"], list(call["inputs"])
     roles = set(re.findall(r"[a-z]+", kind.formula)) - set(CALLS)
-    takes = [f"takes{n}" for n, given in enumerate(call["inputs"]) if given["name"] == "takes"]
-    inputs = [{**given, "name": f"takes{n}"} if given["name"] == "takes" else given for n, given in enumerate(call["inputs"])]
-    names = [given["name"] for given in call["inputs"]]
+    many = [given if given["name"] in roles or "takes" not in roles else {**given, "name": "takes"} for given in call["inputs"]]  # "second floor fee" is one of the takes
+    takes = [f"takes{n}" for n, given in enumerate(many) if given["name"] == "takes"]
+    inputs = [{**given, "name": f"takes{n}"} if given["name"] == "takes" else given for n, given in enumerate(many)]
+    if call["kind"] == "fee" and {given["name"]: bool(given["source"]) for given in many} == {"amount": True, "rate": False}:  # turned round: the rate is what the paper says
+        turned = {"amount": "rate", "rate": "amount"}
+        many = inputs = [{**given, "name": turned[given["name"]]} for given in many]
+    names = [given["name"] for given in many]
     if set(names) != roles or any(names.count(name) > 1 for name in roles - {"takes"}):
         raise CannotSum(f"{call['kind']} needs these inputs by name: {', '.join(sorted(roles))}" + ("; takes may come several times" if "takes" in roles else ""))
     formula = {"left_after": " - ".join(["whole", *takes]), "total": " + ".join(takes)}.get(call["kind"], kind.formula)
@@ -285,7 +303,7 @@ def _calculated(call: Mapping[str, Any], known: Mapping[str, tuple[Amount, str]]
     if set(known) - used:
         raise CannotSum(f"{', '.join(sorted(set(known) - used))} is given but not used in the formula")
     sources = tuple(dict.fromkeys(given["source"] for given in call["inputs"] if given["source"]))
-    what = call["what"].strip() or "Result"
+    what = call["what"].replace("_", " ").strip() or "Result"
     if isinstance(result, bool):
         return Sum(f"{what}: {shown}: {'yes' if result else 'no'}", sources)
     unit = call.get("unit", "").strip().lower()

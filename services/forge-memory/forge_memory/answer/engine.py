@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
-from .check import Part, _figures, check
+from .check import Part, _figures, check, misprinted
 from .measures import facts_of, shorten_table, weight
 from .place import Place
 from .proof import proven
@@ -24,6 +24,7 @@ HINDI = re.compile(r"[\u0900-\u097f]")
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
+CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
 PER_SOURCE, ALL_SOURCES = 4500, 38000  # letters of one passage, and of all together, that our model reads at once
 KEEP_TURNS, TURN_LENGTH = 3, 600  # how much of the talk is read again with a new question
 TONGUE = {"en": "English", "hi": "Hindi in Hindi letters", "hinglish": "Hindi in English letters"}
@@ -115,7 +116,8 @@ ANSWER = (
     "architect, in the language asked for, never a word about sources or their numbers. Every figure in text must stand in words; write figures with digits, as the source does. Take the row and column that fit the question. If a source "
     "changes another one, use the changed rule. If a town's own rule and the rule of its state differ, give the town's own rule. "
     "Most questions need one or two parts. No clause numbers from memory, no advice, no extra facts.\n"
-    "A figure marked (unclear) is hard to read in the scan: give it as it stands.")
+    "A figure marked (unclear) is hard to read in the scan: give it as it stands. If the printed unit can not be right (a house 19 mm high), write the unit "
+    "that must be meant.")
 
 
 OFFICE_SOURCES = (
@@ -238,7 +240,7 @@ class Answerer:
     def _wider(self, asked: _Asked, ask: Ask, seen: Sequence[Hit], language: str = "") -> tuple[str, list[Part], str, Sequence[Hit]] | None:
         known = {hit.piece for hit in seen}
         wider = [hit for hit in self._rules(asked.seal, replace(ask, how_many=MORE), asked.village)[1].hits if hit.piece not in known]
-        return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also) if wider else None
+        return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
 
     def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[[Place, str], Looked]:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
@@ -259,7 +261,7 @@ class Answerer:
         assert self.agent is not None
         language, drafts = asked.language, []
         task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts),
-                    self._office_quietly if self.office else None, asked.places)
+                    self._office_quietly if self.office else None, asked.places, asked.also[0] if asked.also else "")
 
         def looked() -> Looked:
             reply = quick()[0]
@@ -278,7 +280,9 @@ class Answerer:
             return Reply("ask", language, say(f"need_{work.ask}", language), missing=DETAILS[work.ask], warnings=warnings, note=first.note, seconds=seconds,
                          place=asked.place, looked=work.trail)
         if not work.parts:
-            text = first.text + (f"\n\n{_still_open(work.open, language)}" if work.open and first.parts else "")
+            names = " + ".join(name for name, _ in asked.places)
+            missed = say("not_found_both" if self.office else "not_found", language, place=names) if names and first.status == "not_found" and not asked.village else first.text
+            text = missed + (f"\n\n{_still_open(work.open, language)}" if work.open and first.parts else "")
             return replace(first, status="answered" if first.parts else first.status, text=text, open=work.open, seconds=seconds, looked=work.trail)
         lines = [*warnings, *self._about(work.parts, [*work.hits, *seen], language),
                  *dict.fromkeys(say("draft", language, paper=_name(draft)) for draft in drafts[:2])]
@@ -378,21 +382,36 @@ class Answerer:
         first = name.lower().split()[0]
         return first in question.lower() or (bool(HINDI.search(question)) and first in english.lower())
 
-    def _read(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str] = ()) -> tuple[str, list[Part], str, Sequence[Hit]]:
-        """said: the words of the person. Only figures from there may be repeated without proof."""
+    def _read(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str] = (),
+              *, closer: bool = True) -> tuple[str, list[Part], str, Sequence[Hit]]:
+        """said: the words of the person. Only figures from there may be repeated without proof.
+        When nothing comes out, the passages that the model named and the first ones are read once more, few at a time."""
         if not hits:
             return "not_there", [], "", hits
+        closer = closer and len(hits) > CLOSE
+        verdict, parts, detail, named = self._read_once(question, said, language, hits, also, repair=not closer)
+        if parts or not closer:
+            return verdict, parts, detail, hits
+        close = list(dict.fromkeys([*named, *range(len(hits))]))[:CLOSE]
+        changed_by = {change for n in close for change in hits[n].changes}
+        close += [n for n, hit in enumerate(hits) if hit.piece in changed_by and n not in close]
+        again = self._read_once(question, said, language, [hits[n] for n in sorted(close)], also, repair=True)
+        return (*again[:3], hits) if again[1] else (verdict, parts, detail, hits)
+
+    def _read_once(self, question: str, said: str, language: str, hits: Sequence[Hit], also: Sequence[str], *, repair: bool) -> tuple[str, list[Part], str, list[int]]:
+        """One reading, checked. The last value: the passages that the model spoke of, by their place in the list."""
         sources = _all_sources(hits, facts_of(said), " ".join([question, *also]))
         asked = f"====\n{sources}\n====\nLanguage of the answer: {TONGUE[language]}\nQuestion: {question}"
         system = ANSWER + OFFICE_SOURCES if any(hit.origin != "law" for hit in hits) else ANSWER
         raw = self.model.ask(system, asked, ANSWER_FORM)
         parts, wrong = check(raw["parts"], hits, said)
-        if wrong and not parts:
+        if wrong and not parts and repair:
             again = self.model.ask(system, f"{asked}\n\nYour last answer was refused:\n" + "\n".join(wrong[:4]), ANSWER_FORM)
             raw, (parts, wrong) = again, check(again["parts"], hits, said)
+        named = [n - 1 for n in (*(part["source"] for part in raw["parts"]), *map(int, re.findall(r"\[(\d{1,2})\]", raw.get("where", "")))) if 0 < n <= len(hits)]
         if raw["verdict"] == "not_there":
-            return raw["verdict"], [], raw["detail"], hits
-        return raw["verdict"], proven(self.model, parts, question) if self.second_look else parts, raw["detail"], hits
+            return raw["verdict"], [], raw["detail"], named
+        return raw["verdict"], proven(self.model, parts, question) if self.second_look else parts, raw["detail"], named
 
     @staticmethod
     def _about(parts: Sequence[Part], hits: Sequence[Hit], language: str) -> list[str]:
@@ -400,6 +419,7 @@ class Answerer:
         pages = [page for part in parts for page in (part.based_on or (part.source,))]  # under a sum stand the pages of its figures
         by_piece, used = {hit.piece: hit for hit in hits}, {page.piece for page in pages}
         lines = [say("unclear", language, page=part.source.page) for part in parts if part.unclear]
+        lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
         for page in pages:
             for change in page.changes:
                 if change not in used and change in by_piece:

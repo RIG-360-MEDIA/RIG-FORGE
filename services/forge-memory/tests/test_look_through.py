@@ -95,3 +95,11 @@ def test_the_passage_that_follows_another_one_is_found_only_with_rights(shelf):
     assert shelf.ask("pieces_after(%s, %s)", pages[:2]) == [(pages[0], pages[1]), (pages[1], pages[2])]
     assert shelf.ask("pieces_after(%s, %s)", pages[-1:]) == []
     assert shelf.ask("pieces_after(%s, %s)", pages[:2], names=("user:stranger",)) == []
+
+
+def test_a_town_that_a_state_paper_leaves_out_sees_it_as_not_counting_there(lib, shelf):
+    with lib.login("loader") as con:
+        out, inside = (con.execute("SELECT add_place(%s, %s, 'made up')", (name, shelf.state)).fetchone()[0] for name in ("Look left out", "Look inside"))
+    lib.add(shelf.state, "leaves out rules", "main", "2024-01-01", 5, not_in=[{"place": out, "page": 1, "words": "made up words"}])
+    standing = lambda place: next(row[5] for row in shelf.ask("list_papers(%s, %s)", place) if row[1].startswith("leaves out"))  # noqa: E731
+    assert standing(out) == "not_here" and standing(inside) == standing(shelf.state) == "latest"

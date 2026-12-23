@@ -358,3 +358,108 @@ def test_all_look_ups_of_one_step_are_made_side_by_side():
 
     got = chat(Script([[rules("North", question="front"), rules("South", question="side")], [DONE]], BOTH, reads=reads))
     assert got.status == "answered"
+
+
+def test_a_slow_step_keeps_what_it_has_looked_up():
+    now = [0.0]
+
+    def reads(asked):
+        now[0] += 500
+        return read(asked)
+
+    model = Script([[rules("North", "South")], [DONE]], BOTH, reads=reads)
+    places = {"north": NORTH, "south": SOUTH}
+    agent = Agent(model, StandShelf(), lambda name: places.get(name.lower()), held=("North", "South"), clock=lambda: now[0], at_once=1)
+    got = Answerer(PlaceFinder(), model, lambda name: places.get(name.lower()), None, agent).answer("seal", "Front in North and South?", None)
+    assert any(p.source.file == "fn" for p in got.parts) and any("South: this could not be looked up now" in seen for seen in model.seen)
+
+
+def test_one_step_never_makes_more_look_ups_than_allowed():
+    finder = PlaceFinder()
+    chat(Script([[rules("North", "South", question=f"thing {n}") for n in range(6)], [DONE]], BOTH), finder=finder, limits=Limits(looks=4))
+    assert len(finder.asked) == 1 + 4
+
+
+MISPRINT = hit(80, "| Plot size (in sqm) | Maximum Height (in mm) | Minimum Setback Front (in mm) |\n|---|---|---|\n| Above 1000 | 19 | 1.5 |", paper="North Rules",
+               of_place="North", file="fn")
+
+
+def test_a_height_printed_in_mm_is_given_in_metres_with_a_warning():
+    parts = [{"source": 1, "words": "| Above 1000 | 19 | 1.5 |", "text": "The factory may be 19 m high."}]
+    got = chat(Script([[rules("North")], [DONE]], {"short": "", "open": [], "parts": parts},
+                      reads=lambda asked: {"verdict": "answer", "detail": "", "parts": parts if "North" in asked else []}),
+               finder=type("F", (), {"find": lambda self, seal, ask: Found([MISPRINT])})(), question="How high on 1500 sq m?")
+    assert got.status == "answered" and "19 m high" in got.text and any("prints this measure in mm" in line for line in got.warnings)
+
+
+def test_every_input_of_a_sum_must_hold_a_figure():
+    model = Script([[rules("North", "South")], [DONE]], BOTH)
+    chat(model)
+    form = [form for form in model.forms if "calls" in form["properties"]][1]
+    inputs = next(one for one in form["properties"]["calls"]["items"]["anyOf"] if one["properties"]["tool"]["const"] == "sum")["properties"]["inputs"]["items"]
+    assert inputs["properties"]["value"]["pattern"].startswith("^[0-9]") and list(inputs["properties"]) == ["name", "source", "words", "value", "unit"]
+
+
+def test_the_work_is_not_done_while_a_place_was_only_looked_up_once():
+    found = {"tool": "open_pages", "paper": 5, "first": 3, "last": 3}
+    empty = lambda asked: read(asked) if "minimum 4.5 m" in asked else {"verdict": "not_there", "detail": "", "parts": []}  # noqa: E731
+    shelf = StandShelf(pages=[FAR])
+    model = Script([[rules("North", "South")], [DONE], [found], [DONE]], {"short": "", "open": [], "parts": BOTH["parts"][1:]}, reads=empty)
+    chat(model, shelf=shelf)
+    assert shelf.opened == [(5, 3, 3)] and any("not yet. Nothing was found for North" in seen for seen in model.seen)
+    model = Script([[rules("North", "South")], [DONE]], BOTH, reads=empty)  # sent back once and never again
+    chat(model, shelf=StandShelf())
+    assert sum("calls" in form["properties"] for form in model.forms) == 3
+
+
+def test_a_state_paper_is_opened_for_the_town_where_it_counts():
+    class Two(StandShelf):
+        def papers(self, seal, place, day=None):
+            code = "latest" if place == SOUTH.id else "not_here"
+            return [Paper(7, "State Rules", "State", 9, "main", code, "", date(2024, 1, 1), 1, 40)]
+
+        def pages(self, seal, paper, first, last, place, day=None):
+            self.opened.append(place)
+            return [FAR]
+
+    shelf = Two()
+    chat(Script([[rules("North", "South")], [{"tool": "open_pages", "paper": 7, "first": 3, "last": 3}], [DONE]], BOTH, places=[{"name": "North", "state": ""}, {"name": "South", "state": ""}]), shelf=shelf)
+    assert shelf.opened == [SOUTH.id]
+
+
+def test_a_step_that_only_repeats_is_told_so_and_twice_in_a_row_ends_the_work():
+    page = {"tool": "open_pages", "paper": 5, "first": 3, "last": 3}
+    shelf = StandShelf(pages=[FAR])
+    model = Script([[rules("North")], [page]], BOTH)  # the script goes on with the same page for ever
+    chat(model, shelf=shelf)
+    assert shelf.opened == [(5, 3, 3)] and any("already done, see [" in seen for seen in model.seen)
+    assert sum("calls" in form["properties"] for form in model.forms) == 4
+
+
+def test_a_sum_told_with_a_wrong_figure_is_shown_as_the_code_made_it():
+    total = {"tool": "sum", "kind": "floor_area", "what": "Floor area allowed", "formula": "", "unit": "sqm", "inputs": [
+        {"name": "plot", "value": "200", "unit": "sqm", "source": 0, "words": ""}, {"name": "ratio", "value": "1.5", "unit": "", "source": 2, "words": "floor area ratio shall be 1.5"}]}
+    final = {"short": "", "open": [], "parts": [{"source": 3, "words": "= 300 sqm", "text": "Take 200 times 1.5 and 7 more: 300 sqm"}]}
+    got = chat(Script([[rules("North")], [{"tool": "open_pages", "paper": 5, "first": 9, "last": 9}], [total], [DONE]], final), shelf=StandShelf(pages=[FAR]), question="Floor area on 200 sq m?")
+    assert "Floor area allowed: 200 sqm × 1.5 = 300 sqm" in got.text and "7 more" not in got.text
+
+
+def test_a_heading_copied_with_the_words_does_not_spoil_the_point():
+    fees = hit(90, "(b) Renewal fees per annum: (iii) For Firm : Rs 2000", heading="48 B. Fees and measures", of_place="North", file="fee")
+    parts = [{"source": 1, "words": "48 B. Fees and measures\n(b) Renewal fees per annum: (iii) For Firm : Rs 2000", "text": "A firm pays Rs 2000 a year."}]
+    got = chat(Script([[rules("North")], [DONE]], {"short": "", "open": [], "parts": parts}, reads=lambda asked: {"verdict": "answer", "detail": "", "parts": parts}),
+               finder=type("F", (), {"find": lambda self, seal, ask: Found([fees])})(), question="Renewal fee of a firm?")
+    assert got.status == "answered" and "Rs 2000" in got.text
+
+
+def test_when_the_last_text_can_not_be_proven_the_points_proven_on_the_way_are_shown():
+    bad = {"short": "", "open": [], "parts": [{"source": 1, "words": "these words stand nowhere", "text": "North: at least 9 m."}]}
+    got = chat(Script([[rules("North", "South")], [DONE]], bad))
+    assert got.status == "answered" and "At least 3 m." in got.text and "9 m" not in got.text
+
+
+def test_not_found_for_two_places_names_both():
+    nothing = {"short": "", "open": [], "parts": []}
+    got = chat(Script([[rules("North", "South")], [DONE]], nothing, reads=lambda asked: {"verdict": "not_there", "detail": "", "parts": []},
+                      places=[{"name": "North", "state": ""}, {"name": "South", "state": ""}]))
+    assert got.status == "not_found" and "North + South" in got.text and "office" not in got.text

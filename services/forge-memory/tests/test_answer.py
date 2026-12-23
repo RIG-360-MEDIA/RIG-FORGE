@@ -212,3 +212,38 @@ def test_the_proof_is_copied_before_the_verdict_is_given():
     from forge_memory.answer.engine import ANSWER_FORM
 
     assert list(ANSWER_FORM["properties"]) == ["where", "parts", "detail", "verdict"] and ANSWER_FORM["required"][-1] == "verdict"
+
+
+def test_what_was_overlooked_among_many_passages_is_read_once_more_with_few():
+    seen = []
+
+    class Overlooks(StandModel):
+        def ask(self, system, question, form, *, longest=1500):
+            if "verdict" in form["properties"]:
+                seen.append(question)
+                if "[5]" in question:
+                    return {"where": "source [6] speaks of it, but gives no figure", "parts": [], "detail": "", "verdict": "not_there"}
+                return says("At least 3 m.", "front setback shall not be less than 3 m", source=next(n for n in range(1, 5) if f"[{n}] Rules six" in question))
+            return super().ask(system, question, form, longest=longest)
+
+    many = [hit(piece=n, body=f"Another matter number {n}.", paper="Other rules") for n in range(1, 6)] + [hit(piece=6, paper="Rules six")]
+    got = reply(StandFinder(many), Overlooks(says("x", "y")), "How much front setback?")
+    assert got.status == "answered" and got.parts[0].source.piece == 6 and len(seen) == 2 and "[5]" not in seen[1]
+
+
+def test_a_model_that_runs_in_circles_is_asked_once_more(monkeypatch):
+    import io
+    import json
+
+    from forge_memory.read import ask as asking
+
+    sent = []
+
+    def answer(request, timeout):
+        sent.append(json.loads(request.data))
+        cut = len(sent) == 1
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "length" if cut else "stop", "message": {"content": "{" if cut else '{"a": 1}'}}]}).encode())
+
+    monkeypatch.setattr(asking.urllib.request, "urlopen", answer)
+    assert asking.OwnModel("http://127.0.0.1:1", "m").ask("s", "q", {}) == {"a": 1}
+    assert [one["temperature"] for one in sent] == [0.0, 0.4]

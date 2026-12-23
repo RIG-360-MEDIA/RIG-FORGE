@@ -23,7 +23,7 @@ UNIT_WORDS: list[tuple[str, str]] = [  # the longer names first
 _UNIT = [(name, re.compile(r"\s*[-)]?\s*(?:" + words + ")", re.I)) for name, words in UNIT_WORDS]
 _ON = re.compile(r"\s*(?:to|and|or|by|से|[-–x×])\s*", re.I)
 _MONEY = re.compile(r"(?:\brs\.?|₹|\binr|रु\.?|रुपये)\s*$", re.I)
-_PER_AREA = re.compile(r"\s*(?:/-)?\s*(?:per|/|प्रति)\s*(?:sq\.?\s*m|square\s*met|वर्ग\s*मी)", re.I)
+_PER_AREA = re.compile(r"\s*(?:/-)?\s*(?:rs\.?|rupees|rupa?ye|रुपये|रु\.?)?\s*(?:(?:for\s+)?(?:each|every)|per|/|प्रति|har)\s*(?:(sq\.?\s*m|square\s*met|वर्ग\s*मी)|sq\.?\s*f|square\s*f|वर्ग\s*फ)", re.I)
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048}
 SQUARE = {"sqm": 1.0, "sqft": 0.09290304, "gaj": 0.83612736, "acre": 4046.8564224, "hectare": 10000.0}
 SUBJECT = {"plot": re.compile(r"plot|site|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|means of access|sadak|rasta|सड़क|सड़क|मार्ग|रास्त", re.I),
@@ -47,8 +47,11 @@ def _measures(text: str) -> list[tuple[int, int, float, str]]:
     found: list[tuple[int, int, float, str]] = []
     for match in NUMBER.finditer(plain):
         rest, unit = plain[match.end():match.end() + 30], ""
-        if _MONEY.search(plain[max(0, match.start() - 8):match.start()]):
-            unit = "rs per sqm" if _PER_AREA.match(rest) else "rs"
+        rate = _PER_AREA.match(rest)
+        if rate:  # "300 per sq ft" is money, also where no Rs stands before it
+            unit = "rs per sqm" if rate.group(1) else "rs per sqft"
+        elif _MONEY.search(plain[max(0, match.start() - 8):match.start()]):
+            unit = "rs"
         else:
             unit = next((name for name, words in _UNIT if words.match(rest)), "")
         found.append((match.start(), match.end(), _value(match.group()), unit))
@@ -112,6 +115,9 @@ def _columns(top: str) -> list[str]:
     return [" ".join(line[n] for line in lines if n < len(line)) for n in range(max((len(line) for line in lines), default=0))]
 
 
+TINY = 100  # no height and no open space of a building is below 100 mm: where a heading says so, metres are meant
+
+
 def column_units(row: str, top: str) -> dict[str, set[str]]:
     """The units that the column headings give to the figures of a row."""
     out: dict[str, set[str]] = {}
@@ -120,10 +126,15 @@ def column_units(row: str, top: str) -> dict[str, set[str]]:
         units = units & set(SQUARE) or units & {"percent"} or units
         for _, _, value, own in _measures(cell):
             if not own and units:
-                out.setdefault(f"{value:g}", set()).update(units)
+                out.setdefault(f"{value:g}", set()).update(units | ({"m"} if units == {"mm"} and value < TINY else set()))
             elif own == "m" and _AREA.search(title):  # papers often print "5.0m" under "floor area" and mean square metres
                 out.setdefault(f"{value:g}", set()).add("sqm")
     return out
+
+
+def titles_of(figure: str, row: str, top: str) -> list[str]:
+    """The headings of the columns in which this figure stands in the row."""
+    return [title for cell, title in zip(_cells(row), _columns(top), strict=False) if figure in {f"{value:g}" for _, _, value, _ in _measures(cell)}]
 
 
 def _row_facts(row: str, top: str, facts: Mapping[str, float]) -> list[bool]:
