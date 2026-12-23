@@ -412,8 +412,8 @@ async function seeingModel(q: Query, orgId: string, own: string): Promise<string
 async function isOff(q: Query, job: JobRow, modelId: string): Promise<boolean> {
   const rows = await q(
     `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-       AND ("scope" = 'all' OR ("scope" = 'coworker' AND "target" = $2) OR ("scope" = 'tool' AND "target" = $3)) LIMIT 1`,
-    job.organizationId, job.coworkerId, `model:${modelId}`,
+       AND ("scope" = 'all' OR ("scope" = 'coworker' AND "target" = $2) OR ("scope" = 'tool' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+    job.organizationId, job.coworkerId, `model:${modelId}`, job.userId,
   )
   return rows.length > 0
 }

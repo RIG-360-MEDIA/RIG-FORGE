@@ -1,0 +1,103 @@
+/**
+ * A repeating job of someone who left, offered to a colleague (S13). They read exactly what it does and say yes or no; only
+ * then does it run, as them, with what they may do themselves. Nothing of it is kept once they answered.
+ */
+import { randomUUID } from 'node:crypto'
+
+import type { CoworkerDb, Query } from './db'
+import { DAY_MS } from './keep'
+import { Mates, type MateFailure, type MateInput } from './mates'
+import type { Person } from './passkeys'
+import { nameOf } from './people'
+import { appendRecord } from './record'
+import { Schedules, type ScheduleFailure, type ScheduleInput } from './schedules'
+import { ruleInWords, ruleSchema } from './when'
+
+export const OFFER_DAYS = 30
+interface Offered extends ScheduleInput { /** A coworker the leaver had made: the colleague gets a copy. */ mate: MateInput | null }
+export interface OfferView { id: string; from: string; goal: string; when: string; coworker: string; ownCoworker: { does: string; instructions: string } | null; project: string | null; needsComputer: boolean; until: Date }
+export interface OfferSent { id: string; from: string; to: string; status: 'offered' | 'accepted' | 'refused' | 'over'; at: Date }
+export type OfferFailure = 'not-found' | ScheduleFailure | MateFailure
+
+/** Inside the step in which the person leaves. */
+export async function offer(q: Query, orgId: string, a: { scheduleId: string; toUserId: string; byUserId: string }, now: Date): Promise<void> {
+  const [s] = await q<{ userId: string; kind: ScheduleInput['kind']; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: unknown; needsComputer: boolean }>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.scheduleId)
+  if (!s) return
+  const [m] = s.coworkerId.startsWith('own-') ? await q<MateInput>(`SELECT "name","does","instructions","tools" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, orgId, s.userId, s.coworkerId) : []
+  const job: Offered = { kind: s.kind, goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, rule: ruleSchema.parse(s.rule), needsComputer: s.needsComputer, mate: m ?? null }
+  await q(
+    `INSERT INTO "CoworkerHandOver" ("id","organizationId","scheduleId","fromUserId","toUserId","byUserId","job","status","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,'offered',$8::timestamptz,$9::timestamptz) ON CONFLICT DO NOTHING`,
+    randomUUID(), orgId, a.scheduleId, s.userId, a.toUserId, a.byUserId, JSON.stringify(job), now.toISOString(), new Date(now.getTime() + OFFER_DAYS * DAY_MS).toISOString())
+}
+
+/** What nobody answered in time is gone. */
+export const endOldOffers = (q: Query, orgId: string, now: Date): Promise<unknown> => q(`UPDATE "CoworkerHandOver" SET "status" = 'over', "job" = NULL, "answeredAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" = 'offered' AND "expiresAt" <= $2::timestamptz`, orgId, now.toISOString())
+
+class Not extends Error { constructor(readonly why: OfferFailure) { super(why) } }
+
+export class HandOvers {
+  private readonly now: () => number
+  constructor(private readonly cfg: { db: CoworkerDb; now?: () => number }) { this.now = cfg.now ?? Date.now }
+
+  /** What colleagues who left would like this person to go on with. */
+  forMe(who: Person): Promise<OfferView[]> {
+    return this.cfg.db.tx(async (q) => {
+      const rows = await q<{ id: string; from: string | null; job: Offered; project: string | null; until: Date }>(
+        `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", h."expiresAt" AS "until"
+         FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."toUserId" = $2 AND h."status" = 'offered' AND h."expiresAt" > $3::timestamptz ORDER BY h."createdAt", h."id"`, who.orgId, who.userId, new Date(this.now()).toISOString())
+      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: ruleInWords(ruleSchema.parse(r.job.rule)), coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
+    })
+  }
+
+  /** For the admin who offered them: how it went, without what the job is. */
+  sent(who: Person): Promise<OfferSent[]> {
+    return this.cfg.db.tx((q) => q<OfferSent>(
+      `SELECT h."id", COALESCE((SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1), 'Someone who left') AS "from", COALESCE((SELECT u."name" FROM "User" u WHERE u."id" = h."toUserId" AND u."organizationId" = $1), 'Someone who left') AS "to", h."status", h."createdAt" AS "at"
+       FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND EXISTS (SELECT 1 FROM "User" a WHERE a."id" = $2 AND a."organizationId" = $1 AND a."isActive" AND a."role"::text IN ('ADMIN','SUPER_ADMIN')) ORDER BY h."createdAt" DESC, h."id" LIMIT 100`, who.orgId, who.userId))
+  }
+
+  /** All or nothing: the copy of the coworker, the repeating job, and the answer. */
+  async accept(who: Person, id: string): Promise<{ ok: true; scheduleId: string } | { ok: false; why: OfferFailure }> {
+    try {
+      return await this.cfg.db.tx(async (q) => {
+        const job = await this.open(q, who, id)
+        const same: { db: CoworkerDb; now: () => number } = { db: { tx: (fn) => fn(q) }, now: this.now }
+        let coworkerId = job.coworkerId
+        if (job.mate) {
+          const m = await new Mates(same).save(who, job.mate)
+          // They may have one with this name already.
+          const again = !m.ok && m.why === 'name-taken' ? await new Mates(same).save(who, { ...job.mate, name: `${job.mate.name.slice(0, 32)} (2)` }) : m
+          if (!again.ok) throw new Not(again.why)
+          coworkerId = again.id
+        }
+        const s = await new Schedules(same).create(who, { ...job, coworkerId })
+        if (!s.ok) throw new Not(s.why)
+        await this.answer(q, who, id, 'accepted', s.id)
+        return { ok: true as const, scheduleId: s.id }
+      })
+    } catch (e) {
+      if (e instanceof Not) return { ok: false, why: e.why }
+      throw e
+    }
+  }
+
+  async refuse(who: Person, id: string): Promise<{ ok: true } | { ok: false; why: OfferFailure }> {
+    try {
+      return await this.cfg.db.tx(async (q) => { await this.open(q, who, id); await this.answer(q, who, id, 'refused', null); return { ok: true as const } })
+    } catch (e) {
+      if (e instanceof Not) return { ok: false, why: e.why }
+      throw e
+    }
+  }
+
+  private async open(q: Query, who: Person, id: string): Promise<Offered> {
+    const [h] = await q<{ job: Offered }>(`SELECT "job" FROM "CoworkerHandOver" WHERE "organizationId" = $1 AND "toUserId" = $2 AND "id" = $3 AND "status" = 'offered' AND "expiresAt" > $4::timestamptz FOR UPDATE`, who.orgId, who.userId, id, new Date(this.now()).toISOString())
+    if (!h) throw new Not('not-found')
+    return { ...h.job, rule: ruleSchema.parse(h.job.rule) }
+  }
+  private async answer(q: Query, who: Person, id: string, status: 'accepted' | 'refused', newId: string | null): Promise<void> {
+    const now = new Date(this.now())
+    await q(`UPDATE "CoworkerHandOver" SET "status" = $3, "newId" = $4, "job" = NULL, "answeredAt" = $5::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, status, newId, now.toISOString())
+    await appendRecord(q, { orgId: who.orgId, event: `repeat-${status}`, actorId: who.userId, summary: status === 'accepted' ? 'took over a repeating job of someone who left' : 'did not take over a repeating job of someone who left' }, now)
+  }
+}

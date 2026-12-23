@@ -185,7 +185,7 @@ async function take(q: Query, computerId: string, session: string, now: Date): P
 }
 
 /** What the ended link was doing cannot be known. Commands not handed over yet stay ready for the new link. */
-async function dropLink(q: Query, computerId: string, now: Date): Promise<void> {
+export async function dropLink(q: Query, computerId: string, now: Date): Promise<void> {
   await q(
     `UPDATE "CoworkerCommand" SET "status" = CASE WHEN "hasEffect" THEN 'unsure' ELSE 'failed' END, "result" = '{"why":"link-lost"}'::jsonb, "finishedAt" = $2::timestamptz
      WHERE "computerId" = $1 AND "status" = 'sent'`,
