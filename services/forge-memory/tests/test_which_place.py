@@ -105,3 +105,14 @@ def test_in_the_state_where_the_person_works_nothing_is_moved():
     finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[{"name": "Hilford", "state": "Eastland"}])
     Answerer(finder, model, NAMED.finder(EAST), near_place=NAMED.near).answer("seal", "front setback in Hilford?", EAST)
     assert finder.asked[0].place == 2
+
+
+def test_old_and_short_names_of_a_state_are_known():
+    from forge_memory.read.places import ALSO_CALLED, STATES
+
+    assert set(ALSO_CALLED.values()) <= set(STATES) and all(name == name.lower() for name in ALSO_CALLED)
+    assert not {name.lower() for name in STATES} & set(ALSO_CALLED)
+    places = Known({1: ("India", None, 1), 2: ("Odisha", 1, 3), 3: ("Dadra and Nagar Haveli and Daman and Diu", 1, 2), 4: ("Diu", 3, 1), 5: ("Eastland", 1, 1)})
+    assert places.finder(None)("Orissa").id == 2 and places.finder(Place(5, "Eastland"))("Orissa").id == 2
+    assert places.finder(None)("Silvassa").id == 3
+    assert places.finder(None)("Diu").id == 4, "a place of its own comes before the name of the whole"

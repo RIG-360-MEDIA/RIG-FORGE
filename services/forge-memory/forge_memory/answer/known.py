@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import psycopg
 from rapidfuzz import fuzz
 
-from ..read.places import find_place, short_name
+from ..read.places import ALSO_CALLED, find_place, short_name
 from .engine import Place
 
 
@@ -61,7 +61,10 @@ class Known:
 
     def named(self, name: str) -> Place | None:
         """The one place with this name. Two towns with one name are never guessed."""
-        same = [number for number, (there, _, _) in self.by_id.items() if there.lower() == name.lower().strip()]
+        wanted = name.lower().strip()
+        same = [number for number, (there, _, _) in self.by_id.items() if there.lower() == wanted]
+        if not same and wanted in ALSO_CALLED:
+            return self.named(ALSO_CALLED[wanted])
         return self.place(same[0]) if len(same) == 1 else None
 
     def near(self, name: str) -> Place | None:

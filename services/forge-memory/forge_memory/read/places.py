@@ -14,6 +14,18 @@ STATES = (
     "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
     "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
 )
+
+# Old, short and part names that people use, in small letters. "AP" is left out: two states are called that.
+ALSO_CALLED = {
+    "orissa": "Odisha", "uttaranchal": "Uttarakhand", "uk": "Uttarakhand", "pondicherry": "Puducherry", "pondy": "Puducherry",
+    "up": "Uttar Pradesh", "mp": "Madhya Pradesh", "hp": "Himachal Pradesh", "himachal": "Himachal Pradesh", "tn": "Tamil Nadu", "tamilnadu": "Tamil Nadu",
+    "wb": "West Bengal", "bengal": "West Bengal", "cg": "Chhattisgarh", "chattisgarh": "Chhattisgarh", "ts": "Telangana", "andhra": "Andhra Pradesh",
+    "arunachal": "Arunachal Pradesh", "new delhi": "Delhi", "nct of delhi": "Delhi", "nct delhi": "Delhi", "j&k": "Jammu and Kashmir", "jammu & kashmir": "Jammu and Kashmir",
+    "kashmir": "Jammu and Kashmir", "andaman": "Andaman and Nicobar Islands", "andaman and nicobar": "Andaman and Nicobar Islands",
+    "andaman & nicobar": "Andaman and Nicobar Islands", "andaman & nicobar islands": "Andaman and Nicobar Islands",
+    **dict.fromkeys(("dadra and nagar haveli", "dadra & nagar haveli", "daman and diu", "daman & diu", "daman", "diu", "silvassa", "dnh", "dnhdd"),
+                    "Dadra and Nagar Haveli and Daman and Diu"),
+}
 SAID_IN = "list of states and union territories, Government of India"
 TOWN_WORDS = re.compile(r"\b(?:municipal|corporation|council|committee|city|town|area|areas|limits|within|the|of|nagar\s+nigam|nagar\s+parishad)\b", re.I)
 
