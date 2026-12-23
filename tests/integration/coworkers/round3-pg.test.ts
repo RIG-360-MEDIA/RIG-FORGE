@@ -43,6 +43,8 @@ test('a no holds: the same is not asked again by the job or a helper, until the 
     return 'Not sent.'
   })
   const { jobId } = await w.job()
+  // What the person wrote before the card says nothing about the no.
+  await t.q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt") VALUES ('before-'||$1,'firm-a',$1,'person','Tell Ravi the fee',0,$2::timestamptz)`, jobId, new Date(w.s.clock.ms).toISOString())
   await w.drain()
   await sayNo(w)
   await w.drain()
@@ -71,16 +73,16 @@ test('a no is about exactly that: other words are asked, and another job of the 
   assert.equal((await w.waiting()).length, 1, 'the other job asks')
 })
 
-test('a no with words: once something was changed for it, the same may be asked again; before that, not', { skip }, async () => {
-  for (const change of [true, false]) {
+test('a no with words: once something was changed for it, the same may be asked again; before that, or after a plain no, not', { skip }, async () => {
+  for (const [change, words] of [[true, 'First put the date in the file.'], [false, 'First put the date in the file.'], [true, undefined]] as const) {
     const w = await world((h) => (h.turn === 1 || h.turn === 3 ? [['mail.send', MAIL]] : h.turn === 2 ? [[change ? 'draft.make' : 'odd.look', {}]] : 'end'), {
       more: () => [{ id: 'draft', name: 'Draft', actions: { make: defineAction({ risk: 'D', args: z.object({}).strict(), summary: () => 'make', run: async () => ({ result: { ok: true }, label: 'public', outsideText: false }) }) } }],
     })
     await w.job()
     await w.drain()
-    await sayNo(w, 'First put the date in the file.')
+    await sayNo(w, words)
     await w.drain()
-    assert.equal((await w.waiting()).length, change ? 1 : 0)
+    assert.equal((await w.waiting()).length, change && words ? 1 : 0)
   }
 })
 
@@ -239,6 +241,9 @@ test('the look-up itself: only a helper of this very job, only by its result, wi
   }
   const all = JSON.stringify((await act('find', { words: 'the' })).result)
   assert.ok(all.includes('roof is flat') && !all.includes('vault'), 'and the wide search has the same borders')
+  // Signs that mean "anything" to a database are plain signs here: twenty newer lines must not hide the one that has them.
+  for (let i = 0; i <= 20; i++) await t.q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt") VALUES ($1,'firm-a',$2,'person',$3,0,now() + ($4::int * interval '1 second'))`, `sign-${mine.jobId}-${i}`, mine.jobId, i === 0 ? 'write it as %_% please' : `line number ${i} of the talk`, i)
+  assert.match(JSON.stringify((await act('find', { words: '%_%' })).result), /write it as/)
 })
 
 test('a finding written beside a question or a card: the person reads it once in the talk, also after a restart', { skip }, async () => {
