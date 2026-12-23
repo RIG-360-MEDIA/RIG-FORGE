@@ -724,7 +724,8 @@ class Run {
     const hint = o.note?.() ?? null
     if (hint) this.strong = true
     const time = o.at ? this.timeNote(new Date(o.at)) : ''
-    const same = o.shorter && o.line.m.text.length > SAME_FROM ? this.lines.find((l) => l.tool === o.line.tool && l.step && !l.away && noStep(l.m.text).startsWith(noStep(o.line.m.text))) : undefined
+    // One that was put away begins with other words, so it is never taken for "stands above".
+    const same = o.shorter && o.line.m.text.length > SAME_FROM ? this.lines.find((l) => l.tool === o.line.tool && l.step && noStep(l.m.text).startsWith(noStep(o.line.m.text))) : undefined
     const text = same ? `Done (step ${o.line.step}). It brought the same as step ${same.step}, word for word. That stands above.` : o.line.m.text
     this.push({ ...o.line, m: { ...o.line.m, text: `${text}${hint ? `\n\n${hint}` : ''}${time}` } as ModelMessage })
   }
