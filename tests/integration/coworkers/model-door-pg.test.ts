@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 
 import { openAiStyleCaller } from '../../../lib/coworkers/model-client'
 import { ModelDoor, ModelFault, mostTokens, type DoorAnswer, type ModelCaller, type ModelRow } from '../../../lib/coworkers/model-door'
+import { ModelSizes } from '../../../lib/coworkers/model-size'
 import { FairQueue } from '../../../lib/coworkers/queue'
 import { issueTicket, type TicketSubject } from '../../../lib/coworkers/ticket'
 import { freshDatabase, keys, setup, skip, type Setup, type TestDb } from './harness'
@@ -18,7 +19,7 @@ after(async () => { if (!skip) await t.close() })
 type ModelOver = Partial<Record<keyof ModelRow | 'enabled', unknown>>
 let n = 0
 /** A firm of its own per test, with a private model, an outside one and a trusted outside one. */
-async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; timeoutMs?: number; waitMs?: number; queue?: FairQueue } = {}) {
+async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'away' | 'hang'; timeoutMs?: number; waitMs?: number; queue?: FairQueue; reads?: () => number | null; counts?: (text: string) => number } = {}) {
   const s = await setup(t)
   const org = `m${++n}`
   const got: Array<{ model: string; text: string }> = []
@@ -27,10 +28,12 @@ async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; tim
     got.push({ model: m.id, text: JSON.stringify(ask.messages) })
     if (mode === 'hang') await new Promise((r) => setTimeout(r, 3000))
     if (mode === 'fail') throw new Error('service broke')
+    if (mode === 'away') throw new ModelFault('away', 'no answer')
     await new Promise((r) => setTimeout(r, 5))
-    return { text: 'hello', toolCalls: [], finish: 'stop', tokensIn: 10, tokensOut: 5 }
+    return { text: 'hello', toolCalls: [], finish: 'stop', tokensIn: opts.counts?.(JSON.stringify(ask.messages)) ?? 10, tokensOut: 5 }
   }
-  const door = new ModelDoor({ db: t.db, keys, call, now: () => s.clock.ms, timeoutMs: opts.timeoutMs, waitMs: opts.waitMs, queueFor: opts.queue ? () => opts.queue! : undefined })
+  const sizes = opts.reads && new ModelSizes({ now: () => s.clock.ms, read: async () => opts.reads!() })
+  const door = new ModelDoor({ sizes, db: t.db, keys, call, now: () => s.clock.ms, timeoutMs: opts.timeoutMs, waitMs: opts.waitMs, queueFor: opts.queue ? () => opts.queue! : undefined })
   const add = (id: string, over: ModelOver = {}, orgId = org) => {
     const m = { isPrivate: false, workAllowed: false, paidNoTraining: false, contextTokens: 64000, maxOutput: 4000, inMicros: 1000, outMicros: 1000, marks: ['chat', 'tools'], backupId: null, enabled: true, ...over }
     return t.q(
@@ -370,7 +373,7 @@ test('up to three spare models in a row; the rules hold for each; one that is on
 
 test('a model that failed and has a spare rests for ten minutes: the next steps do not wait for it first', { skip }, async () => {
   let [broken, spareBroken] = [true, false]
-  const w = await world({ mode: (m) => ((m.id === 'main' && broken) || (m.id === 'spare' && spareBroken) ? 'fail' : 'ok') })
+  const w = await world({ mode: (m) => ((m.id === 'main' && broken) || (m.id === 'spare' && spareBroken) ? 'away' : 'ok') })
   await w.add('spare', { workAllowed: true, paidNoTraining: true })
   await w.add('main', { workAllowed: true, paidNoTraining: true, backupId: 'spare' })
   const j = await w.job('main')
@@ -401,4 +404,26 @@ test('a model that failed and has a spare rests for ten minutes: the next steps 
   await w.add('alone', { workAllowed: true, paidNoTraining: true })
   const a = await w.job('alone')
   assert.equal(why(await w.ask(a, 'k1')), 'ok:alone')
+})
+
+test('our own machine reads less than the list says: nothing is answered on a text with a part missing', { skip }, async () => {
+  const m = { reads: null as number | null }
+  const w = await world({ reads: () => m.reads, counts: (text) => Math.min(8000, Math.ceil(text.length / 4)) })
+  const j = await w.job('qwen')
+  const long = 'The client wants the east stair moved. '.repeat(1500)
+  // Before the model is loaded its machine says nothing. After this answer it does, and then the answer is not taken.
+  const call = w.door as unknown as { cfg: { call: ModelCaller } }
+  const real = call.cfg.call
+  call.cfg.call = async (...x) => { const r = await real(...x); m.reads = 8192; return r }
+  assert.equal(why(await w.ask(j, 'k1', long)), 'too-long')
+  assert.equal(w.got.length, 1)
+  assert.equal(why(await w.ask(j, 'k1', long)), 'too-long', 'a second run hears the same')
+  assert.equal(why(await w.ask(j, 'k1', 'short')), 'too-long')
+  assert.equal(why(await w.ask(j, 'k2', long)), 'too-long')
+  assert.equal(w.got.length, 1, 'known now: such a text is not even sent')
+  assert.equal(why(await w.ask(j, 'k3', 'short')), 'ok:qwen')
+  assert.equal(await w.door.reads(w.org, 'qwen'), 8192)
+  assert.equal(await w.door.reads(w.org, 'open'), null)
+  // An outside service says so itself, and is not asked.
+  assert.equal(why(await w.ask(await w.job('open'), 'k1', long)), 'ok:open')
 })

@@ -92,6 +92,11 @@ Does it fit?`
 
 const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim()
 const CANNOT: Looked = { fit: 'unchecked', why: '' }
+/** It answered, but not in the form that was asked for. Then it is told so and asked once more. */
+export function lookAgain(said: DoorAnswer, ask: ModelAsk): ModelAsk | null {
+  if (!said.ok || looksIn(said.reply.text).length > 0) return null
+  return { ...ask, messages: [...ask.messages, { role: 'assistant', text: middle(said.reply.text.trim(), 1500) || '(nothing)' }, { role: 'user', text: 'That cannot be read: there is no {"fit": "fits" or "unclear" or "no", "why": "..."} in it. Write only that, and nothing before or after it.' }] }
+}
 const STRICTEST: readonly Fit[] = ['no', 'unclear', 'fits']
 /**
  * A bad answer is never read as "fits". If more than one stands there, the strictest counts: the words of the action may
@@ -99,16 +104,20 @@ const STRICTEST: readonly Fit[] = ['no', 'unclear', 'fits']
  */
 export function readLook(said: DoorAnswer, whole = true): Looked {
   if (!said.ok) return CANNOT
+  const found = looksIn(said.reply.text)
+  const strictest = STRICTEST.map((f) => found.find((x) => x.fit === f)).find((x) => x !== undefined)
+  if (!strictest) return { fit: 'unclear', why: 'The check gave no clear answer.' }
+  return strictest.fit === 'fits' && !whole ? { fit: 'unclear', why: 'It is too long to check all of it. Look at it yourself.' } : strictest
+}
+function looksIn(text: string): Looked[] {
   const found: Looked[] = []
-  for (const m of said.reply.text.matchAll(/\{[^{}]*\}/g)) {
+  for (const m of text.matchAll(/\{[^{}]*\}/g)) {
     try {
       const v: unknown = JSON.parse(m[0])
       if (isRecord(v) && (v.fit === 'fits' || v.fit === 'unclear' || v.fit === 'no')) found.push({ fit: v.fit, why: typeof v.why === 'string' ? oneLine(v.why).slice(0, WHY_CHARS) : '' })
     } catch { /* not this one */ }
   }
-  const strictest = STRICTEST.map((f) => found.find((x) => x.fit === f)).find((x) => x !== undefined)
-  if (!strictest) return { fit: 'unclear', why: 'The check gave no clear answer.' }
-  return strictest.fit === 'fits' && !whole ? { fit: 'unclear', why: 'It is too long to check all of it. Look at it yourself.' } : strictest
+  return found
 }
 
 /** Only the person's own words, from the job they started, whoever of the team is acting. */

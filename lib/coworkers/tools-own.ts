@@ -140,9 +140,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
         list: defineAction({ returns: list({ id: T, name: T, does: T }), risk: 'R', describe: 'Coworkers this person made.', args: z.strictObject({}), summary: () => 'Look at own coworkers', run: async (_a, c) => mine((await o.mates.list(c)).map((m) => ({ id: m.id, name: m.name, does: m.does }))) }),
         create: defineAction({
           returns: all({ made: YES, id: T }),
-          risk: 'C', describe: `Make a new coworker the person described. Give only the tools it needs. Tools: ${GROUPS.map((g) => `${g.id} (${g.name})`).join(', ')}.`,
-          args: z.strictObject({ name: z.string().min(1).max(40), does: z.string().min(1).max(160).describe('One line: what it does'), instructions: z.string().min(1).max(6000).describe('How it should work, what to check and when to ask'), tools: z.array(z.enum(GROUPS.map((g) => g.id) as [string, ...string[]])).max(GROUPS.length) }),
-          summary: (a) => `Make the coworker ${a.name}: ${a.does}`,
+          risk: 'C', describe: `Make a new coworker the person described. For several, call this once for each in the same step: the person sees them together. Give only the tools it needs. Tools: ${GROUPS.map((g) => `${g.id} (${g.name})`).join(', ')}.`,
+          args: z.strictObject({ name: z.string().min(1).max(40), does: z.string().min(1).max(160).describe('One line: what it does'), instructions: z.string().min(1).max(6000).describe('How it should work, what to check and when to ask'), tools: z.array(z.enum(GROUPS.map((g) => g.id) as [string, ...string[]])).max(GROUPS.length), firstTask: z.string().max(2000).nullable().optional().describe('A first task to have ready. It is not started: the person does that') }),
+          summary: (a) => `Make the coworker ${a.name}: ${a.does}${a.firstTask ? `. First task, not started yet: ${a.firstTask.slice(0, 200)}` : ''}`,
           run: async (a, c) => { const r = await o.mates.save(c, a); if (!r.ok) throw new NotDoneError(r.why); return mine({ made: true, id: r.id }) },
           // Two coworkers of one person may share a name, so the whole description must fit.
           check: async (a, c) => appeared((await o.mates.list(c)).some((m) => m.name === a.name && m.does === a.does && m.instructions === a.instructions), c),
