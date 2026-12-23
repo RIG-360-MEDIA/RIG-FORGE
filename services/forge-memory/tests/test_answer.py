@@ -306,3 +306,12 @@ def test_a_question_that_was_not_understood_gets_no_answer():
 
     got = reply(StandFinder([hit()]), Half(says("At least 3 m.", "front setback shall not be less than 3 m")))
     assert got.status == "no_model" and not got.parts and "not working" in got.text
+
+
+def test_the_right_words_with_the_wrong_number_are_taken_from_where_they_stand():
+    other = hit(2, body="9. The rear setback shall not be less than 2 m.", page=8)
+    said = says("At least 2 m.", "The rear setback shall not be less than 2 m", source=1)
+    got = reply(StandFinder([hit(), other]), StandModel(said))
+    assert [part.source.page for part in got.parts] == [8]
+    twice = reply(StandFinder([hit(), other, hit(3, body=other.body, page=9)]), StandModel(said))
+    assert not twice.parts, "two pages say it: which one is meant is not guessed"

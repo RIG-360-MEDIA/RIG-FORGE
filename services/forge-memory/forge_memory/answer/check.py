@@ -231,7 +231,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
         if not 1 <= number <= len(sources):
             wrong.append(f'"{text[:80]}": there is no source {number}.')
             continue
-        source = sources[number - 1]
+        source = _really_from(words, sources[number - 1], sources)
         words = from_body(words, source)
         strange = next((piece for piece in pieces(words) if quoted(piece, source.body) is None), None)
         if strange is not None:
@@ -259,6 +259,17 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
     if wrong:
         dropped_log.debug("CODE question=%r %s words=%r", question, " ## ".join(wrong), [part["words"][:200] for part in raw])
     return good, wrong
+
+
+def _really_from(words: str, named: Hit, sources: Sequence[Hit]) -> Hit:
+    """The right words with the wrong number: when they stand in exactly one other source, that one is meant. All other checks then look there."""
+    def holds(source: Hit) -> bool:
+        return all(quoted(piece, source.body) is not None for piece in pieces(from_body(words, source)))
+
+    if len(_plain(words)) < 15 or holds(named):
+        return named
+    others = [source for source in sources if source is not named and source.kind != "sum" and holds(source)]
+    return others[0] if len(others) == 1 else named
 
 
 def _untrue(text: str, words: str, source: Hit, sources: Sequence[Hit], said: str, facts: dict[str, float]) -> str:
