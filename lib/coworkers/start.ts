@@ -13,6 +13,7 @@ import { appendRecord } from './record'
 import { shownFor } from './shown'
 import { stepWords } from './step-words'
 import { skillFor } from './skills'
+import { firstWords } from './title'
 
 export const MAX_GOAL = 8000
 const MAX_OPEN_JOBS = 20
@@ -60,10 +61,10 @@ export async function startJob(q: Query, who: Person, input: StartInput, now: Da
   if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
   const id = randomUUID()
   await q(
-    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText","planFirst","strongModelId")
-     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean,$17,$18)`,
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText","planFirst","strongModelId","title","titleBy")
+     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean,$17,$18,$19,'words')`,
     id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(`${goal}\n${Object.values(input.blanks ?? {}).join('\n')}`)), labelRank(skill?.label ?? 'public'), input.notTyped?.label ?? 0), JOB_STEPS,
-    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill && way ? `${skill.name}\n${way.text}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, (skill?.fromOutside ?? shown !== null) || (input.notTyped?.fromOutside ?? false), input.planFirst ? 'asked' : null, strong,
+    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill && way ? `${skill.name}\n${way.text}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, (skill?.fromOutside ?? shown !== null) || (input.notTyped?.fromOutside ?? false), input.planFirst ? 'asked' : null, strong, firstWords(goal),
   )
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
   if (!input.notTyped) await rememberKnown(q, who.orgId, id, typedAddresses(goal))

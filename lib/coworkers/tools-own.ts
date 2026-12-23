@@ -32,6 +32,19 @@ function kept(r: NoteResult | { ok: false; why: string }): ToolOutcome {
 /** Id and task together, so that a mixed-up id is noticed. */
 const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) }) })
 
+/** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
+const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
+  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf]) })
+/** What somebody changed since the coworker's own change, or null. */
+function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
+  if (!s) return 'it is not there any more.'
+  const [was, is] = [still as Partial<ReturnType<typeof asItIs>>, asItIs(s)]
+  if (is.status !== was.status) return is.status === 'on' ? 'it is switched on already.' : is.status === 'paused' ? 'it stands still already.' : 'it has ended.'
+  if (is.task !== was.task) return `its task is now "${is.task.slice(0, 120)}".`
+  if (is.when !== was.when) return `it now runs ${is.when.slice(0, 1).toLowerCase()}${is.when.slice(1)}.`
+  return is.rest === was.rest ? null : 'its settings were changed.'
+}
+
 export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
   const jobOf = async (c: ToolContext): Promise<{ modelId: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
   const scheduleOf = async (c: ToolContext, a: z.infer<typeof oneSchedule>): Promise<ScheduleView> => {
@@ -150,7 +163,8 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             if (a.coworker && (await o.mates.list(c)).find((m) => m.id === a.coworker!.id)?.name !== a.coworker.name) throw new NotDoneError('no-such-coworker')
             const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId: modelId ?? '', projectId: c.projectId })
             if (!r.ok) throw new NotDoneError(r.why)
-            return { ...mine({ id: r.id, first: r.nextAt.toISOString() }), undo: { tool: 'schedules', action: 'pause', args: { schedule: { id: r.id, goal: a.goal.trim() } } } }
+            const made = { schedule: { id: r.id, goal: a.goal.trim() } }
+            return { ...mine({ id: r.id, first: r.nextAt.toISOString() }), undo: { tool: 'schedules', action: 'pause', args: made, still: asItIs(await scheduleOf(c, made)) } }
           },
           check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule)), c),
         }),
@@ -162,8 +176,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             // It stood still already: there is nothing to take back.
             if (s.status !== 'on') return mine({ paused: true })
             await o.schedules.turn(c, s.id, false)
-            return { ...mine({ paused: true }), undo: { tool: 'schedules', action: 'resume', args: a } }
+            return { ...mine({ paused: true }), undo: { tool: 'schedules', action: 'resume', args: a, still: asItIs(await scheduleOf(c, a)) } }
           },
+          changedSince: async (still, a, c) => sinceThen(still, (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)),
           check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status !== 'on', c),
         }),
         resume: defineAction({
@@ -174,8 +189,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             const was = s.status
             if (was !== 'on' && !(await o.schedules.turn(c, s.id, true))) throw new NotDoneError('its-last-day-is-over: change its last day first, or make a new one')
             const now = await scheduleOf(c, a)
-            return { ...mine({ on: true, next: now.nextAt?.toISOString() ?? null }), ...(was === 'on' ? {} : { undo: { tool: 'schedules', action: 'pause', args: a } }) }
+            return { ...mine({ on: true, next: now.nextAt?.toISOString() ?? null }), ...(was === 'on' ? {} : { undo: { tool: 'schedules', action: 'pause', args: a, still: asItIs(now) } }) }
           },
+          changedSince: async (still, a, c) => sinceThen(still, (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)),
           check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status === 'on', c),
         }),
       },

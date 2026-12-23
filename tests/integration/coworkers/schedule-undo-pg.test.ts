@@ -68,26 +68,32 @@ test('a pause is taken back: the same job goes on with the same times and limits
   assert.equal((back.wayBack as { action: string }).action, 'pause')
 })
 
-test('somebody changed it in between: nothing of theirs is touched', { skip }, async () => {
+test('somebody changed it in between: nothing of theirs is touched, and they read why', { skip }, async () => {
   let id = ''
-  const pause: Script = (h) => (h.turn === 1 ? [['schedules.pause', { schedule: { id, goal: GOAL } }]] : 'It is paused.')
-  const w = await world(pause)
-  id = await w.make()
-  await w.work()
-  // The person wrote another task into it.
-  assert.ok((await t.db.tx((q) => editSchedule(q, asha, id, editSchema.parse({ goal: 'Look at the other page' }), new Date(w.s.clock.ms)))).ok)
-  const other = await w.act((await w.step('pause')).id)
-  assert.deepEqual([other.status, other.reason], ['failed', 'name-does-not-match'])
-  assert.equal((await w.sch.list(asha))[0]!.status, 'paused')
-  // They switched it on themself: there is nothing left to do, and no way back that would pause it.
+  const w = await world((h) => (h.turn === 1 ? [['schedules.pause', { schedule: { id, goal: GOAL } }]] : 'It is paused.'))
+  const at = () => new Date(w.s.clock.ms)
+  const told = async () => (await t.q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "role" = 'note' ORDER BY "seq" DESC LIMIT 1`))[0]?.text ?? ''
+  /** Paused by the coworker, changed by the person, Undo pressed: refused, and their change stands. */
+  const refused = async (change: (id: string) => Promise<unknown>, why: RegExp, over: object = {}) => {
+    await t.q(`DELETE FROM "CoworkerSchedule"`)
+    id = await w.make(over)
+    await w.work()
+    await change(id)
+    const before = await w.whole()
+    const u = await w.act((await w.step('pause')).id)
+    assert.deepEqual([u.status, u.reason, u.wayBack], ['failed', 'changed-since', null])
+    assert.deepEqual(await w.whole(), before)
+    assert.match(await told(), why)
+  }
+  const edit = (change: object) => async (id: string) => assert.ok((await t.db.tx((q) => editSchedule(q, asha, id, editSchema.parse(change), at()))).ok)
+  await refused(edit({ goal: 'Look at the other page' }), /its task is now "Look at the other page"/)
+  await refused(edit({ rule: { every: 'day', time: '17:00' } }), /it now runs every day at 5 pm\./)
+  await refused(edit({ endsOn: '2027-03-01' }), /its settings were changed/)
+  await refused((id) => w.sch.turn(asha, id, true), /it is switched on already/)
+  await refused((id) => t.q(`DELETE FROM "CoworkerSchedule" WHERE "id" = $1`, id), /it is not there any more/)
+  // It stood still before the coworker came: its pause changed nothing, so there is nothing to take back.
   await t.q(`DELETE FROM "CoworkerSchedule"`)
   id = await w.make()
-  await w.work()
-  await w.sch.turn(asha, id, true)
-  const own = await w.act((await w.step('pause')).id)
-  assert.deepEqual([own.status, own.wayBack], ['done', null])
-  assert.equal((await w.sch.list(asha))[0]!.status, 'on')
-  // It stood still before the coworker came: its pause changed nothing.
   await w.sch.turn(asha, id, false, 'results-not-read')
   await w.work()
   assert.equal((await w.step('pause')).wayBack, null)
@@ -99,4 +105,23 @@ test('somebody changed it in between: nothing of theirs is touched', { skip }, a
   w.s.clock.ms += 3 * 86_400_000
   const late = await w.act((await w.step('pause')).id)
   assert.deepEqual([late.status, late.reason?.split(':')[0]], ['failed', 'its-last-day-is-over'])
+  assert.deepEqual(w.faults, [])
+})
+
+test('one that was made has run some times since: that is no change of the person, and Undo still works', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 && h.goal.startsWith('Take care') ? [['schedules.create', { goal: GOAL, rule: RULE, needsComputer: false }]] : 'It is made.'))
+  await w.work()
+  await t.q(`UPDATE "CoworkerSchedule" SET "timesLeft" = 9`)
+  const [s] = await w.sch.list(asha)
+  w.s.clock.ms = s!.nextAt!.getTime() + 1000
+  assert.equal(await w.sch.startDue(), 1)
+  await w.drain()
+  assert.equal((await t.q<{ timesLeft: number }>(`SELECT "timesLeft" FROM "CoworkerSchedule"`))[0]!.timesLeft, 8)
+  assert.equal((await w.act((await w.step('create')).id)).status, 'done')
+  assert.equal((await w.sch.list(asha))[0]!.status, 'paused')
+  // The undo itself is taken back: it goes on.
+  const undo = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "undoes" IS NOT NULL`)
+  assert.equal((await w.act(undo[0]!.id)).status, 'done')
+  assert.equal((await w.sch.list(asha))[0]!.status, 'on')
+  assert.deepEqual(w.faults, [])
 })

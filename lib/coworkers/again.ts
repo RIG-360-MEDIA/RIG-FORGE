@@ -90,7 +90,7 @@ export async function wakeDue(db: CoworkerDb, now: Date, stillHere?: (q: Query, 
 
 const reopen = (q: Query, orgId: string, jobId: string, now: Date): Promise<unknown> => q(
   `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "answer" = NULL, "outcome" = NULL, "handOn" = NULL, "seenAt" = NULL, "deadlineAt" = $3::timestamptz, "maxSteps" = "steps" + $4::int, "updatedAt" = $5::timestamptz,
-     "awayRuns" = "runs", "awaySince" = NULL, "awayTries" = 0, "notBefore" = NULL WHERE "organizationId" = $1 AND "id" = $2`,
+     "idleRuns" = 0, "shownBy" = NULL, "awaySince" = NULL, "awayTries" = 0, "notBefore" = NULL WHERE "organizationId" = $1 AND "id" = $2`,
   orgId, jobId, new Date(now.getTime() + 7 * DAY).toISOString(), MORE_STEPS, now.toISOString())
 
 /**

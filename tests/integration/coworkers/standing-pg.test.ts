@@ -406,6 +406,8 @@ test('"Try again" on a job that broke: it goes on where it broke, and what was s
   await w.drain()
   assert.equal((await w.row(jobId)).status, 'failed')
   broken = false
+  // It was given up after many runs that brought nothing: the person's press gives it a new start.
+  await t.q(`UPDATE "CoworkerJob" SET "idleRuns" = 60, "shownBy" = '[]'::jsonb, "runMark" = (SELECT count(*) + count("finishedAt") FROM "CoworkerAction" WHERE "jobId" = $1) + (SELECT count(*) FROM "CoworkerModelCall" WHERE "jobId" = $1 AND "status" = 'done') + (SELECT count(*) FROM "CoworkerMessage" WHERE "jobId" = $1) WHERE "id" = $1`, jobId)
   assert.equal(await tryAgain(t.db, ravi, jobId, w.at()), 'not-found')
   assert.equal(await tryAgain(t.db, zoya, jobId, w.at()), 'not-found')
   assert.deepEqual((await Promise.all([1, 2].map(() => tryAgain(t.db, asha, jobId, w.at())))).sort(), ['not-failed', 'started'], 'pressed twice, once')

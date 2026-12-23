@@ -66,6 +66,13 @@ export class ToolShelf<T extends ShelfTool> {
     }
   }
 
+  /** The tools of a coworker changed during its job: what was in sight stays in sight, as far as it is still there. */
+  carryOn(from: ToolShelf<T>): this {
+    this.need(...LATER.filter((n) => from.added.some((t) => t.gateName === n)))
+    for (const g of from.open) if (this.groups.has(g)) this.openGroup(g)
+    return this
+  }
+
   /** Null when there is no such group. */
   openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[] } | null {
     const now = this.groups.get(id)

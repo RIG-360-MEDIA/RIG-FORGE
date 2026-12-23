@@ -1,0 +1,25 @@
+/** When two requests are the same one. A card a person said no to must not come back because a space or a capital changed. */
+import { canonicalJson, sha256Hex } from './canonical'
+import type { ActionDef } from './tools'
+import { isRecord } from './words'
+
+/** The details as the coworker gave them. Null when they cannot be written down at all. */
+export function askedHash(tool: string, action: string, args: unknown): string | null {
+  try { return sha256Hex(canonicalJson({ v: 1, tool, action, args: args ?? null })) } catch { return null }
+}
+
+const plain = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[“”„]/g, '"').replace(/[‘’`]/g, "'").replace(/[‐-―]/g, '-').replace(/\s+/g, ' ').replace(/ ?([.,;:!?()]) ?/g, '$1').trim()
+const loosely = (v: unknown): unknown => (typeof v === 'string' ? plain(v) : Array.isArray(v) ? v.map(loosely) : isRecord(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, loosely(x)])) : v)
+
+/** `passing`: details that only say where something stood at that moment, such as the number of a window. */
+export function sameHash(tool: string, action: string, args: unknown, passing: readonly string[] = []): string {
+  const kept = isRecord(args) ? Object.fromEntries(Object.entries(args).filter(([k]) => !passing.includes(k))) : args
+  return sha256Hex(canonicalJson({ v: 1, tool, action, args: loosely(kept) }))
+}
+
+/** The people a send goes to, hashed. A web address is a place, not a person: ten forms on one portal are ten different things. */
+export function whomHashes(def: ActionDef<unknown>, args: unknown): string[] {
+  if (def.risk !== 'S') return []
+  const people = def.toWhom?.(args) ?? (def.outgoing?.(args) ?? []).filter((o) => o.kind === 'address' && /^[^\s@/]+@[^\s@/]+$/.test(o.value.trim())).map((o) => o.value)
+  return [...new Set(people.map((p) => sha256Hex(`whom.${plain(p)}`)))].sort()
+}

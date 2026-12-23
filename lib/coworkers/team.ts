@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import { addMessage } from './chat'
+import { peopleIn } from './claims'
 import { Coverage, type Cover, type Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import type { Brought } from './engine'
@@ -155,9 +156,9 @@ async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext
   const at = new Date(now())
   await addMessage(q, ctx.orgId, child.id, 'asks', a.change, null, at)
   await q(
-    `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "answer" = NULL, "fields" = NULL, "again" = "again" + 1, "maxSteps" = "steps" + $3::int, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean, "updatedAt" = $6::timestamptz
+    `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "answer" = NULL, "fields" = NULL, "again" = "again" + 1, "maxSteps" = "steps" + $3::int, "deadlineAt" = $7::timestamptz, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean, "updatedAt" = $6::timestamptz
      WHERE "organizationId" = $1 AND "id" = $2`,
-    ctx.orgId, child.id, steps, parent.label, parent.sawOutsideText, at.toISOString(),
+    ctx.orgId, child.id, steps, parent.label, parent.sawOutsideText, at.toISOString(), parent.deadlineAt.toISOString(),
   )
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked-again', jobId: child.id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: a.change }, at)
   return child.id
@@ -261,8 +262,8 @@ async function openedBy(q: Query, child: FullJob): Promise<Cover> {
 
 /** What the helper did, from the record: not only what it says it did. */
 async function account(q: Query, child: FullJob, nameOf: (id: string) => string): Promise<Record<string, unknown>> {
-  const steps = await q<{ tool: string; action: string; risk: string; status: string; summary: string; reason: string | null }>(
-    `SELECT "tool","action","risk","status","summary","reason" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("risk" <> 'R' OR "status" <> 'done') AND NOT "tool" IN ('plan','person','results','team') ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
+  const steps = await q<{ tool: string; action: string; risk: string; status: string; summary: string; reason: string | null; args: unknown }>(
+    `SELECT "tool","action","risk","status","summary","reason", CASE WHEN "risk" = 'S' THEN "args" END AS "args" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("risk" <> 'R' OR "status" <> 'done') AND NOT "tool" IN ('plan','person','results','team') ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
   const files = await q<{ id: string; no: number; name: string }>(
     `SELECT f."id", f."no", f."name" FROM "CoworkerFile" f JOIN "CoworkerAction" a ON a."organizationId" = f."organizationId" AND a."id" = f."actionId" WHERE f."organizationId" = $1 AND a."jobId" = $2 ORDER BY f."no" LIMIT 50`, child.organizationId, child.id)
   const assumed = await assumedBy(q, child.organizationId, child.id)
@@ -276,7 +277,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     ...(assumed.length > 0 ? { assumed } : {}),
     ...(read.length > 0 ? { sources: read.reverse().map((r) => `${r.requestKey}: ${r.summary.slice(0, 120)}`) } : {}),
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),
-    ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: s.summary.slice(0, 160), why: s.reason })) } : {}),
+    ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: s.summary.slice(0, 160), why: s.reason, ...(s.risk === 'S' ? { to: peopleIn(s.args).slice(0, 50) } : {}) })) } : {}),
     answer: child.answer ?? 'No answer.',
   }
 }

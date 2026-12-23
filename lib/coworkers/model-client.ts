@@ -19,6 +19,15 @@ const PACE = { firstMs: 4 * 60_000, nextMs: 120_000 }
 /** How often the growing answer is looked at, and how much of its end. */
 const LOOK_EVERY = 1500
 const LOOK_AT = 12_000
+/** In the details of a call, tables and lists repeat for good reasons. Only this much of exactly the same, letter for letter, is a circle. */
+const SAME_IN_CALL = 4000
+export function callInCircles(args: string): boolean {
+  if (args.length < SAME_IN_CALL + 200) return false
+  const end = args.slice(-200)
+  const before = args.lastIndexOf(end, args.length - 201)
+  const size = args.length - 200 - before
+  return before >= 0 && size * 3 <= SAME_IN_CALL && args.slice(-SAME_IN_CALL) === args.slice(-SAME_IN_CALL - size, -size)
+}
 
 const replySchema = z.object({
   choices: z.array(z.object({
@@ -64,6 +73,8 @@ export class PieceWatch {
   private rest = ''
   private readonly said = { content: '', thinking: '' }
   private looked = { content: 0, thinking: 0 }
+  private args = ''
+  private argsLooked = 0
   circles = false
 
   see(piece: string): boolean {
@@ -77,12 +88,18 @@ export class PieceWatch {
         const delta = got.success ? got.data.choices[0]?.delta : null
         this.said.content += delta?.content ?? ''
         this.said.thinking += thoughtOf(delta)
+        for (const t of delta?.tool_calls ?? []) this.args = (t.function?.name ? '' : this.args) + (t.function?.arguments ?? '')
+        if (this.args.length < this.argsLooked) this.argsLooked = 0
       } catch { /* read again as a whole at the end, where a fault counts */ }
     }
     for (const k of ['content', 'thinking'] as const) {
       if (this.said[k].length - this.looked[k] < LOOK_EVERY) continue
       this.looked[k] = this.said[k].length
       if (beforeRepeats(this.said[k].slice(-LOOK_AT)) !== null) this.circles = true
+    }
+    if (this.args.length - this.argsLooked >= LOOK_EVERY) {
+      this.argsLooked = this.args.length
+      if (callInCircles(this.args.slice(-LOOK_AT))) this.circles = true
     }
     return this.circles
   }
@@ -169,7 +186,7 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
     const calls = (choice!.message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, args: c.function.arguments }))
     return {
       text: choice!.message.content ?? '', toolCalls: calls, finish: calls.length ? 'tool-calls' : FINISH[choice!.finish_reason ?? ''] ?? 'other',
-      tokensIn: body.usage.prompt_tokens, tokensOut: body.usage.completion_tokens, ...(thinking ? { thought: thinking } : {}),
+      tokensIn: body.usage.prompt_tokens, tokensOut: body.usage.completion_tokens, ...(thinking ? { thought: thinking } : {}), ...(watch?.circles ? { circles: true as const } : {}),
     }
   }
 }

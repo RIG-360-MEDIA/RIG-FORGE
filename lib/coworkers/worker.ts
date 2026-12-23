@@ -17,11 +17,15 @@ export interface WorkerConfig {
   lookAtNew?: () => Promise<void>
   /** Small tidying, once an hour. */
   tidy?: () => Promise<void>
+  /** One of several workers of the same program: it only runs jobs, and leaves the rest to the first one. */
+  jobsOnly?: boolean
   /** Called when one part fails; the worker goes on with the rest. */
   onError?: (part: string, error: unknown) => void
 }
 
 const SWEEP_EVERY_MS = 30_000
+/** Jobs whose approved actions are carried out at the same time. One slow upload must not hold up a colleague's mail. */
+const JOBS_IN_HAND = 6
 
 export class Worker {
   private lastSweep = 0
@@ -30,27 +34,44 @@ export class Worker {
 
   constructor(private readonly cfg: WorkerConfig, private readonly now: () => number = Date.now) {}
 
-  /** One round. Returns true when it found something to do. */
+  /** By job, because what the person agreed to together happens in the order it was asked. */
+  private readonly inHand = new Map<string, Promise<void>>()
+
+  /** One round of everything, one after the other. The program itself uses keepGoing. */
   async tick(): Promise<boolean> {
-    if (this.now() - this.lastSweep >= SWEEP_EVERY_MS) {
-      this.lastSweep = this.now()
-      await this.sweep()
-    }
-    const approved = await this.carryOut()
-    const ran = await this.guard('run', () => this.cfg.runner.runOne())
-    return approved > 0 || ran !== null
+    await this.chores()
+    const approved = await this.answers()
+    await Promise.all(this.inHand.values())
+    return (await this.jobs()) || approved
   }
 
-  /** Approved actions. Each runs once, whoever else is trying: the gate decides. */
-  private async carryOut(): Promise<number> {
+  private jobs = async (): Promise<boolean> => (await this.guard('run', () => this.cfg.runner.runOne())) !== null
+
+  private chores = async (): Promise<boolean> => {
+    if (this.now() - this.lastSweep < SWEEP_EVERY_MS) return false
+    this.lastSweep = this.now()
+    await this.sweep()
+    return false
+  }
+
+  /** Starts what people said yes to. Each action runs once, whoever else is trying: the gate decides. */
+  private answers = async (): Promise<boolean> => {
+    if (this.inHand.size >= JOBS_IN_HAND) return false
     const rows = await this.guard('find approved', () =>
-      this.cfg.db.tx((q) => q<{ id: string; organizationId: string }>(`SELECT "id","organizationId" FROM "CoworkerAction" WHERE "status" = 'approved' ORDER BY "approvedAt", "id" LIMIT 20`)),
+      this.cfg.db.tx((q) => q<{ id: string; organizationId: string; jobId: string }>(
+        `SELECT "id","organizationId","jobId" FROM "CoworkerAction" WHERE "status" = 'approved' AND NOT "jobId" = ANY($1::text[]) ORDER BY "approvedAt", "createdAt", "id" LIMIT 100`, [...this.inHand.keys()])),
     )
-    for (const a of rows ?? []) {
+    const byJob = new Map<string, Array<{ id: string; organizationId: string }>>()
+    for (const a of rows ?? []) byJob.set(a.jobId, [...(byJob.get(a.jobId) ?? []), a])
+    for (const [jobId, actions] of [...byJob].slice(0, JOBS_IN_HAND - this.inHand.size)) this.inHand.set(jobId, this.carryOut(actions).finally(() => this.inHand.delete(jobId)))
+    return byJob.size > 0
+  }
+
+  private async carryOut(actions: ReadonlyArray<{ id: string; organizationId: string }>): Promise<void> {
+    for (const a of actions) {
       await this.guard('carry out', () => this.cfg.gate.executeApproved(a.organizationId, a.id))
       await this.guard('wake', () => this.cfg.runner.wakeAfterAnswer(a.organizationId, a.id))
     }
-    return rows?.length ?? 0
   }
 
   private async sweep(): Promise<void> {
@@ -64,7 +85,8 @@ export class Worker {
     await this.guard('look again', () => this.cfg.gate.lookAgain())
     const orgs = await this.guard('find firms', () =>
       this.cfg.db.tx((q) => q<{ o: string }>(`SELECT DISTINCT "organizationId" AS o FROM "CoworkerJob" WHERE "status" IN ('queued','working','waiting')
-         UNION SELECT "organizationId" FROM "CoworkerAction" WHERE "undoes" IS NOT NULL AND "status" IN ('waiting','approved','running')`)),
+         UNION SELECT "organizationId" FROM "CoworkerAction" WHERE "status" IN ('waiting','approved','running')
+         UNION SELECT "organizationId" FROM "CoworkerModelCall" WHERE "status" = 'running'`)),
     )
     for (const { o } of orgs ?? []) {
       await this.guard('sweep gate', () => this.cfg.gate.sweep(o))
@@ -86,7 +108,12 @@ export class Worker {
     this.stopping = true
   }
 
+  /** Jobs, answers and chores each go at their own pace: a long job must not keep an approved mail waiting. */
   async keepGoing(idleMs = 1000): Promise<void> {
-    while (!this.stopping) if (!(await this.tick())) await new Promise((r) => setTimeout(r, idleMs))
+    const loop = async (part: () => Promise<boolean>): Promise<void> => {
+      while (!this.stopping) if (!(await part())) await new Promise((r) => setTimeout(r, idleMs))
+    }
+    await Promise.all((this.cfg.jobsOnly ? [this.jobs] : [this.jobs, this.answers, this.chores]).map(loop))
+    await Promise.all(this.inHand.values())
   }
 }

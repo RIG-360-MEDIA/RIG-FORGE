@@ -18,12 +18,13 @@ import { fits, type JobMode } from './job-mode'
 import { standingNote } from './standing'
 import { withFixedReads } from './fixed-reads'
 import { keepOutcome } from './standing-outcome'
+import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
-import { firstWords, needsTitle, readTitle, titleAsk } from './title'
+import { firstWords, needsTitle, readTitle, titleAsk, TITLE_KEY } from './title'
 import { asData, DEFAULT_ROOM, REASONS } from './words'
 
 export { stopJob }
@@ -55,11 +56,13 @@ export interface RunnerConfig {
   watchMs?: number
 }
 
-type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
-const MAX_RUNS = 200
+/** Runs in a row that brought nothing: no step, no answer of the model, no message. A talk of months has many runs, and each of them brings something. */
+const MAX_IDLE_RUNS = 60
 const RETRY_STEP_MS = 2_000
+const TITLE_WAIT_MS = 60_000
 
 const WATCH_MS = 2_000
 /** When the model is away: after half a minute, then a little later each time, for one day. */
@@ -96,14 +99,15 @@ export class Runner {
       await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
       await this.cfg.door.closeInterrupted(job.organizationId, job.id)
       const result = await this.engine(job, stop.signal)
-      if (!job.parentJobId && job.title === null) await this.title(job, stop.signal)
       await this.finish(job, claim, result)
+      // After the person has the answer: they never wait for a title. What Forge starts by itself has a good one already.
+      if (!job.parentJobId && job.standing === null && job.titleBy !== 'person' && job.titleBy !== 'model' && result.state !== 'later' && result.state !== 'blocked') await this.title(job).catch((e) => this.cfg.onError?.(job.id, e))
     } catch (error) {
       // Something broke on our side (database, bug). It is tried again soon, a little later each time. If even this
       // note cannot be written, the job runs again when its claim ends.
       this.cfg.onError?.(job.id, error)
       clearInterval(beat)
-      await this.renew(job, claim, Math.min(this.leaseMs, job.runs * RETRY_STEP_MS)).catch(() => {})
+      await this.renew(job, claim, Math.min(this.leaseMs, (job.idleRuns + 1) * RETRY_STEP_MS)).catch(() => {})
       return job.id
     } finally {
       clearInterval(beat)
@@ -133,17 +137,22 @@ export class Runner {
         now, this.cfg.perUser ?? 3,
       )
       if (!job) return null
-      if (job.runs - job.awayRuns >= MAX_RUNS) {
+      const [m] = await q<{ n: number }>(
+        `SELECT ((SELECT count(*) + count("finishedAt") FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2) + (SELECT count(*) FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done')
+           + (SELECT count(*) FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2))::int AS n`, job.organizationId, job.id)
+      const mark = m?.n ?? 0
+      const idleRuns = job.runs > 0 && mark === job.runMark ? job.idleRuns + 1 : 0
+      if (idleRuns >= MAX_IDLE_RUNS) {
         await this.end(q, job, 'failed', 'It had to be restarted too many times.', null)
         return null
       }
       const runs = job.runs + 1
       await q(
-        `UPDATE "CoworkerJob" SET "status" = 'working', "runs" = $3::int, "leaseBy" = $4, "leaseUntil" = $5::timestamptz, "lastRunAt" = $6::timestamptz, "updatedAt" = $6::timestamptz
+        `UPDATE "CoworkerJob" SET "status" = 'working', "runs" = $3::int, "leaseBy" = $4, "leaseUntil" = $5::timestamptz, "lastRunAt" = $6::timestamptz, "updatedAt" = $6::timestamptz, "idleRuns" = $7::int, "runMark" = $8::int
          WHERE "organizationId" = $1 AND "id" = $2`,
-        job.organizationId, job.id, runs, `${this.name}:${runs}`, new Date(this.now() + this.leaseMs).toISOString(), now,
+        job.organizationId, job.id, runs, `${this.name}:${runs}`, new Date(this.now() + this.leaseMs).toISOString(), now, idleRuns, mark,
       )
-      return { ...job, runs }
+      return { ...job, runs, idleRuns }
     })
   }
 
@@ -164,16 +173,25 @@ export class Runner {
     const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId)
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
-    const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
+    // The run stands in every ticket: a run that lost the job, and does not know it yet, starts nothing more.
+    const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id, run: job.runs }
+    const contextTokens = await this.room(job)
+    const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
+      instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
+    }, new Date(this.now())))
     const input: EngineInput = {
-      instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)),
-      shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
+      ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null,
       more: methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
-      askModel: (key, ask) => this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask, 'coworker', signal),
+      askModel: async (key, ask) => {
+        const said = await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask, 'coworker', signal)
+        if (said.ok && said.movedFrom) await this.sayMoved(job, said.movedFrom, said.modelId)
+        // Somebody else is just asking the same: the answer will be there on the next run. Never a reason to fail.
+        return !said.ok && said.why === 'still-running' ? { ...said, why: 'model-away' as const } : said
+      },
       act: (requestKey, tool, action, args, onlyAsk) => this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args, onlyAsk, signal }),
       hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
       keepLimits: (limits) => this.cfg.db.tx(async (q) => keepLimits(q, job.organizationId, (await rootJob(q, job.organizationId, job.id)) ?? job.id, limits, new Date(this.now()))),
@@ -183,12 +201,23 @@ export class Runner {
     })
   }
 
-  /** Once, after its first stretch of work, so the person's answer never waits for it at the start. Without a usable one, the first words are the title. */
-  private async title(job: Job, signal: AbortSignal): Promise<void> {
+  /** The first words are its title from the start (see start.ts). A better one is made once, after its first stretch of work. The person's own is never written over. */
+  private async title(job: Job): Promise<void> {
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
-    const made = needsTitle(job.goal) ? readTitle(await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), 'title', titleAsk(job.goal), 'coworker', signal)) : null
-    if (signal.aborted) return
-    await this.cfg.db.tx((q) => q(`UPDATE "CoworkerJob" SET "title" = $3, "titleBy" = $4 WHERE "organizationId" = $1 AND "id" = $2 AND "title" IS NULL`, job.organizationId, job.id, made ?? firstWords(job.goal), made ? 'model' : 'words'))
+    const made = needsTitle(job.goal) ? readTitle(await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), TITLE_KEY, titleAsk(job.goal), 'coworker', AbortSignal.timeout(TITLE_WAIT_MS))) : null
+    if (made === null && job.title !== null) return
+    await this.cfg.db.tx((q) => q(`UPDATE "CoworkerJob" SET "title" = $3, "titleBy" = $4 WHERE "organizationId" = $1 AND "id" = $2 AND "titleBy" IS DISTINCT FROM 'person'`, job.organizationId, job.id, made ?? firstWords(job.goal), made ? 'model' : 'words'))
+  }
+
+  /** The person chose a model and another one answers now: they read that in the talk, once until it changes. */
+  private async sayMoved(job: Job, from: string, to: string): Promise<void> {
+    await this.cfg.db.tx(async (q) => {
+      const rows = await q<{ id: string; name: string }>(`SELECT DISTINCT ON ("id") "id","name" FROM "CoworkerModel" WHERE "id" = ANY($2::text[]) AND "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC`, job.organizationId, [from, to])
+      const name = (id: string): string => rows.find((m) => m.id === id)?.name ?? id
+      const text = `${name(from)} does not answer now. ${name(to)} goes on in its place.`
+      const [last] = await q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'note' ORDER BY "seq" DESC LIMIT 1`, job.organizationId, job.id)
+      if (last?.text !== text) await addMessage(q, job.organizationId, job.id, 'note', text, null, new Date(this.now()))
+    })
   }
 
   /** How much the job's model reads at once. Fixed at the first run: a second run must shorten the talk at the same places. */
@@ -240,6 +269,7 @@ export class Runner {
         await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
         if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, new Date(this.now()), answer)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
+        await q(`UPDATE "CoworkerJob" SET "shownBy" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, r.state === 'done' && r.shownBy ? JSON.stringify(r.shownBy) : null)
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)
       }
       if (r.state === 'blocked') return this.end(q, mine, 'failed', r.message, null)
@@ -264,7 +294,7 @@ export class Runner {
     if (now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
     const tries = again ? job.awayTries : 0
     await q(
-      `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = 'waiting-for-model', "leaseBy" = NULL, "leaseUntil" = NULL, "awaySince" = $3::timestamptz, "awayTries" = $4::int, "awayRuns" = "awayRuns" + 1, "notBefore" = $5::timestamptz, "updatedAt" = $6::timestamptz
+      `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = 'waiting-for-model', "leaseBy" = NULL, "leaseUntil" = NULL, "awaySince" = $3::timestamptz, "awayTries" = $4::int, "idleRuns" = GREATEST(0, "idleRuns" - 1), "notBefore" = $5::timestamptz, "updatedAt" = $6::timestamptz
        WHERE "organizationId" = $1 AND "id" = $2`,
       job.organizationId, job.id, since.toISOString(), tries + 1, new Date(now.getTime() + AWAY_STEPS_MS[Math.min(tries, AWAY_STEPS_MS.length - 1)]!).toISOString(), now.toISOString(),
     )

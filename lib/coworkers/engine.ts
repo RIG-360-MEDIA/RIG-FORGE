@@ -5,7 +5,7 @@
  * or a day's wait for a yes, it arrives at the same point without doing or paying for anything twice. For that
  * to hold, nothing here may depend on the time, chance or anything outside its input and those stored answers.
  */
-import { falseClaims, type Ran } from './claims'
+import { falseClaims, type Kind, kindOf, kindOfEnd, peopleIn, type Ran, reached } from './claims'
 import { nowhereLine, ReadFigures, unsourced, type Unsourced } from './figures'
 import { asksAll, Coverage, saysAll, typedAddresses, type Thing } from './coverage'
 import { MANY, MANY_FROM, MANY_TOOL, type ManyGot, manyResult, MOST_CALLS, readManyAsk, shareOf } from './many'
@@ -17,11 +17,12 @@ import type { Think } from './model-settings'
 import { impossibleSteps, openSteps, planAfter, planNote, proofIn, type Plan } from './plan'
 import { beforeRepeats, likelyName, parseArgs, shapeArgs, shortSchema, tidyReply } from './repair'
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
+import { wrongScript } from './script'
 import { holdsCutNote } from './short-details'
 import { OPEN_TOOL, ToolShelf, type Shelf } from './tool-shelf'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
-import { asData, askedNote, awayLine, CALL_CUT, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, lastWordsAsk, MISSING_ASK, missingNote, ownLastWords, personsWords, readable, REASONS, shownFor, shownParts, sortedJson, stamp, toModelName, helperAsks, stepsNote, stillWorking, unprovedLine, youAnswered } from './words'
+import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, closingCheck, DEFAULT_ROOM, describe, FINISH, FINDING_FIRST, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, toModelName, helperAsks, stepsNote, stillWorking, unprovedLine, youAnswered } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -35,10 +36,14 @@ export interface EngineTool {
   title?: string
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed'; /** The person took it back. */ undone?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed'; /** The person took it back. */ undone?: boolean; /** They put it back again after that. */ again?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+
+/** How a coworker was set up from this place of its talk on: a tool was connected, or Forge was updated, while the job was there. */
+export interface LaterSetup { from: number; instructions: string; tools: readonly EngineTool[]; shelf?: Shelf }
 
 export interface EngineInput {
   instructions: string
+  later?: readonly LaterSetup[]
   /** What the person asked, or the brief of the coworker that asked for help. */
   goal: string
   /** What Forge adds to it: ways of working, what is remembered, the files. */
@@ -81,7 +86,7 @@ export interface EngineDoors {
 }
 
 export type EngineResult =
-  | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Something that was asked is not done. */ left?: true }
+  | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Something that was asked is not done. */ left?: true; /** Which step shows which line of "finished when". */ shownBy?: Array<{ what: string; step: string }> }
   | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true }
   | { state: 'waiting-helper'; jobIds: string[] }
   | { state: 'later'; why: 'model-away' }
@@ -100,6 +105,12 @@ const NOT_KNOWN = /^\W*(?:sorry\W+)?(?:i|we)\s+(?:do\s+not|don.?t|cannot|can.?t)
 const MAX_TURNS = 60
 const MAX_ANSWER = 8000
 const EMPTY_LIMIT = 2
+/** Text this long beside a call is a finding, not a remark: the person should not have to wait for it until the end. */
+const LONG_WORDS = 500
+/** Rounds of nothing but reading before it is asked to write down what it knows. */
+const READ_ROUNDS = 8
+/** How often a stretch that still brings something new may go on, and for how many rounds. */
+const LONGER = { times: 2, rounds: 30 }
 const MAX_CHECKS = 2
 const MAX_PIECES = 4
 const SIDE_BY_SIDE = 4
@@ -128,7 +139,7 @@ const before = (turn: number): number => turn * 2
 const between = (turn: number): number => turn * 2 + 1
 
 interface Step extends Ran { step: string; about: string; why: string | null }
-interface StepOut { line: Line; helper?: string; waiting?: string[]; end?: EngineResult; note?: () => string | null; at?: string; /** The same with less of the result shown. */ shorter?: (shown: number) => StepOut }
+interface StepOut { line: Line; /** For the record of the job. */ did?: Step; helper?: string; waiting?: string[]; end?: EngineResult; note?: () => string | null; at?: string; /** The same with less of the result shown. */ shorter?: (shown: number) => StepOut }
 type Call = ModelReply['toolCalls'][number]
 
 /** The model is away while something was asked in passing. The job waits and does the same again. */
@@ -137,20 +148,20 @@ class ModelAway extends Error {}
 export const runEngine = (input: EngineInput, doors: EngineDoors): Promise<EngineResult> => new Run(input, doors).go().catch((e: unknown): EngineResult => { if (e instanceof ModelAway) return { state: 'later', why: 'model-away' }; throw e })
 
 class Run {
-  private readonly byName: ReadonlyMap<string, EngineTool>
-  private readonly shelf: ToolShelf<EngineTool>
-  private readonly opener: ReturnType<ToolShelf<EngineTool>['opener']>
+  private byName!: ReadonlyMap<string, EngineTool>
+  private shelf!: ToolShelf<EngineTool>
+  private opener!: ReturnType<ToolShelf<EngineTool>['opener']>
   private readonly finish: ReturnType<typeof finishTool>
   /** Once the plan says when the job is finished. */
   private readonly finishWithProof: ReturnType<typeof finishTool>
   /** Every name it may call, also of tools that are put away: a stored answer must be read the same way each time. */
-  private readonly names: string[]
-  private readonly head: Line[]
+  private names!: string[]
+  private head: Line[]
   private readonly most: number
   /** How far the model's own count is from our guess. Learned from its answers, which are stored, so a second run learns the same. */
   private scale = 1
   private readonly answerRoom: number
-  private readonly canRead: boolean
+  private canRead!: boolean
   private readonly shown: number
   /** Everything the model was ever given: a typed call that stands in it is a quote and never runs. */
   private readonly given: string[]
@@ -163,6 +174,21 @@ class Run {
   private toldUnread: string | null = null
   private checks = 0
   private left: number
+  /** Rounds in this stretch, counted from the person's last words. */
+  private rounds: number
+  private longer = 0
+  /** How many more steps the job as a whole had after its last one. */
+  private jobLeft: number | null = null
+  /** Where the steps after the person's last words begin. */
+  private since = 0
+  /** What was done in this turn before the call at hand. */
+  private now: Step[] = []
+  /** Rounds in a row that only read. */
+  private reads = 0
+  /** Until where the person knows what was found. */
+  private toldTo = 0
+  private toldFinding = false
+  private toldScript = false
   private pieces: string[] = []
   /** The newest text meant for the person, in case the model only says "finished" after the check. */
   private answer = ''
@@ -197,14 +223,10 @@ class Run {
   private free = 0
 
   constructor(private readonly input: EngineInput, private readonly doors: EngineDoors) {
-    this.byName = new Map(input.tools.map((t) => [toModelName(t.gateName), t]))
-    this.shelf = new ToolShelf(input.tools, input.shelf)
-    this.opener = this.shelf.opener(toModelName)
     this.finish = finishTool(input.give ?? [], input.from === 'coworker')
     this.finishWithProof = finishTool(input.give ?? [], input.from === 'coworker', true)
-    this.names = input.tools.length > 0 ? [...this.byName.keys(), this.finish.name, OPEN, MANY_TOOL] : []
-    this.canRead = this.byName.has('results__read')
-    this.left = input.maxTurns ?? MAX_TURNS
+    this.useTools(input.tools, input.shelf)
+    this.rounds = this.left = input.maxTurns ?? MAX_TURNS
     this.told = input.askedAt?.getTime() ?? 0
     const helper = input.from === 'coworker'
     const goal = `${helper ? 'This task comes from the coworker who leads this job, not from the person.\n\n' : ''}${input.goal}${input.more ?? ''}${input.askedAt ? `\n\n(Written on ${stamp(input.askedAt)}.)` : ''}`
@@ -212,7 +234,7 @@ class Run {
     this.limits = [...(input.brought?.limits ?? [])]
     this.cover.give([...(input.files ?? []), ...(input.brought?.files ?? []), ...pagesIn(input.goal)])
     this.head = [
-      { m: { role: 'system', text: [HOUSE_RULES, ...(input.tools.length > 0 ? [HOW_TO_WORK] : []), input.instructions].join('\n\n') } },
+      this.rules(input),
       { m: { role: 'user', text: goal } },
       ...(input.brought?.said.length ? [{ m: { role: 'user' as const, text: personsWords(input.brought.said) } }] : []),
     ]
@@ -225,9 +247,36 @@ class Run {
     this.offerMany()
   }
 
+  private rules = (s: Pick<EngineInput, 'instructions' | 'tools'>): Line => ({ m: { role: 'system', text: [HOUSE_RULES, ...(s.tools.length > 0 ? [HOW_TO_WORK] : []), s.instructions].join('\n\n') } })
+
+  private useTools(tools: readonly EngineTool[], shelf?: Shelf): void {
+    const was = this.shelf as ToolShelf<EngineTool> | undefined
+    this.byName = new Map(tools.map((t) => [toModelName(t.gateName), t]))
+    this.shelf = new ToolShelf(tools, shelf)
+    if (was) this.shelf.carryOn(was)
+    this.opener = this.shelf.opener(toModelName)
+    this.names = tools.length > 0 ? [...this.byName.keys(), this.finish.name, OPEN, MANY_TOOL] : []
+    this.canRead = this.byName.has('results__read')
+  }
+
+  /** Changes only between two turns, at a place that is kept with the job, so a second run changes at the same one. */
+  private setUp(place: number): void {
+    for (const s of (this.input.later ?? []).filter((l) => l.from <= place && l.from > this.setUpTo)) {
+      const [had, has] = [[...this.byName.keys()], s.tools.map((t) => toModelName(t.gateName))]
+      this.useTools(s.tools, s.shelf)
+      const rules = this.rules(s)
+      this.head = [rules, ...this.head.slice(1)]
+      this.given.push(rules.m.text)
+      const [came, gone] = [has.filter((n) => !had.includes(n)), had.filter((n) => !has.includes(n))]
+      if (came.length + gone.length > 0) this.forge(newTools(came.slice(0, 20), gone.slice(0, 20)))
+    }
+    this.setUpTo = Math.max(this.setUpTo, place)
+  }
+  private setUpTo = 0
+
   /** What the model sees now. New ones come at the end. */
   private get tools(): Array<{ name: string; description: string; parameters: Record<string, unknown> }> {
-    if (this.input.tools.length === 0) return []
+    if (this.byName.size === 0) return []
     const own = this.shelf.shown.map((t) => ({ name: toModelName(t.gateName), description: t.description, parameters: t.parameters }))
     return [this.plan?.finishedWhen ? this.finishWithProof : this.finish, ...(this.opener ? [this.opener] : []), ...own, ...(this.many ? [MANY] : [])]
   }
@@ -240,8 +289,7 @@ class Run {
     // After a result only. What Forge or the person said last must stay the last word.
     const last = this.lines.at(-1)
     const result = last !== undefined && (last.step !== undefined || last.m.role === 'tool')
-    const all = this.input.maxTurns ?? MAX_TURNS
-    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker')] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(all - this.left, all)] : [])].filter(Boolean).join('\n\n')
+    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker')] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.jobLeft)] : [])].filter(Boolean).join('\n\n')
   }
 
   /** Finds the limits in what the person wrote. The word list always looks; in a long message the model looks too. */
@@ -279,6 +327,14 @@ class Run {
   }
 
   private async turn(turn: number): Promise<EngineResult | null> {
+    this.setUp(before(turn))
+    if (this.left <= 0 && this.longer < LONGER.times && this.watch.gained * 3 >= this.rounds) {
+      // It is long, but it still finds new things: ending it here would throw good work away.
+      this.longer += 1
+      this.watch.gained = 0
+      this.rounds = this.left = LONGER.rounds
+      this.forge(GO_ON_LONGER)
+    }
     if (this.left > 0) await this.hear(before(turn), null)
     else {
       const end = await this.stop(turn - 1, 'too-many-turns')
@@ -298,6 +354,13 @@ class Run {
     }
     if (!said.ok) return notAnswered(said)
     const reply = tidyReply(said.reply, this.names, this.given)
+    if (said.reply.circles && reply.text.trim() === '' && reply.toolCalls.length === 0) {
+      this.own('')
+      this.think = 'light'
+      this.strong = true
+      this.forge(CALL_IN_CIRCLES)
+      return ++this.empty > EMPTY_LIMIT ? this.stop(turn, 'empty-answers') : null
+    }
     const lost = said.reply.finish === 'length' && said.reply.toolCalls.length > reply.toolCalls.length
     const finish = !lost && reply.toolCalls.length === 1 && reply.toolCalls[0]!.name === FINISH_TOOL.name ? reply.toolCalls[0]! : null
     if (finish) return this.finished(turn, reply.text.trim(), finish, reply.thought)
@@ -321,7 +384,7 @@ class Run {
   }
 
   /** Once offered it stays, so the start of the talk does not change again. */
-  private offerMany(): void { this.many ||= this.cover.known.length >= MANY_FROM && this.input.tools.some((t) => t.risk === 'R' && !OWN_READS.test(t.gateName)) }
+  private offerMany(): void { this.many ||= this.cover.known.length >= MANY_FROM && [...this.byName.values()].some((t) => t.risk === 'R' && !OWN_READS.test(t.gateName)) }
   private talk = (): ModelMessage[] => [...this.head, ...this.lines].map((l) => l.m)
   private push(...lines: Line[]): void {
     this.lines = [...this.lines, ...lines]
@@ -342,8 +405,10 @@ class Run {
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
-      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
-      if (s.from || s.news) continue
+      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : s.news!.again ? { ...x, state: 'done', why: null } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
+      if (s.news) continue
+      this.since = this.steps.length
+      if (s.from) continue
       this.owes = this.pending.length > 0
       if (s.drops?.length) this.limits = this.limits.filter((l) => !s.drops!.includes(l))
       else await this.learn(`w${place}${i > 0 ? `n${i}` : ''}`, s.text)
@@ -354,9 +419,13 @@ class Run {
     this.checks = 0
     this.toldUnread = null
     this.toldNowhere = false
+    this.toldFinding = false
+    this.toldScript = false
+    this.reads = 0
+    this.longer = 0
     this.answer = ''
     this.pieces = []
-    this.left = this.input.maxTurns ?? MAX_TURNS
+    this.rounds = this.left = this.input.maxTurns ?? MAX_TURNS
     return true
   }
   /** Asked where the job would end. The messages themselves are read at the start of the next turn. */
@@ -441,11 +510,11 @@ class Run {
       // It only speaks while its helpers work: the person reads that, and their results follow.
       this.owes = false
       goOn('Your coworkers are still working. Their results follow.')
-      await this.doors.tell?.(between(turn), withNotDone(text, [], falseClaims(text, this.steps), nowhereLine(this.nowhere(text))))
+      await this.doors.tell?.(between(turn), withNotDone(text, [], this.untrue(text), nowhereLine(this.nowhere(text))))
       return this.collect(turn, [])
     }
     const open = openSteps(this.plan)
-    const wrong = falseClaims(text, this.steps)
+    const wrong = this.untrue(text)
     const promise = finish === null && this.tools.length > 0 && isPromise(text)
     const did = this.steps.filter(hasEffect)
     const trouble = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName))
@@ -455,33 +524,44 @@ class Run {
     const missing = (this.input.give ?? []).filter((n) => !finish?.values[n])
     const nowhere = this.nowhere([text, ...Object.values(finish?.values ?? {})].join('\n'))
     const unproved = this.unproved()
+    const script = this.toldScript || finish?.giveUp ? null : wrongScript(text, this.asked, this.given)
     // For a helper, what came later is easily forgotten: its task stands at the top.
     const later = this.asked.slice(1)
     const first = this.checks === 0 && ((this.input.from === 'coworker' && later.length > 0) || this.assumed.length > 0 || did.length > 0 || trouble.length > 0 || (this.limits.length > 0 && this.steps.length > 0))
-    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unproved.length > 0 && !this.toldUnproved) || (unread !== null && !this.toldUnread) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
+    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || script !== null || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unproved.length > 0 && !this.toldUnproved) || (unread !== null && !this.toldUnread) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
       this.checks += 1
       this.toldUnread = unread
       this.toldUnproved = unproved.length > 0
+      this.toldScript = script !== null
       this.toldNowhere = nowhere.length > 0
       this.think = 'deep'
       this.answer = text
-      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, unproved: unproved.map((u) => `${u.line}. ${u.what}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
+      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; the record shows ${u.kind.none})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
     const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
     const answer = withNotDone(text, left, wrong, [this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
-    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
+    const shownBy = this.shownBy()
+    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
 
   /** Figures it states that stand in nothing it was given or has read. Without any reading, only rules, rates and prices are asked for a source. */
   private nowhere = (text: string): Unsourced[] => unsourced(text, this.read, this.helpers.size > 0 || this.steps.some((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)))
 
-  /** Lines of "Finished when" for which no step that worked was named. Planning and looking up a method show nothing. */
-  private unproved = (): Array<{ line: number; what: string }> => (this.plan?.finishedWhen ?? []).map((what, i) => ({ line: i + 1, what })).filter(({ line }) => !this.steps.some((s) => s.state === 'done' && !/^(?:plan|skills)\./.test(s.gateName) && s.step.split(' to ').includes(this.proof.get(line) ?? '')))
+  private untrue = (text: string): string[] => falseClaims(text, this.steps, this.since, this.asked.at(-1))
+
+  /** The lines of "finished when", each with the step that shows it. "The mail was sent" is shown by a send and by nothing else; planning and looking up a method show nothing. */
+  private ends = (): Array<{ line: number; what: string; kind: Kind | null; step: string | null }> => (this.plan?.finishedWhen ?? []).map((what, i) => {
+    const [line, kind, named] = [i + 1, kindOfEnd(what), this.proof.get(i + 1) ?? '']
+    const shows = this.steps.some((s) => s.state === 'done' && !/^(?:plan|skills)\./.test(s.gateName) && s.step.split(' to ').includes(named) && (kind === null || kind.holds(s)))
+    return { line, what, kind, step: shows ? named : null }
+  })
+  private unproved = (): Array<{ line: number; what: string; kind: Kind | null }> => this.ends().filter((e) => e.step === null)
+  private shownBy = (): Array<{ what: string; step: string }> => this.ends().flatMap(({ what, step }) => (step === null ? [] : [{ what, step }]))
 
   /** Tools that were never in reach. */
-  private away = (): string | null => awayLine(this.steps, (tool) => this.input.tools.find((t) => t.gateName.startsWith(`${tool}.`))?.title ?? tool)
+  private away = (): string | null => awayLine(this.steps, (tool) => [...this.byName.values(), ...this.input.tools].find((t) => t.gateName.startsWith(`${tool}.`))?.title ?? tool)
 
   /** The job stops, but never without a word: the model says where it stands, or else the record does. */
   private async stop(turn: number, why: StopWhy): Promise<EngineResult | null> {
@@ -491,7 +571,7 @@ class Run {
       if (!said.ok && said.why === 'model-away') return { state: 'later', why: 'model-away' }
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }
-    const wrong = words ? falseClaims(words, this.steps) : []
+    const wrong = words ? this.untrue(words) : []
     const answer = words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away(), nowhereLine(this.nowhere(words))].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
     if (!(await this.willHear(turn, answer))) return { state: 'stopped', why, answer, place: before(turn + 1) }
     this.own(answer)
@@ -506,6 +586,10 @@ class Run {
     const calls = reply.toolCalls.map((c, i) => ({ ...c, id: `t${turn}c${i}` }))
     this.push({ m: { role: 'assistant', text: reply.text, toolCalls: calls, ...(reply.thought ? { thought: reply.thought } : {}) } })
     if (await this.steered(turn, calls)) return null
+    if (reply.text.trim().length >= LONG_WORDS) await this.saidBeside(turn, reply.text)
+    const read = calls.every((c) => { const t = this.byName.get(c.name); return c.name === MANY_TOOL || (t?.risk === 'R' && !OWN_READS.test(t.gateName)) })
+    this.reads = read && reply.text.trim().length < 200 ? this.reads + 1 : 0
+    if (reply.text.trim() !== '') [this.toldTo, this.spokeIn] = [this.steps.length, turn]
     // Calls written as text are a guess at what was meant. With a send among several, that is not good enough.
     if (calls.length > 1 && reply.toolCalls.some((c) => c.id.startsWith('typed')) && calls.some((c) => ['S', 'X'].includes(this.byName.get(c.name)?.risk ?? 'R'))) {
       for (const c of calls) this.push({ m: { role: 'tool', callId: c.id, text: 'Nothing was done. You wrote several calls as text, and one of them sends or deletes. Make each as a real tool call, and the one that sends or deletes by itself.' } })
@@ -516,6 +600,8 @@ class Run {
     // What it chose together with a question was chosen without knowing the answer.
     const question = calls.findIndex((c) => isQuestion(this.byName.get(c.name)?.gateName))
     const first = question < 0 ? calls : calls.slice(0, question + 1)
+    this.now = []
+    this.ticked = new Set()
     for (let i = 0; i < first.length; ) {
       const group = this.group(first, i)
       const got = await together(group.map((c) => this.step(c, turn)))
@@ -526,6 +612,7 @@ class Run {
       if (held.length > 0) await this.saidBeside(turn, reply.text)
       if (held.length > 0) return { state: 'waiting', actionIds: [...held, ...(await this.alsoAsk(first.slice(i + group.length - 1)))], ...(this.byName.get(group[0]!.name)?.gateName === 'team.question' ? { lead: true as const } : {}) }
       outs.push(...got)
+      this.now = outs.flatMap((o) => (o.did ? [o.did] : []))
       i += group.length
     }
     for (const o of this.fitted(outs)) this.take(o)
@@ -533,13 +620,15 @@ class Run {
     const later = await this.collect(turn, outs.flatMap((o) => (o.helper ? [o.helper] : [])))
     if (later) return later
     const stuck = this.watch.verdict()
-    return stuck ? this.stop(turn, stuck) : null
+    if (stuck) return this.stop(turn, stuck)
+    if (this.reads > 0 && this.reads % READ_ROUNDS === 0) this.forge(READ_LONG(this.reads))
+    return null
   }
 
   /** What it wrote beside a question or a card belongs with it: the person must see the finding the question is about. */
   private async saidBeside(turn: number, text: string): Promise<void> {
     if (text.trim() === '' || this.input.from === 'coworker') return
-    await this.doors.tell?.(between(turn), withNotDone(text.trim(), [], falseClaims(text, this.steps)))
+    await this.doors.tell?.(between(turn), withNotDone(text.trim(), [], this.untrue(text)))
   }
 
   /** The results of one turn together take at most a part of the room; the longest give way first. */
@@ -605,6 +694,8 @@ class Run {
     const [toolId, action] = tool.gateName.split('.') as [string, string]
     if (holdsCutNote(args)) return noted('Nothing was done. One of the details is the short form of an old call, with a note of Forge in it, and not the text itself. Write the whole text again.')
     if (toolId === 'plan' && action === 'tick' && !this.plan?.steps[Number((args as { step?: unknown } | null)?.step) - 1]) return noted(this.plan ? `The plan has ${this.plan.steps.length} steps. Give one of those numbers.` : 'There is no plan yet. Make one with plan__set.')
+    const early = this.tooEarly(tool, args, turn)
+    if (early) return noted(early)
     let notes: string[] = []
     // Only for reading and drafting: what a person is asked to say yes to is never touched.
     if (tool.risk === 'R' || tool.risk === 'D') ({ args, notes } = shapeArgs(args, tool.parameters))
@@ -612,6 +703,40 @@ class Run {
     if (answer.status === 'waiting') return { line: line(''), waiting: [answer.actionId] }
     if (isJobStop(answer)) return { line: line(''), end: { state: 'blocked', why: answer.status === 'refused' ? answer.why : answer.status, message: answer.status === 'refused' ? answer.message : 'The job was stopped.' } }
     return this.outcome(call, tool, args, answer, notes)
+  }
+
+  /** A step of the plan is not done because the coworker says so, and a question is of no use to somebody who does not know what was found. */
+  private tooEarly(tool: EngineTool, args: unknown, turn: number): string | null {
+    if (tool.gateName === 'plan.tick' && isRecord(args) && args.state === 'done' && this.plan) {
+      const no = Number(args.step) - 1
+      const what = this.plan.steps[no]?.what ?? ''
+      const wrong = this.notShown(what, this.plan.steps.filter((s, i) => i !== no && (s.state === 'done' || this.ticked.has(i))).map((s) => s.what))
+      if (!wrong) this.ticked.add(no)
+      return wrong
+    }
+    // A new plan may say that a step is done already. That is a tick too.
+    if (tool.gateName === 'plan.set' && isRecord(args) && Array.isArray(args.steps)) {
+      const marked = args.steps.flatMap((s) => (isRecord(s) && s.state === 'done' && typeof s.what === 'string' ? [s.what] : []))
+      return marked.map((what, i) => this.notShown(what, marked.slice(0, i))).find((wrong) => wrong !== null) ?? null
+    }
+    if (tool.gateName !== 'person.ask' || this.toldFinding || this.input.from === 'coworker' || this.spokeIn === turn) return null
+    if (this.steps.slice(this.toldTo).filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).length < 2) return null
+    this.toldFinding = true
+    return FINDING_FIRST
+  }
+  private spokeIn = 0
+  /** Steps marked as done in this round: the plan itself changes only at its end. */
+  private ticked = new Set<number>()
+
+  /** Null when the record shows a step of the kind `what` needs, besides those the `others` already stand for. */
+  private notShown(what: string, others: readonly string[]): string | null {
+    const kind = kindOf(what)
+    if (!kind) return null
+    const shows = [...this.steps, ...this.now].filter((s) => s.state === 'done' && kind.holds(s))
+    const taken = others.filter((o) => kindOf(o)?.none === kind.none).length
+    // One without known addresses may have reached any number of people.
+    if (shows.some((s) => !s.to?.length) || reached(shows) > taken) return null
+    return NOT_SHOWN(what, taken > 0 && shows.length > 0 ? 'fewer such steps than you have marked' : kind.none)
   }
 
   private meant = (name: string): string | null => meantTool(name, [...this.byName].map(([n, t]) => ({ name: n, takes: shortSchema(t.parameters) })))
@@ -650,6 +775,7 @@ class Run {
     const good = rows.filter((r) => r.fault === null).length
     const text = manyResult(rows, share, this.canRead)
     const range = `${got[0]!.w.id} to ${got.at(-1)!.w.id}`
+    this.stepsLeft(got.at(-1)!.answer)
     return {
       line: { m: { role: 'tool', callId: call.id, text }, step: call.id, tool: tool.gateName, range },
       note: () => {
@@ -677,22 +803,27 @@ class Run {
     const [toolId, action] = tool.gateName.split('.') as [string, string]
     const helper = HELP_TOOLS.includes(tool.gateName) && answer.status === 'done' ? String((answer.result as { jobId?: unknown }).jobId) : undefined
     if (helper) this.shelf.need('team.again', 'team.stop')
+    const byPerson = answer.status === 'refused' && answer.why === 'done-by-person'
+    const did: Step = { step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: byPerson ? 'done' : answer.status, about: `${middle(about, 160)}${byPerson ? ' (the person did it)' : ''}`, why: 'why' in answer ? answer.why : null, ...(tool.risk === 'S' ? { to: peopleIn(args) } : {}) }
+    this.stepsLeft(answer)
     if (helper && isRecord(args)) this.helpers.set(helper, { coworker: String(args.coworker), task: middle(String(args.task ?? args.change), 160) })
     return {
       ...(answer.status === 'done' && !helper && tool.gateName !== 'skills.read' ? { shorter: (less: number) => this.outcome(call, tool, args, answer, notes, less) } : {}),
       at: 'at' in answer ? answer.at : undefined,
-      helper,
+      did, helper,
       line: { m: { role: 'tool', callId: call.id, text: helper ? 'Asked. The result will follow.' : text }, step: call.id, tool: tool.gateName, ...(tool.gateName === 'skills.read' && answer.status === 'done' ? { skill: true } : {}) },
       note: () => {
         if (answer.status === 'done') this.count(tool, call.id, args, answer, shown)
-        const byPerson = answer.status === 'refused' && answer.why === 'done-by-person'
-        this.steps.push({ step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: byPerson ? 'done' : answer.status, about: `${middle(about, 160)}${byPerson ? ' (the person did it)' : ''}`, why: 'why' in answer ? answer.why : null })
+        this.steps.push(did)
         if (answer.status === 'refused' && answer.why === 'does-not-fit' && ++this.unfit % 2 === 0) this.strong = true
         if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick'); if (action === 'set' && (this.plan?.steps.length ?? 0) > LONG_PLAN) this.strong = true } return null }
         return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done')
       },
     }
   }
+
+  /** As it was told the first time, so a second run is warned at the same place. */
+  private stepsLeft(a: GateAnswer): void { if ('left' in a && a.left !== undefined) this.jobLeft = a.left }
 
   /** What this job knows that looks like the thing that was not found. Names from files and sites are data. */
   private near(args: unknown): string {
@@ -850,7 +981,7 @@ const notAnswered = (said: DoorAnswer & { ok: false }): EngineResult => (said.wh
  * Refusals about the moment, not about the action. They are not stored, so a second run could get another answer:
  * the run must end here instead of telling the model about it.
  */
-const isJobStop = (a: GateAnswer): boolean => a.status === 'refused' && (/^(job|ticket)-/.test(a.why) || a.why === 'switched-off')
+const isJobStop = (a: GateAnswer): boolean => a.status === 'refused' && (/^(job|ticket)-/.test(a.why) || a.why === 'switched-off' || a.why === 'stopped')
 const outOfSteps = (r: EngineResult): boolean => r.state === 'blocked' && r.why === 'job-out-of-steps'
 const jobStopped = (got: GateAnswer): EngineResult => ({ state: 'blocked', why: got.status === 'refused' ? got.why : got.status, message: got.status === 'refused' ? got.message : 'The job was stopped.' })
 export { REASONS }

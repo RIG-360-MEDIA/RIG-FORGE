@@ -36,6 +36,19 @@ test('no coworker begins with more tools than a small model can choose from, and
   }
 })
 
+test('whom to ask for help is a fixed choice, not a name to guess', () => {
+  let n = 0
+  for (const c of COWORKERS) {
+    const ask = defOf(c, registry).tools.find((t) => t.gateName === 'team.ask')
+    if (!ask || c.asks.length === 0) continue
+    n += 1
+    const field = (ask.parameters as { properties: Record<string, { enum?: string[]; type?: string }> }).properties.coworker!
+    assert.deepEqual(field.enum, c.asks, c.name)
+    assert.equal(field.type, 'string')
+  }
+  assert.ok(n > 0)
+})
+
 test('with any group open the list stays short, and every tool says what it is for', () => {
   // A repeating job has notes for its next run and nobody to ask; an ordinary one the other way round.
   for (const scheduleId of [null, 'a repeating job']) for (const c of COWORKERS) {
@@ -83,6 +96,14 @@ test('groups come at the end, and the one not used for longest goes when there a
   assert.equal(s.openGroup('nope'), null)
   s.need('plan.tick'); s.need('plan.tick')
   assert.equal(names(s).filter((n) => n === 'plan.tick').length, 1)
+})
+
+test('opening a group that is open already moves nothing: a list that moves costs the model its place', () => {
+  const s = new ToolShelf(many, shelf)
+  s.openGroup('c'); s.openGroup('d')
+  const before = names(s)
+  assert.equal(s.openGroup('c')!.was, true)
+  assert.deepEqual(names(s), before)
 })
 
 test('the words for opening name every group and what is in it, and never change', () => {
