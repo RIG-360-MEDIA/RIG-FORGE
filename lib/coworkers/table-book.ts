@@ -3,7 +3,7 @@ import { exactLess, exactTimes } from './exact'
 import { columnName, type Cell, type Sheet } from './sheet-math'
 import { figure, isTotalRow } from './table-check'
 import type { Table, Value } from './table-parts'
-import { col, word } from './table-work'
+import { col, NoColumn, word } from './table-work'
 
 export interface SheetPlan { table: Table; name: string; columns: readonly string[]; amount: { quantity: string; rate: string; amount: string } | null; totals: readonly string[]; by: string | null }
 /** The Indian way: 12,34,567.00. Excel knows no such style by itself, so it is spelled out. */
@@ -22,7 +22,19 @@ export function bookOf(plans: readonly SheetPlan[]): { sheets: Sheet[]; styled: 
 }
 export const styleKey = (sheet: number, r: number, c: number): string => `${sheet} ${r} ${c}`
 
-function one(p: SheetPlan, at: number, styled: Set<string>, notes: string[]): Sheet[] {
+/** Quotes often give only quantity and rate. The amount then gets a column of its own at the end. */
+function withAmount(p: SheetPlan): SheetPlan {
+  const want = p.amount?.amount
+  if (want === undefined) return p
+  try { col(p.table, want); return p } catch (e) {
+    if (!(e instanceof NoColumn)) throw e
+    const table = { ...p.table, columns: [...p.table.columns, want], rows: p.table.rows.map((r) => ({ ...r, cells: [...p.table.columns.map((_, k) => r.cells[k] ?? null), null] })) }
+    return { ...p, table, columns: p.columns.length > 0 && !p.columns.includes(want) ? [...p.columns, want] : p.columns }
+  }
+}
+
+function one(asked: SheetPlan, at: number, styled: Set<string>, notes: string[]): Sheet[] {
+  const p = withAmount(asked)
   const { table: t } = p
   const names = p.columns.length > 0 ? p.columns.map((c) => t.columns[col(t, c)]!) : [...t.columns]
   const ks = names.map((c) => col(t, c))

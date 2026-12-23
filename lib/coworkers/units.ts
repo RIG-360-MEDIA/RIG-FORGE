@@ -1,10 +1,10 @@
-/** Units as they are written in bills of quantities: "Sq.M", "sqm" and "m²" are one unit, "sft" is another. */
+/** Units as they are written in bills of quantities: "Sq.M", "sqm" and "m²" are one unit, "sft" is another. "MT" is not here on purpose: some mean metric tonne, some metre. */
 const SAME: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['m²', ['m2', 'sqm', 'sqmt', 'sqmtr', 'sqmtrs', 'sqmeter', 'sqmeters', 'sqmetre', 'sqmetres', 'squaremeter', 'squaremetre', 'squaremeters', 'squaremetres', 'smt', 'वर्गमीटर', 'वर्गमी']],
   ['sq ft', ['sqft', 'sft', 'ft2', 'sqfeet', 'squarefeet', 'squarefoot', 'वर्गफुट', 'वर्गफीट']],
-  ['m³', ['m3', 'cum', 'cumt', 'cumtr', 'cumec', 'cubicmeter', 'cubicmetre', 'cubicmeters', 'cubicmetres', 'cmt', 'घनमीटर', 'घनमी']],
+  ['m³', ['m3', 'cum', 'cumt', 'cumtr', 'cubicmeter', 'cubicmetre', 'cubicmeters', 'cubicmetres', 'cmt', 'घनमीटर', 'घनमी']],
   ['cu ft', ['cuft', 'cft', 'ft3', 'cubicfeet', 'cubicfoot', 'घनफुट', 'घनफीट']],
-  ['m', ['m', 'mtr', 'mtrs', 'mt', 'rmt', 'rm', 'rmtr', 'runningmeter', 'runningmetre', 'meter', 'metre', 'meters', 'metres', 'lm', 'मीटर', 'मी']],
+  ['m', ['m', 'mtr', 'mtrs', 'rmt', 'rm', 'rmtr', 'runningmeter', 'runningmetre', 'meter', 'metre', 'meters', 'metres', 'lm', 'मीटर', 'मी']],
   ['ft', ['ft', 'rft', 'feet', 'foot', 'runningfeet', 'फुट', 'फीट']],
   ['mm', ['mm']], ['cm', ['cm']], ['km', ['km', 'kms']],
   ['kg', ['kg', 'kgs', 'kilogram', 'kilograms', 'किलो', 'किग्रा']], ['quintal', ['qtl', 'quintal', 'quintals', 'qntl', 'क्विंटल']], ['tonne', ['mton', 'metricton', 'ton', 'tons', 'tonne', 'tonnes', 'tn', 'टन']],

@@ -136,3 +136,9 @@ test('several quotes under one another, each with its own names for the columns'
   assert.deepEqual([s.columns, ...cells(s)], [['From', 'Item', 'Amount', 'Unit'], ['Asha Traders', 'Tiles', 100, null], ['Bose & Co', 'Paint', '2,000', null]])
   assert.match(s.notes.join('\n'), /Left out of "Asha Traders"[^]*"Asha Traders" has no column "Unit"|"Asha Traders" has no column "Unit"[^]*Left out/)
 })
+
+test('"MT" is no metre and "cumec" is no volume: what is not sure stays as it is written', () => {
+  assert.deepEqual(['MT', 'cumec', 'M.Ton', 'Sq. M', 'S.Ft', 'प्रति वर्ग मीटर'].map(unitOf).slice(0, 5), [null, null, 'tonne', 'm²', 'sq ft'])
+  const t = T(['Item', 'Unit', 'Qty', 'Rate'], ['Steel', 'MT', 2, 60000], ['Steel', 'm', 3, 60000])
+  assert.match(looked(t, { item: 'Item', unit: 'Unit', quantity: 'Qty', rate: 'Rate', amount: null }).wrong[0]!.what, /in mt in row 2 and in m here/)
+})

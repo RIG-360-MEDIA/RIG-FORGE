@@ -151,7 +151,7 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
           name: z.string().min(1).max(120).describe('Name for the new file'),
           sheets: z.array(z.strictObject({
             table: id, name: sheetName, columns: z.array(column).max(40).describe('Which columns, in this order. Empty for all'),
-            amount: z.strictObject({ quantity: column, rate: column, amount: column }).nullable().describe('Makes each amount a formula. Null if there is none'),
+            amount: z.strictObject({ quantity: column, rate: column, amount: column }).nullable().describe('Makes each amount a formula. The amount may be a new column. Null if there is none'),
             totals: z.array(column).max(10).describe('Columns to add up at the end'), by: column.nullable().describe('Also a sheet with the sums for each value of this column, such as each supplier'),
           })).min(1).max(10),
         }).refine((a) => new Set(a.sheets.map((s) => s.name.toLowerCase())).size === a.sheets.length, 'two sheets have the same name'),
