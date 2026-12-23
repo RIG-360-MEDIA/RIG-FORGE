@@ -15,7 +15,7 @@ export interface Coworker {
 }
 
 /** Memory and company knowledge, for everyone. */
-const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'pictures.*'] as const
+const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'pictures.*', 'watch.news'] as const
 /** How every coworker works: its plan, reading long results again, reaching the person, and asking back when another coworker gave the task. */
 export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'review.look'] as const
 /** Done by the engine itself, never the model's to call. */
@@ -24,7 +24,7 @@ const INSIDE = ['team.collect', 'team.answer', 'review.look']
 const HEAD: Coworker = {
   id: 'w01', name: 'Head', does: 'Plans the work, shares it out and checks it',
   instructions: 'You are the head coworker. Do simple things yourself. Give a part to a specialist only when it needs their tools or can be done on its own at the same time as other parts. They see nothing of this talk: put what they must know, the file ids and how you will check it in the call. Two coworkers never change the same thing. Check what comes back against that; if it falls short, send it back once with what to change. You write the final answer.',
-  tools: ['math.sum', 'web.*', 'files.*', 'team.*', ...OWN, 'schedules.*', 'coworkers.*', 'added.*'], asks: ['w02', 'w03', 'w04', 'w05', 'w06', 'w07', 'w08', 'w09', 'w10', 'w11'],
+  tools: ['math.sum', 'web.*', 'files.*', 'team.*', ...OWN, 'schedules.*', 'watch.*', 'coworkers.*', 'added.*'], asks: ['w02', 'w03', 'w04', 'w05', 'w06', 'w07', 'w08', 'w09', 'w10', 'w11'],
 }
 const SPECIALISTS: readonly Coworker[] = [
   { id: 'w02', name: 'Browser', does: 'Fills in web forms and portals', instructions: 'You fill in web forms. Look at the form first. Use only values you were given or found in the files. Leave out passwords and codes: the person fills those in.', tools: ['forms.*', 'page.read', 'files.list', 'files.read'], asks: [] },

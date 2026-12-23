@@ -15,6 +15,7 @@ import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
 import { appendRecord } from './record'
+import { withOpenParts } from './turns'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
@@ -218,7 +219,7 @@ export class Runner {
       }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        const answer = mine.parentJobId ? r.answer : await withSources(q, mine.organizationId, mine.id, r.answer)
+        const answer = mine.parentJobId ? r.answer : await withOpenParts(q, mine, await withSources(q, mine.organizationId, mine.id, r.answer), new Date(this.now()))
         await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)

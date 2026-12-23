@@ -9,6 +9,11 @@ export const ruleSchema = z.discriminatedUnion('every', [
   z.strictObject({ every: z.literal('month'), date: z.number().int().min(1).max(31).describe('In a shorter month, its last day'), time }),
 ])
 export type Rule = z.infer<typeof ruleSchema>
+/** How often something is looked at: also more than once a day, never only once. */
+export const lookSchema = z.discriminatedUnion('every', [z.strictObject({ every: z.literal('hours'), hours: z.number().int().min(1).max(12) }), ruleSchema.options[1], ruleSchema.options[2], ruleSchema.options[3]])
+export type LookRule = z.infer<typeof lookSchema>
+export const nextLook = (r: LookRule, after: Date): Date => (r.every === 'hours' ? new Date(after.getTime() + r.hours * 3_600_000) : nextTime(r, after)!)
+export const lookInWords = (r: LookRule): string => (r.every === 'hours' ? (r.hours === 1 ? 'Every hour' : `Every ${r.hours} hours`) : ruleInWords(r))
 
 const OFFSET = 330 * 60_000
 const DAY = 86_400_000
@@ -17,6 +22,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 /** Whole days since 1970 in India. */
 const dayOf = (ms: number): number => Math.floor((ms + OFFSET) / DAY)
 const weekday = (day: number): number => ((((day + 3) % 7) + 7) % 7) + 1
+/** 1 is Monday, in India. */
+export const weekdayOf = (d: Date): number => weekday(dayOf(d.getTime()))
 export const indiaDate = (ms: number): string => new Date(ms + OFFSET).toISOString().slice(0, 10)
 
 /** "23 December 2026", in India. */

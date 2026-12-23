@@ -15,7 +15,7 @@ const MAX_PAGE = 5 * 1024 * 1024
 const MAX_PDF = 15 * 1024 * 1024
 const WHY: Partial<Record<OutboundError['why'], string>> = { 'not-found': 'no-such-site', 'too-large': 'page-too-large', timeout: 'page-too-slow', 'inside-address': 'inside-address' }
 
-export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean }): PageOpener {
+export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean }): PageOpener {
   return async (address, signal) => {
     let res: OutboundResponse
     try {
@@ -38,7 +38,7 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
     const body = decodePage(res.body, type)
     // It may say it is a text page and be a program or a picture.
     if ((body.slice(0, 2000).match(/[\u0000-\u0008\u000e-\u001f\ufffd]/g) ?? []).length > 40) throw new NotDoneError('not-a-text-page')
-    const p = /html/.test(type) ? readable(body, res.url) : { title: '', text: body, links: [], hiddenText: false }
+    const p = /html/.test(type) ? readable(body, res.url, o.calm) : { title: '', text: body, links: [], hiddenText: false }
     const kind = kindOf(p.title, p.text)
     return {
       kind, address: res.url, title: p.title, text: p.text, links: p.links.map((l, i) => ({ n: i + 1, ...l })).filter((l) => o.usable(l.address)),
@@ -47,8 +47,8 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
   }
 }
 
-function readable(html: string, address: string): ReturnType<typeof pageText> {
-  try { return pageText(html, address) } catch (e) { throw e instanceof Error && e.message === 'page-too-deep' ? new NotDoneError('page-broken') : e }
+function readable(html: string, address: string, calm?: boolean): ReturnType<typeof pageText> {
+  try { return pageText(html, address, calm) } catch (e) { throw e instanceof Error && e.message === 'page-too-deep' ? new NotDoneError('page-broken') : e }
 }
 const lastPart = (address: string): string => { const p = /[^/]*$/.exec(new URL(address).pathname)![0]; try { return decodeURIComponent(p).slice(0, 200) } catch { return p.slice(0, 200) } }
 

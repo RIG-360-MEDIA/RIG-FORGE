@@ -31,6 +31,12 @@ const listedIn = (o: ToolOutcome, field: string, kind: 'email' | 'file'): ToolOu
 const done = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
 const order = (a: { start: string; end: string }): boolean => Date.parse(a.end) > Date.parse(a.start)
 
+/** For watching one sender: the newest mails that Google finds for this address. Who really sent them is checked by the watch. */
+export const mailLook = (g: GoogleDoor) => async (who: { orgId: string; userId: string }, from: string): Promise<Array<{ id: string; from: string; subject: string; date: string }>> => {
+  const r = plain(await g.mail.search({ orgId: who.orgId, userId: who.userId }, `from:${from}`)) as { messages?: unknown } | null
+  return rows(r?.messages).map((m) => ({ id: String(m.id), from: String(m.from ?? ''), subject: String(m.subject ?? '(no subject)'), date: String(m.date ?? '') }))
+}
+
 /** India has one time zone and no clock changes. */
 const OFFSET = 330 * 60_000
 const DAY = 86_400_000
