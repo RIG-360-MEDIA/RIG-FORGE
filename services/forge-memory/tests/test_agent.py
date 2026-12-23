@@ -72,7 +72,7 @@ class Script:
             step = self.steps.pop(0) if len(self.steps) > 1 else self.steps[0]
             if isinstance(step, Exception):
                 raise step
-            return {"plan": "", "calls": step}
+            return {"plan": "", **(step if isinstance(step, dict) else {"calls": step})}
         if "looks" in keys:
             return {"looks": []}
         if "follows" in keys:
@@ -529,3 +529,48 @@ def test_the_size_of_a_plot_is_worked_out_from_its_sides_for_every_look_up():
     model = Script([[rules("North")], [DONE]], BOTH)
     chat(model, question="Plot 10 m wide and 14 m deep in North. How much front and side gap?")
     assert any("plot of 140 sq m" in seen for seen, form in zip(model.seen, model.forms, strict=True) if "calls" in form["properties"])
+
+
+def line(thing, state="open", *sources):
+    return {"thing": thing, "state": state, "sources": list(sources)}
+
+
+def test_the_work_goes_on_while_a_line_of_the_list_is_open():
+    steps = [{"asked": [line("gap North"), line("gap South")], "calls": [rules("North")]},
+             {"asked": [line("gap North", "found", 1), line("gap South")], "calls": [DONE]},
+             {"asked": [line("gap North", "found", 1), line("gap South")], "calls": [rules("South")]},
+             {"asked": [line("gap North", "found", 1), line("gap South", "found", 2)], "calls": [DONE]}]
+    model = Script(steps, BOTH)
+    got = chat(model)
+    assert any("Still open on your list: gap South" in seen for seen in model.seen)
+    assert len(got.parts) == 2 and sum("calls" in form["properties"] for form in model.forms) == 4
+
+
+def test_a_line_that_claims_a_proof_or_a_sum_it_does_not_have_counts_as_open():
+    steps = [{"asked": [line("gap North"), line("cars")], "calls": [rules("North")]},
+             {"asked": [line("gap North", "found", 1), line("cars", "worked_out", 1)], "calls": [DONE]},
+             {"asked": [line("gap North", "found", 1), line("cars", "not_there")], "calls": [DONE]}]
+    model = Script(steps, {"short": "", "open": ["cars"], "parts": BOTH["parts"][:1]})
+    chat(model)
+    assert any("Still open on your list: cars" in seen for seen in model.seen)
+
+
+def test_a_line_that_the_model_drops_comes_back():
+    steps = [{"asked": [line("gap North"), line("gap South")], "calls": [rules("North")]}, {"asked": [line("gap North", "found", 1)], "calls": [DONE]}]
+    model = Script(steps, BOTH)
+    chat(model)
+    assert any("Still open on your list: gap South" in seen for seen in model.seen)
+
+
+def test_a_proven_line_that_the_text_forgot_is_shown_anyway():
+    steps = [{"asked": [line("gap North"), line("gap South")], "calls": [rules("North", "South")]},
+             {"asked": [line("gap North", "found", 1), line("gap South", "found", 2)], "calls": [DONE]}]
+    model = Script(steps, {"short": "", "open": [], "parts": BOTH["parts"][:1]})
+    got = chat(model)
+    assert [p.source.file for p in got.parts] == ["fn", "fs"] and any("left these out" in seen and "gap South [2]" in seen for seen in model.seen)
+
+
+def test_a_question_that_names_its_place_is_asked_there_only():
+    finder = PlaceFinder()
+    chat(Script([[rules("North", "South", question="front setback in South")], [DONE]], BOTH), finder=finder, question="North or South: front gap?")
+    assert {ask.place for ask in finder.asked if ask.question == "front setback in South"} == {SOUTH.id}
