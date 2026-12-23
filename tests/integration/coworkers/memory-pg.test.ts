@@ -201,6 +201,8 @@ test('repeating jobs: once only, limits, a leaver, a model that is gone, and fiv
   assert.deepEqual([(await only({ orgId: 'firm-a', userId: 'leaver' }, left.id)).status, (await jobsOf(left.id)).length], ['paused', 0])
   for (let i = 0; i < 6; i++) { await t.q(`UPDATE "CoworkerJob" SET "status" = 'failed' WHERE "scheduleId" = $1`, bad.id); now += 86_400_000; await s.startDue() }
   assert.deepEqual([(await only(ravi, bad.id)).reason, (await jobsOf(bad.id)).length], ['failed-many-times', 5])
+  // Paused, and told so once. Taken away again, so that the test of the bell below starts with an empty list.
+  assert.equal((await t.q(`DELETE FROM "Notification" WHERE "userId" = 'ravi' RETURNING "id"`)).length, 1)
   await t.q(`DELETE FROM "CoworkerSchedule"`)
   await finishAll()
 })

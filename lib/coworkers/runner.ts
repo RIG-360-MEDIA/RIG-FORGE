@@ -14,6 +14,7 @@ import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
 import { offerSkills } from './skill-offer'
+import { keepOutcome } from './standing-outcome'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
@@ -223,6 +224,7 @@ export class Runner {
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
         await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.place, new Date(this.now()))
+        if (r.state === 'done') await keepOutcome(q, mine, r.left === true)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, r.answer)
       }

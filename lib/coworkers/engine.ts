@@ -75,7 +75,7 @@ export interface EngineDoors {
 }
 
 export type EngineResult =
-  | { state: 'done'; answer: string; place: number; values?: Record<string, string> }
+  | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Something that was asked is not done. */ left?: true }
   | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true }
   | { state: 'waiting-helper'; jobIds: string[] }
   | { state: 'later'; why: 'model-away' }
@@ -406,9 +406,10 @@ class Run {
       goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed }))
       return null
     }
-    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [this.cover.line(all), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
+    const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
+    const answer = withNotDone(text, left, wrong, [this.cover.line(all), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
-    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
+    return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
 
   /** The job stops, but never without a word: the model says where it stands, or else the record does. */

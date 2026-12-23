@@ -10,6 +10,7 @@ import { coworkerFor, namesFor } from './mates'
 import { tell } from './notify'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
+import { notWorking, outcomeOf, type Outcome } from './standing-outcome'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
 import { indiaDate, nextTime, ruleInWords, ruleSchema, type Rule } from './when'
 
@@ -28,7 +29,7 @@ export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-s
 export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: Rule; needsComputer: boolean }
 export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines'; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
-  nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string } | null
+  nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string; outcome: Outcome | null; why: string | null } | null
 }
 interface Row { id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
 
@@ -41,13 +42,13 @@ export class Schedules {
   constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, error: unknown) => void }) { this.now = cfg.now ?? Date.now }
 
   async list(who: Person): Promise<ScheduleView[]> {
-    const { rows, nameOf } = await this.cfg.db.tx(async (q) => ({ nameOf: await namesFor(q, who.orgId), rows: await q<Row & { jobId: string | null; jobStatus: string | null }>(
-      `SELECT s.*, j."id" AS "jobId", j."status" AS "jobStatus" FROM "CoworkerSchedule" s
-       LEFT JOIN LATERAL (SELECT "id","status" FROM "CoworkerJob" WHERE "scheduleId" = s."id" AND "organizationId" = $1 ORDER BY "createdAt" DESC LIMIT 1) j ON true
+    const { rows, nameOf } = await this.cfg.db.tx(async (q) => ({ nameOf: await namesFor(q, who.orgId), rows: await q<Row & { jobId: string | null; jobStatus: string | null; jobWhy: string | null; jobOutcome: string | null }>(
+      `SELECT s.*, j."id" AS "jobId", j."status" AS "jobStatus", j."statusReason" AS "jobWhy", j."outcome" AS "jobOutcome" FROM "CoworkerSchedule" s
+       LEFT JOIN LATERAL (SELECT "id","status","statusReason","outcome" FROM "CoworkerJob" WHERE "scheduleId" = s."id" AND "organizationId" = $1 ORDER BY "createdAt" DESC LIMIT 1) j ON true
        WHERE s."organizationId" = $1 AND s."userId" = $2 ORDER BY s."createdAt" DESC`, who.orgId, who.userId) }))
     return rows.map((s) => {
       const rule = ruleSchema.safeParse(s.rule).data ?? null // one broken row must not hide the others
-      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? ruleInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus! } : null }
+      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? ruleInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null }
     })
   }
 
@@ -83,7 +84,7 @@ export class Schedules {
       const rule = ruleSchema.safeParse(s.rule).data
       const next = on && rule ? nextTime(rule, new Date(this.now())) : null
       if (on && !next) return false
-      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0 WHERE "id" = $1`, id, on ? 'on' : 'paused', reason, next?.toISOString() ?? null)
+      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "freshFrom" = CASE WHEN $2 = 'on' THEN $5::timestamptz ELSE "freshFrom" END WHERE "id" = $1`, id, on ? 'on' : 'paused', reason, next?.toISOString() ?? null, new Date(this.now()).toISOString())
       return true
     })
   }
@@ -146,9 +147,11 @@ export class Schedules {
 
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
     if (last && OPEN.includes(last.status)) { await onward('last-one-still-open', false); return false }
-    if (last?.status === 'failed') {
-      const bad = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT ${STOP_AFTER}`, s.organizationId, s.id)
-      if (bad.length === STOP_AFTER && bad.every((b) => b.status === 'failed')) { await pause('failed-many-times'); return false }
+    const useless = last ? await notWorking(q, s.organizationId, s.id, STOP_AFTER) : null
+    if (useless) {
+      await pause(useless)
+      await tell(q, who, { title: 'A repeating job was paused', body: `"${cutText(s.goal.replace(/\s+/g, ' '), 140)}" ${useless === 'failed-many-times' ? 'could not finish' : 'did not get its work done'} five times in a row. Look at the last one, then turn it on again or change it.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}`, bad: true }, now)
+      return false
     }
     if (s.needsComputer) {
       const on = await q(`SELECT 1 AS x FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL AND "session" IS NOT NULL AND "seenAt" > $3::timestamptz LIMIT 1`, s.organizationId, s.userId, new Date(now.getTime() - ONLINE_MS).toISOString())
