@@ -39,7 +39,8 @@ async function ask<T>(sender: CommandSender, ctx: ToolContext, what: string, arg
   throw new NotDoneError('unreadable-answer')
 }
 
-export function appTools(sender: CommandSender): ToolDef[] {
+/** `more`: looking at a window by picture (tools-window.ts). */
+export function appTools(sender: CommandSender, more: ToolDef['actions'] = {}): ToolDef[] {
   return [{
     id: 'apps', name: 'Your Windows programs', about: 'work a program on the person’s Windows PC', oneAtATime: true,
     actions: {
@@ -90,6 +91,7 @@ export function appTools(sender: CommandSender): ToolDef[] {
         run: async (a, ctx) => ({ result: await ask(sender, ctx, 'apps.press', a, true, z.object({ pressed: z.string() })), label: 'private', outsideText: false }),
         cannotCheck: 'What a button did inside a program can only be seen in that program.',
       }),
+      ...more,
     },
   }]
 }

@@ -1,0 +1,398 @@
+// The person's PC with the real link, gate, yes, runner and database: every change can be taken back and only when the file
+// is still the same one; several computers; a locked PC; work that takes longer than one answer.
+import '../../coworkers-lab/plain-ok'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { after, afterEach, before, test } from 'node:test'
+
+import { say } from '../../../lib/coworkers/chat'
+import { chooseComputer, howFar } from '../../../lib/coworkers/computers'
+import { keep } from '../../../lib/coworkers/files'
+import { computerTools } from '../../../lib/coworkers/tools-computers'
+import { pcTools } from '../../../lib/coworkers/tools-pc'
+import { undoTools } from '../../../lib/coworkers/tools-undo'
+import { askUndo } from '../../../lib/coworkers/undo'
+import { FakePc, lines } from './fake-pc'
+import { freshDatabase, skip, type TestDb } from './harness'
+import { makeWorld, type Script } from './world'
+
+let t: TestDb
+before(async () => { if (!skip) t = await freshDatabase({ withForge: true }) })
+after(async () => { if (!skip) await t.close() })
+const on: FakePc[] = []
+afterEach(async () => { for (const pc of on.splice(0)) await pc.stop() })
+
+const asha = { orgId: 'firm-a', userId: 'asha' }
+const MIN = 60_000
+type Row = { id: string; tool: string; action: string; status: string; reason: string | null; result: unknown; wayBack: { tool: string; action: string; args: unknown; summary: string } | null; undoes: string | null; summary: string; args: unknown; risk: string }
+
+async function world(script: Script, pcs: ReadonlyArray<{ name: string; kind?: 'chrome' | 'windows'; who?: { orgId: string; userId: string } }> = [{ name: 'Office PC' }]) {
+  for (const table of ['CoworkerCommand', 'CoworkerJobComputer', 'CoworkerComputer', 'CoworkerRule']) await t.q(`DELETE FROM "${table}"`)
+  const clock = { now: () => 0 }
+  const l = lines(t, () => clock.now())
+  const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? 'A short title' : script(h)), { lookAfterMs: [0, MIN, 10 * MIN], more: (now) => { clock.now = now; return [...pcTools({ db: t.db, sender: l.sender }), ...undoTools({ db: t.db, sender: l.sender, now }), ...computerTools({ db: t.db, now })] } })
+  const all: FakePc[] = []
+  for (const p of pcs) { const pc = await new FakePc(l.link, p.name, p.kind).connect(p.who ?? asha); pc.start(); on.push(pc); all.push(pc) }
+  const rows = (jobId: string) => t.q<Row>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 ORDER BY (regexp_match("requestKey", '^t(\\d+)c'))[1]::int NULLS LAST, "createdAt"`, jobId)
+  /** Runs until nothing waits for a yes any more. */
+  const through = async () => { for (let i = 0; i < 10; i++) { await w.drain(); if ((await w.waiting()).length === 0) return; await w.sayYes() } throw new Error('never ended') }
+  /** What the worker does between two jobs. */
+  const round = async () => { await w.gate.lookAgain(); await w.gate.sweep('firm-a'); await w.main.wakeLost('firm-a') }
+  const undo = async (id: string) => { w.s.clock.ms += 1000; const a = await askUndo(t.db, asha, id, new Date(w.s.clock.ms)); await w.sayYes(); return a }
+  const fail = async (id: string) => (await t.q<Row>(`SELECT * FROM "CoworkerAction" WHERE "undoes" = $1`, id))[0]!
+  return { w, link: l.link, sender: l.sender, pc: all[0]!, pcs: all, rows, through, round, undo, fail }
+}
+/** The script: these calls one after the other, then the last words. */
+const steps = (calls: () => Array<[string, unknown]>, end = 'Ready.'): Script => (h) => { const c = calls()[h.turn - 1]; return c ? [c] : end }
+const W = (n: string): string => `C:\\Work\\${n}`
+
+test('each kind of change is taken back with one press, and the PC is just as it was', { skip }, async () => {
+  let file = ''
+  const calls: { now: [string, unknown] } = { now: ['pc.list', { folder: 'C:\\Work' }] }
+  const { w, pc, rows, through, undo } = await world((h) => (h.turn === 1 ? [calls.now] : 'Ready.'))
+  pc.put(W('a.txt'), 'one'); pc.put(W('b.txt'), 'two'); pc.put(W('bill.txt'), 'old bill')
+  const before_ = pc.all()
+  const cases: Array<[string, () => unknown, string]> = [
+    // A chain: b goes away first, then a takes its name. It only comes apart backwards.
+    ['move', () => ({ files: [{ from: W('b.txt'), to: W('c.txt'), seen: pc.seen(W('b.txt')) }, { from: W('a.txt'), to: W('b.txt'), seen: pc.seen(W('a.txt')) }] }), 'pc.move'],
+    ['copy', () => ({ files: [{ from: W('a.txt'), to: W('a2.txt'), seen: pc.seen(W('a.txt')) }] }), 'pc.bin'],
+    ['save', () => ({ file, name: 'bill.txt', path: W('bill new.txt') }), 'pc.bin'],
+    ['replace', () => ({ file, name: 'bill.txt', path: W('bill.txt'), seen: pc.seen(W('bill.txt')) }), 'undo.back'],
+    ['folder', () => ({ path: W('2026') }), 'undo.back'],
+  ]
+  for (const [action, args, way] of cases) {
+    const { jobId } = await w.job()
+    const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
+    assert.ok(k.ok)
+    file = k.file.id
+    calls.now = [`pc.${action}`, args()]
+    await through()
+    const [done] = await rows(jobId)
+    assert.equal(done!.status, 'done', `${action}: ${done!.reason}`)
+    assert.notDeepEqual(pc.all(), before_, `${action} changed something`)
+    assert.equal(`${done!.wayBack?.tool}.${done!.wayBack?.action}`, way)
+    assert.ok((await undo(done!.id)).ok)
+    assert.deepEqual(pc.all(), before_, `${action} is taken back`)
+  }
+  assert.deepEqual(pc.bin, [W('a2.txt'), W('bill new.txt')], 'only what was new went to the Windows bin')
+  assert.equal(pc.heard.find((h) => h.what === 'pc.move')?.by, 'Research', 'the PC can say who is working there')
+})
+
+test('a file somebody changed since is never touched by an undo', { skip }, async () => {
+  let file = ''
+  let now: [string, unknown] = ['pc.list', { folder: 'C:\\Work' }]
+  const { w, pc, rows, through, undo, fail } = await world((h) => (h.turn === 1 ? [now] : 'Ready.'))
+  pc.put(W('a.txt'), 'one')
+  const cases: Array<[string, () => unknown, string, string]> = [
+    ['move', () => ({ files: [{ from: W('a.txt'), to: W('b.txt'), seen: pc.seen(W('a.txt')) }] }), W('b.txt'), 'file-changed'],
+    ['copy', () => ({ files: [{ from: W('b.txt'), to: W('c.txt'), seen: pc.seen(W('b.txt')) }] }), W('c.txt'), 'file-changed'],
+    ['save', () => ({ file, name: 'bill.txt', path: W('d.txt') }), W('d.txt'), 'file-changed'],
+    ['replace', () => ({ file, name: 'bill.txt', path: W('b.txt'), seen: pc.seen(W('b.txt')) }), W('b.txt'), 'file-changed'],
+    ['folder', () => ({ path: W('2026') }), W('2026\\note.txt'), 'folder-not-empty'],
+  ]
+  for (const [action, args, touched, why] of cases) {
+    const { jobId } = await w.job()
+    const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
+    assert.ok(k.ok)
+    file = k.file.id
+    now = [`pc.${action}`, args()]
+    await through()
+    const [done] = await rows(jobId)
+    pc.put(touched, 'the person worked on this')
+    const mine = pc.all()
+    await undo(done!.id)
+    assert.deepEqual(pc.all(), mine, `${action}: the work of the person stays`)
+    const u = await fail(done!.id)
+    assert.deepEqual([u.status, u.reason], ['failed', why], action)
+  }
+})
+
+test('when only a part of a list was done, there is no "Undo" for the whole, but undo.list still knows the part', { skip }, async () => {
+  let args: unknown
+  let found: unknown
+  const { w, pc, rows, through } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : h.turn === 2 ? [['undo.list', { path: null }]] : ((found = h.last), 'Ready.')))
+  pc.put(W('a.txt'), 'one'); pc.put(W('b.txt'), 'two'); pc.put(W('taken.txt'), 'x')
+  args = { files: [{ from: W('a.txt'), to: W('taken.txt'), seen: pc.seen(W('a.txt')) }, { from: W('b.txt'), to: W('c.txt'), seen: pc.seen(W('b.txt')) }] }
+  const { jobId } = await w.job()
+  await through()
+  const [move, list] = await rows(jobId)
+  assert.deepEqual([move!.status, move!.wayBack], ['done', null])
+  assert.deepEqual((list!.result as { back: unknown }).back, [{ how: 'move', path: W('c.txt'), to: W('b.txt'), copy: null, seen: pc.seen(W('c.txt')) }])
+  assert.match(String(found), /c\.txt/)
+})
+
+test('"put everything back": one look, one yes; what the person changed stays and is named; a second time there is nothing left', { skip }, async () => {
+  let file = ''
+  let pcOf: FakePc
+  type Found = { back: Array<{ how: string; path: string }>; cannot: Array<{ what: string; why: string }>; old: Array<{ path: string; copy: string; seen: string }> }
+  let last: Row[] = []
+  let j = ''
+  const { w, pc, rows, through } = await world(async (h) => {
+    const back = async (): Promise<Found> => { last = await rows(j); return last.filter((r) => r.action === 'list' && r.tool === 'undo').at(-1)!.result as Found }
+    const all: Array<() => unknown> = [
+      () => [['pc.folder', { path: W('2026') }]],
+      () => [['pc.move', { files: [{ from: W('a.txt'), to: W('2026\\a.txt'), seen: pcOf.seen(W('a.txt')) }, { from: W('b.txt'), to: W('2026\\b.txt'), seen: pcOf.seen(W('b.txt')) }] }]],
+      () => [['pc.replace', { file, name: 'bill.txt', path: W('bill.txt'), seen: pcOf.seen(W('bill.txt')) }]],
+      () => [['pc.replace', { file, name: 'bill.txt', path: W('bill.txt'), seen: pcOf.seen(W('bill.txt')) }]],
+      () => [['pc.save', { file, name: 'bill.txt', path: W('2026\\new.txt') }]],
+      () => [['pc.bin', { files: [{ path: W('junk.txt'), seen: pcOf.seen(W('junk.txt')) }] }]],
+      () => { pcOf.put(W('2026\\b.txt'), 'changed by the person'); return [['undo.list', { path: null }]] },
+      async () => [['undo.back', { files: (await back()).back }]],
+      () => [['undo.list', { path: null }]],
+      () => [['undo.list', { path: W('bill.txt') }]],
+      () => 'All is back.',
+    ]
+    return (await (all[h.turn - 1] ?? all.at(-1)!)()) as never
+  })
+  pcOf = pc
+  pc.put(W('a.txt'), 'one'); pc.put(W('b.txt'), 'two'); pc.put(W('bill.txt'), 'first bill'); pc.put(W('junk.txt'), 'junk')
+  const was = pc.all()
+  const { jobId } = await w.job()
+  j = jobId
+  const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
+  assert.ok(k.ok)
+  file = k.file.id
+  await through()
+  const r = await rows(jobId)
+  assert.equal((await w.row(jobId)).answer, 'All is back.', JSON.stringify([await w.row(jobId), r.map((x) => [x.tool, x.action, x.status, x.reason])]))
+  const lists = r.filter((x) => x.tool === 'undo' && x.action === 'list').map((x) => x.result as Found)
+  assert.deepEqual(lists[0]!.back.map((b) => [b.how, b.path]), [['bin', W('2026\\new.txt')], ['old-version', W('bill.txt')], ['old-version', W('bill.txt')], ['move', W('2026\\a.txt')], ['folder', W('2026')]])
+  assert.deepEqual(lists[0]!.cannot.map((c) => c.what).sort(), [W('2026\\b.txt'), W('junk.txt')].sort())
+  const yes = r.filter((x) => x.action === 'back')
+  assert.equal(yes.length, 1)
+  assert.equal(yes[0]!.risk, 'X')
+  assert.deepEqual((yes[0]!.result as { notDone: unknown[] }).notDone, [{ number: 5, why: 'folder-not-empty' }], 'the folder still holds the work of the person')
+  const now = pc.all()
+  assert.equal(now[W('a.txt')], was[W('a.txt')])
+  assert.equal(now[W('bill.txt')], was[W('bill.txt')], 'the very first one, with its old date')
+  assert.match(now[W('2026\\b.txt')]!, /changed by the person/)
+  assert.deepEqual(lists[1]!.back.filter((b) => b.how !== 'folder'), [], 'nothing is put back twice')
+  assert.equal(lists[2]!.old.length, 4, 'also what stood there before going back is kept')
+})
+
+test('an old version comes back in another job, days later, and only while the file is as it was looked at', { skip }, async () => {
+  let args: unknown = { path: W('bill.txt') }
+  let call = 'undo.list'
+  const { w, pc, rows, through } = await world((h) => (h.turn === 1 ? [[call, args]] : 'Ready.'))
+  pc.put(W('bill.txt'), 'right one')
+  const first = pc.all()[W('bill.txt')]
+  const { jobId } = await w.job()
+  pc.copies.set('c'.repeat(32), { path: W('bill.txt'), file: { ...pc.files.get(W('bill.txt'))! } })
+  pc.put(W('bill.txt'), 'wrong one')
+  await through()
+  const [o] = ((await rows(jobId))[0]!.result as { old: Array<{ path: string; copy: string; seen: string }> }).old
+  assert.equal(o!.seen, pc.seen(W('bill.txt')), 'how it stands now, not how it was')
+  call = 'undo.back'; args = { files: [{ how: 'old-version', path: o!.path, copy: o!.copy, to: null, seen: o!.seen }] }
+  pc.put(W('bill.txt'), 'the person is writing')
+  const two = await w.job()
+  await through()
+  assert.deepEqual([(await rows(two.jobId))[0]!.status, (await rows(two.jobId))[0]!.reason], ['failed', 'file-changed'])
+  assert.match(pc.all()[W('bill.txt')]!, /the person is writing/)
+  args = { files: [{ how: 'old-version', path: o!.path, copy: o!.copy, to: null, seen: pc.seen(W('bill.txt')) }] }
+  const three = await w.job()
+  await through()
+  assert.equal((await rows(three.jobId))[0]!.status, 'done')
+  assert.equal(pc.all()[W('bill.txt')], first)
+})
+
+test('writing over a file whose answer got lost: Forge looks, and says yes only when it holds the new words', { skip }, async () => {
+  let args: unknown
+  const { w, pc, rows, through } = await world((h) => (h.turn === 1 ? [['pc.replace', args]] : 'Ready.'))
+  pc.put(W('bill.txt'), 'old bill')
+  pc.loses = 'pc.replace'
+  const { jobId } = await w.job()
+  const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
+  assert.ok(k.ok)
+  args = { file: k.file.id, name: 'bill.txt', path: W('bill.txt'), seen: pc.seen(W('bill.txt')) }
+  await w.drain(); await w.sayYes()
+  assert.match(pc.files.get(W('bill.txt'))!.data, /new bill/)
+  assert.deepEqual([(await rows(jobId))[0]!.status, (await rows(jobId))[0]!.reason], ['done', 'looked-again'])
+  await through()
+})
+
+const forty = (pc: FakePc) => ({ files: Array.from({ length: 40 }, (_, i) => { const p = W(`d${i}.txt`); return { from: p, to: W(`e${i}.txt`), seen: pc.put(p, `drawing ${i}`) } }) })
+
+test('long work: the job sleeps, the page hears how far it is, and the end wakes the job, also over a new link', { skip }, async () => {
+  let args: unknown
+  const { w, pc, rows, round, undo } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : /"done":40/.test(h.all) ? 'All 40 are moved.' : 'Something is odd.'))
+  args = forty(pc)
+  const was = pc.all()
+  pc.longFrom = 20
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  const [a] = await rows(jobId)
+  assert.equal(a!.status, 'running')
+  assert.equal((await w.row(jobId)).status, 'waiting')
+  await pc.far(12)
+  assert.deepEqual(await t.db.tx((q) => howFar(q, asha, jobId)), [{ actionId: a!.id, done: 12, of: 40 }])
+  assert.deepEqual(await t.db.tx((q) => howFar(q, { orgId: 'firm-a', userId: 'ben' }, jobId)), [], 'nobody else hears it')
+  // Far longer than any tool may take. As long as the PC tells, nothing is given up.
+  for (let i = 0; i < 4; i++) { w.s.clock.ms += 8 * MIN; await pc.far(20 + i); await round(); await w.drain() }
+  assert.equal((await rows(jobId))[0]!.status, 'running')
+  assert.equal((await w.row(jobId)).status, 'waiting')
+  await pc.hello()
+  await pc.goOn()
+  await round(); await w.drain()
+  const [b] = await rows(jobId)
+  assert.deepEqual([b!.status, (b!.result as { done: number }).done], ['done', 40])
+  assert.equal((await w.row(jobId)).answer, 'All 40 are moved.')
+  assert.equal(pc.heard.filter((h) => h.what === 'pc.move').length, 1, 'never asked twice')
+  assert.ok((await undo(a!.id)).ok)
+  await pc.goOn(); await round()
+  assert.deepEqual(pc.all(), was, 'also long work is taken back')
+})
+
+test('long work that goes quiet becomes "not sure"; when the end is told after all, that counts', { skip }, async () => {
+  let args: unknown
+  const { w, pc, rows, round } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : 'I said what I know.'))
+  args = forty(pc)
+  pc.longFrom = 20
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes()
+  await pc.stop() // the PC goes off
+  w.s.clock.ms += 9 * MIN; await round()
+  assert.equal((await rows(jobId))[0]!.status, 'running', 'nine minutes of silence are not the end')
+  w.s.clock.ms += 2 * MIN; await round()
+  assert.equal((await rows(jobId))[0]!.status, 'unsure')
+  await w.drain()
+  assert.equal((await w.row(jobId)).status, 'done', 'the job does not wait for ever')
+  await pc.hello(); await pc.goOn()
+  await round()
+  const [a] = await rows(jobId)
+  assert.deepEqual([a!.status, a!.reason], ['done', 'looked-again'])
+})
+
+test('the helper was closed in the middle: that is said, and Forge looks which ones were done', { skip }, async () => {
+  let args: { files: Array<{ from: string; to: string; seen: string }> }
+  const { w, pc, rows, round } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : 'Ready.'))
+  args = forty(pc)
+  pc.longFrom = 20
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes()
+  // Ten were moved before it was closed.
+  for (const f of args.files.slice(0, 10)) { pc.files.set(f.to, pc.files.get(f.from)!); pc.files.delete(f.from) }
+  await pc.cutOff()
+  await round()
+  assert.equal((await rows(jobId))[0]!.status, 'unsure')
+  for (const m of [1, 11]) { w.s.clock.ms += m * MIN; await pc.poll(); await round() }
+  const [a] = await rows(jobId)
+  assert.equal(a!.reason, 'looked-again')
+  assert.match(JSON.stringify(a!.result), /Done for 10 of 40/)
+})
+
+test('a job stopped in Forge stops the long work at the next file', { skip }, async () => {
+  let args: unknown
+  const { w, pc, round, rows } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : 'Ready.'))
+  args = forty(pc)
+  pc.longFrom = 20
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes()
+  await pc.far(1)
+  assert.equal(pc.told.at(-1)!.stop, undefined)
+  assert.equal(await w.main.stop('firm-a', 'asha', jobId), true)
+  await pc.far(2)
+  assert.equal(pc.told.at(-1)!.stop, true)
+  await pc.goOn(); await round()
+  assert.equal((await rows(jobId))[0]!.status, 'failed')
+  assert.ok(pc.files.has(W('d5.txt')), 'the rest stays where it was')
+})
+
+test('two computers: Forge does not guess. The person says which, and the job stays there', { skip }, async () => {
+  const look: [string, unknown] = ['pc.list', { folder: 'C:\\Work' }]
+  const { w, pcs, rows, through } = await world(steps(() => [look, ['computers.list', {}], ['computers.use', { name: 'site laptop' }], look, look]), [{ name: 'Office PC' }, { name: 'Site laptop' }, { name: 'Office PC', who: { orgId: 'firm-a', userId: 'ben' } }, { name: 'Office PC', who: { orgId: 'firm-b', userId: 'asha' } }])
+  const { jobId } = await w.job()
+  await through()
+  const r = await rows(jobId)
+  assert.deepEqual([r[0]!.status, r[0]!.reason], ['failed', 'which-computer: "Office PC", "Site laptop"'])
+  const seen = (r[1]!.result as { computers: Array<{ name: string; on: boolean; here: boolean; kind: string }> }).computers
+  assert.deepEqual(seen.map((c) => c.name).sort(), ['Office PC', 'Site laptop'], 'only their own')
+  assert.ok(seen.every((c) => c.on && !c.here && c.kind === 'PC'))
+  assert.deepEqual([r[2]!.status, r[2]!.risk], ['done', 'C'], 'with a yes')
+  assert.deepEqual([r[3]!.status, r[4]!.status], ['done', 'done'])
+  assert.deepEqual(pcs.map((p) => p.heard.length), [0, 2, 0, 0])
+  assert.match(w.heard.at(-3)!.all, /computers__use|computers\.use/, 'it is told what to do')
+})
+
+test('a job that began on one computer never goes on at another by itself', { skip }, async () => {
+  const look: [string, unknown] = ['pc.list', { folder: 'C:\\Work' }]
+  // Each message of the person: one look, then the answer.
+  const { w, link, pcs, rows, through } = await world((h) => (h.turn % 2 === 1 ? [look] : 'Ready.'))
+  const again = async (text: string): Promise<void> => { w.s.clock.ms += 1000; assert.ok((await say(t.db, asha, one.jobId, text, new Date(w.s.clock.ms))).ok); await through() }
+  const one = await w.job()
+  await through()
+  assert.equal((await rows(one.jobId))[0]!.status, 'done')
+  const laptop = await new FakePc(link, 'Laptop').connect(asha)
+  laptop.start(); on.push(laptop)
+  await again('Look once more.')
+  assert.deepEqual([pcs[0]!.heard.length, laptop.heard.length], [2, 0], 'two are on now, but this job has its own')
+  // The office PC goes off.
+  await pcs[0]!.stop()
+  w.s.clock.ms += 2 * MIN
+  await laptop.poll()
+  await again('And again.')
+  assert.equal((await rows(one.jobId)).at(-1)!.reason, 'computer-not-connected: this job works on "Office PC", which is off. On now: "Laptop"')
+  assert.equal(laptop.heard.length, 0)
+})
+
+test('choosing: not while a card is open, not somebody else’s, and twenty at once agree', { skip }, async () => {
+  const { w, pc, pcs, link } = await world((h) => (h.turn === 1 ? [['pc.folder', { path: W('x') }]] : 'Ready.'), [{ name: 'A' }, { name: 'B' }, { name: 'C', who: { orgId: 'firm-a', userId: 'ben' } }])
+  const { jobId } = await w.job()
+  await w.drain()
+  assert.equal((await w.waiting()).length, 1)
+  const choose = (want: { name: string } | { id: string }, who = asha) => t.db.tx((q) => chooseComputer(q, { ...who, jobId }, want, new Date(w.s.clock.ms)))
+  assert.deepEqual(await choose({ name: 'B' }), { ok: false, why: 'a-yes-is-still-open' })
+  await w.sayYes() // which-computer: nothing is done
+  assert.equal(pc.heard.length + pcs[1]!.heard.length, 0)
+  assert.deepEqual(await choose({ id: pcs[2]!.computerId }), { ok: false, why: 'no-such-computer' })
+  assert.deepEqual(await choose({ name: 'B' }, { orgId: 'firm-a', userId: 'ben' }), { ok: false, why: 'no-such-job' })
+  assert.deepEqual(await choose({ name: 'B' }, { orgId: 'firm-b', userId: 'asha' }), { ok: false, why: 'no-such-job' })
+  assert.ok((await Promise.all(Array.from({ length: 20 }, (_, i) => choose({ name: i % 2 ? 'A' : ' b ' })))).every((r) => r.ok))
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerJobComputer" WHERE "jobId" = $1`, jobId)).length, 1)
+  // Names: never two the same for one person, whatever is typed.
+  assert.equal(await link.rename(asha, pcs[1]!.computerId, ' a\u200b '), 'a 2')
+  assert.equal(await link.rename(asha, pcs[1]!.computerId, '\u200b '), null)
+  assert.equal(await link.rename({ orgId: 'firm-a', userId: 'ben' }, pcs[1]!.computerId, 'Mine'), null)
+  assert.equal(await link.rename(asha, pcs[1]!.computerId, 'दफ़्तर का PC'), 'दफ़्तर का PC'.normalize())
+  const third = await new FakePc(link, 'A').connect(asha)
+  assert.deepEqual((await link.computers(asha)).map((c) => c.name).sort(), ['A', 'दफ़्तर का PC'.normalize(), 'A 2'].sort())
+  assert.equal(third.heard.length, 0)
+})
+
+test('a locked, asking or paused PC is not sent anything until it is open again', { skip }, async () => {
+  const { w, pc, rows, through, link } = await world((h) => (h.turn === 1 ? [['pc.list', { folder: 'C:\\Work' }]] : 'Ready.'))
+  await pc.stop()
+  for (const [state, why] of [['locked', 'pc-is-locked'], ['permission', 'windows-asks-something'], ['paused', 'paused-by-person']] as const) {
+    pc.state = state
+    await pc.poll()
+    assert.equal((await link.computers(asha))[0]!.state, state)
+    const { jobId } = await w.job()
+    await through()
+    assert.equal((await rows(jobId))[0]!.reason, why)
+  }
+  assert.equal(pc.heard.length, 0)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerCommand"`)).length, 0, 'nothing waits there to happen later')
+  pc.state = 'open'
+  await pc.poll(); pc.start()
+  const { jobId } = await w.job()
+  await through()
+  assert.equal((await rows(jobId)).at(-1)!.status, 'done')
+})
+
+test('an older helper: what it knows works as before, what is new is refused with a plain reason', { skip }, async () => {
+  let args: Array<[string, unknown]> = []
+  const { w, pc, rows, through, link } = await world((h) => { const c = args[h.turn - 1]; return c ? [c] : 'Ready.' })
+  pc.version = null
+  await pc.hello()
+  pc.put(W('bill.txt'), 'old')
+  const { jobId } = await w.job()
+  const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
+  assert.ok(k.ok)
+  args = [['pc.save', { file: k.file.id, name: 'bill.txt', path: W('n.txt') }], ['pc.replace', { file: k.file.id, name: 'bill.txt', path: W('bill.txt'), seen: pc.seen(W('bill.txt')) }], ['undo.list', { path: null }]]
+  await through()
+  const r = await rows(jobId)
+  assert.deepEqual([r[0]!.status, r[0]!.wayBack], ['done', null], 'without the exact version there is no safe way back')
+  assert.deepEqual([r[1]!.status, r[1]!.reason], ['failed', 'helper-too-old: on "Office PC"'])
+  assert.equal(r[2]!.reason, 'helper-too-old: on "Office PC"')
+  assert.equal(pc.files.get(W('bill.txt'))!.data, 'old')
+  assert.deepEqual((await link.computers(asha)).map((c) => c.old), [true])
+})

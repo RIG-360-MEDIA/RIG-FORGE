@@ -15,9 +15,9 @@ import { appendRecord } from './record'
 export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
   { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*', 'tables.*'] },
-  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read'] },
-  { id: 'pc', name: 'Files on your PC', tools: ['pc.*'] },
-  { id: 'apps', name: 'Programs on your PC', tools: ['apps.*'] },
+  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read', 'computers.*'] },
+  { id: 'pc', name: 'Files on your PC', tools: ['pc.*', 'undo.*', 'computers.*'] },
+  { id: 'apps', name: 'Programs on your PC', tools: ['apps.*', 'undo.*', 'computers.*'] },
   { id: 'projects', name: 'Projects, tasks and chats', tools: ['projects.*', 'tasks.*', 'people.list', 'tickets.*', 'chats.*'] },
   { id: 'bylaws', name: 'Bylaws', tools: ['bylaws.search'] },
   { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'calendar.*', 'contacts.search', 'drive.*'] },
@@ -37,7 +37,7 @@ const tidy = (s: string): string => noHidden(s.normalize('NFC'), ' ').replace(/[
 const groupsOf = (ids: readonly string[]): Array<(typeof GROUPS)[number]> => GROUPS.filter((g) => ids.includes(g.id))
 
 function toCoworker(m: MateView): Coworker {
-  return { id: m.id, name: m.name, does: m.does, instructions: `You are ${m.name}. ${m.does}\n${m.instructions}`, tools: [...ALWAYS, ...groupsOf(m.tools).flatMap((g) => [...g.tools])], asks: [] }
+  return { id: m.id, name: m.name, does: m.does, instructions: `You are ${m.name}. ${m.does}\n${m.instructions}`, tools: [...new Set([...ALWAYS, ...groupsOf(m.tools).flatMap((g) => [...g.tools])])], asks: [] }
 }
 
 /** Any coworker this person may use: Forge's, or one they made. */

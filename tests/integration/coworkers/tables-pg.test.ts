@@ -109,6 +109,23 @@ test('5,000 rows: nothing the coworker is told grows with the table, and every r
   assert.equal(all.size, 100, 'page by page every row comes once')
 })
 
+test('rows with long texts: a page of them stays short, and the next page goes on where it ended', { skip }, async () => {
+  const long = 'Providing and laying in position cement concrete of the grade named, with everything that belongs to it. '.repeat(12)
+  const job = await begin(asha, [['Bill.xlsx', excel([['No', 'A', 'B', 'C', 'D', 'E', 'F', 'Amount'], ...Array.from({ length: 30 }, (_, i) => [i + 1, ...Array.from({ length: 6 }, () => `${long}${i}`), 10])])]])
+  await done(asha, job, 'open', { file: 'f1', only: null })
+  const got: unknown[] = []
+  let pages = 0
+  for (let from: number | null = 0; from !== null; pages++) {
+    const a = await act(asha, job, 'find', { table: 'table1', where: [], columns: [], sort: null, from })
+    assert.ok(JSON.stringify(a).length < 12_000, `${JSON.stringify(a).length}`)
+    const r = (a as { result: { rows: unknown[][]; next: number | null } }).result
+    assert.ok(r.rows.length > 0 && pages < 40)
+    got.push(...r.rows.map((x) => x[1])); from = r.next
+  }
+  assert.deepEqual(got, Array.from({ length: 30 }, (_, i) => i + 1))
+  assert.ok(pages > 1)
+})
+
 test('tables of another firm, another person or another job are out of reach; a helper of the same job sees them', { skip }, async () => {
   const mine = await begin(asha, [['a.xlsx', excel([['Item', 'Amount'], ['Tiles', 5]])]])
   await done(asha, mine, 'open', { file: 'f1', only: null })
@@ -128,10 +145,11 @@ test('the same step twice makes its tables once, and two steps at the same momen
   const run = (actionId: string) => registry.find('tables', 'open')!.run({ file: 'f1', only: null }, { ...asha, projectId: null, coworkerId: 'w05', jobId: job, actionId, idempotencyKey: 'x', signal: AbortSignal.timeout(60_000) })
   const first = await run('one')
   assert.deepEqual((await run('one')).result, first.result)
-  const both = await Promise.all(['two', 'three', 'four'].map(run))
-  assert.deepEqual(both.map((x) => (x.result as Opened)[0]!.table).sort(), ['table2', 'table3', 'table4'])
+  // Often enough that two of them surely meet.
+  const both = await Promise.all(Array.from({ length: 12 }, (_, i) => run(`more ${i}`)))
+  assert.deepEqual(new Set(both.map((x) => (x.result as Opened)[0]!.table)), new Set(Array.from({ length: 12 }, (_, i) => `table${i + 2}`)))
   const [count] = await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerTable" WHERE "jobId" = $1`, job)
-  assert.equal(count!.n, 4)
+  assert.equal(count!.n, 13)
 })
 
 test('a wrong name of a column is told with the right ones; a picture, a letter and an unknown table say so', { skip }, async () => {

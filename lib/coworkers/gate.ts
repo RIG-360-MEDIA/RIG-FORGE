@@ -12,13 +12,14 @@ import { restingSite } from './site-rest'
 import { proofLine, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
+import { LOST_MS } from './computers'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import { appendRecord, cutText } from './record'
 import { lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
-import { NotDoneError, ToolSaid, type ActionDef, type LookedBack, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
+import { NotDoneError, StillGoing, ToolSaid, type ActionDef, type LookedBack, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
   /** Told when a tool gave something else than it says it gives. The work goes on. */
@@ -324,6 +325,7 @@ export class Gate {
         return def.run(action.args, ctx)
       })
     } catch (err) {
+      if (err instanceof StillGoing) return answerOf({ ...action, status: 'running' })
       const said = err instanceof ToolSaid ? err : null
       const notDone = err instanceof NotDoneError || said?.happened === 'no' || !begun || !hasEffect(def.risk)
       const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : said ? (said.keep ? 'tool-asks' : 'tool-said') : 'tool-error'
@@ -405,9 +407,9 @@ export class Gate {
     const open = await this.cfg.db.tx((q) =>
       q<{ id: string; jobId: string }>(
         `SELECT "id", "jobId" FROM "CoworkerAction" WHERE "organizationId" = $1 AND
-           (("status" IN ('waiting','approved') AND "expiresAt" <= $2::timestamptz) OR ("status" = 'running' AND "startedAt" <= $3::timestamptz))
+           (("status" IN ('waiting','approved') AND "expiresAt" <= $2::timestamptz) OR ("status" = 'running' AND "startedAt" <= $3::timestamptz AND NOT ${STILL_AT_IT}))
          ORDER BY "jobId", "id" LIMIT 500`,
-        orgId, new Date(this.now()).toISOString(), cutoff,
+        orgId, new Date(this.now()).toISOString(), cutoff, new Date(this.now() - LOST_MS).toISOString(),
       ),
     )
     const count = { expired: 0, failed: 0, unsure: 0 }
@@ -468,6 +470,7 @@ export class Gate {
 
   /** Everything that is due for another look, in all firms. Called by the worker. */
   async lookAgain(): Promise<number> {
+    await this.finishLate()
     const due = await this.cfg.db.tx((q) => q<{ id: string; o: string }>(`SELECT "id","organizationId" AS o FROM "CoworkerAction" WHERE "lookAt" <= $1::timestamptz ORDER BY "lookAt","id" LIMIT 20`, new Date(this.now()).toISOString()))
     let settled = 0
     const broken: unknown[] = []
@@ -476,6 +479,25 @@ export class Gate {
     }
     if (broken.length > 0) throw new AggregateError(broken, `${broken.length} looks failed`)
     return settled
+  }
+
+  /** Work on a PC that took longer than one answer, and has ended now. The step is closed with what the PC says; then the job wakes. */
+  private async finishLate(): Promise<void> {
+    const ended = await this.cfg.db.tx((q) => q<{ id: string; o: string; status: 'done' | 'failed' | 'unsure'; said: unknown }>(
+      `SELECT a."id", a."organizationId" AS o, c."status", c."result" AS said FROM "CoworkerAction" a JOIN "CoworkerCommand" c ON c."organizationId" = a."organizationId" AND c."actionId" = a."id"
+       WHERE a."status" = 'running' AND c."goingAt" IS NOT NULL AND c."status" IN ('done','failed','unsure') ORDER BY c."finishedAt" LIMIT 20`))
+    for (const e of ended) {
+      const at = await this.cfg.db.tx(async (q) => {
+        const [a] = await q<ActionRow>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, e.o, e.id)
+        const [job] = a ? await q<JobRow>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, e.o, a.jobId) : []
+        return a && job ? { a, job } : null
+      })
+      if (!at) continue
+      let outcome: ToolOutcome | null = null
+      if (e.status === 'done') try { outcome = this.cfg.tools.find(at.a.tool, at.a.action)?.late?.(at.a.args, e.said) ?? null } catch { outcome = null }
+      const why = String((e.said as { why?: unknown } | null)?.why ?? 'failed-on-computer').slice(0, 100)
+      await (outcome ? this.finish(at.a, at.job, 'done', null, outcome) : this.finish(at.a, at.job, e.status === 'failed' ? 'failed' : 'unsure', e.status === 'done' ? 'unreadable-answer' : why, null))
+    }
   }
 
   /** One look; null when it settled nothing. The next one is planned before this one begins, so a crash or a second worker costs one look and nothing more. */
@@ -550,6 +572,9 @@ export class Gate {
     await this.cfg.db.tx((q) => rememberKnown(q, orgId, jobId, values))
   }
 }
+
+/** The PC is still busy with this step and was heard of lately, or has told the end and it is not taken up yet. */
+const STILL_AT_IT = `EXISTS (SELECT 1 FROM "CoworkerCommand" c WHERE c."organizationId" = $1 AND c."actionId" = "CoworkerAction"."id" AND c."goingAt" IS NOT NULL AND (c."status" <> 'going' OR c."heardAt" > $4::timestamptz))`
 
 /** Questions to the person stay open longer than a yes: nothing gets old by waiting for an answer. */
 const QUESTION_TTL_MS = 3 * 24 * 60 * 60 * 1000

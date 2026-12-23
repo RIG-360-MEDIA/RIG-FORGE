@@ -241,7 +241,7 @@ class Link {
         while (s.link == l) {
           var got = Ask(l, "next", new { session = session, state = paused ? "paused" : Present.Screen() });
           pause = 1000;
-          work.Tell((id, status, result) => { Ask(l, "result", new { session = session, commandId = id, status = status, result = result }); return true; });
+          work.Tell((id, status, result) => { object stop; return !(Ask(l, "result", new { session = session, commandId = id, status = status, result = result }).TryGetValue("stop", out stop) && true.Equals(stop)) || status != "going"; });
           var cmd = got["command"] as Dictionary<string, object>;
           if (cmd == null) continue;
           var c = Check(l, cmd, Convert.ToInt64(got["now"]));

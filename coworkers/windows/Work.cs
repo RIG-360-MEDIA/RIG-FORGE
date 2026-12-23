@@ -9,7 +9,13 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 /// How far a piece of work is. The person can stop it between two files.
-class HowFar { public volatile int done; public volatile int of; public volatile bool stop; public Action onStep = () => { }; public void At(int n, int all) { done = n; of = all; onStep(); } }
+class HowFar { public volatile int done; public volatile int of; public volatile bool stop; public Action onStep = () => { }; public void At(int n, int all) {
+    done = n; of = all; onStep();
+#if LAB
+    var slow = Environment.GetEnvironmentVariable("FORGE_LAB_SLOW"); if (slow != null && of > 5) Thread.Sleep(int.Parse(slow)); // so that a test has long work
+#endif
+  }
+}
 
 class Long_ { public string id; public string job; public string what; public int done; public int of; public string status; public object result; }
 
@@ -49,7 +55,7 @@ class LongWork {
   public void Stop(string job) { lock (gate) foreach (var f in Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : new string[0]) { HowFar far; var w = Read(f); if (w != null && w.job == job && live.TryGetValue(w.id, out far)) far.stop = true; } }
   Long_ Read(string f) { try { return json.Deserialize<Long_>(File.ReadAllText(f)); } catch (ArgumentException) { return null; } catch (InvalidOperationException) { return null; } catch (IOException) { return null; } }
 
-  /// Called whenever the link is there. `say` gives true when Forge has heard it, or no longer wants to.
+  /// Called whenever the link is there. `say` gives false when Forge no longer wants the work.
   public void Tell(Func<string, string, object, bool> say) {
     string[] all;
     lock (gate) all = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : new string[0];
@@ -65,7 +71,7 @@ class LongWork {
         if (!due) continue;
         w.done = far.done; w.of = far.of;
         lock (gate) { if (!live.ContainsKey(w.id)) continue; Write(w); told[w.id] = DateTime.UtcNow; } // it may have ended just now
-        say(w.id, "going", new { done = w.done, of = w.of });
+        if (!say(w.id, "going", new { done = w.done, of = w.of })) far.stop = true; // the job was stopped in Forge
         continue;
       }
       // Not running and no last answer: the helper was closed in the middle.

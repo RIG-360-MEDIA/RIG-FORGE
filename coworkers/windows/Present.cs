@@ -80,6 +80,9 @@ static class Hands {
     Pt was; GetCursorPos(out was);
     for (var last = Tick(); ; Thread.Sleep(EveryMs)) {
       lock (gate) if (DateTime.UtcNow > until) { watched.Clear(); touched.Clear(); eye = null; return; }
+#if LAB
+      continue; // whoever sits at this PC is not part of the test: it says itself when somebody "touches" the program
+#else
       var now = Tick();
       if (now == last) continue;
       last = now;
@@ -88,6 +91,7 @@ static class Hands {
       var mouse = at.x != was.x || at.y != was.y || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
       was = at;
       Touched(Owner(mouse ? WindowFromPoint(at) : GetForegroundWindow()));
+#endif
     }
   }
   public static void Touched(int pid) {

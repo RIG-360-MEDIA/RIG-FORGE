@@ -65,7 +65,7 @@ const ACTIONS: Record<string, string> = {
   'schedules.create': 'Start a job by itself, again and again', 'schedules.pause': 'Pause a repeating job', 'memory.forget': 'Forget something',
   'coworkers.create': 'Make a new coworker', 'added.read': 'Send details to an added tool', 'added.change': 'Change something with an added tool', 'added.send': 'Send something with an added tool', 'added.remove': 'Delete something with an added tool',
   'social.publish': 'Publish for everyone to see', 'social.reply': 'Answer a comment publicly', 'social.delete': 'Delete a post',
-  'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program',
+  'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program', 'apps.see': 'Take a picture of a window', 'apps.pressat': 'Press at a place in a picture', 'pc.replace': 'Write over a file on your PC', 'undo.back': 'Put things back on your PC', 'computers.use': 'Work on another computer',
   'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`

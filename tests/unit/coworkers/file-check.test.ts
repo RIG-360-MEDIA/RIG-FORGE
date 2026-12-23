@@ -69,6 +69,14 @@ test('ten good files: no false alarm', async () => {
   assert.deepEqual(good.filter(([, faults]) => faults.length > 0), [])
 })
 
+test('letters that did not arrive, a sum that begins too late, and a table too high for its slide are told', async () => {
+  assert.match(checkDoc(doc([p('नमस्ते, the क्षेत्र is 200 m².')]), { text: 'Fee proposal\n□□□, the □□ is 200 m².' }).faults.join(), /did not arrive .*as in .*नमस्ते/)
+  assert.match((await excel([{ name: 'Fees', rows: [['Item', 'Amount'], ['A', 10], ['B', 20], ['C', 30], ['Total', f('=SUM(B3:B4)')]] }])).join(), /sum in B5 begins at B3, but figures stand from B2/)
+  const table = (n: number): string[][] => [['Item', 'Who'], ...Array.from({ length: n }, (_, i) => [`Work ${i + 1}`, i % 2 ? 'Leela' : 'Omar'])]
+  assert.match((await slides({ title: 'Work', slides: [{ title: 'All of it', points: [], table: table(30), notes: '' }] })).join(), /the table on slide 2.* is cut off at the bottom/)
+  assert.deepEqual(await slides({ title: 'Work', slides: [{ title: 'All of it', points: [], table: table(12), notes: '' }] }), [])
+})
+
 test('an Excel file holds its answers, so a phone and a mail preview show figures; what cannot be worked out stays open', async () => {
   const sheets: Sheet[] = [{ name: 'S', rows: [['n', 'w', 'x'], [1200.5, f('=A2*2'), f('=IF(A2>5,"yes","no")')], [0, f('=A3*2'), f('=XIRR(A2:A3)')], ['Total', f('=SUM(B2:B3)'), f('=A2>1')]] }]
   const w = XLSX.read(await make('excel', { sheets: withAnswers(sheets) }), { type: 'buffer', cellFormula: true, sheetStubs: true }).Sheets.S!
@@ -133,6 +141,7 @@ test('tables: totals, discounts, rounding, rows cut short, numbers left out', ()
   assert.deepEqual(t(head, ['A', '100'], ['B', '200'], ['Less: discount', '50'], ['Total', '250']), [], 'a discount is taken off')
   assert.deepEqual(t(head, ['A', '33.33'], ['B', '33.33'], ['C', '33.33'], ['Total', '100']), [], 'rounding is no fault')
   assert.match(t(head, ['A', '100'], ['B', '200'], ['C', '5'], ['Total', '310']).join(), /says 310 under "Amount", but the rows add up to 305/)
+  assert.deepEqual(t(['Item', 'Rate', 'Amount'], ['A', '10', '100'], ['B', '20', '200'], ['Total', '15', '300']), [], 'rates are never added up')
   assert.match(t(head, ['A', '100'], ['B', '200'], ['Total', '']).join(), /"Total" of the table holds no figure/)
   assert.match(t(['कार्य', 'राशि'], ['क', '100'], ['ख', '200'], ['कुल', '400']).join(), /add up to 300/)
   assert.match(t(['No', 'Item', 'By'], ['1', 'A', 'x'], ['2', 'B', 'y'], ['3', 'C', 'z'], ['5', 'D', 'w']).join(), /jump from 3 to 5/)
@@ -156,6 +165,8 @@ test('left open, lost letters, names spelled another way', () => {
   const papers = 'Owner: Leela Kothari, plot P-412, Banjara Hills. The architects Mehrotra and Sons.'
   assert.deepEqual(nameSlips('For Leela Kothri, plot P-421', papers), ['"Kothri" is spelled "Kothari" in the papers of this job', '"P-421" is spelled "P-412" in the papers of this job'])
   assert.deepEqual(nameSlips('For Leela Kothari, plot P-412. Kitchen and Hall. Dear Architect, the Owners agree.', papers), [])
+  // The papers name two people with nearly the same name: writing one of them right is no slip.
+  assert.deepEqual(nameSlips('For Kavita Sharma', 'Kavita Sharma, and on the other side Ravi Sharna.'), [])
   // Both plots stand in the new file: it speaks of two.
   assert.deepEqual(nameSlips('Plot P-412 and plot P-421', papers), [])
 })

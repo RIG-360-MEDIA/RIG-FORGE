@@ -174,6 +174,14 @@ static class PcFiles {
       case "old-version": Copies.Back(home, S(x, "copy"), S(x, "path"), S(x, "seen"), folders); break;
       case "move": Move(Same(x, "path", folders), S(x, "to"), folders); break;
       case "bin": Bin(Same(x, "path", folders), home); break;
+      case "folder": {
+        // Only an empty one, and never one of the folders the person ticked. Windows itself refuses when something is in it.
+        var d = Folder(S(x, "path"), folders);
+        if (folders.Any(k => string.Equals(k.TrimEnd('\\'), d.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) throw new Refused("not-allowed-here");
+        if (Directory.EnumerateFileSystemEntries(d).Any()) throw new Refused("folder-not-empty");
+        Directory.Delete(d, false);
+        break;
+      }
       default: throw new Refused("bad-request");
     }
   }
@@ -183,7 +191,7 @@ static class PcFiles {
     Func<string, int, string[]> list = (k, most) => { object o; var l = a.TryGetValue(k, out o) ? o as System.Collections.IEnumerable : null; var all = l == null ? new string[0] : l.Cast<object>().Select(x => x as string).ToArray(); if (all.Length > most || all.Any(x => x == null)) throw new Refused("bad-request"); return all; };
     var files = list("paths", 300).Select(p => {
       var f = new FileInfo(Folders.Check(p, folders));
-      if (!f.Exists) return new { path = p, seen = "", bytes = 0L, sha256 = "" };
+      if (!f.Exists) return new { path = p, seen = Directory.Exists(f.FullName) ? "folder" : "", bytes = 0L, sha256 = "" };
       return new { path = p, seen = Seen(f), bytes = f.Length, sha256 = true.Equals(a.ContainsKey("sums") ? a["sums"] : null) && f.Length <= MaxFile ? Copies.Sha(f.FullName) : "" };
     }).ToArray();
     return new { files = files, copies = Copies.Known(home, list("copies", 300)) };

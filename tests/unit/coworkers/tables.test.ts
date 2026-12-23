@@ -107,11 +107,11 @@ test('two versions: what came, what went, what changed and by how much', () => {
 })
 
 test('checks of a bill: figures, units, two rates for one item, missing parts, the total', () => {
-  const t = T(['Item', 'Unit', 'Qty', 'Rate', 'Amount'], ['Tiles', 'sqm', 10, 450, 4500], ['Paint', 'Sq.M', 5, 90, 540], ['Wood', 'cft', 3, 1000, 3000], ['tiles', 'sft', 10, 45, 450], ['Doors', 'nos', 2, 'QRO', null], ['Locks', '', 4, 10, 40], ['Paint', 'm²', 1, 95, 95], ['Glass', 'sqm', 2.335, 1200, 2802], ['Total', '', '', '', 11000])
+  const t = T(['Item', 'Unit', 'Qty', 'Rate', 'Amount'], ['Tiles', 'sqm', 10, 450, 4500], ['Paint', 'Sq.M', 5, 90, 540], ['Wood', 'cft', 3, 1000, 3000], ['tiles', 'sft', 10, 45, 450], ['Doors', 'nos', 2, 'QRO', null], ['Locks', '', 4, 10, 40], ['Paint', 'm²', 1, 95, 95], ['Glass', 'sqm', 2.335, 1200, 2802], ['Nails', 'kg', 10, 4, 41], ['Total', '', '', '', 11000])
   const { wrong, units } = looked(t, { item: 'Item', unit: 'Unit', quantity: 'Qty', rate: 'Rate', amount: 'Amount' })
   assert.deepEqual(wrong, [
     { row: 3, what: '5 × 90 is 450, but the amount says 540' }, { row: 5, what: 'the same item is in m² in row 2 and in sq ft here' }, { row: 6, what: 'there is a quantity but no rate: it says "QRO"' },
-    { row: 7, what: 'there is a quantity but no unit' }, { row: 8, what: 'the same item has the rate 90 in row 3 and 95 here' }, { row: 10, what: 'the total says 11,000, but the rows add up to 11,427' },
+    { row: 7, what: 'there is a quantity but no unit' }, { row: 8, what: 'the same item has the rate 90 in row 3 and 95 here' }, { row: 10, what: '10 × 4 is 40, but the amount says 41' }, { row: 11, what: 'the total says 11,000, but the rows add up to 11,468' },
   ])
   assert.deepEqual(units[0], { unit: 'm²', written: ['sqm', 'Sq.M', 'm²'], rows: 4 })
   for (const [w, u] of [['Sq. Mtr.', 'm²'], ['SFT', 'sq ft'], ['Cu.M.', 'm³'], ['R.M.T', 'm'], ['वर्ग मीटर', 'm²'], ['per sqm', 'm²'], ['L.S.', 'lump sum'], ['Nos.', 'no.']] as const) assert.equal(unitOf(w), u, w)

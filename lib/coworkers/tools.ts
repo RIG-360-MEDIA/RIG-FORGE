@@ -86,6 +86,8 @@ export interface ActionDef<A = unknown> {
   /** Did it happen after all? Asked when the answer got lost. It only reads. Every C, S and X action has this, or says why not. */
   check?: (args: A, ctx: LookContext) => Promise<LookedBack>
   cannotCheck?: string
+  /** The PC went on after its first answer: makes the outcome out of what it said at the end. It may throw. */
+  late?: (args: A, said: unknown) => ToolOutcome
 }
 
 export interface ToolDef {
@@ -101,6 +103,11 @@ export interface ToolDef {
 /** Thrown by a tool when it is certain the action did NOT happen. Any other error leaves a change or send "not sure". */
 export class NotDoneError extends Error {
   override readonly name = 'NotDoneError'
+}
+
+/** The person's PC goes on with it. The step stays open and the job sleeps; its end is taken up when it comes (`finishLate` in gate.ts). */
+export class StillGoing extends Error {
+  override readonly name = 'StillGoing'
 }
 
 export function defineAction<A>(def: ActionDef<A>): ActionDef<never> {

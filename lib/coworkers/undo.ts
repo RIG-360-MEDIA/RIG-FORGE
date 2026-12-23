@@ -18,7 +18,8 @@ export type UndoAsked = { ok: true; id: string } | { ok: false; why: UndoFailure
 
 export const UNDO_DAYS = 30
 const CARD_HOURS = 24
-const MOST_CHARS = 20_000
+/** A hundred files moved, each with two long paths. */
+const MOST_CHARS = 80_000
 const PROOF_CHARS = 200
 
 /** One plain line, for the person: a number the service gave, or when it took it. */

@@ -130,8 +130,8 @@ export async function givenFiles(q: Query, orgId: string, jobId: string, message
 
 export interface JobPlace { orgId: string; userId: string; jobId: string; actionId: string }
 
-/** A file a coworker made or fetched. */
-export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'computer', name: string, bytes: Buffer, now = new Date()): Promise<{ ok: true; file: FileView } | { ok: false; why: FileProblem | 'no-such-job' }> {
+/** A file a coworker made or fetched. `fleeting`: a picture of a window, gone when the job ends. */
+export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'computer', name: string, bytes: Buffer, now = new Date(), fleeting = false): Promise<{ ok: true; file: FileView } | { ok: false; why: FileProblem | 'no-such-job' }> {
   const t = typeOf(name, bytes)
   if ('why' in t) return { ok: false, why: t.why }
   return db.tx(async (q) => {
@@ -139,7 +139,7 @@ export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'c
     if (!root) return { ok: false, why: 'no-such-job' }
     await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, at.orgId, root)
     if (await full(q, at.orgId, root, 1, bytes.length)) return { ok: false, why: 'too-many-files' }
-    return { ok: true, file: await insert(q, at, { name, bytes, source, jobId: root, actionId: at.actionId }, t.type, now) }
+    return { ok: true, file: await insert(q, at, { name, bytes, source, jobId: root, actionId: at.actionId, fleeting }, t.type, now) }
   })
 }
 
