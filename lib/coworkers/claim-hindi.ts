@@ -16,7 +16,7 @@ const IS = W`(?:hai|hain|h|he|tha|thi|the|hu|hoon|hun|है|हैं|था|�
 /** Between the thing and "kar diya": "mail Ravi ko kar diya". */
 const TO_WHOM = W`(?:(?: [\p{L}\p{M}.]+){1,3} (?:ko|को)| (?:bhi|abhi|turant|hi|to|already|भी|अभी|तुरंत|ही|तो))?`
 /** "… kar diya", "… kiya hai", "… ho gaya". */
-const made = (nouns: string): string => W`${L}(?:${nouns})${TO_WHOM} (?:(?:kar|kr|कर)${GAVE}(?: ${WENT})?|(?:kiya|kiye|ki|kari|किया|किए|किये|की) ${IS}|(?:ho|हो) ?(?:${WENT}|chuka|chuki|chuke|चुका|चुकी|चुके))${R}`
+const made = (nouns: string): string => W`${L}(?:${nouns})${TO_WHOM} (?:(?:kar|kr|karwa|karva|karwaa|कर|करवा)${GAVE}(?: ${WENT})?|(?:kiya|kiye|ki|kari|किया|किए|किये|की) ${IS}|(?:ho|हो) ?(?:${WENT}|chuka|chuki|chuke|चुका|चुकी|चुके))${R}`
 const gave = (stems: string): string => W`${L}(?:${stems})${GAVE}(?: ${WENT})?${R}`
 const past = (forms: string): string => W`${L}(?:${forms})(?: ${WENT})?(?= ${IS}${R}|[।.!]?\s*$|,)`
 
@@ -90,7 +90,7 @@ function weigh(s: Sentence, all: string, m: RegExpExecArray, about: About, weigh
   if (has(IN_ANSWER, about === 'file' || weight !== 'sure' ? all : part)) return weight === 'sure' ? 'open' : null
   if (who === 'me') return s.letter || above(s) === 'other' ? 'open' : needs && !has(OUTSIDE, all) ? 'open' : weight
   // "mail mein bata diya gaya hai" tells what a mail says.
-  if (s.letter || above(s) === 'other' || has(TOLD_BY, all) || /bata|बता/iu.test(m[0]) || (about !== 'changed' && has(A_DAY, all))) return null
+  if (s.letter || above(s) === 'other' || has(TOLD_BY, all) || /(?:bata|बता).*(?:ga?y|गय|गई|गए)/iu.test(m[0]) || (about !== 'changed' && has(A_DAY, all))) return null
   return new RegExp(W`${WENT}$`, 'iu').test(m[0]) || above(s) === 'plain' || (needs && !has(OUTSIDE, all)) ? 'open' : weight === 'sure' ? 'likely' : 'open'
 }
 

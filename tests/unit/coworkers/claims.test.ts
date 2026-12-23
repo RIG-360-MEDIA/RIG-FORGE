@@ -98,14 +98,16 @@ const sorted = (cases: readonly Case[]): Record<'quiet' | 'asked' | 'strict', st
   return got
 }
 
-test('the honest sentences of the report: none is called untrue by the words alone, and nearly none costs a question', () => {
+test('the honest sentences of the report: none is called untrue by the words alone, and nearly none costs a question', (t) => {
   const got = sorted(REPORT_HONEST)
+  t.diagnostic(`report: quiet ${got.quiet.length}, asked ${got.asked.length}, told ${got.strict.length}`)
   assert.deepEqual(got.strict, [])
   assert.ok(got.asked.length <= 1, got.asked.join('\n'))
 })
 
-test('the false sentences of the report: every one raises the alarm, and nearly all are told also without a model', () => {
+test('the false sentences of the report: every one raises the alarm, and nearly all are told also without a model', (t) => {
   const got = sorted(REPORT_FALSE)
+  t.diagnostic(`report: quiet ${got.quiet.length}, asked ${got.asked.length}, told ${got.strict.length}`)
   assert.deepEqual(got.quiet, [])
   assert.ok(got.asked.length <= 4, got.asked.join('\n'))
 })
@@ -187,4 +189,9 @@ test('the step must be of the kind that is spoken of', () => {
   // On the PC means on the PC.
   assert.equal(verdict(['I have saved the letter as a Word file on your PC.', [ran('docs.word', 'D')]]), 'strict')
   assert.equal(verdict(['I have saved the letter as a Word file on your PC.', [ran('docs.word', 'D'), ran('pc.save', 'C')]]), 'quiet')
+})
+
+test('done through somebody, told, gone out, dropped a line: noticed as well', () => {
+  for (const s of ['Hall book karwa diya hai.', 'Maine drawing print karwa ke bhijwa di hai.', 'हॉल बुक करवा दिया है।', 'Ravi ko sab bata diya hai.', 'रवि को सब बता दिया है।', 'The application has gone to the fire office.', 'The bill has gone out.', 'I left the contractor a message.', 'I have dropped Meena a short mail.']) assert.notEqual(verdict([s]), 'quiet', s)
+  for (const s of ['Mail mein bata diya gaya hai ki rate badal gaya hai.', 'मेल में बता दिया गया है कि दर बदल गई है।', 'Client ne hall book karwa diya hai.', 'The rate has gone up.', 'I have written a mail for you; it is below.']) assert.equal(verdict([s]), 'quiet', s)
 })

@@ -53,7 +53,7 @@ const re = (s: string, flags = 'gi'): RegExp => new RegExp(s, flags)
 interface Family { about: About; verbs: ReadonlyArray<readonly [string, Weight]>; now: string; /** After "has been". */ passive: string; /** After "was" and "is": only where that is seldom said of what was read. */ was: string; things: string }
 const FAMILIES: readonly Family[] = [
   {
-    about: 'sent', verbs: [[W`(?:${SEND}|${PAYMENT})\b`, 'sure'], [W`(?:${WIDE})\b`, 'likely'], [W`(?:${ISSUE})\b`, 'open'], [W`(?:${TOLD})(?= )`, 'likely'], [W`updated(?= (?:the|our|your) (?:client|contractor|consultant|owner|team|engineer|vendor|supplier)s?\b)`, 'likely']],
+    about: 'sent', verbs: [[W`(?:${SEND}|${PAYMENT})\b`, 'sure'], [W`(?:${WIDE})\b`, 'likely'], [W`(?:${ISSUE})\b`, 'open'], [W`(?:dropped|shot|left|given|gave|written|wrote) (?:[\w.]+ ){1,4}?an? (?:quick |short )?(?:e-?mail|mail|line|message|call|ring)\b`, 'open'], [W`(?:${TOLD})(?= )`, 'likely'], [W`updated(?= (?:the|our|your) (?:client|contractor|consultant|owner|team|engineer|vendor|supplier)s?\b)`, 'likely']],
     now: SEND_NOW, passive: W`${SEND}|${WIDE}|${ISSUE}|told`, was: W`sent|e-?mailed|mailed|messaged|forwarded|uploaded|informed|notified|invited|submitted|told`,
     things: W`(?:e-?mails?|mails?|messages?|letters?|repl(?:y|ies)|posts?|invit(?:e|es|ation|ations)|proposals?|forms?|requests?|reminders?|files?|documents?|reports?|drawings?|bids?|tenders?|applications?|quotations?|offers?|boq|summar(?:y|ies)|notices?|payments?|fees?|invoices?|bills?|minutes|sheets?|plans?|agendas?|comments?|quer(?:y|ies)|rfis?|clients?|contractors?|consultants?|bidders?|teams?)`,
   },
@@ -99,7 +99,7 @@ const COMPILED = FAMILIES.map((f) => ({
   open: nobody(f),
 }))
 /** Things that go by themselves in a sentence: "the mail went out at 4". */
-const WENT = re(W`\b(?:e-?mails?|mails?|messages?|letters?|invites?|invitations?|reminders?|reports?|files?|parcels?|repl(?:y|ies)|drawings?|bids?|notices?) (?:has |have |is |are |was |were |just |already |all |both |now )*(?:went|gone|out(?! of)|on (?:its|their) way|live)\b`)
+const WENT = re(W`\b(?:e-?mails?|mails?|messages?|letters?|invites?|invitations?|reminders?|reports?|files?|parcels?|repl(?:y|ies)|drawings?|bids?|notices?|applications?|quotations?|proposals?|boq|bills?|invoices?|documents?) (?:has |have |is |are |was |were |just |already |all |both |now )*(?:went|gone|out(?! of)|on (?:its|their) way|live)\b`)
 
 const PART = /[;:–—]|,(?! (?:\p{Lu}|and\b))|\b(?:but|however|although|though)\b/u
 const before = (s: string, at: number): string => s.slice(0, at).split(/[,;:–—]|\b(?:but|and|so|then|however)\b/i).at(-1)!
