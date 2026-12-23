@@ -215,7 +215,7 @@ test('a helper that is sent back after eight days works again, as long as the jo
 })
 
 test('no second look is paid for when the step would be refused anyway', { skip }, async () => {
-  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? 'FITS' : h.turn === 1 ? [['mail.send', MAIL]] : 'end'), { secondLook: 'warn' })
+  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? '{"fit":"fits","why":"asked for"}' : h.turn === 1 ? [['mail.send', MAIL]] : 'end'), { secondLook: 'warn' })
   await t.q(`INSERT INTO "CoworkerSwitch" VALUES ('firm-a','tool','mail','admin',now())`)
   try {
     await w.job()
@@ -377,4 +377,22 @@ test('a change whose answer was lost and that was found done has no Undo, and th
   assert.equal(a!.wayBack, null)
   if (a!.status === 'done') assert.match(said.map((m) => m.text).join('\n'), /cannot be undone from here/, JSON.stringify([a!.status, a!.reason]))
   else assert.fail(`it was not looked up: ${a!.status}`)
+})
+
+test('a job is planned for what the machine really reads, not for what the list says', { skip }, async () => {
+  let reads: number | null = 9000
+  const w = await makeWorld(t, () => 'ok', { reads: () => reads })
+  const room = async (): Promise<number> => {
+    const { jobId } = await w.job()
+    await w.drain()
+    return (await t.q<{ room: number }>(`SELECT "room" FROM "CoworkerJob" WHERE "id" = $1`, jobId))[0]!.room
+  }
+  assert.equal(await room(), 9000)
+  reads = null
+  assert.equal(await room(), 9000, 'the last word stays')
+  const plain = await makeWorld(t, () => 'ok', { reads: () => null })
+  const { jobId } = await plain.job()
+  await plain.drain()
+  const [j] = await t.q<{ room: number }>(`SELECT "room" FROM "CoworkerJob" WHERE "id" = $1`, jobId)
+  assert.ok(j!.room > 9000, 'a machine that says nothing: the list is believed')
 })

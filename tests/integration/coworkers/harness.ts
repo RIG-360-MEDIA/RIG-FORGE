@@ -3,7 +3,7 @@
 import '../../coworkers-lab/plain-ok'
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { after } from 'node:test'
@@ -50,10 +50,11 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
   }
   // Applied twice: the files promise to be safe to run again.
   const files = readdirSync(path.resolve('lib/coworkers/sql')).filter((f) => f.endsWith('.sql')).sort()
-  for (const file of [...files, ...files]) {
-    const sql = path.resolve('lib/coworkers/sql', file)
-    const r = spawnSync(process.execPath, [cli, 'db', 'execute', '--file', sql, '--url', url], { encoding: 'utf8' })
-    if (r.status !== 0) throw new Error(`schema failed: ${r.stderr}`)
+  // All in one go: one start of the program for each file took most of a minute.
+  const sql = files.map((f) => `-- ${f}\n${readFileSync(path.resolve('lib/coworkers/sql', f), 'utf8')}`).join('\n')
+  for (const round of ['first', 'second']) {
+    const r = spawnSync(process.execPath, [cli, 'db', 'execute', '--stdin', '--url', url], { encoding: 'utf8', input: sql })
+    if (r.status !== 0) throw new Error(`schema failed, ${round} time: ${r.stderr}`)
   }
   const prisma = new PrismaClient({ datasourceUrl: url })
   // Coworkers look up projects and people in Forge's own tables. Tests that do not need all of Forge get these three, empty.

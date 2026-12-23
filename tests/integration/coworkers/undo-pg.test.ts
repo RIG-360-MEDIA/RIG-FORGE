@@ -96,6 +96,25 @@ test('the coworker hears it when the person writes again, and does not claim the
   assert.deepEqual(w.drifted, [])
 })
 
+test('a card that took something back is no earlier wish of the coworker: the same move asked later is not called a repeat', { skip }, async () => {
+  start()
+  const w = await world((h) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : /Put it in A/.test(h.all) ? [['shelf.move', { name: 'plan', to: 'A' }]] : 'Moved.'))
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  w.s.clock.ms += 1000
+  const now = (): Date => new Date(w.s.clock.ms)
+  const asked = await askUndo(t.db, asha, (await step(jobId)).id, now())
+  assert.ok(asked.ok)
+  await w.sayYes(); await w.drain()
+  assert.equal(at.plan, 'A')
+  at.plan = 'C' // moved by somebody, so the wish makes sense again
+  w.s.clock.ms += 1000
+  assert.ok((await say(t.db, asha, jobId, 'Put it in A please.', now())).ok)
+  await w.drain()
+  const cards = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).waiting(asha)).filter((c) => c.jobId === jobId)
+  assert.deepEqual(cards.map((c) => [c.details, c.repeat]), [[{ name: 'plan', to: 'A' }, false]])
+})
+
 test('a claim of what was taken back is corrected by the program', { skip }, async () => {
   start()
   const w = await world((h) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : 'I have moved the file to B.'))
@@ -149,6 +168,25 @@ test('somebody changed it since: nothing is taken back, and the person reads wha
     assert.match(JSON.stringify([view.steps, view.messages]), words)
     assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'news' AND "text" ~ 'took this back'`, jobId)).length, 0, 'the coworker is not told that it was undone')
   }
+})
+
+test('a helper did it: the person reads why it was not taken back in their own talk, not in one they never see', { skip }, async () => {
+  start()
+  const w = await world((h) => (h.coworker === 'w04' ? (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : 'It is in B.') : h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'Move the plan to B' }]] : 'Done.'))
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  assert.equal(at.plan, 'B')
+  w.s.clock.ms += 1000
+  const [done] = await t.q<{ id: string; jobId: string }>(`SELECT a."id", a."jobId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE j."parentJobId" = $1 AND a."action" = 'move'`, jobId)
+  assert.ok(done && done.jobId !== jobId, 'the helper did it')
+  const asked = await askUndo(t.db, asha, done.id, new Date(w.s.clock.ms))
+  assert.ok(asked.ok)
+  at.plan = 'C'
+  await w.sayYes()
+  assert.equal(at.plan, 'C')
+  const view = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).job(asha, jobId))!
+  assert.match(JSON.stringify(view.messages), /it is in C now/)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'note'`, done.jobId)).length, 0)
 })
 
 test('an undo can be taken back too: the change counts as done again, and can be undone once more', { skip }, async () => {

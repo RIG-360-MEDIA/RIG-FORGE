@@ -102,6 +102,49 @@ test('the model is away: the job waits and tries again by itself, a restart limi
   assert.match(end.statusReason!, /did not answer for a whole day/)
 })
 
+test('the model is off by its hours: the job says until when, once, is looked at now and then, and goes on when it comes on', { skip }, async () => {
+  let off = true
+  const w = await world((h) => (h.turn === 1 && h.coworker === 'w03' ? [['team.ask', { coworker: 'w04', task: 'part one', want: 'x' }], ['team.ask', { coworker: 'w05', task: 'part two', want: 'x' }]] : 'found'), { service: async () => { if (off) throw new ModelFault('away', 'refused') } })
+  const HOURS = '{"hours":{"from":"18:07","to":"08:55"}}'
+  await t.q(`UPDATE "CoworkerModel" SET "settings" = $1::jsonb WHERE "id" = 'qwen'`, HOURS)
+  // Half past four in the afternoon in India.
+  w.s.clock.ms = Math.floor(w.s.clock.ms / 86_400_000) * 86_400_000 + 11 * 3_600_000 + 86_400_000
+  const at = w.s.clock.ms
+  const j = await w.job('do it', { deadlineAt: new Date(at + 3 * 86_400_000) } as never)
+  await t.q(`UPDATE "CoworkerJob" SET "deadlineAt" = $2::timestamptz WHERE "id" = $1`, j.jobId, new Date(at + 3 * 86_400_000).toISOString())
+  const notes = () => t.q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'note'`, j.jobId)
+  await w.drain()
+  assert.deepEqual([(await w.row(j.jobId)).status, (await w.row(j.jobId)).statusReason], ['queued', 'waiting-for-model'])
+  const waits: number[] = []
+  for (let i = 0; i < 10; i++) {
+    const next = (await t.q<{ notBefore: Date }>(`SELECT "notBefore" FROM "CoworkerJob" WHERE "id" = $1`, j.jobId))[0]!.notBefore.getTime()
+    waits.push(next - w.s.clock.ms)
+    if (next >= at + 97 * 60_000) break
+    w.s.clock.ms = next
+    await w.drain()
+  }
+  assert.ok(waits.every((x) => x <= 30 * 60_000) && waits.length >= 4, waits.join(' '))
+  assert.equal(w.s.clock.ms + waits.at(-1)!, at + 97 * 60_000, 'the last wait ends at seven past six')
+  assert.deepEqual((await notes()).map((x) => /is on from 6:07 pm to 8:55 am, and this job goes on by itself/.test(x.text)), [true], 'said once')
+  off = false
+  w.s.clock.ms = at + 97 * 60_000
+  await w.drain()
+  assert.equal((await w.row(j.jobId)).status, 'done')
+  assert.equal((await notes()).length, 1)
+})
+
+test('helpers that find the model off do not each tell the person', { skip }, async () => {
+  let off = false
+  const w = await world((h) => (h.coworker === 'w03' && h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'part one', want: 'x' }], ['team.ask', { coworker: 'w05', task: 'part two', want: 'x' }]] : 'found'), { service: async (n) => { if (n > 1 && off) throw new ModelFault('away', 'refused') } })
+  await t.q(`UPDATE "CoworkerModel" SET "settings" = '{"hours":{"from":"18:07","to":"08:55"}}'::jsonb WHERE "id" = 'qwen'`)
+  w.s.clock.ms = Math.floor(w.s.clock.ms / 86_400_000) * 86_400_000 + 11 * 3_600_000 + 86_400_000
+  const j = await w.job()
+  off = true
+  await w.drain()
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerJob" WHERE "parentJobId" = $1 AND "statusReason" = 'waiting-for-model'`, j.jobId)).length, 2)
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerMessage" WHERE "role" = 'note' AND "text" LIKE '%off at this time of day%'`)).length, 1)
+})
+
 test('too long for the model, by its own word: the talk is shortened and the job goes on; a second run does the same', { skip }, async () => {
   let refused = 0
   const w = await world((h) => (h.turn <= 3 && !/Older parts|shortened/i.test(h.all) ? [['docs.look', { n: h.turn }]] : /You shorten a work talk/.test(h.all + h.brief) ? 'x' : h.turn > 3 ? 'short enough' : [['mail.send', MAIL]]), {

@@ -210,7 +210,7 @@ export class CommandSender {
     this.key = createPrivateKey({ key: Buffer.from(cfg.privateKey, 'base64'), format: 'der', type: 'pkcs8' })
   }
 
-  async send(ctx: ToolContext, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
+  async send(ctx: Pick<ToolContext, 'orgId' | 'userId' | 'jobId' | 'actionId' | 'signal'>, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
     const id = randomUUID()
     await this.cfg.db.tx(async (q) => {
       const now = this.now()

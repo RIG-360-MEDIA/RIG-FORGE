@@ -11,6 +11,8 @@ export interface WorkerConfig {
   runner: Runner
   /** Jobs that start by themselves. */
   schedules?: { startDue(): Promise<number> }
+  /** Looks at watched pages, folders and mail. It does not keep the worker waiting. */
+  watcher?: { kick(): void }
   /** Looks at tools an admin just added. */
   lookAtNew?: () => Promise<void>
   /** What memory needs done: forgotten things wiped, finished jobs summed up. */
@@ -26,6 +28,10 @@ export interface WorkerConfig {
 const SWEEP_EVERY_MS = 30_000
 /** Jobs whose approved actions are carried out at the same time. One slow upload must not hold up a colleague's mail. */
 const JOBS_IN_HAND = 6
+const LATER_MOST_MS = 5 * 60_000
+interface Approved { id: string; organizationId: string; requestKey: string; createdAt: Date }
+/** In the order they were asked for. Two of one turn may have the same time, and `t10c0` comes after `t2c0`. */
+const asAsked = (a: Approved, b: Approved): number => a.createdAt.getTime() - b.createdAt.getTime() || a.requestKey.length - b.requestKey.length || (a.requestKey < b.requestKey ? -1 : 1)
 
 export class Worker {
   private lastSweep = 0
@@ -34,8 +40,10 @@ export class Worker {
 
   constructor(private readonly cfg: WorkerConfig, private readonly now: () => number = Date.now) {}
 
-  /** By job, because what the person agreed to together happens in the order it was asked. */
+  /** By job, because what the person agreed to happens in the order it was asked. */
   private readonly inHand = new Map<string, Promise<void>>()
+  /** Jobs whose approved actions could not be carried out just now, because something of ours is down: how often, and until when they wait. */
+  private readonly later = new Map<string, { times: number; until: number }>()
 
   /** One round of everything, one after the other. The program itself uses keepGoing. */
   async tick(): Promise<boolean> {
@@ -57,25 +65,32 @@ export class Worker {
   /** Starts what people said yes to. Each action runs once, whoever else is trying: the gate decides. */
   private answers = async (): Promise<boolean> => {
     if (this.inHand.size >= JOBS_IN_HAND) return false
+    const wait = [...this.later].filter(([, l]) => l.until > this.now()).map(([jobId]) => jobId)
     const rows = await this.guard('find approved', () =>
-      this.cfg.db.tx((q) => q<{ id: string; organizationId: string; jobId: string }>(
-        `SELECT "id","organizationId","jobId" FROM "CoworkerAction" WHERE "status" = 'approved' AND NOT "jobId" = ANY($1::text[]) ORDER BY "approvedAt", "createdAt", "id" LIMIT 100`, [...this.inHand.keys()])),
+      this.cfg.db.tx((q) => q<Approved & { jobId: string }>(
+        `SELECT "id","organizationId","jobId","requestKey","createdAt" FROM "CoworkerAction" WHERE "status" = 'approved' AND NOT "jobId" = ANY($1::text[]) ORDER BY "approvedAt", "createdAt", "id" LIMIT 100`, [...this.inHand.keys(), ...wait])),
     )
-    const byJob = new Map<string, Array<{ id: string; organizationId: string }>>()
+    const byJob = new Map<string, Approved[]>()
     for (const a of rows ?? []) byJob.set(a.jobId, [...(byJob.get(a.jobId) ?? []), a])
-    for (const [jobId, actions] of [...byJob].slice(0, JOBS_IN_HAND - this.inHand.size)) this.inHand.set(jobId, this.carryOut(actions).finally(() => this.inHand.delete(jobId)))
+    for (const [jobId, actions] of [...byJob].slice(0, JOBS_IN_HAND - this.inHand.size)) this.inHand.set(jobId, this.carryOut(jobId, [...actions].sort(asAsked)).finally(() => this.inHand.delete(jobId)))
     return byJob.size > 0
   }
 
-  private async carryOut(actions: ReadonlyArray<{ id: string; organizationId: string }>): Promise<void> {
+  private async carryOut(jobId: string, actions: readonly Approved[]): Promise<void> {
     for (const a of actions) {
-      await this.guard('carry out', () => this.cfg.gate.executeApproved(a.organizationId, a.id))
+      if (!(await this.guard('carry out', () => this.cfg.gate.executeApproved(a.organizationId, a.id)))) {
+        const times = (this.later.get(jobId)?.times ?? 0) + 1
+        this.later.set(jobId, { times, until: this.now() + Math.min(LATER_MOST_MS, 1000 * 2 ** times) })
+        return
+      }
+      this.later.delete(jobId)
       await this.guard('wake', () => this.cfg.runner.wakeAfterAnswer(a.organizationId, a.id))
     }
   }
 
   private async sweep(): Promise<void> {
     await this.guard('start due', async () => this.cfg.schedules?.startDue())
+    await this.guard('watch', async () => this.cfg.watcher?.kick())
     await this.guard('look at new tools', async () => this.cfg.lookAtNew?.())
     await this.guard('memory', async () => this.cfg.memory?.())
     if (this.now() - this.lastTidy >= 3_600_000) {
@@ -104,8 +119,10 @@ export class Worker {
     }
   }
 
+  /** Steps in hand finish; jobs go back into the line. */
   stop(): void {
     this.stopping = true
+    this.cfg.runner.leave()
   }
 
   /** Jobs, answers and chores each go at their own pace: a long job must not keep an approved mail waiting. */

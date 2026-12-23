@@ -45,6 +45,23 @@ const page = z.number().int().min(1).max(5000)
 
 export interface FileToolsConfig { db: CoworkerDb; office: Office; now?: () => number }
 
+/** The words of a file, taken out once and kept. */
+async function takeWords(cfg: FileToolsConfig, ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> {
+  if (f.text !== null) return { text: f.text, notes: f.notes }
+  if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-text')
+  const r = await cfg.office.open({ do: 'read', type: ['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : (f.type as 'pdf'), bytes: f.bytes }, ctx.signal)
+  if (!r.ok) throw new NotDoneError(r.why)
+  const got = { text: String(r.value.text).replaceAll('\u0000', ''), notes: r.value.notes as string[] }
+  await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
+  return got
+}
+/** The words of one file of the job, for the last look at finished work. */
+export const fileWords = (cfg: FileToolsConfig) => async (ctx: ToolContext, id: string): Promise<string> => {
+  const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, id))
+  if (!f) throw new NotDoneError('no-such-file')
+  return (await takeWords(cfg, ctx, f)).text
+}
+
 export function fileTools(cfg: FileToolsConfig): ToolDef[] {
   const work = async (w: OfficeWork, ctx: ToolContext): Promise<Record<string, unknown>> => {
     const a = await cfg.office.open(w, ctx.signal)
@@ -61,15 +78,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     if (f.type !== 'pdf') throw new NotDoneError('not-a-pdf')
     return f
   }
-  /** The words of a file, taken out once and kept. */
-  const wordsOf = async (ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> => {
-    if (f.text !== null) return { text: f.text, notes: f.notes }
-    if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-text')
-    const r = await work({ do: 'read', type: ['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : (f.type as 'pdf'), bytes: f.bytes }, ctx)
-    const got = { text: String(r.text).replaceAll('\u0000', ''), notes: r.notes as string[] }
-    await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
-    return got
-  }
+  const wordsOf = (ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> => takeWords(cfg, ctx, f)
   const made = async (ctx: ToolContext, called: string, bytes: unknown): Promise<ToolOutcome> => {
     const k = await keep(cfg.db, ctx, 'coworker', called, Buffer.from(bytes as Uint8Array), new Date(cfg.now?.() ?? Date.now()))
     if (!k.ok) throw new NotDoneError(k.why)

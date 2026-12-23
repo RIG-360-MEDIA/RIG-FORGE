@@ -23,6 +23,13 @@ const listed = z.object({ folders: z.array(z.string()), files: z.array(entry), m
 const manyDone = z.object({ done: z.number(), notDone: z.array(z.object({ number: z.number(), why: z.string() })) })
 const saveArgs = z.strictObject({ file: z.string().max(60).describe('A file id'), name: z.string().max(120).describe('The name of that file, as listed'), path: path.describe('Full path to save it as') })
 
+/** For a watched folder: the same listing, asked by the program itself. The PC still answers only for folders the person ticked. */
+export const folderLook = (sender: CommandSender) => async (who: { orgId: string; userId: string }, folder: string, signal: AbortSignal): Promise<z.infer<typeof listed>> => {
+  const out = listed.safeParse(await sender.send({ orgId: who.orgId, userId: who.userId, jobId: 'watch', actionId: randomUUID(), signal }, 'windows', 'pc.list', { folder }, false))
+  if (!out.success) throw new NotDoneError('unreadable-answer')
+  return out.data
+}
+
 export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef[] {
   const ask = async <T>(ctx: ToolContext, what: string, args: unknown, effect: boolean, shape: z.ZodType<T>): Promise<T> => {
     const out = shape.safeParse(await cfg.sender.send(ctx, 'windows', what, args, effect))
