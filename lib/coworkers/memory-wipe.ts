@@ -65,8 +65,9 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
       // The way back would write the forgotten words again, so it goes whole. So does the proof.
       proof: text(a.proof, t) === a.proof ? a.proof : null, wayBack: same(wipeAny(a.wayBack, t, sum, 'loose'), a.wayBack) ? a.wayBack : null }
     if (same(next, { args: a.args, summary: a.summary, result: a.result, words: a.words, fitWhy: a.fitWhy, cover: a.cover, nowhere: a.nowhere, proof: a.proof, wayBack: a.wayBack })) continue
+    // The guard wants a new time for each wiping, also when two things are forgotten in one moment.
     await q(
-      `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = $9::timestamptz, "nowhere" = $10::text[], "proof" = $11, "wayBack" = $12::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
+      `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = GREATEST($9::timestamptz, "wipedAt" + interval '1 millisecond'), "nowhere" = $10::text[], "proof" = $11, "wayBack" = $12::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
       orgId, a.id, JSON.stringify(next.args), next.summary, next.result === null ? null : JSON.stringify(next.result), next.words, next.fitWhy, next.cover === null ? null : JSON.stringify(next.cover), now.toISOString(), next.nowhere, next.proof, next.wayBack === null ? null : JSON.stringify(next.wayBack))
   }
   for (const l of await q<{ id: string; quote: string }>(`SELECT "id","quote" FROM "CoworkerLimit" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {

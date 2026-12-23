@@ -2,12 +2,15 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
+import { z } from 'zod'
+
 import { startJob } from '../../../lib/coworkers/start'
 import { forgetLessons, lessonsGoal, lessonsOf } from '../../../lib/coworkers/memory-lessons'
 import { Mates } from '../../../lib/coworkers/mates'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { Skills } from '../../../lib/coworkers/skills'
+import { defineAction } from '../../../lib/coworkers/tools'
 import { ownTools } from '../../../lib/coworkers/tools-own'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { makeWorld } from './world'
@@ -27,7 +30,7 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   let brief = ''
   const w = await makeWorld(t, (h) => {
     brief = h.brief
-    if (h.goal.startsWith('Read the files') && h.turn === 1) return [['mail.read', { id: '1' }]]
+    if (h.goal.startsWith('Read the files') && h.turn === 1) return [['old.read', {}]]
     if (h.goal.startsWith('Read the files') && h.turn === 2) return [
       ['memory.save', { about: 'person', topic: 'Letter ending', text: 'Letters end with warm regards' }],
       ['memory.save', { about: 'person', topic: 'Offer length', text: 'Always keep offers below two pages' }],
@@ -35,20 +38,22 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
       ['knowledge.propose', { topic: 'Site photos', text: 'Every offer has site photos', source: 'offer-1.pdf, offer-3.pdf' }],
     ]
     return 'Done.'
-  }, { more: (n) => ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) }) })
+  }, { more: (n) => [{ id: 'old', name: 'Old letters', actions: { read: defineAction({ risk: 'R', args: z.strictObject({}), summary: () => 'Read', run: async () => ({ result: 'With warm regards. Valid for 30 days.', label: 'private', outsideText: true }) }) } }, ...ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) })] })
   const notes = new Notes({ db: t.db, now: () => w.s.clock.ms })
   for (const firm of [true, false]) assert.equal((await t.db.tx((q) => startJob(q, asha, { goal: lessonsGoal(firm), coworkerId: 'w03', modelId: 'qwen' }, new Date(w.s.clock.ms)))).ok, true, 'fits the start of a job')
   await t.q(`DELETE FROM "CoworkerJob"`)
   const { jobId } = await w.job(lessonsGoal(true))
   await w.drain()
   assert.equal((await w.row(jobId)).status, 'done')
-  const seen = async (who = asha) => (await lessonsOf(t.db, who, jobId)).map((l) => `${l.scope} ${l.topic} ${l.status}`)
-  assert.deepEqual(await seen(), ['me Letter ending proposed', 'me Offer length proposed', 'firm Offer validity proposed', 'firm Site photos proposed'])
+  const seen = async (who = asha) => (await lessonsOf(t.db, who, jobId)).map((l) => `${l.scope} ${l.topic} ${l.status}`).sort()
+  assert.deepEqual(await seen(), ['firm Offer validity proposed', 'firm Site photos proposed', 'me Letter ending proposed', 'me Offer length proposed'])
   assert.deepEqual([await seen(zoya), (await seen(ravi)).filter((l) => l.startsWith('me'))], [[], []], 'nobody else sees the person’s own')
   await w.job('Write an offer with a letter ending')
   await w.drain()
   assert.doesNotMatch(brief, /warm regards|30 days/, 'not used before a yes')
-  const all = await lessonsOf(t.db, asha, jobId)
+  const order = (l: { scope: string; topic: string }): string => `${l.scope === 'me' ? 0 : 1}${l.topic}`
+  const all = [...(await lessonsOf(t.db, asha, jobId))].sort((a, b) => (order(a) < order(b) ? -1 : 1))
+  assert.deepEqual(all.map((l) => l.topic), ['Letter ending', 'Offer length', 'Offer validity', 'Site photos'])
   assert.equal((await notes.answer(asha, all[0]!.id, true, all[0]!.text)).ok, true)
   assert.equal((await notes.answer(asha, all[1]!.id, true, all[1]!.text)).ok, true)
   assert.equal((await notes.answer(asha, all[2]!.id, true, all[2]!.text)).ok, false, 'company knowledge is for an admin')

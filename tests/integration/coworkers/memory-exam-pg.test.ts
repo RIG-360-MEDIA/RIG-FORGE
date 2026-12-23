@@ -52,8 +52,8 @@ test('finding, changed facts, nothing stored and traps, beside the four rivals',
   const write = async (topic: string, text: string, changed = false): Promise<void> => { at += 3_600_000; const r = await notes.write(asha, { scope: 'me', projectId: null, topic, text, always: false, changed }); assert.ok(r.ok, `${topic}: ${JSON.stringify(r)}`) }
   for (const [topic, text] of mixed([...PLAIN.map((x) => [x.c[0]!, x.c[1]!]), ...CHANGED.map((x) => [x.c[0]!, x.c[1]!]), ...TRAPS.map((x) => [x.c[1]!, x.c[2]!])])) await write(topic!, text!)
   for (const x of mixed(CHANGED)) await write(x.c[0]!, x.c[2]!, true)
-  // A simple memory keeps old and new side by side.
-  const all = await t.q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE "userId" = 'asha' ORDER BY "changedAt" DESC`)
+  // A simple memory keeps old and new side by side, each with the day it was written.
+  const all = (await t.q<NoteDb & { createdAt: Date }>(`SELECT * FROM "CoworkerNote" WHERE "userId" = 'asha' ORDER BY "createdAt" DESC`)).map((n) => ({ ...n, changedAt: n.createdAt }))
   assert.equal(all.length, PLAIN.length + 2 * CHANGED.length + TRAPS.length)
 
   const reader = readerNow()

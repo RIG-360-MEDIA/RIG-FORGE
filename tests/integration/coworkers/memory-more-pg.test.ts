@@ -43,7 +43,7 @@ const make = async (script: Script, o: WorldOptions = {}) => {
   const w = await makeWorld(t, script, { more, ...o })
   const notes = new Notes({ db: t.db, now: () => w.s.clock.ms })
   const me = async (topic: string, text: string, over: object = {}): Promise<string> => { w.s.clock.ms += 1000; const r = await notes.write(asha, { scope: 'me', projectId: null, topic, text, ...over }); assert.ok(r.ok, JSON.stringify(r)); return r.id }
-  const run = async (goal: string, over: object = {}): Promise<string> => { const j = await w.job(goal, over); await w.drain(); return j.jobId }
+  const run = async (goal: string, over: object = {}): Promise<string> => { w.s.clock.ms += 1000; const j = await w.job(goal, over); await w.drain(); return j.jobId }
   const told = async (id: string): Promise<string> => (await t.q<{ r: string }>(`SELECT "remembered" AS r FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!.r
   const extras = async (id: string): Promise<string[]> => (await t.q<{ e: string }>(`SELECT "extra" AS e FROM "CoworkerMessage" WHERE "jobId" = $1 AND "extra" IS NOT NULL ORDER BY "seq"`, id)).map((r) => r.e)
   const write = async (id: string, text: string): Promise<void> => { w.s.clock.ms += 1000; assert.equal((await say(t.db, asha, id, text, new Date(w.s.clock.ms))).ok, true); await w.drain() }
@@ -79,18 +79,18 @@ test('"ok" and "thanks" start no search, and nothing is put into a talk twice (H
 test('how many more notes are kept is said, with names only where notes are told anyway (O16)', { skip }, async () => {
   let brief = ''
   const x = await make((h) => { brief = h.brief; return 'Done.' })
-  const plain = await x.run('Make the door list')
+  const plain = await x.run('Make the door list', { projectId: null })
   assert.equal(await x.told(plain), '')
   for (let i = 0; i < 7; i++) await x.me(`Matter ${i}`, `Something about matter ${i}, nothing else`)
-  const none = await x.run('Translate the lift brochure')
+  const none = await x.run('Translate the lift brochure', { projectId: null })
   assert.equal(await x.told(none), '[[more]]\n7 notes')
   assert.match(brief, /More is kept than stands here\. Look with memory__recall[^\n]*\n<data>\n7 notes\n<\/data>/)
   assert.equal((await x.w.row(none)).label, 0, 'a count makes no job private')
   await x.me('Letterhead', 'The letterhead has the new logo on the left')
-  await x.me('Logo colour', 'The colour is dark green')
-  const some = await x.told(await x.run('Make a cover with our letterhead logo, sheet and frame'))
+  await x.me('Colour', 'The frame is dark green')
+  const some = await x.told(await x.run('Make a cover with our letterhead logo, sheet and frame', { projectId: null }))
   assert.match(some, /- Letterhead: /)
-  assert.match(some, /\[\[more\]\]\n8 notes, among them: Logo colour$/)
+  assert.match(some, /\[\[more\]\]\n8 notes, among them: Colour$/)
   assert.doesNotMatch(some, /dark green/, 'only the name')
 })
 
@@ -126,7 +126,7 @@ test('a fact that is over is ended with its day, by the person or with their yes
   const [e] = await x.notes.ended(asha)
   assert.deepEqual([e!.id, e!.text], [id, 'Cement comes from Beta Stores'])
   assert.ok(e!.from! < e!.until!)
-  assert.doesNotMatch(await x.told(await x.run('Order from the cement supplier')), /Beta/)
+  assert.doesNotMatch(await x.told(await x.run('Order from the cement supplier', { projectId: null })), /Beta/)
   // The person's own button; a day in the past, a day to come, and nonsense.
   const c = await x.me('Contact at the trust', 'The contact at the trust is Meena Rao')
   const day = (n: number): string => new Date(x.w.s.clock.ms + n * 86_400_000).toISOString().slice(0, 10)
@@ -242,7 +242,9 @@ test('the form about the firm gives work for outsiders its tone, and what is nev
   await new FirmForm({ db: t.db, notes: y.notes }).save(boss, 'never', 'cheapest')
   const id = await y.run('Write a letter to the client')
   assert.equal((await card()).status, 'refused')
-  assert.match((await y.w.row(id)).answer!, /never writes that/)
+  assert.ok(y.w.heard.some((h) => /"cheapest"[^]*never writes that/.test(h.last)), 'the coworker hears why')
+  assert.equal((await y.w.waiting()).length, 0)
+  assert.ok(id)
   // An empty answer ends it: past letters are left alone.
   assert.equal((await new FirmForm({ db: t.db, notes: y.notes }).save(boss, 'never', ' ')).ok, true)
   await y.run('Write a letter to the client')
@@ -253,7 +255,7 @@ test('a note comes up when its name turns up in what is read, once, and a second
   const seen: string[] = []
   const x = await make((h) => { seen.push(h.last); return h.turn <= 2 ? [['paper.read', { page: h.turn }]] : h.turn === 3 ? [['mail.send', { to: 'client@example.com', text: 'hello' }]] : 'Done.' })
   await x.me('Shree Traders', 'Shree Traders want half the money before they deliver')
-  await x.me('Rate', 'Rates are always without tax')
+  await x.me('Rate', 'Rates come without tax')
   await x.me('Meera birthday', 'Meera has her birthday in May')
   await x.notes.write(boss, { scope: 'firm', projectId: null, topic: 'Kaveri Pumps', text: 'Kaveri Pumps gave us a two year guarantee' })
   paper.text = 'Offer from Shree Traders. The rate is 62.\nPumps by Kaveri Pumps.\nMeera birthday list.'

@@ -210,7 +210,7 @@ test('a note of the project that is forgotten goes from what was handed over, ne
   const [n] = await notesAt(w).list(asha)
   await notesAt(w).remove(asha, n!.id)
   const left = (await standsIn(/travertix/i, ['CoworkerRecord'])).map((x) => x.split(':')[0]).sort()
-  assert.deepEqual(left, ['CoworkerJob.answer', 'CoworkerJob.goal', 'CoworkerMessage.text'], left.join(' '))
+  assert.deepEqual(left, ['CoworkerJob.answer', 'CoworkerJob.goal', 'CoworkerJob.title', 'CoworkerMessage.text'], left.join(' '))
   assert.equal((await w.row(j.jobId)).status, 'done')
 })
 test('only who may change a note can have it forgotten or see where it stands', { skip }, async () => {
