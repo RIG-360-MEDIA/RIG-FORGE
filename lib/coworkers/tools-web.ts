@@ -10,6 +10,7 @@ import { pageRefusal } from './refusals'
 import { all, list, maybe, N, T } from './gives'
 import { partEnd, SHOWN_CHARS } from './words'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { askPageAction } from './web-ask'
 import { checkAction } from './web-check'
 
 export { decodePage, type Fetcher } from './open-page'
@@ -113,6 +114,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
           return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, text, links, next, notes }, label: 'public', outsideText: true, known: [p.address, ...links.map((l) => l.address)], cover: { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),
+      ...(o.kept && o.ask ? { ask: askPageAction({ kept: o.kept, opener, ask: o.ask, webAddress, refuse: (a) => pageRefusal(a, o.forgeHosts) }) } : {}),
       ...(o.kept ? { check: checkAction({ kept: o.kept, opener, ask: o.ask ?? null }) } : {}),
     },
   }]

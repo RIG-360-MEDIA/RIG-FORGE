@@ -53,11 +53,11 @@ export function crew(o: CrewOptions) {
     /** One action through the gate, as this coworker. */
     act: async (who: Who, jobId: string, what: string, args: unknown, coworkerId = 'w03', requestKey = `k${n++}`) => {
       // As if the person had typed the address: a strange one asks for a yes once outside text was read.
-      const { address, strange, ...rest } = args as { address?: string; strange?: boolean }
-      if (address && !strange) await t.db.tx((q) => rememberKnown(q, who.orgId, jobId, [address]))
+      const { strange, ...given } = args as { address?: string; page?: string; strange?: boolean }
+      if (!strange) await t.db.tx((q) => rememberKnown(q, who.orgId, jobId, [given.address, given.page].filter((a) => a !== undefined)))
       await t.q(`UPDATE "CoworkerJob" SET "status" = 'working' WHERE "id" = $1 AND "status" = 'queued'`, jobId)
       const [tool, action] = what.split('.') as [string, string]
-      return gate.request({ ticket: issueTicket({ ...who, projectId: null, coworkerId, jobId }, 'gate', keys, now()), requestKey, tool, action, args: address === undefined ? rest : { address, ...rest } })
+      return gate.request({ ticket: issueTicket({ ...who, projectId: null, coworkerId, jobId }, 'gate', keys, now()), requestKey, tool, action, args: given })
     },
   }
 }
