@@ -127,6 +127,17 @@ test('gone after seven days, from the list and from the job that used it; that j
   assert.deepEqual(await say(t.db, ravi, jobId, 'more', new Date(now)), { ok: false, why: 'too-old' })
 })
 
+test('the reasons said while showing go into the skill, with numbers and emails taken out', { skip }, async () => {
+  const id = await keepIt(asha, { place: 'portal.example', steps: [RAW.steps[0]!, { how: 'said' as const, what: `The smaller area counts, call 98765 43210 or meera@client.example ${'and so on '.repeat(80)}`, where: '' }, RAW.steps[1]!] } as unknown as typeof RAW)
+  const [v] = (await shown().list(asha)).filter((x) => x.id === id)
+  assert.equal(v!.steps[1]!.how, 'said')
+  assert.doesNotMatch(v!.steps[1]!.what, /98765|meera@/)
+  assert.ok(v!.steps[1]!.what.length <= 600)
+  const job = await jobOf(must(await start(asha, { shownId: id! })).id)
+  assert.match(job.method!, /2\. Said why: "The smaller area counts/)
+  await shown().remove(asha, id!)
+})
+
 test('odd input from a computer is refused', { skip }, async () => {
   for (const bad of [{ ...RAW, steps: [] }, { ...RAW, extra: 1 }, { ...RAW, steps: [{ how: 'type', what: 'secret', where: '' }] }, { ...RAW, steps: Array.from({ length: 301 }, () => RAW.steps[1]) }, { ...RAW, steps: [{ how: 'fill', what: 'x', where: 'y', value: 'typed' }] }]) assert.equal(shownSchema.safeParse(bad).success, false)
   for (let i = 0; i < 20; i++) assert.ok(await keepIt(zoya))

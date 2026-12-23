@@ -29,7 +29,7 @@ const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: pro
 const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
 
 /** The speech program on our own machine. Without it the page shows no microphone. */
-const speechPlace = (): SpeechPlace | null => { const [url, key] = [process.env.COWORKERS_SPEECH_URL ?? '', process.env.COWORKERS_SPEECH_KEY ?? '']; return /^https?:\/\//.test(url) && key !== '' ? { url, key } : null }
+export const speechPlace = (): SpeechPlace | null => { const [url, key] = [process.env.COWORKERS_SPEECH_URL ?? '', process.env.COWORKERS_SPEECH_KEY ?? '']; return /^https?:\/\//.test(url) && key !== '' ? { url, key } : null }
 
 type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>, request: NextRequest) => Promise<NextResponse | unknown>
 

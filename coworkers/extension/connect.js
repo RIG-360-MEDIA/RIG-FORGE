@@ -6,7 +6,7 @@ async function show() {
   const { value: w } = await ask({ do: 'watching' })
   $('idle').hidden = !!w
   $('live').hidden = !w
-  if (w) $('count').textContent = `Watching ${w.place}. ${w.steps} ${w.steps === 1 ? 'step' : 'steps'} so far.`
+  if (w) $('count').textContent = `Watching ${w.place}. ${w.steps} ${w.steps === 1 ? 'step' : 'steps'} so far.${w.voice ? ' Listening to your reasons.' : ''}`
   $('join').hidden = !!value
   $('on').hidden = !value
   if (value) $('where').textContent = `Connected to ${new URL(value.origin).host} as "${value.name}".`
@@ -21,11 +21,16 @@ $('join').addEventListener('submit', async (e) => {
 $('off').addEventListener('click', async () => { await ask({ do: 'disconnect' }); $('said').textContent = 'Disconnected.'; await show() })
 const WHY = { 'never-here': 'Not on this page. Open a normal website first.', 'nothing-shown': 'Nothing was noted, so nothing was sent.', full: 'You have 20 of these in Forge already. Delete some there first.' }
 $('begin').addEventListener('click', async () => {
-  const r = await ask({ do: 'begin' })
-  $('said').textContent = r.ok ? 'Close this and do your work. Open it again to finish.' : WHY[r.why] ?? `Could not start: ${r.why}.`
+  const why = $('why').checked
+  const may = why ? (await navigator.permissions.query({ name: 'microphone' })).state : ''
+  // This small window closes when Chrome asks, so the question is asked on a page of its own.
+  if (may === 'prompt') { await chrome.tabs.create({ url: 'voice.html#ask' }); return }
+  const r = await ask({ do: 'begin', why: may === 'granted' })
+  $('said').textContent = r.ok ? `${may === 'denied' ? 'The microphone is not allowed, so it only watches. ' : ''}Close this and do your work. Open it again to finish.` : WHY[r.why] ?? `Could not start: ${r.why}.`
   await show()
 })
 for (const [id, keep] of [['finish', true], ['drop', false]]) $(id).addEventListener('click', async () => {
+  $('said').textContent = 'One moment…'
   const r = await ask({ do: 'end', keep })
   $('said').textContent = r.ok ? (keep ? 'Sent. Read it in Forge, under Skills, before a coworker sees it.' : 'Thrown away.') : WHY[r.why] ?? `Could not send: ${r.why}. It is still here.`
   await show()

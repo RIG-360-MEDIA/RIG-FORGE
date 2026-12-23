@@ -4,7 +4,7 @@
 import './plain-ok'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
@@ -19,6 +19,8 @@ import { CommandSender, Link, type SignedRequest } from '../../lib/coworkers/lin
 import { shownSchema } from '../../lib/coworkers/shown'
 import { ToolRegistry } from '../../lib/coworkers/tools'
 import { browserTools } from '../../lib/coworkers/tools-browser'
+import { BrowserHands } from '../../lib/coworkers/browser-hands'
+import { siteTools } from '../../lib/coworkers/tools-site'
 import { issueTicket } from '../../lib/coworkers/ticket'
 import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { copyAddOn } from './add-on-copy'
@@ -45,8 +47,27 @@ let popup: Page
 let dir: string
 declare const chrome: { runtime: { getURL: (p: string) => string } }
 let linkUp = true
+/** What the pretend speech program answers next, and how much sound it was given. */
+let reasons: Array<string | null> = []
+let sounds: number[] = []
 let served = 0
 
+/** Two seconds of quiet, something like a spoken phrase for a second and a half, and a long quiet after it. */
+function spokenFile(to: string): string {
+  const rate = 48_000
+  const samples = Int16Array.from({ length: rate * 14 }, (_, i) => {
+    const s = i / rate
+    if (s < 2 || s > 3.5) return 0
+    const voice = [140, 290, 610, 1_150, 2_300].reduce((a, f, k) => a + Math.sin(2 * Math.PI * f * s * (1 + 0.03 * Math.sin(2 * Math.PI * 3 * s))) / (k + 1), 0)
+    return Math.round(9_000 * voice * Math.max(0, Math.sin(2 * Math.PI * 2.5 * s)))
+  })
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0); head.writeUInt32LE(36 + samples.byteLength, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(samples.byteLength, 40)
+  const file = path.join(to, 'spoken.wav')
+  writeFileSync(file, Buffer.concat([head, Buffer.from(samples.buffer)]))
+  return file
+}
 const text = (req: http.IncomingMessage) => new Promise<string>((r) => { let s = ''; req.on('data', (d) => (s += d)); req.on('end', () => r(s)) })
 
 before(async () => {
@@ -65,6 +86,7 @@ before(async () => {
     if (where === 'pair') { const p = await link.pair(b); out = p.ok ? p : null }
     if (where === 'hello') out = await link.hello(signed('hello'))
     if (where === 'next') out = await link.next(signed('next'), b.session, 3000)
+    if (where === 'why') { const ok = await link.known(signed('why')); if (ok) sounds.push(String(b.sound).length); out = ok ? { text: reasons.shift() ?? null } : null }
     if (where === 'shown') out = await link.shown(signed('shown'), shownSchema.parse(b))
     if (where === 'result') out = await link.result(signed('result'), b.session, b.commandId, { status: b.status, result: b.result })
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
@@ -88,13 +110,14 @@ before(async () => {
   const port = (site.address() as AddressInfo).port
   at = `http://127.0.0.1:${port}`
   far = `http://localhost:${port}`
-  const registry = new ToolRegistry(browserTools(new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 }), [FORGE]))
+  const sender = new CommandSender({ db: t.db, privateKey: der(worker.privateKey, 'pkcs8'), pollMs: 50 })
+  const registry = new ToolRegistry([...browserTools(sender, [FORGE]), ...siteTools({ hands: new BrowserHands(null, sender), db: t.db, forgeHosts: [FORGE] })])
   gate = new Gate({ oddResult, db: t.db, tools: registry, keys, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   dir = mkdtempSync(path.join(process.env.COWORKERS_LAB_DIR ?? os.tmpdir(), 'link-'))
   const ext = copyAddOn(dir, null, FORGE)
   ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
-    channel: 'chromium', headless: process.env.HEADED !== '1', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    channel: 'chromium', headless: process.env.HEADED !== '1', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${spokenFile(dir)}%noloop`],
   })
   const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
   popup = await ctx.newPage()
@@ -123,6 +146,15 @@ async function job() {
     assert.equal(a.status, 'done', JSON.stringify(a))
     return (a as { result: Looked }).result
   }
+  /** The yes of the person, with their device, and then the send. */
+  const yes = async (a: GateAnswer): Promise<GateAnswer> => {
+    assert.equal(a.status, 'waiting', JSON.stringify(a))
+    const id = (a as { actionId: string }).actionId
+    const [row] = await t.q<{ hash: string }>(`SELECT "hash" FROM "CoworkerAction" WHERE "id" = $1`, id)
+    const s = await approvals.beginStepUp('firm-a', 'asha', [{ id, hash: row!.hash }])
+    assert.equal((await approvals.approve('firm-a', 'asha', [{ id, hash: row!.hash }], { stepUpId: s.stepUpId, assertion: `signed:asha:${s.challenge}` })).ok, true)
+    return gate.executeApproved('firm-a', id)
+  }
   /** Asks, says yes with the device, carries it out. */
   const submit = async (k: Looked, values: Record<string, string>, over: Record<string, unknown> = {}): Promise<GateAnswer> => {
     const b = k.buttons.at(-1)!
@@ -136,7 +168,7 @@ async function job() {
     assert.equal(yes.ok, true, JSON.stringify(yes))
     return gate.executeApproved('firm-a', a.actionId)
   }
-  return { look, submit, act }
+  return { look, submit, act, yes }
 }
 const why = (a: GateAnswer) => ('why' in a ? a.why : a.status)
 const openTabs = () => ctx.pages().filter((p) => p !== popup && p !== ctx.pages()[0]).length
@@ -255,6 +287,47 @@ test('showing how: presses and boxes are noted, never what was typed, never a pa
   await page.close()
 })
 
+test('saying why while showing: the reason stands before what it explains, the sound is kept nowhere, and without a microphone it still watches', { skip, timeout: 120_000 }, async () => {
+  const mine = `chrome-extension://${new URL(popup.url()).host}`
+  const page = await ctx.newPage()
+  await page.goto(`${at}/teach`)
+  const said = () => popup.locator('#said').innerText()
+  const begin = async () => { await popup.reload(); await popup.evaluate(() => { (document.getElementById('why') as HTMLInputElement).checked = true }); await page.bringToFront(); await popup.evaluate(() => (document.getElementById('begin') as HTMLButtonElement).click()) }
+  const finish = async () => { await popup.evaluate(() => (document.getElementById('finish') as HTMLButtonElement).click()); await popup.waitForFunction(() => /Sent/.test(document.getElementById('said')!.textContent ?? ''), undefined, { timeout: 30_000 }) }
+  const last = async () => (await t.q<{ steps: Array<{ how: string; what: string }> }>(`SELECT "steps" FROM "CoworkerShown" ORDER BY "createdAt" DESC LIMIT 1`))[0]!.steps.map((s) => [s.how, s.what])
+  reasons = ['I take the smaller area because the terrace does not count, ask 98765 43210']
+  sounds = []
+  await ctx.grantPermissions(['microphone'], { origin: mine })
+  await begin()
+  await popup.waitForFunction(() => /do your work/.test(document.getElementById('said')!.textContent ?? ''))
+  await page.getByRole('button', { name: 'Add line' }).click()
+  // In the middle of the phrase.
+  await page.waitForTimeout(2_600)
+  await page.getByLabel('Urgent').check()
+  for (let i = 0; i < 100 && sounds.length === 0; i++) await page.waitForTimeout(100)
+  assert.equal(sounds.length, 1, 'one phrase went to be heard')
+  assert.ok(sounds[0]! > 2_000)
+  await finish()
+  const steps = await last()
+  assert.deepEqual(steps.map(([how]) => how), ['open', 'press', 'said', 'tick'], JSON.stringify(steps))
+  assert.match(steps[2]![1]!, /^I take the smaller area because the terrace does not count/)
+  assert.doesNotMatch(JSON.stringify(steps), /98765|43210/)
+  const kept = await popup.evaluate(async () => { const c = (globalThis as unknown as { chrome: { storage: { session: { get: () => Promise<object> }; local: { get: () => Promise<object> } }; offscreen: { hasDocument: () => Promise<boolean> } } }).chrome; return { all: JSON.stringify([await c.storage.session.get(), await c.storage.local.get()]), ear: await c.offscreen.hasDocument() } })
+  assert.equal(kept.ear, false, 'the ear is gone')
+  assert.doesNotMatch(kept.all, /smaller area|data:audio/)
+
+  // Not allowed: it only watches, and says so.
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('Browser.setPermission', { permission: { name: 'microphone' }, setting: 'denied', origin: mine })
+  await begin()
+  await popup.waitForFunction(() => /not allowed, so it only watches/.test(document.getElementById('said')!.textContent ?? ''), undefined, { timeout: 10_000 }).catch(async () => assert.fail(await said()))
+  await page.getByRole('button', { name: 'Add line' }).click()
+  await page.waitForTimeout(300)
+  await finish()
+  assert.deepEqual((await last()).map(([how]) => how), ['open', 'press'])
+  await page.close()
+})
+
 test('wrong steps by the coworker: refused or stopped, never sent', { skip, timeout: 120_000 }, async () => {
   const j = await job()
   const k = await j.look('login')
@@ -286,6 +359,37 @@ test('two forms at once keep apart; the person keeps using their own tab', { ski
   for (let i = 0; i < 50 && got.length < 3; i++) await new Promise((r) => setTimeout(r, 100))
   assert.equal(got.length, 3, "the person's own tab is free")
   await mine.close()
+})
+
+test('working through a site in the person’s own Chrome: read, fill in, stopped, one yes, one send; the person’s own press takes over', { skip, timeout: 180_000 }, async () => {
+  const j = await job()
+  interface Page1 { page: string; text: string; notes: string[] }
+  const good = async (action: string, args: unknown): Promise<Page1> => { const a = await j.act('site', action, args); assert.equal(a.status, 'done', JSON.stringify(a)); return (a as { result: Page1 }).result }
+  const own = await j.act('site', 'open', { address: `${at}/permit` })
+  assert.match(why(own), /own-browser-not-set-up/, 'without a browser of its own it says so')
+  const p = await good('open', { address: `${at}/permit`, browser: 'person' })
+  assert.match(p.page, /^c-p/)
+  const n = (text: string, name: string): number => Number(new RegExp(`\\[(\\d+)(?: button| field)?\\] ${name}`).exec(text)![1])
+  const button = /\[(\d+) button\] ([^\n]+)/.exec(p.text)!
+  const typed = await good('type', { page: p.page, values: { 'Plot number': 'P-9', Country: 'India' } })
+  const stopped = await good('press', { page: typed.page, n: Number(button[1]), name: button[2]!.trim() })
+  assert.ok(stopped.notes.some((x) => /Nothing was sent/.test(x)), stopped.notes.join())
+  assert.equal(got.length, 0)
+  const asked = await j.act('site', 'send', { page: stopped.page, n: n(stopped.text, button[2]!.trim()), name: button[2]!.trim() })
+  assert.equal(got.length, 0, 'nothing before the yes')
+  const sent = await j.yes(asked)
+  assert.equal(sent.status, 'done', JSON.stringify(sent))
+  assert.deepEqual([got.length, new URLSearchParams(got[0]!.body).get('plot')], [1, 'P-9'])
+  assert.match((sent as { result: Page1 }).result.text, /BP-77/)
+
+  // The person uses the coworker's tab themselves: it is theirs at once, until they are done.
+  const again = await good('open', { address: `${at}/get`, browser: 'person' })
+  const tab = ctx.pages().filter((x) => x.url() === `${at}/get`).at(-1)!
+  await tab.bringToFront()
+  await tab.getByLabel('Find').click()
+  await new Promise((r) => setTimeout(r, 500))
+  assert.match(why(await j.act('site', 'type', { page: again.page, values: { Find: 'x' } })), /person-is-using-it/)
+  await tab.close()
 })
 
 test('commands that are not from Forge\'s worker, changed, repeated, late or for another computer do nothing', { skip, timeout: 90_000 }, async () => {
