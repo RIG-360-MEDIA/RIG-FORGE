@@ -55,8 +55,8 @@ export function answered(rows: readonly AskedDb[], nameOf: (id: string) => strin
   })
 }
 /** What was found stands above the question it leads to: it is stored a moment after the card, though it was written before it. */
-export function inOrder(said: readonly MessageView[], asked: readonly MessageView[]): MessageView[] {
-  const waits = asked.filter((q) => q.role === 'coworker' && !q.by).map((q) => ({ from: q.at.getTime(), to: asked.find((a) => a.id === `answer:${q.id.slice('asked:'.length)}`)?.at.getTime() ?? Infinity }))
+export function inOrder(said: readonly MessageView[], asked: readonly MessageView[], questions: ReadonlyArray<{ createdAt: Date; finishedAt: Date | null }>): MessageView[] {
+  const waits = questions.map((q) => ({ from: q.createdAt.getTime(), to: (q.finishedAt ?? q.createdAt).getTime() }))
   const when = (m: MessageView): number => { const t = m.at.getTime(); return (m.role === 'coworker' && waits.find((w) => w.from <= t && t < w.to)?.from) || t }
   return [...said.map((m) => ({ m, t: when(m) })), ...asked.map((m) => ({ m, t: m.at.getTime() }))].sort((a, b) => a.t - b.t).map(({ m, t }) => ({ ...m, at: new Date(t) }))
 }

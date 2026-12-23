@@ -211,8 +211,9 @@ function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { 
 async function talk(q: Query, orgId: string, jobId: string, rows: readonly StepDb[], nameOf: NameOf): Promise<MessageView[]> {
   const said = (await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; drops: string[] | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, orgId, jobId))
     .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.role === 'news' ? newsForPerson(m.text) : m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null, canTakeBack: m.role === 'person' && m.turn === null && (m.drops ?? []).length === 0 }))
-  const asked = answered(rows.filter((r) => r.tool === 'person' && r.status === 'done').map((r) => ({ ...r, at: r.createdAt, answeredAt: r.finishedAt, helper: r.jobId !== jobId })), nameOf)
-  return inOrder([...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said)], asked)
+  const questions = rows.filter((r) => r.tool === 'person' && r.status === 'done')
+  const asked = answered(questions.map((r) => ({ ...r, at: r.createdAt, answeredAt: r.finishedAt, helper: r.jobId !== jobId })), nameOf)
+  return inOrder([...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said)], asked, questions.filter((r) => r.jobId === jobId))
 }
 
 /** An answer on a card that the coworker has not read yet says so, and can be taken back. */
