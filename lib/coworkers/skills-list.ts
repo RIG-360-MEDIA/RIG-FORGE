@@ -1,6 +1,6 @@
 import { SAYS } from './skill-says'
 
-/** The skills everyone starts with (K01 to K20). Each is a written method: what to look at, in what order, and what to never guess. */
+/** The skills everyone starts with (K01 to K21). Each is a written method: what to look at, in what order, and what to never guess. */
 export interface BuiltInSkill {
   id: string
   name: string
@@ -14,6 +14,8 @@ export interface BuiltInSkill {
   steps: string
   /** What people say when they want it. */
   says: readonly string[]
+  /** What it must always look up. The program writes under the answer what did not come through. */
+  reads?: Readonly<Record<string, string>>
 }
 interface Written extends Omit<BuiltInSkill, 'says'> { check: string }
 
@@ -80,7 +82,7 @@ const WRITTEN: readonly Written[] = [
 6. Finish with the decisions that were made, in three lines or fewer.`,
   },
   {
-    id: 'k07', name: 'Weekly project report', useWhen: 'You want a short report of where projects stand', coworker: 'w06', uses: ['projects.list', 'projects.health', 'tasks.list', 'tickets.list'],
+    id: 'k07', name: 'Weekly project report', useWhen: 'You want a short report of where projects stand', coworker: 'w06', uses: ['projects.list', 'projects.health', 'tasks.list', 'tickets.list'], reads: { 'projects.list': 'The list of projects', 'projects.health': 'How the projects stand', 'tasks.list': 'The tasks', 'tickets.list': 'The open questions (tickets)' },
     check: 'Every project has its lines. Count the late tasks again from the task list: the number in the report must be the same.',
     steps: `1. This week means the last seven days, today included. Say from which day to which day at the top.
 2. List the projects the person can see, or only the one they named. Leave out finished ones.
@@ -91,7 +93,7 @@ const WRITTEN: readonly Written[] = [
 7. At most eight lines for each project. A project where nothing happened gets one line saying so.`,
   },
   {
-    id: 'k08', name: 'Late-task follow-up', useWhen: 'People should be reminded about late work', coworker: 'w06', uses: ['tasks.list', 'people.list', 'chats.send'],
+    id: 'k08', name: 'Late-task follow-up', useWhen: 'People should be reminded about late work', coworker: 'w06', uses: ['tasks.list', 'people.list', 'chats.send'], reads: { 'tasks.list': 'The tasks' },
     check: 'Before you ask for the yes: no name stands twice, no message names somebody else’s work, and each task in a message is still open now.',
     steps: `1. List late tasks: task, project, who, days late. Leave out tasks that are done, on hold, or due only today.
 2. Match each name to one person in Forge. If two fit, ask.
@@ -164,7 +166,7 @@ const WRITTEN: readonly Written[] = [
 7. Make it in Word, on the letterhead if one belongs to this skill. The person reads it before it goes.`,
   },
   {
-    id: 'k15', name: 'Payment reminder', useWhen: 'A payment is due or late', coworker: 'w06', uses: ['payments.view', 'projects.get', 'math.sum'],
+    id: 'k15', name: 'Payment reminder', useWhen: 'A payment is due or late', coworker: 'w06', uses: ['payments.view', 'projects.get', 'math.sum'], reads: { 'payments.view': 'The payments' },
     check: 'Name, stage, amount and date in the draft are the same as in Forge now. If something was paid in the meantime, say so and write no reminder.',
     steps: `1. Look up what is due: stage, amount, due date, days late, what was already paid. Only admins can see this; if you cannot, say so and stop.
 2. Check in the project's tasks that the stage it is for is really finished. If it is not, say so and stop: a wrong reminder costs trust.
@@ -225,6 +227,17 @@ const WRITTEN: readonly Written[] = [
 5. Suggest which pictures to use and a short description of each for people who cannot see them.
 6. Look at the last posts of the account and write in the same voice and language.
 7. Save drafts. Publishing always needs a yes with the exact text and pictures.`,
+  },
+  {
+    id: 'k21', name: 'Check a file against our standard', useWhen: 'You want to know, rule by rule, whether a file keeps to your own written standard', coworker: 'w01', uses: ['files.read', 'skills.find', 'skills.read', 'library.search', 'team.ask'],
+    check: 'Each rule number has exactly one result, and the three counts together are the number of rules. Each broken rule has a page and the exact words.',
+    steps: `1. Find the standard: the one the person named, else look in the skills and in the learned documents. Take one to three. If none fits, ask which one counts. Never make up a rule.
+2. Write its rules as a numbered list, one line each, in its own words, with the place where the rule stands. Leave out what is only advice.
+3. Give the file and the names of the standards to one helper, Documents, with the numbered rules. Do not say what you expect. At most twelve rules in one go; for more, ask a second helper for the rest.
+4. The helper gives one line back for each number: kept, broken, or cannot be checked. Kept and broken need the page and the exact words from the file. Cannot be checked needs the reason, such as a picture nobody can read.
+5. Open the file yourself at the page of each broken rule and compare the words. What does not stand there becomes "cannot be checked".
+6. Write: how many are kept, broken and cannot be checked. Then the broken ones with page, words and what the standard asks. Then what cannot be checked and what is missing for it. Last the kept ones, one line each.
+7. Change nothing in the file. Offer to mend it afterwards.`,
   },
 ]
 

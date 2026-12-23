@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto'
 import { after, before, beforeEach, test } from 'node:test'
 
 import { offersFor } from '../../../lib/coworkers/offer-take'
-import { proposals, putBack, setState, skillShelf, versionsOf } from '../../../lib/coworkers/skill-book'
+import { OLD_AFTER_DAYS, pinSkill, proposals, putBack, setState, skillShelf, versionsOf } from '../../../lib/coworkers/skill-book'
 import { dropSkillFile, keepWithSkill, MAX_SKILL_FILES, putSkillFile, skillFileBytes, skillFiles } from '../../../lib/coworkers/skill-files'
-import { offerUnused, settleUses } from '../../../lib/coworkers/skill-settle'
+import { AWAY_AFTER_DAYS, offerUnused, putAwayOld, settleUses } from '../../../lib/coworkers/skill-settle'
 import { Skills, skillsFor } from '../../../lib/coworkers/skills'
 import { ownTools } from '../../../lib/coworkers/tools-own'
 import type { ToolDef } from '../../../lib/coworkers/tools'
@@ -215,6 +215,34 @@ test('not used for a month: one card for all, never again for what was refused, 
   must(await offers().yes(asha, next!.id))
   assert.equal((await skillOf('fresh')).state, 'off')
   assert.equal((await versions((await skillOf('fresh')).id))!.length, 1, 'put away, not deleted')
+})
+
+test('old after two months, put away after half a year; one that is kept, used, named or refused stays, and the firm’s too', { skip }, async () => {
+  for (const name of ['Forgotten', 'Pinned', 'Used', 'Named', 'Refused']) await write({ name })
+  await write({ name: 'Forgotten too' }, ravi)
+  must(await skills().write(boss, { scope: 'firm', name: 'Of the firm', useWhen: 'After a visit', steps: 'One.' }))
+  await t.q(`INSERT INTO "CoworkerSchedule" ("id","organizationId","userId","kind","coworkerId","modelId","goal","rule","status","createdAt") VALUES ('s','firm-a','asha','job','w03','qwen','Work by the skill Named every year','{}'::jsonb,'paused',now())`)
+  const pin = async (who: typeof asha, name: string, on = true) => t.db.tx(async (q) => pinSkill(q, who, (await skillOf(name)).id, on))
+  assert.deepEqual([await pin(ravi, 'pinned'), await pin(boss, 'pinned'), await pin(zoya, 'pinned'), await pin(boss, 'of the firm'), await pin(asha, 'pinned')], [false, false, false, false, true])
+  const marks = async () => (await t.db.tx((q) => skillShelf(q, asha, new Date(now)))).filter((s) => s.from !== 'forge').map((s) => `${s.name}${s.pinned ? ' pinned' : ''}${s.old ? ' old' : ''}`).sort()
+  now += (OLD_AFTER_DAYS - 1) * DAY
+  assert.ok((await marks()).every((m) => !m.endsWith('old')))
+  await use(await job(), await skillOf('used'))
+  now += 2 * DAY
+  assert.deepEqual(await marks(), ['Forgotten old', 'Named old', 'Of the firm', 'Pinned pinned', 'Refused old', 'Used'])
+  await t.q(`INSERT INTO "CoworkerOffer" ("id","organizationId","userId","kind","source","title","why","body","status","createdAt","fromOutside","label") VALUES ('o','firm-a','asha','skill-unused','x','t','w',$1::jsonb,'no',now(),false,0)`, JSON.stringify({ skills: [{ skillId: (await skillOf('refused')).id }] }))
+  now = START + (AWAY_AFTER_DAYS - 1) * DAY
+  assert.equal(await putAwayOld(t.db, new Date(now)), 0)
+  now += 2 * DAY
+  const gone = await Promise.all([putAwayOld(t.db, new Date(now)), putAwayOld(t.db, new Date(now))])
+  assert.equal(gone[0]! + gone[1]!, 2, 'once each, also with two workers')
+  const state = async (name: string, who = asha) => (await skillOf(name, who)).state
+  assert.deepEqual([await state('forgotten'), await state('forgotten too', ravi), await state('pinned'), await state('used'), await state('named'), await state('refused'), await state('of the firm')], ['off', 'off', 'in-use', 'in-use', 'in-use', 'in-use', 'in-use'])
+  assert.equal((await versions((await skillOf('forgotten')).id))!.length, 1, 'kept with its past')
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerRecord" WHERE "event" = 'skill-put-away' AND "actorId" = 'forge'`)).length, 2)
+  // Taken off the pin it is like the others.
+  assert.equal(await pin(asha, 'pinned', false), true)
+  assert.equal(await putAwayOld(t.db, new Date(now)), 1)
 })
 
 test('only its owner or an admin puts a skill away', { skip }, async () => {

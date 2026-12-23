@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS "CoworkerSkill" (
   "createdAt"      timestamptz NOT NULL,
   UNIQUE ("organizationId", "scope", "userId", "topic")
 );
+-- The person wants it kept, however rarely it is used.
+ALTER TABLE "CoworkerSkill" ADD COLUMN IF NOT EXISTS "pinned" boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS "CoworkerSkillVersion" (
   "skillId"        text        NOT NULL REFERENCES "CoworkerSkill" ("id") ON DELETE CASCADE,
   "organizationId" text        NOT NULL,

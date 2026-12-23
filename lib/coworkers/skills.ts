@@ -7,6 +7,7 @@ import { labelOfTyped, labelRank, type Label } from './labels'
 import { Notes, type NoteFailure, type NoteResult } from './notes'
 import type { Person } from './passkeys'
 import { chooseSkills } from './skill-choose'
+import { tellOpenJobs } from './skill-news'
 import { BUILT_IN, builtIn } from './skills-list'
 
 /** in-use: a person wrote it, or it proved itself. on-trial: a coworker wrote it and it has not proved itself yet. */
@@ -35,9 +36,21 @@ export function phrases(says: readonly string[] | undefined): string[] | null {
   return clean.length > MAX_SAYS || clean.some((p) => p.length > MAX_PHRASE) ? null : clean
 }
 
+/** Whatever way one of the person's skills comes into use, their open jobs hear it. */
+function withNews(own: Notes, o: { db: CoworkerDb; now?: () => number }): Notes {
+  const told = async (who: Person, r: NoteResult): Promise<NoteResult> => {
+    if (r.ok && r.status === 'kept') await o.db.tx(async (q) => { const s = await skillFor(q, who, r.id); if (s) await tellOpenJobs(q, who, s, new Date((o.now ?? Date.now)())) })
+    return r
+  }
+  const [write, answer] = [own.write.bind(own), own.answer.bind(own)]
+  own.write = async (who, a) => told(who, await write(who, a))
+  own.answer = async (who, id, yes, seen) => told(who, await answer(who, id, yes, seen))
+  return own
+}
+
 export class Skills {
   readonly own: Notes
-  constructor(private readonly cfg: { db: CoworkerDb; now?: () => number }) { this.own = new Notes({ ...cfg, kind: 'skill' }) }
+  constructor(private readonly cfg: { db: CoworkerDb; now?: () => number }) { this.own = withNews(new Notes({ ...cfg, kind: 'skill' }), cfg) }
 
   /** What this person may use, best fit first. With no words: all of them, their own first. */
   async find(who: Person, words: string): Promise<Skill[]> {

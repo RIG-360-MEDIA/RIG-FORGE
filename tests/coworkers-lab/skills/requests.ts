@@ -86,6 +86,10 @@ const fits: Record<string, { seen: string[]; held: string[] }> = {
     seen: ['Write an Instagram post about the finished clinic', 'पूरे हुए प्रोजेक्ट की सोशल मीडिया पोस्ट बनाओ', 'insta pe post daalni hai naye complete hue project ki'],
     held: ['We want to show our completed library on LinkedIn', 'इंस्टाग्राम के लिए हमारे बने हुए घर की पोस्ट लिखो', 'linkedin pe project ka post likh do jo khatam ho gaya'],
   },
+  k21: {
+    seen: ['Check this drawing list against our office standard', 'यह फाइल हमारे ऑफिस के मानक के हिसाब से है या नहीं, जाँचो', 'is document ko hamare office standard se check karo'],
+    held: ['Does this specification keep to our CAD standard? Tell me rule by rule', 'हमारे अपने नियमों के अनुसार यह रिपोर्ट सही है क्या, पेज के साथ बताओ', 'dekho ye file hamare standard ke hisab se bani hai ya nahi'],
+  },
 }
 
 /** No ready skill fits. Many of them share a word with one: a letter, a drawing, a meeting. */

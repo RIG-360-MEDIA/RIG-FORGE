@@ -20,4 +20,5 @@ export const SAYS: Readonly<Record<string, readonly string[]>> = {
   k18: ['watch the authority website', 'tell me about new notices', 'tell me when a rule changes', 'watch for new circulars', 'keep an eye on the authority', 'new government circular', 'नई सूचना आए तो बताना', 'सरकारी अधिसूचना पर नज़र', 'authority ka naya notice', 'naya circular aaya kya'],
   k19: ['put it on our letterhead', 'house style', 'office format', 'proper office document', 'लेटरहेड पर बनाओ', 'ऑफिस के फॉर्मेट में', 'letterhead pe bana do', 'office format me document'],
   k20: ['post about a finished project', 'instagram post', 'linkedin post', 'social media post', 'show our completed project on social media', 'write something for instagram', 'completed, for instagram', 'सोशल मीडिया पोस्ट', 'इंस्टाग्राम पोस्ट', 'insta pe post', 'linkedin pe dikhana hai'],
+  k21: ['check this against our office standard', 'does it follow our standard', 'is this file as our standard says', 'check against the CAD standard', 'check the file rule by rule', 'हमारे ऑफिस के मानक से जाँचो', 'हमारे स्टैंडर्ड के हिसाब से है या नहीं', 'office standard se check karo', 'hamare standard ke hisab se hai kya'],
 }

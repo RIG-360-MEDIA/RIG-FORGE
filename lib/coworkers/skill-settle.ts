@@ -6,6 +6,7 @@ import { isCorrection } from './correction'
 import type { CoworkerDb, Query } from './db'
 import { makeOffer, type Taker } from './offers'
 import type { Person } from './passkeys'
+import { appendRecord } from './record'
 import { isBad, isProven, setState, type Counts } from './skill-book'
 import { outcomeOf, type Ended } from './standing-outcome'
 
@@ -84,15 +85,33 @@ export const keepSkill: Taker = async (q, who, o, now) => ((await setState(q, wh
 export const leaveSkill: Taker = async (q, who, o, now) => ((await setState(q, who, idIn(o.body), 'off', now)) ? { ok: true, id: idIn(o.body) } : { ok: false, why: 'not-found' })
 
 const listIn = (body: Record<string, unknown>): string[] => (Array.isArray(body.skills) ? body.skills.map((s: unknown) => (typeof s === 'object' && s !== null && 'skillId' in s ? String(s.skillId) : '')).filter(Boolean) : [])
-/** One card for all skills of a person nobody used for a month. One a repeating job names is in use, however rarely it runs. */
+/** An own skill nobody read or changed since $1. One a repeating job names is in use, however rarely it runs, and one the person keeps stays. */
+const UNUSED = `s."scope" = 'me' AND s."state" <> 'off' AND NOT s."pinned" AND n."changedAt" <= $1::timestamptz
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerSkillUse" u WHERE u."organizationId" = s."organizationId" AND u."skillId" = s."id" AND u."how" IN ('read','chosen') AND u."at" > $1::timestamptz)
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerSchedule" c WHERE c."organizationId" = s."organizationId" AND c."userId" = s."userId" AND c."status" <> 'ended' AND strpos(lower(c."goal"), s."topic") > 0)`
+/** The person was asked and wants to keep it. */
+const SAID_KEEP = `o."status" = 'no' AND o."body"->'skills' @> jsonb_build_array(jsonb_build_object('skillId', s."id"))`
+
+/** After half a year it goes without a question: kept with all its versions and still on the page, only not offered any more. */
+export const AWAY_AFTER_DAYS = 180
+export async function putAwayOld(db: CoworkerDb, now: Date): Promise<number> {
+  return db.tx(async (q) => {
+    const rows = await q<{ organizationId: string; userId: string }>(
+      `UPDATE "CoworkerSkill" x SET "state" = 'off' WHERE x."id" IN (SELECT s."id" FROM "CoworkerSkill" s JOIN "CoworkerNote" n ON n."id" = s."noteId"
+         WHERE ${UNUSED} AND NOT EXISTS (SELECT 1 FROM "CoworkerOffer" o WHERE o."organizationId" = s."organizationId" AND o."userId" = s."userId" AND o."kind" = 'skill-unused' AND ${SAID_KEEP}) LIMIT 1000 FOR UPDATE OF s SKIP LOCKED)
+       RETURNING x."organizationId", x."userId"`, new Date(now.getTime() - AWAY_AFTER_DAYS * DAY).toISOString())
+    for (const r of rows) await appendRecord(q, { orgId: r.organizationId, event: 'skill-put-away', jobId: null, actorId: 'forge', summary: `own skill of ${r.userId}: not used for ${AWAY_AFTER_DAYS} days` }, now)
+    return rows.length
+  })
+}
+
+/** One card for all skills of a person nobody used for a month. */
 export async function offerUnused(db: CoworkerDb, now: Date): Promise<number> {
   const old = new Date(now.getTime() - UNUSED_DAYS * DAY).toISOString()
   const rows = await db.tx((q) => q<{ organizationId: string; userId: string; skillId: string; name: string }>(
     `SELECT s."organizationId", s."userId", s."id" AS "skillId", n."topic" AS "name" FROM "CoworkerSkill" s JOIN "CoworkerNote" n ON n."id" = s."noteId"
-     WHERE s."scope" = 'me' AND s."state" <> 'off' AND n."changedAt" <= $1::timestamptz
-       AND NOT EXISTS (SELECT 1 FROM "CoworkerSkillUse" u WHERE u."organizationId" = s."organizationId" AND u."skillId" = s."id" AND u."how" IN ('read','chosen') AND u."at" > $1::timestamptz)
-       AND NOT EXISTS (SELECT 1 FROM "CoworkerSchedule" c WHERE c."organizationId" = s."organizationId" AND c."userId" = s."userId" AND c."status" <> 'ended' AND strpos(lower(c."goal"), s."topic") > 0)
-       AND NOT EXISTS (SELECT 1 FROM "CoworkerOffer" o WHERE o."organizationId" = s."organizationId" AND o."userId" = s."userId" AND o."kind" = 'skill-unused' AND (o."status" = 'open' OR (o."status" = 'no' AND o."body"->'skills' @> jsonb_build_array(jsonb_build_object('skillId', s."id")))))
+     WHERE ${UNUSED}
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerOffer" o WHERE o."organizationId" = s."organizationId" AND o."userId" = s."userId" AND o."kind" = 'skill-unused' AND (o."status" = 'open' OR (${SAID_KEEP})))
      ORDER BY s."organizationId", s."userId", n."changedAt", s."id" LIMIT 1000`, old))
   const people = new Map<string, typeof rows>()
   for (const r of rows) { const k = JSON.stringify([r.organizationId, r.userId]); people.set(k, [...(people.get(k) ?? []), r]) }

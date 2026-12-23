@@ -16,6 +16,7 @@ import { startNotes } from './notes'
 import { offerSkills } from './skill-offer'
 import { fits, type JobMode } from './job-mode'
 import { standingNote } from './standing'
+import { withFixedReads } from './fixed-reads'
 import { keepOutcome } from './standing-outcome'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
@@ -225,10 +226,11 @@ export class Runner {
       }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.place, new Date(this.now()))
-        if (r.state === 'done') await keepOutcome(q, mine, r.left === true, new Date(this.now()))
+        const { answer, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
+        if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, new Date(this.now()), answer)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
-        return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, r.answer)
+        return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)
       }
       if (r.state === 'blocked') return this.end(q, mine, 'failed', r.message, null)
       const asksLead = r.state === 'waiting' && r.lead === true

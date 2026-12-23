@@ -96,3 +96,21 @@ test('huge and strange text is looked at quickly', () => {
   changedLines(big, big.replace('A-1', 'B-2')); rulesLost(big, big.slice(100)); valuesIn(big, AT, KNOWN); hints({ name: 'x', useWhen: 'x', steps: big }); isCorrection(big); blankFault('{'.repeat(8000)); valuesIn('A-'.repeat(4000), AT, KNOWN); valuesIn('9 '.repeat(4000), AT, KNOWN)
   assert.ok(Date.now() - from < 5000, `${Date.now() - from} ms`)
 })
+
+test('amounts, a story and tools that are not there are named; a limit is a rule and no amount', () => {
+  const at = (steps: string, o: Parameters<typeof hints>[1] = {}) => hints({ name: 'x', useWhen: 'after a site visit', steps: `${steps}\n9. Check the names.` }, o)
+  assert.match(at('1. Pay Rs 12,50,000 to the contractor.').join(), /an amount \(Rs 12,50,000\)/)
+  assert.match(at('1. ठेकेदार को 5 लाख दो।').join(), /an amount \(5 लाख\)/)
+  for (const rule of ['1. Ask when it is over Rs 50,000.', '1. 50,000 रुपये से ज़्यादा हो तो पूछो।', '1. 5 lakh se zyada ho to poochho.', '1. Look at 12 quotes.']) assert.deepEqual(at(rule), [], rule)
+  assert.match(at('1. The client asked for a table. We made one. They wanted it shorter.').join(), /3 sentences tell what happened once/)
+  assert.deepEqual(at('1. Write what the client asked for. Say what was missing.'), [])
+  const lacks = (steps: string): string[] => (steps.includes('mail__send') ? ['mail__send'] : [])
+  assert.match(at('1. Call mail__send.', { lacks }).join(), /It names mail__send, which this coworker does not have/)
+})
+
+test('a new version hears only what is new about it', () => {
+  const was = { name: 'x', useWhen: 'after a site visit', steps: '1. Pay Rs 500 to the guard.\n2. Write the note.' }
+  assert.equal(hints(was).length, 2)
+  assert.deepEqual(hints({ ...was, steps: '1. Pay Rs 700 to the guard.\n2. Write the note soon.' }, { was }), [])
+  assert.deepEqual(hints({ ...was, steps: `${was.steps}\n3. Send it by 12.01.2027.` }, { was }).map((h) => h.slice(0, 15)), ['It names a date'])
+})
