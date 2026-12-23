@@ -15,7 +15,7 @@ import { oddResult, fakeTools, keys, setup, type TestDb } from './harness'
 export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string; tools?: string[] }
 const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
 export const FROM_LEAD_TASK = 'This task comes from the coworker who leads this job, not from the person.\n\n'
-export type Say = string | Array<[string, unknown]>
+export type Say = string | Array<[string, unknown]> | { text: string; calls: Array<[string, unknown]> }
 export type Script = (h: Heard) => Say | Promise<Say>
 
 const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'team.question', 'team.stop', 'odd.order', 'odd.look']
@@ -49,10 +49,11 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const heard: Heard[] = []
   let n = 0
   const say = async (h: Heard): Promise<ModelReply> => {
-    const out = await script(h)
+    const said = await script(h)
+    const [out, beside] = typeof said === 'object' && !Array.isArray(said) ? [said.calls, said.text] : [said, '']
     const base = { tokensIn: 1, tokensOut: 1 }
     if (typeof out === 'string') return { ...base, text: out, toolCalls: [], finish: 'stop' }
-    return { ...base, text: '', finish: 'tool-calls', toolCalls: out.map(([name, a]) => [name, name === 'team.ask' && typeof a === 'object' && a !== null && !('why' in a) ? { why: 'much-reading', ...a } : a] as const).map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
+    return { ...base, text: beside, finish: 'tool-calls', toolCalls: out.map(([name, a]) => [name, name === 'team.ask' && typeof a === 'object' && a !== null && !('why' in a) ? { why: 'much-reading', ...a } : a] as const).map(([name, args]) => ({ id: `x${n++}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })) }
   }
   let looks = 0
   const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),

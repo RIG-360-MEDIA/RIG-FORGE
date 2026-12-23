@@ -76,6 +76,7 @@ export interface JobRow {
   maxSteps: number
   deadlineAt: Date
   planFirst?: 'asked' | 'agreed' | null
+  leaseUntil?: Date | null
 }
 
 export interface ActionRow {
@@ -406,7 +407,7 @@ export class Gate {
     for (const o of open) {
       const one = this.cfg.db.tx(async (q) => {
         const now = new Date(this.now())
-        await lockJob(q, orgId, o.jobId)
+        const job = await lockJob(q, orgId, o.jobId)
         const a = await lockAction(q, orgId, o.id)
         if (!a) return
         const overdue = (a.status === 'waiting' || a.status === 'approved') && a.expiresAt !== null && now >= a.expiresAt
@@ -417,6 +418,10 @@ export class Gate {
         // Nobody answered the helper: it goes on with its own guess.
         await setStatus(q, a, guess ? 'done' : to, guess ? 'no-answer' : overdue ? 'expired' : 'interrupted', now, guess ? NO_ANSWER : null)
         if (to === 'unsure') await this.planLook(q, a, now)
+        // The clean-up may come before the job is taken up again. A read is then simply done again, as in closeInterrupted; not
+        // while somebody works on the job, because the coworker may have been told already.
+        const alone = job?.status !== 'working' || !job.leaseUntil || job.leaseUntil <= now
+        if (lost && a.risk === 'R' && !a.approvedBy && alone) await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
         await appendRecord(q, { orgId, event: to, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: a.summary, contentHash: a.hash }, now)
         count[to] += 1
       })

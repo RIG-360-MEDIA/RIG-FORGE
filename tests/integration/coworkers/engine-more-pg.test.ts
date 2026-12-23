@@ -53,6 +53,23 @@ test('cut off in the middle: a read is done again, a draft counts as not done, a
   assert.equal(drafts.length, 0)
 })
 
+test('the clean-up comes before the restart: the read is still done again; while somebody works on the job it stays as it is', { skip }, async () => {
+  for (const working of [false, true]) {
+    const w = await world((h) => (h.turn === 1 ? [['odd.look', {}]] : `end: ${h.last.slice(0, 40)}`))
+    const j = await w.job()
+    const at = new Date(w.s.clock.ms - 3_600_000).toISOString()
+    await t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","createdAt","startedAt") VALUES ('swept-'||$1,'firm-a',$1,'t1c0','odd','look','R','{}'::jsonb,repeat('0',64),'s','running','r',$2::timestamptz,$2::timestamptz)`, j.jobId, at)
+    if (working) await t.q(`UPDATE "CoworkerJob" SET "status" = 'working', "leaseBy" = 'other:1', "leaseUntil" = $2::timestamptz WHERE "id" = $1`, j.jobId, new Date(w.s.clock.ms + 60_000).toISOString())
+    assert.equal((await w.gate.sweep('firm-a')).failed, 1)
+    const [row] = await actions(j.jobId)
+    assert.deepEqual([row!.status, row!.reason, row!.requestKey === 't1c0'], ['failed', 'interrupted', working])
+    if (working) continue
+    await w.drain()
+    assert.match(await w.row(j.jobId).then((r) => r.answer!), /^end: Done/)
+    assert.equal((await actions(j.jobId)).find((a) => a.requestKey === 't1c0')!.status, 'done')
+  }
+})
+
 test('the model is away: the job waits and tries again by itself, a restart limit is not used up, and after a day it says so', { skip }, async () => {
   let away = true
   const w = await world((h) => (h.turn === 1 ? [['web.open', { url: 'https://a.example/' }]] : 'found'), { service: async (n) => { if (n > 1 && away) throw new ModelFault('away', 'busy') } })

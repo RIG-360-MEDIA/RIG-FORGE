@@ -108,6 +108,20 @@ test('the results of one turn together leave room: the long one gives way, the s
   assert.ok(got[0]!.includes('start of long1'))
 })
 
+test('many long results of one turn get less room each than one alone, and all get the same', async () => {
+  const long = (_n: string, a: Record<string, unknown>) => ({ text: `start of ${String(a.id)} ${'wall and door '.repeat(4000)}` })
+  const sizes = async (count: number): Promise<number[]> => {
+    const w = new World((a) => (a.n === 1 ? Array.from({ length: count }, (_x, i): [string, unknown] => ['files.read', { id: `f${i}` }]) : 'Fine.'), long, { contextTokens: 24_000 })
+    await w.run()
+    return w.asks[1]!.ask.messages.filter((m) => m.role === 'tool').map((m) => m.text).filter((x) => x.includes('start of f')).map((x) => x.length)
+  }
+  const [alone] = await sizes(1)
+  const together = await sizes(8)
+  assert.ok(together.length >= 4)
+  for (const n of together) assert.ok(n < alone! * 0.75, `${n} of ${alone}`)
+  assert.ok(Math.max(...together) - Math.min(...together) < 200)
+})
+
 test('a long result shows its end too, where totals and dates stand; the gap counts as not read', async () => {
   const w = new World((a) => (a.n === 1 ? [['files.read', { id: 'f1' }]] : 'The total is 8,40,000.'), () => `Tender\n${'some clause of the tender \n'.repeat(3000)}Total: 8,40,000\nSigned 5 May 2027`, { files: [{ id: 'f1', name: 'boq.pdf' }], goal: 'What is the total?' })
   w.covers = () => ({ opened: [{ id: 'f1', name: 'boq.pdf', span: { from: 0, to: 81_050, of: 81_050 } }] })

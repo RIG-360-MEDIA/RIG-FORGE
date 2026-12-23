@@ -8,10 +8,11 @@ import { z } from 'zod'
 
 import { say } from '../../../lib/coworkers/chat'
 import { Desk } from '../../../lib/coworkers/desk'
+import { Gate } from '../../../lib/coworkers/gate'
 import { personTool } from '../../../lib/coworkers/tools-person'
 import { defineAction, type ActionDef } from '../../../lib/coworkers/tools'
 import { resultTools, storedResult } from '../../../lib/coworkers/tools-results'
-import { freshDatabase, skip, type TestDb } from './harness'
+import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Script, type WorldOptions } from './world'
 
 let t: TestDb
@@ -124,15 +125,45 @@ const sheets = () => [{ id: 'sheets', name: 'Sheets', actions: {
   read: defineAction({ risk: 'R', args: z.object({ id: z.string() }).strict(), summary: (a) => `Read sheet ${a.id}`, run: async (a) => ({ result: sheet(a.id), label: 'work', outsideText: true, cover: { opened: [{ id: a.id, name: `Sheet ${a.id}` }] } }) }),
 } }]
 
-test('one call for many with the real gate: every item has its own row, and a crash in the middle repeats none', { skip }, async () => {
-  const w = await world((h) => (h.turn === 1 ? [['sheets.list', {}]] : h.turn === 2 ? [['many.read', { tool: 'sheets__read', each: Array.from({ length: 9 }, (_x, i) => ({ id: String(i + 1) })) }]] : h.last.includes('Sheet 9: the area is 950') ? 'All nine are read.' : 'lost'), { more: sheets })
-  const { jobId } = await w.job('Read all sheets')
-  await w.drain()
-  assert.match((await w.row(jobId)).answer!, /All nine are read\.[^]*read all 9|All nine are read\./)
-  const rows = (await actions('sheets')).filter((a) => a.args.id)
-  assert.equal(rows.length, 9)
-  assert.equal(new Set(rows.map((r) => r.requestKey)).size, 9)
-  assert.ok(rows.every((r) => /^t2c\d+$/.test(r.requestKey) && r.status === 'done'))
+test('one call for many with the real gate: every item has its own row, and a crash anywhere in the middle repeats none', { skip }, async () => {
+  let cutShort = 0
+  for (const dieAt of [0, 6, 9, 12, 15, 18, 22, 26, 30, 36]) {
+    const ran: string[] = []
+    const counted = () => {
+      const [d] = sheets()
+      const read = d!.actions.read as unknown as ActionDef<{ id: string }>
+      return [{ ...d!, actions: { ...d!.actions, read: { ...read, run: async (a: { id: string }, x: never) => { ran.push(a.id); return read.run(a, x) } } } }] as never
+    }
+    const w = await world((h) => (h.turn === 1 ? [['sheets.list', {}]] : h.turn === 2 ? [['many.read', { tool: 'sheets__read', each: Array.from({ length: 9 }, (_x, i) => ({ id: String(i + 1) })) }]] : h.last.includes('Sheet 9: the area is 950') && h.last.includes('Sheet 1: the area is 150') ? 'All nine are read.' : 'lost'), { more: counted, leaseMs: 1000 })
+    const { jobId, orgId } = await w.job('Read all sheets')
+    if (dieAt > 0) {
+      // The database of this runner stops answering for good, as if the power went.
+      let left = dieAt
+      const dying = { tx: <T,>(fn: Parameters<typeof t.db.tx<T>>[0]) => (left-- > 0 ? t.db.tx(fn) : Promise.reject(new Error('killed'))) }
+      await w.runner('dying', new Gate({ db: dying as never, tools: w.registry, keys, now: () => w.s.clock.ms, stillHere: async () => true })).runOne()
+      const half = (await actions('sheets')).filter((a) => a.jobId === jobId && a.args.id && a.status === 'done').length
+      if (half > 0 && half < 9) cutShort++
+      for (let i = 0; i < 8 && (await w.row(jobId)).status !== 'done'; i++) {
+        w.s.clock.ms += 5 * 60_000
+        await w.gate.sweep(orgId)
+        await w.main.wakeLost(orgId)
+        await w.drain()
+      }
+    } else await w.drain()
+    assert.match((await w.row(jobId)).answer!, /^All nine are read\./, `stopped at ${dieAt}`)
+    // A read that was cut off is set aside under another name, with its row kept.
+    const all = (await actions('sheets')).filter((a) => a.jobId === jobId && a.args.id)
+    const rows = all.filter((a) => !a.requestKey.includes('#'))
+    assert.ok(all.filter((a) => a.requestKey.includes('#')).every((a) => a.status === 'failed' && a.reason === 'interrupted'))
+    assert.equal(rows.length, 9, `stopped at ${dieAt}`)
+    assert.equal(new Set(rows.map((r) => r.requestKey)).size, 9)
+    assert.ok(rows.every((r) => /^t2c\d+$/.test(r.requestKey) && r.status === 'done'))
+    // What was written down as done is never read again. Only the ones in the air when the power went may be read twice.
+    const twice = ran.length - 9
+    assert.ok(twice >= 0 && twice <= 4, `${twice} read twice, stopped at ${dieAt}`)
+    if (dieAt === 0) assert.equal(twice, 0)
+  }
+  assert.ok(cutShort >= 2, 'some stops were really in the middle of the nine')
 })
 
 test('looking through everything from before: results, own words, the person’s words and what a helper read; never another job', { skip }, async () => {
@@ -210,12 +241,19 @@ test('the look-up itself: only a helper of this very job, only by its result, wi
   assert.ok(all.includes('roof is flat') && !all.includes('vault'), 'and the wide search has the same borders')
 })
 
-test('a question written beside its finding: the person reads the finding in the talk', { skip }, async () => {
-  const w = await makeWorld(t, () => [['person.ask', { questions: [{ question: 'Which one shall I use?', choices: ['230 mm', '200 mm'] }] }]], { more: () => [personTool()] })
+test('a finding written beside a question or a card: the person reads it once in the talk, also after a restart', { skip }, async () => {
+  const found = 'Both sheets are read. Sheet 1 has a wall of 230 mm and sheet 2 one of 200 mm.'
+  const w = await makeWorld(t, (h) => (h.turn === 1 ? { text: found, calls: [['person.ask', { questions: [{ question: 'Which one shall I use?', choices: ['230 mm', '200 mm'] }] }]] } : 'end'), { more: () => [personTool()] })
   const { jobId } = await w.job()
   await w.drain()
   assert.equal((await w.row(jobId)).status, 'waiting')
   assert.equal((await w.waiting()).length, 1)
+  const talk = () => t.q<{ role: string; text: string }>(`SELECT "role","text" FROM "CoworkerMessage" WHERE "jobId" = $1 ORDER BY "seq"`, jobId)
+  assert.deepEqual((await talk()).filter((m) => m.role === 'coworker').map((m) => m.text), [found])
+  // The same step runs again, as after a crash: the finding is not written a second time.
+  await t.q(`UPDATE "CoworkerJob" SET "status" = 'queued' WHERE "id" = $1`, jobId)
+  await w.drain()
+  assert.equal((await talk()).filter((m) => m.text === found).length, 1)
 })
 
 test('figures in a mail that stand in nothing read are named on the card, and cannot be changed afterwards', { skip }, async () => {

@@ -386,6 +386,10 @@ test('what was cut off at the end was not read, until the coworker reads on', as
   }
   assert.match(((await cut(false)) as { answer: string }).answer, /read 0 of 1 file in full\. Only in part: plan 1\.pdf/)
   assert.equal(((await cut(true)) as { answer: string }).answer, 'Fine.')
+  // Reading only the last piece leaves the middle unread.
+  const w = new World((a) => (a.n === 1 ? reads(1) : /What was not read/.test(a.last) ? [['results.read', { step: 't1c0', from: 18_000 }]] : 'Fine.'), (name) => (name === 'results.read' ? { step: 't1c0', from: 18_000, next: null, size: 20_000, text: long.slice(18_000) } : name === 'files.read' ? long : { ok: true }), { goal: 'Check this.', files: [{ id: 'f1', name: 'plan 1.pdf' }] })
+  w.covers = (name) => (name === 'files.read' ? { opened: [{ id: 'f1', name: 'plan 1.pdf', span: { from: 0, to: 20_000, of: 20_000 } }] } : undefined)
+  assert.match(((await w.run()) as { answer: string }).answer, /Only in part: plan 1\.pdf/)
 })
 
 // --- a stronger model, what is missing, and the plan in short -----------------------------------------------------------

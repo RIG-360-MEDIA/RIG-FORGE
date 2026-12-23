@@ -35,6 +35,11 @@ test('a text that goes in circles is found; tables, lists and repeated clauses a
   const counted = Array.from({ length: 60 }, (_x, i) => `Step ${i + 1}: I will now check the next file and then go on with the one after it.\n`).join('')
   assert.ok(beforeRepeats(counted)!.length < 200)
   assert.equal(beforeRepeats('Fine.'), null)
+  const clause = `The contractor shall keep the site clean and shall remove all waste at the end of each working day${', and the owner may inspect it'.repeat(12)}.\n`
+  assert.equal(beforeRepeats(`Two contracts.\n${clause.repeat(2)}`), null, 'a long clause that stands twice')
+  assert.ok(beforeRepeats(`Two contracts.\n${clause.repeat(4)}`), 'four times is a circle')
+  const row = 'The door of this room is made of teak and has a brass handle and three hinges, as shown on sheet A.\n'
+  assert.equal(beforeRepeats(`Doors.\n${row.repeat(4)}`), null, 'four equal rooms')
   assert.equal(beforeRepeats(''), null)
   const table = Array.from({ length: 200 }, (_x, i) => `| ${i + 1} | Steel ${i * 7} | ${i * 13 + 5} | ${i * 1000} |\n`).join('')
   assert.equal(beforeRepeats(table), null, 'a long table of figures')
@@ -128,6 +133,7 @@ test('figures in an account: written another way is fine, a wrong one is named',
 test('lasting lines that fade are put back word for word; reworded ones are not doubled', () => {
   const before = '## Decided\n- Kota stone was chosen over marble because of the price\n- Meera signs the drawings\n## Still open\n- ask about the railing on the stairs\n## Facts to keep\n- the client is Asha Rao, plot 14 in Baner'
   assert.deepEqual(fadedLines(before, '## Decided\n- Kota stone chosen, not marble, because of its price\n## Facts to keep\n- client Asha Rao, plot 14, Baner'), ['- Meera signs the drawings'])
+  assert.deepEqual(fadedLines('## Decided\n- Meera signs the drawings on Friday', '## Decided\n- the drawings are in A1'), ['- Meera signs the drawings on Friday'], 'a few shared words are not the same line')
   assert.deepEqual(fadedLines('', 'anything'), [])
   assert.deepEqual(fadedLines('- none\n## Decided\n- none', ''), [])
   const again = foldedLine({ account: '## Decided\n- none', faded: ['- Meera signs the drawings'], facts: [], done: [], said: [] }, { most: 20_000, fixed: 1000 }).short!
