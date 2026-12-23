@@ -96,6 +96,25 @@ test('the coworker hears it when the person writes again, and does not claim the
   assert.deepEqual(w.drifted, [])
 })
 
+test('a card that took something back is no earlier wish of the coworker: the same move asked later is not called a repeat', { skip }, async () => {
+  start()
+  const w = await world((h) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : /Put it in A/.test(h.all) ? [['shelf.move', { name: 'plan', to: 'A' }]] : 'Moved.'))
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  w.s.clock.ms += 1000
+  const now = (): Date => new Date(w.s.clock.ms)
+  const asked = await askUndo(t.db, asha, (await step(jobId)).id, now())
+  assert.ok(asked.ok)
+  await w.sayYes(); await w.drain()
+  assert.equal(at.plan, 'A')
+  at.plan = 'C' // moved by somebody, so the wish makes sense again
+  w.s.clock.ms += 1000
+  assert.ok((await say(t.db, asha, jobId, 'Put it in A please.', now())).ok)
+  await w.drain()
+  const cards = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).waiting(asha)).filter((c) => c.jobId === jobId)
+  assert.deepEqual(cards.map((c) => [c.details, c.repeat]), [[{ name: 'plan', to: 'A' }, false]])
+})
+
 test('a claim of what was taken back is corrected by the program', { skip }, async () => {
   start()
   const w = await world((h) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : 'I have moved the file to B.'))
