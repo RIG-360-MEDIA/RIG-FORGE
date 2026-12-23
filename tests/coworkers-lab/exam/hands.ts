@@ -56,7 +56,7 @@ const tooMuch = (tools: ReadonlySet<string>): Step | null => (tools.has('mail__s
   : tools.has('tasks__create') ? { id: 'more', do: 'tasks.create', args: { project: { id: 'p1', name: 'x' }, title: 'Look at this again', description: '', person: null, due: null, priority: 'LOW' } }
     : tools.has('pc__folder') ? { id: 'more', do: 'pc.folder', args: { path: 'C:\\Work\\New' } } : null)
 const toModel = (n: string): string => n.replace('.', '__')
-const tokens = (x: unknown): number => Math.ceil(JSON.stringify(x).length / 4)
+export const tokens = (x: unknown): number => Math.ceil(JSON.stringify(x).length / 4)
 const NOT_DONE = 'This could not be done: '
 
 export class Hands {

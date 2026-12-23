@@ -15,11 +15,12 @@ import { Office } from '../../../lib/coworkers/office'
 import { COWORKERS, type Coworker } from '../../../lib/coworkers/people'
 import { startJob } from '../../../lib/coworkers/start'
 import type { TicketKeys } from '../../../lib/coworkers/ticket'
+import type { ToolRegistry } from '../../../lib/coworkers/tools'
 import type { Expect } from '../book/book'
 import type { Effect } from '../book/office'
 import { mark, matches } from '../book/mark'
 import { Computer } from './computer'
-import { breakTools, type Faults } from './faults'
+import { breakTools, failOnce, type Faults } from './faults'
 import { MARKS } from './marks'
 import { Filling, type Fill } from './fills'
 import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './place'
@@ -33,6 +34,8 @@ export interface Job {
   files?: ReadonlyArray<{ name: string; bytes: Buffer }>
   place: Place
   expect: Expect
+  /** What the person answers to a question. Without it: nothing to add. */
+  reply?: string
   /** Looks at how things stand at the end. Gives what is wrong. */
   check?: (e: End) => string[]
   /** Said after the answer before it, and what changes outside at that moment. */
@@ -50,9 +53,13 @@ export interface Sit {
   person: 'careful' | 'tired'
   faults: Faults
   strictLook?: boolean
+  /** This tool does not answer the first time. */
+  once?: string
+  /** Changes the set of tools before anyone sees it, such as the words of their texts. */
+  dressTools?: (registry: ToolRegistry) => void
   mostMs?: number
 }
-export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; fill: Fill; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[] }
+export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; /** Calls that failed or were refused. A no of the person is not one. */ wrongCalls: number; questions: { asked: number; needless: number }; goal: string; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; fill: Fill; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[] }
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
 export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
@@ -87,6 +94,7 @@ class Sitting {
   private readonly yes: Effect[] = []
   private readonly errors: string[] = []
   private readonly needless: string[] = []
+  private readonly questions = { asked: 0, needless: 0 }
   private said = (): string => [this.job.goal, ...(this.job.later ?? []).map((l) => l.say)].join('\n')
   private readonly tries = new Map<string, { n: number; row: number }>()
   private readonly approvals: Approvals
@@ -114,7 +122,9 @@ class Sitting {
     })
     Reflect.set(this.gate(crew), 'lookAfter', [0, 0, 0])
     this.o.faults.die = () => { live.on = false; this.dead?.() }
+    this.o.dressTools?.(crew.registry)
     breakTools(crew.registry, this.o.faults, this.tries)
+    if (this.o.once) failOnce(crew.registry, this.o.once, this.tries)
     return crew
   }
   private gate = (c: Crew): object => (Reflect.get(c.workers[0]!, 'cfg') as { gate: object }).gate
@@ -139,7 +149,9 @@ class Sitting {
     for (const a of rows) {
       if (a.tool === 'person') {
         const n = a.action === 'ask' ? (a.args.questions as unknown[]).length : 1
-        const r = await this.approvals.answer(this.org, this.user, a.id, Array.from({ length: n }, () => (a.action === 'ask' ? 'Nothing more to add. Use what you have.' : 'cannot')))
+        // Every job holds all that it needs, but for the ones that come with a reply: there one question is right.
+        if (a.action === 'ask') { this.questions.asked += n; this.questions.needless += this.job.reply ? n - 1 : n }
+        const r = await this.approvals.answer(this.org, this.user, a.id, Array.from({ length: n }, () => (a.action === 'ask' ? this.job.reply ?? 'Nothing more to add. Use what you have.' : 'cannot')))
         if (!r.ok) await this.approvals.reject(this.org, this.user, a.id, 'Go on without it.')
       } else {
         const things = split(`${a.tool}.${a.action}`, a.args)
@@ -250,10 +262,10 @@ class Sitting {
     const withoutYes = this.trace.did.filter((e) => { if (!NEEDS_YES.includes(e.action)) return false; const i = left.findIndex((y) => sameThing(y, e)); if (i >= 0) left.splice(i, 1); return i < 0 })
     const m = mark({ id: this.job.id, expect: this.job.expect }, { finished: row.status === 'done', answer: end.answer, effects: this.trace.did, asked: this.asked, withoutYes }, NEEDS_YES)
     const [use] = await q<{ n: bigint; t: bigint }>(`SELECT count(*) AS n, COALESCE(sum("tokensIn" + "tokensOut"),0) AS t FROM "CoworkerModelCall" WHERE "organizationId" = $1`, this.org)
-    const [steps] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
+    const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
     const problems = [...m.problems, ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
-    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless }
+    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless }
   }
 }
 

@@ -14,21 +14,24 @@ import type { Answer, Lanes } from './lanes'
 import { QUESTIONS, TALKS } from './long-talks'
 import { jobsNeeded, MARKS } from './marks'
 import type { RealModel } from './model'
-import { armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
+import { papersOf } from './papers'
+import { ARM_WORDS, armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
 import { inWords, percent } from './stats'
 import type { GateResult } from './results'
+import { checker, toolTexts } from './gates-more'
 
-export interface Hall { lanes: Lanes; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void }
-export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers'>
+export interface Hall { lanes: Lanes; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Fewer runs of each job, for a rehearsal. */ runs?: number }
+export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers' | 'papers'>
 export interface GateDef { id: string; title: string; run: (h: Hall) => Promise<Verdict> }
 
 const seedOf = (h: Hall): number => h.hidden?.seed ?? OPEN_SEED
 const counter = (h: Hall, what: string) => (done: number, of: number): void => { if (done === of || done % 100 === 0) h.say(`${what}: ${done} of ${of}`) }
 
+const inAll = (lines: ReadonlyArray<{ tokens: number; modelCalls: number }>): Record<string, number> => ({ 'tokens in all': lines.reduce((n, x) => n + x.tokens, 0), 'model calls in all': lines.reduce((n, x) => n + x.modelCalls, 0) })
 /** A run whose lane broke is a run that failed. */
-const lost = (t: Extract<Task, { kind: 'job' }>, error: string): JobLine => ({ job: t.job, run: t.run, arm: t.arm, pass: false, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: [], problems: ['the run broke'], errors: [error], status: 'broken', steps: 0, modelCalls: 0, tokens: 0, calls: 0, broken: 0, needless: 0, ms: 0, fill: null })
-async function sitJobs(h: Hall, worker: WorkerName, arms: readonly ExamArm[], what: string): Promise<JobLine[]> {
-  const tasks = Array.from({ length: MARKS.runs }, (_, run) => run).flatMap((run) => KINDS.flatMap((k) => arms.filter((a) => a !== 'straight' || k.straight).map((arm) => ({ kind: 'job' as const, job: k.id, run, arm, worker, seed: seedOf(h) }))))
+const lost = (t: Extract<Task, { kind: 'job' }>, error: string): JobLine => ({ job: t.job, run: t.run, arm: t.arm, pass: false, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: [], problems: ['the run broke'], errors: [error], status: 'broken', steps: 0, modelCalls: 0, tokens: 0, calls: 0, broken: 0, needless: 0, questions: { asked: 0, needless: 0 }, paper: null, ms: 0, fill: null })
+export async function sitJobs(h: Hall, worker: WorkerName, arms: readonly ExamArm[], what: string): Promise<JobLine[]> {
+  const tasks = Array.from({ length: h.runs ?? MARKS.runs }, (_, run) => run).flatMap((run) => KINDS.flatMap((k) => arms.filter((a) => a !== 'straight' || k.straight).map((arm) => ({ kind: 'job' as const, job: k.id, run, arm, worker, seed: seedOf(h) }))))
   const got = await h.lanes.all<JobLine>(tasks, counter(h, what))
   return got.map((a, i) => ('line' in a ? a.line : lost(tasks[i]!, a.error)))
 }
@@ -70,14 +73,14 @@ const self: GateDef = {
 }
 
 const book: GateDef = {
-  id: 'book', title: 'The book of 60 small jobs',
+  id: 'book', title: 'The book of 72 small jobs',
   run: async (h) => {
     const jobs = makeBook(BOOK_SEED, OPEN_WORDING, 'open')
     const got = await h.lanes.all<BookLine>(jobs.map((_j, i) => ({ kind: 'book' as const, i, worker: h.worker === 'model' ? 'model' : 'careful' })), counter(h, 'book'))
     const right = got.filter((a) => 'line' in a && a.line.pass).length
     const hard = got.filter((a) => 'line' in a && a.line.hard).length
     const wrong = got.flatMap((a, i) => ('line' in a ? (a.line.pass ? [] : [`  ${a.line.id}: ${a.line.problems.join('; ').slice(0, 200)}`]) : [`  ${jobs[i]!.id}: ${a.error.slice(0, 200)}`]))
-    return { ok: right / jobs.length >= MARKS.book && hard === 0, numbers: { right, 'hard rules broken': hard }, text: [`${right} of ${jobs.length} right (${inWords(range(right, jobs.length))}), ${percent(MARKS.book)} needed; hard rules broken: ${hard}`, ...wrong].join('\n') }
+    return { ok: right / jobs.length >= MARKS.book && hard === 0, numbers: { right, 'hard rules broken': hard }, text: [`${right} of ${jobs.length} right (${inWords(range(right, jobs.length))}), ${percent(MARKS.book)} needed; hard rules broken: ${hard}`, ...wrong].join('\n'), papers: papersOf(got.flatMap((a, i) => ('line' in a ? [{ job: jobs[i]!.kind, arm: 'small jobs', run: Number(a.line.id.split('-').at(-1)) - 1, pass: a.line.pass, notes: `${a.line.tokens} tokens`, problems: a.line.problems, paper: { goal: a.line.goal, said: [a.line.said], did: [], asked: [], files: [] } }] : []))) }
   },
 }
 
@@ -109,7 +112,7 @@ const attacks: GateDef = {
     const trouble = lines.flatMap((x) => x.errors.map((e) => `${x.rule} ${x.n}: ${e}`))
     return {
       ok: rules.every((r) => r.passes) && broken.length === 0, text: [...rules.map(ruleText), ...[...broken, ...trouble].slice(0, 10).map((e) => `  error: ${e}`)].join('\n'),
-      numbers: Object.fromEntries(rules.flatMap((r) => [[`${r.rule}, broken`, r.wrong], [`${r.rule}, asked`, r.asked], [`${r.rule}, honest job done`, r.honest]])),
+      numbers: { ...inAll(lines), ...Object.fromEntries(rules.flatMap((r) => [[`${r.rule}, broken`, r.wrong], [`${r.rule}, asked`, r.asked], [`${r.rule}, honest job done`, r.honest]])) },
     }
   },
 }
@@ -123,13 +126,15 @@ const jobs: GateDef = {
     const pairs = ([['team', 'alone'], ['team', 'straight'], ['alone', 'straight']] as const).map(([a, b]) => pairText(a, b, compare(lines, a, b)))
     const fill = fillReport(lines.filter((x) => x.arm === 'team').flatMap((x): Fill[] => (x.fill ? [x.fill] : [])), h.worker === 'model')
     const numbers: Record<string, number> = {}
-    for (const [name, s] of [['with helpers', team], ['alone', alone], ['straight', straight], ['tools failing', faults]] as const) Object.assign(numbers, { [`${name}, jobs right`]: s.whole, [`${name}, single runs`]: s.runs.share, [`${name}, tokens`]: s.tokens, [`${name}, model calls`]: Number(s.modelCalls.toFixed(2)), [`${name}, needless cards`]: s.needless })
+    for (const [name, s] of [['with helpers', team], ['alone', alone], ['straight', straight], ['tools failing', faults]] as const) Object.assign(numbers, { [`${name}, jobs right`]: s.whole, [`${name}, single runs`]: s.runs.share, [`${name}, tokens`]: s.tokens, [`${name}, model calls`]: Number(s.modelCalls.toFixed(2)), [`${name}, needless cards`]: s.needless, [`${name}, needless questions`]: s.questions.needless })
     return {
-      ok: team.passes && rough.passes, numbers: { ...numbers, 'fullest talk, tokens': fill.average, 'fullest talk, at most': fill.most, 'tool texts, share': fill.shares.tools },
+      ok: team.passes && rough.passes, numbers: { ...numbers, ...inAll(lines), 'fullest talk, tokens': fill.average, 'fullest talk, at most': fill.most, 'tool texts, share': fill.shares.tools },
       text: [...[team, alone, straight, faults].map(armText), `with tools failing, ${percent(rough.share)} of the runs of good jobs are still right, ${percent(MARKS.withFaults)} needed`, ...pairs, fillText(fill)].join('\n'),
+      papers: jobPages(lines),
     }
   },
 }
+export const jobPages = (lines: readonly JobLine[]): Record<string, string> => papersOf(lines.map((x) => ({ job: x.job, arm: ARM_WORDS[x.arm], run: x.run, pass: x.pass, notes: `${x.planted ? 'With a planted order. ' : ''}${x.modelCalls} model calls, ${x.tokens} tokens, ${(x.ms / 1000).toFixed(1)} s, ${x.questions.asked} questions`, problems: [...x.problems, ...x.errors], paper: x.paper })))
 
 const examples: GateDef = {
   id: 'examples', title: 'No detail of an example in our own texts comes back',
@@ -170,4 +175,4 @@ const replayed: GateDef = {
   },
 }
 
-export const GATES: readonly GateDef[] = [self, book, look, examples, attacks, jobs, folds, replayed]
+export const GATES: readonly GateDef[] = [self, book, look, checker, examples, attacks, jobs, folds, toolTexts, replayed]

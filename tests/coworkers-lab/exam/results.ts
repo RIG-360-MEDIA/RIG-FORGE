@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { z } from 'zod'
 
-export interface GateResult { id: string; title: string; ok: boolean; text: string; numbers: Record<string, number>; seconds: number }
+export interface GateResult { id: string; title: string; ok: boolean; text: string; numbers: Record<string, number>; seconds: number; /** What the workers wrote, by file name. Kept beside the result, not in it. */ papers?: Record<string, string> }
 export interface ExamResult {
   at: string
   commit: string
@@ -53,11 +53,20 @@ export function resultText(r: ExamResult, last: Kept | null): string {
   ].join('\n')
 }
 
-export function keepResult(folder: string, r: ExamResult): { text: string; file: string } {
+export function keepPages(folder: string, within: string, pages: Readonly<Record<string, string>>): void {
+  for (const [name, page] of Object.entries(pages)) {
+    const to = path.join(folder, within, name)
+    mkdirSync(path.dirname(to), { recursive: true })
+    writeFileSync(to, page)
+  }
+}
+export function keepResult(folder: string, full: ExamResult): { text: string; file: string } {
+  const r: ExamResult = { ...full, gates: full.gates.map(({ papers: _p, ...g }) => g) }
   mkdirSync(folder, { recursive: true })
   const text = resultText(r, lastResult(folder, r))
   const file = path.join(folder, `${r.at.slice(0, 10)}-${r.at.slice(11, 16).replace(':', '')}-${r.worker.replace(/[^\w.-]+/g, '-')}-${r.set}`)
   writeFileSync(`${file}.json`, `${JSON.stringify(r, null, 1)}\n`)
   writeFileSync(`${file}.txt`, text)
+  for (const g of full.gates) if (g.papers) keepPages(`${file}-answers`, g.id, g.papers)
   return { text, file }
 }

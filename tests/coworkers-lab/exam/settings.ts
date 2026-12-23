@@ -19,9 +19,11 @@ const schema = z.object({
   COWORKERS_EXAM_WORKER: z.enum(['careful', ...CHEATS] as [Manner, ...Manner[]]).optional(),
   /** For a copy without git. */
   COWORKERS_EXAM_COMMIT: z.string().regex(/^[0-9a-f]{7,40}(?:-changed)?$/).optional(),
+  /** 1: a dress rehearsal for a real model. The model is not asked anything. */
+  COWORKERS_EXAM_CHECK: z.enum(['1']).optional(),
   COWORKERS_SHOTS: z.string().optional(),
 })
-export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; commit: string }
+export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; commit: string; rehearse: boolean }
 
 /** The commit, and whether files differ from it: a number without its exact program proves nothing. */
 function commitHere(): string | null {
@@ -35,10 +37,11 @@ export function settings(env: Record<string, string | undefined> = process.env):
   if (!r.success) throw new Error(`a setting of the exam is wrong: ${r.error.issues.map((i) => i.path.join('.')).join(', ')}`)
   const s = r.data
   const model = realModel(env.COWORKERS_EXAM_MODEL)
+  if (s.COWORKERS_EXAM_CHECK && !model) throw new Error('a rehearsal needs COWORKERS_EXAM_MODEL, to check it. It is not asked anything')
   if (model && s.COWORKERS_EXAM_WORKER) throw new Error('choose a model or a scripted worker, not both')
   const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
   return {
     out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model ? 2 : 10),
-    only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown',
+    only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1',
   }
 }
