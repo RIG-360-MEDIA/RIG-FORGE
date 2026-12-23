@@ -18,6 +18,7 @@ import { lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type L
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
+import { noteWouldHave } from './would-have'
 import { NotDoneError, ToolSaid, type ActionDef, type LookedBack, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
@@ -241,7 +242,8 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (misfit && this.cfg.secondLook?.strict ? { kind: 'refuse' as const, why: 'does-not-fit' as const } : null) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -264,6 +266,8 @@ export class Gate {
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
     })
+    // While the second look only warns, it is counted what it would have sent back.
+    if (misfit && decision.kind === 'ask') await noteWouldHave(q, { orgId: c.orgId, jobId: job.id, step: action.id, rule: 'second-look', would: 'refuse' }, now)
     const event = decision.kind === 'allow' ? 'started' : decision.kind === 'ask' ? 'asked' : 'refused'
     await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${decision.why})${looked ? `, second look: ${looked.fit}` : ''}`, contentHash: hash }, now)
     if (def.leadAnswers && decision.kind === 'ask' && (await askedTheLead(q, job)) > MOST_QUESTIONS) {
@@ -271,11 +275,6 @@ export class Gate {
       return { answer: answerOf({ ...action, status: 'done', result: NO_ANSWER, finishedAt: now }) }
     }
     return decision.kind === 'allow' ? { action, job } : { answer: answerOf(action) }
-  }
-
-  private async sentBack(q: Query, job: JobRow, looked: Looked | null): Promise<PolicyDecision | null> {
-    if (looked?.fit !== 'no' || !this.cfg.secondLook?.strict || (await personDecides(q, job.organizationId, job.id))) return null
-    return { kind: 'refuse', why: 'does-not-fit' }
   }
 
   /** Runs one action a person said yes to. Only one caller can win; everyone else gets the stored answer. */
