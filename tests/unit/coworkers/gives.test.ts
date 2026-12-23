@@ -20,6 +20,7 @@ import { personTool } from '../../../lib/coworkers/tools-person'
 import { pictureTools } from '../../../lib/coworkers/tools-pictures'
 import { resultTools } from '../../../lib/coworkers/tools-results'
 import { socialTools } from '../../../lib/coworkers/tools-social'
+import { tableTools } from '../../../lib/coworkers/tools-tables'
 import { webTools } from '../../../lib/coworkers/tools-web'
 import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworkers/tools'
 
@@ -27,7 +28,7 @@ import { ToolRegistry, toolsForModel, type ToolDef } from '../../../lib/coworker
 const none = {} as never
 const one = (t: ToolDef | ToolDef[]): ToolDef[] => (Array.isArray(t) ? t : [t])
 const registry = new ToolRegistry([
-  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'] } as never), ...browserTools(none, ['forge.example']), ...appTools(none), ...fileTools(none), ...pcTools(none), ...pictureTools(none),
+  ...mathTools(), ...ownTools(none), ...webTools({ forgeHosts: ['forge.example'] } as never), ...browserTools(none, ['forge.example']), ...appTools(none), ...fileTools(none), ...tableTools(none), ...pcTools(none), ...pictureTools(none),
   ...forgeTools(none, none), ...googleTools(none, none), ...addedTools(none), ...socialTools(none), ...one(teamTool(none, () => true)), ...one(planTool(none)), ...one(personTool()), ...one(resultTools(none)),
 ])
 const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`))

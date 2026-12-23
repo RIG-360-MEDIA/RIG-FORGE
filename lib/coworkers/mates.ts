@@ -14,7 +14,7 @@ import { appendRecord } from './record'
 /** What can be given. Payments, asking other coworkers and making new coworkers are not on the list. */
 export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
-  { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*'] },
+  { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*', 'tables.*'] },
   { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read'] },
   { id: 'pc', name: 'Files on your PC', tools: ['pc.*'] },
   { id: 'apps', name: 'Programs on your PC', tools: ['apps.*'] },
