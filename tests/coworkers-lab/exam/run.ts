@@ -6,7 +6,7 @@
 // With one of the owner's own models: COWORKERS_EXAM_MODEL=dgx or qwen, on his computer (own.ts). It stops cleanly when the machine goes off
 // (this program then ends with 3), and the same command goes on later where it stopped.
 import '../plain-ok'
-import { setPriority } from 'node:os'
+import { constants, setPriority } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -119,8 +119,8 @@ export async function rehearse(s: Settings, say: Say, setting = process.env.COWO
 async function main(): Promise<number> {
   const s = settings()
   if (s.model && !hasPg) throw new WrongSetting('COWORKERS_TEST_DATABASE_URL must be a throwaway database at 127.0.0.1')
-  // This computer is somebody's desk: everything else goes first. The key is read, so no program started from here gets it.
-  if (s.model?.own) { setPriority(15); delete process.env.DGX_API_KEY; await noOtherSettings(PG_URL) }
+  // This computer is somebody's desk: everything else goes first. Not the very lowest rank: on a busy desk that gets no turn at all. The key is read, so no program started from here gets it.
+  if (s.model?.own) { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); delete process.env.DGX_API_KEY; await noOtherSettings(PG_URL) }
   if (s.rehearse) { const r = await rehearse(s, aloud); process.stdout.write(`\n${r.text}`); return r.ready ? 0 : 1 }
   try {
     const { result, text, file } = await runExam(s)
