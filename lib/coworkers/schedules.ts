@@ -74,7 +74,7 @@ export class Schedules {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::boolean,'on',$11::timestamptz,$12::timestamptz)`,
         id, who.orgId, who.userId, a.projectId, a.kind, a.kind === 'deadlines' ? 'w06' : a.coworkerId, a.modelId, goal, JSON.stringify(a.rule), a.needsComputer, nextAt.toISOString(), now.toISOString(),
       )
-      await keepExtras(q, who.orgId, id, a.extras ?? NO_EXTRAS)
+      await keepExtras(q, who.orgId, id, a.extras ?? NO_EXTRAS, now)
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
       return { ok: true as const, id, nextAt }
     })
@@ -143,8 +143,9 @@ export class Schedules {
     const pause = (why: string) => q(`UPDATE "CoworkerSchedule" SET "status" = 'paused', "statusReason" = $2, "nextAt" = NULL, "dueAt" = NULL WHERE "id" = $1`, s.id, why)
     /** Everything missed until now counts as this one turn. */
     const onward = async (reason: string | null, ran: boolean): Promise<void> => {
-      const next = nextWithin(ruleOf(s), s.endsOn, now)
-      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "lastAt" = CASE WHEN $5::boolean THEN $6::timestamptz ELSE "lastAt" END WHERE "id" = $1`, s.id, next ? 'on' : 'ended', next || !s.endsOn ? reason : 'its-last-day', next?.toISOString() ?? null, ran, now.toISOString())
+      const left = s.timesLeft === null ? null : Math.max(0, s.timesLeft - (ran ? 1 : 0))
+      const next = left === 0 ? null : nextWithin(ruleOf(s), s.endsOn, now)
+      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "lastAt" = CASE WHEN $5::boolean THEN $6::timestamptz ELSE "lastAt" END, "timesLeft" = $7::int WHERE "id" = $1`, s.id, next ? 'on' : 'ended', next ? reason : left === 0 ? 'done-so-often' : s.endsOn ? 'its-last-day' : reason, next?.toISOString() ?? null, ran, now.toISOString(), left)
     }
     const quiet = quietUntil(s, now)
     const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz, "faults" = 0 WHERE "id" = $1`, s.id, reason, (quiet ?? new Date(now.getTime() + TRY_AGAIN_MS)).toISOString(), due.toISOString())

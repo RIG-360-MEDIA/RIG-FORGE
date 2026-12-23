@@ -10,7 +10,7 @@ import { suggestAction } from '../../../lib/coworkers/offer-work'
 import { offersFor } from '../../../lib/coworkers/offer-take'
 import { Schedules, type ScheduleInput } from '../../../lib/coworkers/schedules'
 import { notesOf, writeNotes } from '../../../lib/coworkers/standing'
-import { editSchedule, editSchema, markSeen, NO_EXTRAS, runNow, type Extras } from '../../../lib/coworkers/standing-set'
+import { editSchedule, editSchema, markSeen, nextDates, NO_EXTRAS, runNow, type Extras } from '../../../lib/coworkers/standing-set'
 import { defineAction, type ToolDef } from '../../../lib/coworkers/tools'
 import { personTool } from '../../../lib/coworkers/tools-person'
 import { standingTools } from '../../../lib/coworkers/tools-standing'
@@ -244,6 +244,30 @@ test('quiet hours move a start to their end, over midnight too; the last day end
   assert.deepEqual([(await row(id)).status, (await row(id)).statusReason], ['ended', 'its-last-day'])
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "scheduleId" = $1`, id)).length, 3, 'the turns of the 22nd, 23rd and 24th, each the morning after')
   assert.deepEqual(await w.sch.create(asha, { kind: 'job', goal: 'x', coworkerId: 'w03', modelId: 'qwen', projectId: null, rule: { every: 'day', time: '12:00' }, needsComputer: false, extras: { ...NO_EXTRAS, endsOn: '2026-01-01' } }), { ok: false, why: 'never-comes' })
+})
+
+test('so many times and no more: a turn that does not run is not counted, nor is "run now"', { skip }, async () => {
+  const w = await world(() => 'Report')
+  const id = await w.make('Look at the page', { times: 3 })
+  const left = async () => { const r = await row(id) as unknown as { timesLeft: number | null; status: string; statusReason: string | null }; return [r.timesLeft, r.status, r.statusReason] }
+  assert.equal((await w.sch.list(asha)).find((s) => s.id === id)!.extras.times, 3)
+  assert.deepEqual(nextDates({ every: 'day', time: '12:00' }, { endsOn: null, quiet: null, times: 2 }, w.at()).length, 2)
+  await w.day(id)
+  assert.deepEqual(await left(), [2, 'on', null])
+  assert.ok((await t.db.tx((q) => runNow(q, asha, id, w.at()))).ok)
+  // The one started by hand is still open when the next turn comes.
+  w.s.clock.ms = (await row(id)).nextAt!.getTime() + 1000
+  assert.equal(await w.sch.startDue(), 0)
+  assert.deepEqual(await left(), [2, 'on', 'last-one-still-open'])
+  await w.drain()
+  assert.ok((await t.db.tx((q) => editSchedule(q, asha, id, editSchema.parse({ goal: 'Look at the page again' }), w.at()))).ok)
+  assert.deepEqual((await left())[0], 2, 'another change leaves the number alone')
+  await w.day(id)
+  await w.day(id)
+  assert.deepEqual(await left(), [0, 'ended', 'done-so-often'])
+  assert.equal(await w.day(id), null)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "scheduleId" = $1`, id)).length, 4)
+  for (const times of [0, -1, 1.5, 1000]) assert.throws(() => editSchema.parse({ times }))
 })
 
 test('only the person ends a standing goal: the coworker’s word is a card', { skip }, async () => {

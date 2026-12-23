@@ -9,6 +9,7 @@ import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob, type StartFailure } from './start'
 import { STOPPED_BY_PERSON } from './stop'
+import { canTry, lastTryDay } from './trigger-try'
 import { anyRuleSchema, ruleInWords, type Rule } from './when'
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -19,23 +20,27 @@ export const extrasSchema = z.strictObject({
   endsOn: z.iso.date().nullable(),
   quiet: z.strictObject({ from: clock, to: clock }).refine((h) => h.from !== h.to, 'the hours are the same').nullable(),
   onlyIf: z.enum(['new-file', 'proposal-reply', 'question']).nullable(),
+  /** So many more runs by itself, then it ends. */
+  times: z.int().min(1).max(999).nullable().optional(),
+  /** For one that is started by something in Forge: until this day it only writes what it would do. Left out: two weeks. null: it works at once. */
+  tryUntil: z.iso.date().nullable().optional(),
 })
 export type Extras = z.infer<typeof extrasSchema>
-export const NO_EXTRAS: Extras = { mode: null, doneWhen: null, endsOn: null, quiet: null, onlyIf: null }
+export const NO_EXTRAS: Extras = { mode: null, doneWhen: null, endsOn: null, quiet: null, onlyIf: null, times: null }
 
-export async function keepExtras(q: Query, orgId: string, id: string, x: Extras): Promise<void> {
-  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8 WHERE "organizationId" = $1 AND "id" = $2`,
-    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf)
+export async function keepExtras(q: Query, orgId: string, id: string, x: Extras, now: Date): Promise<void> {
+  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10 WHERE "organizationId" = $1 AND "id" = $2`,
+    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil)
 }
-export const extrasOf = (s: StandingRow & { onlyIf: Extras['onlyIf'] }): Extras => ({
-  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf,
+export const extrasOf = (s: StandingRow): Extras => ({
+  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil,
 })
 
 /** The next dates, as they will really come: after quiet hours, and not after the last day. */
-export function nextDates(rule: Rule, x: Pick<Extras, 'endsOn' | 'quiet'>, now: Date, many = 3): Date[] {
+export function nextDates(rule: Rule, x: Pick<Extras, 'endsOn' | 'quiet' | 'times'>, now: Date, many = 3): Date[] {
   if (rule.every === 'happening') return [] // nobody knows when
   const out: Date[] = []
-  for (let from = now; out.length < many;) {
+  for (let from = now; out.length < Math.min(many, x.times ?? many);) {
     const next = nextWithin(rule, x.endsOn, from)
     if (!next) break
     out.push(quietUntil({ quietFrom: x.quiet?.from ?? null, quietTo: x.quiet?.to ?? null }, next) ?? next)
@@ -44,7 +49,7 @@ export function nextDates(rule: Rule, x: Pick<Extras, 'endsOn' | 'quiet'>, now: 
   return out
 }
 
-interface Full extends StandingRow { createdAt: Date; freshFrom: Date | null; kind: 'job' | 'deadlines'; projectId: string | null; coworkerId: string; modelId: string; goal: string; rule: unknown; status: string; onlyIf: Extras['onlyIf']; byHand: string[] }
+interface Full extends StandingRow { createdAt: Date; freshFrom: Date | null; kind: 'job' | 'deadlines'; projectId: string | null; coworkerId: string; modelId: string; rule: unknown; status: string; byHand: string[] }
 
 // --- running it now ----------------------------------------------------------------------------------------------------
 
@@ -86,7 +91,9 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
   if (e.coworkerId !== undefined && !(await coworkerFor(q, who, e.coworkerId))) return { ok: false, why: 'no-such-coworker' }
   if (e.modelId !== undefined && (await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, who.orgId, e.modelId)).length === 0) return { ok: false, why: 'no-such-model' }
   if (e.projectId && !(await mayWorkOn(q, who, e.projectId))) return { ok: false, why: 'no-such-project' }
-  const x: Extras = { ...extrasOf(s), ...Object.fromEntries(Object.entries(e).filter(([k]) => k in NO_EXTRAS)) }
+  const x: Extras = { ...extrasOf(s), ...Object.fromEntries(Object.entries(e).filter(([k]) => k in extrasSchema.shape)) }
+  // It becomes one that something in Forge starts: new again.
+  if (e.tryUntil === undefined && !canTry(s) && canTry(x)) x.tryUntil = undefined
   const next = nextWithin(rule, x.endsOn, now)
   if (!next || (rule.every === 'happening' && !x.onlyIf)) return { ok: false, why: 'never-comes' }
   const fresh = e.goal !== undefined || e.coworkerId !== undefined || e.modelId !== undefined
@@ -96,7 +103,7 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
        "byHand" = CASE WHEN $11::boolean THEN ARRAY(SELECT DISTINCT unnest("byHand" || $12::text[]) ORDER BY 1) ELSE "byHand" END WHERE "id" = $1`,
     id, e.goal ?? s.goal, JSON.stringify(rule), e.coworkerId ?? s.coworkerId, e.modelId ?? s.modelId, e.projectId !== undefined ? e.projectId : s.projectId, e.needsComputer ?? null,
     next.toISOString(), fresh, now.toISOString(), by === 'person', Object.keys(e))
-  await keepExtras(q, who.orgId, id, x)
+  await keepExtras(q, who.orgId, id, x, now)
   await appendRecord(q, { orgId: who.orgId, event: 'schedule-changed', jobId: null, actorId: who.userId, summary: `${ruleInWords(rule)}: ${cutText((e.goal ?? s.goal).replace(/\s+/g, ' '), 200)}` }, now)
   return { ok: true, when: ruleInWords(rule), next: nextDates(rule, x, now), leftAlone }
 }

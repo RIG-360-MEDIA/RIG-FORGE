@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 import { proveDate, type Source } from '../../../lib/coworkers/say-proof'
 import { readForm, type FormDraft } from '../../../lib/coworkers/say-form'
-import { readDays, readTime } from '../../../lib/coworkers/say-when'
+import { readDays, readLength, readTime } from '../../../lib/coworkers/say-when'
 
 /** A Tuesday, 11:30 in India. */
 const NOW = new Date('2026-12-22T06:00:00Z')
@@ -69,6 +69,19 @@ test('until a day, until something is so, and "do not send" are taken over', () 
   assert.deepEqual([hindi.goal, hindi.endsOn, hindi.rule], ['tender page dekho', '2027-01-31', { every: 'day', time: '09:00' }])
   assert.equal(readForm('Every Friday at 3 pm write reminders but do not send them', NOW).mode, 'prepare')
   assert.equal(readForm('Every Friday at 3 pm write reminders', NOW).mode, null)
+})
+
+test('so many times, or for so many weeks: how long it goes on, and never how often', () => {
+  const read = (s: string) => { const f = readForm(s, NOW); return [f.goal, f.times, f.endsOn, f.missing] }
+  assert.deepEqual(read('Every Monday at 9 am look at the tender page, only 5 times'), ['look at the tender page', 5, null, []])
+  assert.deepEqual(read('Send me the list every day at 8 am, three times in all.'), ['Send me the list.', 3, null, []])
+  assert.deepEqual(read('Every day at 9 am look at the page for two weeks'), ['look at the page', null, '2027-01-04', []])
+  assert.deepEqual(read('roz subah 9 baje tender page dekho, sirf 5 baar'), ['tender page dekho', 5, null, []])
+  assert.deepEqual(read('अगले 10 दिन तक रोज सुबह 9 बजे टेंडर पेज देखो'), ['टेंडर पेज देखो', null, '2026-12-31', []])
+  assert.deepEqual(read('हर सोमवार सुबह 9 बजे पेज देखो, केवल ५ बार').slice(1, 3), [5, null])
+  for (const s of ['Every day at 9 am measure the beam 3 times and write it down', 'Every Monday at 9 am write how many people came 2 times a day', 'har din 9 baje din mein 3 baar dekho', 'Tomorrow at 9 am call only 2 times', 'Every 2 weeks on Monday at 9 am look at the page']) assert.deepEqual(read(s).slice(1, 3), [null, null], s)
+  assert.equal(readLength('Look at the page'), null)
+  assert.deepEqual([readForm('Every day at 9 am until 31 January look at the page, only 4 times', NOW)].map((f) => [f.times, f.endsOn]), [[4, '2027-01-31']])
 })
 
 test('a huge or strange sentence is read quickly and without a fault', () => {

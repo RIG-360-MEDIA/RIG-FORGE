@@ -4,7 +4,7 @@
  * Nothing is saved here: the person looks at the form and presses Save.
  */
 import { indiaDate, nextTime, type TimedRule } from './when'
-import { plainText, readDays, readRepeat, readTime } from './say-when'
+import { plainText, readDays, readLength, readRepeat, readTime } from './say-when'
 
 export type Missing = 'goal' | 'when' | 'days' | 'date' | 'time'
 export interface FormDraft {
@@ -13,7 +13,7 @@ export interface FormDraft {
   rule: TimedRule | null
   every: 'once' | 'day' | 'week' | 'month' | null
   days: number[]; date: number | null; on: string | null; time: string | null; second: boolean
-  endsOn: string | null; doneWhen: string | null; mode: 'prepare' | null
+  endsOn: string | null; /** So many runs, then it ends. */ times: number | null; doneWhen: string | null; mode: 'prepare' | null
   missing: Missing[]
   /** What it can mean, to choose from. */
   timeChoices: string[]; dayChoices: string[]
@@ -46,6 +46,13 @@ export function readForm(sentence: string, now: Date): FormDraft {
     const day = readDays(rest, now).find((d) => new RegExp(`${escape(d.words)}\\s+(?:tak|तक)(?![\\p{L}\\p{M}])`, 'u').test(plainText(rest)))
     if (day?.days.length === 1) { endsOn = day.days[0]!; rest = cut(cut(rest, `${day.words} tak`), `${day.words} तक`) }
   }
+  // Only beside something that repeats: "measure it 3 times" alone is the work itself.
+  const long = readRepeat(rest) ? readLength(rest) : null
+  if (long) {
+    rest = cut(rest, long.words)
+    if (long.days !== null && !endsOn) endsOn = indiaDate(now.getTime() + (long.days - 1) * 86_400_000)
+  }
+  const times = long?.times ?? null
   const repeat = readRepeat(rest)
   const used = [...(repeat?.words ?? [])]
   let plain = rest
@@ -54,13 +61,13 @@ export function readForm(sentence: string, now: Date): FormDraft {
   if (once) { used.push(once.words); plain = cut(plain, once.words) }
   const time = readTime(plain)
   if (time) plain = cut(plain, time.words)
-  const goal = plain.replace(EDGE, '').replace(/\s+([,.;])/g, '$1').replace(/\s+/g, ' ').trim()
+  const goal = plain.replace(EDGE, '').replace(/[\s,;]+(?=[.!?]\s*$)/u, '').replace(/\s+([,.;])/g, '$1').replace(/\s+/g, ' ').trim()
 
   const every = repeat && repeat.every !== 'too-often' ? repeat.every : once ? 'once' as const : null
   const on = once?.days.length === 1 ? once.days[0]! : null
   const at = time?.times.length === 1 ? time.times[0]! : null
   const missing: Missing[] = [
-    ...(goal.split(' ').filter((w) => /[\p{L}]{2}/u.test(w)).length < 2 ? ['goal' as const] : []), ...(every === null ? ['when' as const] : []),
+    ...(goal.split(' ').filter((w) => /\p{L}[\p{L}\p{M}]/u.test(w)).length < 2 ? ['goal' as const] : []), ...(every === null ? ['when' as const] : []),
     ...(every === 'week' && repeat!.days.length === 0 ? ['days' as const] : []), ...((every === 'month' && repeat!.date === null) || (every === 'once' && on === null) ? ['date' as const] : []), ...(at === null ? ['time' as const] : []),
   ]
   const days = repeat?.days ?? []
@@ -69,7 +76,7 @@ export function readForm(sentence: string, now: Date): FormDraft {
   const rule: TimedRule | null = !ready ? null
     : every === 'once' ? { every, on: on!, time: at! } : every === 'day' ? { every, time: at! } : every === 'month' ? { every, date: repeat!.date!, time: at! } : { every: 'week', days, time: at!, ...(second ? { weeks: 2 as const, from: indiaDate(nextTime({ every: 'week', days, time: at! }, now)!.getTime()) } : {}) }
   return {
-    goal, rule, every, days, date: repeat?.date ?? null, on, time: at, second, endsOn, doneWhen, mode: NO_SEND.test(text) ? 'prepare' : null, missing,
+    goal, rule, every, days, date: repeat?.date ?? null, on, time: at, second, endsOn, times: every === 'once' ? null : times, doneWhen, mode: NO_SEND.test(text) ? 'prepare' : null, missing,
     timeChoices: time && time.times.length > 1 ? time.times : [], dayChoices: once && once.days.length > 1 ? once.days : [], tooOften: repeat?.every === 'too-often',
   }
 }

@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { wakeDue } from './again'
+import { boardRound } from './board-round'
 import type { CoworkerDb, Query } from './db'
 import { bookRound, type Words } from './library-learn'
 import { stillAlive, watchOver, WATCH_EVERY_MS } from './overseer'
@@ -16,7 +17,7 @@ export function standingRound(db: CoworkerDb, stillHere: (q: Query, orgId: strin
   let reading = false
   return async () => {
     const at = new Date(now())
-    const parts: Array<[string, () => Promise<unknown>]> = [['alive', () => stillAlive(db, worker, at)], ['look again', () => wakeDue(db, at, stillHere)], ['reminders', () => ringDue(db, at, stillHere)]]
+    const parts: Array<[string, () => Promise<unknown>]> = [['alive', () => stillAlive(db, worker, at)], ['look again', () => wakeDue(db, at, stillHere)], ['reminders', () => ringDue(db, at, stillHere)], ['work boards', () => boardRound(db, at, stillHere)]]
     if (at.getTime() - watched >= WATCH_EVERY_MS) { watched = at.getTime(); parts.push(['watch', () => watchOver(db, at)]) }
     if (at.getTime() - hourly >= HOURLY_MS) { hourly = at.getTime(); parts.push(['skills', () => skillRound(db, at, stillHere, onError)]) }
     // Taking the words out of a long file takes a while, and the other parts must not wait for it.

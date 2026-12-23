@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
-import { say } from './chat'
+import { MAX_MESSAGE, say } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { coworkerFor } from './mates'
 import type { Person } from './passkeys'
@@ -167,7 +167,7 @@ export const dropCard = (q: Query, who: Person, id: string, cardNo: number, now:
 /** Not good yet: the person's words go into the same talk, so the coworker still knows everything it did. */
 export async function sendBack(db: CoworkerDb, who: Person, id: string, cardNo: number, words: string, now: Date): Promise<BoardResult> {
   const text = words.trim()
-  if (text === '') return no('empty')
+  if (text === '' || text.length > MAX_MESSAGE) return no('empty')
   const card = await db.tx(async (q) => { const b = await lockBoard(q, who, id); return b && NOW_OPEN.includes(b.state) ? (await cardsOf(q, id)).find((c) => c.no === cardNo) ?? null : null })
   if (!card) return no('not-found')
   if (card.state !== 'check' || !card.jobId) return no('not-now')

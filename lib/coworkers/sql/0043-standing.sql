@@ -23,6 +23,10 @@ ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "quietTo" text;
 -- Starts only when something new of this kind stands in Forge.
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "onlyIf" text CHECK ("onlyIf" IN ('new-file','proposal-reply','question'));
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "lastGoodAt" timestamptz;
+-- So many runs it still has before it ends. Empty: no such limit.
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "timesLeft" integer CHECK ("timesLeft" >= 0);
+-- One that something in Forge starts only writes what it would do, until this Indian day.
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "tryUntil" text;
 -- When Forge last looked whether its wording is the trouble: after two failures, and after some runs.
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "mendedAt" timestamptz;
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "lookedAt" timestamptz;

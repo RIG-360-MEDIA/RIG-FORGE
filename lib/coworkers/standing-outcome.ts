@@ -20,8 +20,8 @@ export function outcomeOf(j: Ended): Outcome | null {
 }
 
 /** Call when a job ends as done. `left`: something was asked and is not done, by its own word or by its plan. */
-export async function keepOutcome(q: Query, job: Parameters<typeof handOver>[1] & { userId: string }, left: boolean, now: Date): Promise<void> {
-  const { outcome, goalMet } = await handOver(q, job, left, now)
+export async function keepOutcome(q: Query, job: Parameters<typeof handOver>[1] & { userId: string }, left: boolean, now: Date, answer = ''): Promise<void> {
+  const { outcome, goalMet } = await handOver(q, job, left, now, answer)
   await q(`UPDATE "CoworkerJob" SET "outcome" = $3 WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, outcome)
   if (!goalMet || !job.scheduleId) return
   // Only the person ends a standing task. The coworker's word goes on a card.

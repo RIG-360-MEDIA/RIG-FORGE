@@ -194,3 +194,51 @@ test('every ready-made job can be made as it is, with at most two questions, and
     assert.ok(made.ok, `${r.id}: ${JSON.stringify(made)}`)
   }
 })
+
+test('a new trigger only writes what it would do for two weeks, and why; without the number of a thing it counts as nothing', { skip }, async () => {
+  const say: string[] = ['I would ask Ravi for the steel list because of [2].', 'I would send it to all.', 'I would send it because of [7].', 'Nothing needs work.']
+  let n = 0
+  const w = await world((h) => (h.turn === 1 && n === 0 ? [['mail.send', { to: 'ravi@example.com', text: 'x' }]] : say[n] ?? 'Done.'))
+  const made = Date.parse('2026-12-22T06:00:00Z')
+  const id = await w.make('new-file', {}, asha, { mode: null })
+  const set = async () => (await w.sch.list(asha)).find((s) => s.id === id)!.extras.tryUntil
+  assert.equal(await set(), '2027-01-04', 'two weeks, today counted')
+  const run = async (at: number) => { w.s.clock.ms = at; await file(at - 2 * MINUTE, 'A.pdf'); await file(at - MINUTE, 'B.pdf'); assert.equal(await w.sch.startDue(), 1); await w.drain(); return (await w.jobs(id)).at(-1) as unknown as { id: string; mode: string | null; outcome: string; status: string } }
+  const first = await run(made + 10 * MINUTE)
+  assert.deepEqual([first.status, first.mode, first.outcome], ['done', 'watch', 'worked'])
+  assert.deepEqual(w.s.world.effects, [], 'nothing left Forge')
+  assert.match(w.heard[0]!.brief, /<data>\n\[1\] New file "A\.pdf"[^\n]*\n\[2\] New file "B\.pdf"[^\n]*\n<\/data>\n\nThis repeating job is new\. For now it only writes what it would do/)
+  const quiet: string[] = []
+  for (n = 1; n <= 3; n++) quiet.push((await run(made + n * DAY)).outcome)
+  assert.deepEqual(quiet, ['nothing-new', 'nothing-new', 'nothing-new'], 'no number, a number that is not there, nothing to do')
+  await t.q(`DELETE FROM "Notification"`)
+  const later = await run(made + 14 * DAY)
+  assert.deepEqual([later.mode, later.outcome, await set()], [null, 'worked', null])
+  const bells = await t.q<{ title: string; body: string }>(`SELECT "title","body" FROM "Notification" WHERE "userId" = 'asha' AND "title" LIKE '%now does its work'`)
+  assert.match(bells.map((b) => b.body).join('|'), /^Until now "Look at what is new: new-file" only wrote what it would do\. From today it does it, and asks you/)
+  await run(made + 15 * DAY)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "Notification" WHERE "title" LIKE '%now does its work'`)).length, 1, 'said once')
+  assert.deepEqual(w.drifted, [])
+})
+
+test('the person may end or lengthen the two weeks; a job that becomes a trigger begins them; the others have none', { skip }, async () => {
+  const w = await world()
+  const at = () => new Date(w.s.clock.ms)
+  const edit = (id: string, e: object) => t.db.tx((q) => editSchedule(q, asha, id, editSchema.parse(e), at()))
+  const until = async (id: string) => (await w.sch.list(asha)).find((s) => s.id === id)!.extras.tryUntil
+  const [plain, watch, prep, off] = [await w.make('new-file', {}, asha, { mode: null, onlyIf: null } as Partial<Extras>).catch(() => ''), await w.make('new-file'), await w.make('new-file', {}, asha, { mode: 'prepare' }), await w.make('question', {}, asha, { mode: null, tryUntil: null })]
+  assert.equal(plain, '')
+  assert.deepEqual([await until(watch), await until(prep), await until(off)], [null, '2027-01-04', null])
+  assert.ok((await edit(prep, { goal: 'Look at new files' })).ok)
+  assert.equal(await until(prep), '2027-01-04', 'another change leaves it alone')
+  assert.ok((await edit(prep, { tryUntil: null })).ok)
+  assert.equal(await until(prep), null)
+  assert.ok((await edit(prep, { mode: null })).ok)
+  assert.equal(await until(prep), null, 'it was trusted already')
+  assert.ok((await edit(prep, { tryUntil: '2027-02-01' })).ok)
+  assert.equal(await until(prep), '2027-02-01')
+  const daily = await w.make(null, { rule: { every: 'day', time: '09:00' } }, asha, { mode: null, tryUntil: '2027-01-01' })
+  assert.equal(await until(daily), null)
+  assert.ok((await edit(daily, { rule: { every: 'happening' }, onlyIf: 'question' })).ok)
+  assert.equal(await until(daily), '2027-01-04')
+})

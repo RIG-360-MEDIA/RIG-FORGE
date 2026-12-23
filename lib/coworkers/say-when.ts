@@ -107,6 +107,17 @@ export function readTime(text: string): TimeRead | null {
   return null
 }
 
+/** "Only 5 times", "for three weeks": how long a repeating job goes on. Not "5 times a day", which is how often. */
+export interface LengthRead { times: number | null; /** So many days from today, today counted. */ days: number | null; words: string }
+export function readLength(text: string): LengthRead | null {
+  const t = plainText(text)
+  const lead = `(?:${word('only|just|at most|for|a total of|sirf|keval|केवल|सिर्फ')} )`
+  const m = new RegExp(`(?:${lead}(${COUNT}) ${word('times|baar|bar|बार')}|(?<![\\p{L}\\p{M}\\p{N}])(${COUNT}) ${word('times|baar|bar|बार')}(?= ?(?:$|[.,;!]|${word('in all|altogether|in total|only|tak|hi|तक|ही')})))(?: ${word('in all|altogether|in total|only|tak|hi|तक|ही')})?`, 'u').exec(t)
+  if (m && !new RegExp(`${word('a day|per day|daily|each day|din me|din mein|roz|दिन में|रोज')} ?$`, 'u').test(t.slice(0, m.index)) && !new RegExp(`^ ?${word('a|per|each|every|in a|din|दिन')}`, 'u').test(t.slice(m.index + m[0].length))) return { times: countOf((m[1] ?? m[2])!), days: null, words: m[0].trim() }
+  const d = new RegExp(`${word('for|for the next|agle|अगले')} (${COUNT}) (?:(${word('days?|din|dino|दिन|दिनों')})|(${word('weeks?|hafte|hafton|हफ्ते|हफ्तों|सप्ताह')}))(?: ${word('tak|तक|ke liye|के लिए')})?|(?<![\\p{L}\\p{M}\\p{N}])(${COUNT}) (?:(${word('din|dino|दिन|दिनों')})|(${word('hafte|hafton|हफ्ते|हफ्तों|सप्ताह')})) ${word('tak|तक|ke liye|के लिए')}`, 'u').exec(t)
+  return d ? { times: null, days: countOf((d[1] ?? d[4])!) * (d[2] ?? d[5] ? 1 : 7), words: d[0].trim() } : null
+}
+
 export interface RepeatRead { every: 'day' | 'week' | 'month' | 'too-often'; days: number[]; date: number | null; second: boolean; words: string[] }
 const EACH = 'every|each|har|हर|प्रत्येक|prati'
 /** "every Monday and Thursday", "roz", "हर महीने 5 तारीख". Null when nothing says that it repeats. */
