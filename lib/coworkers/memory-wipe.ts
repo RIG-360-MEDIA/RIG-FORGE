@@ -1,6 +1,7 @@
 /** The second half of forgetting: takes the words out of finished jobs, one job at a time, knowing them only by their sums. */
 import type { CoworkerDb, Query } from './db'
 import { allEnded, secretOf, type ForgottenDb } from './memory-forget'
+import { dropSetups } from './memory-setups'
 import { same, wipeAny, wipeText, type Form, type Trace } from './memory-trace'
 import { firstWords } from './title'
 import { FINISHED } from './wake'
@@ -39,14 +40,15 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   const form = (v: unknown, t: readonly Trace[], how: Form): string | null => (v === null || v === undefined ? null : JSON.stringify(wipeAny(v, t, sum, how)))
   const mine = [orgId, jobId] as const
 
-  const [j] = await q<{ goal: string; title: string | null; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
+  const [j] = await q<{ goal: string; title: string | null; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown; shownBy: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
   if (!j) return
   const goal = wipeText(j.goal, own, sum)
   await q(
-    `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[], "title" = $11 WHERE "organizationId" = $1 AND "id" = $2`,
+    `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[], "title" = $11, "shownBy" = $12::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
     ...mine, goal, text(j.statusReason, own), text(j.answer, own), text(j.remembered, all), text(j.method, read), form(j.fields, own, 'stored'), form(j.brought, own, 'stored'), j.give?.map((g) => wipeText(g, own, sum)) ?? null,
     // A title is one short thought: with a word of it gone, the first words of the request are its title.
-    j.title === null || wipeText(j.title, own, sum) === j.title ? j.title : firstWords(goal))
+    j.title === null || wipeText(j.title, own, sum) === j.title ? j.title : firstWords(goal), form(j.shownBy, own, 'stored'))
+  await dropSetups(q, orgId, jobId, (words) => wipeText(words, own, sum) !== words)
 
   for (const m of await q<{ id: string; text: string; drops: string[] | null; extra: string | null }>(`SELECT "id","text","drops","extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
     const [words, drops] = [wipeText(m.text, own, sum), m.drops?.map((d) => wipeText(d, own, sum)) ?? null]
@@ -56,6 +58,10 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   for (const c of await q<{ id: string; answer: unknown }>(`SELECT "id","answer" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "answer" IS NOT NULL`, ...mine)) {
     const answer = wipeAny(c.answer, all, sum, 'stored')
     if (!same(answer, c.answer)) await q(`UPDATE "CoworkerModelCall" SET "answer" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, c.id, JSON.stringify(answer))
+  }
+  for (const r of await q<{ requestKey: string; message: string }>(`SELECT "requestKey","message" FROM "CoworkerRefused" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
+    const message = wipeText(r.message, all, sum)
+    if (message !== r.message) await q(`UPDATE "CoworkerRefused" SET "message" = $4 WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3`, ...mine, r.requestKey, message)
   }
   // An action that may still turn out to have happened is looked up by what it was asked with: it is left until then.
   for (const a of await q<{ id: string; tool: string; args: unknown; summary: string; result: unknown; words: string | null; fitWhy: string | null; cover: unknown; nowhere: string[]; proof: string | null; wayBack: unknown }>(

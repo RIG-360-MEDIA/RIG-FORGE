@@ -70,12 +70,18 @@ const KNOWS: Readonly<Record<string, readonly string[]>> = {
 const MOST_USED: readonly string[] = ['files.read', 'web.search', 'mail.search', 'projects.list', 'forms.look', 'pc.search', 'apps.list', 'apps.look', 'bylaws.search', 'social.accounts', 'added.find', 'web.read', 'mail.read', 'projects.get', 'forms.submit', 'pc.get', 'apps.click', 'social.posts', 'added.read', 'docs.word', 'tasks.list', 'mail.send', 'skills.read', 'files.list']
 const FIRST_FOR_OWN = 8
 
+/** A small model writes "research" or "w3" for an id it only read about. A fixed choice leaves no room for that. */
+function oneOf(schema: Record<string, unknown>, field: string, choices: readonly string[]): Record<string, unknown> {
+  const fields = schema.properties as Record<string, Record<string, unknown>> | undefined
+  return fields?.[field] ? { ...schema, properties: { ...fields, [field]: { ...fields[field], enum: [...choices] } } } : schema
+}
+
 export function defOf(c: Coworker, registry: ToolRegistry): CoworkerDef {
   const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`)).filter((n) => !INSIDE.includes(n) && c.tools.some((p) => fits(p, n)))
   const team = c.asks.map((a) => findCoworker(a)).filter((a) => a !== null).map((a) => `${a.id}: ${a.name}. ${a.does}.`)
   const how = (group: string): { how?: string } => { const id = Object.keys(KNOWS).find((k) => KNOWS[k]!.includes(group)); return id && id !== c.id ? { how: findCoworker(id)!.instructions } : {} }
   return {
-    id: c.id, instructions: team.length > 0 ? `${c.instructions}\nCoworkers you may ask:\n${team.join('\n')}` : c.instructions, tools: toolsForModel(registry, names),
+    id: c.id, instructions: team.length > 0 ? `${c.instructions}\nCoworkers you may ask:\n${team.join('\n')}` : c.instructions, tools: toolsForModel(registry, names).map((t) => (t.gateName === 'team.ask' && c.asks.length > 0 ? { ...t, parameters: oneOf(t.parameters, 'coworker', c.asks) } : t)),
     shelf: { first: c.first ?? MOST_USED.filter((n) => names.includes(n)).slice(0, FIRST_FOR_OWN), about: Object.fromEntries(registry.list().map((t) => [t.id, { about: t.about ?? t.name, ...how(t.id) }])) },
   }
 }

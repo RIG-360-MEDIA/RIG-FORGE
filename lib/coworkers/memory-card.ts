@@ -23,6 +23,8 @@ export interface JobCard {
 }
 const cut = (s: string | null, max: number): string => { const t = (s ?? '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t }
 const MOST_SOUND = 8000
+/** The person took a step back, or put it back again. */
+const UNDO = `(m."news" ->> 'undone' = 'true' OR m."news" ->> 'again' = 'true')`
 
 interface Ended { id: string; organizationId: string; userId: string; projectId: string | null; coworkerId: string; goal: string; status: JobCard['how']; statusReason: string | null; answer: string | null; label: number; sawOutsideText: boolean; scheduleId: string | null; updatedAt: Date }
 
@@ -30,7 +32,7 @@ interface Ended { id: string; organizationId: string; userId: string; projectId:
 export async function makeCards(db: CoworkerDb, most = 50): Promise<number> {
   return db.tx(async (q) => {
     const jobs = await q<Ended>(
-      `SELECT j.* FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" WHERE j."parentJobId" IS NULL AND j."status" = ANY($1::text[]) AND (c."jobId" IS NULL OR c."endedAt" < j."updatedAt" OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'news' AND m."news" ->> 'undone' = 'true' AND m."createdAt" > c."endedAt"))
+      `SELECT j.* FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" WHERE j."parentJobId" IS NULL AND j."status" = ANY($1::text[]) AND (c."jobId" IS NULL OR c."endedAt" < j."updatedAt" OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'news' AND ${UNDO} AND m."createdAt" > c."endedAt"))
          AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = j."id") ORDER BY j."updatedAt" LIMIT $2::int FOR UPDATE OF j SKIP LOCKED`, FINISHED, most)
     for (const j of jobs) await writeCard(q, j)
     return jobs.length
@@ -42,7 +44,7 @@ async function writeCard(q: Query, j: Ended): Promise<void> {
   const words = [card.goal, card.said, card.answer, ...card.made.map((m) => m.name), ...card.sent].join(' ').slice(0, MOST_SOUND)
   await q(
     `INSERT INTO "CoworkerJobCard" ("jobId","organizationId","userId","projectId","coworkerId","card","sound","label","fromOutside","endedAt") VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8::smallint,$9::boolean,
-       GREATEST($10::timestamptz, (SELECT max("createdAt") FROM "CoworkerMessage" WHERE "organizationId" = $2 AND "jobId" = $1 AND "role" = 'news' AND "news" ->> 'undone' = 'true')))
+       GREATEST($10::timestamptz, (SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = $2 AND m."jobId" = $1 AND m."role" = 'news' AND ${UNDO})))
      ON CONFLICT ("jobId") DO UPDATE SET "card" = EXCLUDED."card", "sound" = EXCLUDED."sound", "label" = EXCLUDED."label", "fromOutside" = EXCLUDED."fromOutside", "endedAt" = EXCLUDED."endedAt"`,
     j.id, j.organizationId, j.userId, j.projectId, j.coworkerId, JSON.stringify(card), soundOf(words), j.label, j.sawOutsideText, j.updatedAt.toISOString())
 }
@@ -50,18 +52,19 @@ async function writeCard(q: Query, j: Ended): Promise<void> {
 async function cardOf(q: Query, j: Ended): Promise<JobCard> {
   const tree = (await q<{ id: string }>(`WITH RECURSIVE t AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1) SELECT "id" FROM t`, j.organizationId, j.id)).map((r) => r.id)
   const made = await q<{ id: string; name: string }>(`SELECT "id","name" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" = 'coworker' AND NOT "fleeting" ORDER BY "no" LIMIT 20`, j.organizationId, j.id)
-  const acts = await q<{ id: string; undoes: string | null; jobId: string; tool: string; action: string; risk: string; status: string; summary: string; reason: string | null; words: string | null; args: unknown }>(
-    `SELECT "id","undoes","jobId","tool","action","risk","status","summary","reason","words","args" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND ("risk" IN ('C','S','X') OR "tool" = 'plan') ORDER BY "createdAt",length("requestKey"),"requestKey" LIMIT 2000`, j.organizationId, tree)
+  const acts = await q<{ id: string; undoes: string | null; againAt: Date | null; jobId: string; tool: string; action: string; risk: string; status: string; summary: string; reason: string | null; words: string | null; args: unknown }>(
+    `SELECT "id","undoes","againAt","jobId","tool","action","risk","status","summary","reason","words","args" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND ("risk" IN ('C','S','X') OR "tool" = 'plan') ORDER BY "createdAt",length("requestKey"),"requestKey" LIMIT 2000`, j.organizationId, tree)
   const said = await q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person' ORDER BY "seq" DESC LIMIT 10`, j.organizationId, j.id)
   const plan = acts.filter((a) => a.tool === 'plan' && a.jobId === j.id && a.status === 'done').reduce<Plan | null>((p, a) => planAfter(p, a.action, a.args), null)
-  const back = new Set(acts.filter((a) => a.undoes && a.status === 'done').map((a) => a.undoes))
+  // An undo that was itself taken back does not count: the first change stands again.
+  const back = new Set(acts.filter((a) => a.undoes && a.status === 'done' && a.againAt === null).map((a) => a.undoes))
   const effects = acts.filter((a) => a.tool !== 'plan' && a.undoes === null && !back.has(a.id))
   return {
     goal: cut(j.goal, 300), how: j.status, why: cut(j.statusReason, 200) || null, made,
     sent: effects.filter((a) => a.status === 'done').slice(0, 10).map((a) => cut(a.summary, 160)),
     refused: effects.filter((a) => a.status === 'rejected').slice(0, 5).map((a) => ({ what: cut(a.summary, 160), words: cut(a.words, 200) || null })),
     failed: effects.filter((a) => a.status === 'failed' || a.status === 'unsure').slice(0, 5).map((a) => ({ what: cut(a.summary, 160), why: cut(a.reason, 120) || null })),
-    left: openSteps(plan).slice(0, 5).map((s) => cut(s, 160)), takenBack: acts.filter((a) => back.has(a.id)).slice(0, 5).map((a) => cut(a.summary, 160)), said: cut(said.map((m) => m.text).reverse().join(' / '), 1500), answer: cut(j.answer, 1500), repeats: j.scheduleId !== null,
+    left: openSteps(plan).slice(0, 5).map((s) => cut(s, 160)), takenBack: acts.filter((a) => a.undoes === null && back.has(a.id)).slice(0, 5).map((a) => cut(a.summary, 160)), said: cut(said.map((m) => m.text).reverse().join(' / '), 1500), answer: cut(j.answer, 1500), repeats: j.scheduleId !== null,
   }
 }
 

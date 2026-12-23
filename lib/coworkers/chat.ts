@@ -52,9 +52,9 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     await q(
       `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
          "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
-         "answer" = CASE WHEN $6::boolean THEN NULL ELSE "answer" END, "maxSteps" = CASE WHEN $6::boolean THEN "steps" + $7::int ELSE "maxSteps" END
+         "answer" = CASE WHEN $6::boolean THEN NULL ELSE "answer" END, "shownBy" = CASE WHEN $6::boolean THEN NULL ELSE "shownBy" END, "maxSteps" = CASE WHEN $6::boolean THEN "steps" + $7::int ELSE GREATEST("maxSteps", "steps" + $8::int) END
        WHERE "organizationId" = $1 AND "id" = $2`,
-      who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS,
+      who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
     )
     await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
     const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
@@ -120,7 +120,7 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
       if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL`, orgId, jobId, place)
       if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; extra: string | null; news: { step: string | null; state: 'done' | 'failed'; undone?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; extra: string | null; news: { step: string | null; state: 'done' | 'failed'; undone?: boolean; again?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news", "extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
     for (const r of rows) out.push({ text: r.text, more: momentNote(r.extra) + (await filesNote(q, orgId, jobId, r.id)), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
     return out

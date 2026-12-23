@@ -13,6 +13,7 @@ import { shownFor } from './shown'
 import { stepWords } from './step-words'
 import { partsOf } from './memory-typed'
 import { skillFor } from './skills'
+import { firstWords } from './title'
 
 export const MAX_GOAL = 8000
 const MAX_OPEN_JOBS = 20
@@ -58,10 +59,10 @@ export async function startJob(q: Query, who: Person, input: StartInput, now: Da
   if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
   const id = randomUUID()
   await q(
-    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText","planFirst","strongModelId")
-     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean,$17,$18)`,
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText","planFirst","strongModelId","title","titleBy")
+     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean,$17,$18,$19,'words')`,
     id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public')), JOB_STEPS,
-    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill ? `${skill.name}\n${skill.steps}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, skill?.fromOutside ?? shown !== null, input.planFirst ? 'asked' : null, strong,
+    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill ? `${skill.name}\n${skill.steps}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, skill?.fromOutside ?? shown !== null, input.planFirst ? 'asked' : null, strong, firstWords(goal),
   )
   if (input.parts !== undefined) await q(`UPDATE "CoworkerJob" SET "goalParts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, JSON.stringify(partsOf(input.goal, input.parts)))
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }

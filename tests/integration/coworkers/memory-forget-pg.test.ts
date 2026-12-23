@@ -14,8 +14,9 @@ import { Notes } from '../../../lib/coworkers/notes'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { Skills } from '../../../lib/coworkers/skills'
 import { rename } from '../../../lib/coworkers/title'
-import { defineAction, type ToolDef } from '../../../lib/coworkers/tools'
+import { defineAction, ToolRegistry, type ToolDef } from '../../../lib/coworkers/tools'
 import { ownTools } from '../../../lib/coworkers/tools-own'
+import { defOf, findCoworker } from '../../../lib/coworkers/people'
 import { askUndo } from '../../../lib/coworkers/undo'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -281,8 +282,8 @@ test('a figure that was named on a yes card as found nowhere goes too, and nothi
 const rooms: Record<string, string> = {}
 const line = z.strictObject({ room: z.string(), text: z.string() })
 const roomList: ToolDef = { id: 'rooms', name: 'Room list', actions: { write: defineAction({
-  risk: 'C', args: line, summary: (a) => `Write in the list for ${a.room}`,
-  run: async (a) => { const old = rooms[a.room] ?? ''; rooms[a.room] = a.text; return { result: { ok: true }, label: 'work', outsideText: false, proof: `The list says: ${a.text}`, undo: { tool: 'rooms', action: 'write', args: { room: a.room, text: old } } } },
+  risk: 'C', args: line, summary: (a) => `Write in the list for ${a.room}`, changedSince: async (still, a) => (rooms[a.room] === still ? null : `it says ${rooms[a.room]} now.`),
+  run: async (a) => { const old = rooms[a.room] ?? ''; rooms[a.room] = a.text; return { result: { ok: true }, label: 'work', outsideText: false, proof: `The list says: ${a.text}`, undo: { tool: 'rooms', action: 'write', args: { room: a.room, text: old }, still: a.text } } },
 }) } }
 
 test('forgetting also takes the way back of a change, its proof and the title of a job; an open undo card waits for its answer', { skip }, async () => {
@@ -318,4 +319,82 @@ test('forgetting also takes the way back of a change, its proof and the title of
   assert.deepEqual(await standsIn(SECRET, ['CoworkerRecord']), [])
   assert.equal((await t.q(`SELECT 1 FROM "CoworkerForgetJob"`)).length, 0)
   await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "proof" = 'other' WHERE "id" = $1`, (await step(hall)).id), /cannot be changed/)
+})
+
+/** The kept instructions, and which jobs use them. */
+const setups = () => t.q<{ jobId: string; place: number; hash: string; setup: string }>(`SELECT u."jobId", u."place", u."hash", s."setup" FROM "CoworkerJobSetup" u JOIN "CoworkerSetup" s USING ("organizationId","hash") ORDER BY 1, 2`)
+
+test('forgetting also takes what a coworker was given to know, what the gate said no to, and the lines under an answer', { skip }, async () => {
+  for (const table of ['CoworkerNote', 'CoworkerForgotten', 'CoworkerJobSetup', 'CoworkerSetup']) await t.q(`DELETE FROM "${table}"`)
+  const KNOWS = '. The person is allergic to Zorvex paint'
+  let knows = KNOWS
+  const w = await makeWorld(t, (h) => {
+    if (h.coworker === 'aside') return 'A title'
+    if (h.goal === 'Count the lamps' && h.turn === 1) return [['rooms.write', { room: 'Hall', text: 'Lamps', Zorvex: 1 }]]
+    if (h.goal === 'Write the porch' && h.turn === 1) return [['rooms.write', { room: 'Porch', text: 'Swept' }]]
+    return 'Done.'
+  }, { more: (n) => [...own(n), roomList], words: () => knows })
+  const run = async (goal: string, userId = 'asha'): Promise<string> => { const j = await w.job(goal, { userId, projectId: null }); await w.drain(); return j.jobId }
+  const [chairs, ravis, porch] = [await run('Count the chairs'), await run('Count the chairs', 'ravi'), await run('Write the porch')]
+  knows = ''
+  const [lamps, tables, stools] = [await run('Count the lamps'), await run('Count the tables'), await run('Count the stools')]
+  assert.equal((await w.row(porch)).status, 'waiting')
+  await t.q(`UPDATE "CoworkerJob" SET "shownBy" = '[{"what":"No Zorvex in the list","step":"t1c0"},{"what":"All are counted","step":"t2c0"}]'::jsonb WHERE "id" = $1`, tables)
+  const held = await standsIn(SECRET, ['CoworkerRecord'])
+  for (const place of ['CoworkerSetup.setup', 'CoworkerRefused.message', 'CoworkerJob.shownBy']) assert.ok(held.some((b) => b.startsWith(`${place}:`)), `${place} holds it before: ${held.join(', ')}`)
+  // A coworker they made and took away again, and one they still have.
+  const mates = new Mates({ db: t.db, now: () => w.s.clock.ms })
+  for (const name of ['Painter', 'Helper']) assert.equal((await mates.save(asha, { name, does: 'Paints', instructions: 'Paint well. They are allergic to Zorvex paint.', tools: [] })).ok, true)
+  const [painter] = (await mates.list(asha)).filter((m) => m.name === 'Painter')
+  assert.equal(await mates.remove(asha, painter!.id), true)
+
+  await notesAt(w).write(asha, { scope: 'me', projectId: null, topic: 'Paint allergy', text: 'Allergic to Zorvex paint' })
+  const [n] = await notesAt(w).list(asha)
+  const places = (await notesAt(w).places(asha, n!.id))!
+  assert.deepEqual([places.talks, places.atWork, places.coworkers], [3, 1, ['Helper']], 'found by those places alone; the stools have nothing to do with it')
+  assert.equal(await notesAt(w).remove(asha, n!.id), true)
+  const has = async (): Promise<string[]> => (await setups()).filter((s) => SECRET.test(s.setup)).map((s) => s.jobId).sort()
+  assert.deepEqual(await has(), [ravis, porch].sort(), 'a job at work keeps its own until it ends; another person’s stays theirs')
+  assert.deepEqual((await t.q<{ v: unknown }>(`SELECT "shownBy" AS v FROM "CoworkerJob" WHERE "id" = $1`, tables))[0]!.v, [{ what: '[forgotten]', step: 't1c0' }, { what: 'All are counted', step: 't2c0' }])
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerRefused" WHERE "jobId" = $1 AND "message" LIKE '%[forgotten]%'`, lamps)).length, 1)
+  assert.equal((await setups()).filter((s) => s.jobId === stools).length, 1, 'a setup without the words is left alone')
+  assert.deepEqual((await t.q<{ name: string; instructions: string }>(`SELECT "name","instructions" FROM "CoworkerMate" ORDER BY "name" DESC`)).map((m) => [m.name, SECRET.test(m.instructions)]), [['Painter', false], ['Helper', true]])
+  // Written to again: it keeps a fresh one, of what the coworker is given now.
+  assert.equal((await say(t.db, asha, chairs, 'And the stools?', new Date(w.s.clock.ms))).ok, true)
+  await w.drain()
+  assert.equal((await w.row(chairs)).status, 'done')
+  assert.deepEqual((await setups()).filter((s) => s.jobId === chairs).map((s) => [s.place, SECRET.test(s.setup)]), [[0, false]])
+
+  await w.sayYes()
+  await w.drain()
+  assert.equal((await w.row(porch)).status, 'done')
+  await wipeJobs(t.db, () => w.s.clock.ms)
+  assert.deepEqual(await has(), [ravis])
+  await t.q(`DELETE FROM "CoworkerMate" WHERE "name" = 'Helper'`)
+  assert.deepEqual((await standsIn(SECRET, ['CoworkerRecord'])).map((x) => x.split(':')[0]), ['CoworkerSetup.setup'], 'only what another person’s job was set up with')
+  await t.q(`DELETE FROM "CoworkerJob" WHERE "id" = $1`, ravis)
+  await t.q(`DELETE FROM "CoworkerSetup" s WHERE NOT EXISTS (SELECT 1 FROM "CoworkerJobSetup" u WHERE u."hash" = s."hash")`)
+  assert.deepEqual(await standsIn(SECRET, ['CoworkerRecord']), [])
+  assert.deepEqual(w.faults, [])
+})
+
+test('nothing of memory stands in the instructions or the tools, so a job keeps one setup however long it lasts', { skip }, async () => {
+  let clock = Date.parse('2026-12-01T09:00:00Z')
+  const told = (): string => JSON.stringify(['w01', 'w03', 'w08'].map((id) => { const d = defOf(findCoworker(id)!, new ToolRegistry(own(() => clock))); return [d.instructions, d.tools, d.shelf] }))
+  const before = told()
+  await new Notes({ db: t.db, now: () => clock }).write(asha, { scope: 'me', projectId: null, topic: 'Sheets', text: 'Always use A2 sheets' })
+  clock += 9 * 86_400_000
+  assert.equal(told(), before)
+  const w = await makeWorld(t, () => 'Done.', { more: own })
+  const j = await w.job('Count the chairs')
+  await w.drain()
+  for (const words of ['And the stools?', 'And the A2 sheets?', 'Thanks']) {
+    w.s.clock.ms += 3 * 86_400_000
+    await notesAt(w).write(asha, { scope: 'me', projectId: null, topic: words, text: `Always count twice: ${words}` })
+    assert.equal((await say(t.db, asha, j.jobId, words, new Date(w.s.clock.ms))).ok, true)
+    await w.drain()
+  }
+  assert.equal((await w.row(j.jobId)).status, 'done')
+  assert.equal((await setups()).filter((s) => s.jobId === j.jobId).length, 1)
+  assert.deepEqual(w.faults, [])
 })

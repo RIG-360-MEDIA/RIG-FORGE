@@ -37,7 +37,7 @@ const more = (n: () => number): ToolDef[] => [
   ...ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) }),
   { id: 'paper', name: 'Paper', actions: { read: defineAction({ risk: 'R', args: z.object({ page: z.number() }).strict(), summary: () => 'Read a page', run: async () => ({ result: { text: paper.text }, label: 'work', outsideText: false }) }),
     open: defineAction({ risk: 'R', args: z.object({ address: z.string() }).strict(), summary: () => 'Open a page', run: async () => ({ result: { text: 'Nothing new today.' }, label: 'work', outsideText: false }) }) } },
-  { id: 'doors', name: 'Doors', actions: { set: defineAction({ risk: 'C', args: z.object({ size: z.string() }).strict(), summary: (a) => `Set the doors to ${a.size}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'doors', action: 'set', args: { size: 'old' } } }) }) } },
+  { id: 'doors', name: 'Doors', actions: { set: defineAction({ risk: 'C', args: z.object({ size: z.string() }).strict(), changedSince: async () => null, summary: (a) => `Set the doors to ${a.size}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'doors', action: 'set', args: { size: 'old' }, still: 'as set' } }) }) } },
 ]
 const make = async (script: Script, o: WorldOptions = {}) => {
   for (const table of ['CoworkerNote', 'CoworkerForgotten', 'CoworkerSaidNo', 'CoworkerHabit', 'CoworkerDraftMark', 'CoworkerPerson', 'CoworkerMate']) await t.q(`DELETE FROM "${table}"`)
@@ -373,4 +373,13 @@ test('what the person took back is no longer told as done, also when that was af
   const [c] = await t.q<{ endedAt: Date }>(`SELECT "endedAt" FROM "CoworkerJobCard" WHERE "jobId" = $1`, j.jobId)
   await care()
   assert.deepEqual((await t.q<{ endedAt: Date }>(`SELECT "endedAt" FROM "CoworkerJobCard" WHERE "jobId" = $1`, j.jobId))[0]!.endedAt, c!.endedAt, 'written once for it, not at every round')
+  // They take the undo back: the change stands again, and nothing is "taken back" any more.
+  const [undo] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "jobId" = $1 AND "undoes" = $2`, j.jobId, a!.id)
+  x.w.s.clock.ms += 60_000
+  assert.equal((await askUndo(t.db, asha, undo!.id, new Date(x.w.s.clock.ms))).ok, true)
+  await x.w.sayYes()
+  await care()
+  const then = await where()
+  assert.match(then, /done: Set the doors to 900 wide/)
+  assert.doesNotMatch(then, /took back|Take back/)
 })
