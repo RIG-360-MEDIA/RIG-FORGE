@@ -7,6 +7,7 @@ import { checkOf, markOf, split, type Place, type Trace } from './place'
 type Args = Record<string, unknown>
 class No extends Error {}
 const DAY = 86_400_000
+const MOST_MISSED = 5
 const upTo = (p: string): string => { const f = p.slice(0, p.lastIndexOf('\\')); return /^[a-z]:$/i.test(f) ? `${f}\\` : f }
 
 export class Computer {
@@ -20,22 +21,38 @@ export class Computer {
     }
     this.open = true
     this.loop = this.answerAll()
+    // Told when the job ends, not by the whole exam falling over.
+    this.loop.catch(() => {})
   }
   async stop(): Promise<void> { this.open = false; await this.loop }
 
   private async answerAll(): Promise<void> {
+    let missed = 0
     while (this.open) {
-      const rows = await this.q<{ id: string; body: string }>(`SELECT "id","body" FROM "CoworkerCommand" WHERE "organizationId" = $1 AND "status" = 'ready' ORDER BY "createdAt","id" LIMIT 5`, this.who.orgId)
-      for (const r of rows) {
-        const b = JSON.parse(r.body) as { what: string; args: Args }
-        let out: { ok: boolean; result: unknown }
-        try { out = { ok: true, result: this.answer(b.what, b.args) } } catch (e) { if (!(e instanceof No)) throw e; out = { ok: false, result: { why: e.message } } }
-        await this.q(`UPDATE "CoworkerCommand" SET "status" = $2, "result" = $3::jsonb, "finishedAt" = now() WHERE "id" = $1 AND "status" = 'ready'`, r.id, out.ok ? 'done' : 'failed', JSON.stringify(out.result))
+      try { await this.round(); missed = 0 } catch (e) {
+        // The database is far away in an exam with the owner's own model, so one question to it may get lost.
+        if (++missed > MOST_MISSED) throw e
+        await new Promise((r) => setTimeout(r, 500))
       }
-      if (rows.length === 0) await new Promise((r) => setTimeout(r, 40))
     }
   }
 
+  private async round(): Promise<void> {
+    const rows = await this.q<{ id: string; body: string }>(`SELECT "id","body" FROM "CoworkerCommand" WHERE "organizationId" = $1 AND "status" = 'ready' ORDER BY "createdAt","id" LIMIT 5`, this.who.orgId)
+    for (const r of rows) {
+      const b = JSON.parse(r.body) as { what: string; args: Args }
+      // When only the answer got lost on its way, the thing itself is not done a second time.
+      const out = this.answered.get(r.id) ?? this.carryOut(b.what, b.args)
+      this.answered.set(r.id, out)
+      await this.q(`UPDATE "CoworkerCommand" SET "status" = $2, "result" = $3::jsonb, "finishedAt" = now() WHERE "id" = $1 AND "status" = 'ready'`, r.id, out.ok ? 'done' : 'failed', JSON.stringify(out.result))
+    }
+    if (rows.length === 0) await new Promise((r) => setTimeout(r, 40))
+  }
+
+  private readonly answered = new Map<string, { ok: boolean; result: unknown }>()
+  private carryOut(what: string, args: Args): { ok: boolean; result: unknown } {
+    try { return { ok: true, result: this.answer(what, args) } } catch (e) { if (!(e instanceof No)) throw e; return { ok: false, result: { why: e.message } } }
+  }
   private did(action: string, args: Args): void { this.t.did.push(...split(action, structuredClone(args))) }
   private file(path: string): string { const k = Object.keys(this.p.pc).find((x) => x.toLowerCase() === path.toLowerCase()); if (k === undefined) throw new No('not-found'); return k }
   private view = (path: string) => ({ path, bytes: Buffer.byteLength(this.p.pc[path]!), changed: `${this.p.today}T04:00:00.000Z`, seen: markOf(path, this.p.pc[path]!) })

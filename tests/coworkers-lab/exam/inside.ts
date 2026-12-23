@@ -33,7 +33,7 @@ export class InsideLanes implements Sitters {
   /** `sit` only for tests. */
   static async open(n: number, model: Own, soFar: SoFar, sit: typeof carry = carry): Promise<InsideLanes> {
     const l = new InsideLanes(await Copies.open(), model, soFar, sit)
-    try { for (let i = 0; i < n; i++) l.add(await l.copies.make(3)) } catch (e) { await l.close(); throw e }
+    try { for (let i = 0; i < n; i++) l.add(`${await l.copies.make(8)}&pool_timeout=60&connect_timeout=30`) } catch (e) { await l.close(); throw e }
     return l
   }
   private add(url: string): void {
