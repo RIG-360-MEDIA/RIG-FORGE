@@ -20,10 +20,12 @@ export function standOf(j: { status: string; answer: string | null }, waits: boo
   return j.status === 'stopped' ? 'stopped' : 'failed'
 }
 
+/** Written by Forge under an answer, not said by the coworker. */
+const BY_FORGE = /^(?:Forge's (?:check|count):|Not found in anything read|Not proved by|Taken for true|Read \d+ of |Source:|Sources:)/
 const LIST_LINE = /^\s*(?:[-*•|#>]|\d{1,2}[.)]\s|\[)/
 /** Short forms that end with a dot but not a sentence. */
 const SHORT = /(?:^|[\s(])(?:Rs|M\/s|Mr|Mrs|Ms|Dr|Er|Ar|Smt|Shri|Sri|St|No|Nos|approx|incl|excl|e\.g|i\.e|vs|etc|Pvt|Ltd|Co|sq|ft|Fig|Sec|cl)\.$/i
-const POLITE = /^(?:let me know|please let me know|feel free|i hope|happy to|if you (?:need|want|have|would like)|just tell me|bataiye|batao agar)\b/i
+const POLITE = /^(?:let me know|please let me know|feel free|i hope|happy to|if you (?:need|want|have|would like)|just tell me|bataiye|batao agar|aur kuch (?:chahiye|ho)|kuch aur chahiye)\b/i
 
 function sentences(text: string): string[] {
   const parts = text.replace(/[*_`]+/g, '').split(/(?<=[.?!।][”")]?)\s+(?=\S)/)
@@ -32,9 +34,9 @@ function sentences(text: string): string[] {
 
 /** The line that tells most about a message: the last question of its last part, else its last sentence. Lists are skipped. */
 export function nextLine(text: string): string | null {
-  const parts = text.split(/\n\s*\n/).map((p) => p.split('\n').filter((l) => !LIST_LINE.test(l)).join(' ').replace(/\s+/g, ' ').trim()).filter((p) => p !== '' && !p.endsWith(':') && !/^(?:Forge's check:|Read \d+ of )/.test(p))
+  const parts = text.split(/\n\s*\n/).map((p) => p.split('\n').filter((l) => !LIST_LINE.test(l)).join(' ').replace(/\s+/g, ' ').trim()).filter((p) => p !== '' && !p.endsWith(':') && !BY_FORGE.test(p))
   const last = sentences(parts.at(-1) ?? '')
-  const real = last.filter((s) => !POLITE.test(s))
+  const real = last.filter((s) => !POLITE.test(s) && !BY_FORGE.test(s))
   const pick = last.findLast((s) => /\?[”")]?$/.test(s)) ?? real.at(-1) ?? sentences(parts.at(-2) ?? '').findLast((s) => !POLITE.test(s)) ?? last.at(-1)
   return pick ? cutText(pick, 160) : null
 }

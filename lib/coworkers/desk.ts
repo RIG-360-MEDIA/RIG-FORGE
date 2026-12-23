@@ -3,7 +3,7 @@
  * what is waiting for their yes. It runs in the web app, which has no tools and cannot carry anything out: the
  * separate worker does that, so a fault in one cannot act through the other.
  */
-import { unreadAnswers } from './answer-back'
+import { NOT_TAKEN_BACK, unreadAnswers } from './answer-back'
 import { marksOf, type AnswerMark } from './answer-marks'
 import { asidesOf, type AsideView } from './aside'
 import { factsFor, type CardFacts } from './card-facts'
@@ -187,7 +187,7 @@ function stepRows(q: Query, who: Person, jobId: string): Promise<StepDb[]> {
   return q<StepDb>(
     `${TREE} SELECT * FROM (SELECT a."id", a."jobId", a."tool", a."action", a."summary", a."status", a."reason", a."risk", a."words", a."createdAt", a."finishedAt", a."seniorUserId", t."coworkerId", a."result" IS NOT NULL AS "hasResult",
          CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result"
-       FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId)
+       FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId)
 }
 const stepView = (s: StepDb, nameOf: NameOf): TeamStep => ({
   id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, jobId: s.jobId, action: s.action, args: s.args,

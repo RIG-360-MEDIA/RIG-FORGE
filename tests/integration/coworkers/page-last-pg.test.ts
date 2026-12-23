@@ -1,0 +1,273 @@
+// The last parts of the page, on a real Postgres: earlier versions of a coworker someone made, thumbs under answers, quick
+// replies, pictures and lines beside a question, an answer taken back, the first visit, and what fills the model. Each
+// with another person, another firm, an old version, and twice at once.
+import assert from 'node:assert/strict'
+import { after, before, beforeEach, test } from 'node:test'
+
+import { takeAnswerBack } from '../../../lib/coworkers/answer-back'
+import { countMarks, markAnswer, marksOf } from '../../../lib/coworkers/answer-marks'
+import { say } from '../../../lib/coworkers/chat'
+import { Desk, type JobView } from '../../../lib/coworkers/desk'
+import { attach, keepText, upload } from '../../../lib/coworkers/files'
+import { fillView } from '../../../lib/coworkers/fill-view'
+import { KEPT, Mates, type MateInput } from '../../../lib/coworkers/mates'
+import { allows } from '../../../lib/coworkers/people'
+import { personTool } from '../../../lib/coworkers/tools-person'
+import { usageOf } from '../../../lib/coworkers/usage'
+import { putWelcomeAway, welcomeOf } from '../../../lib/coworkers/welcome'
+import { freshDatabase, skip, type TestDb } from './harness'
+import { makeWorld, type Script, type WorldOptions } from './world'
+
+let t: TestDb
+const P = (orgId: string, userId: string) => ({ orgId, userId })
+const [ASHA, RAVI, BOSS, ZOYA] = [P('firm-a', 'asha'), P('firm-a', 'ravi'), P('firm-a', 'boss'), P('firm-b', 'zoya')]
+/** The last one has Asha's own id, in another firm. */
+const STRANGERS = [RAVI, BOSS, ZOYA, P('firm-b', 'asha')]
+before(async () => {
+  if (skip) return
+  t = await freshDatabase({ withForge: true })
+  await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','Firm A','firm-a',now()),('firm-b','Firm B','firm-b',now())`)
+  for (const [w, role] of [[ASHA, 'EMPLOYEE'], [RAVI, 'EMPLOYEE'], [BOSS, 'ADMIN'], [ZOYA, 'ADMIN']] as const) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","updatedAt") VALUES ($1,$2,$1,$1 || '@forge.test','x',$3::"Role",now())`, w.userId, w.orgId, role)
+})
+beforeEach(async () => { if (!skip) for (const table of ['CoworkerPerson', 'CoworkerMate', 'CoworkerComputer', 'CoworkerPasskey', 'CoworkerNote']) await t.q(`DELETE FROM "${table}"`) })
+after(async () => { if (!skip) await t.close() })
+
+const world = (script: Script, o: WorldOptions = {}) => makeWorld(t, script, { more: () => [personTool()], ...o })
+type W = Awaited<ReturnType<typeof world>>
+const at = (w: W): Date => new Date(w.s.clock.ms)
+const desk = (w: W): Desk => new Desk({ db: t.db, now: () => w.s.clock.ms })
+const seen = async (w: W, id: string, who = ASHA): Promise<JobView> => { const j = await desk(w).job(who, id); assert.ok(j); return j }
+const MATE: MateInput = { name: 'Notice watcher', does: 'Reads city notices', instructions: 'Look at the notice page.', tools: ['web', 'files'] }
+const made = async (m: Mates, who = ASHA): Promise<string> => { const r = await m.save(who, MATE); assert.ok(r.ok); return r.id }
+
+test('each change of a made coworker is kept, says what changed, and can be put back; what it is now is kept too', { skip }, async () => {
+  let ms = Date.parse('2026-12-23T04:00:00Z')
+  const m = new Mates({ db: t.db, now: () => (ms += 1000) })
+  const id = await made(m)
+  assert.ok((await m.save(ASHA, { ...MATE, instructions: 'Tell me about fees only.' }, id, 1)).ok)
+  assert.ok((await m.save(ASHA, { ...MATE, name: 'Fee watcher', instructions: 'Tell me about fees only.', tools: ['files', 'web', 'google'] }, id, 2)).ok)
+  assert.ok((await m.save(ASHA, { ...MATE, name: 'Fee watcher', instructions: 'Tell me about fees only.', tools: ['google', 'files', 'web'] }, id, 3)).ok, 'saved again without a change')
+  const all = (await m.versions(ASHA, id))!
+  assert.deepEqual(all.map((v) => [v.no, v.now, v.name, v.changed]), [[3, true, 'Fee watcher', ['name', 'tools']], [2, false, 'Notice watcher', ['instructions']], [1, false, 'Notice watcher', []]])
+
+  for (const who of STRANGERS) assert.deepEqual([await m.versions(who, id), await m.putBack(who, id, 1, 3)], [null, { ok: false, why: 'not-found' }])
+  assert.deepEqual(await m.putBack(ASHA, id, 1, 2), { ok: false, why: 'content-changed' }, 'the person looked at an older one')
+  assert.deepEqual(await m.save(ASHA, { ...MATE, name: 'Other' }, id, 2), { ok: false, why: 'content-changed' })
+  assert.deepEqual(await m.putBack(ASHA, id, 9, 3), { ok: false, why: 'not-found' })
+  const both = await Promise.all([m.putBack(ASHA, id, 1, 3), m.putBack(ASHA, id, 1, 3)])
+  assert.deepEqual(both.map((r) => r.ok).sort(), [false, true], 'twice at once: once')
+  const [now, before] = (await m.versions(ASHA, id))!
+  assert.deepEqual([now!.no, now!.instructions, now!.tools, before!.no, before!.name], [4, MATE.instructions, ['web', 'files'], 3, 'Fee watcher'])
+  assert.deepEqual((await m.list(ASHA)).map((x) => [x.name, x.version]), [['Notice watcher', 4]])
+
+  // Someone else took the name in the meantime: then the old one does not come back under it.
+  assert.ok((await m.save(ASHA, { ...MATE, name: 'Fees' }, id, 4)).ok)
+  assert.ok((await m.save(ASHA, MATE)).ok)
+  assert.deepEqual(await m.putBack(ASHA, id, 1, 5), { ok: false, why: 'name-taken' })
+  assert.equal(await m.remove(ASHA, id), true)
+  assert.deepEqual([await m.versions(ASHA, id), await m.putBack(ASHA, id, 2, 5)], [null, { ok: false, why: 'not-found' }])
+})
+
+test('the last 20 are kept, and an older one only while a job works with it', { skip }, async () => {
+  const m = new Mates({ db: t.db })
+  const w = await world(() => 'end')
+  const id = await made(m)
+  const j = await w.job('watch', { coworkerId: id })
+  assert.ok(await m.inJob(ASHA, id, j.jobId))
+  for (let i = 0; i < KEPT + 5; i++) assert.ok((await m.save(ASHA, { ...MATE, instructions: `Text ${i}` }, id)).ok)
+  assert.equal((await m.versions(ASHA, id))!.length, KEPT)
+  assert.equal((await m.versions(ASHA, id))!.at(-1)!.changed.length, 1, 'the oldest one shown still says what changed')
+  const kept = await t.q<{ no: number }>(`SELECT "no" FROM "CoworkerMateVersion" WHERE "mateId" = $1 ORDER BY "no"`, id)
+  assert.deepEqual([kept.length, kept[0]!.no, kept[1]!.no], [KEPT + 1, 1, 7])
+  assert.match((await m.inJob(ASHA, id, j.jobId))!.instructions, /Look at the notice page/)
+})
+
+test('a running job keeps the text and tools it began with; a new job gets the new ones; what was taken away is gone at once', { skip }, async () => {
+  const m = new Mates({ db: t.db })
+  const id = await made(m)
+  const told: string[] = []
+  const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which page?' }] }]] : `heard ${h.last.includes('the new one')}`), {
+    textOf: async (c, who, jobId) => { const d = await m.inJob(who, c, jobId); told.push(`${jobId.slice(0, 4)} ${d?.instructions.split('\n')[1]} ${d?.tools.includes('web.*')}`); return d?.instructions ?? 'gone' },
+  })
+  const j = await w.job('watch the page', { coworkerId: id })
+  await w.drain()
+  assert.ok((await m.save(ASHA, { ...MATE, instructions: 'Something else.', tools: ['google'] }, id)).ok)
+  const [card] = (await seen(w, j.jobId)).waiting
+  assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['the new one'], card!.hash)).ok, true)
+  await w.main.wakeAfterAnswer('firm-a', card!.id)
+  await w.drain()
+  assert.equal((await w.row(j.jobId)).answer, 'heard true')
+  const next = await w.job('watch again', { coworkerId: id })
+  await w.drain()
+  const [a, b] = [j.jobId.slice(0, 4), next.jobId.slice(0, 4)]
+  assert.deepEqual([told.filter((x) => x.startsWith(a)), told.filter((x) => x.startsWith(b))], [[`${a} Look at the notice page. true`, `${a} Look at the notice page. true`], [`${b} Something else. false`]])
+  assert.deepEqual(w.drifted, [], 'read again, it asks the model letter for letter the same')
+  const today = (await m.find(ASHA, id))!
+  assert.deepEqual([allows(today, 'web', 'read'), allows(today, 'mail', 'search')], [false, true], 'the gate goes by today')
+  for (const who of STRANGERS) assert.equal(await m.inJob(who, id, j.jobId), null)
+  assert.equal(await m.remove(ASHA, id), true)
+  assert.equal(await m.inJob(ASHA, id, j.jobId), null)
+})
+
+test('thumbs: only the person of the job, only under an answer; changed, taken back, and once', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which?' }] }]] : 'The fee is due on Friday.'))
+  const j = await w.job('when is the fee due')
+  await w.drain()
+  const [card] = (await seen(w, j.jobId)).waiting
+  await w.approvals.answer('firm-a', 'asha', card!.id, ['the north one'])
+  await w.main.wakeAfterAnswer('firm-a', card!.id)
+  await w.drain()
+  const v = await seen(w, j.jobId)
+  const answer = v.messages.findLast((m) => m.role === 'coworker')!
+  const mark = (messageId: string, more: Partial<Parameters<typeof markAnswer>[3]> = {}, who = ASHA) => markAnswer(t.db, who, j.jobId, { messageId, good: true, ...more }, at(w))
+  for (const who of STRANGERS) assert.deepEqual(await mark(answer.id, {}, who), { ok: false, why: 'no-such-job' })
+  for (const m of v.messages.filter((x) => x.id !== answer.id)) assert.deepEqual(await mark(m.id), { ok: false, why: 'no-such-job' }, m.text)
+  assert.equal((await say(t.db, ASHA, j.jobId, 'thanks', at(w))).ok, true)
+  const own = (await seen(w, j.jobId)).messages.findLast((m) => m.role === 'person')!
+  assert.deepEqual(await mark(own.id), { ok: false, why: 'no-such-job' }, 'their own words are no answer')
+  const other = await w.job('another')
+  assert.deepEqual(await markAnswer(t.db, ASHA, other.jobId, { messageId: answer.id, good: true }), { ok: false, why: 'no-such-job' }, 'an answer of another job')
+
+  await Promise.all([mark(answer.id), mark(answer.id)])
+  assert.deepEqual((await seen(w, j.jobId)).marks, [{ messageId: answer.id, good: true, why: null, words: null }])
+  assert.deepEqual(await mark(answer.id, { good: false, why: 'wrong', words: ' It is Thursday. ' }), { ok: true })
+  assert.deepEqual((await seen(w, j.jobId)).marks, [{ messageId: answer.id, good: false, why: 'wrong', words: 'It is Thursday.' }])
+  assert.deepEqual(await mark(answer.id, { good: false, words: 'the password is Blue-Lotus-77!' }), { ok: false, why: 'holds-a-secret' })
+  assert.deepEqual(await mark(answer.id, { good: true, why: 'wrong' }), { ok: true })
+  assert.equal((await seen(w, j.jobId)).marks[0]!.why, null, 'a good one has no fault')
+  for (const who of STRANGERS) assert.deepEqual(await t.db.tx((q) => marksOf(q, who, j.jobId)), [])
+  assert.deepEqual((await usageOf(t.db, ASHA, at(w))).marks, { good: 1, bad: 0, notCounted: 0 })
+  assert.deepEqual([(await usageOf(t.db, BOSS, at(w))).firm!.marks.good, (await usageOf(t.db, ZOYA, at(w))).firm!.marks.good, (await usageOf(t.db, RAVI, at(w))).marks.good], [1, 0, 0])
+  const [line] = await t.q<{ summary: string }>(`SELECT "summary" FROM "CoworkerRecord" WHERE "event" = 'answer-marked' AND "summary" LIKE 'not good%'`)
+  assert.equal(line!.summary, 'not good: wrong', 'the words stay out of the record')
+  assert.deepEqual(await mark(answer.id, { good: null }), { ok: true })
+  assert.deepEqual((await seen(w, j.jobId)).marks, [])
+})
+
+test('a mark does not count when the answer was not so, or something ran after a no', { skip }, async () => {
+  const w = await world(() => 'All is sent.')
+  const [j, plain, no, later] = [await w.job('one'), await w.job('two'), await w.job('three'), await w.job('four')]
+  await w.drain()
+  const idOf = async (jobId: string) => (await seen(w, jobId)).messages.findLast((m) => m.role === 'coworker')!.id
+  await t.q(`UPDATE "CoworkerMessage" SET "text" = 'It is sent.' || E'\\n\\nForge''s check: no email was sent.' WHERE "id" = $1`, await idOf(j.jobId))
+  const act = (jobId: string, status: string, to: string, minute: number) => t.q(
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","tool","action","args","hash","risk","summary","status","requestKey","createdAt","startedAt","finishedAt") VALUES (gen_random_uuid()::text,'firm-a',$1,'mail','send',$2::jsonb,repeat('a',64),'S','x',$3,gen_random_uuid()::text,now(),$4::timestamptz,$4::timestamptz)`, jobId, JSON.stringify({ to }), status, new Date(w.s.clock.ms + minute * 60_000).toISOString())
+  await act(no.jobId, 'rejected', 'a@example.com', 1); await act(no.jobId, 'done', 'b@example.com', 2)
+  await act(later.jobId, 'rejected', 'a@example.com', 1); await act(later.jobId, 'done', 'a@example.com', 2)
+  for (const x of [j, plain, no, later]) assert.deepEqual(await markAnswer(t.db, ASHA, x.jobId, { messageId: await idOf(x.jobId), good: true }, at(w)), { ok: true })
+  const counts = async (jobId: string) => (await t.q<{ counts: boolean }>(`SELECT "counts" FROM "CoworkerMark" WHERE "jobId" = $1`, jobId))[0]!.counts
+  assert.deepEqual([await counts(j.jobId), await counts(plain.jobId), await counts(no.jobId), await counts(later.jobId)], [false, true, true, false])
+  assert.deepEqual(await t.db.tx((q) => countMarks(q, 'firm-a', 'asha', new Date(0))), { good: 2, bad: 0, notCounted: 2 })
+})
+
+test('quick replies come from the call that ended the job, stand until the person writes, and are never a yes', { skip }, async () => {
+  const w = await world((h) => ({ text: `Three doors fit. ${h.turn}`, calls: [['job.finish', { state: 'done', replies: ['Compare the three', 'Yes, send it', 'Here is the file:', 'Which one is in stock?'] }]] }))
+  const j = await w.job('find a door')
+  assert.deepEqual((await seen(w, j.jobId)).replies, [])
+  await w.drain()
+  assert.deepEqual((await seen(w, j.jobId)).replies, ['Compare the three', 'Which one is in stock?'])
+  assert.equal(await desk(w).job(RAVI, j.jobId), null)
+  assert.equal((await say(t.db, ASHA, j.jobId, 'Compare the three', at(w))).ok, true)
+  assert.deepEqual((await seen(w, j.jobId)).replies, [], 'gone as soon as something was said')
+  await w.drain()
+  assert.equal((await seen(w, j.jobId)).messages.filter((m) => m.text === 'Compare the three').length, 1, 'it is an ordinary message')
+})
+
+test('a question shows a picture or lines of a file of this job, and never of another', { skip }, async () => {
+  const file = async (who: typeof ASHA, name: string, text: string) => { const r = await upload(t.db, who, name, Buffer.from(text)); assert.ok(r.ok); return r.file.id }
+  const [mine, foreign] = [await file(ASHA, 'rates.txt', 'steel'), await file(ASHA, 'secret.txt', 'hidden')]
+  const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`)
+  await t.db.tx(async (q) => { await keepText(q, 'firm-a', mine, lines.join('\n'), []); await keepText(q, 'firm-a', foreign, 'hidden', []) })
+  const ask = { questions: [{ question: 'Which rate?', show: 'f1:3-5', choices: [{ choice: 'B', show: 'f1:18-90' }, { choice: 'C', show: 'f9' }, { choice: 'D', show: `${foreign}:1` }, { choice: 'E', show: 'f1' }] }, { question: 'And this?', show: 'f1:50' }, { question: 'Three?' }, { question: 'Four?' }] }
+  const w = await world((h) => (h.turn === 1 ? [['person.ask', ask]] : 'end'))
+  const j = await w.job('which rate')
+  assert.equal(await t.db.tx((q) => attach(q, ASHA, j.jobId, null, [mine])), true)
+  await w.drain()
+  const [card] = (await seen(w, j.jobId)).waiting
+  assert.deepEqual(card!.shows.map((s) => [s.show, s.file.name, s.from, s.lines]), [['f1:3-5', 'rates.txt', 3, ['line 3', 'line 4', 'line 5']], ['f1:18-90', 'rates.txt', 18, ['line 18', 'line 19', 'line 20']], ['f1', 'rates.txt', null, null], ['f1:50', 'rates.txt', 50, null]])
+  assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['B', 'yes', 'x', 'y'], card!.hash)).ok, true, 'four at once')
+})
+
+test('five questions in one form are refused, and the coworker is told', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: Array.from({ length: 5 }, (_, i) => ({ question: `Q${i}?` })) }]] : `end ${h.last}`))
+  const j = await w.job('ask a lot')
+  await w.drain()
+  assert.deepEqual([(await seen(w, j.jobId)).waiting.length, /question/i.test((await w.row(j.jobId)).answer ?? '')], [0, true])
+})
+
+test('what was found stands above the question it leads to, however short it is', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? { text: 'The two drawings differ in the stair.', calls: [['person.ask', { questions: [{ question: 'Which one holds?' }] }]] } : 'end'))
+  const j = await w.job('check the drawings')
+  await w.drain()
+  assert.deepEqual((await seen(w, j.jobId)).messages.map((m) => [m.text, m.beside]), [['The two drawings differ in the stair.', false]])
+})
+
+test('an answer can be taken back until the coworker goes on: the card stands there again and nothing of it stays', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which page?' }] }]] : `end ${h.last}`))
+  const j = await w.job('ask, and see https://right.example/a')
+  await w.drain()
+  const [card] = (await seen(w, j.jobId)).waiting
+  w.s.clock.ms += 1000
+  assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['https://wrong.example/b or https://right.example/a'], card!.hash)).ok, true)
+  await w.main.wakeAfterAnswer('firm-a', card!.id)
+  const known = async (): Promise<number> => Number((await t.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerKnownValue" WHERE "jobId" = $1`, j.jobId))[0]!.n)
+  const had = await known()
+  const given = (await seen(w, j.jobId)).messages.find((m) => m.id === `answer:${card!.id}`)!
+  assert.deepEqual([given.read, given.canTakeBack], [false, true])
+  for (const who of STRANGERS) assert.deepEqual(await takeAnswerBack(t.db, who, j.jobId, card!.id, at(w)), { ok: false, why: 'no-such-job' })
+  assert.deepEqual(await takeAnswerBack(t.db, ASHA, 'other', card!.id, at(w)), { ok: false, why: 'no-such-job' })
+  const both = await Promise.all([takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w)), takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w))])
+  assert.deepEqual(both.map((r) => r.ok).sort(), [false, true], 'twice at once: once')
+  assert.deepEqual([had, await known()], [2, 1], 'the address that stood only in it is no longer one the person gave')
+  await w.drain()
+  assert.equal(w.heard.length, 1, 'the job waits again')
+  const v = await seen(w, j.jobId)
+  const [again, ...more] = v.waiting
+  assert.deepEqual([again!.hash, again!.id === card!.id, more.length, v.status, v.messages.length], [card!.hash, false, 0, 'waiting', 0], 'the same question, once, and the old answer is out of the talk')
+  assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['the old card'], card!.hash)).ok, false)
+
+  assert.equal((await w.approvals.answer('firm-a', 'asha', again!.id, ['https://other.example/c'], again!.hash)).ok, true)
+  await w.main.wakeAfterAnswer('firm-a', again!.id)
+  await w.drain()
+  assert.match((await w.row(j.jobId)).answer!, /other\.example/)
+  assert.ok(w.heard.every((h) => !h.all.includes('wrong.example')), 'the first answer was never heard')
+  for (const id of [card!.id, again!.id]) assert.deepEqual(await takeAnswerBack(t.db, ASHA, j.jobId, id, at(w)), { ok: false, why: 'already-read' })
+  assert.deepEqual((await seen(w, j.jobId)).messages.filter((m) => m.role === 'person').map((m) => [m.text, m.canTakeBack]), [['https://other.example/c', false]])
+  assert.deepEqual(w.drifted, [])
+})
+
+test('the first visit: each step ticks when it is really done, for this person only, and it can be put away', { skip }, async () => {
+  const w = await world(() => 'end')
+  const of = (who = ASHA, can = true) => t.db.tx((q) => welcomeOf(q, who, can))
+  assert.deepEqual([await of(), await of(ASHA, false)], [{ computer: false, passkey: false, job: false }, { computer: null, passkey: false, job: false }])
+  const j = await w.job('look')
+  assert.equal((await of())!.job, false, 'begun is not done')
+  await w.drain()
+  assert.equal((await w.row(j.jobId)).status, 'done')
+  await t.q(`INSERT INTO "CoworkerPasskey" ("id","organizationId","userId","name","publicKey","createdAt") VALUES ('k1','firm-a','asha','x','\\x00',now())`)
+  await t.q(`INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","createdAt","removedAt") VALUES ('c1','firm-a','asha','chrome','x','p1',now(),now())`)
+  assert.deepEqual([await of(), await of(ASHA, false)], [{ computer: false, passkey: true, job: true }, null], 'a removed computer is no computer; without that step all is done')
+  assert.deepEqual([await of(RAVI), await of(P('firm-b', 'asha'))], [{ computer: false, passkey: false, job: false }, { computer: false, passkey: false, job: false }])
+  await t.q(`UPDATE "CoworkerComputer" SET "removedAt" = NULL`)
+  assert.equal(await of(), null)
+  await putWelcomeAway(t.db, RAVI)
+  await putWelcomeAway(t.db, RAVI)
+  assert.deepEqual([await of(RAVI), await of(BOSS)], [null, { computer: false, passkey: false, job: false }])
+  await t.q(`DELETE FROM "CoworkerPasskey"`)
+  for (let i = 0; i < 4; i++) await w.job(`job ${i}`)
+  assert.equal(await of(), null, 'who has done five jobs knows the way')
+})
+
+test('what fills the model: counted at each call, shown to an admin of this firm as numbers only', { skip }, async () => {
+  await t.q(`INSERT INTO "CoworkerNote" ("id","organizationId","userId","kind","scope","topic","text","status","createdAt","changedAt") VALUES ('n1','firm-a','asha','fact','me','Paint','Walls are always lime white and never bright white','kept',now(),now())`)
+  const w = await world((h) => (h.turn === 1 ? [['web.open', { url: 'https://page.example/1' }]] : 'end'))
+  await w.job('look at the page')
+  await w.drain()
+  const [first, last] = await t.q<{ fill: Record<string, number> }>(`SELECT "fill" FROM "CoworkerModelCall" WHERE "requestKey" ~ '^t[0-9]+$' ORDER BY "createdAt"`)
+  assert.ok(first!.fill.rules! > 200 && first!.fill.tools! > 200 && first!.fill.memory! > 15 && first!.fill.talk! > 5, JSON.stringify(first))
+  assert.deepEqual([first!.fill.results, last!.fill.rules, last!.fill.memory], [0, first!.fill.rules, first!.fill.memory])
+  assert.ok(last!.fill.results! > 0 && last!.fill.talk! > first!.fill.talk!)
+  const v = (await fillView(t.db, BOSS, at(w)))!
+  assert.deepEqual([v.jobs, v.average, v.most, v.room, v.parts.map((p) => p.tokens)], [1, v.most, Object.values(last!.fill).reduce((a, b) => a + b, 0), 1_000_000, ['rules', 'tools', 'memory', 'talk', 'results'].map((p) => last!.fill[p])])
+  assert.deepEqual([await fillView(t.db, ASHA, at(w)), (await fillView(t.db, ZOYA, at(w)))!.jobs, (await fillView(t.db, BOSS, new Date(w.s.clock.ms + 40 * 86_400_000)))!.jobs], [null, 0, 0])
+})
