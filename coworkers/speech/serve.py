@@ -3,6 +3,7 @@
     pip install faster-whisper
     FORGE_SPEECH_KEY=<long random text> python serve.py        (listens on this machine only, unless FORGE_SPEECH_HOST is set)
 """
+import base64
 import hmac
 import io
 import json
@@ -42,11 +43,20 @@ def opened(sound: bytes) -> np.ndarray:
     return (np.concatenate(out) if out else np.zeros(0, np.int16)).astype(np.float32) / 32768.0
 
 
-def heard(sound: bytes) -> str:
+def names_of(header: str) -> str:
+    """Names this person may say. Only letters and plain signs: it is a hint for spelling, nothing else."""
+    try:
+        text = base64.b64decode(header[:4000], validate=True).decode("utf-8")
+    except ValueError:  # not base64, or not text
+        return ""
+    return "".join(c for c in text if c.isalnum() or c in " ,.'&-" or 0x900 <= ord(c) <= 0x97F)[:800]
+
+
+def heard(sound: bytes, names: str = "") -> str:
     wave = opened(sound)
     if wave.size < RATE // 4:
         return ""
-    parts, _info = MODEL.transcribe(wave, vad_filter=True, beam_size=5, initial_prompt=HINT, condition_on_previous_text=False)
+    parts, _info = MODEL.transcribe(wave, vad_filter=True, beam_size=5, initial_prompt=f"{HINT} {names}".strip(), condition_on_previous_text=False)
     # Whisper makes up words for silence; those parts carry their own warning.
     return " ".join(p.text.strip() for p in parts if not (p.no_speech_prob > 0.6 and p.avg_logprob < -1.0)).strip()
 
@@ -82,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             sound = self.rfile.read(size)
             with BUSY:
-                self.answer(200, {"text": heard(sound)})
+                self.answer(200, {"text": heard(sound, names_of(self.headers.get("x-names", "")))})
         except Exception:  # unreadable sound; nothing about it is written down
             self.answer(422, {})
         finally:
