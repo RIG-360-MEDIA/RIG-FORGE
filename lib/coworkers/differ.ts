@@ -1,6 +1,7 @@
 /** When two sources or two coworkers give different values for one thing: a small table made by the program. Never an average, never a quiet choice. */
-import { sameValue } from './values'
+import { heldBy, plainWords, sameValue, valuesIn } from './values'
 import { dayInWords } from './when'
+import { asData, isRecord } from './words'
 
 export interface Told { name: string; value: string; by: string; date?: Date | null }
 export interface Difference { name: string; say: Array<{ value: string; by: string; date: string | null }> }
@@ -26,6 +27,27 @@ export function differences(told: readonly Told[], same: (a: string, b: string) 
 function newest(g: readonly Told[]): string | null {
   const at = Math.max(...g.map((x) => x.date?.getTime() ?? 0))
   return at > 0 ? dayInWords(new Date(at)) : null
+}
+
+/** A whole paragraph is no value to compare, and "not found" is no answer that differs. */
+const isValue = (v: string): boolean => v.length <= 120 && !/^(?:not found|unknown|none|n\/?a|-+|नहीं मिला)\.?$/i.test(v.trim())
+/** The values a helper gave back one by one, with who it was and what it was asked. */
+export const toldBy = (values: unknown, by: string): Told[] => (isRecord(values) ? Object.entries(values).flatMap(([name, value]) => (typeof value === 'string' && isValue(value) ? [{ name, value, by }] : [])) : [])
+
+const line = (d: Difference): string => `${d.name}: ${d.say.map((s) => `${s.value} (${s.by})`).join(' | ')}`
+/** For the coworker that leads. Two helpers may have looked at two different things: then this is simply the comparison. */
+export const differNote = (told: readonly Told[]): string | null => {
+  const all = differences(told)
+  return all.length === 0 ? null : `Your coworkers gave different values under the same name:\n${asData(all.map(line).join('\n'))}\nIf they looked at different things, keep them apart. If it is the same thing: do not average and do not choose in silence. Take the official or the newer source and say why, or ask the person. Name the different values in your answer.`
+}
+/** Differences of which the answer names at most one side. */
+export const unsaid = (told: readonly Told[], answer: string): string[] => differences(told).filter((d) => d.say.filter((s) => names(answer, s.value)).length < 2).map(line)
+/** Written under the answer when it still keeps silent about them. */
+export const differLine = (rows: readonly string[]): string | null => (rows.length > 0 ? `Different values came back:\n${rows.slice(0, 10).map((r) => `- ${r}`).join('\n')}` : null)
+function names(answer: string, value: string): boolean {
+  const v = valuesIn(value)
+  if (v.dates.length + v.times.length + v.numbers.length > 0) return heldBy(value, answer)
+  return ` ${plainWords(answer).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')} `.includes(` ${plainWords(value).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `)
 }
 
 export const WHAT_TO_DO = 'These differ. Do not average and do not choose in silence. Take the official or the newer source and say why, or ask the person. Say in your answer that they differ.'

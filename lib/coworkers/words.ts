@@ -168,7 +168,7 @@ export const youAnswered = (name: string, question: string, guess: string, answe
 /** The person wrote while helpers work: the one that leads goes on without waiting for them. */
 export const stillWorking = (helpers: readonly string[]): string => `The person wrote something new while these coworkers still work for you. They have read it too:\n${helpers.map((h) => `- ${h}`).join('\n')}\nIf one of them is no longer needed, stop it with team__stop. To answer the person now, just write. After that you get the coworkers' results.`
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; differ?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -178,6 +178,7 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('Values you were asked for and have not given (use `values` in job__finish):', o.missing ?? [])}${
     list('You were also told this while you worked. Is each one done?', (o.later ?? []).map((l) => cut(l, 400)))}${
     list('Your coworkers assumed this, because nobody could answer them. Check it if you can, or tell the person:', o.assumed ?? [])}${
+    list('Your coworkers gave different values, and your answer does not say so. Name both, or say why one is right:', o.differ ?? [])}${
     list('Your answer says this, but the record does not show it:', o.false)}${
     o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
     list('Limits the person set. Is each one kept, in your answer and in all you did?', o.limits ?? [])}
