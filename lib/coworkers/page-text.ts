@@ -19,7 +19,13 @@ const MAX_DEPTH = 2000
 const isHidden = (a: Record<string, string>): boolean => 'hidden' in a || a['aria-hidden'] === 'true' || UNSEEN.test(a.style ?? '')
 const tidy = (s: string): string =>
   s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '')
-    .replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/(?: \| ?)+(?=\n|$)/g, '').trim()
+    .replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').split('\n').map(noEmptyCells).join('\n').trim()
+/** Empty cells at the end of a table row. By hand: a search pattern takes hours on a row of many thousand cells. */
+function noEmptyCells(line: string): string {
+  let end = line.length
+  while (line.endsWith(' |', end) || line.endsWith(' | ', end)) end -= line[end - 1] === ' ' ? 3 : 2
+  return line.slice(0, end)
+}
 
 export function pageText(html: string, address: string): PageText {
   const out: string[] = []

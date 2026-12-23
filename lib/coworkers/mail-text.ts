@@ -29,9 +29,10 @@ export interface MailText {
 
 const MOST = 2_000_000
 const MOST_PARTS = 500
+const MOST_DEEP = 2000
 const clean = (s: string | null | undefined): string => decodeWords(s ?? '').replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
 export const header = (p: MailPart | null | undefined, name: string): string | null => headers(p, name)[0] ?? null
-export const headers = (p: MailPart | null | undefined, name: string): string[] => (p?.headers ?? []).filter((h) => h.name?.toLowerCase() === name.toLowerCase()).map((h) => decodeWords(h.value ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim())
+export const headers = (p: MailPart | null | undefined, name: string): string[] => (p?.headers ?? []).filter((h) => h.name?.toLowerCase() === name.toLowerCase()).map((h) => decodeWords(h.value ?? '').split(/[\r\n]+/).map((l) => l.trim()).join(' ').trim())
 const option = (p: MailPart, name: string): string | null => new RegExp(`;\\s*${name}\\s*=\\s*"?([^";\\s]+)`, 'i').exec(header(p, 'Content-Type') ?? '')?.[1]?.toLowerCase() ?? null
 
 /** Old Windows letters: the curly quotes, dashes and the euro sign. Not every Node knows them by name. */
@@ -62,10 +63,11 @@ function markQuotes(html: string): string {
       const quote = (name === 'blockquote' && (a.type?.toLowerCase() === 'cite' || QUOTE_CLASS.test(a.class ?? ''))) || (name === 'div' && QUOTE_CLASS.test(a.class ?? '') && !/(?:^|\s)gmail_quote(?:\s|$)/.test(a.class ?? ''))
       if (a.id === 'divRplyFwdMsg' || a.id === 'appendonsend') puts.push([parser.startIndex, REST])
       if (quote) puts.push([parser.endIndex + 1, OPEN])
+      if (stack.length >= MOST_DEEP) throw new Error('email-too-deep')
       stack.push({ name, quote })
     },
     onclosetag(name) {
-      const at = stack.map((s) => s.name).lastIndexOf(name)
+      const at = stack.findLastIndex((s) => s.name === name)
       if (at < 0) return
       for (const s of stack.splice(at)) if (s.quote && !ending) puts.push([parser.startIndex, CLOSE])
     },
@@ -164,7 +166,9 @@ function toLines(text: string): Line[] {
 
 /** Everything from here down is older. An email that was passed on is itself what the person should read, so its first one counts as text. */
 function split(text: string, forwarded: boolean): { own: string; older: string } {
-  let lines = toLines(text)
+  const lines = toLines(text)
+  // Changed in their place: a new list for each quote takes hours when an email holds thousands of them.
+  const level = (from: number, to: number, by: number): void => { for (let j = from; j < to; j++) lines[j] = { ...lines[j]!, level: Math.max(0, lines[j]!.level + by) } }
   let pass = forwarded
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!
@@ -179,17 +183,18 @@ function split(text: string, forwarded: boolean): { own: string; older: string }
     if (l.level > 0 && !(pass && topLines(lines, i))) continue
     const wrote = [1, 2, 3].find((n) => i + n <= lines.length && lines.slice(i, i + n).every((x) => x.level === 0) && (n === 1 || BEGINS.test(l.text)) && WROTE(lines.slice(i, i + n).map((x) => x.text.trim()).join(' ')))
     if (wrote) {
-      const next = lines.findIndex((x, j) => j >= i + wrote && x.text.trim() !== '')
-      const all = next >= 0 && lines[next]!.level === 0
-      lines = lines.map((x, j) => (j >= i && (all || j < i + wrote) ? { ...x, level: x.level + 1 } : x))
+      let next = i + wrote
+      while (next < lines.length && lines[next]!.text.trim() === '') next++
+      const all = next < lines.length && lines[next]!.level === 0
+      level(i, all ? lines.length : i + wrote, 1)
       if (all) break
       i += wrote - 1
       continue
     }
     if (ORIGINAL.test(l.text) || topLines(lines, i)) {
-      if (pass) { pass = false; const box = l.level; lines = lines.map((x, j) => (j >= i ? { ...x, level: Math.max(0, x.level - box) } : x)); while (i + 1 < lines.length && (TOP.test(lines[i + 1]!.text) || lines[i + 1]!.text.trim() === '')) i++; continue }
+      if (pass) { pass = false; level(i, lines.length, -l.level); while (i + 1 < lines.length && (TOP.test(lines[i + 1]!.text) || lines[i + 1]!.text.trim() === '')) i++; continue }
       const from = i > 0 && /^\s*[_-]{5,}\s*$/.test(lines[i - 1]!.text) ? i - 1 : i
-      lines = lines.map((x, j) => (j >= from ? { ...x, level: x.level + 1 } : x))
+      level(from, lines.length, 1)
       break
     }
   }
@@ -219,7 +224,7 @@ function place(lines: readonly Line[]): { own: string; older: string } {
   }
   return { own: tidy(own), older: tidy(older) }
 }
-const tidy = (lines: readonly string[]): string => lines.join('\n').replace(/[\u200b\u2060\ufeff\u00ad]/g, '').replace(/[^\S\n]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+const tidy = (lines: readonly string[]): string => lines.join('\n').replace(/[\u200b\u2060\ufeff\u00ad]/g, '').split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 
 const BETWEEN = /\b(?:answers?|answered|repl(?:y|ies|ied)|comments?|responses?|see)\b[^.\n]{0,40}\b(?:below|inline|in-line|in (?:red|blue|green|bold)|between)\b|नीचे|\bneeche\b/i
 
