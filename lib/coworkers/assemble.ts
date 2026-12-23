@@ -6,6 +6,7 @@ import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
 import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
+import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
 import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
@@ -60,6 +61,8 @@ export interface WorkerParts {
   /** Forge's own addresses: coworkers are kept off them in the browser. */
   forgeHosts: readonly string[]
   call: ModelCaller
+  /** What a model's own machine says it reads at once. Without it the number in the model list is believed. */
+  sizeOf?: SizeReader
   search: SearchService
   fetcher: Parameters<typeof webTools>[0]['fetcher']
   forge: ForgeDoor
@@ -103,13 +106,14 @@ export function assemble(p: WorkerParts): Crew {
     if (!lines.has(machine)) lines.set(machine, new FairQueue(p.modelPlaces))
     return lines.get(machine)!
   }
-  const door = new ModelDoor({ db, keys, call: p.call, queueFor })
+  const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
+  const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
     jobsOnly: i > 0, db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
     tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await calls.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
-  const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor }) } })
+  const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) } })
   const reports = new ReportMaker({ db, office })
   // Apart from the workers: someone looking at the page does not wait for a long job.
   const errands = new Errands([{ name: 'test a connection', go: () => checks.runOne('tool') }, { name: 'sign in to a service', go: () => signIns.runOne() }, { name: 'make a report of a job', go: () => reports.runOne() }, { name: 'start what a call asked for', go: () => calls.runOne() }], p.onError)

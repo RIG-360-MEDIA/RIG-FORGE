@@ -218,9 +218,10 @@ export class Runner {
   /** How much the job's model reads at once. Fixed at the first run: a second run must shorten the talk at the same places. */
   private async room(job: Job): Promise<number> {
     if (job.room !== null) return job.room
+    const reads = job.modelId ? await this.cfg.door.reads(job.organizationId, job.modelId) : null
     // With it, once: how many tools this model can choose from well. A model without a number gets the careful one.
     return this.cfg.db.tx(async (q) => {
-      const [m] = await q<{ n: number; tools: number | null }>(`SELECT ("settings"->>'tools')::int AS tools, GREATEST("contextTokens" - COALESCE(("settings"->'thinking'->>'room')::int, 0), "contextTokens" / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
+      const [m] = await q<{ n: number; tools: number | null }>(`SELECT ("settings"->>'tools')::int AS tools, GREATEST(LEAST("contextTokens", $3::int) - COALESCE(("settings"->'thinking'->>'room')::int, 0), LEAST("contextTokens", $3::int) / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '', reads)
       const [j] = await q<{ room: number; toolsAtOnce: number }>(`UPDATE "CoworkerJob" SET "room" = COALESCE("room", $3::int), "toolsAtOnce" = COALESCE("toolsAtOnce", $4::int) WHERE "organizationId" = $1 AND "id" = $2 RETURNING "room","toolsAtOnce"`, job.organizationId, job.id, m?.n ?? DEFAULT_ROOM, m?.tools ?? SHOWN_AT_START)
       job.toolsAtOnce = j?.toolsAtOnce ?? SHOWN_AT_START
       return j?.room ?? DEFAULT_ROOM

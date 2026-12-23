@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { tokensOf } from './fold'
 import { ModelFault, type ModelCaller, type ModelMessage } from './model-door'
 import { wireSettings } from './model-settings'
+import { readSize, type SizeReader } from './model-size'
 import { OutboundError, outboundFetch, type OutboundDeps, type OutboundResponse } from './outbound'
 import { beforeRepeats } from './repair'
 
@@ -154,6 +155,22 @@ function toWire(m: ModelMessage, keep: boolean): Record<string, unknown> {
   }
   if (m.role === 'user' && m.image) return { role: 'user', content: [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: `data:${m.image.type};base64,${m.image.data}` } }] }
   return { role: m.role, content: m.text, ...thinking }
+}
+
+/** What the machine itself says it reads at once: see model-size.ts. */
+export function sizeReader(cfg: ModelClientConfig): SizeReader {
+  return async (model, signal) => {
+    const key = model.keyRef ? await cfg.keyFor(model.keyRef) : null
+    return readSize(model, async (url) => {
+      try {
+        const res = await outboundFetch(url, { signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 4000, maxBytes: 4 * 1024 * 1024, headers: key ? { authorization: `Bearer ${key}` } : {} }, model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound)
+        return res.status === 200 ? JSON.parse(res.body.toString('utf8')) as unknown : null
+      } catch {
+        // Not every server knows this question. "It does not say" is the honest answer then, and the list's number is used.
+        return null
+      }
+    })
+  }
 }
 
 export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {

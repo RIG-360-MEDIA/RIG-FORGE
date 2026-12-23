@@ -1,5 +1,5 @@
 /**
- * "Check this model", for an admin: four small questions, each with its time and what came of it in plain words. The page
+ * "Check this model", for an admin: five small questions, each with its time and what came of it in plain words. The page
  * only writes the wish down; check-model.ts asks the questions. Nothing here or there changes a setting.
  */
 import { askCheck, lastChecks } from './checks'
@@ -7,12 +7,12 @@ import type { CoworkerDb } from './db'
 import type { Person } from './passkeys'
 import { isAdmin } from './staff'
 
-export const PARTS = ['plain', 'tools', 'long', 'picture'] as const
+export const PARTS = ['plain', 'tools', 'long', 'size', 'picture'] as const
 export type PartId = (typeof PARTS)[number]
 /** `slow`: right, but people would wait long for it. `not-tried`: see the words for why. */
 export interface PartResult { part: PartId; state: 'good' | 'slow' | 'bad' | 'not-tried'; words: string; ms: number | null; /** What the model said instead, plain text from outside. */ said: string | null }
 export interface ModelChecked { ok: boolean; why: string | null; parts: PartResult[]; costMicros: number }
-export const PART_NAMES: Readonly<Record<PartId, string>> = { plain: 'A short answer', tools: 'Using a tool', long: 'Reading a long text', picture: 'Looking at a picture' }
+export const PART_NAMES: Readonly<Record<PartId, string>> = { plain: 'A short answer', tools: 'Using a tool', long: 'Reading a long text', size: 'How much it reads at once', picture: 'Looking at a picture' }
 
 export interface ModelView { id: string; name: string; own: boolean; tools: boolean; pictures: boolean; reads: number; checking: boolean; last: { at: Date; ok: boolean; words: string; parts: Array<PartResult & { name: string }>; costMicros: number } | null }
 interface Row { id: string; name: string; isPrivate: boolean; marks: string[]; contextTokens: number }

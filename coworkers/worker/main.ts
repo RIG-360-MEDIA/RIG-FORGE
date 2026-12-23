@@ -21,13 +21,13 @@ async function main(): Promise<void> {
   const s = read.settings
   // Forge's proposal page is written for Next's builder, which adds React by itself.
   Object.assign(globalThis, { React })
-  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { googleDoor }, { openAiStyleCaller }, { outboundFetch }, { searxng }, { NotDoneError }] = await Promise.all([
+  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { googleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }] = await Promise.all([
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
     import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'),
   ])
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
-    call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }),
+    call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }), sizeOf: sizeReader({ keyFor: async (ref) => s.modelKey(ref) }),
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: googleDoor,

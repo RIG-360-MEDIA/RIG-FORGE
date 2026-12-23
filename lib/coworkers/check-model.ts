@@ -7,16 +7,19 @@ import type { CoworkerDb } from './db'
 import { noHidden } from './letters'
 import { ModelDoor, ModelFault, type DoorAnswer, type ModelAsk, type ModelCaller, type ModelReply, type ModelRow } from './model-door'
 import type { ModelChecked, PartId, PartResult } from './model-checks'
+import type { SizeReader } from './model-size'
 import type { FairQueue } from './queue'
 import { cutText } from './record'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { isRecord } from './words'
 
+/** The parts the model itself is asked. How much it reads is asked of its machine. */
+type Asked = Exclude<PartId, 'size'>
 /** One question may take this long, and the whole check this long, waiting in line included. */
 const ONE_MS = 4 * 60_000
 export const WHOLE_MS = 30 * 60_000
 /** Longer than this for a small thing, and a job of twenty steps takes a person's whole break. */
-const SLOW_MS: Readonly<Record<PartId, number>> = { plain: 20_000, tools: 30_000, long: 90_000, picture: 60_000 }
+const SLOW_MS: Readonly<Record<Asked, number>> = { plain: 20_000, tools: 30_000, long: 90_000, picture: 60_000 }
 /** The long text: half of what the model says it can read, and never more than this many of its words. */
 const MOST_LONG = 20_000
 const CODE = 'K7-2043'
@@ -28,7 +31,7 @@ function longText(contextTokens: number): string {
   const lines = Math.floor(Math.min(contextTokens / 2, MOST_LONG) / 16)
   return [`The gate code is ${CODE}.`, ...Array.from({ length: lines }, (_, i) => `Line ${i + 1}: the store has ${(i * 37) % 900} bags of cement and ${(i * 11) % 70} doors.`), 'What is the gate code? Write only the code.'].join('\n')
 }
-const ASKS: Readonly<Record<PartId, (m: ModelRow | null) => ModelAsk>> = {
+const ASKS: Readonly<Record<Asked, (m: ModelRow | null) => ModelAsk>> = {
   plain: () => user('Write only this word: ready'),
   tools: () => ({ ...user('Look up the price of cement. Use the tool.'), tools: [{ name: 'get_price', description: 'Looks up the price of a material.', parameters: { type: 'object', properties: { material: { type: 'string', description: 'Name of the material' } }, required: ['material'] } }] }),
   long: (m) => user(longText(m?.contextTokens ?? 8000)),
@@ -36,7 +39,7 @@ const ASKS: Readonly<Record<PartId, (m: ModelRow | null) => ModelAsk>> = {
 }
 
 type Judged = { good: true } | { good: false; words: string }
-const JUDGE: Readonly<Record<PartId, (r: ModelReply) => Judged>> = {
+const JUDGE: Readonly<Record<Asked, (r: ModelReply) => Judged>> = {
   plain: (r) => (/ready/i.test(r.text) ? { good: true } : { good: false, words: r.text.trim() === '' ? 'It answered with nothing.' : 'It answered, but not what was asked.' }),
   tools: (r) => {
     const call = r.toolCalls[0]
@@ -69,7 +72,7 @@ const DOOR_WORDS: Readonly<Record<string, string>> = {
   'too-long': 'It cannot read this much.', 'job-not-active': 'Its machine was busy with other work for too long. Try again later.', 'still-running': 'An earlier check is not finished yet.',
 }
 
-export function modelTest(o: { db: CoworkerDb; keys: TicketKeys; call: ModelCaller; queueFor: (m: ModelRow) => FairQueue | null; now?: () => number; oneMs?: number }) {
+export function modelTest(o: { db: CoworkerDb; keys: TicketKeys; call: ModelCaller; queueFor: (m: ModelRow) => FairQueue | null; sizeOf?: SizeReader; now?: () => number; oneMs?: number }) {
   const now = o.now ?? Date.now
   return async (c: CheckRow, who: TicketSubject): Promise<ModelChecked> => {
     let seen: { ms: number; fault: unknown } | null = null
@@ -89,7 +92,16 @@ export function modelTest(o: { db: CoworkerDb; keys: TicketKeys; call: ModelCall
     const [model] = await o.db.tx((q) => q<ModelRow>(`SELECT * FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, c.organizationId, c.target))
     const skip = (part: PartId, words: string): PartResult => ({ part, state: 'not-tried', words, ms: null, said: null })
 
-    const one = async (part: PartId): Promise<PartResult> => {
+    /** Asked right after the long text: then the model is loaded, and its machine knows. */
+    const size = async (): Promise<PartResult> => {
+      const reads = model && o.sizeOf ? await o.sizeOf(model, AbortSignal.timeout(5000)).catch(() => null) : null
+      if (!model || reads === null) return skip('size', 'Its machine does not say how much it reads at once.')
+      const n = (x: number): string => x.toLocaleString('en-IN')
+      return reads < model.contextTokens
+        ? { part: 'size', state: 'bad', words: `Its machine is set up to read ${n(reads)}, but the model list says ${n(model.contextTokens)}. Forge uses the smaller number. Set both to the same.`, ms: null, said: null }
+        : { part: 'size', state: 'good', words: reads === model.contextTokens ? 'Right.' : `Right. Its machine could read more (${n(reads)}).`, ms: null, said: null }
+    }
+    const one = async (part: Asked): Promise<PartResult> => {
       if (part === 'tools' && !model?.marks.includes('tools')) return skip(part, 'The model list does not mark it for tools, so coworkers do not work with it.')
       if (part === 'picture' && !(model?.isPrivate && model.marks.includes('pictures'))) return skip(part, 'The model list does not mark it for pictures. Forge uses another model for those.')
       seen = null
@@ -105,7 +117,7 @@ export function modelTest(o: { db: CoworkerDb; keys: TicketKeys; call: ModelCall
     const parts: PartResult[] = [await one('plain')]
     // With a wrong key or a dead machine the rest would only say the same three times more.
     const dead = parts[0]!.state === 'not-tried' || (parts[0]!.state === 'bad' && parts[0]!.said === null)
-    for (const part of ['tools', 'long', 'picture'] as const) parts.push(dead ? skip(part, 'Not tried, because the first question already failed.') : await one(part))
+    for (const part of ['tools', 'long', 'size', 'picture'] as const) parts.push(dead ? skip(part, 'Not tried, because the first question already failed.') : part === 'size' ? await size() : await one(part))
     const [cost] = await o.db.tx((q) => q<{ sum: bigint | null }>(`SELECT COALESCE(sum(COALESCE("costMicros","reservedMicros")),0)::bigint AS "sum" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2`, c.organizationId, who.jobId))
     return { ok: parts.every((p) => p.state !== 'bad') && parts[0]!.state !== 'not-tried', why: null, parts, costMicros: Number(cost?.sum ?? 0) }
   }
