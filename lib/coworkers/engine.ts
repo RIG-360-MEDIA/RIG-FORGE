@@ -393,7 +393,7 @@ class Run {
     const trouble = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName))
     const all = asksAll(this.asked) || saysAll(text)
     const gap = this.cover.gap(all)
-    const unread = gap.closed.length + gap.partly.length > 0 ? this.cover.line(all) : null
+    const unread = [gap.closed.length + gap.partly.length > 0 ? this.cover.line(all) : null, this.cover.unseen()].filter(Boolean).join(' ') || null
     const missing = (this.input.give ?? []).filter((n) => !finish?.values[n])
     // For a helper, what came later is easily forgotten: its task stands at the top.
     const later = this.asked.slice(1)

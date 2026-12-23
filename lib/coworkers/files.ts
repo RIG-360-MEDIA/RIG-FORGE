@@ -162,6 +162,14 @@ export async function keepText(q: Query, orgId: string, id: string, text: string
   await q(`UPDATE "CoworkerFile" SET "text" = $3, "notes" = $4::text[] WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, text.replaceAll('\u0000', ''), notes)
 }
 
+const MOST_PAPER = 400_000
+/** The words of the papers this job was given, as far as they were read: how names are spelled there counts. */
+export async function paperWords(q: Query, orgId: string, jobId: string): Promise<string> {
+  const root = await rootJob(q, orgId, jobId)
+  const rows = await q<{ text: string }>(`SELECT left("text", $3::int) AS "text" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" <> 'coworker' AND "text" IS NOT NULL ORDER BY "no" LIMIT 40`, orgId, root, MOST_PAPER)
+  return rows.map((r) => r.text).join('\n').slice(0, MOST_PAPER)
+}
+
 /** Wipes the screen pictures of a job that ended. The row stays, so the job still reads the same. */
 export async function wipePictures(q: Query, orgId: string, jobId: string): Promise<void> {
   await q(`UPDATE "CoworkerFile" SET "bytes" = '', "text" = NULL WHERE "organizationId" = $1 AND "jobId" = $2 AND "fleeting" AND octet_length("bytes") > 0`, orgId, jobId)

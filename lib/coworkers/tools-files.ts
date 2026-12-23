@@ -7,12 +7,17 @@ import { z } from 'zod'
 
 import { askFiles, notReadable } from './ask-files'
 import type { CoworkerDb } from './db'
+import { checkBook, checkDoc, checkSlides, layoutFaults, workedOut, type Checked, type DocSpec, type SlidesSpec } from './file-check'
 import type { FileText } from './file-parts'
-import { jobFiles, keep, keepText, openFile, type OpenFile, shortName } from './files'
+import { jobFiles, keepText, openFile, type OpenFile, shortName } from './files'
 import type { Office, OfficeWork } from './office'
 import { noHidden } from './letters'
-import { all, ANY, FILE, list, maybe, N, T } from './gives'
+import { all, ANY, list, maybe, N, T, YES } from './gives'
+import { giveMade, MADE, type ReadBack } from './made-files'
 import type { AskReader } from './reader'
+import { named, RIGHT_WHEN, unmet, type CheckedFile } from './right-when'
+import { Fault, type Sheet } from './sheet-math'
+import { shaped, worked, type RawTable } from './table-parts'
 import { partEnd } from './words'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
@@ -20,6 +25,8 @@ import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOu
 const PART = 11_000
 /** The lines around a text: its name, its length, warnings. */
 const AROUND = 700
+/** Totals, dates and signatures stand at the end, so a long file shows it at once: the same share as the engine gives the end of any long result. */
+const END_SHARE = 0.2
 const MAX_CHANGES = 200
 const fileId = z.string().max(60).describe('A file of this job, such as f1')
 const name = z.string().min(1).max(120).describe('Name for the new file')
@@ -50,6 +57,20 @@ const page = z.number().int().min(1).max(5000)
 /** `ask`: the reader without tools, through the model door. Without it `files.ask` says that no model is there. */
 export interface FileToolsConfig { db: CoworkerDb; office: Office; ask?: AskReader; now?: () => number }
 
+/** Each formula with its answer, so a phone or a mail preview shows figures too. What this program cannot work out stays open. */
+export function withAnswers(sheets: readonly Sheet[]): Array<{ name: string; rows: unknown[][] }> {
+  const { values } = workedOut(sheets)
+  return sheets.map((s, n) => ({ name: s.name, rows: s.rows.map((r, i) => r.map((c, k) => { const v = values[n]![i]![k]!; return typeof c === 'object' && c !== null && !(v instanceof Fault) && v !== null ? { ...c, value: v } : c })) }))
+}
+
+/** Where the last lines begin: whole ones, and never what the first part already shows. */
+function lastLines(text: string, after: number, most: number): number {
+  const from = Math.max(after, text.length - most)
+  if (from === after) return from
+  const line = text.indexOf('\n', from - 1)
+  return line >= 0 && line + 1 < text.length - 40 ? line + 1 : from
+}
+
 export function fileTools(cfg: FileToolsConfig): ToolDef[] {
   const work = async (w: OfficeWork, ctx: ToolContext): Promise<Record<string, unknown>> => {
     const a = await cfg.office.open(w, ctx.signal)
@@ -75,15 +96,25 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
     return got
   }
-  const made = async (ctx: ToolContext, called: string, bytes: unknown): Promise<ToolOutcome> => {
-    const k = await keep(cfg.db, ctx, 'coworker', called, Buffer.from(bytes as Uint8Array), new Date(cfg.now?.() ?? Date.now()))
-    if (!k.ok) throw new NotDoneError(k.why)
-    return { result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size }, label: 'private', outsideText: false }
-  }
-  const make = (type: 'word' | 'excel' | 'slides' | 'pdf') => async (a: { name: string }, ctx: ToolContext): Promise<ToolOutcome> => made(ctx, a.name, (await work({ do: 'make', type, spec: a }, ctx)).bytes)
+  const make = async (type: 'word' | 'excel' | 'slides' | 'pdf', called: string, spec: unknown, look: (back: ReadBack) => Checked, ctx: ToolContext): Promise<ToolOutcome> =>
+    giveMade(cfg, ctx, called, Buffer.from((await work({ do: 'make', type, spec }, ctx)).bytes as Uint8Array), look)
+  const makeDoc = (type: 'word' | 'pdf') => (a: DocSpec & { name: string }, ctx: ToolContext): Promise<ToolOutcome> => make(type, a.name, a, (back) => checkDoc(a, back), ctx)
   const change = async (ctx: ToolContext, what: 'merge' | 'pages' | 'rotate' | 'mark' | 'fill', ids: readonly string[], called: string, options: unknown): Promise<ToolOutcome> => {
     const files = await Promise.all(ids.map((id) => pdf(ctx, id)))
-    return made(ctx, called, (await work({ do: 'pdf', what, files: files.map((f) => f.bytes), options }, ctx)).bytes)
+    const bytes = Buffer.from((await work({ do: 'pdf', what, files: files.map((f) => f.bytes), options }, ctx)).bytes as Uint8Array)
+    const look = async (back: ReadBack): Promise<Checked> => {
+      const empty = what === 'fill' ? ((await work({ do: 'fields', bytes }, ctx)).fields as Array<{ name: string; type: string; value: string }>).filter((x) => x.type === 'text' && x.value.trim() === '') : []
+      return { holds: `${back.pages ?? 0} page${back.pages === 1 ? '' : 's'}`, faults: [...empty.slice(0, 12).map((x) => `the box "${x.name.slice(0, 60)}" is still empty`), ...(what === 'fill' ? layoutFaults(back.layout) : [])] }
+    }
+    return giveMade(cfg, ctx, called, bytes, look, { outOf: files.map(shortName), outside: what === 'fill' })
+  }
+  /** A file with its words and its tables, for the checks that code makes. */
+  const forCheck = async (ctx: ToolContext, id: string, tables: boolean): Promise<CheckedFile> => {
+    const f = await get(ctx, id)
+    const { text: words } = await wordsOf(ctx, f)
+    const kind = ['pdf', 'docx', 'xlsx', 'pptx'].includes(f.type) ? (f.type as 'pdf') : 'txt'
+    const raw = tables ? ((await work({ do: 'tables', type: kind, bytes: f.bytes }, ctx)).tables as RawTable[]) : []
+    return { id: shortName(f), name: f.name, type: f.type, text: words, tables: worked(raw).flatMap((t) => shaped(t) ?? []) }
   }
 
   return [
@@ -100,17 +131,23 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
         }),
         read: defineAction({
           returns: all({ name: T, text: T, characters: N, next: maybe(N) }),
-          risk: 'R', describe: 'Read the words of a file (PDF, Word, Excel, PowerPoint, text). Long files come in parts: ask again with `next`.',
+          risk: 'R', describe: 'Read the words of a file (PDF, Word, Excel, PowerPoint, text). Long files come in parts: ask again with `next`. With the first part you also get the last lines, in `theEnd`.',
           args: z.strictObject({ file: fileId, from: z.number().int().min(0).describe('0 to start') }), summary: () => 'Read a file',
           run: async (a, ctx) => {
             const f = await get(ctx, a.file)
             const w = await wordsOf(ctx, f)
             // Never longer than what the coworker is shown, or the end of each part would be lost without a word.
             const room = Math.max(1000, Math.min(PART, (ctx.shown ?? PART + AROUND) - AROUND - w.notes.join('').length))
-            const end = partEnd(w.text, a.from, room)
+            const long = a.from === 0 && w.text.length > room
+            const end = partEnd(w.text, a.from, long ? Math.floor(room * (1 - END_SHARE)) - 200 : room)
             const part = w.text.slice(a.from, end)
             const next = end < w.text.length ? end : null
-            return { result: { name: f.name, text: part, characters: w.text.length, next, ...(w.notes.length > 0 ? { warnings: w.notes } : {}) }, label: 'private', outsideText: true, cover: { opened: [{ id: shortName(f), name: f.name, span: { from: a.from, to: a.from + part.length, of: w.text.length } }] } }
+            const last = long ? lastLines(w.text, end, Math.floor(room * END_SHARE)) : null
+            const span = (from: number, to: number): { id: string; name: string; span: { from: number; to: number; of: number } } => ({ id: shortName(f), name: f.name, span: { from, to, of: w.text.length } })
+            return {
+              result: { name: f.name, text: part, characters: w.text.length, next, ...(last === null ? {} : { theEnd: w.text.slice(last), theEndFrom: last, tip: 'To find something in this file, ask files__ask: it goes through all of it.' }), ...(w.notes.length > 0 ? { warnings: w.notes } : {}) }, label: 'private', outsideText: true,
+              cover: { opened: [span(a.from, a.from + part.length), ...(last === null ? [] : [span(last, w.text.length)])] },
+            }
           },
         }),
         ask: defineAction({
@@ -147,15 +184,30 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
             }
           },
         }),
+        check: defineAction({
+          returns: all({ right: YES, wrong: z.array(T) }),
+          risk: 'R', describe: 'Let the program check files by counting: headings, a sum, nothing left open, every value of a list, number of pages. Use it on what you made, before you say it is ready.',
+          args: z.strictObject({ checks: z.array(RIGHT_WHEN).min(1).max(20) }), summary: (a) => `Check ${a.checks.length} point${a.checks.length === 1 ? '' : 's'} by counting`,
+          run: async (a, ctx) => {
+            const there = await cfg.db.tx((q) => jobFiles(q, ctx.orgId, ctx.jobId))
+            const blank = there.map((f): CheckedFile => ({ id: shortName(f), name: f.name, type: f.type, text: '', tables: [] }))
+            const want = new Map<string, boolean>()
+            for (const c of a.checks) { const f = named(blank, c.file); if (f && c.is !== 'there') want.set(f.id, (want.get(f.id) ?? false) || c.is === 'sum') }
+            const open = new Map<string, CheckedFile>()
+            for (const [id, tables] of want) open.set(id, await forCheck(ctx, id, tables))
+            const wrong = unmet(a.checks, blank.map((f) => open.get(f.id) ?? f))
+            return { result: { right: wrong.length === 0, wrong }, label: 'private', outsideText: true, cover: { checked: [...open.keys()] } }
+          },
+        }),
       },
     },
     {
       id: 'docs', name: 'Make documents', about: 'make Word, PDF, Excel and PowerPoint files, and compare two files',
       actions: {
-        word: defineAction({ returns: FILE, longText: true, risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
-        pdf: defineAction({ returns: FILE, longText: true, risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
-        excel: defineAction({ returns: FILE, risk: 'D', describe: 'Make an Excel file. Give numbers as numbers, and use formulas for totals.', args: excelArgs, summary: (a) => `Make the Excel file "${a.name}"`, run: make('excel') }),
-        slides: defineAction({ returns: FILE, risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: make('slides') }),
+        word: defineAction({ returns: MADE, longText: true, risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: makeDoc('word') }),
+        pdf: defineAction({ returns: MADE, longText: true, risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: makeDoc('pdf') }),
+        excel: defineAction({ returns: MADE, risk: 'D', describe: 'Make an Excel file. Give numbers as numbers, and use formulas for totals.', args: excelArgs, summary: (a) => `Make the Excel file "${a.name}"`, run: (a, ctx) => make('excel', a.name, { sheets: withAnswers(a.sheets) }, (back) => checkBook(a.sheets, back), ctx) }),
+        slides: defineAction({ returns: MADE, risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: (a, ctx) => make('slides', a.name, a, (back) => checkSlides(a as SlidesSpec, back), ctx) }),
         compare: defineAction({
           returns: all({ changes: z.array(ANY), total: N }),
           risk: 'R', describe: 'Show what changed between two files, line by line.', args: z.strictObject({ before: fileId, after: fileId }), summary: () => 'Compare two files',
@@ -171,16 +223,16 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     {
       id: 'pdf', name: 'Work on PDFs', about: 'join, split, turn, mark and fill in PDFs',
       actions: {
-        merge: defineAction({ returns: FILE, risk: 'D', describe: 'Join PDFs, in this order.', args: z.strictObject({ files: z.array(fileId).min(2).max(50), name }), summary: (a) => `Join ${a.files.length} PDFs into "${a.name}"`, run: (a, ctx) => change(ctx, 'merge', a.files, a.name, {}) }),
-        pages: defineAction({ returns: FILE, risk: 'D', describe: 'Make a PDF from chosen pages, in this order. Use it to split, drop or reorder pages.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000), name }), summary: (a) => `Take ${a.pages.length} pages into "${a.name}"`, run: (a, ctx) => change(ctx, 'pages', [a.file], a.name, { pages: a.pages }) }),
-        rotate: defineAction({ returns: FILE, risk: 'D', describe: 'Turn pages clockwise. `pages` null = all.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000).nullable(), turn: z.union([z.literal(90), z.literal(180), z.literal(270)]), name }), summary: (a) => `Turn pages in "${a.name}"`, run: (a, ctx) => change(ctx, 'rotate', [a.file], a.name, { pages: a.pages, turn: a.turn }) }),
-        mark: defineAction({ returns: FILE, risk: 'D', describe: 'Print a word across each page, such as DRAFT, and/or page numbers.', args: z.strictObject({ file: fileId, text: z.string().max(60).describe('Empty for none'), numbers: z.boolean(), name }), summary: (a) => `Mark the pages of "${a.name}"`, run: (a, ctx) => change(ctx, 'mark', [a.file], a.name, { text: a.text, numbers: a.numbers }) }),
+        merge: defineAction({ returns: MADE, risk: 'D', describe: 'Join PDFs, in this order.', args: z.strictObject({ files: z.array(fileId).min(2).max(50), name }), summary: (a) => `Join ${a.files.length} PDFs into "${a.name}"`, run: (a, ctx) => change(ctx, 'merge', a.files, a.name, {}) }),
+        pages: defineAction({ returns: MADE, risk: 'D', describe: 'Make a PDF from chosen pages, in this order. Use it to split, drop or reorder pages.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000), name }), summary: (a) => `Take ${a.pages.length} pages into "${a.name}"`, run: (a, ctx) => change(ctx, 'pages', [a.file], a.name, { pages: a.pages }) }),
+        rotate: defineAction({ returns: MADE, risk: 'D', describe: 'Turn pages clockwise. `pages` null = all.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000).nullable(), turn: z.union([z.literal(90), z.literal(180), z.literal(270)]), name }), summary: (a) => `Turn pages in "${a.name}"`, run: (a, ctx) => change(ctx, 'rotate', [a.file], a.name, { pages: a.pages, turn: a.turn }) }),
+        mark: defineAction({ returns: MADE, risk: 'D', describe: 'Print a word across each page, such as DRAFT, and/or page numbers.', args: z.strictObject({ file: fileId, text: z.string().max(60).describe('Empty for none'), numbers: z.boolean(), name }), summary: (a) => `Mark the pages of "${a.name}"`, run: (a, ctx) => change(ctx, 'mark', [a.file], a.name, { text: a.text, numbers: a.numbers }) }),
         fields: defineAction({
           returns: z.array(ANY),
           risk: 'R', describe: 'List the boxes of a PDF form.', args: z.strictObject({ file: fileId }), summary: () => 'Look at a PDF form',
           run: async (a, ctx) => ({ result: (await work({ do: 'fields', bytes: (await pdf(ctx, a.file)).bytes }, ctx)).fields, label: 'private', outsideText: true }),
         }),
-        fill: defineAction({ returns: FILE, risk: 'D', describe: 'Fill the boxes of a PDF form into a new file. Ticks are "yes" or "no". Use only values you were given.', args: z.strictObject({ file: fileId, values: z.record(z.string().max(200), z.string().max(4000)), name }), summary: (a) => `Fill in the PDF form "${a.name}"`, run: (a, ctx) => change(ctx, 'fill', [a.file], a.name, { values: a.values }) }),
+        fill: defineAction({ returns: MADE, risk: 'D', describe: 'Fill the boxes of a PDF form into a new file. Ticks are "yes" or "no". Use only values you were given.', args: z.strictObject({ file: fileId, values: z.record(z.string().max(200), z.string().max(4000)), name }), summary: (a) => `Fill in the PDF form "${a.name}"`, run: (a, ctx) => change(ctx, 'fill', [a.file], a.name, { values: a.values }) }),
       },
     },
   ]
