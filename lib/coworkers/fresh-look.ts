@@ -63,5 +63,5 @@ Look at each point. Correct what is really wrong, in the answer and in the file 
 /** Is it worth a look? Work that others built on, or a document. A short question about one page is not. */
 export function worthALook(steps: ReadonlyArray<{ gateName: string; state: string }>, helpers: number): boolean {
   const done = steps.filter((s) => s.state === 'done')
-  return helpers > 0 || done.some((s) => s.gateName.startsWith('docs.')) || done.filter((s) => s.gateName === 'web.read' || s.gateName === 'web.ask').length >= 2
+  return helpers > 0 || done.some((s) => s.gateName.startsWith('docs.') || s.gateName === 'web.find') || done.filter((s) => s.gateName === 'web.read' || s.gateName === 'web.ask').length >= 2
 }

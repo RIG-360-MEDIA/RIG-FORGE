@@ -159,3 +159,27 @@ test('after the person writes again, the new work gets its own look', { skip }, 
   assert.match(readers()[1]!.messages[1]!.text, /Version 3/)
   assert.ok(!readers()[1]!.messages[1]!.text.includes('Version 1'), 'the older file of that name was replaced')
 })
+
+test('a long research job: after eight rounds of reading it writes down what it knows, and the last look still comes once, at the very end', { skip }, async () => {
+  const WARDS = Array.from({ length: 12 }, (_, i) => i + 1)
+  for (const i of WARDS) site.pages.set(`/w${i}`, html(`Ward ${i}`, `<p>In ward ${i} the front setback is ${i + 2} m for a school hall.</p>`))
+  const KNOWN = 'So far: wards 1 to 8 have front setbacks of 3 m to 10 m, one more for each ward. Still missing: wards 9 to 12.'
+  const answer = `The front setbacks are:\n${WARDS.map((i) => `- ward ${i}: ${i + 2} m [P${i}]`).join('\n')}\nThey are for a school hall, and each stands on the page of its ward. ${'Please ask the town office before you build. '.repeat(3)}`
+  const told = (a: ModelAsk): boolean => /You have only read for 8 rounds/.test(lastOf(a))
+  const notes: number[] = []
+  say = (n, a) => {
+    if (n > WARDS.length) return reply(NAMED.test(lastOf(a)) ? answer.replace('Please ask', 'Do ask') : answer)
+    if (told(a) && notes.length === 0) { notes.push(n); return reply(KNOWN, [['web__read', { address: site.at(`/w${n}`) }]]) }
+    return reply('', [['web__read', { address: site.at(`/w${n}`) }]])
+  }
+  looks = [faults(['ward 12: 14 m', 'The person asked for the side setback as well'])]
+  const r = await run(`What are the front setbacks for a school hall in these wards? ${WARDS.map((i) => site.at(`/w${i}`)).join(' ')}`, 'w03')
+  assert.deepEqual([r.status, notes], ['done', [9]], 'asked once, in the ninth round')
+  assert.match(r.answer, /ward 12: 14 m[^]*Do ask the town office[^]*Sources\n/)
+  assert.doesNotMatch(r.answer, /stands in nothing|not found in/, 'every figure has its page')
+  const steps = await t.q<{ tool: string; requestKey: string }>(`SELECT "tool","requestKey" FROM "CoworkerAction" WHERE "jobId" = $1 ORDER BY "createdAt", length("requestKey"), "requestKey"`, r.id)
+  assert.deepEqual([steps.filter((s) => s.tool === 'web').length, steps.filter((s) => s.tool === 'review').map((s) => s.requestKey)], [12, ['t13r']])
+  assert.equal(readers().length, 1)
+  assert.ok(readers()[0]!.messages[1]!.text.includes('ward 12: 14 m'), 'it sees the finished answer, not the notes on the way')
+  assert.ok(!readers()[0]!.messages[1]!.text.includes('So far: wards'))
+})

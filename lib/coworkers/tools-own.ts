@@ -136,6 +136,8 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             await o.schedules.turn(c, s.id, false)
             return mine({ paused: true })
           },
+          // Pausing takes back a repeat or a watch that was just made. There is nothing to take back when it is off already.
+          changedSince: async (_still, a, c) => { const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id); return !s ? 'It is not in the list any more.' : s.status !== 'on' ? 'It is switched off already.' : null },
           check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status !== 'on', c),
         }),
       },

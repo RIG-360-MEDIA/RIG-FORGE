@@ -27,7 +27,11 @@ export function watchTools(o: { watches: Watches; schedules: Schedules; eyes: Om
     const [job] = await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId))
     const r = await o.watches.create(c, { watch: w, state: first.state, task: a.task ?? '', rule: a.every, coworkerId: c.coworkerId, modelId: job?.modelId ?? '', projectId: c.projectId })
     if (!r.ok) throw new NotDoneError(r.why)
-    return { result: { id: r.id, title: w.what === 'page' ? w.title || null : null, next: r.nextAt.toISOString() }, label: 'private', outsideText: watch.what === 'page' }
+    const row = (await o.schedules.list(c)).find((s) => s.id === r.id)
+    return {
+      result: { id: r.id, title: w.what === 'page' ? w.title || null : null, next: r.nextAt.toISOString() }, label: 'private', outsideText: watch.what === 'page',
+      ...(row ? { undo: { tool: 'schedules', action: 'pause', args: { schedule: { id: row.id, goal: row.goal } }, still: { status: 'on' } } } : {}),
+    }
   }
   const isThere = async (c: LookContext, what: Watch['what'], where: string): Promise<LookedBack> => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.watch?.what === what && s.watch.where === where), c)
   const thenOf = (a: Often): 'tell' | 'job' => (a.task?.trim() ? 'job' : 'tell')

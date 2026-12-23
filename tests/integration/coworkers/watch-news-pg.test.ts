@@ -10,7 +10,9 @@ import { pageOpener } from '../../../lib/coworkers/open-page'
 import { Schedules } from '../../../lib/coworkers/schedules'
 import { SiteManners } from '../../../lib/coworkers/site-manners'
 import { NotDoneError } from '../../../lib/coworkers/tools'
+import { ownTools } from '../../../lib/coworkers/tools-own'
 import { watchTools } from '../../../lib/coworkers/tools-watch'
+import { askUndo } from '../../../lib/coworkers/undo'
 import { turnEnded } from '../../../lib/coworkers/turns'
 import { Watcher } from '../../../lib/coworkers/watcher'
 import { announce, STARTS_A_DAY, Watches, type News, type Watch } from '../../../lib/coworkers/watches'
@@ -62,7 +64,11 @@ const eyes: Omit<Eyes, 'now'> = {
 const schedules = () => new Schedules({ db: t.db, now: clock })
 const broken: string[] = []
 const watcher = (e = eyes) => new Watcher({ db: t.db, eyes: e, now: clock, onError: (part, x) => broken.push(`${part}: ${String(x)}`) })
-const tools = () => watchTools({ watches: new Watches({ db: t.db, now: clock }), schedules: schedules(), eyes, db: t.db, forgeHosts: ['forge.example'], now: clock })
+/** With the action that pauses: it takes a watch back. */
+const tools = () => [
+  ...watchTools({ watches: new Watches({ db: t.db, now: clock }), schedules: schedules(), eyes, db: t.db, forgeHosts: ['forge.example'], now: clock }),
+  ...ownTools({ notes: {} as never, schedules: schedules(), skills: {} as never, mates: {} as never, db: t.db }).filter((x) => x.id === 'schedules'),
+]
 const world = () => crew({ t, site, now: clock, notify: turnEnded, say: (a) => { asked.push(a); return say(a) }, more: tools })
 type World = ReturnType<typeof world>
 /** The person's real yes, then the action itself. */
@@ -242,4 +248,27 @@ test('crash after the yes: the answer got lost, Forge looks again and says wheth
   const check = tools()[0]!.actions.page!.check as unknown as (a: unknown, c: unknown) => Promise<{ happened: string }>
   const at = async (who: Who, address: string, last = true): Promise<string> => (await check({ address, words: [], every: daily, task: null }, { ...who, startedAt: new Date(now), last })).happened
   assert.deepEqual([await at(asha, site.at('/list')), await at(ravi, site.at('/list')), await at(asha, site.at('/other')), await at(asha, site.at('/other'), false)], ['yes', 'no', 'no', 'unknown'])
+})
+
+test('a watch that was just made can be taken back with one yes; one that is off already is left as it is', { skip }, async () => {
+  site.pages.set('/list', tenders('Tender 14: school hall'))
+  const c = world()
+  const step = async (watch: string) => (await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "tool" = 'watch' AND "status" = 'done' AND "result"->>'id' = $1`, watch))[0]!.id
+  const id = await make(c, asha, 'page', { address: site.at('/list') })
+  const asked = await askUndo(t.db, asha, await step(id), new Date(now))
+  assert.ok(asked.ok, JSON.stringify(asked))
+  const [card] = await t.q<{ summary: string }>(`SELECT "summary" FROM "CoworkerAction" WHERE "id" = $1`, asked.id)
+  assert.match(card!.summary, /^Take back "Every day at 10 am: look at http.*Pause: Tell me when there is something new/)
+  assert.equal((await yes(c, asha, asked.id)).status, 'done')
+  assert.equal((await schedules().list(asha)).find((s) => s.id === id)!.status, 'paused')
+  site.pages.set('/list', tenders('Tender 14: school hall', 'Tender 16: park wall'))
+  assert.equal(await next(), 0, 'nothing is looked at any more')
+  now += 1000
+  site.pages.set('/other', tenders('Tender 20: a bridge'))
+  const two = await make(c, asha, 'page', { address: site.at('/other') })
+  const again = await askUndo(t.db, asha, await step(two), new Date(now))
+  assert.ok(again.ok)
+  await schedules().turn(asha, two, false)
+  const r = await yes(c, asha, again.id)
+  assert.deepEqual([r.status, (r as { why?: string }).why], ['failed', 'changed-since'])
 })
