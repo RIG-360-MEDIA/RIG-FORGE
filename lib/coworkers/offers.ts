@@ -9,7 +9,7 @@ import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 
-export type OfferKind = 'work' | 'goal-met' | 'skill' | 'skill-change' | 'skill-keep' | 'skill-unused' | 'wording' | 'book'
+export type OfferKind = 'work' | 'goal-met' | 'skill' | 'skill-change' | 'skill-keep' | 'skill-unused' | 'wording' | 'book' | 'repeat' | 'own-word'
 export interface NewOffer {
   kind: OfferKind; jobId?: string | null; scheduleId?: string | null
   /** The thing it is about, so the same thing in other words is not offered twice. */
@@ -23,7 +23,7 @@ export type NotOffered = 'already-offered' | 'quiet-for-now' | 'switched-off'
 const DAY = 86_400_000
 /** A thing the person hid does not come back for this long. For a skill, never. */
 const HIDDEN_DAYS = 14
-const NEVER_AGAIN: readonly OfferKind[] = ['skill', 'skill-keep']
+const NEVER_AGAIN: readonly OfferKind[] = ['skill', 'skill-keep', 'repeat', 'own-word']
 /** Not looked at for this long counts as "ignored". */
 const IGNORED_DAYS = 3
 const GONE_DAYS = 14
@@ -80,7 +80,8 @@ export async function makeOffer(q: Query, who: Person, o: NewOffer, now: Date): 
 }
 
 /** What is done when the person says yes. It runs in the same step, so a card is never used up without its effect. */
-export type Taker = (q: Query, who: Person, offer: Offer, now: Date) => Promise<{ ok: true; id: string | null } | { ok: false; why: string }>
+export interface Choice { /** Which button, when a card has more than one. */ how?: string; projectId?: string | null }
+export type Taker = (q: Query, who: Person, offer: Offer & Choice, now: Date) => Promise<{ ok: true; id: string | null } | { ok: false; why: string }>
 
 export class Offers {
   private readonly now: () => number
@@ -92,14 +93,14 @@ export class Offers {
   }
 
   /** The person's press. Pressed twice, it happens once. */
-  async yes(who: Person, id: string): Promise<{ ok: true; id: string | null } | { ok: false; why: string }> {
+  async yes(who: Person, id: string, choice: Choice = {}): Promise<{ ok: true; id: string | null } | { ok: false; why: string }> {
     const now = new Date(this.now())
     return this.cfg.db.tx(async (q) => {
       const [o] = await q<Offer>(`SELECT * FROM "CoworkerOffer" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" = 'open' FOR UPDATE`, id, who.orgId, who.userId)
       if (!o) return { ok: false as const, why: 'not-found' }
       const take = this.cfg.take[o.kind]
       if (!take) return { ok: false as const, why: 'cannot-be-done' }
-      const r = await take(q, who, o, now)
+      const r = await take(q, who, { ...o, how: choice.how, projectId: choice.projectId }, now)
       if (!r.ok) return r
       await this.close(q, who, o, 'yes', null, now)
       return r

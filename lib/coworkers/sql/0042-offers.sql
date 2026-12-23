@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS "CoworkerOffer" (
   "id"             text        NOT NULL PRIMARY KEY,
   "organizationId" text        NOT NULL,
   "userId"         text        NOT NULL,
-  "kind"           text        NOT NULL CHECK ("kind" IN ('work','goal-met','skill','skill-change','skill-keep','skill-unused','wording','book')),
+  "kind"           text        NOT NULL CHECK ("kind" IN ('work','goal-met','skill','skill-change','skill-keep','skill-unused','wording','book','repeat','own-word')),
   -- Where it comes from. The thing itself, not its title: the same mail in other words is still the same mail.
   "jobId"          text,
   "scheduleId"     text,
@@ -37,3 +37,7 @@ CREATE TABLE IF NOT EXISTS "CoworkerOfferKind" (
   "freshFrom"      timestamptz,
   PRIMARY KEY ("organizationId","userId","kind")
 );
+
+-- The line "Do this again by itself?" stood under this job: once for each person, coworker and kind of work.
+ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "repeatShownAt" timestamptz;
+CREATE INDEX IF NOT EXISTS "CoworkerJob_repeat_shown" ON "CoworkerJob" ("organizationId","userId","coworkerId","repeatShownAt") WHERE "repeatShownAt" IS NOT NULL;

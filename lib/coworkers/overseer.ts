@@ -5,10 +5,11 @@
  * from outside, so the web app asks for that.
  */
 import type { CoworkerDb, Query } from './db'
+import { troubles } from './health'
 import { tell } from './notify'
 import { cutText } from './record'
 
-export type FindingKind = 'repeat-is-late' | 'waits-for-nothing' | 'not-taken-up' | 'no-worker'
+export type FindingKind = 'repeat-is-late' | 'waits-for-nothing' | 'not-taken-up' | 'no-worker' | 'fails-often'
 interface Found { organizationId: string; userId: string; kind: FindingKind; about: string; goal: string }
 
 const MINUTE = 60_000
@@ -24,7 +25,7 @@ const MOST = 500
 const LINK = '/dashboard/coworkers?watch=1'
 
 const SAY: Readonly<Record<FindingKind, string>> = {
-  'repeat-is-late': 'should have started and did not', 'waits-for-nothing': 'has stopped without a reason', 'not-taken-up': 'has been in line for more than two hours', 'no-worker': 'Coworkers are not at work now. What you asked for is kept and starts when they are back',
+  'repeat-is-late': 'should have started and did not', 'waits-for-nothing': 'has stopped without a reason', 'not-taken-up': 'has been in line for more than two hours', 'no-worker': 'Coworkers are not at work now. What you asked for is kept and starts when they are back', 'fails-often': '',
 }
 
 export async function stillAlive(db: CoworkerDb, worker: string, now: Date): Promise<void> {
@@ -68,8 +69,8 @@ async function report(q: Query, kinds: readonly FindingKind[], found: readonly F
   const people = new Map<string, Found[]>()
   for (const f of news) people.set(`${f.organizationId}\n${f.userId}`, [...(people.get(`${f.organizationId}\n${f.userId}`) ?? []), f])
   for (const its of people.values()) {
-    const lines = its.slice(0, 3).map((f) => (f.goal ? `"${cutText(f.goal.replace(/\s+/g, ' '), 90)}" ${SAY[f.kind]}` : SAY[f.kind]))
-    await tell(q, { orgId: its[0]!.organizationId, userId: its[0]!.userId }, { title: its[0]!.kind === 'no-worker' ? 'Coworkers are away' : its.length === 1 ? 'A job needs a look' : `${its.length} jobs need a look`, body: [...lines, ...(its.length > 3 ? [`and ${its.length - 3} more`] : [])].join('. ') + '.', link: LINK, bad: true }, now)
+    const lines = its.slice(0, 3).map((f) => (f.kind === 'fails-often' ? f.goal : f.goal ? `"${cutText(f.goal.replace(/\s+/g, ' '), 90)}" ${SAY[f.kind]}` : SAY[f.kind]))
+    await tell(q, { orgId: its[0]!.organizationId, userId: its[0]!.userId }, { title: its[0]!.kind === 'no-worker' ? 'Coworkers are away' : its.every((f) => f.kind === 'fails-often') ? 'Something fails again and again' : its.length === 1 ? 'A job needs a look' : `${its.length} jobs need a look`, body: [...lines, ...(its.length > 3 ? [`and ${its.length - 3} more`] : [])].join('. ') + '.', link: LINK, bad: true }, now)
   }
   return news.length
 }
@@ -81,7 +82,8 @@ export async function watchOver(db: CoworkerDb, now: Date): Promise<number> {
   return db.tx(async (q) => {
     if (!(await alone(q))) return 0
     const found = await q<Found>(INSIDE, new Date(now.getTime() - LATE_MS).toISOString(), new Date(now.getTime() - NOTHING_MS).toISOString(), new Date(now.getTime() - LINE_MS).toISOString())
-    return report(q, ['repeat-is-late', 'waits-for-nothing', 'not-taken-up'], found, now)
+    const failing = (await troubles(q, now)).slice(0, MOST).map((f): Found => ({ ...f, kind: 'fails-often' }))
+    return (await report(q, ['repeat-is-late', 'waits-for-nothing', 'not-taken-up'], found, now)) + (await report(q, ['fails-often'], failing, now))
   })
 }
 
