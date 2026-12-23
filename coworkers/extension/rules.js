@@ -102,6 +102,17 @@ export function sealRules(tabId, hosts) {
   ]
 }
 
+/**
+ * For a coworker's own browser: the same two basic rules for every tab and helper there is, also one that a page opened
+ * by itself. Numbers below 20 are never given to a tab.
+ */
+export function ownRules() {
+  return [
+    { id: 1, priority: PRIORITY.block, action: { type: 'block' }, condition: { resourceTypes: ALL_TYPES, requestMethods: CHANGING_METHODS } },
+    { id: 2, priority: PRIORITY.block, action: { type: 'block' }, condition: { resourceTypes: ['websocket', 'webtransport'] } },
+  ]
+}
+
 function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 }

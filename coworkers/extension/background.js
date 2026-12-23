@@ -1,10 +1,9 @@
 // Starts the browser guard and the link to Forge. Commands arrive signed (link.js); nothing on a page can call it.
 import './guard.js'
-import { look, readOnly, submit } from './forms.js'
+import { DOERS } from './doers.js'
 import { connect, disconnect, linked, run } from './link.js'
 import { begin, end, watching } from './watch.js'
 
-const DOERS = { 'forms.look': look, 'forms.submit': submit, 'page.read': readOnly }
 const go = () => void run(DOERS)
 
 // Only this add-on's own window may talk to it.

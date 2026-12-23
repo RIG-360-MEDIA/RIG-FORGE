@@ -22,6 +22,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
   'web.ts': ['@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
+  // The coworker's own browser: signed tickets. The door itself goes out through outbound.ts like everyone else.
+  'browser-ticket.ts': ['node:crypto', 'zod'],
   // The only file that may open a connection: the model door and web tools go through its address checks.
   'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
 }
