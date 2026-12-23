@@ -35,7 +35,8 @@ after(async () => { if (!skip) await t.close() })
 const paper = { text: 'page' }
 const more = (n: () => number): ToolDef[] => [
   ...ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) }),
-  { id: 'paper', name: 'Paper', actions: { read: defineAction({ risk: 'R', args: z.object({ page: z.number() }).strict(), summary: () => 'Read a page', run: async () => ({ result: { text: paper.text }, label: 'work', outsideText: false }) }) } },
+  { id: 'paper', name: 'Paper', actions: { read: defineAction({ risk: 'R', args: z.object({ page: z.number() }).strict(), summary: () => 'Read a page', run: async () => ({ result: { text: paper.text }, label: 'work', outsideText: false }) }),
+    open: defineAction({ risk: 'R', args: z.object({ address: z.string() }).strict(), summary: () => 'Open a page', run: async () => ({ result: { text: 'Nothing new today.' }, label: 'work', outsideText: false }) }) } },
   { id: 'doors', name: 'Doors', actions: { set: defineAction({ risk: 'C', args: z.object({ size: z.string() }).strict(), summary: (a) => `Set the doors to ${a.size}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'doors', action: 'set', args: { size: 'old' } } }) }) } },
 ]
 const make = async (script: Script, o: WorldOptions = {}) => {
@@ -274,6 +275,16 @@ test('a note comes up when its name turns up in what is read, once, and a second
   assert.ok(seen.some((s) => /touches something that is remembered/.test(s) && /<data>\n- /.test(s)))
   assert.equal((await x.w.row(id)).label, 2)
   assert.deepEqual((await usedIn(t.db, asha, id))!.given.map((n) => n.why), ['read', 'read'])
+  // What was learned about a site comes up on that site, found by its address. From outside text: one, and the job then counts as one that read such text.
+  const site = async (topic: string, text: string): Promise<void> => { const n = await x.me(topic, text, { phrases: ['tenders.example'] }); await t.q(`UPDATE "CoworkerNote" SET "fromOutside" = true WHERE "id" = $1`, n) }
+  await site('Tender portal', 'The list opens under Active bids')
+  await site('Tender portal two', 'The search is slow before ten')
+  const y = await makeWorld(t, (h) => (h.turn === 1 ? [['paper.open', { address: 'https://tenders.example/list' }]] : 'Done.'), { more })
+  const on = await y.job('Look for new work')
+  await y.drain()
+  const [line, ...others] = await x.extras(on.jobId)
+  assert.match(line!, /^\[\[notes\]\]\n- Tender portal[^\n]*\[from text that came from outside, [^\n]*$/)
+  assert.deepEqual([others.length, (await y.row(on.jobId)).sawOutsideText], [0, true])
   // Words far from each other, a note that was told at the start, memory switched off: nothing.
   paper.text = `Shree is a common name. ${'Other things stand here. '.repeat(20)}\nTraders of tiles are many.`
   assert.deepEqual(await x.extras(await x.run('Compare the offers')), [])

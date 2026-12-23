@@ -1,6 +1,7 @@
 /**
  * Memory looks again while a coworker works (C14, AZ6): the note about a supplier matters when that name turns up in a file
- * at step nine. Code matches a note's name or phrases with what was just read, at most three notes in a job. They come as
+ * at step nine. Code matches a note's name or phrases with what was just read and where, so what was learned about a site
+ * comes up on that site (C12). At most three notes in a job, one of them from outside text. They come as
  * one line in the talk, stored at a fixed place like a message, so a second run reads the same.
  */
 import { randomUUID } from 'node:crypto'
@@ -32,19 +33,20 @@ export async function lookAgain(q: Query, orgId: string, jobId: string, now: Dat
     `SELECT j.*, (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own,
        (SELECT count(*)::int FROM "CoworkerNoteUse" u WHERE u."organizationId" = $1 AND u."jobId" = j."id" AND u."why" = 'read') AS had FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2`, orgId, jobId)
   if (!job?.own || job.had >= MOST_IN_JOB) return
-  const read = await q<{ result: unknown; at: Date }>(
-    `SELECT "result", "finishedAt" AS at FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" = ANY($3::text[]) AND "finishedAt" >= $4::timestamptz ORDER BY "finishedAt", "id" LIMIT 20`,
+  const read = await q<{ args: unknown; result: unknown; at: Date }>(
+    `SELECT "args", "result", "finishedAt" AS at FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" = ANY($3::text[]) AND "finishedAt" >= $4::timestamptz ORDER BY "finishedAt", "id" LIMIT 20`,
     orgId, jobId, NOT_THESE, (job.memoryAt ?? job.createdAt).toISOString())
   if (read.length === 0) return
   await q(`UPDATE "CoworkerJob" SET "memoryAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, read.at(-1)!.at.toISOString())
-  const texts = read.map((r) => stringsIn(r.result).join('\n').slice(0, READ_CHARS))
+  const texts = read.map((r) => stringsIn([r.args, r.result]).join('\n').slice(0, READ_CHARS))
   const had = new Set((await q<{ id: string }>(`SELECT "noteId" AS id FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)).map((r) => r.id))
   // A page must not be able to bring up the person's private life.
-  const fits = (await liveNotes(q, job, now, true)).filter((n) => !had.has(n.id) && !n.always && !n.fromOutside && n.wrong < TOO_WRONG && n.jobId !== jobId && areaNow(n) !== 'personal')
-  const found = fits.filter((n) => [n.topic, ...n.phrases].filter(tells).some((p) => texts.some((x) => together(p, x)))).slice(0, MOST_IN_JOB - job.had)
+  const fits = (await liveNotes(q, job, now, true)).filter((n) => !had.has(n.id) && !n.always && n.wrong < TOO_WRONG && n.jobId !== jobId && areaNow(n) !== 'personal')
+  const come = fits.filter((n) => [n.topic, ...n.phrases].filter(tells).some((p) => texts.some((x) => together(p, x))))
+  const found = come.filter((n, i) => !n.fromOutside || come.findIndex((x) => x.fromOutside) === i).slice(0, MOST_IN_JOB - job.had)
   if (found.length === 0) return
   await usedBy(q, orgId, jobId, found.map((n) => ({ id: n.id, why: 'read' as const })), 'start', now)
   await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news","extra") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,'{"step":null,"state":"done"}'::jsonb,$6)`,
     randomUUID(), orgId, jobId, 'What you just read touches something that is remembered.', now.toISOString(), storeParts({ notes: found.map(noteLine).join('\n') }))
-  await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint) WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, labelRank('private'))
+  await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "sawOutsideText" = "sawOutsideText" OR $4::boolean WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, labelRank('private'), found.some((n) => n.fromOutside))
 }
