@@ -6,6 +6,7 @@
  * to hold, nothing here may depend on the time, chance or anything outside its input and those stored answers.
  */
 import { falseClaims, type Ran } from './claims'
+import { nowhereLine, ReadFigures, unsourced, type Unsourced } from './figures'
 import { asksAll, Coverage, saysAll, typedAddresses, type Thing } from './coverage'
 import { MANY, MANY_FROM, MANY_TOOL, type ManyGot, manyResult, MOST_CALLS, readManyAsk, shareOf } from './many'
 import { meantTool, nearest } from './nearby'
@@ -169,6 +170,9 @@ class Run {
   /** The person's limits, word for word. */
   private limits: string[]
   private readonly cover = new Coverage()
+  /** All that was given or read, for its figures. What the model wrote itself is never in it. */
+  private readonly read = new ReadFigures()
+  private toldNowhere = false
   /** Helpers whose results are not read yet. More than those of this turn only when the person wrote in between. */
   private pending: string[] = []
   /** What each helper was asked, for the model to read. */
@@ -211,6 +215,7 @@ class Run {
     this.shown = shownFor(context)
     this.most = roomFor(context, this.answerRoom)
     this.given = this.head.map((l) => l.m.text)
+    this.head.forEach((l) => this.read.add(l.m.text))
     this.offerMany()
   }
 
@@ -326,6 +331,7 @@ class Run {
     const said = (await this.doors.hear?.(place, answer)) ?? []
     if (said.length === 0) return false
     this.push(...said.map((s): Line => ({ m: { role: 'user', text: (s.from ? FROM_LEAD : '') + s.text + (s.more ?? '') + (s.at ? this.timeNote(s.at) : '') }, person: s.from === undefined && !s.news })))
+    for (const s of said) this.read.add([s.text, s.more ?? '', s.at ? stamp(s.at) : ''])
     const spoken = said.filter((s) => !s.news)
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
@@ -341,6 +347,7 @@ class Run {
     this.empty = 0
     this.checks = 0
     this.toldUnread = null
+    this.toldNowhere = false
     this.answer = ''
     this.pieces = []
     this.left = this.input.maxTurns ?? MAX_TURNS
@@ -352,6 +359,7 @@ class Run {
   private timeNote(at: Date): string {
     if (this.told === 0 || at.getTime() - this.told < TELL_TIME_AFTER_MS) return ''
     this.told = at.getTime()
+    this.read.add(stamp(at))
     return `\n\n(It is now ${stamp(at)}.)`
   }
 
@@ -426,7 +434,7 @@ class Run {
       // It only speaks while its helpers work: the person reads that, and their results follow.
       this.owes = false
       goOn('Your coworkers are still working. Their results follow.')
-      await this.doors.tell?.(between(turn), withNotDone(text, [], falseClaims(text, this.steps)))
+      await this.doors.tell?.(between(turn), withNotDone(text, [], falseClaims(text, this.steps), nowhereLine(this.nowhere(text))))
       return this.collect(turn, [])
     }
     const open = openSteps(this.plan)
@@ -438,21 +446,26 @@ class Run {
     const gap = this.cover.gap(all)
     const unread = gap.closed.length + gap.partly.length > 0 ? this.cover.line(all) : null
     const missing = (this.input.give ?? []).filter((n) => !finish?.values[n])
+    const nowhere = this.nowhere([text, ...Object.values(finish?.values ?? {})].join('\n'))
     // For a helper, what came later is easily forgotten: its task stands at the top.
     const later = this.asked.slice(1)
     const first = this.checks === 0 && ((this.input.from === 'coworker' && later.length > 0) || this.assumed.length > 0 || did.length > 0 || trouble.length > 0 || (this.limits.length > 0 && this.steps.length > 0))
-    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unread !== null && !this.toldUnread))) {
+    if (!finish?.giveUp && this.checks < MAX_CHECKS && (first || open.length > 0 || wrong.length > 0 || missing.length > 0 || promise || (unread !== null && !this.toldUnread) || (nowhere.length > 0 && !this.toldNowhere && this.tools.length > 0))) {
       this.checks += 1
       this.toldUnread = unread
+      this.toldNowhere = nowhere.length > 0
       this.think = 'deep'
       this.answer = text
-      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed }))
+      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
-    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [this.cover.line(all), this.away(), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
+    const answer = withNotDone(text, [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)], wrong, [this.cover.line(all), this.away(), nowhereLine(nowhere), assumedLine(this.assumed)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
+
+  /** Figures it states that stand in nothing it was given or has read. Without any reading, only rules, rates and prices are asked for a source. */
+  private nowhere = (text: string): Unsourced[] => unsourced(text, this.read, this.helpers.size > 0 || this.steps.some((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)))
 
   /** Tools that were never in reach. */
   private away = (): string | null => awayLine(this.steps, (tool) => this.input.tools.find((t) => t.gateName.startsWith(`${tool}.`))?.title ?? tool)
@@ -466,7 +479,7 @@ class Run {
       if (said.ok) words = tidyReply(said.reply, [], this.given).text
     }
     const wrong = words ? falseClaims(words, this.steps) : []
-    const answer = words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away()].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
+    const answer = words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away(), nowhereLine(this.nowhere(words))].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
     if (!(await this.willHear(turn, answer))) return { state: 'stopped', why, answer, place: before(turn + 1) }
     this.own(answer)
     return null
@@ -672,7 +685,9 @@ class Run {
   }
 
   /** Counts what a step opened. What was cut out of a result was not read. */
-  private count(tool: Pick<EngineTool, 'gateName'>, step: string, args: unknown, answer: GateAnswer & { status: 'done' }, shown: number): void {
+  private count(tool: Pick<EngineTool, 'gateName' | 'risk'>, step: string, args: unknown, answer: GateAnswer & { status: 'done' }, shown: number): void {
+    // What a tool made or changed holds the coworker's own words, and so may its older results.
+    if ((tool.risk === 'R' && !tool.gateName.startsWith('results.')) || tool.gateName.startsWith('person.')) this.read.add(answer.result)
     const again = tool.gateName === 'results.read'
     const raw = answer.cover || again ? readable(answer.result) : ''
     const part = shownParts(raw, shown)
@@ -734,6 +749,7 @@ class Run {
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.assumed)) this.assumed = [...new Set([...this.assumed, ...(got.result.assumed as Array<{ question: string; guess: string }>).map((x) => `${x.question} → ${x.guess}`)])]
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.did)) this.steps.push(...(got.result.did as Step[]).map((d) => ({ ...d, step })))
       if (got.status === 'done') this.cover.take(got.cover, step)
+      if (got.status === 'done' && isRecord(got.result)) this.read.add({ ...got.result, did: null })
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.sources)) this.shelf.need('results.read', 'results.find')
       const text = describe(got, { step, gateName: 'team.collect', parameters: {}, canRead: this.canRead, shown: this.shown })
       this.push({ m: { role: 'user', text: `A coworker you asked has finished.\n${text}${'at' in got && got.at ? this.timeNote(new Date(got.at)) : ''}` }, step, tool: 'team.collect' })

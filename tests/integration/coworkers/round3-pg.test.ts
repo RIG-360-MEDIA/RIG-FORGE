@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 import { z } from 'zod'
 
 import { say } from '../../../lib/coworkers/chat'
+import { Desk } from '../../../lib/coworkers/desk'
 import { personTool } from '../../../lib/coworkers/tools-person'
 import { defineAction, type ActionDef } from '../../../lib/coworkers/tools'
 import { resultTools, storedResult } from '../../../lib/coworkers/tools-results'
@@ -20,6 +21,7 @@ after(async () => { if (!skip) await t.close() })
 const asha = { orgId: 'firm-a', userId: 'asha' }
 type W = Awaited<ReturnType<typeof makeWorld>>
 const world = (script: Script, o: WorldOptions = {}): Promise<W> => makeWorld(t, script, o)
+const desk = (): Desk => new Desk({ db: t.db })
 const MAIL = { to: 'ravi@client.example', text: 'The fee is 12 lakh.' }
 const actions = (tool: string) => t.q<{ id: string; jobId: string; status: string; reason: string | null; requestKey: string; args: Record<string, unknown> }>(`SELECT * FROM "CoworkerAction" WHERE "tool" = $1 AND "jobId" IN (SELECT "id" FROM "CoworkerJob") ORDER BY "createdAt", "id"`, tool)
 async function sayNo(w: W, words?: string, did = false): Promise<void> {
@@ -214,4 +216,31 @@ test('a question written beside its finding: the person reads the finding in the
   await w.drain()
   assert.equal((await w.row(jobId)).status, 'waiting')
   assert.equal((await w.waiting()).length, 1)
+})
+
+test('figures in a mail that stand in nothing read are named on the card, and cannot be changed afterwards', { skip }, async () => {
+  const body = 'Area 150 sqm, fee Rs 7,50,000, due 3 March 2027.'
+  const w = await world((h) => {
+    if (h.coworker === 'w04') return h.turn === 1 ? [['sheets.read', { id: '1' }]] : 'The area is 150 sqm.'
+    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'read sheet 1; the fee is 7,50,000' }]] : h.turn === 2 ? [['mail.send', { ...MAIL, text: body }]] : 'end'
+  }, { more: sheets })
+  const { jobId, orgId } = await w.job('Send Ravi the area. It is due on 3 March.')
+  await w.drain()
+  const [card] = (await desk().waiting(asha)).filter((c) => c.jobId === jobId)
+  assert.deepEqual(card!.nowhere, ['7,50,000'], 'the area was read by the helper, the day is the person’s; the fee came only from the head')
+  await assert.rejects(t.q(`UPDATE "CoworkerAction" SET "nowhere" = '{}' WHERE "jobId" = $1 AND "tool" = 'mail'`, jobId), /cannot be changed/)
+  // Nothing of another firm or another job counts as read.
+  const other = await w.job('Send Ravi the area.')
+  await w.drain()
+  void orgId
+  const [second] = (await desk().waiting(asha)).filter((c) => c.jobId === other.jobId)
+  assert.deepEqual(second!.nowhere, ['7,50,000', '3 March 2027'])
+})
+
+test('a mail without figures, or with the person’s own, has nothing to say', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['mail.send', { ...MAIL, text: h.goal.includes('12') ? 'The fee is 12 lakh.' : 'See you soon.' }]] : 'end'))
+  const a = await w.job('Tell Ravi the fee is 12,00,000')
+  const b = await w.job('Say hello to Ravi')
+  await w.drain()
+  for (const j of [a, b]) assert.deepEqual((await desk().waiting(asha)).find((c) => c.jobId === j.jobId)!.nowhere, [])
 })

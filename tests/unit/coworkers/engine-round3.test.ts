@@ -325,3 +325,45 @@ test('the same read brings the same: it stands in the talk once, a changed one i
   await small.run()
   assert.ok(small.asks[2]!.last.includes('short'), 'a short one is simply shown')
 })
+
+test('a figure nobody wrote and nothing holds goes back once; if it stays, the program says so under the answer', async () => {
+  const w = new World((a) => (a.n === 1 ? [['files.read', { id: 'bylaw' }]] : 'The front setback is 4.5 m and the FSI is 2.5.'), () => ({ text: 'FSI: 2.5 for plots up to 500 sqm.' }), { goal: 'What may I build?' })
+  const answer = done(await w.run())
+  assert.match(w.asks[2]!.last, /stand in nothing you read, and nobody wrote them[^]*\n- 4\.5 m, in: The front setback is 4\.5 m and the FSI is 2\.5\./)
+  assert.ok(!/2\.5, in:/.test(w.asks[2]!.last))
+  assert.equal(w.asks.length, 3, 'asked once, not again and again')
+  assert.ok(answer.endsWith('Not found in anything read for this job, so worked out or not checked: 4.5 m.'))
+})
+
+test('the line goes when the coworker looks it up or takes it out', async () => {
+  const looksUp = new World((a) => (a.n === 1 ? [['files.read', { id: '1' }]] : a.n === 3 ? [['files.read', { id: '2' }]] : 'The setback is 4.5 m.'), (_n, a) => ({ text: a.id === '2' ? 'Setback 4.5 m' : 'nothing about it 77' }))
+  assert.ok(!done(await looksUp.run()).includes('Not found in anything'))
+  const takesOut = new World((a) => (a.n === 1 ? [['files.read', { id: '1' }]] : a.n === 2 ? 'The setback is 4.5 m.' : 'The file does not say the setback.'), () => ({ text: 'x 77' }))
+  assert.equal(done(await takesOut.run()).split('\n')[0], 'The file does not say the setback.')
+  assert.ok(!done(await takesOut.run()).includes('4.5'))
+})
+
+test('what the coworker wrote itself is no source: not in its own file, not in what it sent, not found again', async () => {
+  const w = new World((a) => (a.n === 1 ? [['files.read', { id: '1' }]] : a.n === 2 ? [['files.make', { id: 'fee 18.5%' }]] : a.n === 3 ? [['results.read', { step: 't2c0' }]] : 'I made the file. The fee is 18.5%.'), (n) => (n === 'files.read' ? { text: 'no fee here' } : { made: 'fee 18.5%' }))
+  assert.match(done(await w.run()), /not checked: 18\.5%\.$/)
+})
+
+test('the person’s words, a later message, the day of today and a helper’s source count; a helper’s own doubt goes on', async () => {
+  const own = new World(() => 'At a rate of 7.25% on 40 lakh the fee is 2,90,000.', undefined, { goal: 'Fee at a rate of 7.25% on Rs 40 lakh?' })
+  assert.ok(!done(await own.run()).includes('Not found'))
+  const later = new World((a) => { if (a.n === 1) { later.say('Our rate is 6.75%'); return [['files.read', { id: '1' }]] } return 'The rate is 6.75%.' }, () => ({ text: 'x' }))
+  assert.ok(!done(await later.run()).includes('Not found'))
+  for (const doubt of [false, true]) {
+    const w = new World((a) => (a.n === 1 ? [['team.ask', { coworker: 'w04', task: 'x' }]] : 'The setback is 4.5 m.'), (n) => (n === 'team.collect' ? { answer: `Setback 4.5 m.${doubt ? '\n\nNot found in anything read for this job, so worked out or not checked: 4.5 m.' : ''}`, did: [] } : { jobId: 'kid' }), { tools: shelfTools })
+    assert.equal(done(await w.run()).includes('not checked: 4.5 m'), doubt)
+  }
+})
+
+test('a chat with nothing read is left alone, except for rules, rates and prices', async () => {
+  const plain = new World(() => 'Make the table 1.8 m long.', undefined, { goal: 'How long should our table be?' })
+  assert.equal(done(await plain.run()), 'Make the table 1.8 m long.')
+  assert.equal(plain.asks.length, 1)
+  const rule = new World(() => 'The minimum stair width is 1.5 m.', undefined, { goal: 'How wide is a stair?' })
+  assert.match(done(await rule.run()), /not checked: 1\.5 m\.$/)
+  assert.equal(rule.asks.length, 2)
+})

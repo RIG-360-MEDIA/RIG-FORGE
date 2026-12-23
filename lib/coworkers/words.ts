@@ -213,7 +213,7 @@ export function stepsNote(used: number, all: number): string {
 export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
 export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; nowhere?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -225,6 +225,7 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('Your coworkers assumed this, because nobody could answer them. Check it if you can, or tell the person:', o.assumed ?? [])}${
     list('Your answer says this, but the record does not show it:', o.false)}${
     o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
+    list('These figures stand in nothing you read, and nobody wrote them. Look each one up now, show the sum it comes from, or say in your answer that you have not checked it:', o.nowhere ?? [])}${
     list('Limits the person set. Is each one kept, in your answer and in all you did?', o.limits ?? [])}
 If something is missing, do it now with a tool. If all is right, call job__finish and write nothing else: your answer above is then sent. If the answer must change, write the whole new answer and call job__finish. Say first what did not work.`
 }

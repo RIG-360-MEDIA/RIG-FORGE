@@ -11,7 +11,7 @@ import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import { appendRecord, cutText } from './record'
-import { lookAsk, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
+import { lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
@@ -105,6 +105,8 @@ export interface ActionRow {
   words?: string | null
   fit?: Fit | null
   fitWhy?: string | null
+  /** Figures and dates in it that stand in nothing that was read or that the person wrote. */
+  nowhere?: string[]
   createdAt?: Date
   finishedAt?: Date | null
 }
@@ -179,7 +181,8 @@ export class Gate {
     const looked = await this.lookFirst(t.claims, req, def, parsed.data)
     // Stopped while it was being looked at: nothing is stored, so another run can still have it looked at properly.
     if (looked && req.signal?.aborted) return refusal(null, 'stopped', 'The job was stopped.')
-    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked))
+    const nowhere = await this.nowhereFirst(t.claims, req, def, parsed.data)
+    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked, nowhere))
     if ('answer' in step) return step.answer
     return this.run(step.action, step.job, def, false, req.signal)
   }
@@ -200,9 +203,18 @@ export class Gate {
     return readLook(await second.ask(c, `fits:${req.requestKey}`, ask, req.signal).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' })), whole)
   }
 
+  /** Read outside the lock too: a long job has much to look through. */
+  private async nowhereFirst(c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<string[]> {
+    if (!hasEffect(def.risk) || def.waitsForAnswer || def.refuse?.(args)) return []
+    return this.cfg.db.tx(async (q) => {
+      const [root] = await q<{ id: string }>(`${JOB_FAMILY} SELECT r."id" FROM root r JOIN "CoworkerJob" j ON j."id" = $2 AND j."organizationId" = $1 AND j."userId" = $3`, c.orgId, c.jobId, c.userId)
+      return root ? nowhereIn(q, c.orgId, root.id, args, new Date(this.now())) : []
+    })
+  }
+
   /** Stores and records the decision. Returns the action to run now, or the answer. */
   private async admit(
-    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null,
+    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null, nowhere: readonly string[],
   ): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow }> {
     const now = new Date(this.now())
     const job = await lockJob(q, c.orgId, c.jobId)
@@ -242,7 +254,7 @@ export class Gate {
     const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
-      summary: def.summary(args), status, reason: decision.why, now, looked,
+      summary: def.summary(args), status, reason: decision.why, now, looked, nowhere,
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
@@ -661,15 +673,15 @@ export async function setStatus(q: Query, a: Pick<ActionRow, 'organizationId' | 
 
 interface NewAction {
   orgId: string; jobId: string; requestKey: string; tool: string; action: string; risk: Risk; args: unknown; hash: string
-  summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date; looked: Looked | null
+  summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date; looked: Looked | null; nowhere: readonly string[]
 }
 
 async function insertAction(q: Query, a: NewAction): Promise<ActionRow> {
   const [row] = await q<ActionRow>(
-    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19) RETURNING *`,
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy","nowhere")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19,$20::text[]) RETURNING *`,
     randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, cutText(a.summary, 2000), a.status, a.reason,
-    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null,
+    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null, a.nowhere,
   )
   if (!row) throw new Error('action was not stored')
   return row

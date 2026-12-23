@@ -33,7 +33,7 @@ test('the coworker knows the day: with the task, with a later message, and after
 })
 
 test('"I will now read it" is not the end; a promise again and again ends all the same', async () => {
-  const w = new World((a) => (a.n === 1 ? 'I will now read the tender.' : a.n === 2 ? [['files.read', { id: 'f1' }]] : 'The last date is 4 May.'))
+  const w = new World((a) => (a.n === 1 ? 'I will now read the tender.' : a.n === 2 ? [['files.read', { id: 'f1' }]] : 'The last date is 4 May.'), () => ({ ok: true, text: 'Last date: 4 May' }))
   assert.equal(done(await w.run()), 'The last date is 4 May.')
   assert.deepEqual(w.ran, ['files.read'])
   assert.match(w.asks[1]!.last, /nothing has been done yet/)
@@ -138,12 +138,12 @@ test('the model is away: nothing is lost, and the job goes on later from the sam
 })
 
 test('circles: a hint first, then a stop with honest last words; the person can say go on', async () => {
-  const w = new World((a) => (a.key.startsWith('last') ? 'I read the same page four times. The date is not on it.' : a.n > 4 ? 'The date is 4 May.' : [['web.read', { id: 'same' }]]))
+  const w = new World((a) => (a.key.startsWith('last') ? 'I read the same page four times. The date is not on it.' : a.n > 4 ? 'The date is not there.' : [['web.read', { id: 'same' }]]))
   const r = await w.run()
   assert.deepEqual(r, { state: 'stopped', why: 'going-in-circles', answer: 'I read the same page four times. The date is not on it.', place: 10 })
   assert.match(w.asks[2]!.last, /already did exactly this 1 time and got the same/)
   w.say('Look at page 3.')
-  assert.equal(done(await w.run()), 'The date is 4 May.')
+  assert.equal(done(await w.run()), 'The date is not there.')
   assert.deepEqual(w.shown, ['I read the same page four times. The date is not on it.'])
   assert.match(w.asks.at(-1)!.all, /date is not on it\.\nLook at page 3/)
   // Last words that claim too much, or none at all: the record speaks.
@@ -175,7 +175,7 @@ test('the form of a read is put right; a send goes to the person exactly as the 
 })
 
 test('finish: with other calls it waits, without words it asks for them, stuck is told as stuck', async () => {
-  const both = new World((a) => (a.n === 1 ? { text: 'Done.', calls: [['web.read', { id: '1' }], FIN] } : 'The page says 4 May.'))
+  const both = new World((a) => (a.n === 1 ? { text: 'Done.', calls: [['web.read', { id: '1' }], FIN] } : 'The page says 4 May.'), () => ({ ok: true, text: '4 May' }))
   assert.equal(done(await both.run()), 'The page says 4 May.')
   const mute = new World((a) => (a.n === 1 ? [FIN] : { text: 'Here it is.', calls: [FIN] }))
   assert.equal(done(await mute.run()), 'Here it is.')
@@ -186,8 +186,8 @@ test('finish: with other calls it waits, without words it asks for them, stuck i
 
 test('the reminder: what was asked and the limits, word for word, after every result and through a fold; the last word stays the last word', async () => {
   const pages = 30
-  const w = new World((a) => (a.key.startsWith('f') ? 'x' : a.n <= pages ? { text: 'what I noticed on it '.repeat(60), calls: [['files.read', { id: String(a.n) }]] } : 'The date is 5 May.'), (_n, a) => ({ text: big(Number(a.id)) }), { goal: 'Read these pages for me. Do not tell the client our own estimate.', contextTokens: 24_000 })
-  assert.equal(done(await w.run()), 'The date is 5 May.')
+  const w = new World((a) => (a.key.startsWith('f') ? 'x' : a.n <= pages ? { text: 'what I noticed on it '.repeat(60), calls: [['files.read', { id: String(a.n) }]] } : 'The date is on the last page.'), (_n, a) => ({ text: big(Number(a.id)) }), { goal: 'Read these pages for me. Do not tell the client our own estimate.', contextTokens: 24_000 })
+  assert.equal(done(await w.run()), 'The date is on the last page.')
   assert.ok(w.asks.some((a) => a.key.startsWith('f')), 'it folded')
   const turns = w.asks.filter((a) => a.key.startsWith('t'))
   assert.equal(turns[0]!.note, '', 'nothing to remind of yet')
@@ -346,7 +346,7 @@ const five = (name: string, args: Record<string, unknown>): Cover | undefined =>
 const reads = (...n: number[]): Array<[string, unknown]> => n.map((i) => ['files.read', { id: `f${i}` }])
 
 test('"I read all five" is checked: the coworker is told what it left out, reads it, and the count stands under the answer', async () => {
-  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : /What was not read/.test(a.last) ? reads(4, 5) : 'I read all five files. The road is 9 m wide.'), undefined, { goal: 'Read all the files and tell me the road width.' })
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : /What was not read/.test(a.last) ? reads(4, 5) : 'I read all five files. The road is 9 m wide.'), () => ({ ok: true, text: '9 m' }), { goal: 'Read all the files and tell me the road width.' })
   w.covers = five
   const r = await w.run()
   assert.equal(r.state, 'done')
@@ -357,7 +357,7 @@ test('"I read all five" is checked: the coworker is told what it left out, reads
 
 test('it may be right to leave files out: it is told once, and the person sees which ones', async () => {
   let told = 0
-  const w = new World((a) => { if (/What was not read/.test(a.last)) { told++; return 'The width is on plan 1: 9 m. I left 4 and 5 out, they are old.' } return a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : 'The road is 9 m wide.' }, undefined, { goal: 'Read every file. How wide is the road?' })
+  const w = new World((a) => { if (/What was not read/.test(a.last)) { told++; return 'The width is on plan 1: 9 m. I left 4 and 5 out, they are old.' } return a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : 'The road is 9 m wide.' }, () => ({ ok: true, text: '9 m' }), { goal: 'Read every file. How wide is the road?' })
   w.covers = five
   const r = await w.run()
   assert.equal(told, 1)
@@ -365,14 +365,14 @@ test('it may be right to leave files out: it is told once, and the person sees w
 })
 
 test('nobody asked for all of them: no count. A file the person attached is another matter, unless it was used', async () => {
-  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1) : '9 m.'), undefined, { goal: 'How wide is the road?' })
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1) : '9 m.'), () => ({ ok: true, text: '9 m' }), { goal: 'How wide is the road?' })
   w.covers = five
   assert.equal(((await w.run()) as { answer: string }).answer, '9 m.')
   const attached = { goal: 'How wide is the road?', files: [{ id: 'f1', name: 'plan 1.pdf' }, { id: 'f2', name: 'letterhead.docx' }] }
-  const w2 = new World((a) => (a.n === 1 ? [['files.make', { id: 'x', files: ['f2'] }]] : '9 m.'), undefined, attached)
+  const w2 = new World((a) => (a.n === 1 ? [['files.make', { id: 'x', files: ['f2'] }]] : 'Made.'), undefined, attached)
   w2.covers = five
-  assert.equal(((await w2.run()) as { answer: string }).answer, "9 m.\n\nForge's count: read 1 of 2 files in full. Not opened: plan 1.pdf.")
-  const w3 = new World((a) => (a.n === 1 ? reads(1, 2) : '9 m.'), undefined, attached)
+  assert.equal(((await w2.run()) as { answer: string }).answer, "Made.\n\nForge's count: read 1 of 2 files in full. Not opened: plan 1.pdf.")
+  const w3 = new World((a) => (a.n === 1 ? reads(1, 2) : '9 m.'), () => ({ ok: true, text: '9 m' }), attached)
   w3.covers = five
   assert.equal(((await w3.run()) as { answer: string }).answer, '9 m.')
 })
