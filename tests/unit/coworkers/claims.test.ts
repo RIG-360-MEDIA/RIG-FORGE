@@ -207,8 +207,8 @@ test('a reminder, a card on the board or a learned document is not a file, a mee
     // "Schedule" is also said of a reminder.
     assert.equal(kindOf('Schedule the reminder for Friday')!.holds(step), step === remind)
   }
-  // Small words of these three groups make no true sentence look false.
-  for (const s of ['I have updated it again.', 'I have changed it, so you can look at it later.']) ok(s, [ran('tasks.update', 'C')])
+  // Small words of these three groups raise no doubt about a true sentence, not even one the model is asked about.
+  for (const s of ['I have updated the tracker again.', 'I have corrected the leads, the rest can wait until later.']) assert.deepEqual(weighClaims(s, [ran('tasks.update', 'C')]), { wrong: [], open: [] }, s)
 })
 
 test('a watch is shown by the step that made it, and shows nothing else', () => {
