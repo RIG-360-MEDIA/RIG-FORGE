@@ -31,16 +31,18 @@ const shelf = { id: 'shelf', name: 'Shelf', actions: {
       if (!from) throw new NotDoneError('not-there')
       at[a.name] = a.to
       if (mode === 'lost') throw new Error('connection reset')
-      return { result: { from, to: a.to }, label: 'work', outsideText: false, proof: `Now in ${a.to}`, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: from } } }
+      return { result: { from, to: a.to }, label: 'work', outsideText: false, proof: `Now in ${a.to}`, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: from }, still: a.to } }
     },
+    changedSince: async (still, a) => (at[a.name] === still ? null : at[a.name] ? `it is in ${at[a.name]} now.` : 'it is not there any more.'),
     check: async (a) => ({ happened: at[a.name] === a.to ? 'yes' : 'no' }),
   }),
   make: defineAction({
     risk: 'C', args: z.strictObject({ name: z.string() }), summary: (a) => `Make ${a.name}`,
-    run: async (a) => { at[a.name] = 'A'; return { result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'drop', args: { name: a.name } } } },
+    run: async (a) => { at[a.name] = 'A'; return { result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'drop', args: { name: a.name }, still: 'A' } } },
   }),
-  drop: defineAction({ risk: 'X', args: z.strictObject({ name: z.string() }), summary: (a) => `Delete ${a.name}`, run: async (a) => { delete at[a.name]; return { result: { ok: true }, label: 'work', outsideText: false } } }),
-  post: defineAction({ risk: 'S', args: place, summary: (a) => `Send ${a.name}`, run: async (a) => ({ result: { ok: true }, label: 'work', outsideText: false, proof: 'Service\nnumber 18f3', undo: { tool: 'shelf', action: 'move', args: a } }) }),
+  drop: defineAction({ risk: 'X', args: z.strictObject({ name: z.string() }), summary: (a) => `Delete ${a.name}`, changedSince: async (still, a) => (at[a.name] === still ? null : 'it was moved.'), run: async (a) => { delete at[a.name]; return { result: { ok: true }, label: 'work', outsideText: false } } }),
+  post: defineAction({ risk: 'S', args: place, summary: (a) => `Send ${a.name}`, run: async (a) => ({ result: { ok: true }, label: 'work', outsideText: false, proof: 'Service\nnumber 18f3', undo: { tool: 'shelf', action: 'move', args: a, still: a.to } }) }),
+  free: defineAction({ risk: 'C', args: z.strictObject({ name: z.string() }), summary: (a) => `Free ${a.name}`, run: async (a) => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: 'A' } } }) }),
 } }
 const world = (script: Script, o = {}) => makeWorld(t, (h) => (h.coworker === 'aside' ? 'Move of the plan' : script(h)), { more: () => [shelf], lookAfterMs: [0], ...o })
 const start = (): void => { at = { plan: 'A' }; mode = 'ok' }
@@ -133,6 +135,68 @@ test('two presses at the same moment make one card', { skip }, async () => {
   assert.equal(new Set(got.map((g) => (g.ok ? g.id : g.why))).size, 1)
 })
 
+test('somebody changed it since: nothing is taken back, and the person reads what changed', { skip }, async () => {
+  for (const [now, words] of [['C', /Nothing was taken back, because it was changed since: it is in C now\./], [undefined, /it is not there any more/]] as const) {
+    const { w, jobId, done, now: when } = await moved()
+    const asked = await askUndo(t.db, asha, done.id, when())
+    assert.ok(asked.ok)
+    if (now) at.plan = now; else delete at.plan
+    await w.sayYes()
+    assert.equal(at.plan, now, 'the work of the other person stays')
+    const row = (await rows(jobId)).find((r) => r.id === asked.id)!
+    assert.deepEqual([row.status, row.reason], ['failed', 'changed-since'])
+    const view = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).job(asha, jobId))!
+    assert.match(JSON.stringify([view.steps, view.messages]), words)
+    assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'news' AND "text" ~ 'took this back'`, jobId)).length, 0, 'the coworker is not told that it was undone')
+  }
+})
+
+test('an undo can be taken back too: the change counts as done again, and can be undone once more', { skip }, async () => {
+  const { w, jobId, done, now } = await moved()
+  const first = await askUndo(t.db, asha, done.id, now())
+  assert.ok(first.ok)
+  await w.sayYes()
+  assert.equal(at.plan, 'A')
+  w.s.clock.ms += 1000
+  const back = await askUndo(t.db, asha, first.id, now())
+  assert.ok(back.ok)
+  await w.sayYes()
+  assert.equal(at.plan, 'B')
+  const news = await t.q<{ news: unknown }>(`SELECT "news" FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'news' ORDER BY "seq"`, jobId)
+  assert.deepEqual(news.map((n) => n.news), [{ step: 't1c0', state: 'failed', undone: true }, { step: 't1c0', state: 'done', again: true }])
+  const view = async () => (await new Desk({ db: t.db, now: () => w.s.clock.ms }).job(asha, jobId))!.steps.find((s) => s.id === done.id)!
+  assert.deepEqual([(await view()).canUndo, (await view()).undone], [true, false])
+  w.s.clock.ms += 1000
+  assert.ok((await askUndo(t.db, asha, done.id, now())).ok)
+  await w.sayYes()
+  assert.equal(at.plan, 'A')
+  assert.deepEqual([(await view()).canUndo, (await view()).undone], [false, true])
+})
+
+test('a card that ran out is no reason to have no Undo: a new one is made', { skip }, async () => {
+  const { w, jobId, done, now } = await moved()
+  const old = await askUndo(t.db, asha, done.id, now())
+  assert.ok(old.ok)
+  w.s.clock.ms += 25 * 3_600_000
+  const fresh = await askUndo(t.db, asha, done.id, now())
+  assert.ok(fresh.ok && fresh.id !== old.id)
+  assert.equal((await rows(jobId)).find((r) => r.id === old.id)!.status, 'expired')
+  await w.sayYes()
+  assert.equal(at.plan, 'A')
+})
+
+test('a tool whose undo does not look at what others changed gets no Undo at all', { skip }, async () => {
+  start()
+  const told: string[] = []
+  const w = await world((h) => (h.turn === 1 ? [['shelf.free', { name: 'plan' }]] : 'Freed.'))
+  ;(w.gate as unknown as { cfg: { oddResult: (tool: string, trouble: string) => void } }).cfg.oddResult = (tool, trouble) => { told.push(`${tool}: ${trouble}`) }
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  const s = await step(jobId, 'free')
+  assert.deepEqual([s.status, s.wayBack], ['done', null])
+  assert.match(told.join(), /shelf\.free: its undo does not look at what others changed since/)
+})
+
 test('what cannot be taken back: a send, a delete, a read, an old one, and one that did not happen', { skip }, async () => {
   start()
   const w = await world((h) => (h.turn === 1 ? [['shelf.post', { name: 'plan', to: 'x' }]] : h.turn === 2 ? [['shelf.move', { name: 'gone', to: 'B' }]] : 'End.'))
@@ -170,6 +234,7 @@ test('a senior named for this kind of change decides about taking it back too', 
     const asked = await askUndo(t.db, asha, done.id, now())
     assert.ok(asked.ok)
     assert.equal((await w.s.yes('firm-a', 'asha', [asked.id])).ok, false)
+    assert.deepEqual(await w.s.yes('firm-a', 'boss', [asked.id], { check: false }), { ok: false, why: 'check-needed' }, 'what a senior must agree to always needs their device')
     assert.equal((await w.s.yes('firm-a', 'boss', [asked.id])).ok, true)
     await w.gate.executeApproved('firm-a', asked.id)
     assert.equal(at.plan, 'A')
@@ -245,6 +310,9 @@ test('a job gets a short title once, from its own model; the person can change i
   const { jobId } = await w.job(LONG)
   await w.drain()
   assert.deepEqual(await titleOf(jobId), { title: 'Narrow doors, Kothrud clinic', titleBy: 'model' })
+  await say(t.db, asha, jobId, 'And the stairs?', new Date(w.s.clock.ms))
+  await w.drain()
+  assert.equal(asked, 1, 'one title for a talk')
   assert.equal(await rename(t.db, { orgId: 'firm-a', userId: 'ravi' }, jobId, 'Mine'), false)
   assert.equal(await rename(t.db, asha, jobId, ' \n '), false)
   assert.equal(await rename(t.db, asha, jobId, ' Stretcher\n doors '), true)
@@ -265,8 +333,9 @@ test('a bad title or no answer: the first words are the title, and the job is no
     assert.match(got.title!, /^Please read all the drawings of the Kothrud clinic/)
     assert.equal((await w.row(jobId)).status, 'done')
   }
-  const short = await makeWorld(t, (h) => { assert.notEqual(h.coworker, 'aside', 'a short request needs no model'); return 'ok' })
+  const short = await makeWorld(t, () => 'ok')
   const { jobId } = await short.job('Read the tender')
   await short.drain()
   assert.deepEqual(await titleOf(jobId), { title: 'Read the tender', titleBy: 'words' })
+  assert.equal(short.heard.filter((h) => h.coworker === 'aside').length, 0, 'a short request needs no model')
 })

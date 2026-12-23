@@ -211,7 +211,7 @@ test('the person writes while helpers work: the leader acts and answers at once,
     if (h.turn === 2) return [['team.stop', { coworker: 'w05' }]]
     return h.turn === 3 ? 'Nearly there. The tiles are off.' : `end ${/steel true/.test(h.all)}`
   })
-  const { jobId } = await w.job('Price the tower')
+  const { jobId } = await w.job('Price the tower', { maxSteps: 400 })
   const lent = (await job(jobId)).maxSteps
   // The leader, then the tiles helper, which waits for a yes. Then the message, while the steel helper begins.
   await run(w, 1)

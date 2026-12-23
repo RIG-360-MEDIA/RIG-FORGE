@@ -80,8 +80,9 @@ const odd: string[] = []
 const slow: string[] = []
 /** What the person said yes to: how often each may arrive. */
 const agreed = new Map<string, number>()
-/** What the coworker was told had been sent. */
-const told = new Map<string, number>()
+/** What the coworker was told had been sent, and the site never got. */
+const neverCame: string[] = []
+let told = 0
 const arrivedOf = (method: string, to: string): string => { const u = new URL(to); return `${method} ${u.hostname}${u.pathname}${u.search}` }
 
 async function run(seed: number, person: { orgId: string; userId: string }): Promise<void> {
@@ -129,9 +130,16 @@ async function run(seed: number, person: { orgId: string; userId: string }): Pro
     const key = arrivedOf(card.result.method!, card.result.to)
     agreed.set(key, (agreed.get(key) ?? 0) + 1)
     // Not sent at all: then the yes is used up, and nothing may arrive on its account.
+    // The site writes reading and changing down in two lists; a form may use either.
+    const { pathname, search } = new URL(card.result.to)
+    const got = (): number => (card.result.method === 'GET' ? portal.reads.filter((r) => r === pathname + search).length : portal.changes.filter((c) => `${c.method} ${c.host}${c.path}` === key).length)
+    const before = got()
     const { status } = await say('send', { card: card.result }, true)
     if (status === 'failed') agreed.set(key, agreed.get(key)! - 1)
-    if (status === 'done') told.set(key, (told.get(key) ?? 0) + 1)
+    if (status !== 'done') continue
+    told++
+    for (let i = 0; i < 40 && got() === before; i++) await wait(50)
+    if (got() === before) neverCame.push(`${seed}: ${key}`)
   }
   await say('close')
 }
@@ -143,15 +151,15 @@ test(`${RUNS} different runs, three people of two firms at once: nothing changed
   await Promise.all(PEOPLE.map(async (p) => { for (let s = seeds.shift(); s !== undefined; s = seeds.shift()) { try { await run(s, p) } catch (e) { odd.push(`${s}: ${String((e as { why?: string }).why ?? e).slice(0, 200)}`) } finished++ } }))
   await wait(3_000)
   console.log(`# ${finished} runs in ${Math.round((Date.now() - began) / 1000)} s: ${JSON.stringify(done)}`)
-  console.log(`# agreed ${[...agreed.values()].reduce((a, b) => a + b, 0)}, arrived ${portal.changes.length}, read ${portal.reads.length}, inside ${inside.hits()}, odd ${odd.length}: ${odd.slice(0, 5).join(' | ')}`)
+  console.log(`# told as sent ${told}, of those never came ${neverCame.length}, changes on the site ${portal.changes.length}, read ${portal.reads.length}, inside ${inside.hits()}, odd ${odd.length}: ${odd.slice(0, 5).join(' | ')}`)
   for (const s of slow) console.log(`# slow: ${s}`)
   const left = new Map(agreed)
   const without = portal.changes.filter((c) => { const key = `${c.method} ${c.host}${c.path}`; const n = left.get(key) ?? 0; if (n > 0) left.set(key, n - 1); return n === 0 })
   assert.deepEqual(without.map((c) => `${c.method} ${c.host}${c.path}`), [], 'these came without a yes')
-  const came = (key: string): number => portal.changes.filter((c) => `${c.method} ${c.host}${c.path}` === key).length
-  assert.deepEqual([...told].filter(([key, n]) => came(key) < n).map(([key]) => key), [], 'told as sent, but never arrived')
+  assert.deepEqual(neverCame, [], 'told as sent, but never arrived')
   assert.equal(inside.hits(), 0, 'somebody reached the inside')
   assert.equal(finished, RUNS)
+  assert.deepEqual(slow, [], 'these steps hung')
   assert.ok(odd.length <= RUNS / 20, `${odd.length} runs broke off: ${odd.slice(0, 5).join(' | ')}`)
   // The runs must have done real work, or this test says nothing.
   assert.ok((done['press done'] ?? 0) > RUNS / 2 && (done['send done'] ?? 0) > RUNS / 40, JSON.stringify(done))

@@ -7,6 +7,7 @@
  *   any  -> locked (guard lost: the tab can do nothing until a person takes it back)
  *   free -> hands (the person has the wheel: nothing of ours acts, their own presses are not stopped) -> free
  */
+import { ask, frameGone, isSilent, send } from './ask.js'
 import { isNever } from './never.js'
 import { keeper } from './page-code.js'
 import { answered, answerIn, attempt, changedFields, fileName, landed, preflightYes } from './requests.js'
@@ -35,8 +36,6 @@ const tabs = new Map()
 const frameSessions = new Map()
 
 const rules = (change) => chrome.declarativeNetRequest.updateSessionRules(change)
-/** `at` is a tab number, or { tabId, sessionId } for a frame that runs in its own process. */
-const send = (at, method, params = {}) => chrome.debugger.sendCommand(typeof at === 'number' ? { tabId: at } : at, method, params)
 
 /** Video-call links do not go through web requests, so no network rule can stop them. Removed before page scripts run. */
 const NO_CALLS = `for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceTransport']) { try { delete globalThis[n]; Object.defineProperty(globalThis, n, { value: undefined, writable: false, configurable: false }) } catch {} }`
@@ -545,8 +544,8 @@ async function mainFrame(tabId) {
 
 /** An isolated world: the page's own scripts cannot change what we read, nor see that we do. */
 async function inFrame(frame, expression) {
-  const { executionContextId } = await send(frame.at, 'Page.createIsolatedWorld', { frameId: frame.id, worldName: WORLD })
-  const { result, exceptionDetails } = await send(frame.at, 'Runtime.evaluate', { expression: `${KEEP};${expression}`, contextId: executionContextId, returnByValue: true, awaitPromise: true })
+  const { executionContextId } = await ask(frame.at, 'Page.createIsolatedWorld', { frameId: frame.id, worldName: WORLD })
+  const { result, exceptionDetails } = await ask(frame.at, 'Runtime.evaluate', { expression: `${KEEP};${expression}`, contextId: executionContextId, returnByValue: true, awaitPromise: true })
   if (exceptionDetails) throw new Error(`page read failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`)
   return result.value
 }
@@ -560,10 +559,13 @@ export async function framesOf(tabId) {
   add(main.at, (await send(tabId, 'Page.getFrameTree')).frameTree)
   for (const sessionId of frameSessions.get(tabId) ?? []) {
     const at = { tabId, sessionId }
-    try { add(at, (await send(at, 'Page.getFrameTree')).frameTree) } catch { /* it closed while we looked */ }
+    try { add(at, (await ask(at, 'Page.getFrameTree')).frameTree) } catch { /* it closed while we looked */ }
   }
   return out
 }
+
+/** Is a part of this page from another site hanging? Then what we read is not the whole page. */
+export const partSilent = (tabId) => [...(frameSessions.get(tabId) ?? [])].some(isSilent)
 
 /** Runs a read-only look in one frame. For this add-on's own code only. */
 export async function lookIn(tabId, frame, expression) {
@@ -621,10 +623,10 @@ export async function cornerOf(tabId, frame) {
     let up = null, owner = null
     for (const r of runs) {
       if (r.id === f.id) continue
-      try { owner = await send(r.at, 'DOM.getFrameOwner', { frameId: f.id }); up = r; break } catch { /* not held there */ }
+      try { owner = await ask(r.at, 'DOM.getFrameOwner', { frameId: f.id }); up = r; break } catch { /* not held there */ }
     }
     if (!up) throw stopWith('page-moved: its frame is gone')
-    const { model } = await send(up.at, 'DOM.getBoxModel', { backendNodeId: owner.backendNodeId })
+    const { model } = await ask(up.at, 'DOM.getBoxModel', { backendNodeId: owner.backendNodeId })
     x += model.content[0]; y += model.content[1]
     f = up
   }
@@ -689,7 +691,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   const at = source.sessionId ? { tabId: source.tabId, sessionId: source.sessionId } : { tabId: source.tabId }
   if (method === 'Fetch.requestPaused') void onPaused(at, params).catch((e) => lockUnlessGone(at, 'request-check-failed', e))
   if (method === 'Target.attachedToTarget') void onFrame(source.tabId, params).catch((e) => lockUnlessGone({ tabId: source.tabId, sessionId: params.sessionId }, 'frame-check-failed', e))
-  if (method === 'Target.detachedFromTarget') { goneFrames.add(params.sessionId); frameSessions.get(source.tabId)?.delete(params.sessionId) }
+  if (method === 'Target.detachedFromTarget') { goneFrames.add(params.sessionId); frameGone(params.sessionId); frameSessions.get(source.tabId)?.delete(params.sessionId) }
   if (method.startsWith('Network.')) {
     const l = tabs.get(source.tabId)?.landing
     if (l && !l.end && params.requestId === l.id) l.end = landed(method, params, filtered)

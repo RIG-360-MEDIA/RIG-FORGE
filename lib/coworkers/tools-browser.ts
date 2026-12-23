@@ -6,6 +6,7 @@
 import { z } from 'zod'
 
 import { siteProof } from './browser-proof'
+import { recipients } from './browser-typed'
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { all, list, maybe, T, YES } from './gives'
@@ -81,6 +82,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           refuse: (a) => refusePage(a.address) ?? (a.sendsTo ? refusePage(a.sendsTo) : null) ?? controlRefusal({ text: a.button }) ?? (Object.keys(a.values).some((l) => isSecret(l)) ? 'N02' : null),
           outsideFirm: () => true,
           told: (a) => a.values,
+          passingAfterNo: ['check'], toWhom: (a) => recipients(a.values),
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
           run: async (a, ctx) => {
             const { fresh, ...result } = await ask(sender, ctx, 'forms.submit', a, true, sent)

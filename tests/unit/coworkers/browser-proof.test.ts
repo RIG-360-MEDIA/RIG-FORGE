@@ -5,7 +5,7 @@ import { before, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { siteProof } from '../../../lib/coworkers/browser-proof'
-import { withoutTyped } from '../../../lib/coworkers/browser-typed'
+import { recipients, withoutTyped } from '../../../lib/coworkers/browser-typed'
 
 let newLines: (before: string, now: string, hosts: string[], most: number) => string
 before(async () => { newLines = ((await import(pathToFileURL(path.resolve('coworkers/extension/excerpt.js')).href)) as { newLines: typeof newLines }).newLines })
@@ -84,4 +84,13 @@ test('a field with what the coworker typed is no source for a figure; what the s
   assert.equal(withoutTyped(page, []), page)
   for (const odd of [null, 'text', 7, undefined]) assert.equal(withoutTyped(odd, ['7']), odd)
   assert.deepEqual(withoutTyped({ rows: [['7']] }, ['7']), { rows: [['7']] })
+})
+
+test('who a form goes to: only what stands in a field for the receiver, never the person’s own address', () => {
+  assert.deepEqual(recipients({ To: 'Ravi@X.example, meena@x.example', Cc: 'Ravi <ravi@x.example>', Text: 'write to boss@x.example' }), ['ravi@x.example', 'meena@x.example'])
+  // One phone, written in three ways.
+  assert.deepEqual(['+91 98765 43210', '098765-43210', '9876543210'].map((v) => recipients({ 'Recipient mobile *': v })), Array(3).fill(['9876543210']))
+  assert.deepEqual(recipients({ 'प्राप्तकर्ता:': 'ravi@x.example', Kisko: 'a@x.example' }), ['ravi@x.example', 'a@x.example'])
+  assert.deepEqual(recipients({ Email: 'asha@x.example', 'Your email': 'asha@x.example', Phone: '9876543210', From: '2026-12-01', To: '2026-12-24', 'Send to department': 'Roads', Total: '4500000000' }), [])
+  assert.deepEqual(recipients({}), [])
 })

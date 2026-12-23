@@ -99,6 +99,7 @@ async function readAll(s) {
     for (const k of ['password', 'code', 'robot', 'hiddenText', 'tooMany', 'tooLong']) sum[k] ||= r[k]
   }
   if (parts.join('\n').length > MAX_TEXT) sum.tooLong = true
+  sum.partSilent = guard.partSilent(s.tab)
   Object.assign(s, { items, text: parts.join('\n').slice(0, MAX_TEXT), address: head.address, title: head.title, sum, links: [...new Set(links)].slice(0, 400), hiddenFields })
 }
 

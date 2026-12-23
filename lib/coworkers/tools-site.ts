@@ -10,6 +10,7 @@ import { inside, named, PAGE, whereOf, type BrowserHands } from './browser-hands
 import { siteProof } from './browser-proof'
 import { keptRecipes } from './browser-recipes'
 import { siteOf } from './browser-steps'
+import { recipients } from './browser-typed'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { all, maybe, N, T, YES } from './gives'
@@ -24,11 +25,13 @@ const values = z.record(z.string().min(1).max(250), z.string().max(20_000)).refi
 
 const cardShape = z.strictObject({
   site: z.string().max(300), address: z.string().max(4000), account: z.string().max(100).nullable(), button: z.string().max(300), nth: z.number().int().min(0), method: z.string().max(10), to: z.string().max(8000),
-  values: z.record(z.string(), z.string()), files: z.array(z.strictObject({ field: z.string(), name: z.string(), bytes: z.number(), mark: z.string() })), hidden: z.string().max(100),
+  values: z.record(z.string(), z.string()), files: z.array(z.strictObject({ field: z.string(), name: z.string(), bytes: z.number(), mark: z.string() })),
 })
 /** What the person says yes to: read from the page by the program, never written by the model. */
 export type SiteCard = z.infer<typeof cardShape>
-interface SendArgs { page: string; n: number; name: string; card?: SiteCard }
+/** `hidden`: a mark of what the form holds out of sight. The person cannot judge it, so it stands beside the card. */
+interface SendArgs { page: string; n: number; name: string; card?: SiteCard; hidden?: string }
+const readyShape = cardShape.extend({ hidden: z.string().max(100) })
 
 const typedShape = seen.partial().extend({ page: z.string(), typed: z.array(z.string()), wrong: z.array(z.string()), changed: z.boolean(), sendsWhileTyping: z.boolean() })
 const tableShape = z.object({ columns: z.array(z.string()), rows: z.array(z.array(z.string())), from: z.number(), of: z.number() })
@@ -137,17 +140,21 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         refuse: (a) => controlRefusal({ text: a.name }) ?? (a.card ? (refusePage(a.card.address) ?? refusePage(a.card.to) ?? controlRefusal({ text: a.card.button }) ?? (Object.keys(a.card.values).some(isSecret) ? 'N02' : null)) : null),
         outsideFirm: () => true,
         outgoing: (a) => (a.card ? [{ kind: 'address', value: a.card.address }, ...Object.values(a.card.values).map((value) => ({ kind: 'message' as const, value }))] : []),
-        // The page has a new name after every look, and some sites give each form a new hidden number.
-        eachTime: [['page'], ['n'], ['card', 'hidden']],
+        // The page has a new name after every look, a button another number, and some sites give each form a new hidden one.
+        passing: ['page', 'n', 'hidden'],
+        toWhom: (a) => recipients(a.card?.values ?? {}),
         told: (a) => (a.card ? a.card.values : {}),
-        prepare: async (a, ctx) => ({ page: a.page, n: a.n, name: a.name, card: (await p.hands.ask(ctx, whereOf(a.page), 'site.ready', { page: inside(a.page), n: a.n, name: a.name }, cardShape)).value }),
+        prepare: async (a, ctx) => {
+          const { hidden, ...card } = (await p.hands.ask(ctx, whereOf(a.page), 'site.ready', { page: inside(a.page), n: a.n, name: a.name }, readyShape)).value
+          return { page: a.page, n: a.n, name: a.name, card, hidden }
+        },
         recheck: async (a, ctx) => {
-          try { return (await p.hands.ask(ctx, whereOf(a.page), 'site.same', { card: a.card }, z.object({ same: z.boolean() }))).value.same ? 'same' : 'changed' } catch (e) { if (e instanceof NotDoneError) return 'changed'; throw e }
+          try { return (await p.hands.ask(ctx, whereOf(a.page), 'site.same', { card: { ...a.card, hidden: a.hidden } }, z.object({ same: z.boolean() }))).value.same ? 'same' : 'changed' } catch (e) { if (e instanceof NotDoneError) return 'changed'; throw e }
         },
         run: async (a, ctx) => {
           if (!a.card) throw new NotDoneError('look-again')
           const where = whereOf(a.page)
-          const { value, personal } = await p.hands.ask(ctx, where, 'site.send', { card: a.card, most: see.room(ctx) }, seen.extend({ sent: z.literal(true), fresh: z.string().max(20_000).optional() }), { effect: true })
+          const { value, personal } = await p.hands.ask(ctx, where, 'site.send', { card: { ...a.card, hidden: a.hidden }, most: see.room(ctx) }, seen.extend({ sent: z.literal(true), fresh: z.string().max(20_000).optional() }), { effect: true })
           const proof = siteProof(value.fresh, value.said)
           // It is sent. A file that cannot be fetched afterwards must not turn that into "not sure".
           const out = await see.shown(ctx, where, value, personal, { sent: true }).catch(() => see.shown(ctx, where, { ...value, files: [], note: 'It was sent. A file the site gave could not be kept.' }, personal, { sent: true }))

@@ -110,11 +110,21 @@ test('after a no the same form is not put up again, also from a new look with ne
   assert.equal(portal.changes.length, 0)
 })
 
-test('the same form a second time is marked as a repeat', { skip, timeout: 120_000 }, async () => {
+test('the same form a second time is marked as a repeat, also when the site gave it a new hidden number', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
-  assert.equal((await w.yes(await sendOne(w, FORM))).status, 'done')
-  const again = await sendOne(w, FORM)
+  const form = (token: string): string => FORM.replace('<label>Firm', `<input type=hidden name=token value="${token}"><label>Firm`)
+  assert.equal((await w.yes(await sendOne(w, form('a1')))).status, 'done')
+  const again = await sendOne(w, form('b2'))
   assert.deepEqual([again.status, (await stored(again)).reason], ['waiting', 'repeat'])
+})
+
+test('a message form to somebody who already got one in this job: the card says so; for somebody else it does not', { skip, timeout: 120_000 }, async () => {
+  const w = await worker()
+  portal.setPage('/form', '<form method=post action="/save?via=form"><label>To <input name=to></label><label>Text <input name=text></label><button>Hand in</button></form>')
+  const write = async (To: string, Text: string): Promise<GateAnswer> => { await w.open('/form'); await w.type({ To, Text }); return w.send('Hand in') }
+  assert.equal((await w.yes(await write('ravi@x.example', 'one'))).status, 'done')
+  const reasons = [await write('Ravi@X.example', 'two'), await write('meena@x.example', 'one')].map(async (a) => (await stored(a)).reason)
+  assert.deepEqual(await Promise.all(reasons), ['same-person', 'send'])
 })
 
 test('a figure the coworker made up is named on the card, although it stands on the page after typing; one it read is not', { skip, timeout: 120_000 }, async () => {

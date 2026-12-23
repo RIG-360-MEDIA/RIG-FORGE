@@ -15,7 +15,7 @@ import { shortName, SHOWN_CHARS } from './words'
 const fileCame = z.object({ name: z.string(), size: z.number().optional(), key: z.string().optional(), why: z.string().optional() })
 export const seen = z.object({
   page: z.string().nullable(), address: z.string().default(''), title: z.string().default(''), text: z.string().default(''), next: z.number().nullable().default(null), size: z.number().default(0),
-  links: z.array(z.string()).default([]), rows: z.number().default(0), password: z.boolean().default(false), code: z.boolean().default(false), robot: z.boolean().default(false), hiddenText: z.boolean().default(false), tooMany: z.boolean().default(false), tooLong: z.boolean().default(false),
+  links: z.array(z.string()).default([]), rows: z.number().default(0), password: z.boolean().default(false), code: z.boolean().default(false), robot: z.boolean().default(false), hiddenText: z.boolean().default(false), partSilent: z.boolean().default(false), tooMany: z.boolean().default(false), tooLong: z.boolean().default(false),
   end: z.object({ from: z.number(), text: z.string() }).optional(), headings: z.array(z.object({ from: z.number(), title: z.string() })).optional(), more: z.number().optional(),
   files: z.array(fileCame).default([]), said: z.array(z.object({ type: z.string(), text: z.string() })).default([]), moved: z.boolean().optional(), fault: z.string().max(60).optional(), quietly: z.number().optional(), last: z.boolean().optional(), note: z.string().optional(),
   stopped: z.object({ button: z.string().optional(), n: z.number().nullable().optional(), why: z.string().optional() }).optional(),
@@ -75,6 +75,7 @@ export class SiteAnswers {
       s.moved === false && !s.stopped && s.files.length === 0 ? NOTHING_CHANGED : null,
       ...s.said.map((b) => `The page showed a box: "${b.text}"${b.type === 'prompt' ? ' It was closed without an answer.' : ''}`),
       s.hiddenText ? 'Some text here is hidden from people. It was left out.' : null,
+      s.partSilent ? 'One part of this page, from another site, does not answer. It is missing here.' : null,
       s.tooMany ? 'The page has more buttons and fields than are numbered.' : null,
       s.tooLong ? 'The page is so long that its last part could not be read at all. Search on it, or open a narrower page.' : null,
       s.note ?? null,
