@@ -81,6 +81,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           outsideFirm: () => true,
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
           run: async (a, ctx) => ({ result: await ask(sender, ctx, 'forms.submit', a, true, sent), label: 'private', outsideText: true }),
+          cannotCheck: 'A website does not say whether it got a form. The person can see it on the page, or by the email it sends.',
         }),
       },
     },

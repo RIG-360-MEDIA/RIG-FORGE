@@ -371,3 +371,19 @@ test('a limit the person typed just before a helper is asked reaches that helper
   const [kid] = await t.q<{ brought: { limits: string[] } }>(`SELECT * FROM "CoworkerJob" WHERE "parentJobId" = $1`, jobId)
   assert.deepEqual(kid!.brought.limits, ['Never phone the seller.'])
 })
+
+test('a limit taken back while a helper works is gone for that helper as well', { skip }, async () => {
+  let drop: () => Promise<void> = async () => {}
+  const slow = { id: 'slow', name: 'Slow', actions: { step: defineAction({ risk: 'R', args: z.strictObject({}), summary: () => 'slow', run: async () => { await drop(); return { result: { ok: true }, label: 'public', outsideText: false } } }) } }
+  const w = await makeWorld(t, (h) => (h.coworker === 'w04' ? (h.turn === 1 ? [['slow.step', {}]] : h.turn === 2 ? [['odd.look', {}]] : 'found') : h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'look' }]] : 'end'), { more: () => [slow] })
+  const { jobId } = await w.job('Find the steel price. Do not phone the seller. Never pay in advance.')
+  drop = async () => {
+    const all = await t.db.tx((q) => limitsOf(q, 'firm-a', jobId))
+    assert.ok((await dropLimit(t.db, asha, jobId, all.find((l) => /phone/.test(l.quote))!.id, new Date(w.s.clock.ms))).ok)
+  }
+  await w.drain()
+  assert.equal((await w.row(jobId)).status, 'done')
+  const note = w.heard.find((h) => h.coworker === 'w04' && h.turn === 3)!.note
+  assert.match(note, /- Never pay in advance\./)
+  assert.doesNotMatch(note, /- Do not phone the seller/)
+})

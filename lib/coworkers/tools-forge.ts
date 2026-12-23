@@ -8,7 +8,8 @@ import type { CoworkerDb } from './db'
 import { keep, shortName } from './files'
 import type { ForgeDoor } from './forge'
 import { all, ANY, FILE, list, maybe, N, T, YES } from './gives'
-import { defineAction, NotDoneError, type ToolDef, type ToolOutcome } from './tools'
+import { appeared, CLOCK_SLACK_MS } from './look-back'
+import { defineAction, NotDoneError, type LookContext, type ToolDef, type ToolOutcome } from './tools'
 
 const id = z.string().min(1).max(60)
 const label = z.string().min(1).max(200)
@@ -23,6 +24,10 @@ const WORDS: Record<string, string> = { TODO: 'to do', IN_PROGRESS: 'in progress
 const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as unknown
 /** Written by people of the firm. */
 const own = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
+
+/** Clocks of the worker and the database differ a little. */
+const from = (c: LookContext): Date => new Date(c.startedAt.getTime() - CLOCK_SLACK_MS)
+const dayOf = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null)
 
 const stage = z.strictObject({ group: z.string().max(80), name: z.string().max(160), rate: z.number().min(0).describe('Rupees per sq ft') })
 const fees = z.strictObject({
@@ -42,22 +47,27 @@ export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
         list: defineAction({ returns: list({ id: T, name: T, status: T, priority: T, deadline: maybe(T), leadName: maybe(T), taskProgress: all({ total: N, done: N, overdue: N }) }), risk: 'R', describe: 'Projects the person can see, with task progress.', args: z.strictObject({ status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']).nullable() }), summary: () => 'Look through projects', run: async (a, c) => own(await f.projects.list(c, a)) }),
         get: defineAction({ returns: all({ id: T, name: T, status: T, deadline: maybe(T), members: list({ id: T, name: T }), tasks: list({ id: T, title: T, status: T }) }), risk: 'R', describe: 'One project: team, tasks, deadline.', args: z.strictObject({ project: id }), summary: () => 'Read a project', run: async (a, c) => own(await f.projects.get(c, a.project)) }),
         health: defineAction({ returns: all({ name: T, score: ANY, signals: all({ openTickets: N, overdueTasks: N }) }), risk: 'R', describe: 'How a project is going: late tasks, open tickets, last activity.', args: z.strictObject({ project: id }), summary: () => 'Check how a project is going', run: async (a, c) => own(await f.projects.health(c, a.project)) }),
-        create: defineAction({ returns: all({ id: T, name: T }), risk: 'C', describe: 'Create a project. Admins only.', args: z.strictObject({ name: z.string().min(1).max(100), description: z.string().max(500), lead: person, members: z.array(person).max(30), priority, deadline: day.nullable() }), summary: (a) => `Create the project "${a.name}", led by ${a.lead.name}`, run: async (a, c) => own(await f.projects.create(c, a)) }),
+        create: defineAction({ returns: all({ id: T, name: T }), risk: 'C', describe: 'Create a project. Admins only.', args: z.strictObject({ name: z.string().min(1).max(100), description: z.string().max(500), lead: person, members: z.array(person).max(30), priority, deadline: day.nullable() }), summary: (a) => `Create the project "${a.name}", led by ${a.lead.name}`, run: async (a, c) => own(await f.projects.create(c, a)), check: async (a, c) => appeared(await f.look.newProject(c, a, from(c)), c) }),
         update: defineAction({
           returns: all({ id: T, name: T, updatedFields: z.array(T) }),
           risk: 'C', describe: 'Change a project. Give only what changes.', args: z.strictObject({ project, change: z.strictObject({ name: z.string().min(1).max(100).optional(), description: z.string().max(500).optional(), status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED']).optional(), priority: priority.optional(), deadline: day.optional(), lead: person.optional() }).refine((x) => Object.keys(x).length > 0, 'nothing to change') }),
           summary: (a) => `Change ${Object.keys(a.change).join(', ')} of "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.update(c, a)),
+          check: async (a, c) => {
+            const p = await f.look.project(c, a.project.id)
+            const is = { name: p?.name, description: p?.description ?? '', status: p?.status, priority: p?.priority, deadline: dayOf(p?.deadline) }
+            return appeared(p !== null && Object.entries(a.change).every(([k, v]) => (k === 'lead' ? p.leadId === (v as { id: string }).id : is[k as keyof typeof is] === v)), c)
+          },
         }),
-        'add-member': defineAction({ returns: all({ projectName: T, userName: T }), risk: 'C', describe: 'Add a person to a project.', args: z.strictObject({ project, person }), summary: (a) => `Add ${a.person.name} to "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.addMember(c, a)) }),
-        archive: defineAction({ returns: all({ id: T, archived: YES }), risk: 'X', describe: 'Archive a project. Admins only.', args: z.strictObject({ project }), summary: (a) => `Archive the project "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.archive(c, a)) }),
+        'add-member': defineAction({ returns: all({ projectName: T, userName: T }), risk: 'C', describe: 'Add a person to a project.', args: z.strictObject({ project, person }), summary: (a) => `Add ${a.person.name} to "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.addMember(c, a)), check: async (a, c) => appeared((await f.look.project(c, a.project.id))?.members.some((m) => m.userId === a.person.id) ?? false, c) }),
+        archive: defineAction({ returns: all({ id: T, archived: YES }), risk: 'X', describe: 'Archive a project. Admins only.', args: z.strictObject({ project }), summary: (a) => `Archive the project "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.projects.archive(c, a)), check: async (a, c) => { const p = await f.look.project(c, a.project.id); return appeared(p !== null && (p.status === 'ARCHIVED' || !p.isActive), c) } }),
       },
     },
     {
       id: 'tasks', name: 'Tasks',
       actions: {
         list: defineAction({ returns: list({ id: T, title: T, status: T, priority: T, dueDate: maybe(T), projectName: T, assigneeName: maybe(T), isOverdue: YES }), risk: 'R', describe: 'Tasks, soonest first. isOverdue marks late ones. `project` and `person` are ids or null.', args: z.strictObject({ project: id.nullable(), status: taskStatus.nullable(), person: id.nullable() }), summary: () => 'Look through tasks', run: async (a, c) => own(await f.tasks.list(c, a)) }),
-        create: defineAction({ returns: all({ id: T, title: T }), risk: 'C', describe: 'Create a task.', args: z.strictObject({ project, title: z.string().min(1).max(200), description: z.string().max(2000), person: person.nullable().describe('Who does it, or null'), due: day.nullable(), priority }), summary: (a) => `Create the task "${a.title}" in "${a.project.name}"${a.person ? ` for ${a.person.name}` : ''}`, place: (a) => a.project.id, run: async (a, c) => own(await f.tasks.create(c, a)) }),
-        status: defineAction({ returns: all({ id: T, status: T }), risk: 'C', describe: 'Mark a task as to do, in progress or done.', args: z.strictObject({ task: named('The task (name = its title)'), status: taskStatus }), summary: (a) => `Mark "${a.task.name}" as ${WORDS[a.status]}`, run: async (a, c) => own(await f.tasks.setStatus(c, a)) }),
+        create: defineAction({ returns: all({ id: T, title: T }), risk: 'C', describe: 'Create a task.', args: z.strictObject({ project, title: z.string().min(1).max(200), description: z.string().max(2000), person: person.nullable().describe('Who does it, or null'), due: day.nullable(), priority }), summary: (a) => `Create the task "${a.title}" in "${a.project.name}"${a.person ? ` for ${a.person.name}` : ''}`, place: (a) => a.project.id, run: async (a, c) => own(await f.tasks.create(c, a)), check: async (a, c) => appeared(await f.look.newTask(c, a, from(c)), c) }),
+        status: defineAction({ returns: all({ id: T, status: T }), risk: 'C', describe: 'Mark a task as to do, in progress or done.', args: z.strictObject({ task: named('The task (name = its title)'), status: taskStatus }), summary: (a) => `Mark "${a.task.name}" as ${WORDS[a.status]}`, run: async (a, c) => own(await f.tasks.setStatus(c, a)), check: async (a, c) => appeared((await f.look.task(c, a.task.id))?.status === a.status, c) }),
       },
     },
     { id: 'people', name: 'People', actions: { list: defineAction({ returns: list({ id: T, name: T, role: T, currentStatus: ANY }), risk: 'R', describe: 'People in the firm. `project` is an id or null.', args: z.strictObject({ words: z.string().max(100).nullable().describe('Part of a name, or null'), project: id.nullable() }), summary: () => 'Look through the team', run: async (a, c) => own(await f.people.list(c, a)) }) } },
@@ -65,7 +75,7 @@ export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
       id: 'tickets', name: 'Tickets',
       actions: {
         list: defineAction({ returns: list({ id: T, title: T, status: T, projectName: T, ageHours: N }), risk: 'R', describe: 'Help tickets.', args: z.strictObject({ project: id.nullable(), status: z.enum(['OPEN', 'ACCEPTED', 'COMPLETED', 'CANCELLED']).nullable() }), summary: () => 'Look through tickets', run: async (a, c) => own(await f.tickets.list(c, a)) }),
-        create: defineAction({ returns: all({ id: T, title: T }), risk: 'C', describe: 'Ask the team for help with a ticket.', args: z.strictObject({ project, title: z.string().min(5).max(200), description: z.string().min(20).max(4000) }), summary: (a) => `Create the ticket "${a.title}" in "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.tickets.create(c, a)) }),
+        create: defineAction({ returns: all({ id: T, title: T }), risk: 'C', describe: 'Ask the team for help with a ticket.', args: z.strictObject({ project, title: z.string().min(5).max(200), description: z.string().min(20).max(4000) }), summary: (a) => `Create the ticket "${a.title}" in "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.tickets.create(c, a)), check: async (a, c) => appeared(await f.look.newTicket(c, a, from(c)), c) }),
       },
     },
     { id: 'bylaws', name: 'Bylaws', actions: { search: defineAction({ returns: all({ matches: z.array(ANY) }), risk: 'R', describe: 'Search the firm’s bylaws and building codes. Give the full question with plot size and place.', args: z.strictObject({ question: z.string().min(3).max(500) }), summary: (a) => `Look in the bylaws: ${a.question}`, run: async (a, c) => ({ result: await f.bylaws.search(c, a.question), label: 'work', outsideText: true }) }) } },
@@ -79,14 +89,16 @@ export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
           risk: 'C', describe: 'Save a new draft proposal in Forge. It takes the next reference number. fees null = the firm’s standard rates.',
           args: z.strictObject({ client, projectType: z.string().min(1).max(80), location: z.string().min(1).max(120), disciplines: z.array(z.enum(['Architecture', 'Structural', 'MEP and fire safety', 'Interior'])).min(1), date: day.nullable(), fees: fees.nullable(), wording: z.strictObject({ subject: z.string().min(1).max(300), intro: z.string().max(4000), briefTitle: z.string().max(160), scopeSummary: z.array(z.string().max(200)).max(10), scope, exclusions: z.array(z.string().max(300)).max(20), closing: z.string().max(800) }) }),
           summary: (a) => `Save a draft ${a.projectType} proposal for ${a.client.name}`, run: async (a, c) => own(await f.proposals.create(c, a)),
+          check: async (a, c) => appeared(await f.look.newProposal(c, { client: a.client.name, projectType: a.projectType }, from(c)), c),
         }),
         edit: defineAction({
           returns: all({ id: T, refNo: T, status: T, seen: T, content: ANY }),
           risk: 'C', describe: 'Change a draft proposal. Give only the parts that change, each part in full. `seen` comes from proposals.read.',
           args: z.strictObject({ proposal, seen: z.string().max(40), change: z.strictObject({ client: client.optional(), subject: z.string().min(1).max(300).optional(), intro: z.string().max(4000).optional(), brief: z.strictObject({ title: z.string().max(160), scopeSummary: z.array(z.string().max(200)).max(10) }).optional(), scope: scope.optional(), closing: z.string().max(800).optional() }).refine((x) => Object.keys(x).length > 0, 'nothing to change') }),
           summary: (a) => `Change ${Object.keys(a.change).join(', ')} of proposal ${a.proposal.refNo}`, run: async (a, c) => own(await f.proposals.edit(c, a)),
+          check: async (a, c) => appeared(await f.look.hasEdit(c, a.proposal.id, a.change), c),
         }),
-        'mark-sent': defineAction({ returns: all({ id: T, refNo: T, status: T, seen: T, content: ANY }), risk: 'C', describe: 'Mark a proposal as sent, after it was sent. This does not send it.', args: z.strictObject({ proposal }), summary: (a) => `Mark proposal ${a.proposal.refNo} as sent`, run: async (a, c) => own(await f.proposals.markSent(c, a)) }),
+        'mark-sent': defineAction({ returns: all({ id: T, refNo: T, status: T, seen: T, content: ANY }), risk: 'C', describe: 'Mark a proposal as sent, after it was sent. This does not send it.', args: z.strictObject({ proposal }), summary: (a) => `Mark proposal ${a.proposal.refNo} as sent`, run: async (a, c) => own(await f.proposals.markSent(c, a)), check: async (a, c) => appeared((await f.look.proposal(c, a.proposal.id))?.status === 'SENT', c) }),
         pdf: defineAction({
           returns: FILE,
           risk: 'D', describe: 'Make the PDF of a proposal as a file in this job.', args: z.strictObject({ proposal }), summary: (a) => `Make the PDF of ${a.proposal.refNo}`,
@@ -105,7 +117,7 @@ export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
       actions: {
         list: defineAction({ returns: list({ id: T, name: T, group: YES, unread: N }), risk: 'R', describe: 'The person’s chats in Forge.', args: z.strictObject({}), summary: () => 'Look through your chats', run: async (_a, c) => own(await f.chats.list(c)) }),
         read: defineAction({ returns: list({ from: T, at: T, text: T }), risk: 'R', describe: 'The last 50 messages of one chat.', args: z.strictObject({ chat: id }), summary: () => 'Read a chat', run: async (a, c) => ({ result: await f.chats.read(c, a.chat), label: 'private', outsideText: true }) }),
-        send: defineAction({ returns: all({ sent: YES, to: T }), risk: 'S', describe: 'Send a message in Forge, as the person.', args: z.strictObject({ to: z.strictObject({ kind: z.enum(['person', 'group']), id, name: label }), text: z.string().min(1).max(5000) }), summary: (a) => `Send a Forge message to ${a.to.name}`, run: async (a, c) => own(await f.chats.send(c, a)) }),
+        send: defineAction({ returns: all({ sent: YES, to: T }), risk: 'S', describe: 'Send a message in Forge, as the person.', args: z.strictObject({ to: z.strictObject({ kind: z.enum(['person', 'group']), id, name: label }), text: z.string().min(1).max(5000) }), summary: (a) => `Send a Forge message to ${a.to.name}`, run: async (a, c) => own(await f.chats.send(c, a)), check: async (a, c) => appeared(await f.look.said(c, a.to, a.text, from(c)), c) }),
       },
     },
   ]

@@ -6,6 +6,7 @@ import { openFile } from './files'
 import { PLATFORMS, platformOf, type Picture, type SocialDoor } from './social'
 import type { Plugin, Plugins } from './plugins'
 import { all, list, N, T, YES } from './gives'
+import { appeared, inList, LIST_MAX, sameText, since } from './look-back'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const account = z.strictObject({ id: z.string().max(60), name: z.string().max(60) })
@@ -60,6 +61,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
           }
           return { result: { published: true, id: await o.social.publish(p, { text: a.text, link: a.link, picture }, c.signal) }, label: 'work', outsideText: false }
         },
+        check: async (a, c) => inList(await o.social.posts(await pick(c, a.account), LIST_MAX.posts, c.signal), LIST_MAX.posts, (x) => x.at, (x) => sameText(x.text, a.text), c),
       }),
       reply: defineAction({
         returns: all({ answered: YES, id: T }),
@@ -73,11 +75,14 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
           if (plain(found.text) !== plain(a.comment.text)) throw new NotDoneError('name-does-not-match')
           return { result: { answered: true, id: await o.social.reply(p, found.id, a.text, c.signal) }, label: 'work', outsideText: false }
         },
+        // Answers are not always listed with the comments, so not seeing one is no proof.
+        check: async (a, c) => { const p = await pick(c, a.account); const seen = (await o.social.comments(p, a.post.id, c.signal)).some((x) => sameText(x.text, a.text) && since(c, x.at)); return { happened: seen ? 'yes' : 'unknown' } },
       }),
       delete: defineAction({
         returns: all({ deleted: YES }),
         risk: 'X', describe: 'Delete a post for good.', args: z.strictObject({ account, post }), summary: (a) => `Delete a post on ${a.account.name}`, outsideFirm: () => true,
         run: async (a, c) => { const p = await pick(c, a.account); await o.social.remove(p, await thePost(p, a.post, c), c.signal); return { result: { deleted: true }, label: 'work', outsideText: false } },
+        check: async (a, c) => { const all = await o.social.posts(await pick(c, a.account), LIST_MAX.posts, c.signal); return all.some((x) => x.id === a.post.id) ? appeared(false, c) : all.length < LIST_MAX.posts ? { happened: 'yes' } : { happened: 'unknown' } },
       }),
     },
   }]

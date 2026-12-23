@@ -249,7 +249,7 @@ test('a fault is told in the tool’s own words, as data, without the key; a sen
   assert.equal((await j.act('added', 'send', { tool, action: 'place_order', details: { item: 'cement', bags: 5 } })).status, 'waiting')
   const s = await yes('firm-a')
   assert.equal(s.status, 'unsure')
-  assert.match(describe(s, { step: 't2c0', gateName: 'added.send', parameters: {}, canRead: true }), /Do not do it again\. Tell the person to check\.\nThe tool said:\n<data>\nDelivery date/)
+  assert.match(describe(s, { step: 't2c0', gateName: 'added.send', parameters: {}, canRead: true }), /Do not do it again\.[^\n]*tell the person to check\.\nThe tool said:\n<data>\nDelivery date/)
 })
 
 test('a tool that asks first: the answers go back in its own form, with its sealed note untouched; secrets are never passed on', { skip }, async () => {

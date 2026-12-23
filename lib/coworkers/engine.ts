@@ -28,7 +28,7 @@ export interface EngineTool {
   sideBySide?: boolean
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; more?: string; files?: readonly Thing[]; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed' }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 export interface EngineInput {
   instructions: string
@@ -119,7 +119,7 @@ class Run {
   private readonly given: string[]
   private lines: Line[] = []
   private watch = new ProgressWatch()
-  private readonly steps: Step[] = []
+  private steps: Step[] = []
   private plan: Plan | null = null
   private empty = 0
   /** The count of what was left unread, as told to the model. Told once: it may be right to leave it so. */
@@ -246,11 +246,13 @@ class Run {
   private async hear(place: number, answer: string | null): Promise<boolean> {
     const said = (await this.doors.hear?.(place, answer)) ?? []
     if (said.length === 0) return false
-    this.push(...said.map((s): Line => ({ m: { role: 'user', text: (s.from ? FROM_LEAD : '') + s.text + (s.more ?? '') + (s.at ? this.timeNote(s.at) : '') }, person: s.from === undefined })))
-    this.asked = [...this.asked, ...said.map((s) => s.text)]
-    this.cover.give(said.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
+    this.push(...said.map((s): Line => ({ m: { role: 'user', text: (s.from ? FROM_LEAD : '') + s.text + (s.more ?? '') + (s.at ? this.timeNote(s.at) : '') }, person: s.from === undefined && !s.news })))
+    const spoken = said.filter((s) => !s.news)
+    this.asked = [...this.asked, ...spoken.map((s) => s.text)]
+    this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
-      if (s.from) continue
+      if (s.news) this.steps = this.steps.map((x) => (x.step === s.news!.step && x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
+      if (s.from || s.news) continue
       if (s.drops?.length) this.limits = this.limits.filter((l) => !s.drops!.includes(l))
       else await this.learn(`w${place}${i > 0 ? `n${i}` : ''}`, s.text)
     }

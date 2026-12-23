@@ -88,6 +88,7 @@ export function appTools(sender: CommandSender): ToolDef[] {
         outsideFirm: () => true,
         outgoing: (a) => Object.values(a.filled).map((value) => ({ kind: 'message' as const, value })),
         run: async (a, ctx) => ({ result: await ask(sender, ctx, 'apps.press', a, true, z.object({ pressed: z.string() })), label: 'private', outsideText: false }),
+        cannotCheck: 'What a button did inside a program can only be seen in that program.',
       }),
     },
   }]

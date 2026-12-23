@@ -243,7 +243,7 @@ test('what was really read is counted by the program, also when helpers do the r
     const turn = ask.messages.filter((m) => m.role === 'assistant').length
     const last = ask.messages.filter((m) => !m.text.startsWith('Keep in mind.')).at(-1)!.text
     if (/head coworker/.test(ask.messages[0]!.text)) {
-      if (turn === 0) return reply('', ['team__ask', { coworker: 'w05', task: 'Read these', files: ['f1', 'f2'] }])
+      if (turn === 0) return reply('', ['team__ask', { coworker: 'w05', task: 'Read these', files: ['f1', 'f2', 'f3'] }])
       if (/What was not read/.test(last)) { seen.push(last); return reply('I read two. The third is old, so I left it.') }
       seen.push(last)
       return reply('I read all the files.')
@@ -266,4 +266,19 @@ test('what was really read is counted by the program, also when helpers do the r
   const missing = Array.from({ length: 5200 }, (_, i) => `w${i}`).filter((x) => !new RegExp(`(?<!\\w)${x}(?!\\d)`).test(all))
   assert.deepEqual(missing, [])
   assert.ok(seen.some((x) => /"read":\["short\.txt","long\.txt"\]/.test(x)), 'the head is told what its helper opened')
+})
+
+test('files a helper put to use without reading them are not "left out"', { skip }, async () => {
+  const page = async () => { const d = await PDFDocument.create(); d.addPage([200, 200]); return d.save() }
+  const [a, b] = [await put(asha, 'one.pdf', await page()), await put(asha, 'two.pdf', await page())]
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => {
+    const turn = ask.messages.filter((m) => m.role === 'assistant').length
+    if (/head coworker/.test(ask.messages[0]!.text)) return turn === 0 ? reply('', ['team__ask', { coworker: 'w05', task: 'Join these', files: ['f1', 'f2'] }]) : reply('Joined.')
+    return turn === 0 ? reply('', ['pdf__merge', { files: ['f1', 'f2'], name: 'Joined' }]) : reply('Joined.')
+  } })
+  const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (_j, e) => { throw e } })
+  const s = await desk.start(asha, { goal: 'Join these two', coworkerId: 'w01', modelId: 'qwen', files: [a, b] })
+  assert.ok(s.ok)
+  for (let i = 0; i < 20 && (await runner.runOne()); i++);
+  assert.equal((await desk.job(asha, s.id))!.answer, 'Joined.')
 })

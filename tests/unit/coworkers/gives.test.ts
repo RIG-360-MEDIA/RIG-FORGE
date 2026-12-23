@@ -55,3 +55,11 @@ test('a wrong form is seen, and more than was promised is fine', () => {
   assert.ok(!sum.safeParse({ answer: 2 }).success)
   assert.ok(z.toJSONSchema(sum))
 })
+
+test('everything that changes or sends can be looked up afterwards, or says in writing why not', () => {
+  const effects = names.map((n) => [n, registry.find(...(n.split('.') as [string, string]))!] as const).filter(([, d]) => ['C', 'S', 'X'].includes(d.risk) && !d.waitsForAnswer)
+  assert.ok(effects.length >= 30, `${effects.length}`)
+  assert.deepEqual(effects.filter(([, d]) => !d.check && !(d.cannotCheck && d.cannotCheck.length > 20)).map(([n]) => n), [])
+  assert.deepEqual(effects.filter(([, d]) => d.check && d.cannotCheck).map(([n]) => n), [], 'not both')
+  assert.deepEqual(effects.filter(([, d]) => d.cannotCheck).map(([n]) => n).sort(), ['added.change', 'added.remove', 'added.send', 'apps.press', 'forms.submit'], 'no quiet additions to this list')
+})

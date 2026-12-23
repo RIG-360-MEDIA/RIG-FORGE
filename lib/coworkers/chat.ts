@@ -96,7 +96,7 @@ export async function addMessage(q: Query, orgId: string, jobId: string, role: '
 }
 
 export async function unread(q: Query, orgId: string, jobId: string): Promise<boolean> {
-  return (await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" IS NULL LIMIT 1`, orgId, jobId)).length > 0
+  return (await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL LIMIT 1`, orgId, jobId)).length > 0
 }
 
 /**
@@ -110,12 +110,12 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     if (place > job.heard) {
       const fresh = await unread(q, orgId, jobId)
       if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, place)
-      if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" IS NULL`, orgId, jobId, place)
+      if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL`, orgId, jobId, place)
       if (fresh && answer) await addMessage(q, orgId, jobId, 'coworker', answer, place, now)
     }
-    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null }>(`SELECT "id", "text", "createdAt", "role", "drops" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
+    const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; news: { step: string | null; state: 'done' | 'failed' } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
-    for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
+    for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
     return out
   })
 }

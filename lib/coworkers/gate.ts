@@ -9,11 +9,12 @@ import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
+import { LOOK_AFTER_MS, newsText } from './look-back'
 import { appendRecord, cutText } from './record'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
-import { NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
+import { NotDoneError, ToolSaid, type ActionDef, type LookedBack, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
 export interface GateConfig {
   /** Told when a tool gave something else than it says it gives. The work goes on. */
@@ -25,6 +26,8 @@ export interface GateConfig {
   /** How long a waiting question stays open (B09). */
   approvalTtlMs?: number
   toolTimeoutMs?: number
+  /** When to look again at an action whose answer got lost (see look-back.ts). */
+  lookAfterMs?: readonly number[]
   /** Is this person still in the firm, with coworkers turned on? Asked before every step, so a leaver's jobs stop. */
   stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
   /** Each coworker has its own tools. Without this every coworker may use every tool (tests only). */
@@ -73,9 +76,14 @@ export interface JobRow {
 
 export interface ActionRow {
   cover?: Cover | null
+  told?: boolean
+  looks?: number
+  lookAt?: Date | null
+  clearedAt?: Date | null
   id: string
   organizationId: string
   jobId: string
+  requestKey: string
   tool: string
   action: string
   risk: Risk
@@ -100,6 +108,8 @@ export const DEFAULT_TOOL_TIMEOUT_MS = 2 * 60 * 1000
 const MAX_ARGS_CHARS = 256 * 1024
 const MAX_RESULT_CHARS = 1024 * 1024
 const MAX_SAID = 4000
+const LOOK_TIMEOUT_MS = 30_000
+const ENDED = ['done', 'failed', 'stopped']
 /** Actions may only start while a job is in one of these. */
 const REQUEST_STATES = ['planning', 'working']
 const EXECUTE_STATES = ['planning', 'working', 'waiting']
@@ -111,14 +121,33 @@ export class Gate {
   private readonly now: () => number
   private readonly approvalTtlMs: number
   private readonly toolTimeoutMs: number
+  private readonly lookAfter: readonly number[]
 
   constructor(private readonly cfg: GateConfig) {
     this.now = cfg.now ?? Date.now
     this.approvalTtlMs = cfg.approvalTtlMs ?? DEFAULT_APPROVAL_TTL_MS
     this.toolTimeoutMs = cfg.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS
+    this.lookAfter = cfg.lookAfterMs ?? LOOK_AFTER_MS
   }
 
   async request(req: GateRequest): Promise<GateAnswer> {
+    const answer = await this.decideAndRun(req)
+    return answer.status === 'unsure' ? this.tellUnsure(req.ticket, answer.actionId) : answer
+  }
+
+  /** From here on the coworker's talk says "not sure" at this place, also on a second run. What Forge finds out later comes as news. */
+  private async tellUnsure(ticket: string, actionId: string): Promise<GateAnswer> {
+    const t = verifyTicket(ticket, 'gate', this.cfg.keys, this.now())
+    return this.cfg.db.tx(async (q) => {
+      const a = t.ok ? await lockAction(q, t.claims.orgId, actionId) : null
+      if (!a) return refusal(actionId, 'not-found', 'That request no longer exists.')
+      if (a.status !== 'unsure') return answerOf(a)
+      await q(`UPDATE "CoworkerAction" SET "told" = true WHERE "organizationId" = $1 AND "id" = $2`, a.organizationId, a.id)
+      return answerOf({ ...a, told: true })
+    })
+  }
+
+  private async decideAndRun(req: GateRequest): Promise<GateAnswer> {
     const t = verifyTicket(req.ticket, 'gate', this.cfg.keys, this.now())
     if (!t.ok) return refusal(null, `ticket-${t.reason}`, 'This job is not signed in to Forge.')
     if (typeof req.requestKey !== 'string' || !/^[\w.:-]{1,200}$/.test(req.requestKey)) {
@@ -245,7 +274,11 @@ export class Gate {
       const said = err instanceof ToolSaid ? err : null
       const notDone = err instanceof NotDoneError || said?.happened === 'no' || !begun || !hasEffect(def.risk)
       const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : said ? (said.keep ? 'tool-asks' : 'tool-said') : 'tool-error'
-      return this.finish(action, job, notDone ? 'failed' : 'unsure', why, said ? { result: { said: said.said.slice(0, MAX_SAID), keep: said.keep }, label: 'private', outsideText: true } : null)
+      const ended = await this.finish(action, job, notDone ? 'failed' : 'unsure', why, said ? { result: { said: said.said.slice(0, MAX_SAID), keep: said.keep }, label: 'private', outsideText: true } : null)
+      if (ended.status !== 'unsure' || !def.check) return ended
+      // The first look is soon enough to wait for: then most coworkers never hear "not sure" at all.
+      await pause(this.lookAfter[0] ?? 0, outer)
+      return (await this.lookBack(job.organizationId, action.id, true)) ?? ended
     } finally {
       outer?.removeEventListener('abort', stop)
     }
@@ -289,6 +322,7 @@ export class Gate {
         await rememberKnown(q, orgId, job.id, outcome.known ?? [])
       }
       await setStatus(q, action, status, why, now, result)
+      if (status === 'unsure') await this.planLook(q, action, now)
       await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
       return answerOf({ ...action, status, reason: why, result, cover: outcome?.cover ?? null, finishedAt: now })
     })
@@ -299,12 +333,7 @@ export class Gate {
     if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
-    const off = await q(
-      `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3)) LIMIT 1`,
-      job.organizationId, tool, job.coworkerId,
-    )
-    return off.length > 0 ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
+    return (await this.switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
 
   private async refuseUnstored(c: TicketClaims, req: GateRequest, why: string, message: string): Promise<GateAnswer> {
@@ -338,6 +367,7 @@ export class Gate {
         if (!overdue && !lost) return
         const to = overdue ? 'expired' : hasEffect(a.risk) ? 'unsure' : 'failed'
         await setStatus(q, a, to, overdue ? 'expired' : 'interrupted', now)
+        if (to === 'unsure') await this.planLook(q, a, now)
         await appendRecord(q, { orgId, event: to, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: a.summary, contentHash: a.hash }, now)
         count[to] += 1
       })
@@ -361,11 +391,90 @@ export class Gate {
       for (const a of open) {
         const to = hasEffect(a.risk) ? 'unsure' : 'failed'
         await setStatus(q, a, to, 'interrupted', now)
+        if (to === 'unsure') await this.planLook(q, a, now)
         if (a.risk === 'R') await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
         await appendRecord(q, { orgId, event: to, jobId, actionId: a.id, actorId: 'gate', summary: `${a.summary} (interrupted)`, contentHash: a.hash }, now)
       }
       return open.length
     })
+  }
+
+  private async planLook(q: Query, a: Pick<ActionRow, 'organizationId' | 'id' | 'tool' | 'action'>, now: Date): Promise<void> {
+    if (!this.cfg.tools.find(a.tool, a.action)?.check) return
+    await q(`UPDATE "CoworkerAction" SET "looks" = 0, "lookAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, a.organizationId, a.id, new Date(now.getTime() + (this.lookAfter[0] ?? 0)).toISOString())
+  }
+
+  /** Everything that is due for another look, in all firms. Called by the worker. */
+  async lookAgain(): Promise<number> {
+    const due = await this.cfg.db.tx((q) => q<{ id: string; o: string }>(`SELECT "id","organizationId" AS o FROM "CoworkerAction" WHERE "lookAt" <= $1::timestamptz ORDER BY "lookAt","id" LIMIT 20`, new Date(this.now()).toISOString()))
+    let settled = 0
+    const broken: unknown[] = []
+    for (const d of due) {
+      try { if (await this.lookBack(d.o, d.id)) settled += 1 } catch (e) { broken.push(e) }
+    }
+    if (broken.length > 0) throw new AggregateError(broken, `${broken.length} looks failed`)
+    return settled
+  }
+
+  /** One look; null when it settled nothing. The next one is planned before this one begins, so a crash or a second worker costs one look and nothing more. */
+  private async lookBack(orgId: string, actionId: string, waitedHere = false): Promise<GateAnswer | null> {
+    const claim = await this.cfg.db.tx(async (q) => {
+      const now = new Date(this.now())
+      const a = await lockAction(q, orgId, actionId)
+      if (!a || a.status !== 'unsure' || !a.lookAt || (!waitedHere && a.lookAt > now)) return null
+      const looks = (a.looks ?? 0) + 1
+      const next = this.lookAfter[looks]
+      await q(`UPDATE "CoworkerAction" SET "looks" = $3::int, "lookAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId, looks, next === undefined ? null : new Date(now.getTime() + next).toISOString())
+      const [job] = await q<JobRow>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.jobId)
+      const def = this.cfg.tools.find(a.tool, a.action)
+      if (!job || !def?.check || !(await this.cfg.stillHere(q, orgId, job.userId)) || (await this.switchedOff(q, job, a.tool))) return null
+      return { a, job, check: def.check, last: next === undefined }
+    })
+    if (!claim) return null
+    const { a, job, check, last } = claim
+    const abort = new AbortController()
+    const seen = await withTimeout(LOOK_TIMEOUT_MS, abort, () => check(a.args, {
+      orgId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id, actionId, idempotencyKey: `${actionId}.look`, signal: abort.signal, startedAt: a.startedAt ?? new Date(this.now()), last,
+    })).catch((): LookedBack => ({ happened: 'unknown' }))
+    if (seen.happened === 'unknown') return null
+    return this.settle(orgId, a, seen.happened, seen.said)
+  }
+
+  private async settle(orgId: string, seen: ActionRow, happened: 'yes' | 'no' | 'part', said?: string): Promise<GateAnswer> {
+    return this.cfg.db.tx(async (q) => {
+      const now = new Date(this.now())
+      const job = (await lockJob(q, orgId, seen.jobId))!
+      const a = (await lockAction(q, orgId, seen.id))!
+      if (a.status !== 'unsure') return answerOf(a)
+      const [status, reason] = happened === 'no' ? (['failed', 'did-not-happen'] as const) : (['done', 'looked-again'] as const)
+      const text = newsText(a.requestKey, a.summary, happened, said)
+      // It ended when it ended: only what is known about it is new.
+      await setStatus(q, a, status, reason, a.finishedAt ?? now, a.told ? a.result : happened === 'no' ? null : { note: text })
+      await q(`UPDATE "CoworkerAction" SET "clearedAt" = $3::timestamptz, "lookAt" = NULL WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id, now.toISOString())
+      await appendRecord(q, { orgId, event: status, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: text, contentHash: a.hash }, now)
+      // Whoever was told "not sure" hears it. After a Stop nobody was told, but the person will want to know.
+      if (a.told || ENDED.includes(job.status)) await this.news(q, job, a, status, newsText(null, a.summary, happened, said), text, now)
+      return answerOf({ ...a, status, reason, result: a.told ? a.result : happened === 'no' ? null : { note: text }, clearedAt: now })
+    })
+  }
+
+  /** To the coworker that did it, if it still works, and else to the one that leads. The person reads it in the talk either way. */
+  private async news(q: Query, job: JobRow, a: ActionRow, state: 'done' | 'failed', forPerson: string, forCoworker: string, now: Date): Promise<void> {
+    const [root] = await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, job.organizationId, job.id)
+    const live = !ENDED.includes(job.status)
+    const add = (jobId: string, text: string, step: string | null): Promise<unknown> => q(
+      `INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,$6::jsonb)`,
+      randomUUID(), job.organizationId, jobId, text, now.toISOString(), JSON.stringify({ step, state }))
+    if (live || !root || root.id === job.id) await add(job.id, forCoworker, a.requestKey)
+    if (root && root.id !== job.id) await add(root.id, forPerson, null)
+  }
+
+  private async switchedOff(q: Query, job: JobRow, tool: string): Promise<boolean> {
+    return (await q(
+      `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
+         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3)) LIMIT 1`,
+      job.organizationId, tool, job.coworkerId,
+    )).length > 0
   }
 
   /** Asked by the runner before a job starts or goes on, so nothing is spent for someone who has left. */
@@ -418,6 +527,14 @@ function plainText(result: unknown): string {
   return readable(result)
 }
 
+/** Waits, but not for someone who has pressed Stop. */
+const pause = (ms: number, stop?: AbortSignal): Promise<void> => new Promise((done) => {
+  if (stop?.aborted) return done()
+  const timer = setTimeout(end, ms)
+  function end(): void { clearTimeout(timer); stop?.removeEventListener('abort', end); done() }
+  stop?.addEventListener('abort', end, { once: true })
+})
+
 class ToolTimeout extends Error {}
 
 async function withTimeout<T>(ms: number, abort: AbortController, fn: () => Promise<T>): Promise<T> {
@@ -445,7 +562,9 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
 
 const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
 
-function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'> & { cover?: Cover | null }): GateAnswer {
+function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null }): GateAnswer {
+  // What the coworker was told once stays so in its talk.
+  if (a.told && a.clearedAt) return answerOf({ ...a, status: 'unsure', clearedAt: null })
   const why = a.reason ?? a.status
   const ended = a.finishedAt ?? a.createdAt
   const at = ended ? { at: ended.toISOString() } : {}

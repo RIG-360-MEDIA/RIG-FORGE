@@ -36,6 +36,15 @@ export interface ToolOutcome {
   cover?: Cover
 }
 
+/** For looking back at an action whose answer got lost. */
+export interface LookContext extends ToolContext {
+  startedAt: Date
+  /** The last look: what still cannot be seen after this long did not happen. */
+  last: boolean
+}
+/** 'part': only some of several. `said`: one plain line, such as which ones are missing. */
+export interface LookedBack { happened: 'yes' | 'no' | 'part' | 'unknown'; said?: string }
+
 export interface OutgoingValue {
   kind: 'address' | 'search-words' | 'upload' | 'message'
   value: string
@@ -68,6 +77,9 @@ export interface ActionDef<A = unknown> {
   /** Looks again just before an approved action runs. 'changed' asks the person afresh. */
   recheck?: (args: A, ctx: ToolContext) => Promise<'same' | 'changed'>
   run: (args: A, ctx: ToolContext) => Promise<ToolOutcome>
+  /** Did it happen after all? Asked when the answer got lost. It only reads. Every C, S and X action has this, or says why not. */
+  check?: (args: A, ctx: LookContext) => Promise<LookedBack>
+  cannotCheck?: string
 }
 
 export interface ToolDef {

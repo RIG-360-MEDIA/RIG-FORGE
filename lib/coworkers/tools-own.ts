@@ -7,6 +7,7 @@ import type { Notes, NoteResult } from './notes'
 import type { Schedules } from './schedules'
 import { skillFor, type Skills } from './skills'
 import { all, list, maybe, T, YES } from './gives'
+import { appeared } from './look-back'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
 
@@ -50,6 +51,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             if (!(await o.notes.remove(c, n.id))) throw new NotDoneError('not-allowed')
             return mine({ forgotten: true })
           },
+          check: async (a, c) => appeared(!(await o.notes.list(c)).some((x) => x.id === a.note.id), c),
         }),
       },
     },
@@ -101,6 +103,8 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           args: z.strictObject({ name: z.string().min(1).max(40), does: z.string().min(1).max(160).describe('One line: what it does'), instructions: z.string().min(1).max(6000).describe('How it should work, what to check and when to ask'), tools: z.array(z.enum(GROUPS.map((g) => g.id) as [string, ...string[]])).max(GROUPS.length) }),
           summary: (a) => `Make the coworker ${a.name}: ${a.does}`,
           run: async (a, c) => { const r = await o.mates.save(c, a); if (!r.ok) throw new NotDoneError(r.why); return mine({ made: true, id: r.id }) },
+          // Two coworkers of one person may share a name, so the whole description must fit.
+          check: async (a, c) => appeared((await o.mates.list(c)).some((m) => m.name === a.name && m.does === a.does && m.instructions === a.instructions), c),
         }),
       },
     },
@@ -120,6 +124,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             if (!r.ok) throw new NotDoneError(r.why)
             return mine({ id: r.id, first: r.nextAt.toISOString() })
           },
+          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal && s.when === ruleInWords(a.rule)), c),
         }),
         pause: defineAction({
           returns: all({ paused: YES }),
@@ -131,6 +136,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
             await o.schedules.turn(c, s.id, false)
             return mine({ paused: true })
           },
+          check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status !== 'on', c),
         }),
       },
     },

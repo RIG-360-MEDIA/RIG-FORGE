@@ -16,6 +16,7 @@ import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from '.
 let t: TestDb
 let gate: Gate
 let approvals: Approvals
+let tools: ToolRegistry
 let closeForge = async (): Promise<void> => {}
 
 before(async () => {
@@ -28,7 +29,8 @@ before(async () => {
   const { forgeDoor } = await import('../../../lib/coworkers/forge')
   const { prisma } = await import('../../../lib/db')
   closeForge = () => prisma.$disconnect()
-  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(forgeTools(forgeDoor, t.db)), keys, mayUse, stillHere: staffOf(['firm-a', 'firm-b']) })
+  tools = new ToolRegistry(forgeTools(forgeDoor, t.db))
+  gate = new Gate({ oddResult, db: t.db, tools, keys, mayUse, stillHere: staffOf(['firm-a', 'firm-b']) })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify })
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, org, role] of [['asha', 'firm-a', 'ADMIN'], ['ravi', 'firm-a', 'EMPLOYEE'], ['mira', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN']]) {
@@ -55,7 +57,13 @@ const read = async <T = unknown>(u: string, what: string, args: unknown, o = {})
   assert.equal(a.status, 'done', `${what} ${JSON.stringify(a)}`)
   return (a as { result: T }).result
 }
-/** Asks, then the person says yes. */
+/** What Forge would say if the answer of this step had got lost. null: this person may not even look. */
+async function lookedUp(u: string, what: string, args: unknown, o: { projectId?: string }, startedAt: Date): Promise<string | null> {
+  const d = tools.find(...(what.split('.') as [string, string]))!
+  const c = { orgId: ORG[u]!, userId: u, projectId: o.projectId ?? null, coworkerId: '', jobId: '', actionId: '', idempotencyKey: '', signal: new AbortController().signal, startedAt, last: true }
+  return d.check!(d.args.parse(args) as never, c).then((r) => r.happened, () => null)
+}
+/** Asks, then the person says yes. Each time it is also looked up as if the answer had got lost: "no" before, "yes" after it was done, and no change when it failed. */
 async function yes(u: string, what: string, args: unknown, o = {}): Promise<GateAnswer> {
   const a = await act(u, what, args, o)
   assert.equal(a.status, 'waiting', `${what} must ask: ${JSON.stringify(a)}`)
@@ -64,7 +72,13 @@ async function yes(u: string, what: string, args: unknown, o = {}): Promise<Gate
   const items = [{ id, hash: row!.hash }]
   const s = await approvals.beginStepUp(ORG[u]!, u, items)
   assert.equal((await approvals.approve(ORG[u]!, u, items, { stepUpId: s.stepUpId, assertion: `signed:${u}:${s.challenge}` })).ok, true)
-  return gate.executeApproved(ORG[u]!, id)
+  const began = new Date()
+  const before = await lookedUp(u, what, args, o, began)
+  const end = await gate.executeApproved(ORG[u]!, id)
+  const after = await lookedUp(u, what, args, o, began)
+  assert.deepEqual([before, after], end.status === 'done' ? ['no', 'yes'] : [before, before], `${what} ${JSON.stringify(args)}`)
+  assert.notEqual(before, 'part')
+  return end
 }
 const said = async (p: Promise<GateAnswer>, why: RegExp): Promise<void> => { const a = await p; assert.equal(a.status, 'failed', JSON.stringify(a)); assert.match(JSON.stringify(a), why) }
 const count = async (table: string, where = 'true') => Number((await t.q<{ n: bigint }>(`SELECT count(*) AS n FROM "${table}" WHERE ${where}`))[0]!.n)

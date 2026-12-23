@@ -126,7 +126,7 @@ export function describe(a: GateAnswer, o: About): string {
   switch (a.status) {
     case 'done': return o.gateName.startsWith('person.') ? answered(a.result) : `Done (step ${o.step}).\n${asData(a.result, o)}`
     case 'failed': return `It did not work (${a.why}). Nothing was changed. ${nextMove(a.why)}${toolSaid(a.said)}`
-    case 'unsure': return `Forge cannot tell whether this happened. Do not do it again. Tell the person to check.${toolSaid(a.said)}`
+    case 'unsure': return `Forge cannot tell whether this happened. Do not do it again. If Forge finds out later, you will hear it. If you finish before that, tell the person to check.${toolSaid(a.said)}`
     case 'waiting': return 'Waiting for a yes.'
     case 'refused': return refused(a, o)
   }

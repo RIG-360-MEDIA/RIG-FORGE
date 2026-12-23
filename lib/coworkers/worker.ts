@@ -58,6 +58,7 @@ export class Worker {
       this.lastTidy = this.now()
       await this.guard('tidy', async () => this.cfg.tidy?.())
     }
+    await this.guard('look again', () => this.cfg.gate.lookAgain())
     const orgs = await this.guard('find firms', () =>
       this.cfg.db.tx((q) => q<{ o: string }>(`SELECT DISTINCT "organizationId" AS o FROM "CoworkerJob" WHERE "status" IN ('queued','working','waiting')`)),
     )

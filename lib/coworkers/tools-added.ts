@@ -43,6 +43,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
   const use = (risk: 'R' | 'C' | 'S' | 'X', describe: string): ActionDef<never> => defineAction<Use>({
     risk, describe, args, returns: all({ answer: T }), summary: (a) => `${a.tool.name}: ${a.action}`,
     outsideFirm: () => true, outgoing: (a) => leaves([a.details, a.answers ?? {}]).map((value) => ({ kind: 'message', value })),
+    ...(risk === 'R' ? {} : { cannotCheck: 'An added tool has no common way to ask what became of a request.' }),
     recheck: async (a, c) => pick(a, c, risk).then(() => 'same' as const, () => 'changed' as const),
     run: async (a, c) => {
       const { p, action } = await pick(a, c, risk)

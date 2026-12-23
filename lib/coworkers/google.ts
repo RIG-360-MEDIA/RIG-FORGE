@@ -12,6 +12,7 @@ import { getAuthorizedClient } from '@/lib/google/oauth'
 import { runWithOrg } from '@/lib/tenant-context'
 
 import { NotDoneError } from './tools'
+import { LIST_MAX } from './look-back'
 
 export interface GoogleWho { orgId: string; userId: string }
 export interface Busy { start: string; end: string }
@@ -38,12 +39,12 @@ const calendar = async (who: GoogleWho) => google.calendar({ version: 'v3', auth
 
 export const googleDoor = {
   mail: {
-    search: (w: GoogleWho, words: string) => use(w, 'mail', () => gmail.searchMessages(w.userId, { query: words, limit: 25 })),
+    search: (w: GoogleWho, words: string) => use(w, 'mail', () => gmail.searchMessages(w.userId, { query: words, limit: LIST_MAX.mail })),
     read: (w: GoogleWho, id: string) => use(w, 'mail', () => gmail.getMessage(w.userId, { messageId: id })),
     send: (w: GoogleWho, m: MailOut) => use(w, 'mail', () => gmail.sendMessage(w.userId, { to: m.to.join(', '), cc: m.cc.join(', ') || undefined, subject: m.subject, body: m.text, attachments: m.attachments })),
   },
   calendar: {
-    list: (w: GoogleWho, a: { from: string; to: string; words: string | null }) => use(w, 'calendar', () => gcal.listEvents(w.userId, { timeMin: a.from, timeMax: a.to, query: a.words ?? undefined, limit: 100 })),
+    list: (w: GoogleWho, a: { from: string; to: string; words: string | null }) => use(w, 'calendar', () => gcal.listEvents(w.userId, { timeMin: a.from, timeMax: a.to, query: a.words ?? undefined, limit: LIST_MAX.events })),
     /** Busy times, and whose calendar could not be seen: that is not the same as free. */
     busy: (w: GoogleWho, a: { from: string; to: string; people: string[] }) => use(w, 'calendar', async () => {
       const r = await (await calendar(w)).freebusy.query({ requestBody: { timeMin: a.from, timeMax: a.to, items: ['primary', ...a.people].map((id) => ({ id })) } })
@@ -63,7 +64,7 @@ export const googleDoor = {
   },
   contacts: { search: (w: GoogleWho, words: string) => use(w, 'contacts', () => contacts.searchContacts(w.userId, words, 20)) },
   drive: {
-    search: (w: GoogleWho, words: string) => use(w, 'drive', () => drive.searchDrive(w.userId, { query: words, limit: 30 })),
+    search: (w: GoogleWho, words: string) => use(w, 'drive', () => drive.searchDrive(w.userId, { query: words, limit: LIST_MAX.drive })),
     list: (w: GoogleWho, folder: string) => use(w, 'drive', () => drive.listFolder(w.userId, { folderId: folder } as drive.ListFolderArgs)),
     read: (w: GoogleWho, id: string) => use(w, 'drive', () => drive.getFile(w.userId, { fileId: id })),
     folder: (w: GoogleWho, a: { name: string; parent: string | null }) => use(w, 'drive', () => drive.createFolder(w.userId, { name: a.name, parentFolderId: a.parent ?? undefined })),

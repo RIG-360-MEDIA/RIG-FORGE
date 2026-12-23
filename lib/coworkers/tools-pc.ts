@@ -11,7 +11,8 @@ import type { CoworkerDb } from './db'
 import { keep, MAX_FILE, openFile, shortName } from './files'
 import type { CommandSender } from './link'
 import { all, FILE, list, N, T, YES } from './gives'
-import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
+import { appeared, several } from './look-back'
+import { defineAction, NotDoneError, type LookContext, type ToolContext, type ToolDef } from './tools'
 
 const PART = 512 * 1024
 const path = z.string().min(4).max(240).describe('Full path, such as C:\\Work\\plan.pdf')
@@ -30,6 +31,18 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
     throw new NotDoneError('unreadable-answer')
   }
   const look = { label: 'private' as const, outsideText: true }
+  const folderOf = (p: string): string => { const f = p.slice(0, p.lastIndexOf('\\')); return /^[a-z]:$/i.test(f) ? `${f}\\` : f }
+  /** What stands on the PC now at these places: null for nothing there. A folder that cannot be listed in full says nothing, so it throws. */
+  const at = async (ctx: LookContext, paths: readonly string[]): Promise<Array<{ bytes: number | null } | null>> => {
+    const there = new Map<string, { bytes: number | null }>()
+    for (const folder of new Set(paths.map(folderOf))) {
+      const r = await ask(ctx, 'pc.list', { folder }, false, listed)
+      for (const f of r.files) there.set(f.path.toLowerCase(), { bytes: f.bytes })
+      for (const d of r.folders) there.set(d.toLowerCase(), { bytes: null })
+      if (r.more && paths.some((p) => folderOf(p) === folder && !there.has(p.toLowerCase()))) throw new Error('folder-too-long-to-see')
+    }
+    return paths.map((p) => there.get(p.toLowerCase()) ?? null)
+  }
   const changed = { label: 'private' as const, outsideText: false }
   const seenFiles = (r: { files: ReadonlyArray<{ path: string }>; more: boolean }) => ({ listed: r.files.map((f) => ({ id: f.path, name: f.path.slice(f.path.lastIndexOf('\\') + 1) })), more: r.more })
   return [{
@@ -78,11 +91,13 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
           const sha256 = createHash('sha256').update(f.bytes).digest('hex')
           return { result: await ask(ctx, 'pc.save', { id, path: a.path, sha256 }, true, z.object({ saved: z.string(), bytes: z.number() })), ...changed }
         },
+        // Saving never replaces a file, so a file of that size at that place is this one.
+        check: async (a, ctx) => { const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.file)); return f ? appeared((await at(ctx, [a.path]))[0]?.bytes === f.bytes.length, ctx) : { happened: 'unknown' } },
       }),
-      copy: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.copy', a, true, manyDone), ...changed }) }),
-      move: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.move', a, true, manyDone), ...changed }) }),
-      folder: defineAction({ returns: all({ made: T }), risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, run: async (a, ctx) => ({ result: await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() })), ...changed }) }),
-      bin: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: z.strictObject({ files: z.array(z.strictObject({ path, seen })).min(1).max(100) }), summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.bin', a, true, manyDone), ...changed }) }),
+      copy: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'C', describe: 'Copy files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Copy ${a.files[0]!.from} to ${a.files[0]!.to}` : `Copy ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.copy', a, true, manyDone), ...changed }), check: async (a, ctx) => several(a.files.map((f) => f.to), (await at(ctx, a.files.map((f) => f.to))).map((x) => x !== null), ctx) }),
+      move: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'C', describe: 'Move or rename files on the PC. Put all of them in one call.', args: z.strictObject({ files: many }), summary: (a) => (a.files.length === 1 ? `Move ${a.files[0]!.from} to ${a.files[0]!.to}` : `Move ${a.files.length} files`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.move', a, true, manyDone), ...changed }), check: async (a, ctx) => { const [to, from] = [await at(ctx, a.files.map((f) => f.to)), await at(ctx, a.files.map((f) => f.from))]; return several(a.files.map((f) => f.from), to.map((x, i) => x !== null && from[i] === null), ctx) } }),
+      folder: defineAction({ returns: all({ made: T }), risk: 'C', describe: 'Make a new folder on the PC.', args: z.strictObject({ path }), summary: (a) => `Make the folder ${a.path}`, run: async (a, ctx) => ({ result: await ask(ctx, 'pc.folder', a, true, z.object({ made: z.string() })), ...changed }), check: async (a, ctx) => appeared((await at(ctx, [a.path]))[0] !== null, ctx) }),
+      bin: defineAction({ returns: all({ done: N, notDone: list({ number: N, why: T }) }), risk: 'X', describe: 'Put files in the Windows bin. Put all of them in one call.', args: z.strictObject({ files: z.array(z.strictObject({ path, seen })).min(1).max(100) }), summary: (a) => (a.files.length === 1 ? `Put ${a.files[0]!.path} in the bin` : `Put ${a.files.length} files in the bin`), run: async (a, ctx) => ({ result: await ask(ctx, 'pc.bin', a, true, manyDone), ...changed }), check: async (a, ctx) => several(a.files.map((f) => f.path), (await at(ctx, a.files.map((f) => f.path))).map((x) => x === null), ctx) }),
     },
   }]
 }

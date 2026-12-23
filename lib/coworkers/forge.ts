@@ -3,6 +3,8 @@
  * It calls Forge's own functions as the person who owns the job, inside that person's firm, so a coworker can never see
  * or change more than that person could on the page. The role is read fresh each time.
  */
+import { isDeepStrictEqual } from 'node:util'
+
 import type { Prisma } from '@prisma/client'
 
 import { buildBylawsTools } from '@/lib/assistant/tools/bylaws'
@@ -209,5 +211,35 @@ export const chatsOf = {
     return { sent: true, id: m.id, to: a.to.name }
   }),
 }
-export type ForgeDoor = { projects: typeof projectsOf; tasks: typeof tasksOf; people: typeof peopleOf; tickets: typeof ticketsOf; bylaws: typeof bylawsOf; proposals: typeof proposalsOf; payments: typeof paymentsOf; chats: typeof chatsOf }
-export const forgeDoor: ForgeDoor = { projects: projectsOf, tasks: tasksOf, people: peopleOf, tickets: ticketsOf, bylaws: bylawsOf, proposals: proposalsOf, payments: paymentsOf, chats: chatsOf }
+/** For a step whose answer got lost: what does Forge itself hold now? */
+export const lookOf = {
+  // Everything that tells two of them apart is compared: five people may each get a task with the same title.
+  newProject: (w: ForgeWho, a: { name: string; lead: Named }, after: Date) => as(w, async () => (await prisma.project.count({ where: { name: a.name, leadId: a.lead.id, createdAt: { gte: after } } })) > 0),
+  newTask: (w: ForgeWho, a: TaskNew, after: Date) => as(w, async (c) =>
+    (await prisma.task.count({ where: { title: a.title, projectId: inside(c, a.project.id), assigneeId: a.person?.id ?? null, dueDate: day(a.due) ?? null, createdAt: { gte: after } } })) > 0),
+  newTicket: (w: ForgeWho, a: { project: Named; title: string }, after: Date) => as(w, async (c) =>
+    (await prisma.ticket.count({ where: { title: a.title, projectId: inside(c, a.project.id), raisedById: c.userId, createdAt: { gte: after } } })) > 0),
+  project: (w: ForgeWho, id: string) => as(w, async (c) => prisma.project.findFirst({ where: { id: inside(c, id) }, select: { name: true, description: true, status: true, priority: true, deadline: true, leadId: true, isActive: true, members: { select: { userId: true } } } })),
+  task: (w: ForgeWho, id: string) => as(w, async () => prisma.task.findFirst({ where: { id }, select: { title: true, status: true } })),
+  proposal: (w: ForgeWho, id: string) => as(w, async (c) => { money(c, 'proposals'); return prisma.proposal.findFirst({ where: { id }, select: { status: true } }) }),
+  /** A change is in when making it once more would change nothing. */
+  hasEdit: (w: ForgeWho, id: string, change: Record<string, unknown>) => as(w, async (c) => {
+    money(c, 'proposals')
+    const now = (await prisma.proposal.findFirst({ where: { id }, select: { content: true } }))?.content as unknown as ProposalContent | undefined
+    if (!now) return false
+    const [with_, without] = [proposals.parseContent({ ...now, ...change }, now), proposals.parseContent(now, now)]
+    return typeof with_ !== 'string' && isDeepStrictEqual(JSON.parse(JSON.stringify(with_)), JSON.parse(JSON.stringify(without)))
+  }),
+  /** New proposals of this person since then, for a client and kind of project. */
+  newProposal: (w: ForgeWho, a: { client: string; projectType: string }, after: Date) => as(w, async (c) => {
+    money(c, 'proposals')
+    const rows = await prisma.proposal.findMany({ where: { createdById: c.userId, createdAt: { gte: after } }, select: { content: true }, take: 50 })
+    return rows.some((r) => { const x = r.content as unknown as ProposalContent; return x.client.name === a.client && x.projectType === a.projectType })
+  }),
+  /** Did this person send these words to that person or group since then? */
+  said: (w: ForgeWho, to: { kind: 'person' | 'group'; id: string }, text: string, after: Date) => as(w, async (c) =>
+    (await prisma.chatMessage.count({ where: { senderId: c.userId, content: text.trim(), createdAt: { gte: after }, ...(to.kind === 'group' ? { conversationId: to.id } : { conversation: { type: 'DIRECT', isForgie: false, members: { some: { userId: to.id } } } }) } })) > 0),
+}
+
+export type ForgeDoor = { look: typeof lookOf; projects: typeof projectsOf; tasks: typeof tasksOf; people: typeof peopleOf; tickets: typeof ticketsOf; bylaws: typeof bylawsOf; proposals: typeof proposalsOf; payments: typeof paymentsOf; chats: typeof chatsOf }
+export const forgeDoor: ForgeDoor = { look: lookOf, projects: projectsOf, tasks: tasksOf, people: peopleOf, tickets: ticketsOf, bylaws: bylawsOf, proposals: proposalsOf, payments: paymentsOf, chats: chatsOf }

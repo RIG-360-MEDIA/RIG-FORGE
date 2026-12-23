@@ -19,6 +19,8 @@ export type Script = (h: Heard) => Say | Promise<Say>
 const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'odd.order', 'odd.look']
 
 export interface WorldOptions {
+  /** When the gate looks again after a lost answer. The first wait is real time. */
+  lookAfterMs?: readonly number[]
   leaseMs?: number; perUser?: number; mayUse?: (c: string, t: string) => boolean
   /** More tools than the usual ones. */
   more?: (now: () => number) => ToolDef[]
@@ -49,7 +51,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const more = o.more?.(now) ?? []
   const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now), ...more])
   const drifted: string[] = []
-  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, lookAfterMs: o.lookAfterMs, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
   const door = new ModelDoor({
     db: t.db, keys, now, onDrift: (_job, key) => { drifted.push(key) },
     call: async (_m, ask, signal) => {

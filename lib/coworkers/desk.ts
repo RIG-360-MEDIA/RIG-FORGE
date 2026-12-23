@@ -94,11 +94,11 @@ export class Desk {
         who.orgId, id, who.userId,
       )
       const waiting = await waitingRows(q, who, id)
-      const said = await q<{ id: string; role: MessageView['role']; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, who.orgId, id)
+      const said = await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, who.orgId, id)
       return {
         files: await jobFiles(q, who.orgId, id),
         limits: await limitsOf(q, who.orgId, id),
-        messages: said.map((m) => ({ id: m.id, role: m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
+        messages: said.map((m) => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
         ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText, waiting: waiting.map((a) => card(a, nameOf)),
         steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool })),
       }
