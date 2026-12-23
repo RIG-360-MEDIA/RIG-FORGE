@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import { coworkerFor, namesFor } from './mates'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
@@ -110,6 +111,8 @@ export class Schedules {
     }
     const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz WHERE "id" = $1`, s.id, reason, new Date(now.getTime() + TRY_AGAIN_MS).toISOString(), due.toISOString())
     if (this.cfg.stillHere && !(await this.cfg.stillHere(q, s.organizationId, s.userId))) { await pause('person-left'); return false }
+    // Stopped by an admin: this turn is left out, the next one is tried again.
+    if (await isOff(q, s.organizationId, s.coworkerId, s.userId)) { await onward('switched-off', false); return false }
 
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
     if (last && OPEN.includes(last.status)) { await onward('last-one-still-open', false); return false }

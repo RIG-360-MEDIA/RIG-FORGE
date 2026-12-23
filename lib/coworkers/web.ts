@@ -19,6 +19,7 @@ import type { SpeechPlace } from './speech'
 import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
 import type { StillHere, Taken } from './calls'
+import { firmGoing } from './firm-leaves'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
@@ -83,6 +84,8 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
     const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechPlace() }
     try {
+      // While everything of a firm is being deleted nothing new may be written for it. Only the page about that still answers.
+      if (!request.nextUrl.pathname.startsWith('/api/coworkers/leave-firm') && (await db.tx((q) => firmGoing(q, orgId))) === 'deleting') return refused('firm-leaves')
       const out = await handler(c, body, ctx?.params ?? {}, request)
       const res = out instanceof Response ? (out as NextResponse) : successResponse(out)
       res.headers.set('cache-control', 'no-store')
