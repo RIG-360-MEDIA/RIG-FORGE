@@ -17,11 +17,10 @@ export const signInsOf = (c: Pick<Coworkers, 'db'>): SignIns => new SignIns({ db
 export function browserRoute<B>(schema: z.ZodType<B>, work: (v: BrowserView, who: Viewer, body: B) => Promise<unknown | null>): ReturnType<typeof route<B>> {
   return route<B>(async (c, body): Promise<NextResponse | unknown> => {
     const p = place()
-    if (!p) return refused('no-own-browser', 404)
     try {
-      return (await work(new BrowserView({ db: c.db, door: new BrowserDoor('web', p), signIns: signInsOf(c) }), { orgId: c.who.orgId, userId: c.who.userId }, body)) ?? refused('not-found', 404)
+      return (await work(new BrowserView({ db: c.db, door: p && new BrowserDoor('web', p), signIns: signInsOf(c) }), { orgId: c.who.orgId, userId: c.who.userId }, body)) ?? refused('not-found', 404)
     } catch (e) {
-      if (e instanceof BrowserDoorError) return refused(e.why, 409)
+      if (e instanceof BrowserDoorError) return refused(e.why, e.why === 'no-own-browser' ? 404 : 409)
       throw e
     }
   }, schema)

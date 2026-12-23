@@ -28,7 +28,8 @@ export function compare(before: string, now: string): 'same' | string[] | null {
   return fresh.length > 0 && fresh.length <= MOST_NEW && fresh.length * 3 <= lines.length ? fresh.map((l) => l.slice(0, 500)) : null
 }
 
-export const sameWords = (step: string): string => `Same as in step ${step}: nothing on it changed. The numbers there still hold. To read it again use results__read with step ${step}.`
+/** `whole`: the page was shown to its end. Of what was never shown nothing may be said. */
+export const sameWords = (step: string, whole: boolean): string => `Same as in step ${step}: ${whole ? 'nothing on it changed' : 'the part you saw has not changed; the rest was not compared'}. The numbers there still hold. To read it again use results__read with step ${step}.`
 
 /** The person's latest "done" to a request for help in this job. */
 export async function saidDone(q: Query, of: Of): Promise<string | null> {

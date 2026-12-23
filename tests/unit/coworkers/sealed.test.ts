@@ -23,13 +23,13 @@ const ALLOWED: Record<string, readonly string[]> = {
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
   'web.ts': ['@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
   // The coworker's own browser: signed tickets. The door itself goes out through outbound.ts like everyone else.
-  'browser-ticket.ts': ['node:crypto', 'zod'], 'browser-hands.ts': ['zod'], 'tools-site.ts': ['zod'], 'browser-view.ts': ['zod'], 'browser-signins.ts': ['node:crypto'],
+  'browser-ticket.ts': ['node:crypto', 'zod'], 'browser-hands.ts': ['zod'], 'tools-site.ts': ['zod'], 'browser-view.ts': ['zod'], 'browser-signins.ts': ['node:crypto'], 'browser-steps.ts': ['zod'], 'browser-recipes.ts': ['zod'], 'browser-answers.ts': ['zod'], 'tools-recipes.ts': ['zod'],
   // The only file that may open a connection: the model door and web tools go through its address checks.
   'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
 }
 /** Names that reach the world, run code from text, or read settings. */
 const REACH = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'eval', 'Function', 'require', 'process', 'globalThis', 'global'])
-const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'] }
+const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'], 'browser-web.ts': ['process'] }
 
 interface Facts { values: string[]; types: string[]; reach: string[]; dynamic: boolean }
 function read(file: string): Facts {
@@ -95,7 +95,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'browser-hands', 'tools-site', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'browser-hands', 'browser-answers', 'tools-site', 'tools-recipes', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

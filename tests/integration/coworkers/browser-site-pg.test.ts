@@ -3,15 +3,11 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
 
-import { BrowserHands } from '../../../lib/coworkers/browser-hands'
-import type { BrowserDoor } from '../../../lib/coworkers/browser-door'
-import { Gate, type GateAnswer } from '../../../lib/coworkers/gate'
-import type { TicketSubject } from '../../../lib/coworkers/ticket'
-import { siteTools } from '../../../lib/coworkers/tools-site'
-import { ToolRegistry } from '../../../lib/coworkers/tools'
+import { BrowserDoorError, type BrowserDoor } from '../../../lib/coworkers/browser-door'
 import { FORGE, OUTSIDE, startKit, type Kit } from '../../coworkers-lab/browser-kit'
 import { startPortal, type Portal } from '../../coworkers-lab/browser-portal'
-import { freshDatabase, keys, oddResult, setup, skip, type Setup, type TestDb } from './harness'
+import { closeAll, FORM, whyOf, worker as newWorker, type Shown } from './browser-world'
+import { freshDatabase, setup, skip, type TestDb } from './harness'
 
 let t: TestDb
 let kit: Kit
@@ -23,42 +19,11 @@ before(async () => {
   kit = await startKit((h) => (['tender.localhost', FORGE].includes(h) ? [OUTSIDE] : null))
 }, { timeout: 120_000 })
 after(async () => { if (skip) return; await kit.close(); portal.close(); await t.close() })
-const closers: Array<() => Promise<unknown>> = []
-afterEach(async () => { for (const c of closers.splice(0)) await c().catch(() => {}) })
+afterEach(closeAll)
 
-const noChrome = { send: async () => { throw new Error('the person’s Chrome was used') } } as never
-const FORM = '<p>Signed in as: Asha Rao</p><form method=post action="/save?via=form"><label>Firm <input name=firm></label><label>Paper <input type=file name=p></label><button>Hand in</button></form>'
 const at = (path: string): string => `http://tender.localhost:${portal.port}${path}`
-interface Shown { page: string; text: string; title: string; kind: string; notes: string[]; files?: Array<{ file?: string; name: string; bytes?: number; notKept?: string }>; sent?: boolean; wrong?: string[]; last?: boolean }
+const worker = (o: Parameters<typeof newWorker>[3] = {}) => newWorker(t, kit, portal, o)
 
-/** One coworker's job. It finds its numbers in the text, as a model does. */
-async function worker(o: { s?: Setup; over?: Partial<TicketSubject>; door?: BrowserDoor | null; lookAfterMs?: number[] } = {}) {
-  const s = o.s ?? (await setup(t))
-  s.clock.ms = Date.now()
-  const job = await s.job({ coworkerId: 'w02', ...o.over })
-  const gateWith = (door: BrowserDoor | null): Gate => new Gate({ db: t.db, keys, oddResult, stillHere: async (_q, _o, u) => !s.world.left.has(u), lookAfterMs: o.lookAfterMs ?? [10, 10], tools: new ToolRegistry(siteTools({ hands: new BrowserHands(door, noChrome), db: t.db, forgeHosts: [FORGE] })) })
-  let gate = gateWith(o.door === undefined ? kit.door : o.door)
-  closers.push(() => kit.run(job, 'site.close', { job: job.jobId }))
-  let step = 0
-  let now: Shown | null = null
-  const ask = async (action: string, args: unknown, key = `t${++step}c0`): Promise<GateAnswer> => {
-    const a = await gate.request({ ticket: s.ticket(job), tool: 'site', action, args, requestKey: key })
-    if (a.status === 'done' && (a.result as Shown).page) now = { ...(now ?? {}), ...(a.result as Shown) }
-    return a
-  }
-  const n = (name: string): number => { const m = new RegExp(`\\[(\\d+)(?: button)?\\] ${name}(?= ?(?:$|\\n|\\||\\[|\\())`).exec(now!.text); if (!m) throw new Error(`"${name}" is not on the page: ${now!.text.slice(0, 600)}`); return Number(m[1]) }
-  const good = async (action: string, args: unknown): Promise<Shown> => { const a = await ask(action, args); assert.equal(a.status, 'done', JSON.stringify(a)); return (a as { result: Shown }).result }
-  return {
-    s, job, ask, n, good, now: () => now!, step: () => `t${step}c0`, gate: () => gate, restart: (door: BrowserDoor | null = kit.door) => { gate = gateWith(door) },
-    open: (path: string) => good('open', { address: at(path) }),
-    press: (name: string) => good('press', { page: now!.page, n: n(name), name }),
-    type: (values: Record<string, string>) => good('type', { page: now!.page, values }),
-    send: (name: string) => ask('send', { page: now!.page, n: n(name), name }),
-    yes: async (a: GateAnswer) => { assert.equal(a.status, 'waiting', JSON.stringify(a)); const id = (a as { actionId: string }).actionId; assert.equal((await s.yes(job.orgId, job.userId, [id])).ok, true); return gate.executeApproved(job.orgId, id) },
-    row: async (id: string) => (await t.q<{ args: { card?: { values: Record<string, string>; account: string; site: string } }; summary: string; status: string }>(`SELECT "args","summary","status" FROM "CoworkerAction" WHERE "id" = $1`, id))[0]!,
-  }
-}
-const whyOf = (a: GateAnswer): string => ('why' in a ? a.why : a.status)
 
 test('from the first page to one approved send: nothing before the yes, once after it, and the card is what stands on the page', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
@@ -66,7 +31,7 @@ test('from the first page to one approved send: nothing before the yes, once aft
   portal.changes.length = 0
   await w.open('/tenders')
   assert.match((await w.press('Road repair 1')).text, /Tender T-100/)
-  assert.match((await w.good('back', { page: w.now().page })).text, /School roof 1/)
+  assert.equal((await w.good('back', { page: w.now().page })).sameAs, 't1c0')
   await w.open('/form')
   await w.type({ Firm: 'Rao & Sons' })
   const stopped = await w.press('Hand in')
@@ -194,7 +159,6 @@ test('an answer that gets lost: the browser program still knows, and nothing is 
   portal.setPage('/form', FORM)
   for (const lose of ['after', 'before'] as const) {
     portal.changes.length = 0
-    const { BrowserDoorError } = await import('../../../lib/coworkers/browser-door')
     const flaky = { json: async (who: never, path: string, c: { what?: string }, o: never) => { if (c.what === 'site.send') { if (lose === 'after') await kit.door.json(who, path, c, o); throw new BrowserDoorError('own-browser-away', true) } return kit.door.json(who, path, c, o) } } as unknown as BrowserDoor
     const w = await worker({ door: flaky })
     await w.open('/form')
@@ -207,4 +171,33 @@ test('an answer that gets lost: the browser program still knows, and nothing is 
 test('without an own browser it says so, and nothing is guessed', { skip, timeout: 30_000 }, async () => {
   const w = await worker({ door: null })
   assert.equal(whyOf(await w.ask('open', { address: at('/') })), 'own-browser-not-set-up')
+})
+
+test('the same page again is one line, and a page that changed a little begins with what is new', { skip, timeout: 120_000 }, async () => {
+  const w = await worker()
+  const list = (extra: string): string => `<h1>Tenders of the week</h1>${Array.from({ length: 30 }, (_, i) => `<p><a href="/tender/T-${100 + i}">Work number ${i}</a></p>`).join('')}${extra}`
+  portal.setPage('/week', list(''))
+  const first = await w.open('/week')
+  assert.match(first.text, /Work number 29/)
+  const again = await w.open('/week')
+  assert.deepEqual([again.sameAs, again.text.length < 200, /Work number/.test(again.text)], ['t1c0', true, false])
+  // The numbers of the first look still hold on the page's new name.
+  const n = Number(/\[(\d+)\] Work number 3\n/.exec(first.text)![1])
+  assert.match((await w.good('press', { page: again.page, n, name: 'Work number 3' })).text, /Tender T-103/)
+  portal.setPage('/week', list('<p>New today: Bridge over the canal</p>'))
+  const more = await w.open('/week')
+  assert.deepEqual(more.newSince, { step: 't1c0', lines: ['New today: Bridge over the canal'] })
+  assert.match(more.text, /Work number 29[^]*Bridge over the canal/)
+  assert.ok(JSON.stringify(more).indexOf('newSince') < JSON.stringify(more).indexOf('"text"'), 'what is new comes first')
+  // A long page of which only the first part was shown: nothing is claimed about the rest.
+  const long = (end: string): string => `<h1>Long</h1>${'<p>The same words in every line of this long page.</p>'.repeat(1_200)}<p>${end}</p>`
+  portal.setPage('/long', long('old end'))
+  await w.open('/long')
+  portal.setPage('/long', long('new end'))
+  assert.match((await w.open('/long')).text, /the rest was not compared/)
+  portal.setPage('/week', '<h1>Something else</h1><p>All new words here</p>')
+  const other = await w.open('/week')
+  assert.deepEqual([other.newSince, other.sameAs], [undefined, undefined])
+  // Another job knows nothing of it.
+  assert.equal((await (await worker()).open('/week')).sameAs, undefined)
 })

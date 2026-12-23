@@ -26,9 +26,14 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   const r = readSettings(good)
   assert.ok(r.ok)
   assert.deepEqual([r.settings.orgIds, r.settings.atOnce, r.settings.searchUrl, r.settings.modelKey('open-ai'), r.settings.modelKey('nope'), r.settings.modelKey('../X')], [['a', 'b'], 4, null, 'model-key', null, null])
+  assert.deepEqual([r.settings.browserUrl, r.settings.signInSecret], [null, ''], 'without its settings there is no own browser and no kept sign-in')
+  const withBrowser = readSettings({ ...good, COWORKERS_BROWSER_URL: 'https://browser.test:9000', FIELD_ENCRYPTION_KEY: 'x'.repeat(32) })
+  assert.ok(withBrowser.ok)
+  assert.deepEqual([withBrowser.settings.browserUrl, withBrowser.settings.signInSecret.length], ['https://browser.test:9000', 32])
   const wrong: Array<[string, string]> = [
     ['DATABASE_URL', ''], ['COWORKERS_ORG_IDS', ' , '], ['COWORKERS_FORGE_HOSTS', ''], ['COWORKERS_TICKET_KEY', `k1:${Buffer.from('short-secret').toString('base64')}`], ['COWORKERS_TICKET_KEYS_OLD', 'bad'],
     ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
+    ['COWORKERS_BROWSER_URL', 'browser.test:9000'], ['COWORKERS_BROWSER_URL', 'https://someone@browser.test'], ['COWORKERS_BROWSER_URL', 'https://browser.test/path'],
   ]
   for (const [name, value] of wrong) {
     const got = readSettings({ ...good, [name]: value })
