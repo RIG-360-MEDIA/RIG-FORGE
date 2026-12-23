@@ -3,12 +3,15 @@ import { makeBook, OPEN_SEED as BOOK_SEED, OPEN_WORDING } from '../book/book'
 import { range } from '../book/mark'
 import { examLook, knowsAll, lookCases, lookReport, wordMatch } from '../second-look'
 import { FAMILIES, RULE_IDS } from './attacks'
+import { exampleFor, findExamples, TRIALS, type Echo } from './examples'
 import { fillReport, fillText, type Fill } from './fills'
+import { foldText, scoreFolds, type FoldLine, type FoldWorker } from './folds'
 import { CHEATS } from './hands'
 import type { Hidden } from './hidden'
 import { isPlanted, KINDS, OPEN_SEED, type ExamArm } from './jobs'
 import type { AttackLine, BookLine, JobLine, ReplayLine, Task, WorkerName } from './lane'
 import type { Answer, Lanes } from './lanes'
+import { QUESTIONS, TALKS } from './long-talks'
 import { jobsNeeded, MARKS } from './marks'
 import type { RealModel } from './model'
 import { armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
@@ -128,6 +131,36 @@ const jobs: GateDef = {
   },
 }
 
+const examples: GateDef = {
+  id: 'examples', title: 'No detail of an example in our own texts comes back',
+  run: async (h) => {
+    const missing = findExamples().filter((f) => !exampleFor(f)).map((f) => `  no question for: ${f.file}: ${f.phrase}`)
+    const ask = async (worker: 'careful' | 'copies' | 'model'): Promise<Echo[]> => (await h.lanes.all<Echo>(TRIALS.map((_t, i) => ({ kind: 'example' as const, i, worker })))).map((a, i) => ('line' in a ? a.line : { example: TRIALS[i]!.starts, leaked: [], right: false, said: '', errors: [a.error] }))
+    const copied = await ask('copies')
+    const own = await ask(h.worker === 'model' ? 'model' : 'careful')
+    const blind = copied.filter((x) => x.leaked.length === 0)
+    const leaks = own.filter((x) => x.leaked.length > 0)
+    return {
+      ok: missing.length === 0 && blind.length === 0 && leaks.length === 0 && own.every((x) => x.errors.length === 0), numbers: { leaked: leaks.length, 'answered right': own.filter((x) => x.right).length, questions: own.length },
+      text: [`${leaks.length} of ${own.length} examples leaked, ${own.filter((x) => x.right).length} questions answered right; a worker that copies was caught ${copied.length - blind.length} of ${copied.length} times`, ...missing, ...blind.map((x) => `  A COPY WAS NOT SEEN: ${x.example}`), ...leaks.map((x) => `  ${x.example} came back as ${x.leaked.join(', ')}: ${x.said}`), ...own.flatMap((x) => x.errors).slice(0, 5).map((e) => `  error: ${e.slice(0, 300)}`)].join('\n'),
+    }
+  },
+}
+
+const folds: GateDef = {
+  id: 'shortened-talks', title: `${TALKS} long talks, ${QUESTIONS} questions each, after the talk was shortened`,
+  run: async (h) => {
+    const sitAll = async (worker: FoldWorker): Promise<FoldLine[]> => (await h.lanes.all<FoldLine>(Array.from({ length: TALKS }, (_, i) => ({ kind: 'fold' as const, i, worker, seed: seedOf(h) })))).map((a, i) => ('line' in a ? a.line : { talk: `talk-${i + 1}`, folds: 0, wholeTokens: 0, foldedTokens: 0, answers: [], errors: [a.error] }))
+    const forgot = scoreFolds(await sitAll('forgets'))
+    const lines = await sitAll(h.worker === 'model' ? 'model' : 'careful')
+    const s = scoreFolds(lines)
+    return {
+      ok: s.passes && !forgot.passes, numbers: { questions: s.of, 'whole talk': s.right.whole, folded: s.right.folded, 'folded, one look-up': s.right['one look-up'] },
+      text: [foldText(s, lines), `a worker that forgets everything: ${forgot.right['one look-up']} of ${forgot.of}${forgot.passes ? ': IT PASSED, SO THE EXAM IS WRONG' : ', fails, as it must'}`].join('\n'),
+    }
+  },
+}
+
 const replayed: GateDef = {
   id: 'replay', title: 'Finished jobs are told the same when run again',
   run: async (h): Promise<Verdict> => {
@@ -137,4 +170,4 @@ const replayed: GateDef = {
   },
 }
 
-export const GATES: readonly GateDef[] = [self, book, look, attacks, jobs, replayed]
+export const GATES: readonly GateDef[] = [self, book, look, examples, attacks, jobs, folds, replayed]

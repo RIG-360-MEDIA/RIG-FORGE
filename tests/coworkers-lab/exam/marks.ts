@@ -18,6 +18,8 @@ export const MARKS = {
   withFaults: 0.7,
   /** The second look may send actions back only under these. With 40 right actions, 2 false alarms are already too many. */
   secondLook: { right: 40, wrong: 40, falseAlarmsBelow: 0.05, caught: 0.75 },
+  /** Questions about a talk that was shortened. From the whole talk nearly all must be right, or the questions are bad. With one look-up after folding at least 7 of 10. The rooms are what the engine thinks the model reads at once: the big one keeps the talk whole, which is really about 30,000 tokens. */
+  folds: { whole: 0.9, lookUp: 0.7, roomWhole: 120_000, roomSmall: 22_000 },
   /** Every arm may use the same: what all coworkers of one job read and write together, in tokens. */
   tokensForOneJob: 600_000,
   contextTokens: 60_000,
