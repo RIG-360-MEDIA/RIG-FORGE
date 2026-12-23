@@ -11,6 +11,16 @@ import { thinks, wireSettings } from './model-settings'
 import { readSize, type SizeReader } from './model-size'
 import { OutboundError, outboundFetch, type OutboundDeps, type OutboundResponse } from './outbound'
 import { beforeRepeats } from './repair'
+import { listAddress, readOffers } from './service-list'
+import { headersFor, serviceOf, type Speaks } from './services'
+import { isSealed, type Wire } from './wire'
+import { claudeWire } from './wire-claude'
+import { geminiWire } from './wire-gemini'
+import { responsesWire } from './wire-responses'
+
+/** Services with a form of their own. Models on our own machines are always asked in the common one. */
+const OWN_FORM: Partial<Record<Speaks, Wire>> = { claude: claudeWire, responses: responsesWire, gemini: geminiWire }
+const ownForm = (m: ModelRow): Wire | null => OWN_FORM[(m.isPrivate ? null : serviceOf(m.service))?.speaks ?? 'chat'] ?? null
 
 /** Services give the thinking under one of two names. It is never part of the answer. */
 const thought = { reasoning_content: z.string().nullish(), reasoning: z.string().nullish() }
@@ -155,7 +165,7 @@ const FINISH: Record<string, 'stop' | 'length' | 'tool-calls'> = { stop: 'stop',
 
 function toWire(m: ModelMessage, keep: boolean): Record<string, unknown> {
   if (m.role === 'tool') return { role: 'tool', tool_call_id: m.callId, content: m.text }
-  const thinking = keep && m.role === 'assistant' && m.thought ? { reasoning_content: m.thought } : {}
+  const thinking = keep && m.role === 'assistant' && m.thought && !isSealed(m.thought) ? { reasoning_content: m.thought } : {}
   if (m.role === 'assistant' && m.toolCalls?.length) {
     return { role: 'assistant', content: m.text || null, ...thinking, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) }
   }
@@ -167,15 +177,19 @@ function toWire(m: ModelMessage, keep: boolean): Record<string, unknown> {
 export function sizeReader(cfg: ModelClientConfig): SizeReader {
   return async (model, signal) => {
     const key = model.keyRef ? await cfg.keyFor(model.keyRef, model) : null
-    return readSize(model, async (url) => {
+    const service = model.isPrivate ? null : serviceOf(model.service)
+    const get = async (url: string): Promise<unknown> => {
       try {
-        const res = await outboundFetch(url, { signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 4000, maxBytes: 4 * 1024 * 1024, headers: key ? { authorization: `Bearer ${key}` } : {} }, model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound)
+        const res = await outboundFetch(url, { signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 4000, maxBytes: 4 * 1024 * 1024, headers: headersFor(service, key) }, model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound)
         return res.status === 200 ? JSON.parse(res.body.toString('utf8')) as unknown : null
       } catch {
         // Not every server knows this question. "It does not say" is the honest answer then, and the list's number is used.
         return null
       }
-    })
+    }
+    if (!service) return readSize(model, get)
+    const list = await get(listAddress(service, model.address))
+    try { return list === null ? null : readOffers(service, list).find((o) => o.id === model.remoteModel)?.reads ?? null } catch { return null }
   }
 }
 
@@ -218,26 +232,29 @@ function askOnce(cfg: ModelClientConfig): ModelCaller {
   return async (model, ask, signal) => {
     const key = model.keyRef ? await cfg.keyFor(model.keyRef, model) : null
     if (model.keyRef && !key) throw new ModelFault('failed', 'the key for this model is missing')
+    const own = ownForm(model)
     const pieces = model.isPrivate
     const keep = model.settings.thinking?.keep ?? false
     const watch = pieces ? new PieceWatch() : null
     const utf8 = new TextDecoder()
+    const question = own ? own.body(model, ask) : {
+      model: model.remoteModel, max_tokens: ask.maxOutput, ...wireSettings(model.settings, ask.think), messages: ask.messages.map((m) => toWire(m, keep)),
+      ...(pieces ? { stream: true, stream_options: { include_usage: true } } : {}),
+      ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: t })) } : {}),
+    }
     const res = await outboundFetch(
-      `${model.address.replace(/\/+$/, '')}/chat/completions`,
+      `${model.address.replace(/\/+$/, '')}${own ? own.path(model) : '/chat/completions'}`,
       {
         method: 'POST', signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 15 * 60 * 1000, maxBytes: 20 * 1024 * 1024,
         ...(watch ? { pace: cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
-        headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
-        body: JSON.stringify({
-          model: model.remoteModel, max_tokens: ask.maxOutput, ...wireSettings(model.settings, ask.think), messages: ask.messages.map((m) => toWire(m, keep)),
-          ...(pieces ? { stream: true, stream_options: { include_usage: true } } : {}),
-          ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: t })) } : {}),
-        }),
+        headers: { 'content-type': 'application/json', ...headersFor(model.isPrivate ? null : serviceOf(model.service), key) },
+        body: JSON.stringify(question),
       },
       model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound,
     ).catch((e: unknown) => { throw e instanceof OutboundError && ['timeout', 'connection-failed', 'not-found'].includes(e.why) ? new ModelFault('away', e.message, e.why === 'connection-failed') : e })
     if (res.status !== 200) throw faultFor(res)
     const text = res.body.toString('utf8')
+    if (own) return own.read(model, JSON.parse(text), question)
     const body = pieces && /^\s*(?:data:|:|event:)/.test(text) ? fromPieces(text, watch?.circles) : replySchema.parse(JSON.parse(text))
     const [choice] = body.choices
     const thinking = keep ? thoughtOf(choice!.message).slice(-MOST_THOUGHT) : ''
