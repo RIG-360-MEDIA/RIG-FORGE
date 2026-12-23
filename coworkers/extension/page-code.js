@@ -43,6 +43,19 @@ export function keeper(words, postal, autocomplete) {
   for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'keydown']) addEventListener(t, onInput, { capture: true, passive: false })
 }
 
+/** Where filled secret fields stand in this part of the window: for covering them in a picture. */
+export function secretBoxes() {
+  const roots = [document], out = []
+  for (let i = 0; i < roots.length && roots.length < 200; i++) for (const e of roots[i].querySelectorAll('*')) {
+    if (e.shadowRoot) roots.push(e.shadowRoot)
+    if (!e.matches('input,textarea,[contenteditable]') || (e.value ?? e.textContent ?? '') === '') continue
+    const label = [...(e.labels ?? [])].map((l) => l.textContent).join(' ') || e.getAttribute('aria-label') || ''
+    const r = e.getBoundingClientRect()
+    if (r.width > 0 && r.height > 0 && globalThis.forge.isSecret(e, label)) out.push({ x: r.x, y: r.y, width: r.width, height: r.height })
+  }
+  return out
+}
+
 /** The page as short text: what a visitor sees, with a number in front of everything that can be pressed or filled. */
 export function readSite(first, maxText, maxItems) {
   const f = globalThis.forge

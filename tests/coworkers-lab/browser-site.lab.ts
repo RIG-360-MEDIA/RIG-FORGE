@@ -18,7 +18,7 @@ before(async () => {
 after(async () => { await kit?.close(); portal?.close() })
 
 interface Page { page: string; address: string; title: string; text: string; next: number | null; size: number; links: string[]; rows: number; password: boolean; code: boolean; robot: boolean; hiddenText: boolean; files: Array<{ name: string; size?: number; key?: string; why?: string }>; said: Array<{ type: string; text: string }>; opened: string[]; stopped?: { button?: string; n?: number; method?: string; to?: string; why?: string }; moved?: boolean; last?: boolean; typed?: string[]; wrong?: string[]; changed?: boolean; sendsWhileTyping?: boolean; quietly?: number }
-interface Card { site: string; address: string; account: string | null; button: string; method: string; to: string; values: Record<string, string>; files: Array<{ name: string; bytes: number }>; hidden: string }
+interface Card { site: string; address: string; account: string | null; button: string; nth: number; method: string; to: string; values: Record<string, string>; files: Array<{ name: string; bytes: number }>; hidden: string }
 /** Every job's tab is closed after its test, so one test cannot shut a site for the next. */
 const opened: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const close of opened.splice(0)) await close().catch(() => {}) })
@@ -182,7 +182,8 @@ test('parts of a page from the same and another site can be read, filled and pre
   portal.changes.length = 0
   const p = await w.open('/odd/frames')
   assert.match(p.text, /own part[^]*far part/)
-  for (const [name, host] of [['Send part', 'tender.localhost'], ['Send part', 'two.localhost']] as const) {
+  await assert.rejects(w.type({ Reason: 'x' }), /several-have-this-name/, 'the same name in two parts: say which')
+  for (const [name, host] of [['Send part', 'tender.localhost'], ['Send part', 'two.localhost'], ['Send part', 'two.localhost'], ['Send part', 'tender.localhost'], ['Send part', 'two.localhost']] as const) {
     await w.open('/odd/frames')
     const at = w.now().text.indexOf(host === 'two.localhost' ? 'far part' : 'own part')
     const [n, field] = [/\[(\d+) button\] Send part/.exec(w.now().text.slice(at))![1], /\[(\d+) field\] Reason/.exec(w.now().text.slice(at))![1]]
@@ -190,12 +191,39 @@ test('parts of a page from the same and another site can be read, filled and pre
     const r = await w.go('press', { page: w.now().page, n: Number(n), name })
     assert.equal(r.stopped?.to, `http://${host}:${portal.port}/save`)
   }
+  // Both parts filled in: the person sees both values, though the fields have the same name.
+  await w.open('/odd/frames')
+  const [one, two] = [...w.now().text.matchAll(/\[(\d+) field\] Reason/g)].map((m) => m[1]!)
+  await w.type({ [one!]: 'first', [two!]: 'second' })
+  const button = Number(/\[(\d+) button\] Send part/.exec(w.now().text.slice(w.now().text.indexOf('far part')))![1])
+  const card = await w.raw('ready', { page: w.now().page, n: button, name: 'Send part' })
+  assert.deepEqual([(card.result as Card).values, (card.result as Card).nth], [{ Reason: 'first', 'Reason (2)': 'second' }, 1], JSON.stringify(card))
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+  await w.send(card.result as Card)
+  assert.deepEqual(portal.changes.map((c) => [c.host, c.body]), [['two.localhost', 'reason=second']])
+  portal.changes.length = 0
   await w.open('/odd/frames')
   assert.match((await w.press('See T-103')).text, /Tender T-103/)
   await w.open('/odd/shadow')
   await w.type({ 'Inside box': 'x' })
   assert.match((await w.go('look')).text, /Inside box = "x"/)
   assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+})
+
+test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {
+  const w = worker()
+  portal.setPage('/rows', '<form method=post action="/save?row=1"><label>Rate <input name=a></label><button>Save row</button></form><form method=post action="/save?row=2"><label>Rate <input name=b></label><button>Save row</button></form>')
+  portal.changes.length = 0
+  const p = await w.open('/rows')
+  const typed = await w.type({ Rate: '10', 'Rate (2)': '20' })
+  assert.deepEqual(typed.wrong, [])
+  const n = Number([...p.text.matchAll(/\[(\d+) button\] Save row/g)][1]![1])
+  const made = await w.raw('ready', { page: w.now().page, n, name: 'Save row (2)' })
+  assert.equal(made.status, 'done', JSON.stringify(made))
+  const card = made.result as Card
+  assert.deepEqual([card.values, card.nth, card.to], [{ Rate: '10', 'Rate (2)': '20' }, 0, `http://tender.localhost:${portal.port}/save?row=2`])
+  await w.send(card)
+  assert.deepEqual(portal.changes.map((c) => [c.path, c.body]), [['/save?row=2', 'b=20']])
 })
 
 test('the whole form: values typed and read back, a card made from the page, one send after the yes', { timeout: 120_000 }, async () => {
@@ -267,6 +295,14 @@ test('fields only the person may fill stay shut, also after the page turns them 
   }
 })
 
+test('a form with a robot check is only for the person', { timeout: 60_000 }, async () => {
+  const w = worker()
+  portal.changes.length = 0
+  await w.open('/odd/robot-form')
+  await assert.rejects(w.ready('Send'), /robot-check/)
+  assert.equal(portal.changes.length, 0)
+})
+
 test('a press that would land on something else because the page moved is swallowed', { timeout: 180_000 }, async () => {
   const w = worker()
   await w.open('/odd/moving')
@@ -282,7 +318,7 @@ test('a press that would land on something else because the page moved is swallo
     results.push(await press)
   }
   assert.deepEqual(portal.reads.filter((r) => r === '/hit?remove'), [], results.join())
-  assert.ok(results.every((r) => r === 'pressed' || r === 'page-moved'), results.join())
+  assert.ok(results.every((r) => r === 'pressed' || r.startsWith('page-moved')), results.join())
 })
 
 test('a slow page, a page that never answers, a huge one and one that never rests', { timeout: 200_000 }, async () => {

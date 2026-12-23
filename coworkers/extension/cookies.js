@@ -8,7 +8,7 @@ export const ACCEPTS_COOKIES = /\b(?:accept|allow|agree(?: to)?|enable)\b[^.]{0,
 
 export function closeCookieBox(isMain) {
   const ABOUT = /\bcookies?\b|\bgdpr\b|\bconsent\b|tracking technolog|कुकी/iu
-  const REJECT = /^(?:no[, ]+)?(?:reject|decline|refuse|deny|disagree|do not (?:accept|allow|consent)|don.t (?:accept|allow)|opt out)(?:[ -]*(?:all|optional|additional|non-?essential|unnecessary|other|cookies|tracking|and close|&|and))*$|^(?:use |allow |accept |keep )?(?:only )?(?:strictly )?(?:necessary|essential|required)(?: cookies)?(?: only)?$|^(?:continue|proceed) without (?:accepting|agreeing|consent)$|^no,? thanks?(?: you)?$|^(?:सभी )?(?:अस्वीकार|अस्वीकृत)(?: करें)?$|^(?:केवल|सिर्फ़?) (?:आवश्यक|ज़रूरी)(?: कुकीज़?)?$/iu
+  const REJECT = /^(?:no[, ]+)?(?:reject|decline|refuse|deny|disagree|do not (?:accept|allow|consent)|don.t (?:accept|allow)|opt out)(?:[ -]*(?:all|optional|additional|non-?essential|unnecessary|other|cookies|tracking|close|&|and))*$|^(?:use |allow |accept |keep )?(?:only )?(?:strictly )?(?:necessary|essential|required)(?: cookies)?(?: only)?$|^(?:continue|proceed) without (?:accepting|agreeing|consent)$|^no,? thanks?(?: you)?$|^(?:सभी )?(?:अस्वीकार|अस्वीकृत)(?: करें)?$|^(?:केवल|सिर्फ़?) (?:आवश्यक|ज़रूरी)(?: कुकीज़?)?$/iu
   const words = (e) => (e.innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim()
   const label = (e) => (e.getAttribute('aria-label') || e.value || words(e)).replace(/\s+/g, ' ').trim()
   const roots = [document]

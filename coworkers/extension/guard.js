@@ -149,9 +149,9 @@ function active(tabId) {
 export async function toPerson(tabId, keep) {
   const t = need(tabId)
   if (t.state === 'locked') throw new Error('guard lost: tab locked')
+  if (['sealed', 'releasing'].includes(t.state) && (keep === undefined || keep === null)) throw stopWith('typed-text-waiting')
   t.byHand = true
   if (t.state === 'sealed' || t.state === 'releasing') {
-    if (keep === undefined || keep === null) throw stopWith('typed-text-waiting')
     if (!keep) await discard(tabId, true, true)
     t.typed = []
   }
@@ -229,7 +229,20 @@ export async function setField(tabId, selector, value, openly = false) {
     e.value = ''; return 'type' })()`)
   if (how === 'no') throw new Error('this value does not fit this field')
   if (how === 'click') await click(tabId, selector)
-  if (how === 'type') { await focus(tabId, selector); if (String(value) !== '') await send(sessionOf(tabId, selector), 'Input.insertText', { text: String(value) }) }
+  if (how === 'type') await writeInto(tabId, selector, String(value))
+}
+/** With parts of other sites in the page the cursor arrives a moment after the press. Text sent too early would go nowhere. */
+async function writeInto(tabId, selector, text) {
+  await focus(tabId, selector)
+  const look = () => at(tabId, selector, `(() => { const e = ${elementOf(selector)}; let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return { here: document.hasFocus() && !!a && (a === e || e.contains(a)), empty: (e.value ?? e.textContent) === '' } })()`)
+  for (let i = 0; i < 20 && !(await look()).here; i++) await pause(50)
+  if (text === '') return
+  for (let i = 0; i < 2; i++) {
+    await send(sessionOf(tabId, selector), 'Input.insertText', { text })
+    if (!(await look()).empty) return
+    await pause(150)
+    if (!(await look()).empty) return
+  }
 }
 
 /** Runs a read-only look at the page, in a world the page's scripts cannot touch. For this add-on's own code only. */
@@ -591,7 +604,7 @@ async function at(tabId, sel, expression) {
 }
 
 async function box(tabId, selector) {
-  const b = await at(tabId, selector, `(async () => { let e = ${elementOf(selector)}; if (!e || !e.isConnected) return null; e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  const look = () => at(tabId, selector, `(async () => { let e = ${elementOf(selector)}; if (!e || !e.isConnected) return null; e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
     await new Promise((r) => { setTimeout(r, 200); requestAnimationFrame(() => requestAnimationFrame(r)) });
     const big = (x) => { const r = x.getBoundingClientRect(); return r.width > 1 && r.height > 1 && x.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) };
     if (!big(e) && e.labels?.length) e = [...e.labels].find(big) ?? e;
@@ -600,18 +613,30 @@ async function box(tabId, selector) {
     const x = r.x + r.width / 2, y = r.y + r.height / 2; let top = document.elementFromPoint(x, y); while (top?.shadowRoot) { const inner = top.shadowRoot.elementFromPoint(x, y); if (!inner || inner === top) break; top = inner }
     globalThis.forge.aim = e;
     return { x, y, covered: !(top && (top === e || e.contains(top) || top.contains(e) || e.getRootNode() !== document && e.getRootNode().host.contains(top))) } })()`)
-  if (!b) throw typeof selector === 'string' ? new Error('not found on the page') : stopWith('page-moved')
-  if (b.covered) throw new Error('something is covering it')
-  if (typeof selector === 'string') return b
-  const corner = await cornerOf(tabId, selector.frame)
-  return { x: b.x + corner.x, y: b.y + corner.y }
+  const check = (b) => {
+    if (!b) throw typeof selector === 'string' ? new Error('not found on the page') : stopWith('page-moved: it is gone')
+    if (b.covered) throw new Error('something is covering it')
+    return b
+  }
+  let b = check(await look())
+  if (typeof selector === 'string' || selector.frame.id === (await mainFrame(tabId)).id) return b
+  // A part of the page that runs elsewhere hears a moment later where it stands after scrolling: wait until two looks agree.
+  for (let last = null, i = 0; ; i++) {
+    const corner = await cornerOf(tabId, selector.frame)
+    const now = { x: b.x + corner.x, y: b.y + corner.y }
+    if (last?.x === now.x && last.y === now.y) return now
+    if (i === 8) throw stopWith('page-moved: it does not stand still')
+    last = now
+    await pause(150)
+    b = check(await look())
+  }
 }
 
 /**
  * Where a frame's own corner stands in the window. A frame that runs elsewhere does not say who holds it, so the other
  * parts are asked. Boxes are counted from the edge of everything that runs in one process.
  */
-async function cornerOf(tabId, frame) {
+export async function cornerOf(tabId, frame) {
   const all = await framesOf(tabId)
   const runs = all.filter((f, i) => all.findIndex((o) => o.at.sessionId === f.at.sessionId) === i)
   let x = 0, y = 0
@@ -621,7 +646,7 @@ async function cornerOf(tabId, frame) {
       if (r.id === f.id) continue
       try { owner = await send(r.at, 'DOM.getFrameOwner', { frameId: f.id }); up = r; break } catch { /* not held there */ }
     }
-    if (!up) throw stopWith('page-moved')
+    if (!up) throw stopWith('page-moved: its frame is gone')
     const { model } = await send(up.at, 'DOM.getBoxModel', { backendNodeId: owner.backendNodeId })
     x += model.content[0]; y += model.content[1]
     f = up
@@ -634,6 +659,15 @@ async function cornerOf(tabId, frame) {
  * lands on something else, it is swallowed there and nothing on the page hears of it.
  */
 async function click(tabId, selector) {
+  try { await clickOnce(tabId, selector) } catch (e) {
+    // After scrolling, Chrome itself may still think a part from elsewhere stands at its old place. Nothing heard the press.
+    if (!String(e.message).startsWith(ELSEWHERE) || !selector.frame?.at.sessionId) throw e
+    await pause(300)
+    await clickOnce(tabId, selector)
+  }
+}
+const ELSEWHERE = 'page-moved: something else stood there'
+async function clickOnce(tabId, selector) {
   const { x, y } = await box(tabId, selector)
   const frames = await framesOf(tabId)
   const mine = typeof selector === 'string' ? frames[0].id : selector.frame.id
@@ -644,7 +678,7 @@ async function click(tabId, selector) {
     await pause(30)
   } finally {
     const missed = await Promise.all(frames.map((f) => tell(f, `(() => { const f = globalThis.forge; f.expect = null; return f.missed })()`)))
-    if (missed.includes(true)) throw stopWith('page-moved')
+    if (missed.includes(true)) throw stopWith(ELSEWHERE)
   }
 }
 

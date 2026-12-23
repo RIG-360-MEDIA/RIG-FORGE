@@ -110,6 +110,7 @@ export async function startPortal(address: string): Promise<Portal> {
       if (u.pathname === '/toobig') return void res.writeHead(200, { 'content-type': 'application/zip' }).end(Buffer.alloc(22 * 1024 * 1024))
       if (u.pathname === '/slow') return void setTimeout(() => page(shell(user, 'Slow', '<p>Slow words</p>')), 4_000)
       if (u.pathname === '/never') return
+      if (u.pathname === '/hop') return go(u.searchParams.get('to') ?? '/')
       if (u.pathname === '/login') return page(shell(user, 'Sign in', '<form method=post action="/login"><label>User name <input name=user></label><label>Password <input type=password name=password></label><button>Sign in</button></form>'))
       if (u.pathname === '/otp') return page(shell(user, 'Code', '<form method=post action="/otp"><label>One time code from your phone <input name=otp autocomplete=one-time-code></label><button>Check</button></form>'))
       if (u.pathname.startsWith('/apply')) {

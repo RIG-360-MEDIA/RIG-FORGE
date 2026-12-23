@@ -15,7 +15,7 @@ const EVERY_MS = 250
 const LINE_MS = 15_000
 const MOST_LINES = 6
 
-export interface Picture { open: boolean; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null }
+export interface Picture { open: boolean; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; /** The person asked for the wheel and does not have it yet, and why. */ passing?: 'waiting' | 'typed-text-waiting' | null }
 interface Line { who: Who; mode: LiveMode; asked: number }
 export class LiveError extends Error { constructor(readonly why: string) { super(why) } }
 
@@ -80,7 +80,7 @@ export class Live {
     return b ? hands<Record<string, unknown>>(b, 'state', { job: who.jobId }) : { open: false }
   }
 
-  async drive(who: Who, line: unknown, ask: { do: 'take' | 'give' | 'input'; keep?: boolean; events?: unknown[] }): Promise<{ address?: string }> {
+  async drive(who: Who, line: unknown, ask: { do: 'take' | 'give' | 'input'; keep?: boolean; events?: unknown[] }): Promise<{ address?: string; waiting?: boolean }> {
     const l = this.find(who, line)
     if (l.mode !== 'drive') throw new LiveError('only-watching')
     const b = await this.browsers.find(who)
@@ -90,9 +90,9 @@ export class Live {
     if (ask.do === 'take') {
       // From here on someone may be signed in here.
       b.personal = true
-      await hands(b, 'take', { job: who.jobId, keep: ask.keep ?? null })
+      const { waiting } = await hands<{ waiting: boolean }>(b, 'take', { job: who.jobId, keep: ask.keep ?? null })
       this.last.delete(jobKey(who))
-      return {}
+      return { waiting }
     }
     this.last.delete(jobKey(who))
     return hands<{ address: string }>(b, 'give', { job: who.jobId })

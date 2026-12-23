@@ -5,6 +5,6 @@ import * as site from './site.js'
 export const DOERS = {
   'forms.look': look, 'forms.submit': submit, 'page.read': readOnly,
   'site.open': site.openSite, 'site.look': site.lookSite, 'site.press': site.pressOn, 'site.type': site.typeInto, 'site.search': site.searchOn, 'site.next': site.nextOn,
-  'site.back': site.backOn, 'site.table': site.tableOn, 'site.attach': site.attachPart, 'site.file': site.filePart, 'site.ready': site.readyOn, 'site.same': site.sameOn,
+  'site.back': site.backOn, 'site.table': site.tableOn, 'site.attach': site.attachPart, 'site.file': site.filePart, 'site.ready': site.readyOn, 'site.same': site.sameOn, 'site.where': site.whereOn,
   'site.send': site.sendOn, 'site.close': site.closeSite, 'site.hands': site.handsOf,
 }

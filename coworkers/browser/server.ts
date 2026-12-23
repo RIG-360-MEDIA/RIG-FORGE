@@ -70,9 +70,9 @@ export async function startBrowserProgram(s: BrowserSettings, deps: BrowserDeps 
     hands: async (c, body) => {
       const a = handsAsk.safeParse(body)
       if (!a.success) throw new Answer(400, 'bad-content')
-      const { address } = await live.drive(c, a.data.line, a.data)
+      const { address, waiting } = await live.drive(c, a.data.line, a.data)
       const b = a.data.do === 'give' && a.data.keepSignIn && address ? await browsers.find(c) : null
-      return { ok: true, ...(b && address ? { signIn: await takeSignIn(b.ctx, address) } : {}) }
+      return { ok: true, ...(waiting === undefined ? {} : { waiting }), ...(b && address ? { signIn: await takeSignIn(b.ctx, address) } : {}) }
     },
     state: (c) => live.state(c),
     health: async () => ({ browsers: browsers.size, most: s.limits.browsers }),

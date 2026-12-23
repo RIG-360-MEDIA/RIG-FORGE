@@ -54,7 +54,7 @@ async function rest(tab) {
   let last = '', same = 0
   for (const end = Date.now() + LONGEST_REST_MS; Date.now() < end && same < 3;) {
     let now = null
-    try { now = (await Promise.all((await guard.framesOf(tab)).map((f, i) => guard.lookIn(tab, f, `(${restOf.toString()})(${i === 0})`).catch(() => '')))).join('§') } catch (e) { if (e.notDone || /cannot be used|guard lost/.test(e.message)) throw e }
+    try { now = (await Promise.all((await guard.framesOf(tab)).map((f, i, l) => guard.lookIn(tab, f, `(${restOf.toString()})(${i === 0 && l.length === 1})`).catch(() => '')))).join('§') } catch (e) { if (e.notDone || /cannot be used|guard lost/.test(e.message)) throw e }
     same = now !== null && now === last && !now.includes('|loading|') ? same + 1 : 0
     last = now
     await wait(REST_MS)
@@ -182,10 +182,17 @@ function itemOf(s, n, name) {
 function fieldOf(s, key) {
   const want = squash(key).replace(/\s*[:*]+$/, '')
   const all = [...s.items.values()].filter((i) => i.kind === 'field')
-  const f = all.find((i) => squash(i.name) === want) ?? all.find((i) => String(i.n) === want) ?? all.filter((i) => squash(i.name).toLowerCase() === want.toLowerCase()).at(0)
-  if (!f) throw stop('no-such-field')
-  return f
+  const named = all.filter((i) => squash(i.name) === want), alike = all.filter((i) => squash(i.name).toLowerCase() === want.toLowerCase())
+  const hits = named.length > 0 ? named : all.some((i) => String(i.n) === want) ? all.filter((i) => String(i.n) === want) : alike
+  if (hits.length === 0) throw stop('no-such-field')
+  if (hits.length > 1) throw stop('several-have-this-name')
+  return hits[0]
 }
+
+/** Buttons can share a name. Then the place among them tells which one, also after the page was read again. */
+const twins = (s, name) => [...s.items.values()].filter((i) => i.kind !== 'field' && i.name === name)
+const nthOf = (s, item) => twins(s, item.name).findIndex((i) => i.n === item.n)
+const buttonAt = (s, name, nth) => twins(s, name)[nth]
 
 const sameSite = (a, b) => { const [x, y] = [hostOf(a).split(':')[0], hostOf(b).split(':')[0]]; return x !== '' && (x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`)) }
 const changes = (t) => !['GET', 'HEAD', 'OPTIONS'].includes(t.method)
@@ -219,6 +226,7 @@ async function after(s, item, tries, most) {
   const status = guard.status(s.tab)
   if (status.state === 'locked') { throw stop('page-not-allowed') }
   const before = { address: s.address, text: s.text }
+  const nth = nthOf(s, item)
   await rest(s.tab)
   const n = guard.takeNews(s.tab)
   // A window the page wanted to open comes into this same tab.
@@ -238,8 +246,8 @@ async function after(s, item, tries, most) {
   const { one, many } = mainTry(wanted, s.address)
   if (!one) return many > 1 ? { ...out, stopped: { why: 'more-than-one', count: many } } : { ...out, quietly: wanted.length }
   // The numbers are new, so the button is looked up again by its name.
-  const again = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === item.name)
-  s.stopped = { name: item.name, request: { method: one.method, url: one.url, body: one.body } }
+  const again = buttonAt(s, item.name, nth)
+  s.stopped = { name: item.name, nth, request: { method: one.method, url: one.url, body: one.body } }
   return { ...out, stopped: { button: item.name, n: again?.n ?? null, method: one.method, to: one.url.split(/[?#]/)[0], changes: changes(one) } }
 }
 
@@ -286,24 +294,36 @@ async function fill(s, values, openly) {
 }
 const near = (options, value) => { const v = squash(value).toLowerCase(); const hit = options.filter((o) => o.toLowerCase().includes(v) || v.includes(o.toLowerCase())); return (hit.length > 0 ? hit : options).slice(0, 8) }
 
-const valuesNow = (s) => [...s.items.values()].filter((i) => i.kind === 'field').map((i) => [i.name, i.value])
-
 export async function typeInto({ job, page, values, most }) {
   const s = await of(job, page)
   const before = JSON.stringify([...s.items.values()].map((i) => [i.kind, i.name]))
   guard.takeNews(s.tab)
   await fill(s, values, false)
   await rest(s.tab)
-  const wanted = Object.entries(values).map(([key, v]) => [fieldOf(s, key).name, v])
+  const wanted = Object.entries(values).map(([key, v]) => { const f = fieldOf(s, key); return { n: f.n, name: f.name, v } })
   await readAll(s)
   s.stopped = null
-  const now = new Map(valuesNow(s))
   const plain = (x) => squash(x).replace(/\r\n?/g, '\n')
-  const wrong = wanted.filter(([name, v]) => plain(now.get(name)) !== plain(v)).map(([name]) => `${name} = "${now.get(name) ?? 'gone'}"`)
   const n = guard.takeNews(s.tab)
   const same = JSON.stringify([...s.items.values()].map((i) => [i.kind, i.name])) === before
   if (!same) s.page = pageName()
-  return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map(([name]) => name), wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
+  // On a page that kept its form, the number is surer than the name.
+  const valueOf = (w) => (same ? s.items.get(w.n) : [...s.items.values()].find((i) => i.kind === 'field' && i.name === w.name))?.value
+  const wrong = wanted.filter((w) => plain(valueOf(w)) !== plain(w.v)).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`)
+  return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map((w) => w.name), wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
+}
+
+/** Where are these fields and buttons? For ready steps: each must be there exactly once, by its whole name. */
+export async function whereOn({ job, page, names }) {
+  const s = await of(job, page)
+  const all = [...s.items.values()].filter((i) => !i.off)
+  // The reading numbers things with one name: "View", "View (2)". Those count as the same name here.
+  const plain = (x) => squash(x).replace(/ \(\d+\)$/, '')
+  return { address: s.address, found: names.map(({ kind, name }) => {
+    const alike = all.filter((i) => (i.kind === 'field') === (kind === 'field') && plain(i.name) === plain(name))
+    const it = alike.find((i) => squash(i.name) === squash(name))
+    return { n: it?.n ?? null, count: it ? alike.length : 0 }
+  }) }
 }
 
 /** Words to look for on this site, and the press that starts it. Only a reading request can come of it. */
@@ -319,13 +339,19 @@ export async function searchOn({ job, page, values, n, name, most }) {
 /** Everything the person is shown before a yes: read from the page now, not from what the coworker says about it. */
 async function cardOf(s, item) {
   const fields = [...s.items.values()].filter((i) => i.kind === 'field')
-  const shown = Object.fromEntries(fields.filter((f) => f.type !== 'file' && !(f.type === 'tick' && f.value === 'no') && f.value !== '').map((f) => [f.name, f.value]))
+  // Two fields with one name are both shown: the person must see every value that goes out.
+  const shown = {}
+  for (const f of fields.filter((x) => x.type !== 'file' && !(x.type === 'tick' && x.value === 'no') && x.value !== '')) {
+    let name = f.name
+    for (let i = 2; Object.hasOwn(shown, name); i++) name = `${f.name} (${i})`
+    shown[name] = f.value
+  }
   const files = []
   for (const f of fields.filter((x) => x.type === 'file' && x.value !== '')) {
     files.push(...(await guard.lookIn(s.tab, f.frame, `[...globalThis.forge.items.get(${f.n}).files].map((x) => ({ field: ${JSON.stringify(f.name)}, name: x.name, bytes: x.size, mark: String(x.lastModified) }))`)))
   }
   const r = s.stopped.request
-  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
+  return { site: hostOf(s.address), address: s.address.split('#')[0], account: accountOf(s.text), button: item.name, nth: nthOf(s, item), method: r.method, to: r.url.split('#')[0], values: shown, files, hidden: await printOf(JSON.stringify([s.hiddenFields, r.body.length > 0])) }
 }
 
 async function printOf(text) {
@@ -345,7 +371,8 @@ export async function readyOn({ job, page, n, name }) {
   const item = itemOf(s, n, name)
   if (item.kind === 'field') throw stop('this-is-a-field')
   if (item.off) throw stop('is-off')
-  if (s.stopped?.name !== item.name) {
+  const nth = nthOf(s, item)
+  if (s.stopped?.name !== item.name || s.stopped.nth !== nth) {
     guard.takeNews(s.tab)
     const at = s.address
     const tries = await pressIt(s, item, 1_500)
@@ -355,11 +382,11 @@ export async function readyOn({ job, page, n, name }) {
     if (s.address !== at) { s.page = pageName(); throw stop('it-only-went-on') }
     const { one, many } = mainTry(guard.status(s.tab).state === 'sealed' ? all : all.filter(changes), s.address)
     if (!one) throw stop(many > 1 ? 'more-than-one-request' : 'nothing-would-be-sent')
-    s.stopped = { name: item.name, request: { method: one.method, url: one.url, body: one.body } }
+    s.stopped = { name: item.name, nth, request: { method: one.method, url: one.url, body: one.body } }
   }
   if (s.sum.robot) throw stop('robot-check')
   if ([...s.items.values()].some((i) => i.secret && i.value !== '')) throw stop('person-sends-this')
-  const now = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === item.name)
+  const now = buttonAt(s, item.name, nth)
   if (!now) throw stop('page-moved')
   s.held = Date.now()
   return cardOf(s, now)
@@ -373,8 +400,8 @@ export async function sameOn({ job, card }) {
   await readAll(s)
   s.page = page
   s.stopped = stopped
-  const item = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === card.button)
-  if (!item || !stopped || stopped.name !== card.button) return { same: false }
+  const item = buttonAt(s, card.button, card.nth)
+  if (!item || !stopped || stopped.name !== card.button || stopped.nth !== card.nth) return { same: false }
   return { same: JSON.stringify(sorted(await cardOf(s, item))) === JSON.stringify(sorted(card)) }
 }
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v)
@@ -384,7 +411,7 @@ export async function sendOn({ job, card, most }) {
   if (!(await sameOn({ job, card })).same) throw stop('changed-since-yes')
   const s = await of(job)
   alone(job, s.address)
-  const item = [...s.items.values()].find((i) => i.kind !== 'field' && i.name === card.button)
+  const item = buttonAt(s, card.button, card.nth)
   await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
   const { request } = s.stopped
   if (request.method !== card.method || request.url.split('#')[0] !== card.to) throw stop('changed-since-yes')

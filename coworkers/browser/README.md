@@ -32,6 +32,10 @@ It uses the Chromium that comes with Playwright (`playwright install --with-deps
 
 In Forge: the worker needs `COWORKERS_BROWSER_URL`; the web app needs `COWORKERS_BROWSER_URL` and `COWORKERS_BROWSER_WEB_KEY` (a P-256 key of its own, PKCS8, base64). With a certificate of your own, start Forge and the worker with `NODE_EXTRA_CA_CERTS`.
 
+Kept sign-ins are locked in Forge's database with a key per firm, made from `FIELD_ENCRYPTION_KEY`. The worker and the web app need the same one. Without it no sign-in is ever kept; everything else works.
+
+Playwright is a development package in this repository. The image of this program must hold it, and the Chromium it asks for.
+
 ## What it does by itself
 
 - **Filter.** Chromium's only way out. For every connection the name is looked up afresh, each address must be public, and the connection goes to exactly that address. No office network, no own machine, no Forge, no mail ports.
@@ -56,6 +60,19 @@ The filter is one wall. A fault in Chromium could get round it, so the host shou
 2. **Incoming traffic**: only the worker and the web app may reach the port.
 3. No access to the container system's own socket, no shared folders, no Forge settings in its surroundings.
 4. A restart when it stops, and a limit on its log.
+
+- **Kept sign-ins.** They come in from Forge for one person's browser, and leave only when that person has just said "keep it". They are never written to disk here, except in the passing profile.
+- **Pictures.** Made only while somebody looks. The last one stands in memory and goes 15 seconds after the last look.
+
+## Tests
+
+    tests/unit/coworkers/browser-filter.test.ts, browser-ticket.test.ts
+    tests/coworkers-lab/browser-walls.lab.ts     ways to get inside the office, limits, clean-up
+    tests/coworkers-lab/browser-site.lab.ts      working through a site
+    tests/coworkers-lab/browser-hands.lab.ts     live picture, take over, sign-ins
+    tests/coworkers-lab/browser-cookies.lab.ts   cookie boxes
+    tests/coworkers-lab/browser-seeds.lab.ts     320 varied runs; COWORKERS_LAB_SEEDS and COWORKERS_LAB_FROM choose others
+    tests/integration/coworkers/browser-site-pg.test.ts, browser-person-pg.test.ts   with the gate and the database
 
 ## What it cannot do
 

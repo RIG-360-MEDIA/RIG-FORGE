@@ -2,7 +2,8 @@
  * The live picture and the person's own mouse and keys, for the coworker's own browser. Only the browser program can call
  * this. A picture is made when someone asks for one and kept nowhere here.
  */
-import { forHands } from './guard.js'
+import { cornerOf, forHands, framesOf, lookIn } from './guard.js'
+import { secretBoxes } from './page-code.js'
 import { giveWheel, handsOf, takeWheel } from './site.js'
 
 const { send, stateOf } = forHands
@@ -30,9 +31,44 @@ export async function picture({ job }) {
   const h = await handsOf({ job })
   if (h.tab === null || h.state === 'locked') return { open: false }
   const tab = await front(h.tab)
-  const { data } = await send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 45, optimizeForSpeed: true })
+  const person = h.byHand || h.state === 'hands'
+  const asks = stateOf(h.tab)?.asks ?? null
   const { title = '', url = '' } = await chrome.tabs.get(tab)
-  return { open: true, picture: data, title: title.slice(0, 200), address: url.slice(0, 2000), hands: h.byHand || h.state === 'hands' ? 'person' : 'coworker', asks: stateOf(h.tab)?.asks ?? null }
+  const about = { open: true, title: title.slice(0, 200), address: url.slice(0, 2000), hands: person ? 'person' : 'coworker', asks }
+  // A page with an open box stands still and cannot be drawn: the box itself is shown instead.
+  if (asks) return about
+  const shot = async () => (await send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 45, optimizeForSpeed: true })).data
+  if (person) return { ...about, picture: await shot() }
+  // Where a secret stands before and after the picture is taken, so one that moves is covered too.
+  const before = await secretPlaces(tab)
+  const data = await shot()
+  const places = [...before, ...(await secretPlaces(tab))]
+  return { ...about, picture: places.length > 0 ? await cover(data, places) : data }
+}
+
+/** Every filled secret field in the window, frames too. When a part cannot be asked, it is covered whole. */
+async function secretPlaces(tab) {
+  const out = []
+  for (const f of await framesOf(tab)) {
+    let corner = { x: 0, y: 0 }
+    try { corner = await cornerOf(tab, f) } catch { continue /* a frame that is not on the page */ }
+    const found = await lookIn(tab, f, `(${secretBoxes.toString()})()`).catch(() => [{ x: 0, y: 0, width: 5_000, height: 5_000 }])
+    out.push(...found.map((r) => ({ ...r, x: r.x + corner.x, y: r.y + corner.y })))
+  }
+  return out
+}
+
+async function cover(data, places) {
+  const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }))
+  const canvas = new OffscreenCanvas(picture.width, picture.height)
+  const draw = canvas.getContext('2d')
+  draw.drawImage(picture, 0, 0)
+  draw.fillStyle = '#333'
+  for (const r of places) draw.fillRect(Math.floor(r.x) - 2, Math.floor(r.y) - 2, Math.ceil(r.width) + 4, Math.ceil(r.height) + 4)
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.45 })).arrayBuffer())
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 32_768) text += String.fromCharCode(...bytes.subarray(i, i + 32_768))
+  return btoa(text)
 }
 
 /** Mouse, keys and text from the person. Only while they have the wheel: never mixed with what the coworker does. */
@@ -61,7 +97,10 @@ export async function input({ job, events }) {
 
 export async function state({ job }) {
   const h = await handsOf({ job })
-  return h.tab === null || h.state === 'locked' ? { open: false } : { open: true, hands: h.byHand || h.state === 'hands' ? 'person' : 'coworker', address: h.address ?? '' }
+  if (h.tab === null || h.state === 'locked') return { open: false }
+  // Where the window is now, not where the coworker last read it.
+  const { url = '' } = await chrome.tabs.get(await front(h.tab))
+  return { open: true, hands: h.byHand || h.state === 'hands' ? 'person' : 'coworker', address: url.slice(0, 2000) }
 }
 
 export async function take(args) {
@@ -73,6 +112,7 @@ export async function give({ job }) {
   const h = await handsOf({ job })
   if (h.tab === null) throw stop('no-page-open')
   const t = stateOf(h.tab)
+  if (t?.asks) { t.asks = null; await send(t.asksAt, 'Page.handleJavaScriptDialog', { accept: false }).catch(() => {}) }
   for (const kid of t?.kids ?? []) await chrome.tabs.remove(kid).catch(() => {})
   if (t) { t.kids = []; t.kidsOpen = undefined }
   await giveWheel({ job })
