@@ -34,8 +34,10 @@ export const isOwnName = (x: string): x is OwnName => x === 'dgx' || x === 'qwen
 const NIGHT = PRESETS['muse-glimmer-1.5']!.hours!
 interface Kind {
   find: (env: Env) => ReturnType<typeof dgxModel>
-  /** Of all questions it takes at once, so many are ours. */
+  /** Of all questions it takes at once, so many are ours. More are never on their way, however many jobs are sat. */
   most: number
+  /** Jobs at once. More than questions: a job waits for its database, which is far away, longer than for the model. */
+  lanes: number
   /** When we may ask it. Its machine may well be on at other times. */
   hours: Hours
   /** What to say outside those hours. */
@@ -45,9 +47,9 @@ interface Kind {
 }
 const KINDS: Record<OwnName, Kind> = {
   // It takes 8 at once from everybody together.
-  dgx: { find: (env) => dgxModel(dgxLines(env)), most: 6, hours: NIGHT, off: 'is off at this time of day. It is on', silent: 'Is its connector window open on this computer?' },
+  dgx: { find: (env) => dgxModel(dgxLines(env)), most: 6, lanes: 12, hours: NIGHT, off: 'is off at this time of day. It is on', silent: 'Is its connector window open on this computer?' },
   // Only for the hours in which the DGX is off, and one thing at a time: other work needs it.
-  qwen: { find: qwenModel, most: 1, hours: { from: NIGHT.to, to: NIGHT.from }, off: 'is not ours at this time of day. We may ask it', silent: 'Is the tunnel to its computer open? Its port belongs to other work and may have changed. Then wait, and look for no other way in.' },
+  qwen: { find: qwenModel, most: 1, lanes: 3, hours: { from: NIGHT.to, to: NIGHT.from }, off: 'is not ours at this time of day. We may ask it', silent: 'Is the tunnel to its computer open? Its port belongs to other work and may have changed. Then wait, and look for no other way in.' },
 }
 
 /** `againMs` and `now` only for tests; `anyTime` for a rehearsal, which asks the model nothing. */
@@ -86,5 +88,5 @@ export function ownModel(name: OwnName, env: Env = process.env, o: { againMs?: r
     if (!ids.includes(m.remoteModel)) throw new WrongSetting(`there is no model ${m.remoteModel} on this machine. There are: ${ids.join(', ').slice(0, 200) || 'none'}`)
     return { on: true }
   }
-  return { name: m.remoteModel, settings: m.settings, call, reads: m.contextTokens, writes: m.maxOutput, own: { state, most: kind.most } }
+  return { name: m.remoteModel, settings: m.settings, call, reads: m.contextTokens, writes: m.maxOutput, own: { state, most: kind.most, lanes: kind.lanes } }
 }

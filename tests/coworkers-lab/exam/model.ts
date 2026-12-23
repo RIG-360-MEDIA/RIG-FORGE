@@ -16,7 +16,7 @@ export interface RealModel {
   reads: number
   writes: number
   /** Only the owner's own models: is it on, and how many questions at once are ours? Such a model sits the exam in one program, and goes on later where it stopped. */
-  own?: { most: number; state: () => Promise<{ on: true } | { on: false; why: string }> }
+  own?: { most: number; /** Jobs at once, at most. */ lanes: number; state: () => Promise<{ on: true } | { on: false; why: string }> }
 }
 
 export function realModel(setting = process.env.COWORKERS_EXAM_MODEL, env: Readonly<Record<string, string | undefined>> = process.env): RealModel | null {

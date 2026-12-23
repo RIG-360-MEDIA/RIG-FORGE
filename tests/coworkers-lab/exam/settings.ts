@@ -45,13 +45,13 @@ export function settings(env: Record<string, string | undefined> = process.env):
   if (!r.success) throw new Error(`a setting of the exam is wrong: ${r.error.issues.map((i) => i.path.join('.')).join(', ')}`)
   const s = r.data
   const model = realModel(env.COWORKERS_EXAM_MODEL, env)
-  if (model?.own && (s.COWORKERS_EXAM_LANES ?? 0) > model.own.most) throw new Error(`at most ${model.own.most} at once with this model: others ask it too`)
+  if (model?.own && (s.COWORKERS_EXAM_LANES ?? 0) > model.own.lanes) throw new Error(`at most ${model.own.lanes} jobs at once with this model: others ask it too`)
   if (s.COWORKERS_EXAM_CHECK && !model) throw new Error('a rehearsal needs COWORKERS_EXAM_MODEL, to check it. It is not asked anything')
   if (model && s.COWORKERS_EXAM_WORKER) throw new Error('choose a model or a scripted worker, not both')
   const few = { ...(s.COWORKERS_EXAM_ROUNDS ? { runs: s.COWORKERS_EXAM_ROUNDS } : {}), ...(s.COWORKERS_EXAM_ARMS ? { arms: s.COWORKERS_EXAM_ARMS } : {}), ...(s.COWORKERS_EXAM_RISKY ? { risky: s.COWORKERS_EXAM_RISKY } : {}) }
   const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
   return {
-    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.most ?? (model ? 2 : 10)),
+    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.lanes ?? (model ? 2 : 10)),
     only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, model, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1', goOn: s.COWORKERS_EXAM_GO_ON === '1',
     ...(few.runs || few.arms || few.risky ? { first: few } : {}),
   }
