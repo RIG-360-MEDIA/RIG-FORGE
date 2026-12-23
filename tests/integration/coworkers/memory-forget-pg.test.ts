@@ -398,3 +398,22 @@ test('nothing of memory stands in the instructions or the tools, so a job keeps 
   assert.equal((await setups()).filter((s) => s.jobId === j.jobId).length, 1)
   assert.deepEqual(w.faults, [])
 })
+
+test('forgetting a note while a job that wants it is starting: neither waits for the other for ever', { skip }, async () => {
+  for (const table of ['CoworkerNote', 'CoworkerForgotten']) await t.q(`DELETE FROM "${table}"`)
+  const w = await makeWorld(t, () => 'Done.', { more: own })
+  await notesAt(w).write(asha, { scope: 'me', projectId: null, topic: 'Paint allergy', text: 'Allergic to Zorvex paint' })
+  const [n] = await notesAt(w).list(asha)
+  const j = await w.job('Which Zorvex paint is it?')
+  let gone: Promise<boolean> | null = null
+  // The way a job starts: it holds itself, and then counts the note as used.
+  await t.db.tx(async (q) => {
+    await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "id" = $1 FOR UPDATE`, j.jobId)
+    gone = notesAt(w).remove(asha, n!.id)
+    gone.catch(() => undefined)
+    await new Promise((r) => setTimeout(r, 700))
+    await q(`UPDATE "CoworkerNote" SET "used" = "used" + 1 WHERE "id" = $1`, n!.id)
+  })
+  assert.equal(await gone, true)
+  assert.equal((await notesAt(w).list(asha)).length, 0)
+})

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerDb, Query } from './db'
 import { datesIn, dayOf, spanOf } from './memory-dates'
 import { bringBack, endNote } from './memory-end'
-import { forgetNote, mayLearn, placesOf, type NotePlaces } from './memory-forget'
+import { forgetNote, lockJobsOf, mayLearn, placesOf, type NotePlaces } from './memory-forget'
 import { tidy } from './memory-letters'
 import { CARD, CARD_CHARS, nearNotes, overFirm, overPins, sameFact, shareWord, type NearNote } from './memory-near'
 import { neverLearn } from './memory-never'
@@ -271,8 +271,15 @@ export class Notes {
   /** Gone for good, with every older version of it. */
   async remove(who: Person & { jobId?: string }, id: string): Promise<boolean> {
     const gone = await this.cfg.db.tx(async (q) => {
-      const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND (n."status" <> 'old' OR n."endedBy" IS NOT NULL) AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
-      if (!n || !(await mayAccept(q, who, n.scope, n.projectId))) return false
+      const find = async (lock: string): Promise<NoteDb | null> => {
+        const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND (n."status" <> 'old' OR n."endedBy" IS NOT NULL) AND ${MINE} ${lock}`, who.orgId, who.userId, id)
+        return n && (await mayAccept(q, who, n.scope, n.projectId)) ? n : null
+      }
+      const seen = await find('')
+      if (!seen) return false
+      if (this.kind === 'fact') await lockJobsOf(q, seen)
+      const n = await find('FOR UPDATE')
+      if (!n) return false
       if (this.kind === 'fact') await forgetNote(q, n, new Date(this.now()), who.jobId ?? null)
       else await q(
         `DELETE FROM "CoworkerNote" WHERE "id" = $2 OR ("organizationId" = $1 AND "kind" = '${this.kind}' AND "status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6))`,

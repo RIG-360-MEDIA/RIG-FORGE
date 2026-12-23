@@ -78,6 +78,16 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[]): Promise<R
 const VERSIONS = `SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "kind" = 'fact' AND ("id" = $2 OR ("status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6)))
   ORDER BY ("id" = $2) DESC, "changedAt" DESC`
 
+/**
+ * Before the note itself is locked. A job is always locked before what belongs to it: one that is just starting holds
+ * itself and wants the note, and the other way round the two would wait for each other. Older ones first: a lead before its helpers.
+ */
+export async function lockJobsOf(q: Query, n: NoteDb): Promise<void> {
+  const versions = await q<NoteDb>(VERSIONS, n.organizationId, n.id, n.scope, n.topic, n.projectId, n.userId)
+  const r = await look(q, n, versions)
+  await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) ORDER BY "createdAt", "parentJobId" IS NOT NULL, "id" FOR KEY SHARE`, n.organizationId, [...r.linked, ...r.others])
+}
+
 /** Inside the caller's transaction, with the note locked and the person's right checked. `byJob`: the job in which it was asked for. */
 export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string | null): Promise<void> {
   const versions = await q<NoteDb>(`${VERSIONS} FOR UPDATE`, n.organizationId, n.id, n.scope, n.topic, n.projectId, n.userId)
