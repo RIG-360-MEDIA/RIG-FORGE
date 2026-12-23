@@ -247,3 +247,34 @@ def test_a_model_that_runs_in_circles_is_asked_once_more(monkeypatch):
     monkeypatch.setattr(asking.urllib.request, "urlopen", answer)
     assert asking.OwnModel("http://127.0.0.1:1", "m").ask("s", "q", {}) == {"a": 1}
     assert [one["temperature"] for one in sent] == [0.0, 0.4]
+
+
+CLASSES = hit(1, "| Type of occupancy | F.A.R. |\n|---|---|\n| Residential - A | 3.0 |\n| Residential - B | 2.5 |", kind="table", clause="39")
+MEANT = hit(2, "Residential A: any building for normal residential purposes not exceeding 150 sq.m floor area. Residential B: residential accommodation exceeding 150 sq.m floor area.",
+            clause="3", page=13)
+BOTH_CLASSES = {"verdict": "depends", "detail": "which residential class", "parts": [
+    {"words": "| Residential - A | 3.0 |", "source": 1, "text": "Residential A: 3.0."}, {"words": "| Residential - B | 2.5 |", "source": 1, "text": "Residential B: 2.5."}]}
+LARGE = "How much floor area ratio for a house, all floors far above 150 sq m?"
+
+
+def test_what_a_named_class_means_is_looked_up_before_the_person_is_asked():
+    settled = {"verdict": "answer", "detail": "", "parts": [
+        {"words": "Residential B: residential accommodation exceeding 150 sq.m floor area", "source": 2, "text": "A house above 150 sq m counts as Residential B."},
+        {"words": "| Residential - B | 2.5 |", "source": 1, "text": "Its floor area ratio is 2.5."}]}
+    finder, model = StandFinder([CLASSES], [MEANT]), StandModel(BOTH_CLASSES, settled)
+    got = reply(finder, model, LARGE)
+    assert finder.asked[1].question == "meaning of Residential A and Residential B"
+    assert got.status == "answered" and [part.source.page for part in got.parts] == [13, 4] and "3.0" not in got.text
+
+
+def test_when_the_meaning_does_not_settle_it_the_person_is_asked():
+    finder, model = StandFinder([CLASSES], [MEANT]), StandModel(BOTH_CLASSES, {"verdict": "not_there", "detail": "", "parts": []})
+    got = reply(finder, model, "How much floor area ratio for a house?")
+    assert got.status == "ask" and len(got.parts) == 2
+
+
+def test_figures_that_hang_on_the_plot_size_start_no_search_for_a_meaning():
+    two = {"verdict": "depends", "detail": "plot size", "parts": [
+        {"words": "| 0 to 100 | 1.5 |", "source": 1, "text": "Up to 100: 1.5."}, {"words": "| 101 to 300 | 2.0 |", "source": 1, "text": "101 to 300: 2.0."}]}
+    finder = StandFinder([hit(1, "| Plot | F.A.R. |\n|---|---|\n| 0 to 100 | 1.5 |\n| 101 to 300 | 2.0 |", kind="table")])
+    assert reply(finder, StandModel(two)).status == "ask" and len(finder.asked) == 1

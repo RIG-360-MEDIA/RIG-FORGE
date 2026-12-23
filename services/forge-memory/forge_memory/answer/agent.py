@@ -40,7 +40,7 @@ class Limits:
 
     rounds: int = 4  # steps that may search
     calls: int = 12
-    seconds: float = 120.0
+    seconds: float = 180.0  # when several people ask at once; alone a question takes far less
     stale: int = 2  # searching rounds in a row that bring no new page
     places: int = 12  # at most in one look-up; what is left out is said
     looks: int = 12  # look-ups of one step, every rule in every place counted
@@ -136,7 +136,7 @@ FIGURE = {"type": "string", "pattern": "^[0-9][0-9.,-]{0,18}$"}  # never empty: 
 SUM_INPUT = {"type": "object", "additionalProperties": False, "required": ["name", "source", "words", "value", "unit"],
              "properties": {"name": _text(30), "source": NUMBER, "words": _text(300), "value": FIGURE, "unit": {"enum": ["", *UNIT_NAMES]}}}
 TOOLS: dict[str, dict[str, Any]] = {
-    "rules": _tool("rules", question=_text(400), places={"type": "array", "minItems": 1, "maxItems": 12, "items": _text(80)}),
+    "rules": _tool("rules", questions={"type": "array", "minItems": 1, "maxItems": 5, "items": _text(300)}, places={"type": "array", "minItems": 1, "maxItems": 12, "items": _text(80)}),
     "papers": _tool("papers", place=_text(80)),
     "contents": _tool("contents", paper=NUMBER),
     "open_pages": _tool("open_pages", paper=NUMBER, first=NUMBER, last=NUMBER),
@@ -163,7 +163,7 @@ PLAN = """You work out answers for architects from official building papers{offi
 Every step has a plan (one or two short sentences: what is proven, what is still missing) and calls (the tools to use now; several at once when they do not need each other).
 
 If a result says that it depends on something, look up next what the papers mean by it (for example which house counts as Residential A) and take the case that fits what the person said.
-rules: one question about ONE rule, in English, with every figure the person gave (plot, road, height, use). places: every place it is asked for, or "all". Gives points with source numbers, already checked word for word against the page (never open a page only to confirm one), or says that nothing was found.
+rules: questions: in English, each one for ONE single figure or rule, never two in one (how many cars, and how large a car space, are two questions), each complete in itself with every figure the person gave (plot, road, height, use). places: every place it is asked for, or "all". Gives points with source numbers, already checked word for word against the page (never open a page only to confirm one), or says that nothing was found.
 papers: which papers we hold for a place, and whether each one counts today.
 contents: the headings of a paper with their pages. paper is the number shown as paper N.
 open_pages: read up to {most} pages of a paper.
@@ -222,6 +222,14 @@ def _same(call: Mapping[str, Any]) -> str:
     return json.dumps({name: value for name, value in call.items() if name != "what"}, sort_keys=True, ensure_ascii=False)
 
 
+def _single(call: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """A call with several questions as calls with one question each."""
+    if "questions" not in call:
+        return [call]
+    rest = {name: value for name, value in call.items() if name != "questions"}
+    return [{**rest, "question": question} for question in dict.fromkeys(q.strip() for q in call["questions"]) if question]
+
+
 def _key(place: Place, question: str) -> tuple[int, bool, str]:
     return place.id, bool(place.not_held), question.strip().lower()
 
@@ -275,10 +283,11 @@ class _Run:
         """Do the calls of one step. False when the work is over."""
         before, results, searching, over, new = len(self.found.hits), [], False, False, False
         self.unsettled = dict(self.depends)
+        calls = [one for call in given["calls"] for one in _single(call)]
         self.opening, allowed = False, self.may_search()  # decided once: what a step has already looked up is never thrown away for being slow
         if allowed:
-            self._look_ahead([call for call in given["calls"] if call["tool"] == "rules"][:self.agent.limits.calls - self.calls])
-        for call in given["calls"]:
+            self._look_ahead([call for call in calls if call["tool"] == "rules"][:self.agent.limits.calls - self.calls])
+        for call in calls:
             name = call["tool"]
             if name == "done":
                 over, self.use = True, [n for n in call["use"] if self.found.get(n)]

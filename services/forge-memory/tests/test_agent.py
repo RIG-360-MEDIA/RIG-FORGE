@@ -515,3 +515,17 @@ def test_a_sum_that_the_text_forgot_is_shown_anyway():
     page = {"tool": "open_pages", "paper": 5, "first": 9, "last": 9}
     got = chat(Script([[rules("North")], [page], [total], [DONE]], {"short": "", "open": [], "parts": BOTH["parts"][:1]}), shelf=StandShelf(pages=[FAR]), question="Front gap and floor area on 200 sq m?")
     assert "= 300 sqm" in got.text and [h.page for h in got.parts[-1].based_on] == [9]
+
+
+def test_several_questions_in_one_call_are_looked_up_one_by_one():
+    both = {"tool": "rules", "questions": ["How many cars?", "How large is a car space?", "How many cars?"], "places": ["North"]}
+    finder = PlaceFinder()
+    got = chat(Script([[both], [DONE]], BOTH), finder=finder)
+    assert sorted(ask.question for ask in finder.asked if "car" in ask.question.lower()) == ["How large is a car space?", "How many cars?"]
+    assert sum("How many cars?" in step for step in got.looked) == 1
+
+
+def test_the_size_of_a_plot_is_worked_out_from_its_sides_for_every_look_up():
+    model = Script([[rules("North")], [DONE]], BOTH)
+    chat(model, question="Plot 10 m wide and 14 m deep in North. How much front and side gap?")
+    assert any("plot of 140 sq m" in seen for seen, form in zip(model.seen, model.forms, strict=True) if "calls" in form["properties"])

@@ -6,6 +6,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from itertools import pairwise
 
 from ..read.numbers import NUMBER, PLAIN
 
@@ -103,6 +104,27 @@ def facts_of(said: str) -> dict[str, float]:
         if what:
             seen.setdefault(what, set()).add(round(size, 2))
     return {what: values.pop() for what, values in seen.items() if len(values) == 1}
+
+
+_WIDE = re.compile(r"wide|width|broad|front|chau[dr]|choud|चौड", re.I)
+_DEEP = re.compile(r"deep|depth|long|length|gehr|gahr|lamb|गहर|लंब|लम्ब", re.I)
+_BY = re.compile(r"\D{0,12}?(?:x|×|\*|\bby\b)\s*", re.I)
+
+
+def plot_from_sides(said: str) -> float | None:
+    """"The plot is 10 m wide and 14 m deep" in square metres. None when the person named the size, or when it is not clear."""
+    if "plot" in facts_of(said):
+        return None
+    plain, sizes = said.translate(PLAIN), []
+    lengths = [(start, end, value * METRES[unit]) for start, end, value, unit in _measures(said) if unit in METRES]
+    for (start, end, one), (then, last, two) in pairwise(lengths):
+        before, between, after = plain[max(0, start - 40):start], plain[end:then], plain[last:last + 30]
+        if min(one, two) < 3 or not SUBJECT["plot"].search(f"{before} {after}"):
+            continue
+        behind = [(_WIDE, _DEEP), (_DEEP, _WIDE)]
+        named = any(a.search(between) and b.search(after[:18]) or a.search(before[-16:]) and b.search(between) for a, b in behind)
+        sizes += [round(one * two, 2)] if named or _BY.fullmatch(between) else []
+    return sizes[0] if len(sizes) == 1 else None
 
 
 def _cells(row: str) -> list[str]:

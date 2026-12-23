@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from forge_memory.answer.measures import facts_of, misfit, parse_range, shorten_table, units_of
+from forge_memory.answer.measures import facts_of, misfit, parse_range, plot_from_sides, shorten_table, units_of
 
 TOP = "| Plot area (sq.m) | Front (m) | Rear (m) |\n|---|---|---|"
 
@@ -71,3 +71,12 @@ def test_a_long_table_keeps_the_rows_that_speak_of_the_thing_asked_for():
     short = shorten_table("\n".join(["| Items | As per regulations |", "|---|---|", chatty, *rows]), 900, {"plot": 250.0},
                           "How much gap at the back of the house? minimum rear setback, side and back yard distance")
     assert "| Rear set back | b) Plot" in short and "neighbours" not in short
+
+
+@pytest.mark.parametrize("said, size", [
+    ("My plot is 10 m wide and 14 m deep", 140), ("सेरछिप में प्लॉट 10 मीटर चौड़ा और 14 मीटर गहरा है", 140), ("30 x 40 feet plot in Patna", 111.48),
+    ("plot ki chaudai 9 m aur lambai 20 m hai", 180), ("plot 12 m by 15 m, road 6 m", 180),
+    ("200 sq m plot, 10 m wide and 20 m deep", None), ("ramp 1.2 m wide and 8 m long on my plot", None), ("a hall 10 m wide and 14 m deep", None),
+    ("plot on a 9 m road, building 12 m high", None)])
+def test_the_size_of_a_plot_from_its_sides(said, size):
+    assert plot_from_sides(said) == size

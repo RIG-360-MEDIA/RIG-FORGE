@@ -15,7 +15,7 @@ from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
 from .check import Part, _figures, check, misprinted
-from .measures import facts_of, shorten_table, weight
+from .measures import facts_of, plot_from_sides, shorten_table, weight
 from .place import Place
 from .proof import proven
 from .words import say
@@ -24,6 +24,7 @@ HINDI = re.compile(r"[\u0900-\u097f]")
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
+MEANINGS = 3  # passages that may say what a named class means
 FEW = 8  # passages for one look-up of the agent: it asks one thing at a time, so the right one stands higher, and it asks many
 CLOSE = 4  # passages in a closer reading: among many, our model overlooks a line that stands in the first of them
 PER_SOURCE, ALL_SOURCES = 4500, 38000  # letters of one passage, and of all together, that our model reads at once
@@ -176,6 +177,9 @@ class _Asked:
     village: bool = False  # a village we hold no paper for: rules made for towns do not count there
 
 
+_Read = tuple[str, list[Part], str, Sequence[Hit]]  # verdict, proven points, what it depends on, passages read
+
+
 class Answerer:
     """office: searches the firm's own files for the person who asks. Without it only the rules are searched.
     agent: the second gear, for questions of several steps. Every question starts without it."""
@@ -194,7 +198,9 @@ class Answerer:
         place, named, warnings = self._where(understood, question, here, language)
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
-        asked = _Asked(seal, question, full, said, language, place,
+        plot = plot_from_sides(said)  # the rules speak of the size of a plot, people often of its sides
+        sides = f" (plot of {plot:g} sq m)" if plot else ""
+        asked = _Asked(seal, question, full + sides, said + sides, language, place,
                        day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
                        tuple(understood["needs"]), bool(place and place.not_held and VILLAGE.search(f"{question} {full}")))
         if place is None and asked.rule and not (asked.several and self.agent):
@@ -225,6 +231,8 @@ class Answerer:
             verdict, parts, detail, used = self._read(full, asked.said, language, [*found.hits, *files], asked.also, closer=not once, repair=not once)
             if not parts and found.hits and ask and not once:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits) or (verdict, parts, detail, used)
+            if ask and not once:
+                verdict, parts, detail, used = self._with_meanings(asked, ask, language, (verdict, parts, detail, used))
         except NoAnswer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
                          closest=[*found.hits[:4], *files[:4]], seconds=seconds, place=place), []
@@ -247,6 +255,24 @@ class Answerer:
         wider = [hit for hit in self._rules(asked.seal, replace(ask, how_many=MORE), asked.village)[1].hits if hit.piece not in known]
         return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
 
+    def _with_meanings(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
+        """The figures hang on a named class (Residential A or B): the papers say somewhere else what falls into it, so that is read together with them."""
+        verdict, parts, detail, used = read
+        names = classes_of(parts) if verdict == "depends" else ()
+        if not names:
+            return read
+        there = list({part.source.piece: part.source for part in parts}.values())
+        meant = self._rules(asked.seal, replace(ask, question=f"meaning of {' and '.join(names)}", also=(), how_many=MEANINGS), asked.village)[1].hits
+        fresh = [hit for hit in meant if hit.piece not in {page.piece for page in there}]
+        if not fresh:
+            return read
+        question = ask.question if asked.said.strip() in ask.question else f"{ask.question}\nThe person's own words: {asked.said}"
+        again = self._read_once(question, asked.said, language, [*there, *fresh], (), repair=True)
+        if not again[1]:
+            return read
+        kept = again[1] if again[0] == "answer" else [*parts, *(part for part in again[1] if part.source.piece not in {page.piece for page in there})]
+        return again[0], kept, again[2] or detail, [*used, *(hit for hit in fresh if hit not in used)]
+
     def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[[Place, str], Looked]:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
         def look(place: Place, question: str) -> Looked:
@@ -258,6 +284,7 @@ class Answerer:
             verdict, parts, detail, used = self._read(question, asked.said, "en", found.hits)
             if not parts:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits, "en") or (verdict, parts, detail, used)
+            verdict, parts, detail, used = self._with_meanings(asked, ask, "en", (verdict, parts, detail, used))
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits)
         return look
 
@@ -489,6 +516,19 @@ def _not_found(place: Place | None, office: bool, language: str) -> str:
     if place is None:
         return say("not_found_office", language)
     return say("not_found_both" if office else "not_found", language, place=place.name)
+
+
+_CLASS = re.compile(r"\b([A-Z][A-Za-z()/]+(?: [A-Z][A-Za-z()/]+){0,2})\s*[-–—]?\s*['\"“‘]?(I{1,3}|IV|V|[A-F])\b")
+
+
+def classes_of(parts: Sequence[Part]) -> tuple[str, ...]:
+    """Names of the classes on which different figures hang: "Residential - A" and "Residential - B", or the names in front of the rows."""
+    named = {f"{m[1]} {m[2]}": None for part in parts for m in _CLASS.finditer(part.words)}
+    if not named:
+        rows = [[cell.strip() for cell in part.words.strip().strip("|").split("|")] for part in parts if part.words.strip().startswith("|")]
+        labels = [next((cell for cell in row if len(re.findall(r"[^\W\d_]", cell)) > 3 and not re.search(r"\d", cell)), "") for row in rows]
+        named = dict.fromkeys(label for label in labels if label) if len({label for label in labels if label}) > 1 else {}
+    return tuple(named)[:4]
 
 
 def _really_differ(parts: Sequence[Part]) -> bool:
