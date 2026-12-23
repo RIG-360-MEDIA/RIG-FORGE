@@ -15,7 +15,9 @@ const NOT_DONE = /\n\nNot done:\n- /
 
 /** `waits`: whether something waits for this very person. */
 export function standOf(j: { status: string; answer: string | null }, waits: boolean): Stand {
-  if (OPEN.includes(j.status)) return waits ? 'you' : 'working'
+  // After the end only a change to take back can still wait.
+  if (waits) return 'you'
+  if (OPEN.includes(j.status)) return 'working'
   if (j.status === 'done') return NOT_DONE.test(`\n\n${j.answer ?? ''}`) ? 'partly' : 'done'
   return j.status === 'stopped' ? 'stopped' : 'failed'
 }
@@ -42,10 +44,11 @@ export function nextLine(text: string): string | null {
 }
 
 const firstQuestion = (args: unknown): string => { const a = isRecord(args) ? args : {}; const [q] = Array.isArray(a.questions) ? a.questions.filter(isRecord) : []; return typeof q?.question === 'string' ? q.question : '' }
-export interface CardLine { tool: string; action: string; args: unknown }
+export interface CardLine { tool: string; action: string; args: unknown; undoes?: string | null }
 
 /** What a card wants, in one line. */
 export function askLine(c: CardLine): string {
+  if (c.undoes) return 'Needs your OK to take a change back'
   const kind = kindOf(c)
   const own = kind === 'question' ? firstQuestion(c.args) : kind === 'help' && isRecord(c.args) && typeof c.args.what === 'string' ? c.args.what : ''
   if (own.trim() !== '') return cutText(own.replace(/\s+/g, ' ').trim(), 160)

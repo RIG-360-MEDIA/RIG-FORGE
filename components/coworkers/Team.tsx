@@ -21,7 +21,7 @@ function Sign({ helper }: { helper: Helper }) {
   return <span className={css.dot} aria-hidden="true" />
 }
 
-function Inside({ helper, lead, jobId, onChanged }: { helper: Helper; lead: string; jobId: string; onChanged: () => void }) {
+function Inside({ helper, lead, jobId, onChanged, onAsked }: { helper: Helper; lead: string; jobId: string; onChanged: () => void; onAsked: (card: string) => void }) {
   const { busy, error, act } = useAct(onChanged)
   return (
     <div className="flex flex-col gap-3 pb-3 pl-[42px] pr-1 text-sm">
@@ -31,7 +31,7 @@ function Inside({ helper, lead, jobId, onChanged }: { helper: Helper; lead: stri
           <p className="text-[color:var(--soft)]">{x.open ? <>No answer yet. Without one it goes on with: <Plain text={x.guess} /></> : x.answer ? <>{lead}: <Plain text={x.answer} /></> : <>No answer, so it went on with: <Plain text={x.guess} /></>}</p>
         </div>
       ))}
-      {helper.steps.length > 0 && <div className="-ml-[15px]"><Steps items={helper.steps.map((step) => ({ step }))} /></div>}
+      {helper.steps.length > 0 && <div className="-ml-[15px]"><Steps items={helper.steps.map((step) => ({ step }))} onAsked={onAsked} /></div>}
       {helper.answer && <div><p className="text-[13px] text-[color:var(--faint)]">What came back</p><p className="whitespace-pre-wrap break-words"><Plain text={helper.answer} /></p></div>}
       {helper.open && <button type="button" className={cn(css.pill, 'self-start')} disabled={busy} onClick={() => void act(() => api(`jobs/${encodeURIComponent(jobId)}/stop-helper`, { helper: helper.id }))}>Stop {helper.coworker}</button>}
       {error && <p role="alert" className="text-[color:var(--bad)]">{error}</p>}
@@ -39,9 +39,9 @@ function Inside({ helper, lead, jobId, onChanged }: { helper: Helper; lead: stri
   )
 }
 
-interface TeamProps { helpers: readonly Helper[]; all: readonly Helper[]; lead: string; jobId: string; onChanged: () => void }
+interface TeamProps { helpers: readonly Helper[]; all: readonly Helper[]; lead: string; jobId: string; onChanged: () => void; onAsked: (card: string) => void }
 
-function Branch({ helpers, all, lead, jobId, onChanged }: TeamProps) {
+function Branch({ helpers, all, lead, jobId, onChanged, onAsked }: TeamProps) {
   const [open, setOpen] = useState<string | null>(null)
   return (
     <ul className={css.tree}>
@@ -58,8 +58,8 @@ function Branch({ helpers, all, lead, jobId, onChanged }: TeamProps) {
               <Sign helper={h} />
               <ChevronRight size={14} aria-hidden="true" className={css.turn} />
             </button>
-            {open === h.id && <Inside helper={h} lead={lead} jobId={jobId} onChanged={onChanged} />}
-            {under.length > 0 && <div className="pl-[42px]"><Branch helpers={under} all={all} lead={h.coworker} jobId={jobId} onChanged={onChanged} /></div>}
+            {open === h.id && <Inside helper={h} lead={lead} jobId={jobId} onChanged={onChanged} onAsked={onAsked} />}
+            {under.length > 0 && <div className="pl-[42px]"><Branch helpers={under} all={all} lead={h.coworker} jobId={jobId} onChanged={onChanged} onAsked={onAsked} /></div>}
           </li>
         )
       })}

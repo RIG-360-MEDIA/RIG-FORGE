@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
@@ -91,6 +91,16 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
   // Only what the coworker said itself has an id of its own; a question and words beside a step have a made-up one.
   const lastAnswer = open ? undefined : job.messages.findLast((m) => m.role === 'coworker' && !m.id.includes(':'))?.id
   const end = useRef<HTMLDivElement>(null)
+  const [asked, setAsked] = useState<string | null>(null)
+  const onAsked = (card: string) => { setAsked(card); onChanged() }
+  // The card the person just asked for comes to them, wherever they are in the talk.
+  useEffect(() => {
+    const card = asked && job.waiting.some((w) => w.id === asked) ? document.getElementById(`card-${asked}`) : null
+    if (!card) return
+    card.scrollIntoView({ block: 'center' })
+    card.focus({ preventScroll: true })
+    setAsked(null)
+  }, [asked, job.waiting])
   const count = parts.length + job.waiting.length + job.steps.length + job.team.length + (job.ended ? 1 : 0)
   // Follows new things only when the person is already at the bottom: nobody is pulled away from what they read.
   useEffect(() => {
@@ -112,11 +122,11 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
       <div key={p.key} className={gap}>
         {showTime && <p className="py-5 text-center text-[13px] text-[color:var(--faint)]">{timeOf(p.at)}</p>}
         {p.kind === 'made' && <div className={cn(css.come, 'flex')}><FileCard file={p.file} onOpen={onFile} /></div>}
-        {p.kind === 'steps' && <Steps items={p.items} />}
+        {p.kind === 'steps' && <Steps items={p.items} onAsked={onAsked} />}
         {p.kind === 'plan' && job.plan && <PlanBlock plan={job.plan} open={open} workedMs={job.workedMs} nameOf={nameOf} onAgain={(n, what) => tell(`Do step ${n} of the plan again: ${what}`)} />}
         {p.kind === 'beside' && <Beside aside={p.aside} coworker={job.coworker} open={open} onAskThem={tell} />}
         {p.kind === 'learned' && <Learned jobId={job.id} note={p.note} onChanged={onChanged} />}
-        {p.kind === 'team' && <Team helpers={p.helpers} all={job.team} lead={job.coworker} jobId={job.id} onChanged={onChanged} />}
+        {p.kind === 'team' && <Team helpers={p.helpers} all={job.team} lead={job.coworker} jobId={job.id} onChanged={onChanged} onAsked={onAsked} />}
         {p.kind === 'said' && <Said part={p} job={job} open={open} last={p.message.id === lastAnswer} onFile={onFile} onTakeBack={takeBack} onChanged={onChanged} />}
       </div>
     )

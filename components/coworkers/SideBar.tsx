@@ -20,7 +20,7 @@ export type View = 'needs' | 'skills' | 'repeats' | 'knows' | 'settings' | 'mate
 export default function SideBar({ view, onView, choices, jobs, needs, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
   const [find, setFind] = useState<string | null>(null)
   const words = (find ?? '').trim().toLowerCase()
-  const list = jobs.filter((j) => j.goal.toLowerCase().includes(words))
+  const list = jobs.filter((j) => `${j.title}\n${j.goal}`.toLowerCase().includes(words))
   return (
     <aside aria-label="Coworkers and jobs" className={cn(css.side, shown && css.sideOpen)}>
       <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4">
@@ -50,7 +50,7 @@ export default function SideBar({ view, onView, choices, jobs, needs, chosen, ma
               <button type="button" className={css.row} aria-current={j.id === chosen} onClick={() => onJob(j.id)}>
                 <Face id={j.coworkerId} size={40} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{j.goal}</span>
+                  <span className="block truncate text-sm font-semibold">{j.title}</span>
                   <span className={cn('block truncate text-[13px]', j.stand === 'you' ? 'font-medium' : 'text-[color:var(--soft)]')}>{j.line}</span>
                 </span>
                 {j.stand === 'you' && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-status-warning" />}

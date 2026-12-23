@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
+import { z } from 'zod'
+
 import { takeAnswerBack } from '../../../lib/coworkers/answer-back'
 import { countMarks, markAnswer, marksOf } from '../../../lib/coworkers/answer-marks'
 import { say } from '../../../lib/coworkers/chat'
@@ -12,7 +14,10 @@ import { attach, keepText, upload } from '../../../lib/coworkers/files'
 import { fillView } from '../../../lib/coworkers/fill-view'
 import { KEPT, Mates, type MateInput } from '../../../lib/coworkers/mates'
 import { allows } from '../../../lib/coworkers/people'
+import { defineAction } from '../../../lib/coworkers/tools'
+import { bellSeniors } from '../../../lib/coworkers/notify'
 import { personTool } from '../../../lib/coworkers/tools-person'
+import { askUndo } from '../../../lib/coworkers/undo'
 import { usageOf } from '../../../lib/coworkers/usage'
 import { putWelcomeAway, welcomeOf } from '../../../lib/coworkers/welcome'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -229,7 +234,7 @@ test('an answer can be taken back until the coworker goes on: the card stands th
   assert.equal((await w.approvals.answer('firm-a', 'asha', again!.id, ['https://other.example/c'], again!.hash)).ok, true)
   await w.main.wakeAfterAnswer('firm-a', again!.id)
   await w.drain()
-  assert.match((await w.row(j.jobId)).answer!, /other\.example/)
+  assert.ok(w.heard.at(-1)!.all.includes('other.example'))
   assert.ok(w.heard.every((h) => !h.all.includes('wrong.example')), 'the first answer was never heard')
   for (const id of [card!.id, again!.id]) assert.deepEqual(await takeAnswerBack(t.db, ASHA, j.jobId, id, at(w)), { ok: false, why: 'already-read' })
   assert.deepEqual((await seen(w, j.jobId)).messages.filter((m) => m.role === 'person').map((m) => [m.text, m.canTakeBack]), [['https://other.example/c', false]])
@@ -270,4 +275,63 @@ test('what fills the model: counted at each call, shown to an admin of this firm
   const v = (await fillView(t.db, BOSS, at(w)))!
   assert.deepEqual([v.jobs, v.average, v.most, v.room, v.parts.map((p) => p.tokens)], [1, v.most, Object.values(last!.fill).reduce((a, b) => a + b, 0), 1_000_000, ['rules', 'tools', 'memory', 'talk', 'results'].map((p) => last!.fill[p])])
   assert.deepEqual([await fillView(t.db, ASHA, at(w)), (await fillView(t.db, ZOYA, at(w)))!.jobs, (await fillView(t.db, BOSS, new Date(w.s.clock.ms + 40 * 86_400_000)))!.jobs], [null, 0, 0])
+})
+
+/** A tool that makes a change with a way back, one that has none, and a send that shows its proof. */
+const place = z.strictObject({ name: z.string(), to: z.string() })
+const shelf = { id: 'shelf', name: 'Shelf', actions: {
+  move: defineAction({ risk: 'C', args: place, summary: (a) => `Move ${a.name} to ${a.to}`, run: async (a) => ({ result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: 'A' } } }) }),
+  post: defineAction({ risk: 'S', args: place, summary: (a) => `Send ${a.name}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, proof: 'The service keeps it as 18f3' }) }),
+} }
+const says = (h: { turn: number }) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }], ['shelf.post', { name: 'plan', to: 'x' }]] : 'Moved and sent.') as ReturnType<Script>
+
+test('a step shows its proof and that it can be taken back; the card says what it takes back; after the yes the step and the talk say so', { skip }, async () => {
+  const w = await world((h) => (h.coworker === 'aside' ? 'Plan to B' : says(h)), { more: () => [personTool(), shelf] })
+  const j = await w.job('Move the plan of the lake house to shelf B and send it to the client before the end of this week')
+  await w.drain(); await w.sayYes(); await w.drain(); await w.sayYes(); await w.drain()
+  const v = await seen(w, j.jobId)
+  assert.deepEqual([v.stand, v.steps.map((s) => [s.action, s.proof, s.canUndo, s.undone])], ['done', [['move', null, true, false], ['post', 'The service keeps it as 18f3', false, false]]])
+  w.s.clock.ms += 1000
+  const asked = await askUndo(t.db, ASHA, v.steps[0]!.id, at(w))
+  assert.ok(asked.ok)
+  const open = await seen(w, j.jobId)
+  assert.deepEqual(open.waiting.map((c) => [c.id, c.undo, c.title, c.details]), [[asked.id, 'Move plan to B', 'Plan to B', { name: 'plan', to: 'A' }]])
+  assert.deepEqual([open.stand, open.line, open.status, open.steps.length, open.steps[0]!.canUndo], ['you', 'Needs your OK to take a change back', 'done', 2, true], 'the card is no step, and the list says that something waits')
+  assert.deepEqual((await desk(w).jobs(ASHA)).map((x) => [x.title, x.stand, x.needsYes]).slice(0, 1), [['Plan to B', 'you', 1]])
+  for (const who of STRANGERS) assert.deepEqual(await askUndo(t.db, who, v.steps[0]!.id, at(w)), { ok: false, why: 'not-found' })
+  await w.sayYes(); await w.drain()
+  const end = await seen(w, j.jobId)
+  assert.deepEqual([end.stand, end.waiting.length, end.steps.map((s) => [s.action, s.canUndo, s.undone]), end.messages.at(-1)!.role, end.messages.at(-1)!.text], ['done', 0, [['move', false, true], ['post', false, false]], 'note', 'You took this back: Move plan to B'])
+})
+
+test('a "Leave it" on that card changes nothing, and the job at work is not said to wait for it', { skip }, async () => {
+  const w = await world((h) => (h.coworker === 'aside' ? 'Plan to B' : h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : h.turn === 2 ? [['person.ask', { questions: [{ question: 'Send it too?' }] }]] : 'end'), { more: () => [personTool(), shelf] })
+  const j = await w.job('move it')
+  await w.drain(); await w.sayYes(); await w.drain()
+  const step = (await seen(w, j.jobId)).steps[0]!
+  w.s.clock.ms += 1000
+  const asked = await askUndo(t.db, ASHA, step.id, at(w))
+  assert.ok(asked.ok)
+  const v = await seen(w, j.jobId)
+  assert.deepEqual([v.waiting.map((c) => [c.kind, c.undo]), v.still?.text], [[['question', null], ['yes', 'Move plan to B']], 'Waiting for your answer'])
+  const card = v.waiting[1]!
+  assert.equal((await w.approvals.reject('firm-a', 'asha', card.id, undefined, false, card.hash)).ok, true)
+  const after = await seen(w, j.jobId)
+  assert.deepEqual([after.waiting.map((c) => c.kind), after.steps.map((s) => [s.canUndo, s.undone])], [['question'], [[true, false]]], 'it can be asked for again')
+})
+
+test('a senior who has to agree to a change back hears of it', { skip }, async () => {
+  const w = await world((h) => (h.coworker === 'aside' ? 'x y z' : h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }]] : 'end'), { more: () => [personTool(), shelf] })
+  const j = await w.job('move it')
+  await w.drain(); await w.sayYes(); await w.drain()
+  await t.q(`INSERT INTO "CoworkerRule" ("id","organizationId","kind","tool","action","seniorUserId","createdBy") VALUES ('senior-1','firm-a','senior','shelf','move','boss','boss')`)
+  await t.q(`DELETE FROM "Notification"`)
+  const asked = await askUndo(t.db, ASHA, (await seen(w, j.jobId)).steps[0]!.id, at(w), bellSeniors)
+  assert.ok(asked.ok)
+  const rang = await t.q<{ userId: string; linkTo: string }>(`SELECT "userId", "linkTo" FROM "Notification"`)
+  assert.deepEqual(rang, [{ userId: 'boss', linkTo: `/dashboard/coworkers?needs=${j.jobId}` }])
+  const [theirs] = await desk(w).waiting(BOSS)
+  assert.deepEqual([theirs!.id, theirs!.undo, theirs!.colleague !== null], [asked.id, 'Move plan to B', true])
+  assert.deepEqual([(await seen(w, j.jobId)).waiting.length, (await seen(w, j.jobId)).stand], [0, 'done'])
+  await t.q(`DELETE FROM "CoworkerRule"`)
 })

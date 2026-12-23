@@ -40,7 +40,7 @@ export default function Welcome({ welcome, onTry, onChanged }: { welcome: NonNul
   ]
   return (
     <section aria-label="Your first visit" className={cn(css.block, css.come, 'mx-auto text-left')}>
-      <p className="font-semibold">Three things to begin with</p>
+      <p className="font-semibold">{steps.length === 3 ? 'Three' : 'Two'} things to begin with</p>
       <ol className="mt-3 flex flex-col gap-3.5">{steps.map((s, i) => <Step key={s.id} no={i + 1} done={s.done} name={s.name} more={s.more}><button type="button" className={css.pill} disabled={busy} onClick={s.go}>{s.act}</button></Step>)}</ol>
       {code && !welcome.computer && <p className="mt-3 text-sm">Type this code in the Forge add-on in Chrome within five minutes:<strong className="mt-1 block select-all text-xl tracking-[0.08em]">{code}</strong></p>}
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}

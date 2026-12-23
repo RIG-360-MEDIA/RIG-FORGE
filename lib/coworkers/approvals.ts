@@ -79,7 +79,8 @@ export class Approvals {
       const found = await loadForDecision(q, orgId, shown.map((s) => s.id))
       if (!found.ok) return found
       const { job, actions } = found
-      if (!ACTIVE.includes(job.status)) return { ok: false, why: 'job-not-active' }
+      // Taking a change back is allowed after the job has ended.
+      if (!ACTIVE.includes(job.status) && !actions.every((a) => a.undoes)) return { ok: false, why: 'job-not-active' }
       for (const a of actions) {
         const why = this.problem(a, job, userId, shown.find((s) => s.id === a.id)?.hash, checked, now)
         if (why) return { ok: false, why }

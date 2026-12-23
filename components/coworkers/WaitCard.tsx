@@ -16,15 +16,16 @@ interface WaitCardProps { card: Waiting; hasDevice: boolean; nameOf: (id: string
 
 /** Everything that waits for the person looks alike and says at once what kind it is, who asks, and until when. */
 export default function WaitCard({ card, onJob, nameOf, onDone, ...more }: WaitCardProps) {
+  const title = card.undo === null ? TITLE[card.kind] : 'Take this back?'
   return (
-    <section id={`card-${card.id}`} tabIndex={-1} aria-label={TITLE[card.kind]} className={cn(css.card, css.come)}>
+    <section id={`card-${card.id}`} tabIndex={-1} aria-label={title} className={cn(css.card, css.come)}>
       <p className="mb-2.5 flex flex-wrap items-center gap-x-2 text-[13px] text-[color:var(--soft)]">
         <Face id={card.coworkerId} size={20} />
-        <span className="flex-1">{TITLE[card.kind]} · {card.coworker}</span>
+        <span className="flex-1">{title} · {card.coworker}</span>
         {card.expiresAt && card.kind === 'yes' && <span className="text-[color:var(--faint)]">Ends {when(card.expiresAt)}</span>}
       </p>
       {onJob && (
-        <p className="mb-2 text-[13px] text-[color:var(--soft)]">{card.colleague ? <>{card.colleague}&apos;s job: <Plain text={card.goal} /></> : <button type="button" className={cn(css.text, 'max-w-full truncate text-left')} onClick={() => onJob(card.jobId)}>{card.goal}</button>}</p>
+        <p className="mb-2 text-[13px] text-[color:var(--soft)]">{card.colleague ? <>{card.colleague}&apos;s job: <Plain text={card.goal} /></> : <button type="button" className={cn(css.text, 'max-w-full truncate text-left')} onClick={() => onJob(card.jobId)}>{card.title}</button>}</p>
       )}
       {card.kind === 'yes' && <YesCard card={card} onDone={onDone} {...more} />}
       {card.kind === 'question' && <QuestionCard card={card} onDone={onDone} onFile={more.onFile} />}

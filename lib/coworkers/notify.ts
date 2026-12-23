@@ -15,9 +15,9 @@ const KIND = { done: 'TASK_DONE', failed: 'TASK_OVERDUE', 'needs-a-yes': 'ADMIN_
 interface BellJob { id: string; organizationId: string; userId: string; coworkerId: string; goal: string; scheduleId: string | null; createdAt: Date }
 
 export async function bell(q: Query, job: BellJob, what: What, now: Date): Promise<void> {
+  if (what === 'needs-a-yes') await bellSeniors(q, job, now)
   const name = (await namesFor(q, job.organizationId))(job.coworkerId)
   const mine = what === 'needs-a-yes' ? await firstCard(q, job.organizationId, job.id, job.userId) : null
-  if (what === 'needs-a-yes') for (const s of await seniorsAsked(q, job)) await ring(q, { orgId: job.organizationId, userId: s }, what, `${name} needs your OK in a colleague’s job`, '', `/dashboard/coworkers?needs=${encodeURIComponent(job.id)}`, now)
   if (!job.scheduleId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
   // Only someone else is asked: there is nothing for this person to do.
   if (what === 'needs-a-yes' && !mine) return
@@ -26,13 +26,19 @@ export async function bell(q: Query, job: BellJob, what: What, now: Date): Promi
   await ring(q, { orgId: job.organizationId, userId: job.userId }, what, `${name} ${words}`, cutText(job.goal.replace(/\s+/g, ' '), 140), `/dashboard/coworkers?job=${encodeURIComponent(job.id)}`, now)
 }
 
+/** `job`: the one the person started. */
+export async function bellSeniors(q: Query, job: Pick<BellJob, 'id' | 'organizationId' | 'userId' | 'coworkerId'>, now: Date): Promise<void> {
+  const name = (await namesFor(q, job.organizationId))(job.coworkerId)
+  for (const s of await seniorsAsked(q, job)) await ring(q, { orgId: job.organizationId, userId: s }, 'needs-a-yes', `${name} needs your OK in a colleague’s job`, '', `/dashboard/coworkers?needs=${encodeURIComponent(job.id)}`, now)
+}
+
 /** Something that happened outside a job: a repeating job that stopped, a page that changed. */
 export async function tell(q: Query, who: { orgId: string; userId: string }, what: { title: string; body: string; link: string; bad?: boolean }, now: Date): Promise<void> {
   await ring(q, who, what.bad ? 'failed' : 'needs-a-yes', what.title, what.body, what.link, now)
 }
 
 /** Someone else has to decide in this job. They have no other way to hear of it. */
-async function seniorsAsked(q: Query, job: BellJob): Promise<string[]> {
+async function seniorsAsked(q: Query, job: Pick<BellJob, 'id' | 'organizationId' | 'userId'>): Promise<string[]> {
   return (await q<{ id: string }>(
     `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
      SELECT DISTINCT a."seniorUserId" AS "id" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM tree) AND a."status" = 'waiting' AND a."seniorUserId" IS NOT NULL AND a."seniorUserId" <> $3 ORDER BY 1`, job.organizationId, job.id, job.userId)).map((r) => r.id)

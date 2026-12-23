@@ -70,12 +70,14 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
   const [no, setNo] = useState<{ words: string; text: boolean } | null>(null)
   const blocked = card.needsDevice && !hasDevice
   const off = busy || !ready
+  const undo = card.undo !== null
   const own = (card.details as { text?: unknown } | null)?.text
   const canRewrite = typeof own === 'string' && own.length > 0 && own.length <= MOST_TEXT
   const refuse = (words?: string) => void act(() => api('no', { id: card.id, hash: card.hash, ...(words ? { words } : {}) }))
   return (
     <>
-      <h2 className="font-semibold">{card.what}</h2>
+      <h2 className="font-semibold">{undo && card.undo !== '' ? <Plain text={card.undo!} /> : card.what}</h2>
+      {undo && <p className="pt-0.5 text-sm text-[color:var(--soft)]">This happens when you say yes: {card.what}</p>}
       <Warnings card={card} />
       <div className="mt-2.5" aria-label="What will be done"><Details value={card.details} /></div>
       {(card.facts?.files.length ?? 0) > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{card.facts!.files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
@@ -86,10 +88,10 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {blocked
               ? <button type="button" className={cn(css.pill, css.solid)} onClick={onAddDevice} disabled={off}>Add this device</button>
-              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off}>{busy ? 'Checking' : VERB[card.risk] ?? 'Do it'}</button>}
-            <button type="button" className={css.pill} onClick={() => refuse()} disabled={off}>Don&apos;t</button>
-            <button type="button" className={css.pill} onClick={() => setNo({ words: '', text: false })} disabled={off}>No, because…</button>
-            <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => void act(() => api('no', { id: card.id, hash: card.hash, did: true }))} disabled={off}>I did it myself</button>
+              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off}>{busy ? 'Checking' : undo ? 'Take it back' : VERB[card.risk] ?? 'Do it'}</button>}
+            <button type="button" className={css.pill} onClick={() => refuse()} disabled={off}>{undo ? 'Leave it' : <>Don&apos;t</>}</button>
+            {!undo && <button type="button" className={css.pill} onClick={() => setNo({ words: '', text: false })} disabled={off}>No, because…</button>}
+            {!undo && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => void act(() => api('no', { id: card.id, hash: card.hash, did: true }))} disabled={off}>I did it myself</button>}
           </div>
         </>
       ) : (

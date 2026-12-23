@@ -15,10 +15,11 @@ import { answerAside, ASIDE_RULES } from '../../lib/coworkers/aside-answer'
 import { Errands } from '../../lib/coworkers/errands'
 import { readWanted } from '../../lib/coworkers/file-words'
 import { Gate } from '../../lib/coworkers/gate'
+import { Mates } from '../../lib/coworkers/mates'
 import { ModelDoor, type ModelAsk, type ModelReply } from '../../lib/coworkers/model-door'
 import { bell } from '../../lib/coworkers/notify'
 import { Office } from '../../lib/coworkers/office'
-import { defFor, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
+import { defOf, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
 import { planTool } from '../../lib/coworkers/plan'
 import { Runner } from '../../lib/coworkers/runner'
 import { LOOK_RULES } from '../../lib/coworkers/second-look'
@@ -46,6 +47,10 @@ export class PageApp {
   play: Play = () => 'Done.'
   /** What the separate look says to the next cards. */
   look: { fit: string; why: string } = { fit: 'fits', why: '' }
+  /** What the mailbox says when it took an email. */
+  proof: string | null = null
+  /** The tasks as they stand, which the coworkers can change and take back. */
+  readonly tasks: Record<string, string> = { 'Order the fire doors': 'to do' }
   readonly sent: Array<{ tool: string; args: unknown }> = []
   readonly problems: string[] = []
   log = ''
@@ -67,6 +72,13 @@ export class PageApp {
   held(name: string): Promise<void> { return this.holds.get(name)?.done ?? Promise.resolve() }
   release(name: string): void { this.holds.get(name)?.open() }
 
+  private paused = false
+  private over = false
+  /** No job is taken up until `goOn`, so the moment before a coworker reads an answer can be looked at. */
+  pause(): void { this.paused = true }
+  goOn(): void { this.paused = false }
+  private async keepGoing(w: Worker): Promise<void> { while (!this.over) if (this.paused || !(await w.tick())) await new Promise((r) => setTimeout(r, 80)) }
+
   private async answer(ask: ModelAsk): Promise<ModelReply> {
     const base = { tokensIn: 1200, tokensOut: 80 }
     const texts = ask.messages.map((m) => m.text)
@@ -78,7 +90,7 @@ export class PageApp {
   }
 
   private tools(): ToolDef[] {
-    const did = (tool: string) => async (args: unknown) => { this.sent.push({ tool, args }); return { result: { sent: true }, label: 'work' as const, outsideText: false } }
+    const did = (tool: string) => async (args: unknown) => { this.sent.push({ tool, args }); return { result: { sent: true }, label: 'work' as const, outsideText: false, ...(this.proof ? { proof: this.proof } : {}) } }
     return [
       { id: 'web', name: 'Web', actions: {
         search: defineAction({ risk: 'R', describe: 'Search the web.', args: z.strictObject({ words: z.string() }), summary: (a) => `Search the web for "${a.words}"`, run: async () => ({ result: { results: [{ title: 'Fire doors of Sharma & Sons', address: 'https://doors.example/fire' }, { title: 'Two-hour doors', address: 'https://steel.example/doors' }] }, label: 'public', outsideText: true, known: ['https://doors.example/fire', 'https://steel.example/doors'] }) }),
@@ -87,6 +99,13 @@ export class PageApp {
       { id: 'mail', name: 'Email', actions: {
         search: defineAction({ risk: 'R', describe: 'Search email.', args: z.strictObject({ words: z.string() }), summary: (a) => `Search your email: ${a.words}`, run: async () => ({ result: { messages: [] }, label: 'private', outsideText: true }) }),
         send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], run: did('mail.send') }),
+      } },
+      { id: 'tasks', name: 'Tasks', actions: {
+        status: defineAction({ risk: 'C', describe: 'Change a task.', args: z.strictObject({ task: z.string(), status: z.string() }), summary: (a) => `Mark "${a.task}" as ${a.status}`, run: async (a) => {
+          const was = this.tasks[a.task] ?? 'to do'
+          this.tasks[a.task] = a.status
+          return { result: { task: a.task, was, now: a.status }, label: 'work', outsideText: false, undo: { tool: 'tasks', action: 'status', args: { task: a.task, status: was } } }
+        } }),
       } },
     ]
   }
@@ -104,10 +123,10 @@ export class PageApp {
     const door: ModelDoor = new ModelDoor({ db: t.db, keys, call: (_m, ask) => this.answer(ask) })
     const secondLook = { strict: false, ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal) }
     const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, secondLook, stillHere: staffOf(['firm-a', 'firm-b']) })
-    const runner = new Runner({ db: t.db, gate, door, keys, notify: bell, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => this.problems.push(`job ${id}: ${String(e)}`) })
+    const runner = new Runner({ db: t.db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId, jobId) => { const c = await new Mates({ db: t.db }).inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (id, e) => this.problems.push(`job ${id}: ${String(e)}`) })
     this.worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => this.problems.push(`${part}: ${String(e)}`) })
     this.errands = new Errands([{ name: 'file', go: () => readWanted(t.db, office) }, { name: 'aside', go: () => answerAside({ db: t.db, door, keys }) }], (part, e) => this.problems.push(`${part}: ${String(e)}`))
-    this.working = Promise.all([this.errands.keepGoing(80), ...[this.worker, this.worker, this.worker].map((w) => w.keepGoing(80))]).then(() => {})
+    this.working = Promise.all([this.errands.keepGoing(80), ...[this.worker, this.worker, this.worker].map((w) => this.keepGoing(w))]).then(() => {})
     this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
       // A group of its own on Linux, so its helpers can be stopped with it.
       detached: process.platform !== 'win32',
@@ -135,6 +154,7 @@ export class PageApp {
   }
 
   async stop(): Promise<void> {
+    this.over = true
     this.worker?.stop()
     this.errands?.stop()
     for (const h of this.holds.values()) h.open()

@@ -28,7 +28,7 @@ export default function Fill() {
           <p className="mt-1 text-sm text-[color:var(--soft)]">A job at its fullest, on average: {n(data.average)} tokens{data.room !== null && <> of the {n(data.room)} the model can read at once</>}. The fullest one had {n(data.most)}. {n(data.jobs)} {data.jobs === 1 ? 'job' : 'jobs'} in the last {data.days} days. A token is a piece of a word; four make about three words.</p>
           <div className={css.bar} aria-hidden="true">{data.parts.filter((p) => p.tokens > 0).map((p) => <span key={p.part} data-part={p.part} style={{ flexGrow: p.tokens }} />)}</div>
           <ul className="mt-3 flex flex-col gap-2 text-sm">
-            {data.parts.map((p) => <li key={p.part} className="flex items-baseline gap-2.5"><span className={css.dot} data-part={p.part} aria-hidden="true" /><span className="min-w-0 flex-1">{NAME[p.part][0]}<span className="text-[13px] text-[color:var(--soft)]"> · {NAME[p.part][1]}</span></span><span className="shrink-0 tabular-nums">{n(p.tokens)}<span className="text-[color:var(--soft)]"> · {part(p.tokens, sum)}%</span></span></li>)}
+            {data.parts.map((p) => <li key={p.part} className="flex items-baseline gap-2.5"><span className={css.key} data-part={p.part} aria-hidden="true" /><span className="min-w-0 flex-1">{NAME[p.part][0]}<span className="text-[13px] text-[color:var(--soft)]"> · {NAME[p.part][1]}</span></span><span className="shrink-0 tabular-nums">{n(p.tokens)}<span className="text-[color:var(--soft)]"> · {part(p.tokens, sum)}%</span></span></li>)}
           </ul>
         </>
       )}

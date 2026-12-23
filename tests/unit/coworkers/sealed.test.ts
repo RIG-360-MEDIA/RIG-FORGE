@@ -15,7 +15,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'google.ts': ['googleapis', '@/lib/assistant/tools/gcal', '@/lib/assistant/tools/gcontacts', '@/lib/assistant/tools/gdrive', '@/lib/assistant/tools/gmail', '@/lib/google/oauth', '@/lib/tenant-context'],
   'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
-  'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
+  'undo.ts': ['node:crypto'], 'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'aside.ts': ['node:crypto'], 'answer-back.ts': ['node:crypto'], 'record-ask.ts': ['zod'], 'rule-ask.ts': ['zod'], 'schedule-edit.ts': ['zod'], 'rules.ts': ['node:crypto'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
@@ -75,7 +75,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['claims.ts', 'coverage.ts', 'figures.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'values.ts', 'refusals.ts', 'repair.ts', 'tool-shelf.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['claims.ts', 'coverage.ts', 'figures.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'values.ts', 'refusals.ts', 'repair.ts', 'short-details.ts', 'tool-shelf.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })

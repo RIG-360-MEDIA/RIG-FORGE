@@ -11,6 +11,7 @@ import css from './coworkers.module.css'
 import Face from './Face'
 import { useDeskNote } from './deskNote'
 import FileLook from './FileLook'
+import JobTitle from './JobTitle'
 import Knows from './Knows'
 import Limits from './Limits'
 import MateForm from './MateForm'
@@ -142,7 +143,7 @@ export default function CoworkersDesk() {
       <section aria-label={view === 'needs' ? 'What needs you' : view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
-          {job && <span className={css.who}><Face id={job.coworkerId} size={24} busy={job.status === 'working'} />{job.coworker}<span className="sr-only">{STATE[job.status] ?? job.status}</span></span>}
+          {job && <span className={css.who}><Face id={job.coworkerId} size={30} busy={job.status === 'working'} /><span className="flex min-w-0 flex-col"><JobTitle key={job.id} job={job} onChanged={forCards.onDone} /><span className="truncate text-xs font-normal text-[color:var(--soft)]">{job.coworker}<span className="sr-only">. {STATE[job.status] ?? job.status}</span></span></span></span>}
           <span className="flex flex-1 justify-end">
             {job && open && <button type="button" className={css.pill} onClick={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/stop`, {}))}><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button>}
           </span>

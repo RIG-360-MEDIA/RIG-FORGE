@@ -80,10 +80,10 @@ test('the person never sees a helper’s question as something to answer, and ca
 
 test('the one that leads does not know: the helper goes on with its guess, and the answer says so whatever was written', { skip }, async () => {
   for (const [i, words] of ['I do not know.', 'Sorry, I don’t know that.', '', 'Let me look that up for you.'].entries()) {
-    const w = await world((h) => (h.coworker === 'w04' ? (h.turn === 1 ? [['team.question', Q]] : `guessed: ${/^No answer\. Go on with your own guess/.test(h.last)}`) : asks(h) ? words : h.turn === 1 ? [['team.ask', { coworker: 'w04', task: `x${i}` }]] : 'The area is 40 m².'))
+    const w = await world((h) => (h.coworker === 'w04' ? (h.turn === 1 ? [['team.question', Q]] : `guessed: ${/^No answer\. Go on with your own guess/.test(h.last)}`) : asks(h) ? words : h.turn === 1 ? [['team.ask', { coworker: 'w04', task: `x${i}` }]] : 'The area is measured.'))
     const { jobId } = await w.job()
     await w.drain()
-    assert.equal((await w.row(jobId)).answer, 'The area is 40 m².\n\nNot found in anything read for this job, so worked out or not checked: 40 sqm.\n\nTaken for true while working, because nobody could answer it:\n- Is the area with or without walls? → With walls', words)
+    assert.equal((await w.row(jobId)).answer, 'The area is measured.\n\nTaken for true while working, because nobody could answer it:\n- Is the area with or without walls? → With walls', words)
     assert.equal((await kids(jobId))[0]!.answer, 'guessed: true')
     assert.deepEqual((await questions()).map((q) => [q.status, q.reason, q.result]), [['done', 'no-answer', { answer: null }]])
     assert.ok(w.heard.some((h) => /Your coworkers assumed this[^]*with or without walls/.test(h.last)), 'it is told before it ends')

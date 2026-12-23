@@ -23,21 +23,23 @@ import { previews, type Preview } from './shows'
 import { lineFor, standOf, type Stand } from './stand'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { stillFor, type StillJob } from './still'
-import { answered, besideCalls, withoutTwice } from './talk-view'
+import { answered, besideCalls, newsForPerson, withoutTwice } from './talk-view'
 import { teamOf, teamRows, type HelperQuestionView, type HelperView, type TeamStep } from './team-view'
+import { firstWords } from './title'
+import { UNDO_DAYS } from './undo'
 import { actionName } from './visible'
 import { STOPPED_BY_PERSON } from './stop'
 import { isRecord } from './words'
 
 /** `stand` and `line`: how it stands, decided in one place for the list, the count and the bell. `needs`: what the person has to do first. */
-export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; needs: CardKind | null; stand: Stand; line: string }
+export interface JobLine { id: string; /** Short, for a list. */ title: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; needs: CardKind | null; stand: Stand; line: string }
 /** `hasResult`: there is something to open under "See what came back". `words`: what the person wrote with their no. */
-export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; action: string; risk: string; hasResult: boolean; words: string | null }
+export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; action: string; risk: string; hasResult: boolean; words: string | null; /** What the service said when it took it. */ proof: string | null; /** It can be taken back now. */ canUndo: boolean; undone: boolean }
 export interface WaitingView {
   kind: CardKind
   /** What the program found out about it. Only for a yes. */
   facts: CardFacts | null
-  id: string; hash: string; /** The job the person started, also when a helper asks. */ jobId: string; goal: string; coworker: string; coworkerId: string; what: string; risk: string; at: Date
+  id: string; hash: string; /** The job the person started, also when a helper asks. */ jobId: string; goal: string; /** Of the job, short. */ title: string; coworker: string; coworkerId: string; what: string; risk: string; at: Date
   /** Set when a helper does it: what the coworker asked for, in its words. `goal` is always the person's own. */
   task: string | null
   /** The same thing was already asked for, done, or may have been done, in this job. */
@@ -51,6 +53,8 @@ export interface WaitingView {
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
+  /** The change that this card takes back, in one line. Null for everything else. */
+  undo: string | null
   /** The colleague whose job it is. Null when it is the person's own. */
   colleague: string | null
 }
@@ -80,9 +84,9 @@ export interface JobView extends JobLine {
 
 class NoFiles extends Error {}
 
-interface JobDb extends StillJob { endSeenAt: Date | null; goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; lastWords?: string | null }
-type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
-interface StepDb { id: string; jobId: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null }
+interface JobDb extends StillJob { title: string | null; endSeenAt: Date | null; goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; lastWords?: string | null }
+type WaitingDb = ActionRow & { goal: string; title: string | null; undoing: string | null; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
+interface StepDb { id: string; jobId: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null; proof: string | null; undone: string | null; back: boolean }
 
 type NameOf = (id: string) => string
 /** `cards`: what waits for this person in the job, oldest first. */
@@ -90,7 +94,7 @@ const line = (j: JobDb, nameOf: NameOf, cards: readonly WaitingDb[], other: bool
   const stand = standOf(j, cards.length > 0)
   const why = j.statusReason === 'waiting-for-model' && j.status === 'queued' ? 'away' : other ? 'other' : j.status === 'waiting' && j.statusReason === 'waiting-for-helper' ? 'helper' : null
   return {
-    id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: cards.length, needs: cards[0] ? kindOf(cards[0]) : null,
+    id: j.id, title: j.title ?? firstWords(j.goal), goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: cards.length, needs: cards[0] ? kindOf(cards[0]) : null,
     stand, line: lineFor({ status: j.status, stand, why, lastWords: j.lastWords ?? j.answer }, cards[0] ?? null),
   }
 }
@@ -147,13 +151,14 @@ export class Desk {
       const [j] = await q<JobDb & { modelName: string | null }>(`SELECT j.*, (SELECT m."name" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS "modelName" FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, id, who.userId)
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
-      const rows = await stepRows(q, who, id)
+      const rows = await stepRows(q, who, id, this.now())
       const steps = rows.map((s) => stepView(s, nameOf))
       const waiting = await waitingRows(q, who, id)
       const files = await jobFiles(q, who.orgId, id)
       const team = teamOf(await teamRows(q, who, id), steps, helperQuestions(rows), nameOf)
       const plans = rows.filter((s) => s.jobId === id && s.tool === 'plan' && s.status === 'done')
-      const mine = waiting.map(kindOf)
+      // The job goes on while a card to take something back is open.
+      const mine = waiting.filter((a) => !a.undoes).map(kindOf)
       const other = (await forOthers(q, who)).get(id) ?? null
       const messages = withUnread(await talk(q, who.orgId, id, rows, nameOf), await unreadAnswers(q, who, id))
       return {
@@ -183,14 +188,16 @@ async function worked(q: Query, who: Person, jobId: string): Promise<number> {
 }
 
 /** All steps of the job and its helpers. Long results stay in the database; the page asks for one when it is opened. */
-function stepRows(q: Query, who: Person, jobId: string): Promise<StepDb[]> {
+/** Taking a step back shows at that step and in the talk, so it is no step of its own unless it did not work. */
+function stepRows(q: Query, who: Person, jobId: string, now: number): Promise<StepDb[]> {
   return q<StepDb>(
-    `${TREE} SELECT * FROM (SELECT a."id", a."jobId", a."tool", a."action", a."summary", a."status", a."reason", a."risk", a."words", a."createdAt", a."finishedAt", a."seniorUserId", t."coworkerId", a."result" IS NOT NULL AS "hasResult",
+    `${TREE} SELECT * FROM (SELECT a."id", a."jobId", a."tool", a."action", a."summary", a."status", a."reason", a."risk", a."words", a."createdAt", a."finishedAt", a."seniorUserId", t."coworkerId", a."result" IS NOT NULL AS "hasResult", a."proof", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS "back",
+         (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS "undone",
          CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result"
-       FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId)
+       FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} AND (a."undoes" IS NULL OR a."status" IN ('approved','running','failed','unsure','refused')) ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId, new Date(now - UNDO_DAYS * 86_400_000).toISOString())
 }
 const stepView = (s: StepDb, nameOf: NameOf): TeamStep => ({
-  id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, jobId: s.jobId, action: s.action, args: s.args,
+  id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done', jobId: s.jobId, action: s.action, args: s.args,
 })
 
 function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { jobId: string }> {
@@ -203,7 +210,7 @@ function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { 
 /** The whole talk in the order it happened: what was said, what was written beside a step, and each question with its answer. */
 async function talk(q: Query, orgId: string, jobId: string, rows: readonly StepDb[], nameOf: NameOf): Promise<MessageView[]> {
   const said = (await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; drops: string[] | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, orgId, jobId))
-    .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null, canTakeBack: m.role === 'person' && m.turn === null && (m.drops ?? []).length === 0 }))
+    .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.role === 'news' ? newsForPerson(m.text) : m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null, canTakeBack: m.role === 'person' && m.turn === null && (m.drops ?? []).length === 0 }))
   const asked = answered(rows.filter((r) => r.tool === 'person' && r.status === 'done').map((r) => ({ ...r, at: r.createdAt, answeredAt: r.finishedAt, helper: r.jobId !== jobId })), nameOf)
   return [...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said), ...asked].sort((a, b) => a.at.getTime() - b.at.getTime())
 }
@@ -223,9 +230,9 @@ async function forOthers(q: Query, who: Person): Promise<Map<string, string>> {
 
 function waitingRows(q: Query, who: Person, jobId: string | null): Promise<WaitingDb[]> {
   return q<WaitingDb>(
-    `${TREE} SELECT a.*, r."goal", r."id" AS "rootId", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
-       CROSS JOIN LATERAL (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal" UNION SELECT p."id", p."parentJobId", p."goal" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
-         SELECT "id","goal" FROM up WHERE "parentJobId" IS NULL LIMIT 1) r
+    `${TREE} SELECT a.*, r."goal", r."title", r."id" AS "rootId", (SELECT b."summary" FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."id" = a."undoes") AS "undoing", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+       CROSS JOIN LATERAL (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal", j."title" UNION SELECT p."id", p."parentJobId", p."goal", p."title" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
+         SELECT "id","goal","title" FROM up WHERE "parentJobId" IS NULL LIMIT 1) r
      WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND a."tool" <> 'team' AND ($2::text IS NULL OR a."jobId" IN (SELECT "id" FROM tree))
        AND ((a."seniorUserId" IS NULL AND j."userId" = $3) OR (a."seniorUserId" = $3 AND j."userId" <> $3)) ORDER BY a."createdAt", a."id" LIMIT 100`,
     who.orgId, jobId, who.userId,
@@ -244,6 +251,6 @@ async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: 
 }
 
 const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts' | 'colleague' | 'shows'> => ({
-  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, nowhere: a.nowhere ?? [],
+  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.undoing ?? '' : null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, nowhere: a.nowhere ?? [],
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })

@@ -7,7 +7,7 @@ import { cn } from '@/components/ui/cn'
 import { stepsLine } from '@/lib/coworkers/steps-line'
 
 import { api, type Step } from './api'
-import { Plain } from './bits'
+import { Plain, useAct } from './bits'
 import css from './coworkers.module.css'
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
@@ -28,20 +28,35 @@ function CameBack({ id }: { id: string }) {
   )
 }
 
-function StepLine({ step }: { step: Step }) {
+/** The change back waits on a card: the person sees exactly what happens and says yes to it. */
+function Undo({ step, onAsked }: { step: Step; onAsked: (card: string) => void }) {
+  const { busy, error, act } = useAct(() => {})
+  return (
+    <>
+      <button type="button" className={cn(css.text, 'shrink-0 text-[13px]')} aria-label={`Undo: ${short(step.summary)}`} disabled={busy} onClick={() => void act(async () => onAsked((await api<{ id: string }>('steps/undo', { id: step.id })).id))}>Undo</button>
+      {error && <span role="alert" className="text-[13px] text-[color:var(--bad)]">{error}</span>}
+    </>
+  )
+}
+
+function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => void }) {
   const [open, setOpen] = useState(false)
   const good = step.status === 'done'
   const Icon = good ? Check : step.status === 'running' || step.status === 'approved' ? Minus : step.status === 'unsure' ? CircleHelp : X
   const inside = (
     <>
       <Icon size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
-      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}</span>
+      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}{step.undone && <span className="text-[color:var(--ink)]"> · Taken back</span>}{step.proof && <span className="block text-xs text-[color:var(--faint)]"><Plain text={step.proof} /></span>}</span>
     </>
   )
-  if (!step.hasResult) return <li className={css.step}>{inside}</li>
+  const undo = step.canUndo && <Undo step={step} onAsked={onAsked} />
+  if (!step.hasResult) return <li className="flex flex-wrap items-start"><span className={css.step}>{inside}</span>{undo}</li>
   return (
     <li>
+      <span className="flex flex-wrap items-start">
       <button type="button" className={css.step} aria-expanded={open} title="See what came back" onClick={() => setOpen(!open)}>{inside}<span className="sr-only">See what came back</span><ChevronRight size={13} aria-hidden="true" className="mt-1 shrink-0" /></button>
+      {undo}
+      </span>
       {open && <CameBack id={step.id} />}
     </li>
   )
@@ -49,10 +64,11 @@ function StepLine({ step }: { step: Step }) {
 
 export type StepItem = { step: Step } | { aside: string; key: string }
 
-/** What went fine folds into one quiet line. What did not go as planned always stays in sight. */
-export default function Steps({ items }: { items: readonly StepItem[] }) {
+/** What went fine folds into one quiet line. What was sent, with its proof, and what did not go as planned always stay in sight. */
+export default function Steps({ items, onAsked }: { items: readonly StepItem[]; /** A card to take something back is there. */ onAsked: (card: string) => void }) {
   const steps = items.flatMap((i) => ('step' in i ? [i.step] : []))
-  const fine = steps.filter((s) => s.status === 'done')
+  const fine = steps.filter((s) => s.status === 'done' && !s.proof)
+  const sent = steps.filter((s) => s.status === 'done' && s.proof)
   const odd = steps.filter((s) => s.status !== 'done' && s.status !== 'running')
   const asides = items.flatMap((i) => ('aside' in i ? [i.aside] : []))
   const last = asides.at(-1)
@@ -63,11 +79,12 @@ export default function Steps({ items }: { items: readonly StepItem[] }) {
         <details>
           <summary className={css.fold}><span className="min-w-0 text-left">{stepsLine(fine)}</span>{last && <span className={css.last}> · {last}</span>}<ChevronRight size={13} aria-hidden="true" className="shrink-0" /></summary>
           <ol aria-label="What was done" className="pb-1 pt-0.5">
-            {items.map((i) => ('aside' in i ? <li key={i.key} className="py-1 pl-[15px] text-[13px]"><Plain text={i.aside} /></li> : i.step.status === 'done' ? <StepLine key={i.step.id} step={i.step} /> : null))}
+            {items.map((i) => ('aside' in i ? <li key={i.key} className="py-1 pl-[15px] text-[13px]"><Plain text={i.aside} /></li> : fine.includes(i.step) ? <StepLine key={i.step.id} step={i.step} onAsked={onAsked} /> : null))}
           </ol>
         </details>
       )}
-      {odd.length > 0 && <ol aria-label="Not done as asked" className={cn(fine.length > 0 && 'pt-0.5')}>{odd.map((s) => <StepLine key={s.id} step={s} />)}</ol>}
+      {sent.length > 0 && <ol aria-label="What was sent" className={cn(fine.length > 0 && 'pt-0.5')}>{sent.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
+      {odd.length > 0 && <ol aria-label="Not done as asked" className={cn(fine.length > 0 && 'pt-0.5')}>{odd.map((s) => <StepLine key={s.id} step={s} onAsked={onAsked} />)}</ol>}
     </>
   )
 }

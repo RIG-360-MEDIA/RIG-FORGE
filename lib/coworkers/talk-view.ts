@@ -10,6 +10,9 @@ import { FINISH, isRecord, toModelName } from './words'
 /** What was found stands above the question it leads to, however short it is. */
 const QUESTION = toModelName('person.ask')
 
+/** What Forge tells the coworker about a change that was taken back, in words for the person who did it. */
+export const newsForPerson = (text: string): string => text.replace(/^The person took this back: ([^]*?)(?: \(step [^()]*\))?\. It counts as not done\.[^]*$/, 'You took this back: $1')
+
 const MOST = 300
 interface Beside { requestKey: string; text: string; names: string[] | null; at: Date }
 /** Only says what comes next, with no figure and no question in it. Such lines stand with the steps, so the talk stays short. */
