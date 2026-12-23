@@ -45,7 +45,9 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
   const url = PG_URL.replace(/\/[^/?]*(?:\?(.*))?$/, (_all, more?: string) => `/${name}?connection_limit=20${more ? `&${more}` : ''}`)
   const cli = path.resolve('node_modules/prisma/build/index.js')
   if (o.withForge) {
-    const r = spawnSync(process.execPath, [cli, 'db', 'push', '--skip-generate', '--accept-data-loss'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: url, DIRECT_URL: url } })
+    // The tables as one text, sent in one go. One by one they took five minutes on a database that is far away.
+    const script = spawnSync(process.execPath, [cli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const r = script.status === 0 ? spawnSync(process.execPath, [cli, 'db', 'execute', '--stdin', '--url', url], { encoding: 'utf8', input: script.stdout }) : script
     if (r.status !== 0) throw new Error(`Forge tables failed: ${r.stderr}`)
   }
   // Applied twice: the files promise to be safe to run again.
