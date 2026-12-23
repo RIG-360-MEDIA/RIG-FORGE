@@ -54,6 +54,15 @@ export const LIST: Scene = {
       assert.equal((await s.q(`SELECT 1 AS x FROM "CoworkerComputer" WHERE "id" = $1 AND "removedAt" IS NULL`, s.id('pc'))).length, 0)
     } },
     { n: 'F7', way: 'The bell of Forge', act: 'Press a note about a job', must: 'That talk opens', fresh: true, go: async (s) => { await s.open(s.page, `?job=${(await s.job('roof of Fern Hill')).id}`); await s.talk.getByText('Note the roof of Fern Hill').first().waitFor() } },
+    // Found by the first walk: a page that asks again before the last answer came throws every answer away.
+    { n: 'F9', needs: 'Beside.tsx', way: 'A slow line', act: 'Press a job while each answer needs three seconds', must: 'The talk still opens', fresh: true, go: async (s) => {
+      await s.open()
+      await s.page.route('**/api/coworkers/jobs**', async (r) => { await new Promise((f) => setTimeout(f, 3000)); await r.continue().catch(() => {}) })
+      try {
+        await s.page.getByRole('navigation', { name: 'Jobs' }).getByText(/roof of Fern Hill/).click()
+        await s.talk.getByText('Note the roof of Fern Hill').first().waitFor()
+      } finally { await s.page.unrouteAll({ behavior: 'ignoreErrors' }) }
+    } },
     { n: 'F8', needs: 'NeedsYou.tsx', way: 'The bell of Forge', act: 'Press a note about a repeating job', must: 'The repeating jobs open', fresh: true, go: async (s) => { await s.open(s.page, '?repeat=1'); await s.page.getByRole('heading', { name: 'Repeating jobs' }).waitFor() } },
   ],
 }

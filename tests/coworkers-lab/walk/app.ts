@@ -26,6 +26,8 @@ export class WalkApp {
   readonly model = new ModelPlace()
   readonly origin: string
   log = ''
+  /** How long the app took to answer the page, by address, in ms. */
+  readonly took = new Map<string, number[]>()
   private readonly running: ChildProcess[] = []
   private readonly password = randomBytes(12).toString('base64url')
   private was: Array<readonly [string, string]> = []
@@ -95,12 +97,22 @@ export class WalkApp {
     await ctx.addInitScript(WATCH)
     await ctx.addInitScript(PRETEND)
     const page = await ctx.newPage()
+    ctx.on('requestfinished', (r) => {
+      if (!r.url().includes('/api/coworkers/')) return
+      const at = new URL(r.url()).pathname.replace(/\/(?:c[a-z0-9]{20,}|[0-9a-f-]{30,})/g, '/*')
+      this.took.set(at, [...(this.took.get(at) ?? []), Math.round(r.timing().responseEnd)])
+    })
     const cdp = await ctx.newCDPSession(page)
     await cdp.send('WebAuthn.enable')
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
     const res = await ctx.request.post(`${this.origin}/api/auth/login`, { data: { email: `${who}@${firm}.test`, password: this.password }, headers: { origin: this.origin }, timeout: SLOW })
     assert.equal(res.status(), 200, 'signed in')
     return { page, ctx }
+  }
+
+  slowText(): string {
+    return [...this.took].map(([at, all]) => ({ at, all: [...all].sort((a, b) => a - b) })).sort((a, b) => b.all.at(-1)! - a.all.at(-1)!)
+      .map(({ at, all }) => `${at}: ${all.length} answers, half within ${all[Math.floor(all.length / 2)]} ms, the slowest ${all.at(-1)} ms, over two seconds ${all.filter((x) => x > 2000).length}`).join('\n')
   }
 
   /** Opens every part of the page once, so no later step has to wait while the app builds it. */

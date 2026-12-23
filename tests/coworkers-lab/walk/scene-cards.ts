@@ -10,6 +10,7 @@ const OK = 'Needs your OK'
 const card = (s: Stage): Locator => s.part(OK).last()
 const tasks = (s: Stage, title: string): Promise<unknown[]> => s.q(`SELECT 1 AS x FROM "Task" WHERE "organizationId" = $1 AND "title" = $2`, s.firm, title)
 const said = (s: Stage, text: string): Promise<unknown[]> => s.q(`SELECT 1 AS x FROM "ChatMessage" WHERE "senderId" = $1 AND "content" = $2`, s.me, text)
+const statusOf = async (s: Stage): Promise<string> => (await s.q<{ status: string }>(`SELECT "status"::text AS "status" FROM "Task" WHERE "id" = $1`, s.id('t1')))[0]!.status
 const firmOf = (key: string): string => `w-${key.toLowerCase()}`
 
 /** Asks for one thing, then says how it went. After a no with words it asks once more, the way the person wants it. */
@@ -34,6 +35,8 @@ export const CARDS: Scene = {
       { key: 'Cedar Three', look: { fit: 'unclear', why: 'You asked for a list, not for a message.' }, answer: asks('chats.send', () => note('Please bring the list.')) },
       { key: 'Cedar Four', answer: asks('chats.send', (last) => note(own(last, 'Hi, come at 9.')), /change nothing else/) },
       { key: 'Cedar Five', answer: asks('chats.send', () => note('The keys are with me.')) },
+      { key: 'Cedar Seven', answer: asks('tasks.status', () => ({ task: { id: `${f}-t1`, name: 'Send drawings' }, status: 'DONE' })) },
+      { key: 'Cedar Eight', answer: asks('tasks.create', () => task('Measure the gate')) },
       { key: 'Cedar Six', answer: asks('memory.forget', () => ({ note: { id: `${f}-note`, topic: 'Old letterhead' } })) },
     ]
   },
@@ -106,6 +109,39 @@ export const CARDS: Scene = {
       await s.button('Delete it', card(s)).click()
       await s.talk.getByText('It is done.').waitFor()
       assert.equal((await s.q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "id" = $1 AND "status" = 'kept'`, s.id('note'))).length, 0)
+    } },
+    { n: 'C10', needs: 'JobTitle.tsx', way: 'The talk, under a message that was sent', act: 'Look at it', must: 'It says what was sent, with the proof from Forge', fresh: true, go: async (s) => {
+      await s.open(s.page, `?job=${(await s.job('Cedar Two')).id}`)
+      await s.page.getByRole('list', { name: 'What was sent' }).getByRole('listitem').getByText(/Ravi/).first().waitFor()
+    } },
+    { n: 'C11', needs: 'JobTitle.tsx', way: 'A change that was made, in the list of steps', act: 'Press "Undo", then "Leave it"', must: 'A card shows what would happen; after "Leave it" the change stands', fresh: true, go: async (s) => {
+      await s.begin('Send drawings is finished at Cedar Seven', 'Projects')
+      await s.button('Do it', card(s)).click()
+      await s.talk.getByText('It is done.').waitFor()
+      assert.equal(await statusOf(s), 'DONE')
+      await s.talk.locator('summary').first().click()
+      await s.button(/^Undo: /).first().click()
+      const back = s.part('Take this back?')
+      await back.getByText(/to do|TODO/i).first().waitFor()
+      await s.button('Leave it', back).click()
+      await back.waitFor({ state: 'detached' })
+      assert.equal(await statusOf(s), 'DONE')
+    } },
+    { n: 'C12', needs: 'JobTitle.tsx', way: 'A change that was made, in the list of steps', act: 'Press "Undo", then "Take it back"', must: 'It is as it was before, and the step says so', go: async (s) => {
+      if (!(await s.button(/^Undo: /).first().isVisible())) await s.talk.locator('summary').first().click()
+      await s.button(/^Undo: /).first().click()
+      await s.button('Take it back', s.part('Take this back?')).click()
+      await s.until('the task is open again', async () => (await statusOf(s)) === 'TODO')
+      await s.talk.getByText(/Taken back/).first().waitFor({ state: 'attached' })
+    } },
+    { n: 'C13', needs: 'Jump.tsx', way: 'A card further down than the screen shows', act: 'Scroll up, press the pill that names it', must: 'The card is in sight', fresh: true, go: async (s) => {
+      await s.begin(`Make a task for Cedar Eight. ${'The gate at the back was measured twice and both times the numbers were not the same. '.repeat(20)}`.trim(), 'Projects')
+      await card(s).getByText('Measure the gate').first().waitFor()
+      await s.page.setViewportSize({ width: 1280, height: 620 })
+      await s.talk.hover()
+      await s.page.mouse.wheel(0, -20_000)
+      await s.button('Needs your OK').click()
+      await s.until('the card is in sight', () => card(s).evaluate(`(e) => { const r = e.getBoundingClientRect(); return r.top >= -5 && r.top < window.innerHeight - 60 }`) as Promise<boolean>)
     } },
   ],
 }

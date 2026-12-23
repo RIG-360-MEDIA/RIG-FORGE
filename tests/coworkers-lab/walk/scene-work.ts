@@ -235,6 +235,14 @@ export const WORK: Scene = {
       await s.button('Keep going').click()
       await s.talk.getByText('There are 12 windows.').waitFor()
     } },
+    { n: 'B27', needs: 'JobTitle.tsx', way: 'The title on top of a talk', act: 'Press it, write another, press Enter', must: 'The talk and the list at the left have the new title', fresh: true, go: async (s) => {
+      await at(s, 'Birch Court')
+      await s.button(/Change the title/).click()
+      await s.page.getByLabel('Title of this job').fill('Doors of the east wing')
+      await s.page.keyboard.press('Enter')
+      await s.page.getByRole('navigation', { name: 'Jobs' }).getByText('Doors of the east wing').waitFor()
+      await s.button(/Doors of the east wing/).first().waitFor()
+    } },
     { n: 'B24', until: 'Ended.tsx', way: 'A job that stopped, the box', act: 'Write "Go on, please"', must: 'It goes on from there and comes to its end', go: async (s) => { await write(s, 'Go on, please'); await s.talk.getByText('There are 12 windows.').waitFor() } },
   ],
 }

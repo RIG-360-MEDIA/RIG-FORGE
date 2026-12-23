@@ -1,6 +1,6 @@
 // Walks the numbered list of everything a person can do, on the real page, line by line. A line that fails names its
 // number. A button, box or place to drop something that no line used makes the walk fail too.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import type { BrowserContext, Locator, Page } from '@playwright/test'
@@ -85,7 +85,8 @@ export class Stage {
   // What a line needs again and again.
   async open(page = this.page, query = ''): Promise<void> {
     await page.goto(`${this.app.origin}/dashboard/coworkers${query}`)
-    await page.getByRole('group', { name: 'Your team' }).getByRole('button', { name: 'Head' }).waitFor()
+    // On a phone the list is there but closed.
+    await page.getByRole('group', { name: 'Your team', includeHidden: true }).getByRole('button', { name: 'Head', includeHidden: true }).waitFor({ state: 'attached' })
   }
   get box(): Locator { return this.page.getByLabel('What should get done?') }
   get talk(): Locator { return this.page.getByLabel('Conversation', { exact: true }) }
@@ -125,6 +126,7 @@ async function walkScene(app: WalkApp, code: PageCode, scene: Scene, shots: stri
     if (l.until && code.files.has(l.until)) continue
     if (broken !== null && !(l.fresh && stage.page)) { put(l, 'not reached', broken); continue }
     stage.current = l.n
+    if (l.fresh) await stage.page.setViewportSize({ width: 1280, height: 900 })
     try {
       await l.go(stage)
       await stage.look()
@@ -181,5 +183,8 @@ export async function walk(o: { scenes: readonly Scene[]; code: PageCode; port: 
     const g = gaps(o.code, used, seen, pressed)
     const troubles = [...app.model.troubles, ...(app.log.match(/"what":"(?:problem|crashed)"[^\n]*/g) ?? [])]
     return { lines, ...g, troubles, ok: lines.every((l) => l.state === 'ok' || l.state === 'waits') && g.unused.length === 0 && g.untried.length === 0 && troubles.length === 0 }
-  } finally { await app.stop() }
+  } finally {
+    if (o.shots) writeFileSync(path.join(o.shots, 'app-log.txt'), `${app.slowText()}\n${app.log}`)
+    await app.stop()
+  }
 }
