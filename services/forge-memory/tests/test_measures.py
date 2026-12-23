@@ -1,0 +1,60 @@
+"""Units, ranges and what the person told us, read by code."""
+
+from __future__ import annotations
+
+import pytest
+
+from forge_memory.answer.measures import facts_of, misfit, parse_range, shorten_table, units_of
+
+TOP = "| Plot area (sq.m) | Front (m) | Rear (m) |\n|---|---|---|"
+
+
+@pytest.mark.parametrize("text, figure, unit", [
+    ("not less than 3 m in front", "3", "m"), ("3.0 metres", "3", "m"), ("10 feet", "10", "ft"), ("a road of 30'", "30", "ft"),
+    ("200 sq.m plot", "200", "sqm"), ("200 sq. mtrs.", "200", "sqm"), ("200 gaj", "200", "gaj"), ("200 square yards", "200", "gaj"),
+    ("1200 sq ft", "1200", "sqft"), ("60%", "60", "percent"), ("60 per cent of the plot", "60", "percent"), ("3 to 4 m", "3", "m"),
+    ("200 वर्ग मीटर", "200", "sqm"), ("९ मीटर चौड़ी सड़क", "9", "m"), ("within 30 days", "30", "day"), ("3 months", "3", "month"),
+    ("Rs. 50 per sq.m", "50", "rs per sqm"), ("₹ 500", "500", "rs")])
+def test_the_unit_of_a_figure(text, figure, unit):
+    assert units_of(text)[figure] == {unit}
+
+
+def test_a_bare_figure_has_no_unit():
+    assert "7" not in units_of("Rule 7 of these rules")
+
+
+@pytest.mark.parametrize("cell, low, high", [
+    ("200 to 300", 200, 300), ("200-300", 200, 300), ("Above 100 and up to 200", 100, 200), ("Up to 100", 0, 100), ("Above 500", 500, None),
+    ("Exceeding 100 but not exceeding 250", 100, 250), ("not exceeding 50", 0, 50), ("Less than 75 sq.m", 0, 75), ("100 से 200 तक", 100, 200),
+    ("500 से अधिक", 500, None)])
+def test_ranges(cell, low, high):
+    assert parse_range(cell) == (low, high if high is not None else float("inf"))
+
+
+@pytest.mark.parametrize("cell", ["3.0", "Residential", "", "200 sq.m (2152 sq.ft)"])
+def test_no_range(cell):
+    assert parse_range(cell) is None
+
+
+def test_what_the_person_said():
+    assert facts_of("My plot is 250 sq m on a 9 m wide road, height 12 m") == {"plot": 250.0, "road": 9.0, "height": 12.0}
+    assert facts_of("200 gaj plot")["plot"] == pytest.approx(167.2, abs=0.1)
+    assert facts_of("250 वर्ग मीटर का भूखंड, 9 मीटर सड़क") == {"plot": 250.0, "road": 9.0}
+    assert facts_of("built up area 180 sqm") == {}
+
+
+def test_two_plots_in_one_question_fix_no_row():
+    assert "plot" not in facts_of("compare a plot of 100 sq m with a plot of 300 sq m")
+
+
+def test_a_row_for_another_size_does_not_fit():
+    facts = {"plot": 250.0}
+    assert misfit("| 100 to 200 | 2.5 | 1.5 |", TOP, facts) and not misfit("| 200 to 300 | 3.0 | 2.0 |", TOP, facts)
+    assert not misfit("| 100 to 200 | 2.5 | 1.5 |", TOP, {}) and not misfit("| 100 to 200 | 2.5 | 1.5 |", "| Kind | a | b |", facts)
+
+
+def test_a_long_table_keeps_its_top_and_the_rows_that_fit():
+    rows = [f"| {n * 100} to {n * 100 + 100} | {n}.5 | {n}.0 |" for n in range(1, 41)]
+    short = shorten_table("Open spaces\n" + TOP + "\n" + "\n".join(rows), 600, {"plot": 3950.0})
+    assert "Plot area (sq.m)" in short and "| 3900 to 4000 |" in short and "rows are left out" in short and len(short) < 800
+    assert shorten_table("short text", 600, {}) == "short text"

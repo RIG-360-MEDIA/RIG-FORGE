@@ -67,12 +67,12 @@ class Finder:
         ids = self._search(ask.question, limits)
         for other in ask.also:
             ids = join_lists(ids, self._search(other, limits), keep_first=ask.how_many, at_most=OPEN_AT_MOST)
-        opened = self._open(seal, ids[:OPEN_AT_MOST], ask, day)
+        opened = self.open(seal, ids[:OPEN_AT_MOST], ask, day)
         pool = [opened[i] for i in ids if i in opened]
         chosen = self._choose(ask, pool)
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
-        return Found(self._with_changes(seal, chosen, ask, day), self._drafts(seal, ask.place))
+        return Found(self.with_changes(seal, chosen, ask, day), self._drafts(seal, ask.place))
 
     def _more_of(self, level: int, seal: str, ask: Ask, chosen: list[Hit], pool: list[Hit], limits: m.Filter, day: date) -> list[Hit]:
         """The best passages of one level, until it has its seats."""
@@ -83,7 +83,7 @@ class Finder:
         more = [hit for hit in pool if hit.place == level and hit.piece not in have]
         if len(more) < open_seats:
             ids = [i for i in self._search(ask.question, limits)[:SEATS * 4] if i not in have]
-            opened = self._open(seal, ids, ask, day) if ids else {}
+            opened = self.open(seal, ids, ask, day) if ids else {}
             more = list({hit.piece: hit for hit in [*more, *(opened[i] for i in ids if i in opened)]}.values())
         return more[:open_seats]
 
@@ -97,7 +97,7 @@ class Finder:
                                                with_payload=["piece"]).points
         return list(dict.fromkeys(int(point.payload["piece"]) for point in found if point.payload))
 
-    def _open(self, seal: str, ids: Sequence[int], ask: Ask, day: date) -> dict[int, Hit]:
+    def open(self, seal: str, ids: Sequence[int], ask: Ask, day: date) -> dict[int, Hit]:
         rows = self.con.execute(
             "SELECT id, hash, page, spots, paper, dated, coalesce(heading, ''), clause, kind, body, how, code, words, only_in, by_person, "
             "place_id, coalesce(of_place, ''), not_in "
@@ -114,7 +114,7 @@ class Finder:
         added = [pool[n] for n in order[:ask.how_many // 2] if pool[n] not in first]
         return first + added
 
-    def _with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
+    def with_changes(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
         """A clause never comes without the later paper that changes it."""
         mains = [hit.piece for hit in hits if hit.code == "latest" and hit.clause]
         if not mains:
@@ -122,7 +122,7 @@ class Finder:
         links: dict[int, list[int]] = {}
         for main, change, _ in self.con.execute("SELECT for_piece, piece_id, clause FROM rule_changes(%s, %s, %s)", (seal, mains, day)):
             links.setdefault(main, []).append(change)
-        extra = self._open(seal, sorted({c for changes in links.values() for c in changes}), ask, day)
+        extra = self.open(seal, sorted({c for changes in links.values() for c in changes}), ask, day)
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)

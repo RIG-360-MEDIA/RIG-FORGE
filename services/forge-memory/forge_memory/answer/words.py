@@ -33,6 +33,72 @@ SAID = {
         "hi": "यह इस पर निर्भर है: {detail}। आपके मामले में क्या है?",
         "hinglish": "Yeh is par depend karta hai: {detail}. Aapke case me kya hai?",
     },
+    "need_plot_size": {
+        "en": "To answer this I need one detail from you: the size of the plot.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: प्लॉट का आकार।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: plot ka size.",
+    },
+    "need_road_width": {
+        "en": "To answer this I need one detail from you: the width of the road in front.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: सामने की सड़क की चौड़ाई।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: saamne ki sadak ki chaudai.",
+    },
+    "need_height": {
+        "en": "To answer this I need one detail from you: the height of the building.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: इमारत की ऊँचाई।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: building ki height.",
+    },
+    "need_use": {
+        "en": "To answer this I need one detail from you: what the building is used for.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: इमारत किस काम के लिए है।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: building kis kaam ke liye hai.",
+    },
+    "need_floors": {
+        "en": "To answer this I need one detail from you: the number of floors.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: मंज़िलों की संख्या।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: kitni manzil hai.",
+    },
+    "need_place": {
+        "en": "To answer this I need one detail from you: the town and the state.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: शहर और राज्य।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: sheher aur state.",
+    },
+    "need_day": {
+        "en": "To answer this I need one detail from you: the day of the approval or application.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: मंज़ूरी या आवेदन की तारीख़।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: approval ya application ki date.",
+    },
+    "need_new_or_old": {
+        "en": "To answer this I need one detail from you: whether this is a new building or a change to an old one.",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: यह नई इमारत है या पुरानी में बदलाव।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: yeh nayi building hai ya purani me badlav.",
+    },
+    "need_measures": {
+        "en": "To answer this I need one detail from you: the measures of your design (plot, open spaces, floors, height).",
+        "hi": "इसका उत्तर देने के लिए आपसे एक बात जाननी है: आपके डिज़ाइन के माप (प्लॉट, खुली जगह, मंज़िलें, ऊँचाई)।",
+        "hinglish": "Iska jawab dene ke liye aapse ek baat jaanni hai: aapke design ke measures (plot, open space, floors, height).",
+    },
+    "from_before": {
+        "en": "I used from before: {things}. Tell me if this is another building.",
+        "hi": "पहले की बात से लिया: {things}। अगर यह दूसरी इमारत है तो बताएँ।",
+        "hinglish": "Pehle ki baat se liya: {things}. Agar yeh doosri building hai to batayein.",
+    },
+    "not_looked_at": {
+        "en": "Not looked at yet: {things}.",
+        "hi": "अभी नहीं देखा गया: {things}।",
+        "hinglish": "Abhi nahi dekha gaya: {things}.",
+    },
+    "not_all_rules": {
+        "en": "Only these limits were checked. Fire, airport, heritage and national code rules may ask for more.",
+        "hi": "केवल इन सीमाओं की जाँच हुई है। अग्नि, हवाई अड्डा, धरोहर और राष्ट्रीय कोड के नियम और भी माँग सकते हैं।",
+        "hinglish": "Sirf in limits ki jaanch hui hai. Fire, airport, heritage aur national code ke rules aur bhi maang sakte hain.",
+    },
+    "open": {
+        "en": "Not found in the papers I looked through: {things}.",
+        "hi": "जो काग़ज़ मैंने देखे, उनमें यह नहीं मिला: {things}।",
+        "hinglish": "Jo papers maine dekhe, unme yeh nahi mila: {things}.",
+    },
+    "from_sum": {"en": "Calculated:", "hi": "हिसाब:", "hinglish": "Hisaab:"},
     "no_model": {
         "en": "The answer writer is not available right now. These are the closest passages.",
         "hi": "उत्तर लिखने वाला अभी उपलब्ध नहीं है। ये सबसे नज़दीकी अंश हैं।",

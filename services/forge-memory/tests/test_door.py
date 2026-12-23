@@ -32,6 +32,8 @@ class QuotingModel:
         if "language" in form["properties"]:
             rule = "rule" in question.lower()
             return {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", "asks_rule": rule, "full": question}
+        if "holds" in form["properties"]:
+            return {"holds": []}
         parts, kinds = [], set()
         for block in re.split(r"\n\n(?=\[\d+\] )", question.split("====")[1].strip()):
             head, *body = block.split("\n")

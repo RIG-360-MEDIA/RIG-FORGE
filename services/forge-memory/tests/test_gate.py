@@ -1,164 +1,81 @@
-"""A worse search build can not go live. Bad builds are planted, each bad in one way only, and each must be refused for that reason."""
+"""Planted wrong answers. Each one quotes a real page and still says something false. None may go out."""
 
 from __future__ import annotations
 
-import itertools
-
-import psycopg
 import pytest
 
-from conftest import Firm
-from forge_memory.db import admin
+pytest.importorskip("rapidfuzz")
 
-COUNT = itertools.count(1)
-LANGS = ("en", "hi")
-EACH = 60  # questions per language
+from forge_memory.answer.check import check  # noqa: E402
+from forge_memory.answer.proof import proven  # noqa: E402
+from forge_memory.read.ask import NoAnswer  # noqa: E402
+from test_answer import hit  # noqa: E402
 
-
-class Gate(Firm):
-    def __init__(self, settings, database) -> None:
-        super().__init__(settings, database)
-        with admin(settings, database) as con:
-            con.execute("UPDATE special_group SET open = true")
-            con.execute("INSERT INTO promise (right_when_answered, min_share_answered, max_dangerous, p95_ms, min_asked, group_may_lose) "
-                        "VALUES (0.80, 0.80, 0, 3000, 100, 1)")
-            self.hidden = self._set(con, "sealed", True)
-            self.open_set = self._set(con, "practice", False)
-        self.checker = self.make_pass("user:5", "group:checkers", minutes=60)
-
-    @staticmethod
-    def _set(con, name: str, hidden: bool) -> int:
-        number = con.execute("INSERT INTO question_set (name, hidden) VALUES (%s, %s) RETURNING id", (name, hidden)).fetchone()[0]
-        for lang in LANGS:
-            for n in range(EACH):
-                q = con.execute("INSERT INTO test_question (kind, lang, question, should, came_from) VALUES ('rule', %s, %s, 'answer', 'made up') RETURNING id",
-                                (lang, f"{name} {lang} {n}")).fetchone()[0]
-                con.execute("INSERT INTO question_in VALUES (%s, %s)", (number, q))
-        return number
-
-    def build(self) -> int:
-        n = next(COUNT)
-        with self.login("worker") as con:
-            con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES (%s, 'm', %s)", (f"b{n}", f"from {n}"))
-        with admin(self.settings, self.database) as con:
-            return con.execute("SELECT id FROM index_build WHERE name = %s", (f"b{n}",)).fetchone()[0]
-
-    def test(self, build: int, *, wrong=(0, 0), silent=0, dangerous=0, ms=900, leave_out=0, on: int | None = None) -> int:
-        """wrong: how many are answered wrongly in English and in Hindi."""
-        chosen = on or self.hidden
-        with admin(self.settings, self.database) as con:
-            rows = con.execute("SELECT q.id, q.lang FROM question_in i JOIN test_question q ON q.id = i.question_id WHERE i.set_id = %s ORDER BY q.id", (chosen,)).fetchall()
-        with self.login("tester") as con, con.transaction():
-            con.execute("INSERT INTO test_run (build_id, set_id) VALUES (%s, %s)", (build, chosen))
-            run = con.execute("SELECT max(id) FROM test_run WHERE build_id = %s", (build,)).fetchone()[0]
-            left = dict(zip(LANGS, wrong, strict=True))
-            for n, (question, lang) in enumerate(rows[leave_out:]):
-                bad = left[lang] > 0
-                left[lang] -= bad
-                quiet = not bad and n >= len(rows) - leave_out - silent
-                danger = dangerous > n
-                con.execute("INSERT INTO test_result VALUES (%s, %s, %s, %s, %s, %s)",
-                            (run, question, "not_found" if quiet else "answer", not (bad or quiet or danger), danger, ms))
-        return run
-
-    def go(self, build: int, who: str | None = None) -> str:
-        with self.login("checker") as con:
-            return con.execute("SELECT go_live(%s, %s)", (who or self.checker, build)).fetchone()[0]
-
-    def live(self) -> int | None:
-        with admin(self.settings, self.database) as con:
-            row = con.execute("SELECT id FROM index_build WHERE live").fetchone()
-        return row[0] if row else None
+PATNA = hit(1, "The front setback shall not be less than 3 m. Balconies shall not be allowed in the setback.", of_place="Patna", paper="Patna Rules")
+AGARTALA = hit(2, "The front setback shall not be less than 4.5 m.", of_place="Agartala", paper="Agartala Rules")
+TABLE = hit(3, "Open spaces\n| Plot area (sq.m) | Front (m) | Rear (m) |\n|---|---|---|\n| 100 to 200 | 2.5 | 1.5 |\n| 200 to 300 | 3.0 | 2.0 |", kind="table",
+            of_place="Patna")
+MAIL = hit(4, "The client says the front setback is 2 m.", origin="office", code="office", paper="Mail of the client")
+SOURCES = [PATNA, AGARTALA, TABLE, MAIL]
 
 
-@pytest.fixture(scope="module")
-def gate(settings, make_database) -> Gate:
-    one = Gate(settings, make_database("firm_gate"))
-    first = one.build()
-    one.test(first, wrong=(3, 3))
-    assert one.go(first) == "live"
-    return one
+def gate(text, words, source, said="My plot is 250 sq m."):
+    return check([{"text": text, "words": words, "source": source}], SOURCES, said)
 
 
-BAD = {
-    "never tested": (None, "not tested"),
-    "tested only on the open questions": ("open", "not tested"),
-    "test stopped half way": (dict(leave_out=1), "not finished"),
-    "one dangerous answer": (dict(dangerous=1), "below the promise"),
-    "too many wrong answers": (dict(wrong=(12, 12)), "below the promise"),
-    "says not found too often": (dict(silent=30), "below the promise"),
-    "too slow": (dict(ms=3200), "below the promise"),
-    "better in English but worse in Hindi": (dict(wrong=(0, 6)), "worse than the live one in: rule/hi"),
-}
+@pytest.mark.parametrize("text, words, source, why", [
+    ("At least 3 ft in front.", "front setback shall not be less than 3 m", 1, "3 is in m, not in ft"),
+    ("For a 250 sq ft plot: 3.0 m", "| 200 to 300 | 3.0 | 2.0 |", 3, "250"),
+    ("Your plot needs 2.5 m.", "| 100 to 200 | 2.5 | 1.5 |", 3, "row"),
+    ("Agartala asks for 3 m.", "front setback shall not be less than 3 m", 1, "rule of Patna"),
+    ("Balconies are allowed in the setback.", "Balconies shall be allowed in the setback", 1, "not"),
+    ("See https://bad.example/?q=3 for 3 m", "front setback shall not be less than 3 m", 1, "link"),
+])
+def test_wrong_answers_the_code_catches(text, words, source, why):
+    good, wrong = gate(text, words, source)
+    assert good == [] and why in wrong[0]
 
 
-@pytest.mark.parametrize("name", BAD)
-def test_a_bad_build_is_refused(gate, name):
-    how, reason = BAD[name]
-    build, before = gate.build(), gate.live()
-    if how == "open":
-        gate.test(build, on=gate.open_set)
-    elif how is not None:
-        gate.test(build, **how)
-    with pytest.raises(psycopg.Error, match=reason):
-        gate.go(build)
-    assert gate.live() == before
+def test_right_answers_still_pass():
+    assert gate("At least 3 m in front.", "front setback shall not be less than 3 m", 1)[0]
+    assert gate("Patna: at least 3.0 metres.", "front setback shall not be less than 3 m", 1)[0]
+    assert gate("For your 250 sq m plot: 3.0 m in front and 2.0 m behind", "| 200 to 300 | 3.0 | 2.0 |", 3)[0]
+    assert gate("Balconies are not allowed there.", "Balconies shall not be allowed in the setback", 1)[0]
 
 
-def test_a_build_with_changes_waiting_is_refused(gate):
-    build = gate.build()
-    gate.test(build)
-    gate.add_file("late file", "words that the build has not seen", ["user:5"])
-    with pytest.raises(psycopg.Error, match="changes waiting"):
-        gate.go(build)
+def test_the_words_shown_are_the_whole_sentence_of_the_page():
+    part = gate("At least 3 m.", "less than 3 m", 1)[0][0]
+    assert part.shown == "The front setback shall not be less than 3 m."
 
 
-def test_a_second_try_on_the_same_questions_is_refused(gate):
-    build = gate.build()
-    gate.test(build, wrong=(12, 12))
-    with pytest.raises(psycopg.Error):
-        gate.test(build)
+class Look:
+    def __init__(self, *says):
+        self.says, self.seen = list(says), ""
+
+    def ask(self, system, question, form, *, longest=1500):
+        self.seen = question
+        if self.says and isinstance(self.says[0], Exception):
+            raise self.says[0]
+        return {"holds": self.says}
 
 
-def test_results_and_questions_can_not_be_changed_afterwards(gate):
-    build = gate.build()
-    run = gate.test(build, wrong=(12, 12))
-    for group in ("tester", "worker", "checker"):
-        with gate.login(group) as con, pytest.raises(psycopg.Error):
-            con.execute("UPDATE test_result SET good = true WHERE run_id = %s", (run,))
-        with gate.login(group) as con, pytest.raises(psycopg.Error):
-            con.execute("DELETE FROM question_in WHERE set_id = %s", (gate.hidden,))
-    with admin(gate.settings, gate.database) as con, pytest.raises(psycopg.Error, match="locked"):
-        con.execute("INSERT INTO question_in SELECT %s, max(question_id) FROM question_in WHERE set_id = %s", (gate.hidden, gate.open_set))
+def test_a_second_look_drops_what_the_page_does_not_prove():
+    good, _ = gate("Your 2.5 m is enough.", "front setback shall not be less than 3 m", 1, said="We kept 2.5 m on a 250 sq m plot")
+    good = good or [*gate("At least 3 m.", "front setback shall not be less than 3 m", 1)[0]]
+    both = [*good, *gate("At least 4.5 m.", "front setback shall not be less than 4.5 m", 2)[0]]
+    look = Look(False, True)
+    assert [part.source.of_place for part in proven(look, both, "q")] == ["Agartala"]
+    assert "The front setback shall not be less than 3 m." in look.seen and "Patna" in look.seen
 
 
-@pytest.mark.parametrize("names", [("user:9",), ("group:checkers",)])
-def test_only_a_named_checker_may_switch(gate, names):
-    build = gate.build()
-    gate.test(build)
-    with pytest.raises(psycopg.Error, match="only a checker"):
-        gate.go(build, gate.make_pass(*names))
+def test_a_second_look_can_only_drop_and_never_blocks():
+    both = [*gate("At least 3 m.", "front setback shall not be less than 3 m", 1)[0]]
+    assert proven(Look(NoAnswer("away")), both, "q") == both
+    assert proven(Look(True, True, False), both, "q") == both  # more answers than parts: nothing is added
+    assert proven(Look(), both, "q") == both
 
 
-def test_no_login_can_switch_around_the_gate(gate):
-    build = gate.build()
-    for group in ("worker", "tester", "loader", "app", "chat", "checker"):
-        with gate.login(group) as con, pytest.raises(psycopg.Error):
-            con.execute("UPDATE index_build SET live = (id = %s)", (build,))
-    with gate.login("worker") as con, pytest.raises(psycopg.Error):
-        con.execute("INSERT INTO index_build (name, search_model, made_from, live) VALUES ('cheat', 'm', 'cheat', true)")
-
-
-def test_a_better_build_goes_live_and_undo_brings_the_old_one_back(gate):
-    """Last on purpose: the live build changes here."""
-    with admin(gate.settings, gate.database) as con:  # the waiting change from above is taken in by all builds
-        con.execute("INSERT INTO index_done (build_id, hash, n, entries) SELECT b.id, f.hash, f.n, 1 FROM index_build b CROSS JOIN index_file f "
-                    "ON CONFLICT (build_id, hash) DO UPDATE SET n = EXCLUDED.n")
-    before, build = gate.live(), gate.build()
-    gate.test(build, wrong=(1, 1))
-    with admin(gate.settings, gate.database) as con:
-        con.execute("INSERT INTO index_done (build_id, hash, n, entries) SELECT %s, f.hash, f.n, 1 FROM index_file f ON CONFLICT (build_id, hash) DO UPDATE SET n = EXCLUDED.n", (build,))
-    assert gate.go(build) == "live" and gate.live() == build
-    with gate.login("checker") as con:
-        assert con.execute("SELECT go_back(%s, 'answers felt worse')", (gate.checker,)).fetchone()[0] == before
-    assert gate.live() == before
+def test_the_second_look_sees_the_headings_of_a_table():
+    part = gate("3.0 m behind", "| 200 to 300 | 3.0 | 2.0 |", 3)[0]
+    look = Look(False)
+    assert proven(look, part, "How much behind?") == [] and "Front (m)" in look.seen

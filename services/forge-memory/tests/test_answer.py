@@ -36,13 +36,16 @@ class StandModel:
 
     def __init__(self, *answers, **understood):
         self.answers = list(answers)
-        self.understood = {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", **understood}
-        self.seen = []
+        self.understood = {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", "same_case": True, **understood}
+        self.seen, self.holds = [], []
 
     def ask(self, system, question, form, *, longest=1500):
         self.seen.append(question)
         if "language" in form["properties"]:
             return self.understood
+        if "holds" in form["properties"]:  # the second look at every point
+            self.seen.pop()
+            return {"holds": self.holds}
         given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(given, Exception):
             raise given

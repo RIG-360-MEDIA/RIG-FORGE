@@ -15,6 +15,8 @@ from ..index.run import open_store
 from ..read.ask import Model
 from ..search.find import Finder, Sorter
 from ..search.office import OfficeFinder, Person
+from ..search.shelf import Shelf
+from .agent import Agent, Limits
 from .engine import Answerer, OfficeLook, Place, Reply
 from .known import Known
 
@@ -43,10 +45,13 @@ class Desk:
     def seal(self, in_house: bool = False) -> str:
         return self.app.execute("SELECT make_pass(%s, %s)", ([*EVERYONE, *([IN_HOUSE] if in_house else [])], PASS_MINUTES)).fetchone()[0]
 
-    def answerer(self, here: Place | None, office: OfficeLook | None = None) -> Answerer:
+    def answerer(self, here: Place | None, office: OfficeLook | None = None, *, limits: Limits | None = None, agent: bool = True, second_look: bool = True) -> Answerer:
+        """agent: with the second gear for questions of several steps."""
         if self.model is None:
             raise ValueError("no answer model was given")
-        return Answerer(self.finder, self.model, self.places.finder(here), office)
+        known = self.places.finder(here)
+        gear = Agent(self.model, Shelf(self.finder), known, self.places.held(), limits=limits or Limits()) if agent else None
+        return Answerer(self.finder, self.model, known, office, gear, second_look=second_look)
 
     def close(self) -> None:
         self.chat.close()

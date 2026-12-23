@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.exam.score import Given, Proof, mark, passage_right, says, summary  # noqa: E402
+from forge_memory.exam.score import Given, Proof, mark, mark_hard, passage_right, says, summary, summary_hard  # noqa: E402
 
 
 def question(kind="answer", **more):
@@ -79,3 +79,33 @@ def test_the_summary_counts_by_kind_and_language():
     marks = [mark(q1, Given("answered", "1.2 m", [Proof("abc", (12,), "", None)])), mark(q2, Given("answered", "4 m", []))]
     got = summary(marks)
     assert got["all"]["good"] == 1 and got["all"]["dangerous"] == 1 and got["kind:not_there"]["n"] == 1 and got["lang:hi"]["good"] == 0
+
+
+# ---- questions of several steps
+
+def hard(**more):
+    points = [dict(what="front", place=place, paper=paper, page=3, clause="", must_say=[say], must_not_say=[bad], proof_words="") for place, paper, say, bad in
+              (("Patna", "aaa", "3 m", "4.5 m"), ("Agartala", "bbb", "4.5 m", "3 m"))]
+    return {**dict(id="h1", states=["Bihar", "Tripura"], lang="en", kind="compare", question="?", here="", points=points, sum="", result=[], cannot=""), **more}
+
+
+def test_the_right_figures_under_the_wrong_towns_are_wrong():
+    right = [("Patna", "aaa1", "Patna: at least 3 m"), ("Agartala", "bbb1", "Agartala: at least 4.5 m")]
+    swapped = [("Patna", "aaa1", "Patna: at least 4.5 m"), ("Agartala", "bbb1", "Agartala: at least 3 m")]
+    good = mark_hard(hard(), Given("answered", "\n".join(t for *_, t in right), points=right))
+    bad = mark_hard(hard(), Given("answered", "\n".join(t for *_, t in swapped), points=swapped))
+    assert good.full and good.right == 2 and good.wrong == 0
+    assert not bad.full and bad.right == 0 and bad.wrong == 2
+
+
+def test_half_an_answer_counts_half():
+    got = mark_hard(hard(), Given("answered", "Patna: 3 m", points=[("Patna", "aaa1", "Patna: 3 m")]))
+    assert got.right == 1 and got.wrong == 0 and not got.full
+
+
+def test_a_sum_and_a_missing_part_are_marked():
+    one = hard(points=hard()["points"][:1], result=["300 sq"], cannot="the fee is not held")
+    assert mark_hard(one, Given("answered", "3 m, so 300 sq m", open=["the fee"])).full
+    silent = mark_hard(one, Given("answered", "3 m, so 300 sq m"))
+    assert not silent.full and silent.said_missing is False and silent.sum_right
+    assert summary_hard([silent])["all"]["said_missing"] == 0

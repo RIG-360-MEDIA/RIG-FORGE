@@ -1,0 +1,177 @@
+"""Units, ranges in table rows, and the measures a person gave. Read by code, so that no model decides which row counts."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+
+from ..read.numbers import NUMBER, PLAIN
+
+UNIT_WORDS: list[tuple[str, str]] = [  # the longer names first
+    ("sqm", r"sq\.?\s*m(?:t|tr|eter|etre)?s?\b\.?|sqm\b|square\s*met(?:re|er)s?\b|m2\b|m²|वर्ग\s*मी(?:टर|0|\.)?|व\.?\s*मी\.?|varg\s*met(?:er|re)"),
+    ("sqft", r"sq\.?\s*f(?:ee)?t\b\.?|sft\b|square\s*f(?:ee|oo)t\b|वर्ग\s*फ(?:ी|ु|़ी|़ु)ट"),
+    ("gaj", r"gaj\b|gaz\b|sq\.?\s*y(?:ar)?ds?\b\.?|square\s*yards?\b|वर्ग\s*गज|गज"),
+    ("bigha", r"bighas?\b|बीघा"), ("katha", r"k(?:atha|attha)s?\b|कट्ठा"),
+    ("percent", r"%|per\s?cent\b|प्रतिशत"), ("hectare", r"hectares?\b|ha\b|हेक्टेयर"), ("acre", r"acres?\b|एकड़"),
+    ("mm", r"mm\b|millimet(?:re|er)s?\b"), ("cm", r"cms?\b|centimet(?:re|er)s?\b|से\.?\s*मी\.?"),
+    ("month", r"months?\b|माह|महीन[ेा]|mahin[ea]\b"), ("day", r"days?\b|दिन|din\b"), ("year", r"years?\b|yrs?\b|वर्ष|साल|saal\b"),
+    ("ft", r"f(?:ee|oo)?t\b\.?|'(?!\w)|’(?!\w)|फ(?:ी|ु|़ी|़ु)ट"),
+    ("cum", r"cu\.?\s*m\b|cum\b|cubic\s*met(?:re|er)s?\b"), ("m", r"m\b\.?|mts?\b\.?|mtrs?\b\.?|met(?:re|er)s?\b|मी(?:टर|0|\.)?"),
+]
+_UNIT = [(name, re.compile(r"\s*[-)]?\s*(?:" + words + ")", re.I)) for name, words in UNIT_WORDS]
+_ON = re.compile(r"\s*(?:to|and|or|by|से|[-–x×])\s*", re.I)
+_MONEY = re.compile(r"(?:\brs\.?|₹|\binr|रु\.?|रुपये)\s*$", re.I)
+_PER_AREA = re.compile(r"\s*(?:/-)?\s*(?:per|/|प्रति)\s*(?:sq\.?\s*m|square\s*met|वर्ग\s*मी)", re.I)
+METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048}
+SQUARE = {"sqm": 1.0, "sqft": 0.09290304, "gaj": 0.83612736, "acre": 4046.8564224, "hectare": 10000.0}
+SUBJECT = {"plot": re.compile(r"plot|site|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|means of access|sadak|rasta|सड़क|सड़क|मार्ग|रास्त", re.I),
+           "height": re.compile(r"height|high|tall|oonch|unch|ऊँचा|ऊंचा|ऊँची|ऊंची", re.I)}
+_BUILT = re.compile(r"built|floor|cover|carpet|construct|निर्मित|तल", re.I)
+_LIMIT_COLUMN = re.compile(r"max|permis|allow|अधिकतम", re.I)
+_UP_TO = re.compile(r"not\s+exceeding|not\s+more\s+than|up\s?to|less\s+than|below|under|within|तक|से\s*कम|[≤<]", re.I)
+_ABOVE = re.compile(r"above|exceed|more\s+than|over|beyond|greater|से\s*(?:अधिक|ऊपर|ज़्यादा|ज्यादा)|[≥>]", re.I)
+
+
+def _value(text: str) -> float:
+    return float(re.sub(r",(?=\d{2,3}(?:\D|$))", "", text).replace(",", ".")) if text.count(".") < 2 else -1.0
+
+
+def _measures(text: str) -> list[tuple[int, int, float, str]]:
+    """Every figure: where it starts and ends, its value, and the unit that stands with it."""
+    plain = text.translate(PLAIN)
+    found: list[tuple[int, int, float, str]] = []
+    for match in NUMBER.finditer(plain):
+        rest, unit = plain[match.end():match.end() + 30], ""
+        if _MONEY.search(plain[max(0, match.start() - 8):match.start()]):
+            unit = "rs per sqm" if _PER_AREA.match(rest) else "rs"
+        else:
+            unit = next((name for name, words in _UNIT if words.match(rest)), "")
+        found.append((match.start(), match.end(), _value(match.group()), unit))
+    for n in range(len(found) - 2, -1, -1):  # "3 to 4 m": the first figure has the unit of the second
+        start, end, value, unit = found[n]
+        if not unit and _ON.fullmatch(plain[end:found[n + 1][0]]):
+            found[n] = (start, end, value, found[n + 1][3])
+    return found
+
+
+def units_of(text: str) -> dict[str, set[str]]:
+    """Figure (as plain text) to the units it stands with. A figure without a unit is left out."""
+    out: dict[str, set[str]] = {}
+    for _, _, value, unit in _measures(text):
+        if unit:
+            out.setdefault(f"{value:g}", set()).add(unit)
+    return out
+
+
+def parse_range(cell: str) -> tuple[float, float] | None:
+    """"Above 100 and up to 200" as (100, 200). None when the cell is no range."""
+    figures = _measures(cell)
+    if not figures or len(figures) > 2 or len({unit for *_, unit in figures if unit}) > 1:
+        return None
+    values = [value for _, _, value, _ in figures]
+    if len(values) == 2:
+        return (values[0], values[1]) if values[0] < values[1] else None
+    if _UP_TO.search(cell):
+        return 0, values[0]
+    return (values[0], float("inf")) if _ABOVE.search(cell) else None
+
+
+def facts_of(said: str) -> dict[str, float]:
+    """Plot size in square metres, road width and height in metres, as far as the person named them once and clearly."""
+    text, seen = said.translate(PLAIN), {}
+    for start, end, value, unit in _measures(said):
+        size = value * (SQUARE.get(unit) or METRES.get(unit) or 0)
+        if not size:
+            continue
+        before, after = text[max(0, start - 22):start], text[end:end + 24]
+        near = {name: min([len(before) - m.end() for m in words.finditer(before)] + [m.start() for m in words.finditer(after)], default=99)
+                for name, words in SUBJECT.items()}
+        if unit in SQUARE:
+            built = min([len(before) - m.end() for m in _BUILT.finditer(before)] + [m.start() for m in _BUILT.finditer(after)], default=99)
+            what = "plot" if near["plot"] <= built and near["plot"] < 99 else ""
+        else:
+            what = min(("road", "height"), key=near.__getitem__)
+            what = what if near[what] < 99 else ""
+        if what:
+            seen.setdefault(what, set()).add(round(size, 2))
+    return {what: values.pop() for what, values in seen.items() if len(values) == 1}
+
+
+def _cells(row: str) -> list[str]:
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+
+def _columns(top: str) -> list[str]:
+    """The heading of every column, over all heading lines."""
+    lines = [_cells(line) for line in top.split("\n") if line.startswith("|") and not re.fullmatch(r"[|\s:-]+", line)]
+    return [" ".join(line[n] for line in lines if n < len(line)) for n in range(max((len(line) for line in lines), default=0))]
+
+
+def column_units(row: str, top: str) -> dict[str, set[str]]:
+    """The units that the column headings give to the figures of a row."""
+    out: dict[str, set[str]] = {}
+    for cell, title in zip(_cells(row), _columns(top), strict=False):
+        units = {name for name, words in _UNIT for m in [re.search(r"(?<![\w.])" + words.pattern.removeprefix(r"\s*[-)]?\s*"), title, re.I)] if m}
+        units = units & set(SQUARE) or units & {"percent"} or units
+        for _, _, value, own in _measures(cell):
+            if not own and units:
+                out.setdefault(f"{value:g}", set()).update(units)
+    return out
+
+
+def _row_facts(row: str, top: str, facts: Mapping[str, float]) -> list[bool]:
+    """For every range in the row that speaks of something the person told us: does it hold?"""
+    out = []
+    for cell, title in zip(_cells(row)[:4], _columns(top), strict=False):
+        held = parse_range(cell)
+        what = next((name for name, words in SUBJECT.items() if words.search(title)), "")
+        if held is None or what not in facts or (_LIMIT_COLUMN.search(title)) or (what == "plot" and re.search(r"width|depth|frontage|चौड़ाई", title, re.I)):
+            continue
+        units = {unit for *_, unit in _measures(cell) if unit} or set().union(*column_units(row, top).values()) & (set(SQUARE) if what == "plot" else set(METRES))
+        factor = (SQUARE if what == "plot" else METRES).get(next(iter(units), ""), 1.0) if len(units) < 2 else 1.0
+        out.append(held[0] * factor - 0.01 <= facts[what] <= held[1] * factor + 0.01)
+    return out
+
+
+def misfit(row: str, top: str, facts: Mapping[str, float]) -> bool:
+    """Is this row clearly for another plot, road or height than the person's?"""
+    return row.strip().startswith("|") and not all(_row_facts(row, top, facts))
+
+
+def table_top(body: str) -> str:
+    lines, top = [line for line in body.split("\n") if line.startswith("|")], []
+    for line in lines:
+        if re.fullmatch(r"[|\s:-]+", line):
+            break
+        top.append(line)
+    return "\n".join(top)
+
+
+def shorten_table(body: str, room: int, facts: Mapping[str, float]) -> str:
+    """A long table keeps its headings and the rows that fit the person's measures; what is left out is said."""
+    if len(body) <= room:
+        return body
+    lines = body.split("\n")
+    ruler = next((n for n, line in enumerate(lines) if re.fullmatch(r"[|\s:-]+", line) and "|" in line), None)
+    if ruler is None:
+        return body[:room]
+    head, rows, top = lines[:ruler + 1], lines[ruler + 1:], table_top(body)
+    fits = [n for n, row in enumerate(rows) if any(_row_facts(row, top, facts)) and not misfit(row, top, facts)]
+    kept: set[int] = set()
+    left = room - sum(len(line) + 1 for line in head)
+    for n in _in_turn(fits, len(rows)):
+        if len(rows[n]) + 1 > left:
+            break
+        left -= len(rows[n]) + 1
+        kept.add(n)
+    out = len(rows) - len(kept)
+    return "\n".join([*head, *(rows[n] for n in sorted(kept)), *([f"({out} rows are left out here)"] if out else [])])
+
+
+def weight(text: str) -> int:
+    """Letters as our model counts them: Hindi letters take about twice the room."""
+    return len(text) + sum("\u0900" <= letter <= "\u097f" for letter in text)
+
+
+def _in_turn(first: Sequence[int], count: int) -> list[int]:
+    return [*first, *(n for n in range(count) if n not in set(first))]

@@ -207,3 +207,27 @@ def test_a_person_who_decides_keeps_the_town_left_out(world, crowd):
         con.execute("SELECT person_says(%s, part_at(%s, 1), 'unsure', 'one page is missing')", (asha, crowd["rule"]))
         kept = con.execute("SELECT count(*) FROM part_not_in WHERE part_id = part_at(%s, 1)", (crowd["rule"],)).fetchone()[0]
     assert kept == 1
+
+
+# ---- looking through a paper keeps the same rules as a search
+
+def shelf_of(world):
+    from forge_memory.search.shelf import Shelf
+
+    return Shelf(world.finder)
+
+
+def test_an_opened_page_never_comes_without_the_paper_that_changes_it(world):
+    shelf, seal = shelf_of(world), world.seal()
+    paper = next(p for p in shelf.papers(seal, world.state) if p.dated and p.dated.year == 2024)
+    for hits in (shelf.pages(seal, paper.number, 1, 1, world.state), shelf.words(seal, world.state, ["clause 1"])):
+        rule = next(hit for hit in hits if hit.file == world.new)
+        change = next(hit for hit in hits if hit.file == world.change)
+        assert rule.changes == (change.piece,) and change.code == "change"
+
+
+def test_a_draft_and_a_replaced_paper_are_listed_but_open_nothing(world):
+    shelf, seal = shelf_of(world), world.seal()
+    others = [p for p in shelf.papers(seal, world.state) if not p.counts]
+    assert {p.code for p in others} == {"draft", "replaced"}
+    assert all(shelf.pages(seal, p.number, p.first, p.last, world.state) == [] for p in others)

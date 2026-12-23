@@ -15,12 +15,21 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from ..answer.engine import Place, Reply
+from ..answer.agent import Limits
+from ..answer.engine import Place, Reply, Turn
 from ..answer.open import Desk
 from ..index.embed import OwnEmbedder
 from ..read.ask import OwnModel
 from ..search.found import Ask, Hit
-from .score import Given, Mark, Proof, mark, summary
+from .score import Given, HardMark, Mark, Proof, mark, mark_hard, summary, summary_hard
+
+LANES: dict[str, dict[str, Any]] = {
+    "fast": {"agent": False},  # one search, one reading
+    "bare": {"agent": False, "second_look": False},  # the same without the second look at every point
+    "plan": {"limits": Limits(rounds=1, tools=("rules", "sum"), second_look=False)},  # one plan of look-ups and sums made by code, no hunting
+    "agent": {"limits": Limits()},  # all tools, up to four rounds
+    "agent-all": {"limits": Limits(second_look=True)},  # also for a simple question that found nothing
+}
 
 
 def proof_of(hit: Hit, words: str | None = None) -> Proof:
@@ -31,7 +40,9 @@ def proof_of(hit: Hit, words: str | None = None) -> Proof:
 def from_reply(reply: Reply, seconds: float) -> Given:
     status = {"answered": "answered", "ask": "ask", "not_found": "not_found"}.get(reply.status, reply.status)
     text = "\n".join([reply.text, *(part.text for part in reply.parts), *reply.warnings])
-    return Given(status, text, [proof_of(p.source, p.words) for p in reply.parts], [proof_of(hit) for hit in reply.closest], seconds)
+    proofs = [proof_of(page, part.words if page is part.source else None) for part in reply.parts for page in (part.based_on or (part.source,))]
+    points = [(page.of_place, page.file, part.text) for part in reply.parts for page in (part.based_on or (part.source,))]
+    return Given(status, text, proofs, [proof_of(hit) for hit in reply.closest], seconds, points, reply.open)
 
 
 def only_find(desk: Desk, question: dict[str, Any], here: Place, how_many: int) -> Given:
@@ -43,14 +54,19 @@ def only_find(desk: Desk, question: dict[str, Any], here: Place, how_many: int) 
     return Given("found", "", (), [proof_of(hit) for hit in found.hits], time.monotonic() - start)
 
 
-def sit(questions: Sequence[dict[str, Any]], answer: Callable[[dict[str, Any]], Given], keep: Path, workers: int) -> list[Mark]:
+def is_hard(question: dict[str, Any]) -> bool:
+    return "points" in question
+
+
+def sit(questions: Sequence[dict[str, Any]], answer: Callable[[dict[str, Any]], Given], keep: Path, workers: int) -> list[Mark | HardMark]:
     """Every row is written at once, so a stopped exam goes on where it was."""
     keep.parent.mkdir(parents=True, exist_ok=True)
-    done = {row["mark"]["id"]: Mark(**row["mark"]) for row in map(json.loads, keep.read_text("utf-8").splitlines())} if keep.exists() else {}
+    marked = HardMark if questions and is_hard(questions[0]) else Mark
+    done = {row["mark"]["id"]: marked(**row["mark"]) for row in map(json.loads, keep.read_text("utf-8").splitlines())} if keep.exists() else {}
 
-    def one(question: dict[str, Any]) -> tuple[Given, Mark]:
+    def one(question: dict[str, Any]) -> tuple[Given, Mark | HardMark]:
         given = answer(question)
-        return given, mark(question, given)
+        return given, mark_hard(question, given) if is_hard(question) else mark(question, given)
 
     with ThreadPoolExecutor(workers) as pool, keep.open("a", encoding="utf-8") as out:
         for given, got in pool.map(one, [q for q in questions if q["id"] not in done]):
@@ -61,6 +77,17 @@ def sit(questions: Sequence[dict[str, Any]], answer: Callable[[dict[str, Any]], 
     return [done[q["id"]] for q in questions if q["id"] in done]
 
 
+def _here(desk: Desk, question: dict[str, Any]) -> Place | None:
+    """Where the person works. A hard question may leave it open."""
+    name = question["here"] if is_hard(question) else question["state"]
+    if not name.strip():
+        return None
+    here = desk.places.named(name.partition(",")[0]) or desk.places.finder(None)(name)
+    if here is None:
+        raise SystemExit(f"the library does not know {name}")
+    return here
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database")
@@ -69,6 +96,8 @@ def main() -> int:
     parser.add_argument("--name", required=True, help="name of this try; the same name goes on with the same try")
     parser.add_argument("--find-only", type=int, metavar="PASSAGES")
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--lane", choices=list(LANES), default="agent")
+    parser.add_argument("--steps", action="store_true", help="keep the steps of every answer (practice only)")
     args = parser.parse_args()
     questions = [json.loads(line) for line in args.exam.read_text("utf-8").splitlines() if line.strip()]
     model = None if args.find_only else OwnModel.from_env()
@@ -85,17 +114,21 @@ def main() -> int:
 
     def answer(question: dict[str, Any]) -> Given:
         mine = desk()
-        here = mine.places.named(question["state"])
-        if here is None:
-            raise SystemExit(f"the library does not know {question['state']}")
+        here = _here(mine, question)
         if args.find_only:
             return only_find(mine, question, here, args.find_only)
         start = time.monotonic()
-        return from_reply(mine.answerer(here).answer(mine.seal(), question["question"], here), time.monotonic() - start)
+        before = [Turn(turn["person"], "") for turn in question.get("talk", [])]
+        reply = mine.answerer(here, **LANES[args.lane]).answer(mine.seal(), question["question"], here, before=before)
+        if args.steps:
+            with steps.open("a", encoding="utf-8") as out:
+                out.write(json.dumps({"id": question["id"], "looked": reply.looked, "open": reply.open, "seconds": reply.seconds}, ensure_ascii=False) + "\n")
+        return from_reply(reply, time.monotonic() - start)
 
     keep = Path(os.environ["FORGE_WORK_DIR"]) / "exams" / f"{args.exam.stem}--{args.name}.jsonl"
+    steps = keep.with_suffix(".steps")
     marks = sit(questions, answer, keep, args.workers)
-    for name, numbers in summary(marks).items():
+    for name, numbers in (summary_hard if is_hard(questions[0]) else summary)(marks).items():
         print(name, json.dumps(numbers), flush=True)
     return 0
 

@@ -91,8 +91,9 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
     place = reply.place
     return {"answer": number, "status": reply.status, "language": reply.language, "text": reply.text, "missing": reply.missing, "warnings": reply.warnings,
             "note": reply.note, "place": place and {"number": place.id, "name": place.name, "not_held": place.not_held},
-            "parts": [{"text": part.text, "words": part.words, "unclear": part.unclear, "source": _source(part.source)} for part in reply.parts],
-            "closest": [_source(hit) for hit in reply.closest], "seconds": reply.seconds}
+            "parts": [{"text": part.text, "words": part.shown or part.words, "unclear": part.unclear, "source": _source(part.source),
+                       "based_on": [_source(page) for page in part.based_on]} for part in reply.parts],
+            "open": reply.open, "looked": reply.looked, "closest": [_source(hit) for hit in reply.closest], "seconds": reply.seconds}
 
 
 class OneAtATime:

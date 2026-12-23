@@ -1,0 +1,160 @@
+"""Sums are done by code. Every figure that goes in must be proven, units must fit, and nothing is guessed."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("rapidfuzz")
+
+from forge_memory.answer.sums import OWN, CannotSum, Sum, calculate  # noqa: E402
+from test_answer import hit  # noqa: E402
+
+RATIO = hit(1, "Floor area ratio for residential plots shall be 1.5 and ground cover 60 percent.")
+TABLE = hit(2, "Open spaces\n| Plot area | Front (m) | Rear (m) |\n|---|---|---|\n| 100 to 200 | 2.5 | 1.5 |\n| 200 to 300 | 3.0 | 2.0 |", kind="table")
+CARS = hit(3, "One car space for every 75 sq.m of floor area. Approval is valid for 3 years from 14 March 2024.")
+SOURCES = {1: RATIO, 2: TABLE, 3: CARS}
+SAID = "My plot is 200 sq m, 10 m wide and 20 m deep. We kept 2.5 m in front. Built 460 sq m, 7 rooms."
+
+
+def put(name, value, unit="", source=0, words=""):
+    return {"name": name, "value": value, "unit": unit, "source": source, "words": words}
+
+
+def run(formula, *inputs, unit="", what="Result", said=SAID, kind="own"):
+    got = calculate({"kind": kind, "what": what, "formula": formula, "unit": unit, "inputs": list(inputs)}, SOURCES.get, said)
+    return Sum(got.line.removesuffix(OWN), got.sources)
+
+
+def named(kind, *inputs, said=SAID, what="Result", unit=""):
+    return calculate({"kind": kind, "what": what, "formula": "", "unit": unit, "inputs": list(inputs)}, SOURCES.get, said).line
+
+
+FAR = put("far", "1.5", "", 1, "Floor area ratio for residential plots shall be 1.5")
+
+
+def test_a_floor_area_shows_its_figures_and_remembers_its_pages():
+    got = run("plot * far", put("plot", "200", "sqm"), FAR, what="Floor area allowed")
+    assert got.line == "Floor area allowed: 200 sqm × 1.5 = 300 sqm" and got.sources == (1,)
+
+
+def test_a_percent_is_a_share():
+    got = run("plot * cover", put("plot", "200", "sqm"), put("cover", "60", "percent", 1, "ground cover 60 percent"))
+    assert got.line.endswith("= 120 sqm")
+
+
+def test_what_is_left_after_open_spaces():
+    front = put("front", "3.0", "m", 2, "| 200 to 300 | 3.0 | 2.0 |")
+    rear = put("rear", "2.0", "m", 2, "| 200 to 300 | 3.0 | 2.0 |")
+    assert run("deep - front - rear", put("deep", "20", "m"), front, rear).line.endswith("= 15 m")
+
+
+def test_cars_are_rounded_up_only_when_asked():
+    per = put("per", "75", "sqm", 3, "One car space for every 75 sq.m")
+    assert run("ceil(built / per)", put("built", "460", "sqm"), per).line.endswith("= 7")
+    assert "≈ 6.13" in run("built / per", put("built", "460", "sqm"), per).line
+
+
+def test_a_check_says_yes_or_no():
+    needed = put("needed", "3.0", "m", 2, "| 200 to 300 | 3.0 | 2.0 |")
+    got = run("kept >= needed", put("kept", "2.5", "m"), needed, what="Front open space")
+    assert got.line == "Front open space: 2.5 m ≥ 3 m: no"
+    assert run("needed >= kept", put("kept", "2.5", "m"), needed).line.endswith(": yes")
+
+
+def test_feet_and_gaj_are_turned_into_metres_by_code():
+    assert run("plot", put("plot", "200", "gaj"), unit="sqm", said="200 gaj plot").line.endswith("≈ 167.23 sqm")
+    assert run("road", put("road", "30", "ft"), unit="m", said="30 feet road").line.endswith("= 9.14 m") is False
+    assert "≈ 9.14 m" in run("road", put("road", "30", "ft"), unit="m", said="30 feet road").line
+
+
+def test_a_last_day_is_counted_on_the_calendar():
+    start = put("start", "2024-03-14", "date", 3, "3 years from 14 March 2024")
+    years = put("years", "3", "year", 3, "valid for 3 years")
+    assert run("start + years", start, years).line.endswith("= 2027-03-14")
+
+
+@pytest.mark.parametrize("formula, inputs, why", [
+    ("plot * far", [put("plot", "250", "sqm"), FAR], "nobody said 250"),
+    ("plot * far", [put("plot", "200", "sqm"), put("far", "2.5", "", 1, "Floor area ratio for residential plots shall be 1.5")], "not in the words"),
+    ("plot * far", [put("plot", "200", "sqm"), put("far", "1.5", "", 1, "Floor area ratio in the core area is 1.5")], "do not stand"),
+    ("plot * far", [put("plot", "200", "sqm"), put("far", "1.5", "", 9, "Floor area ratio")], "no source 9"),
+    ("plot + wide", [put("plot", "200", "sqm"), put("wide", "10", "m")], "can not be added"),
+    ("plot * 1.5", [put("plot", "200", "sqm")], "1.5 must be an input"),
+    ("plot * far", [put("plot", "200", "sqm")], "far"),
+    ("plot", [put("plot", "200", "sqm"), put("wide", "10", "m")], "wide"),
+    ("plot", [put("plot", "200", "bigha")], "bigha"),
+    ("plot / none", [put("plot", "200", "sqm"), put("none", "0", "")], "zero"),
+    ("__import__('os')", [], "can not be read"),
+    ("plot.real", [put("plot", "200", "sqm")], "can not be read"),
+    ("plot ** rooms", [put("plot", "200", "sqm"), put("rooms", "7", "")], "can not be read"),
+])
+def test_what_is_not_proven_or_does_not_fit_is_refused(formula, inputs, why):
+    said = SAID + " 0 of 200 bigha" if why in ("bigha", "zero") else SAID
+    with pytest.raises(CannotSum, match=why):
+        run(formula, *inputs, said=said)
+
+
+def test_a_figure_that_is_hard_to_read_never_goes_into_a_sum():
+    SOURCES[4] = hit(4, "| 200 to 300 | 3.0 or 30 (unclear) | 2.0 |", kind="table")
+    with pytest.raises(CannotSum, match="hard to read"):
+        run("front", put("front", "3.0", "m", 4, "| 200 to 300 | 3.0 or 30 (unclear) | 2.0 |"))
+
+
+def test_a_result_can_go_into_the_next_sum():
+    first = run("plot * far", put("plot", "200", "sqm"), FAR)
+    SOURCES[5] = first.as_hit(5)
+    got = run("floor / per", put("floor", "300", "sqm", 5, "= 300 sqm"), put("per", "75", "sqm", 3, "One car space for every 75 sq.m"))
+    assert got.line.endswith("= 4") and got.sources == (5, 3)
+
+
+def test_the_result_must_be_in_a_unit_that_fits():
+    with pytest.raises(CannotSum, match="unit"):
+        run("plot * far", put("plot", "200", "sqm"), FAR, unit="m")
+
+
+# ---- sums with a name: the page must speak of the right thing, in the right unit
+
+FACTS = {
+    11: hit(11, "The maximum floor area ratio shall be 1.5. The ground cover shall not exceed 60 percent."),
+    12: hit(12, "Side open space: minimum 2.5 m. The height shall not exceed 12 m."),
+    13: hit(13, "Our client accepts a floor area ratio of 2.5.", origin="office", code="office"),
+}
+SOURCES.update(FACTS)
+PLOT = put("plot", "200", "sqm")
+
+
+def test_named_sums():
+    assert named("floor_area", PLOT, put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5"), what="Floor area") == "Floor area: 200 sqm × 1.5 = 300 sqm"
+    assert named("ground_cover", PLOT, put("share", "60", "percent", 11, "ground cover shall not exceed 60 percent")).endswith("= 120 sqm")
+    front, rear = (put("takes", v, "m", 2, "| 200 to 300 | 3.0 | 2.0 |") for v in ("3.0", "2.0"))
+    assert named("left_after", put("whole", "20", "m"), front, rear) == "Result: 20 m − 3 m − 2 m = 15 m"
+    assert named("total", front, rear).endswith("= 5 m")
+    assert named("is_enough", put("kept", "2.5", "m"), put("least", "2.5", "m", 12, "Side open space: minimum 2.5 m")).endswith(": yes")
+    assert named("is_within", put("kept", "10", "m"), put("most", "12", "m", 12, "height shall not exceed 12 m")).endswith(": yes")
+    assert named("how_many", put("amount", "460", "sqm"), put("per", "75", "sqm", 3, "One car space for every 75 sq.m")).endswith("= 7")
+    assert named("last_day", put("start", "2024-03-14", "date", 3, "3 years from 14 March 2024"), put("period", "3", "year", 3, "valid for 3 years")).endswith("= 2027-03-14")
+
+
+@pytest.mark.parametrize("kind, inputs, said, why", [
+    ("floor_area", [put("plot", "200", "sqm"), put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5")], "a 200 gaj plot", "200 is in gaj"),
+    ("left_after", [put("whole", "20", "m"), put("takes", "10", "m")], "20 m deep, 10 feet kept", "10 is in ft"),
+    ("floor_area", [PLOT, put("ratio", "60", "percent", 11, "ground cover shall not exceed 60 percent")], SAID, "floor area ratio"),
+    ("floor_area", [PLOT, PLOT, put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5")], SAID, "needs these inputs"),
+    ("left_after", [put("whole", "20", "m"), put("takes", "2.5", "m", 2, "| 100 to 200 | 2.5 | 1.5 |")], "My plot is 250 sq m, 20 m deep", "another plot size"),
+    ("is_within", [put("kept", "2", "m"), put("most", "2.5", "m", 12, "Side open space: minimum 2.5 m")], "we kept 2 m", "opposite"),
+    ("is_enough", [put("kept", "15", "m"), put("least", "12", "m", 12, "height shall not exceed 12 m")], "15 m high", "opposite"),
+    ("floor_area", [PLOT, put("ratio", "1.5")], SAID + " ratio 1.5", "needs a source"),
+    ("floor_area", [put("plot", "200", "sqm"), put("ratio", "1.5", "", 11, "maximum floor area ratio shall be 1.5")], "a plot of 200", "unit of 200"),
+])
+def test_right_figures_with_a_wrong_meaning_are_refused(kind, inputs, said, why):
+    with pytest.raises(CannotSum, match=why):
+        named(kind, *inputs, said=said)
+
+
+def test_what_an_office_file_says_is_never_shown_as_the_rule():
+    assert "not from a rule" in named("floor_area", PLOT, put("ratio", "2.5", "", 13, "accepts a floor area ratio of 2.5"))
+
+
+def test_a_sum_without_a_name_says_so():
+    line = calculate({"kind": "own", "what": "x", "formula": "plot * 2", "unit": "", "inputs": [PLOT]}, SOURCES.get, SAID).line
+    assert line.endswith(OWN) and "400 sqm" in line

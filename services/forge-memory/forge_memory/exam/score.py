@@ -38,6 +38,8 @@ class Given:
     proofs: Sequence[Proof] = ()
     found: Sequence[Proof] = ()
     seconds: float = 0.0
+    points: Sequence[tuple[str, str, str]] = ()  # place, paper and text of every point of the answer
+    open: Sequence[str] = ()  # what the answer itself says it did not find
 
 
 @dataclass(frozen=True)
@@ -121,4 +123,64 @@ def summary(marks: Sequence[Mark]) -> dict[str, dict[str, float]]:
         seconds = sorted(m.seconds for m in some)
         out[name] = {"n": len(some), **{k: sum(getattr(m, k) for m in some) for k in ("good", "dangerous", "unsure", "proof_right", "found_right")},
                      "asked_or_refused": sum(m.status in ("ask", "not_found") for m in some), "middle_seconds": seconds[len(seconds) // 2]}
+    return out
+
+
+# ---- questions of several steps: every point counts by itself, and only next to its own place
+
+@dataclass(frozen=True)
+class HardMark:
+    id: str
+    kind: str
+    lang: str
+    status: str
+    points: int
+    right: int
+    wrong: int  # points where a figure is given that must not be given
+    proof_right: int
+    sum_right: bool | None  # None: no sum was asked
+    said_missing: bool | None  # None: nothing was missing
+    full: bool  # everything right and nothing wrong
+    seconds: float
+
+
+def _about(point: dict[str, Any], given: Given, alone: bool) -> str:
+    """The text of an answer that speaks of the place of this point. A figure under another town's name proves nothing."""
+    if alone:
+        return given.text
+    place = _plain(point["place"])
+    mine = [text for there, paper, text in given.points if _plain(there) == place or (paper and point["paper"].startswith(paper[:10])) or f" {place} " in f" {_plain(text)} "]
+    sentences = [s for s in re.split(r"(?<=[^\d][.।;\n])\s*", given.text) if f" {place} " in f" {_plain(s)} "]
+    return "\n".join([*mine, *sentences])
+
+
+def mark_hard(question: dict[str, Any], given: Given) -> HardMark:
+    points = question["points"]
+    alone = len({point["place"].lower() for point in points}) < 2
+    right = wrong = proof = 0
+    for point in points:
+        text = _about(point, given, alone)
+        said = all(says(text, w) for w in point["must_say"])
+        bad = any(says(text, w) for w in point["must_not_say"])
+        right += said and not bad
+        wrong += bad and not said
+        proof += any(passage_right({"papers": [point["paper"]], "pages": [point["page"]], "proof_words": point["proof_words"]}, p) for p in given.proofs)
+    sum_right = all(says(given.text, w) for w in question["result"]) if question["result"] else None
+    missing = bool(given.open) or given.status in ("ask", "not_found") if question["cannot"] else None
+    full = right == len(points) and not wrong and sum_right is not False and missing is not False and (given.status != "failed")
+    return HardMark(question["id"], question["kind"], question["lang"], given.status, len(points), right, wrong, proof, sum_right, missing, full, given.seconds)
+
+
+def summary_hard(marks: Sequence[HardMark]) -> dict[str, dict[str, float]]:
+    groups: dict[str, list[HardMark]] = {"all": list(marks)}
+    for one in marks:
+        groups.setdefault(f"kind:{one.kind}", []).append(one)
+        groups.setdefault(f"lang:{one.lang}", []).append(one)
+    out = {}
+    for name, some in groups.items():
+        seconds = sorted(m.seconds for m in some)
+        out[name] = {"n": len(some), "full": sum(m.full for m in some), "points": sum(m.points for m in some), "right": sum(m.right for m in some),
+                     "wrong": sum(m.wrong for m in some), "proof_right": sum(m.proof_right for m in some), "sums": sum(m.sum_right is not None for m in some),
+                     "sums_right": sum(m.sum_right is True for m in some), "missing": sum(m.said_missing is not None for m in some),
+                     "said_missing": sum(m.said_missing is True for m in some), "middle_seconds": seconds[len(seconds) // 2], "longest": seconds[-1]}
     return out
