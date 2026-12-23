@@ -326,7 +326,8 @@ class _Run:
                 return False
             known = self.before.get(_same(call))
             if known is not None:
-                results.append(f"{name}: this was already done, see {known}. Do not repeat it. Go on with what is missing, or with done.")
+                results.append(known if known.startswith("RESULT sum: refused") else
+                               f"{name}: this was already done, see {known}. Do not repeat it. Go on with what is missing, or with done.")
                 continue
             new = True
             if name in SEARCHING:
@@ -338,7 +339,8 @@ class _Run:
             try:
                 results.append(getattr(self, f"_{name}")(call))
                 if name != "rules":
-                    self.before[_same(call)] = ", ".join(dict.fromkeys(re.findall(r"^\[\d+\]", results[-1], re.M))) or "above"
+                    refused = results[-1].startswith("RESULT sum: refused")
+                    self.before[_same(call)] = f"{results[-1]}. The same sum again changes nothing: put this right first" if refused else ", ".join(dict.fromkeys(re.findall(r"^\[\d+\]", results[-1], re.M))) or "above"
             except Exception:
                 log.exception("a step failed: %s", name)
                 results.append(f"{name}: this did not work.")

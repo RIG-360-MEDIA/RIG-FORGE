@@ -699,3 +699,10 @@ def test_the_one_who_waits_hears_the_steps():
     heard = []
     chat(Script([[rules("North", "South")], [DONE]], BOTH), tell=heard.append)
     assert heard and "North" in heard[0][0] and len(heard[-1]) >= len(heard[0])
+
+
+def test_the_same_refused_sum_again_gets_its_reason_again():
+    wrong = {"tool": "sum", "kind": "change_unit", "what": "x", "formula": "", "unit": "sqm", "inputs": [{"name": "value", "value": "900", "unit": "sqm", "source": 0, "words": ""}]}
+    model = Script([[wrong], [wrong], [DONE]], BOTH)
+    chat(model)
+    assert any(seen.count("nobody said 900") >= 2 and "changes nothing" in seen for seen in model.seen)

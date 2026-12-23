@@ -266,3 +266,21 @@ def test_a_fee_that_does_not_say_per_what_is_not_multiplied_with_years():
 def test_one_figure_alone_is_no_total():
     with pytest.raises(CannotSum, match="at least two"):
         named("total", put("takes", "3.0", "m", 2, "| 200 to 300 | 3.0 | 2.0 |"))
+
+
+FEES = hit(9, "Fees for building permission\n| Ground area | For the first storey | Second and subsequent storey |\n|---|---|---|\n"
+              "| upto 100 sq. m | 100 | 200 per storey |\n| more than 100 sq.m but not exceeding 250 sq.m | 200 | 400 per storey |\n| more than 250 sq.m but not exceeding 500 sq.m | 400 | 800 per storey |", kind="table")
+
+
+def test_a_bare_figure_from_a_table_stands_for_the_row_that_fits_the_person():
+    parts = [put(name, value, "rs", 1, words) for name, value, words in (("first", "200", "200"), ("second", "400", "400 per storey"), ("third", "400", "400 per storey"))]
+    ask = {"kind": "total", "what": "Fee", "formula": "200 + 400 + 400", "unit": "rs", "inputs": parts}
+    assert "= 1,000 rs" in calculate(ask, {1: FEES}.get, "ground area of 180 sq m").line.replace("₹", "rs").replace("Rs", "rs").replace("1000", "1,000")
+    twice = hit(9, FEES.body + "\n| for a school | 200 | 100 |", kind="table")
+    with pytest.raises(CannotSum, match="do not stand"):  # two rows could be meant, so nothing is guessed
+        calculate(ask, {1: twice}.get, "ground area of 180 sq m")
+
+
+def test_a_figure_turned_into_itself_is_no_sum():
+    with pytest.raises(CannotSum, match="nothing to work out"):
+        named("change_unit", put("value", "2.5", "m"), unit="m")

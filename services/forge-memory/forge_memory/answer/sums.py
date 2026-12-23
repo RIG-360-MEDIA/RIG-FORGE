@@ -136,11 +136,20 @@ def _true_unit(name: str, value: float, unit: str, words: str, page: Hit | None,
         return next(iter(there))
     if there and unit not in there:
         raise CannotSum(f"{name}: {figure} is in {' or '.join(sorted(there))}, not in {unit or 'a plain number'}")
-    if not there and unit == "rs" and page is not None and MONEY.search(f"{page.heading}\n{table_top(page.body)}\n{whole(words, page.body)}"):
+    if not there and unit == "rs" and page is not None and MONEY.search(f"{page.heading}\n{page.body.split('|', 1)[0][-200:] if '|' in page.body else ''}\n{table_top(page.body)}\n{whole(words, page.body)}"):
         return unit  # a table of fees in an official Indian paper is in rupees, also where no column says so
     if not there and unit not in ("", "number"):
         raise CannotSum(f"{name}: the unit of {figure} does not stand " + ("in what the person said: ask for it" if page is None else "with it on the page: copy the words that name it"))
     return unit
+
+
+def _full_row(words: str, figure: str, body: str, said: str) -> str | None:
+    """Only the figure was copied from a table: the row that has it as a cell, when exactly one such row fits the person's measures."""
+    if words.strip(" |") != figure or not figure:
+        return None
+    rows = [line for line in body.split("\n") if line.startswith("|") and figure in [cell.strip() for cell in line.strip().strip("|").split("|")]]
+    fits = [row for row in rows if not misfit(row, table_top(body), facts_of(said))]
+    return fits[0] if len(fits) == 1 else None
 
 
 def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: str) -> tuple[Amount, str]:
@@ -153,7 +162,7 @@ def _input(given: Mapping[str, Any], source: Callable[[int], Hit | None], said: 
         page = source(number)
         if page is None:
             raise CannotSum(f"{name}: there is no source {number}")
-        given = {**given, "words": from_body(given["words"], page)}
+        given = {**given, "words": _full_row(given["words"], text, page.body, said) or from_body(given["words"], page)}
         if any(quoted(piece, page.body) is None for piece in pieces(given["words"])):
             raise CannotSum(f'{name}: the words "{given["words"][:80]}" do not stand in source {number}. Copy them exactly')
         if misfit(given["words"], table_top(page.body), facts_of(said)):
@@ -315,6 +324,8 @@ def calculate(call: Mapping[str, Any], source: Callable[[int], Hit | None], said
     kind, formula, inputs = _made(call)
     note = _right_page(kind, inputs, source) if call["kind"] != "own" else OWN
     known = {given["name"]: _input(given, source, said) for given in inputs}
+    if call["kind"] == "change_unit" and any(given["unit"].strip().lower() == (call.get("unit") or "").strip().lower() for given in inputs):
+        raise CannotSum("it is already in this unit, there is nothing to work out")
     if call["kind"] == "fee":
         known = _over_time(known, next(given for given in inputs if given["name"] == "rate"), source)
     if call["kind"] == "buildable" and any(known[side][0].value <= sum(known[gap][0].value for gap in gaps) for side, gaps in (("width", ("left", "right")), ("depth", ("front", "back")))):
