@@ -93,8 +93,9 @@ UNDERSTAND = (
     "means of access, parking ...). Keep every figure. Hindi words of building: munder = parapet, chhajja = sunshade or projection, aangan = courtyard, zeena = staircase, "
     "tehkhana = basement, kursi = plinth, manzil = storey, chaardeewari = boundary wall, roshandaan = ventilator, naksha = building plan, gali = lane, chhat = roof or terrace.\n"
     "other_words: up to two short searches with other words a rule might use for the same thing.\n"
-    "places: every town, city, village, authority or state that the question names, spelled in English; empty if it names none. state: the Indian state it "
-    "lies in; if two places have this name, the one in the state where the person works. Do not list a state by itself when a town in it is named.\n"
+    "places: every town, city, village, authority or state that the question names, spelled in English; empty only if it names none. "
+    "'parking for a school in Nagpur' names Nagpur in Maharashtra, 'height of a house in Kerala' names Kerala in Kerala. state: the Indian state it "
+    "lies in; if two places have this name, the one in the state where the person works. A state named without a town is listed as well.\n"
     "asked_day: only if the question asks about the rule at an earlier time: that day as yyyy-mm-dd; else empty.\n"
     "asks_rule: true if it asks what a law, bylaw, code or authority demands or allows; false if it asks only about the office's own files, "
     "projects or people.\n"
@@ -195,7 +196,9 @@ class Answerer:
     agent: the second gear, for questions of several steps. Every question starts without it."""
 
     def __init__(self, finder: CanFind, model: Model, known_place: Callable[[str], Place | None], office: OfficeLook | None = None,
-                 agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None) -> None:
+                 agent: Agent | None = None, *, second_look: bool = True, near_place: Callable[[str], Place | None] | None = None,
+                 said_places: Callable[[str], Sequence[str]] | None = None) -> None:
+        self.said_places = said_places  # the known places whose names stand in a text: the model sometimes overlooks a place
         self.near_place = near_place  # the town with this or almost this name in the papers of a state
         self.second_look = second_look  # every point is held against its page once more before it goes out
         self.finder, self.model, self.known_place, self.office, self.agent = finder, model, known_place, office, agent
@@ -369,9 +372,11 @@ class Answerer:
                language: str) -> tuple[Place | None, tuple[tuple[str, Place | None], ...], list[str]]:
         """The one place to look in first, and every place the question names. With several named places there is no first one."""
         named, moved_to = {}, []
-        for name, state in ((one["name"].strip(), one["state"].strip()) for one in understood["places"]):
-            if not name or not self._really_named(name, question, understood["english"]):
-                continue
+        told = [(one["name"].strip(), one["state"].strip()) for one in understood["places"]]
+        told = [(name, state) for name, state in told if name and self._really_named(name, question, understood["english"])]
+        if not told and self.said_places:
+            told = [(name, "") for name in self.said_places(f"{question} . {understood['english']}" if HINDI.search(question) else question)]
+        for name, state in told:
             place = self._place(name, state)
             sure = state and (self._really_named(state, question, understood["english"]) or (here and state.lower() in (here.name.lower(), here.state.lower())))
             if self.near_place and (place is None or place.not_held) and not sure:

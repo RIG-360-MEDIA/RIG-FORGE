@@ -116,3 +116,30 @@ def test_old_and_short_names_of_a_state_are_known():
     assert places.finder(None)("Orissa").id == 2 and places.finder(Place(5, "Eastland"))("Orissa").id == 2
     assert places.finder(None)("Silvassa").id == 3
     assert places.finder(None)("Diu").id == 4, "a place of its own comes before the name of the whole"
+
+
+SAID = Known({1: ("India", None, 1), 2: ("Uttar Pradesh", 1, 3), 3: ("Himachal Pradesh", 1, 3), 4: ("Lakecity", 2, 1), 5: ("Lake", 3, 1), 6: ("Twintown", 2, 1), 7: ("Twintown", 3, 1),
+              8: ("Odisha", 1, 1)})
+
+
+@pytest.mark.parametrize("text, places", [
+    ("Himachal Pradesh mein ghar ki height?", ("Himachal Pradesh",)), ("height in himachal?", ("Himachal Pradesh",)), ("UP mein setback?", ("Uttar Pradesh",)),
+    ("how far up can I build?", ()), ("HOW FAR UP CAN I BUILD", ()), ("a hotel in Lakecity, Uttar Pradesh", ("Uttar Pradesh", "Lakecity")),
+    ("the rules of India", ()), ("parking in Twintown", ()), ("orissa and Lake", ("Odisha", "Lake")), ("the lakeside", ()), ("", ())])
+def test_the_code_reads_the_names_of_known_places_itself(text, places):
+    assert SAID.said_in(text) == places
+
+
+def test_a_place_the_model_overlooked_is_not_asked_for_again():
+    finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[], asks_rule=True)
+    got = Answerer(finder, model, SAID.finder(None), said_places=SAID.said_in).answer("seal", "front setback in Himachal Pradesh?", None)
+    assert got.status == "answered" and finder.asked[0].place == 3
+    away = Answerer(finder, model, SAID.finder(Place(2, "Uttar Pradesh")), said_places=SAID.said_in).answer("seal", "and the front setback in Himachal?", Place(2, "Uttar Pradesh"))
+    assert finder.asked[-1].place == 3 and away.place.name == "Himachal Pradesh", "never the rule of the state the person works in"
+    assert Answerer(finder, model, SAID.finder(None), said_places=SAID.said_in).answer("seal", "front setback?", None).status == "ask"
+
+
+def test_a_place_named_in_hindi_letters_is_read_from_the_english_version():
+    finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[], english="front setback in Himachal Pradesh?", language="hi")
+    Answerer(finder, model, SAID.finder(None), said_places=SAID.said_in).answer("seal", "हिमाचल प्रदेश में सामने कितनी जगह?", None)
+    assert finder.asked[0].place == 3

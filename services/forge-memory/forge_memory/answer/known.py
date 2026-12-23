@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from ..read.places import ALSO_CALLED, find_place, short_name
 from .engine import Place
 
 
+WORD = re.compile(r"[^\W_]+")
 CLOSE, CLEAR = 88, 3  # how alike two spellings are, and how much more often one state must name the town than any other
 
 
@@ -66,6 +68,20 @@ class Known:
         if not same and wanted in ALSO_CALLED:
             return self.named(ALSO_CALLED[wanted])
         return self.place(same[0]) if len(same) == 1 else None
+
+    def said_in(self, text: str) -> tuple[str, ...]:
+        """The known places whose names stand in a text, longest first, each word used once. Short names (UP, MP) count only in capital letters.
+        The country is no place to look in, and a name that two places share is left to the question back."""
+        small, found = f" {' '.join(WORD.findall(text.lower()))} ", []
+        capitals = {word for word in re.findall(r"\b[A-Z]{2,3}\b", text)} if not text.isupper() else set()
+        short = [ALSO_CALLED[word.lower()] for word in sorted(capitals) if word.lower() in ALSO_CALLED]
+        names = {" ".join(WORD.findall(name.lower())): name for name, up, _ in self.by_id.values() if up is not None and len(name) > 2}
+        names |= {" ".join(WORD.findall(other)): state for other, state in ALSO_CALLED.items() if len(other) > 3}
+        for spelt in sorted(names, key=len, reverse=True):
+            if spelt and f" {spelt} " in small and self.named(names[spelt]):
+                small = small.replace(f" {spelt} ", " | ")
+                found.append(names[spelt])
+        return tuple(dict.fromkeys([*found, *(name for name in short if self.named(name))]))
 
     def near(self, name: str) -> Place | None:
         """The town whose name, or one spelt almost like it, stands in the papers of one state. Nothing when two states name it about as often."""
