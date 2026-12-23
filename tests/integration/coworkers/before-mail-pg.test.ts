@@ -8,7 +8,7 @@ import { Desk } from '../../../lib/coworkers/desk'
 import { Gate } from '../../../lib/coworkers/gate'
 import type { GoogleDoor } from '../../../lib/coworkers/google'
 import { issueTicket, type TicketSubject } from '../../../lib/coworkers/ticket'
-import { ToolRegistry } from '../../../lib/coworkers/tools'
+import { ToolRegistry, type ToolDef } from '../../../lib/coworkers/tools'
 import { googleTools } from '../../../lib/coworkers/tools-google'
 import { PretendGmail, plainMail } from '../../coworkers-lab/mail/gmail'
 import { fakeVerify, freshDatabase, keys, oddResult, skip, type TestDb } from './harness'
@@ -42,7 +42,7 @@ before(async () => {
       move: async (_w: unknown, a: { id: string; start: string; end: string }) => { made += 1; return { title: 'x', start: a.start, end: a.end } }, cancel: async () => { made += 1; return { cancelled: true } },
     },
   } as unknown as GoogleDoor
-  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(googleTools(door, t.db)), keys, now: () => NOW, stillHere: async () => true })
+  gate = new Gate({ oddResult, db: t.db, tools: new ToolRegistry(withPlace(googleTools(door, t.db))), keys, now: () => NOW, stillHere: async () => true })
   approvals = new Approvals({ db: t.db, verifyAssertion: fakeVerify, now: () => NOW })
   desk = new Desk({ db: t.db } as unknown as ConstructorParameters<typeof Desk>[0])
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
@@ -52,6 +52,11 @@ before(async () => {
 })
 after(async () => { if (skip) return; await gmail.stop(); await t.close() })
 beforeEach(() => { if (skip) return; gmail.mails = []; gmail.fail = []; gmail.asked = []; gmail.now = NOW - 3_600_000; book = []; events = []; bookFails = false; made = 0; looked.length = 0 })
+
+/** No Google action can have a standing yes today, for none names a place. This one does, so that the rule can be tested. */
+function withPlace(tools: ToolDef[]): ToolDef[] {
+  return tools.map((x) => (x.id === 'calendar' ? { ...x, actions: { ...x.actions, add: { ...x.actions.add!, place: () => 'own' } } } : x))
+}
 
 let n = 0
 async function job(goal: string, o: { project?: string; parent?: string } = {}): Promise<TicketSubject> {
@@ -116,7 +121,8 @@ test('an answer: who of the talk does not get it, who comes in new; "everybody" 
 
 test('Google does not answer: the card is made, says what was not looked at, and nothing is called safe', { skip }, async () => {
   bookFails = true
-  gmail.fail = [{ path: /GET \/messages/, status: 500, reason: 'backendError' }]
+  // Google's own library asks again a few times, so every answer fails.
+  gmail.fail = Array.from({ length: 20 }, () => ({ path: /GET \/messages/, status: 500, reason: 'backendError' }))
   const all = await notes(await job('Send the note'), 'mail.send', mail(['who@steel.example']))
   assert.ok(has(all, '!New: who@steel.example') && has(all, 'Not looked at: your contacts, the emails you sent'), all.join('\n'))
 })
@@ -153,7 +159,7 @@ test('an event: the day in words, against what the person wrote; past, at night,
 })
 
 test('a standing yes counts only where there is no warning', { skip }, async () => {
-  await t.q(`INSERT INTO "CoworkerRule" ("id","organizationId","kind","tool","action","userId","place","createdBy","expiresAt") VALUES ('r-add','firm-a','allow','calendar','add','asha',NULL,'admin',$1::timestamptz)`, new Date(NOW + 86_400_000).toISOString())
+  await t.q(`INSERT INTO "CoworkerRule" ("id","organizationId","kind","tool","action","userId","place","createdBy","expiresAt") VALUES ('r-add','firm-a','allow','calendar','add','asha','own','admin',$1::timestamptz)`, new Date(NOW + 86_400_000).toISOString())
   const s = await job('Put the site visit in my calendar on Friday at 11')
   assert.equal((await ask(s, 'calendar.add', event('2027-01-16T11:00:00+05:30', '2027-01-16T12:00:00+05:30'))).status, 'waiting')
   assert.equal((await ask(s, 'calendar.add', event('2027-01-15T11:00:00+05:30', '2027-01-15T12:00:00+05:30', { title: 'Visit' }))).status, 'done')

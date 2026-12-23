@@ -80,7 +80,7 @@ test('a full morning: each part in its place, days and times in words, own tasks
   assert.deepEqual((await brief({}, { jobId: 'j-1' })).waitingForYes, [], 'not the job that asks')
 })
 
-test('the calendar fails, or never answers: the brief still comes, and says so', { skip }, async () => {
+test('the calendar fails, or never answers: the brief still comes, and says so', { skip, timeout: 30_000 }, async () => {
   mail('Slab')
   for (const [bad, line] of [[async () => { throw new Error('secret words from outside') }, /^Calendar: could not be read just now\.$/], [() => new Promise(() => {}), /^Calendar: could not be read just now\.$/], [async () => { throw new NotDoneError('google-calendar-not-connected') }, /^Calendar: not connected, so it was not looked at\.$/]] as const) {
     calendar = bad
@@ -101,7 +101,7 @@ test('emails fail or the database does: the other parts are there, and every mis
   assert.deepEqual((await brief({ db: broken })).notChecked.map((x) => x.split(':')[0]), ['New emails', 'Tasks', 'Jobs waiting for you'])
 })
 
-test('a mailbox that hangs is given up in time, and one more part from elsewhere is a part like the others', { skip }, async () => {
+test('a mailbox that hangs is given up in time, and one more part from elsewhere is a part like the others', { skip, timeout: 30_000 }, async () => {
   const slow = { ...door, mail: { ...door.mail, fresh: () => new Promise(() => {}) } } as unknown as GoogleDoor
   const r = await brief({ google: slow, mailMs: 300, more: [{ name: 'Held emails', read: async () => ({ fields: { held: [{ from: 'x' }] }, notes: ['One is held.'] }) }, { name: 'Broken one', read: () => { throw new Error('at once') } }] })
   assert.deepEqual([r.notChecked, (r as unknown as { held: unknown[] }).held.length, r.notes.includes('One is held.')], [['New emails: could not be read just now.', 'Broken one: could not be read just now.'], 1, true])

@@ -4,6 +4,7 @@
  * says that it was not sorted: an important email that is hidden costs far more than one line too many.
  */
 import type { MailLine, RawMail } from './google-mail'
+import { inTime } from './in-time'
 import { addresses, type Who } from './mail-address'
 import { header, mailText } from './mail-text'
 import type { DoorAnswer, ModelAsk } from './model-door'
@@ -128,7 +129,8 @@ export async function sortMails(mails: readonly Sortable[], run: SortRun): Promi
       if (faults >= GIVE_UP || run.now() >= run.until || run.signal?.aborted) return
       const m = mails[i]!
       try {
-        const said = await run.ask(m, sortAsk(m, run.person))
+        // One answer that never comes must not hold up all the others.
+        const said = await inTime(run.ask(m, sortAsk(m, run.person)), run.until - run.now())
         faults = said.ok ? 0 : faults + 1
         out[i] = { ...out[i]!, ...decided(m, said) }
       } catch { faults++ }

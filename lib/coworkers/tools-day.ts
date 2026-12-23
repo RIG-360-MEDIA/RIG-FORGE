@@ -9,6 +9,7 @@ import type { CoworkerDb } from './db'
 import { Desk } from './desk'
 import { all, ANY, list, T } from './gives'
 import type { GoogleDoor } from './google'
+import { inTime } from './in-time'
 import { LIST_MAX } from './look-back'
 import { outside, rows } from './tools-google-kit'
 import { lineOf, plural, sortNew, type AskModel } from './tools-mail-sort'
@@ -26,10 +27,6 @@ const MAIL_WAIT = 100_000
 const MOST_WAITING = 20
 const MOST_TASKS = 30
 
-async function inTime<X>(p: Promise<X>, ms: number): Promise<X> {
-  let t: ReturnType<typeof setTimeout> | undefined
-  try { return await Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error('too slow')), ms) })]) } finally { clearTimeout(t) }
-}
 /** Said in words of our own: a fault may hold text from outside. */
 function whyNot(name: string, e: unknown): string {
   const why = e instanceof NotDoneError ? e.message : ''

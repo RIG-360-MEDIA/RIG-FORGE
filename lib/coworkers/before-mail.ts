@@ -36,7 +36,7 @@ export async function knownOf(g: GoogleDoor, db: CoworkerDb, c: BeforeContext, s
   const own = await or('your own address', () => g.mail.me(c), '')
   const talk = answers === null ? null : await or('this talk', async () => {
     const m = await g.mail.get(c, answers, false)
-    const mails = await g.mail.thread(c, m.thread).then((t) => t, () => [m])
+    const mails = await g.mail.thread(c, m.thread).then((t) => t.mails, () => [m])
     return [...new Map([...mails, m].flatMap((x) => peopleOf(x.payload)).map((w) => [w.address, w])).values()]
   }, null)
   const { colleagues, project } = await or('your colleagues', () => db.tx(async (q) => ({
@@ -59,7 +59,7 @@ export async function knownOf(g: GoogleDoor, db: CoworkerDb, c: BeforeContext, s
   const newest = strangers.length === 0 ? [] : await or('the emails you sent', async () => (await g.mail.sent(c)).messages, [])
   const before = new Set(newest.flatMap((m) => [...addresses(m.to), ...addresses(m.cc)]).map((w) => w.address))
   const wide = strangers.filter((a) => !before.has(a))
-  if (wide.length > 0 && g.mail.whole) await or('older sent emails', async () => { for (const a of wide) if ((await g.mail.search(c, `in:sent (to:${a} OR cc:${a})`, 1)).messages.length > 0) before.add(a) }, undefined)
+  if (wide.length > 0 && g.mail.whole) await or('older sent emails', async () => { for (const a of wide) if ((await g.mail.search(c, `in:sent (to:${a} OR cc:${a})`)).messages.length > 0) before.add(a) }, undefined)
   else if (wide.length > 0) unseen.push('older sent emails')
   const foundIn = new Map<string, string>()
   await or('where it came from', () => db.tx(async (q) => {
