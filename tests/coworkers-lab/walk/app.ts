@@ -49,7 +49,8 @@ export class WalkApp {
     this.was = TOUCHED.map((f) => [f, readFileSync(f, 'utf8')] as const)
     const config = this.was.find(([f]) => f === CONFIG)![1]
     assert.equal(config.split('  distDir:').length, 2, 'the place in the settings of the app')
-    writeFileSync(CONFIG, config.replace('  distDir:', `${KEEP_ALL}  distDir:`))
+    // Strict mode asks everything twice, which the real Forge never does.
+    writeFileSync(CONFIG, config.replace('  distDir:', `${KEEP_ALL}  distDir:`).replace('reactStrictMode: true', 'reactStrictMode: false'))
     this.t = await freshDatabase({ withForge: true })
     await this.model.start()
     await this.people()
@@ -98,7 +99,7 @@ export class WalkApp {
 
   /** A pretend fingerprint reader stands ready. */
   async signIn(firm: string, who: Who, onSaw: (json: string) => void, tell: string): Promise<{ page: Page; ctx: BrowserContext }> {
-    const ctx = await this.browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+    const ctx = await this.browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, /* Drawing moving faces without a graphics card takes the whole machine. */ reducedMotion: 'reduce' })
     ctx.setDefaultTimeout(30_000)
     ctx.setDefaultNavigationTimeout(SLOW)
     await ctx.exposeBinding(tell, (_s, json: string) => onSaw(json))

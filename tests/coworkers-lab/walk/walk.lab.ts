@@ -20,7 +20,7 @@ test('every numbered thing on the coworkers page works', { skip, timeout: 60 * 6
   const only = process.env.COWORKERS_WALK_ONLY?.split(',').map((x) => x.trim()).filter(Boolean) ?? null
   const scenes = only ? SCENES.filter((s) => only.includes(s.id)) : SCENES
   const out = process.env.COWORKERS_SHOTS ?? null
-  const r = await walk({ scenes, code: pageCode(), port: 3216, shots: out, atOnce: Number(process.env.COWORKERS_WALK_AT_ONCE ?? 4), say: (l) => process.stdout.write(`# ${l}\n`) })
+  const r = await walk({ scenes, code: pageCode(), port: 3216, shots: out, atOnce: Number(process.env.COWORKERS_WALK_AT_ONCE ?? 3), say: (l) => process.stdout.write(`# ${l}\n`) })
   const text = walkText(only ? { ...r, unused: [], untried: [] } : r)
   if (out) { mkdirSync(out, { recursive: true }); writeFileSync(path.join(out, 'page-walk.txt'), `${text}\n\n${listWithStates(r)}\n`); writeFileSync(path.join(out, 'page-walk.json'), JSON.stringify(r, null, 1)) }
   process.stdout.write(`${text.replace(/^/gm, '# ')}\n`)

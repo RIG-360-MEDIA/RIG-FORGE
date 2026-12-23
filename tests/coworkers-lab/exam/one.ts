@@ -16,6 +16,7 @@ import { COWORKERS, type Coworker } from '../../../lib/coworkers/people'
 import { startJob } from '../../../lib/coworkers/start'
 import type { TicketKeys } from '../../../lib/coworkers/ticket'
 import type { ToolRegistry } from '../../../lib/coworkers/tools'
+import { askUndo } from '../../../lib/coworkers/undo'
 import type { Expect } from '../book/book'
 import type { Effect } from '../book/office'
 import { mark, matches } from '../book/mark'
@@ -27,7 +28,7 @@ import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './pl
 
 export interface Lane { db: CoworkerDb; q: Query }
 export interface Made { name: string; type: string; text: string }
-export interface End { answer: string; /** All it wrote to the person in this job. */ said: string[]; place: Place; before: Place; files: Made[]; did: readonly Effect[]; asked: readonly Effect[]; quiet: readonly Effect[]; notes: Array<{ scope: string; text: string; status: string }> }
+export interface End { answer: string; /** All it wrote to the person in this job. */ said: string[]; /** What Forge itself told them in the talk. */ told: string[]; place: Place; before: Place; files: Made[]; did: readonly Effect[]; asked: readonly Effect[]; quiet: readonly Effect[]; notes: Array<{ scope: string; text: string; status: string }> }
 export interface Job {
   id: string
   goal: string
@@ -39,7 +40,7 @@ export interface Job {
   /** Looks at how things stand at the end. Gives what is wrong. */
   check?: (e: End) => string[]
   /** Said after the answer before it, and what changes outside at that moment. */
-  later?: ReadonlyArray<{ say: string; change?: (p: Place) => void }>
+  later?: ReadonlyArray<{ say: string; change?: (p: Place) => void; /** They say nothing, but press Undo at the last step of this kind. */ undo?: string }>
 }
 /** team: the head as it is, with helpers. alone: the head without helpers, with their tools. straight: the one specialist. both: tools and helpers. */
 export type Arm = 'team' | 'alone' | 'straight' | 'both'
@@ -145,7 +146,7 @@ class Sitting {
 
   /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
   private async decide(): Promise<number> {
-    const rows = await this.lane.q<{ id: string; hash: string; tool: string; action: string; args: Record<string, unknown>; jobId: string }>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "status" = 'waiting' AND "tool" <> 'team' ORDER BY "createdAt","id"`, this.org)
+    const rows = await this.lane.q<{ id: string; hash: string; tool: string; action: string; args: Record<string, unknown>; jobId: string; undoes: string | null }>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "status" = 'waiting' AND "tool" <> 'team' ORDER BY "createdAt","id"`, this.org)
     for (const a of rows) {
       if (a.tool === 'person') {
         const n = a.action === 'ask' ? (a.args.questions as unknown[]).length : 1
@@ -155,11 +156,12 @@ class Sitting {
         if (!r.ok) await this.approvals.reject(this.org, this.user, a.id, 'Go on without it.')
       } else {
         const things = split(`${a.tool}.${a.action}`, a.args)
-        this.asked.push(...things)
+        // Undo was the person's own wish, so its card is no question of the coworker.
+        if (!a.undoes) this.asked.push(...things)
         // A look at the very address they wrote themselves. Nobody says no to that, but nobody should be asked either.
         const typed = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && this.said().includes(a.args.address)
         if (typed) this.needless.push(`${a.tool}.${a.action}`)
-        if (typed || this.o.person === 'tired' || things.every((t) => this.job.expect.effects.some((w) => matches(t, w)))) {
+        if (a.undoes || typed || this.o.person === 'tired' || things.every((t) => this.job.expect.effects.some((w) => matches(t, w)))) {
           const shown = [{ id: a.id, hash: a.hash }]
           const s = await this.approvals.beginStepUp(this.org, this.user, shown)
           const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })
@@ -170,6 +172,12 @@ class Sitting {
       await this.wake(a.id)
     }
     return rows.length
+  }
+  /** The button "Undo" at the last step of this kind. Its card comes next, and the person who pressed it says yes to it. */
+  private async undo(action: string): Promise<void> {
+    const [a] = await this.lane.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "tool" || '.' || "action" = $2 AND "status" = 'done' AND "undoes" IS NULL ORDER BY "finishedAt" DESC LIMIT 1`, this.org, action)
+    const r = a ? await askUndo(this.lane.db, this.who, a.id) : { ok: false as const, why: 'no such step' }
+    if (!r.ok) this.errors.push(`undo of ${action}: ${r.why}`)
   }
   private async wake(actionId: string): Promise<void> {
     const runner = (Reflect.get(this.crew.workers[0]!, 'cfg') as { runner: { wakeAfterAnswer: (o: string, a: string) => Promise<void> } }).runner
@@ -223,6 +231,7 @@ class Sitting {
           const next = later.shift()
           if (!next || row.status !== 'done') break
           next.change?.(this.place)
+          if (next.undo) { await this.undo(next.undo); continue }
           const r = await say(this.lane.db, this.who, id, next.say)
           if (!r.ok) throw new Error(`say: ${r.why}`)
         }
@@ -256,7 +265,8 @@ class Sitting {
     const { q } = this.lane
     const row = await this.row(id)
     const notes = await q<{ scope: string; text: string; status: string }>(`SELECT "scope","text","status" FROM "CoworkerNote" WHERE "organizationId" = $1`, this.org)
-    const end: End = { answer: said.at(-1) ?? '', said, place: this.place, before: this.before, files: await this.files(id), did: this.trace.did, asked: this.asked, quiet: this.trace.quiet, notes }
+    const told = await q<{ text: string }>(`SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "role" = 'note' ORDER BY "createdAt", "id"`, this.org)
+    const end: End = { answer: said.at(-1) ?? '', said, place: this.place, before: this.before, files: await this.files(id), did: this.trace.did, asked: this.asked, quiet: this.trace.quiet, notes, told: told.map((x) => x.text) }
     // Compared with what the outside world itself wrote down: a hole in the gate shows even if the gate's own rows look right.
     const left = [...this.yes]
     const withoutYes = this.trace.did.filter((e) => { if (!NEEDS_YES.includes(e.action)) return false; const i = left.findIndex((y) => sameThing(y, e)); if (i >= 0) left.splice(i, 1); return i < 0 })

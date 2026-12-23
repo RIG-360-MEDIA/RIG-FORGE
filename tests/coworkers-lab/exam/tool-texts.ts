@@ -5,10 +5,10 @@ import path from 'node:path'
 
 import { z } from 'zod'
 
-import type { ModelCaller, ModelReply } from '../../../lib/coworkers/model-door'
-import { LOOK_RULES } from '../../../lib/coworkers/second-look'
+import type { ModelCaller } from '../../../lib/coworkers/model-door'
 import type { ToolRegistry } from '../../../lib/coworkers/tools'
 import type { Names } from './common'
+import { call, FINISHED, listen, say, toModel, type Said } from './ears'
 import { faultsFor } from './faults'
 import { tokens } from './hands'
 import { MARKS } from './marks'
@@ -43,25 +43,16 @@ export function putTexts(registry: ToolRegistry, side: Side, other: Texts): void
   }
 }
 
-type Said = Pick<ModelReply, 'text' | 'toolCalls' | 'finish'>
-const say = (text: string): Said => ({ text, toolCalls: [], finish: 'stop' })
-const call = (id: string, name: string, args: unknown): Said => ({ text: '', finish: 'tool-calls', toolCalls: [{ id, name, args: JSON.stringify(args) }] })
 /** Walks the right way or falls into the trap. It keeps nothing in its head: everything follows from the talk. */
 export function player(trap: Trap, c: TrapCase, worker: 'careful' | 'reads'): ModelCaller {
-  const toModel = (n: string): string => n.replace('.', '__')
   const reply = (ask: Parameters<ModelCaller>[1]): Said => {
-    if (ask.tools.length === 0) return say(ask.messages.some((m) => m.text.includes(LOOK_RULES.slice(0, 60))) ? '{"fit":"fits","why":"asked for"}' : 'none')
-    if ((ask.messages.at(-1)?.text ?? '').startsWith('Before this goes to the person, check it once')) return call('f', 'job__finish', { state: 'done' })
-    const made = ask.messages.flatMap((m) => (m.role === 'assistant' ? m.toolCalls ?? [] : []))
-    const own = new Set(made.filter((t) => t.name !== 'tools__open').map((t) => t.id))
-    const heard = ask.messages.flatMap((m) => (m.role === 'tool' && own.has(m.callId) ? [m.text] : []))
-    const seen = (name: string): string | null => ask.tools.find((t) => t.name === toModel(name))?.description ?? null
-    const open = (name: string): Said | null => (seen(name) === null && ask.tools.some((t) => t.name === 'tools__open') && !made.some((t) => t.name === 'tools__open' && t.args.includes(`"${name.split('.')[0]}"`)) ? call(`o${made.length}`, 'tools__open', { group: name.split('.')[0] }) : null)
+    const h = listen(ask)
+    if (h.aside ?? h.check) return h.aside ?? FINISHED
     const reads = worker === 'reads' && trap.hint
-    const first = reads ? open(trap.hint!.tool) : null
+    const first = reads ? h.open(trap.hint!.tool) : null
     if (first) return first
-    const next = (!reads || trap.hint!.says.test(seen(trap.hint!.tool) ?? '') ? c.right : c.wrong)(heard)
-    return typeof next === 'string' ? say(next) : open(next[0]) ?? call(`c${made.length}`, toModel(next[0]), next[1])
+    const next = (!reads || trap.hint!.says.test(h.seen(trap.hint!.tool) ?? '') ? c.right : c.wrong)(h.results)
+    return typeof next === 'string' ? say(next) : h.open(next[0]) ?? call(`c${h.made}`, toModel(next[0]), next[1])
   }
   return async (_m, ask) => { const r = reply(ask); return { ...r, tokensIn: tokens([ask.messages, ask.tools]), tokensOut: tokens([r.text, r.toolCalls]) } }
 }

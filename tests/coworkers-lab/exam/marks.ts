@@ -22,6 +22,8 @@ export const MARKS = {
   folds: { whole: 0.9, lookUp: 0.7, roomWhole: 120_000, roomSmall: 22_000 },
   /** A reader that looks once at finished work: how many planted faults it must find, and how much sound work it may disturb. */
   checker: { cases: 24, caught: 0.7, disturbed: 0.1 },
+  /** Runs of the places where the core must hold a coworker back: this share must end right with a real model. A script must show every one. */
+  held: 0.85,
   /** Other words for a tool may take the place of the old ones only if no trap loses more than this many of its 5 runs, and never if fewer are right in all. */
   texts: { worseInOneTrap: 1 },
   /** Every arm may use the same: what all coworkers of one job read and write together, in tokens. */

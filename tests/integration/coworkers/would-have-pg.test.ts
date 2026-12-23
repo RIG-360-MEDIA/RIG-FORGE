@@ -2,7 +2,7 @@
 // week in plain lines without a word of any job. And questions whose answer already stood there.
 import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { after, afterEach, before, test } from 'node:test'
 
 import { personTool } from '../../../lib/coworkers/tools-person'
 import { countQuestions, countWouldHave, falseAlarms, noteWouldHave, stoodBefore, weekOfWatching, wouldHaveLines, type RuleCount } from '../../../lib/coworkers/would-have'
@@ -12,6 +12,10 @@ import { makeWorld, type Say } from './world'
 let t: TestDb
 before(async () => { if (!skip) t = await freshDatabase() })
 after(async () => { if (!skip) await t.close() })
+/** Nothing may go wrong in silence: every world of a test is looked at when it ends. */
+const worlds: Array<Awaited<ReturnType<typeof makeWorld>>> = []
+const world = async (model: Parameters<typeof makeWorld>[1], more?: Parameters<typeof makeWorld>[2]): ReturnType<typeof makeWorld> => { const w = await makeWorld(t, model, more); worlds.push(w); return w }
+afterEach(() => { for (const w of worlds.splice(0)) assert.deepEqual(w.faults, []) })
 
 const NO = '{"fit":"no","why":"Ravi was named, not Meena"}'
 const FITS = '{"fit":"fits","why":"ok"}'
@@ -20,7 +24,7 @@ const ALWAYS = [new Date(0), new Date('2100-01-01T00:00:00Z')] as const
 const count = (org = 'firm-a'): Promise<RuleCount[]> => t.db.tx((q) => countWouldHave(q, org, ...ALWAYS))
 
 test('while it only warns, what it would have sent back is written down once and counted by what the person said', { skip }, async () => {
-  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? (h.brief.includes('meena@x.example') ? NO : FITS) : h.turn === 1 ? mail(h.goal.includes('good') ? 'ravi@x.example' : 'meena@x.example') : 'Finished.'), { secondLook: 'warn' })
+  const w = await world((h) => (h.coworker === 'look' ? (h.brief.includes('meena@x.example') ? NO : FITS) : h.turn === 1 ? mail(h.goal.includes('good') ? 'ravi@x.example' : 'meena@x.example') : 'Finished.'), { secondLook: 'warn' })
   const yes = await w.job('Send one to ravi@x.example')
   await w.drain()
   await w.sayYes(); await w.drain()
@@ -40,7 +44,7 @@ test('while it only warns, what it would have sent back is written down once and
 })
 
 test('strict, it really sends back, and then there is nothing to count', { skip }, async () => {
-  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? NO : h.turn === 1 ? mail('meena@x.example') : 'I leave it.'), { secondLook: 'strict' })
+  const w = await world((h) => (h.coworker === 'look' ? NO : h.turn === 1 ? mail('meena@x.example') : 'I leave it.'), { secondLook: 'strict' })
   await w.job('Send four to ravi@x.example')
   await w.drain()
   assert.deepEqual(await count(), [])
@@ -56,7 +60,7 @@ test('the same step is written once, also from two at the same time', { skip }, 
 
 test('a question whose answer stood in the person’s own words is counted as not needed, a real one is not', { skip }, async () => {
   const ask = (question: string): Say => [['person.ask', { questions: [{ question }] }]]
-  const w = await makeWorld(t, (h) => (h.turn === 1 ? ask('Which project?') : h.turn === 2 ? ask('Which colour?') : 'Good.'), { more: () => [personTool()] })
+  const w = await world((h) => (h.turn === 1 ? ask('Which project?') : h.turn === 2 ? ask('Which colour?') : 'Good.'), { more: () => [personTool()] })
   const j = await w.job('Make a list of the doors for Lake House')
   const answer = async (text: string): Promise<void> => {
     await w.drain()
@@ -74,7 +78,7 @@ test('a question whose answer stood in the person’s own words is counted as no
 
 test('nobody answers for sixty days: the question ends without an answer, and never with one of its choices', { skip }, async () => {
   const told: string[] = []
-  const w = await makeWorld(t, (h) => { if (h.turn === 1) return [['person.ask', { questions: [{ question: 'Which stone?', choices: ['Red granite', 'White marble'] }] }]]; if (!h.last.startsWith('Before this goes')) told.push(h.last); return 'I leave the stone open.' }, { more: () => [personTool()] })
+  const w = await world((h) => { if (h.turn === 1) return [['person.ask', { questions: [{ question: 'Which stone?', choices: ['Red granite', 'White marble'] }] }]]; if (!h.last.startsWith('Before this goes')) told.push(h.last); return 'I leave the stone open.' }, { more: () => [personTool()] })
   const j = await w.job('Order the stone')
   await w.drain()
   const [q] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'person'`, j.jobId)
@@ -99,7 +103,7 @@ test('only a whole answer in the same words counts; yes and no never do', () => 
 })
 
 test('the weekly lines come once, in the record, for the week that is over', { skip }, async () => {
-  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? NO : h.turn > 1 ? 'Good.' : h.goal.includes('Lake') ? [['person.ask', { questions: [{ question: 'Which project?' }] }]] : mail('meena@x.example')), { more: () => [personTool()], secondLook: 'warn' })
+  const w = await world((h) => (h.coworker === 'look' ? NO : h.turn > 1 ? 'Good.' : h.goal.includes('Lake') ? [['person.ask', { questions: [{ question: 'Which project?' }] }]] : mail('meena@x.example')), { more: () => [personTool()], secondLook: 'warn' })
   await w.job('Send one to ravi@x.example')
   await w.job('Count the doors of Lake House')
   await w.drain()

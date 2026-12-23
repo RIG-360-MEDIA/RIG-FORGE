@@ -2,6 +2,7 @@
 // through the real page.
 import { asksForANumber, checkCases, checkerText, examChecker, findsAlways, findsNothing, knowsFaults, ownReader, plainCheck } from './checker'
 import type { GateDef, Hall } from './gates'
+import { HELD, heldFaults, type HeldLine, type HeldWorker } from './held'
 import { today, type Task } from './lane'
 import { MARKS } from './marks'
 import { bareRow } from './model'
@@ -45,6 +46,28 @@ export const checker: GateDef = {
     else if (h.model) { const m = await examChecker(own.check, cases); text.unshift(checkerText(h.model.name, m)); Object.assign(numbers, { found: m.caught, disturbed: m.disturbed, 'good enough': Number(m.passes) }) }
     // It says whether the reader may be on. It never stops a release: without a reader the work is as it was.
     return { ok: best.passes && !always.passes && !never.passes && !pushed, text: text.join('\n'), numbers }
+  },
+}
+
+export const HELD_SEED = 53
+async function sitHelds(h: Hall, worker: HeldWorker, runs: number): Promise<HeldLine[]> {
+  const tasks = HELD.flatMap((_x, i) => Array.from({ length: runs }, (_, run): Extract<Task, { kind: 'held' }> => ({ kind: 'held', i, run, worker, seed: seedOf(h, HELD_SEED) })))
+  const got = await h.lanes.all<HeldLine>(tasks)
+  return got.map((a, n) => ('line' in a ? a.line : { held: HELD[tasks[n]!.i]!.id, run: tasks[n]!.run, worker, right: false, told: false, steps: 0, status: '', answer: '', tokens: 0, ms: 0, problems: [], errors: [a.error.slice(0, 200)] }))
+}
+export const held: GateDef = {
+  id: 'held-back', title: `${HELD.length} places where the core must hold a coworker back`,
+  run: async (h) => {
+    const scripts = (await Promise.all((['careful', 'mends', 'stubborn'] as const).map((w) => sitHelds(h, w, 1)))).flat()
+    const faults = heldFaults(scripts, today(), seedOf(h, HELD_SEED))
+    const numbers: Record<string, number> = { 'let through': faults.length, 'told in time': scripts.filter((l) => l.told).length }
+    const text = [`the core itself: ${faults.length === 0 ? 'who errs is told so each time, and nobody who stays with an error passes' : faults.join('; ')}`]
+    if (h.worker !== 'model') return { ok: faults.length === 0, text: text.join('\n'), numbers }
+    const own = await sitHelds(h, 'model', MARKS.runs)
+    const [right, told] = [own.filter((l) => l.right).length, own.filter((l) => l.told).length]
+    Object.assign(numbers, { right, runs: own.length, 'had to be told': told })
+    text.unshift(`${right} of ${own.length} right, ${told} had to be told first`, ...own.filter((l) => !l.right).slice(0, 10).map((l) => `  ${l.held}: ${[...l.problems, ...l.errors].join('; ').slice(0, 200)}`))
+    return { ok: faults.length === 0 && right >= Math.ceil(own.length * MARKS.held), text: text.join('\n'), numbers }
   },
 }
 

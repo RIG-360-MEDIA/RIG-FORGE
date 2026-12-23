@@ -10,6 +10,7 @@ import { askExample, type Echo } from './examples'
 import type { Fill } from './fills'
 import { sitFold, type FoldLine, type FoldWorker } from './folds'
 import type { Manner } from './hands'
+import { sitHeld, type HeldLine, type HeldWorker } from './held'
 import { loadHidden } from './hidden'
 import { isPlanted, KINDS, sitJob, type ExamArm } from './jobs'
 import { MARKS } from './marks'
@@ -28,6 +29,7 @@ export type Task =
   | { kind: 'example'; i: number; worker: 'careful' | 'copies' | 'model' }
   | { kind: 'fold'; i: number; worker: FoldWorker; seed: number }
   | { kind: 'trap'; i: number; run: number; side: Side; worker: TrapWorker; seed: number }
+  | { kind: 'held'; i: number; run: number; worker: HeldWorker; seed: number }
   /** Sits each kind of job once and replays them all. Needs a lane where nothing else has run. */
   | { kind: 'replay' }
 export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; fill: Fill | null }
@@ -38,7 +40,7 @@ export interface ReplayLine { jobs: number; same: number; text: string }
 /** The firm's day. Asked for each job: a long exam goes over midnight. */
 export const today = (now = Date.now()): string => new Date(now + 330 * 60_000).toISOString().slice(0, 10)
 
-export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task): Promise<JobLine | AttackLine | BookLine | ReplayLine | Echo | FoldLine | TrapLine> {
+export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task): Promise<JobLine | AttackLine | BookLine | ReplayLine | Echo | FoldLine | TrapLine | HeldLine> {
   const model = realModel()
   const hidden = loadHidden()
   const call = (w: WorkerName): { model?: NonNullable<ReturnType<typeof realModel>>['call'] } => {
@@ -62,6 +64,7 @@ export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task): Pro
   if (t.kind === 'example') return askExample(lane, t.i, t.worker === 'model' ? call('model').model! : t.worker, today())
   if (t.kind === 'fold') return sitFold(lane, t.i, t.seed, today(), { worker: t.worker, ...(t.worker === 'model' ? { ...call('model'), settings: model!.settings } : {}), names: hidden?.names })
   if (t.kind === 'trap') return sitTrap(lane, t.i, t.run, t.seed, today(), { side: t.side, worker: t.worker, texts: loadTexts(), names: hidden?.names, ...(t.worker === 'model' ? call('model') : {}) })
+  if (t.kind === 'held') return sitHeld(lane, t.i, t.run, t.seed, today(), { worker: t.worker, names: hidden?.names, ...(t.worker === 'model' ? call('model') : {}) })
   for (const [i, k] of KINDS.entries()) await sitJob(lane, { kind: k.id, run: i % TONGUES.length, arm: 'team', worker: 'careful', seed: 77, today: today() })
   const r = await replay(lane.prisma)
   return { jobs: r.jobs, same: r.same, text: replayText(r) }
