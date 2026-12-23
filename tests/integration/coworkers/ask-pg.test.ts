@@ -107,7 +107,7 @@ test('a page that was not shown is not read at all, and never answers "it is not
   reads = json([1, 'no', 'Your session has expired'])
   const r = ok<Got & { kind: string }>(await c.act(asha, job, 'web.ask', { page: site.at('/over'), questions: [q('Are there tenders?', 'yes-no')] }))
   assert.deepEqual([r.page, r.kind, r.answers[0]!.answer, asked.length], [null, 'session-expired', null, 0])
-  assert.ok(r.notes.some((n) => /Never say that there is nothing/.test(n)))
+  assert.ok(r.notes.some((n) => /This is not an empty list/.test(n)))
 })
 
 test('a huge page: the reader gets the parts that fit the questions, and a proof is still looked for in the whole page', { skip }, async () => {

@@ -7,7 +7,7 @@ import { after, cleanLine, copyOf, farOff, newsIn, newsLine, noiseBetween, type 
 import { mayRead, readRules } from '../../../lib/coworkers/robots'
 
 const TODAY = '2026-12-23'
-const copy = (lines: string[], links: Array<[string, string]> = []): Copy => copyOf({ address: 'http://tenders.example/list', title: 't', text: lines.join('\n'), links: links.map(([text, address], i) => ({ n: i + 1, text, address })), notes: [], kind: 'normal' }, TODAY)
+const copy = (lines: string[], links: Array<[string, string]> = []): Copy => copyOf({ address: 'http://tenders.example/list', title: 't', text: lines.join('\n'), links: links.map(([text, address], i) => ({ n: i + 1, text, address })), notes: [], kind: 'page' }, TODAY)
 const BASE = ['Open tenders', 'Tender 14: school hall, last date 15.01.2027', 'Tender 15: road repair, last date 20.01.2027', 'Office hours 10 to 5', 'Call the help desk']
 
 test('counters, clocks and "last updated" are no text; real lines with figures stay', () => {

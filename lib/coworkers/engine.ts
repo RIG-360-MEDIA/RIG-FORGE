@@ -320,6 +320,8 @@ class Run {
 
   private async silent(turn: number, cut: boolean): Promise<EngineResult | null> {
     this.empty += 1
+    // The work was finished before the last look named something: that answer is not thrown away because nothing follows.
+    if (this.empty > EMPTY_LIMIT && this.reviewed && this.answer !== '') return this.ending(turn, this.answer, { giveUp: null, values: {}, notDone: 'A last look at this work named something that was not put right. Please read the work yourself before you use it.' }, () => {})
     if (this.empty > EMPTY_LIMIT) return this.stop(turn, 'empty-answers')
     this.own('')
     // Often the thinking alone filled the answer.

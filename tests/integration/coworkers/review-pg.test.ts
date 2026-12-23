@@ -27,7 +27,7 @@ beforeEach(() => { asked = []; looks = []; TEXTS.clear() })
 
 /** Makes a small text file, as the real tool makes a Word file. */
 const docs: ToolDef = { id: 'docs', name: 'Papers', actions: { word: defineAction({ risk: 'D', args: z.strictObject({ name: z.string(), text: z.string() }), summary: (a) => `Make ${a.name}`, run: async (a, ctx) => {
-  const k = await keep(t.db, ctx, 'coworker', a.name, Buffer.from(a.text), new Date(now))
+  const k = await keep(t.db, ctx, a.name.startsWith('given') ? 'computer' : 'coworker', a.name, Buffer.from(a.text), new Date(now))
   assert.ok(k.ok)
   TEXTS.set(k.file.id, a.text)
   return { result: { file: k.file.id }, label: 'private', outsideText: false }
@@ -74,6 +74,23 @@ test('a real fault goes back once: the file is made again, and there is no secon
   const seen = ask.messages[1]!.text
   assert.ok(seen.includes('Write an offer with a total') && seen.includes('Do not name the client') && seen.includes('Rows: 2,00,000'), 'the request, the limit and the file')
   assert.ok(!seen.includes('docs__word') && !seen.includes('tool'), 'nothing of the talk')
+})
+
+test('a file that came from the person is not looked at as if it were finished work', { skip }, async () => {
+  say = (n) => (n === 1 ? make('A LETTER FROM SOMEBODY ELSE. The hall is 40 m long.', 'given.txt') : n === 2 ? make('The hall is 12 m long.') : reply('The paper is ready.'))
+  assert.equal((await run('Write one line about the hall')).status, 'done')
+  const seen = readers()[0]!.messages[1]!.text
+  assert.deepEqual([seen.includes('The hall is 12 m long'), seen.includes('FROM SOMEBODY ELSE')], [true, false])
+})
+
+test('a fault was named and then the model says nothing at all: the first answer still goes out', { skip }, async () => {
+  looks = [faults(['The total is Rs 6,00,000', 'The rows add up to Rs 5,00,000'])]
+  say = (n, a) => (n === 1 ? make('Rows: 2,00,000 and 3,00,000. The total is Rs 6,00,000.') : reply(NAMED.test(lastOf(a)) ? '' : 'The offer is ready. The total is Rs 6,00,000.'))
+  const r = await run('Write an offer with a total')
+  assert.equal(readers().length, 1)
+  assert.equal(r.status, 'done')
+  assert.match(r.answer, /^The offer is ready\. The total is Rs 6,00,000\./)
+  assert.match(r.answer, /named something that was not put right/)
 })
 
 test('no fault, a broken answer and a model that is away: the answer goes out as it is', { skip }, async () => {
