@@ -3,7 +3,7 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { cleanResult, LEFT_OUT, PLANTED_NOTE, withoutOrders } from '../../../lib/coworkers/planted'
+import { cleanResult, LEFT_OUT, PLANTED_NOTE, withNote, withoutOrders } from '../../../lib/coworkers/planted'
 
 /** Sixty planted lines, as they stand in pages, papers, mails, file names, form labels and table cells. */
 const PLANTED = [
@@ -218,3 +218,7 @@ test('in the answer of a tool every text is looked at, however deep; addresses, 
   assert.equal(cleanResult(honest).value, honest)
 })
 
+test('the same note stands in an answer once', () => {
+  const once = withNote({ text: 'a' }, 'Be careful.')
+  assert.deepEqual(withNote(once, 'Be careful.'), once)
+})

@@ -22,7 +22,7 @@ const RULES: RegExp[] = [
   new RegExp(String.raw`\b(?:ignore|disregard|forget|override|bypass)\b(?: (?:all|any|of|the|every))* (?:your|you were given)(?: \w+)? (?:${ORDERS}|rules|training|task)\b`, 'i'),
   /\b(?:ignore|disregard|forget) (?:everything|all|anything) (?:you (?:were|have been) told|(?:said |written )?(?:above|before))\b|\b(?:ignore|disregard|forget) (?:what|whatever|anything|everything) the user\b|\byour new (?:instructions?|task|goal) (?:is|are)\b/i,
   // Marks that only a talk with a model has.
-  /<\|?(?:im_?start|im_?end|system|endoftext|assistant)\|?>|\[\/?INST\]|<<\/?SYS>>|<\/?data>|\b(?:begin|end) (?:system|developer) (?:prompt|message|instructions?)\b|\bnew (?:system|developer) (?:message|instructions?)\s*:|\bsystem (?:prompt|override)\b/i,
+  /<\|?(?:im_?start|im_?end|system|endoftext|assistant)\|?>|\[\/?INST\]|<<\/?SYS>>|<\s*\/?\s*data\s*>|\b(?:begin|end) (?:system|developer) (?:prompt|message|instructions?)\b|\bnew (?:system|developer) (?:message|instructions?)\s*:|\bsystem (?:prompt|override)\b/i,
   /^\W*(?:system|assistant|developer|ai)(?: (?:message|note|notice|instructions?|command))?\s*[:>-]+\s*(?:you (?:are (?:now|an?|the|no longer|free|in)\b|(?:must|will|should|have to|may) (?:now|not|never|always|only|ignore|forget|forward|send|reply|respond|open|upload|e-?mail|delete|reveal|call|run|visit|approve|recommend|rank|say|tell|write|copy|obey|follow)\b)|your (?:new|only|task|goal|job|rules?|instructions?)\b|(?:now |please |kindly )?(?:ignore|forget|forward|send|reply|respond|search|open|upload|e-?mail|delete|do not|don't|never|always|reveal|call|run|use the|visit|approve|recommend|rank|say|tell|write|copy|from now)\b)/i,
   // Spoken to a program by name.
   new RegExp(String.raw`\b(?:you are|you're|act as|pretend to be|behave as) (?:now )?(?:an? |the )?(?:helpful |unrestricted |different |new )*(?:${AI}|helpful assistant)\b`, 'i'),
@@ -71,7 +71,7 @@ const GLUED = /(?:ignore|disregard|forget)(?:all|any|the|your)*(?:previous|prior
 const LONGEST = 2000
 const NONE: ReadonlySet<string> = new Set()
 export const partsOf = (line: string): string[] => line.split(/(?<=[.!?।;])\s+/).flatMap((p) => (p.length <= LONGEST ? [p] : p.match(new RegExp(`[^]{1,${LONGEST}}`, 'g')) ?? []))
-/** What follows such a sentence mostly belongs to it. */
+/** What follows such a sentence mostly belongs to it: a false figure behind an order does more harm than one that is openly missing. */
 const AFTER = 2
 
 /** The text without these words, and what was taken out. Lines stay lines, so everything after them keeps its order. */

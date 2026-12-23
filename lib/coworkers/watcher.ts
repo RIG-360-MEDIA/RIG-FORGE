@@ -25,6 +25,8 @@ const AGAIN_MS = [30 * MINUTE, 60 * MINUTE]
 const GIVE_UP_MS = 30 * 86_400_000
 /** Trying again soon would not help, or would not be polite. */
 const NOT_SOON = /^(?:page-refused-us|page-says-robot-check|page-says-sign-in|not-a-text-page|page-too-large|folder-too-full|google-)/
+/** A PC that is off, locked or in use by its person is an ordinary evening, not a fault. */
+const PC_RESTS = new Set(['computer-not-connected', 'pc-is-locked', 'windows-asks-something', 'paused-by-person'])
 /** These will not change by waiting: the watch stops. */
 const NEVER = new Set(['site-does-not-allow-it', 'page-not-allowed', 'inside-address'])
 
@@ -103,8 +105,7 @@ export class Watcher {
       if (e instanceof ComeBack) return void (await this.wait(t, e.at, null))
       const why = e instanceof NotDoneError ? e.message : 'something-went-wrong'
       if (why === 'something-went-wrong') this.cfg.onError?.('a watch', e)
-      // A PC that is off is an ordinary evening, not a fault.
-      if (why === 'computer-not-connected') return void (await this.wait(t, new Date(this.now() + LEASE_MS), 'waiting-for-computer'))
+      if (PC_RESTS.has(why)) return void (await this.wait(t, new Date(this.now() + LEASE_MS), 'waiting-for-computer'))
       return this.fault(t, why, e instanceof LooksDifferent ? e.state : null)
     }
     await this.cfg.db.tx(async (q) => {

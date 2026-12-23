@@ -1,6 +1,10 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
+import { computerFor } from './computers'
 import type { CoworkerDb } from './db'
 import { wipeOldPictures } from './files'
+import { readersFor } from './readers'
+import { Ear, wipeRecordings } from './recordings'
+import type { SpeechPlace } from './speech'
 import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
@@ -20,11 +24,11 @@ import { toolTest } from './check-tool'
 import { Errands } from './errands'
 import { pageOpener, type PdfReader } from './open-page'
 import { Mates } from './mates'
+import type { Person } from './passkeys'
 import { allows, defOf, hasMore, mayAsk, nameOf } from './people'
 import { describePlugin } from './plugin-client'
 import { Plugins } from './plugins'
 import { machineLines } from './queue'
-import type { AskReader } from './reader'
 import { Runner } from './runner'
 import { Schedules } from './schedules'
 import { socialDoor } from './social'
@@ -42,12 +46,16 @@ import { CHECKER, CHECK_TOOL, checkTools } from './tools-check'
 import { appTools } from './tools-apps'
 import { browserTools } from './tools-browser'
 import { fileTools, fileWords } from './tools-files'
+import { tableTools } from './tools-tables'
 import { forgeTools } from './tools-forge'
 import { googleTools } from './tools-google'
 import { planTool } from './plan'
 import { mathTools } from './tools-math'
 import { ownTools } from './tools-own'
+import { computerTools } from './tools-computers'
 import { folderLook, pcTools } from './tools-pc'
+import { undoTools } from './tools-undo'
+import { windowActions } from './tools-window'
 import { personTool } from './tools-person'
 import { pictureTools } from './tools-pictures'
 import { resultTools } from './tools-results'
@@ -78,6 +86,8 @@ export interface WorkerParts {
   forge: ForgeDoor
   google: GoogleDoor
   office: { box: string; readable: readonly string[] }
+  /** The speech program on our own machine, for long recordings. */
+  speech?: SpeechPlace | null
   /** Jobs at the same time. */
   atOnce: number
   /** Answers one of our own model machines gives at the same time. */
@@ -99,19 +109,18 @@ export function assemble(p: WorkerParts): Crew {
   const calls = new CallStarter({ db, stillHere })
   const plugins = new Plugins({ db })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
-  const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
-  const ask: AskReader = (ctx, key, question) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), key, question, undefined, ctx.signal)
+  const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
   const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
   // Pages, folders and mail that are watched: seen through the same doors as everything else.
   const [watches, manners] = [new Watches({ db }), new SiteManners({ db, fetcher: p.fetcher })]
-  const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), mail: mailLook(p.google) }
+  const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), computer: (who: Person & { jobId: string }) => db.tx(async (q) => (await computerFor(q, who, 'windows', 'pc.list', Date.now())).id), mail: mailLook(p.google) }
   const watcher = new Watcher({ db, eyes, stillHere, onError: p.onError })
   const signIns = new SignInRunner({ db, fetcher: p.fetcher, plugins })
   const registry = new ToolRegistry([
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
-    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
-    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask, words: fileWords({ db, office }) }),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender, windowActions({ db, sender, look })),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
@@ -121,7 +130,7 @@ export function assemble(p: WorkerParts): Crew {
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
     jobsOnly: i > 0, db, gate, door, schedules, watcher, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await calls.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
+    tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await calls.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
     runner: new Runner({ db, gate, door, keys, notify: turnEnded, review: true, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) } })
@@ -132,5 +141,6 @@ export function assemble(p: WorkerParts): Crew {
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError)
-  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { watcher.stop(); errands.stop(); slow.stop(); readers.stop(); for (const w of workers) w.stop() } }
+  const ear = new Ear(db, p.speech ?? null, p.onError)
+  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ear.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { watcher.stop(); errands.stop(); slow.stop(); readers.stop(); ear.stop(); for (const w of workers) w.stop() } }
 }

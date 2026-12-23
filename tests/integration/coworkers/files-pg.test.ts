@@ -219,6 +219,47 @@ test('every document tool works through the gate, and says plainly when it canno
   for (const bad of [{ ...doc, blocks: [{ kind: 'table', rows: [['a', 'b'], ['1']] }] }, { ...doc, blocks: [] }, { ...doc, extra: 1 }]) assert.equal((await act(asha, job, 'docs.word', bad)).status, 'refused')
 })
 
+test('a made file says what was found on reading it back, and spells names as the papers of the job do', { skip }, async () => {
+  const brief = await put(asha, 'brief.txt', 'Owner: Leela Kothari, plot P-412.')
+  const job = await begin(asha, [brief])
+  await done(asha, job, 'files.read', { file: 'f1', from: 0 })
+  type Made = { file: string; name: string; holds: string; faults: string[]; next?: string }
+  const bad: Made = await done(asha, job, 'docs.word', { name: 'Offer', title: 'Offer', letterhead: null, blocks: [{ kind: 'heading', level: 1, text: 'Fees' }, { kind: 'heading', level: 1, text: 'Time' }, { kind: 'text', text: 'For Leela Kothri: TBD' }] })
+  assert.match(bad.faults.join('\n'), /nothing under the heading "Fees"\nleft open: "[^"]*TBD"\n"Kothri" is spelled "Kothari"/)
+  assert.match(bad.next!, /make the file again/)
+  assert.match(bad.holds, /2 headings, 0 tables/)
+  const good: Made = await done(asha, job, 'docs.excel', { name: 'Bill', sheets: [{ name: 'Bill', rows: [['Item', 'Amount'], ['A', 10], ['B', 20], ['Total', { formula: '=SUM(B2:B3)' }]] }] })
+  assert.deepEqual([good.faults, good.next, good.holds], [[], undefined, '1 sheet: "Bill" 4 rows; 1 formula'])
+  assert.match(JSON.stringify(await done(asha, job, 'files.read', { file: good.file, from: 0 })), /B4: 30 \(=SUM\(B2:B3\)\)/)
+  // The same words of another person's job never come into it.
+  const other = await begin(ravi, [])
+  assert.deepEqual((await done(ravi, other, 'docs.word', { name: 'Offer', title: '', letterhead: null, blocks: [{ kind: 'text', text: 'For Leela Kothri' }] }) as Made).faults, [])
+  // Counted checks, asked for by the coworker.
+  const checks = [{ is: 'headings', file: 'Offer', all: ['Fees', 'Scope'] }, { is: 'sum', file: good.file, column: 'Amount', equals: null }, { is: 'has', file: 'brief.txt', all: ['P-412'] }, { is: 'there', file: 'Plan.pdf' }]
+  assert.deepEqual(await done(asha, job, 'files.check', { checks }), { right: false, wrong: ['f2 Offer.docx: the heading "Scope" is missing', 'there is no file "Plan.pdf"'] })
+  assert.deepEqual(await done(asha, job, 'files.check', { checks: checks.slice(1, 3) }), { right: true, wrong: [] })
+  assert.match(await failed(ravi, other, 'files.read', { file: good.file, from: 0 }), /no-such-file/)
+})
+
+test('a long file shows its end with the first part, counted as read; the gap between them is named', { skip }, async () => {
+  const lines = Array.from({ length: 2000 }, (_, i) => `row ${i} of the bill of quantities`)
+  const whole = [...lines, 'Total ₹ 4,50,000', 'Signed: Leela, 4 March 2026'].join('\n')
+  const job = await begin(asha, [await put(asha, 'bill.txt', whole), await put(asha, 'short.txt', 'just this')])
+  type Part = { text: string; next: number | null; theEnd?: string; theEndFrom?: number }
+  const a = await act(asha, job, 'files.read', { file: 'f1', from: 0 })
+  assert.equal(a.status, 'done')
+  const r = (a as unknown as { result: Part }).result
+  assert.match(r.theEnd!, /^row \d+ of the bill[^]*Total ₹ 4,50,000\nSigned: Leela, 4 March 2026$/)
+  assert.ok(r.theEnd!.length / (r.text.length + r.theEnd!.length) > 0.17 && r.theEnd!.length / (r.text.length + r.theEnd!.length) < 0.23, 'one fifth, as the engine does it')
+  assert.equal(whole.slice(r.theEndFrom), r.theEnd)
+  assert.equal(whole.slice(0, r.next!), r.text)
+  assert.ok(r.next! < r.theEndFrom!)
+  assert.deepEqual((a as unknown as { cover: { opened: Array<{ span: object }> } }).cover.opened.map((o) => o.span), [{ from: 0, to: r.next, of: whole.length }, { from: r.theEndFrom, to: whole.length, of: whole.length }])
+  const second: Part = await done(asha, job, 'files.read', { file: 'f1', from: r.next })
+  assert.equal(second.theEnd, undefined)
+  assert.equal((await done(asha, job, 'files.read', { file: 'f2', from: 0 }) as Part).theEnd, undefined)
+})
+
 test('limits hold: waiting files, files in one message, size of a job', { skip }, async () => {
   const lim = { orgId: 'firm-l', userId: 'mira' }
   const ids: string[] = []

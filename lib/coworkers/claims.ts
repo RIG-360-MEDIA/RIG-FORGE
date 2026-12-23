@@ -117,7 +117,7 @@ export function weighClaims(answer: string, ran: readonly Ran[], since = 0, last
     return [{ said, why: fault.why, sure: fault.sure && said.weight === 'sure', strict: fault.strict && said.weight !== 'open', never: never || (kind.length > 0 && fault.sure) }]
   })
   const drop = ({ sure: _, ...d }: Doubt & { sure: boolean }): Doubt => d
-  return { wrong: doubts.filter((d) => d.sure).slice(0, MOST).map(drop), open: doubts.filter((d) => !d.sure).slice(0, MOST + 3).map(drop) }
+  return { wrong: doubts.filter((d) => d.sure).slice(0, MOST).map(drop), open: doubts.filter((d) => !d.sure).sort((a, b) => Number(a.said.wide ?? false) - Number(b.said.wide ?? false)).slice(0, MOST + 5).map(drop) }
 }
 
 /** The verdict without a model: what the record settles, and of the rest what is said plainly enough. */

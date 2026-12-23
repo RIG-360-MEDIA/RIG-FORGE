@@ -11,9 +11,15 @@ export function askedHash(tool: string, action: string, args: unknown): string |
 const plain = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[“”„]/g, '"').replace(/[‘’`]/g, "'").replace(/[‐-―]/g, '-').replace(/\s+/g, ' ').replace(/ ?([.,;:!?()]) ?/g, '$1').trim()
 const loosely = (v: unknown): unknown => (typeof v === 'string' ? plain(v) : Array.isArray(v) ? v.map(loosely) : isRecord(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, loosely(x)])) : v)
 
+/** `files[].seen` names a detail in every line of a list. */
+const without = (args: Record<string, unknown>, passing: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(args).filter(([k]) => !passing.includes(k)).map(([k, v]) => {
+    const inside = passing.filter((p) => p.startsWith(`${k}[].`)).map((p) => p.slice(k.length + 3))
+    return [k, inside.length > 0 && Array.isArray(v) ? v.map((x) => (isRecord(x) ? without(x, inside) : x)) : v]
+  }))
 /** `passing`: details that only say where something stood at that moment, such as the number of a window. */
 export function sameHash(tool: string, action: string, args: unknown, passing: readonly string[] = []): string {
-  const kept = isRecord(args) ? Object.fromEntries(Object.entries(args).filter(([k]) => !passing.includes(k))) : args
+  const kept = isRecord(args) ? without(args, passing) : args
   return sha256Hex(canonicalJson({ v: 1, tool, action, args: loosely(kept) }))
 }
 

@@ -19,6 +19,7 @@ const ABOUT: Readonly<Record<string, RegExp>> = {
   mail: /mail|draft/i, calendar: /calendar|event|meeting|invit|remind|call|visit|appointment/i, schedules: /schedul|remind|repeat/i, tasks: /task|status|due date|deadline|remind|name|record|\bas (?:done|complete|closed)/i, projects: /project|status|deadline|due date|name|record/i,
   tickets: /ticket|status|record|\bas (?:done|complete|closed)/i, proposals: /proposal|status|file|pdf|document|letter|record|\bas sent/i, chats: /messag|chat/i, social: /post|repl|comment|draft/i, contacts: /contact|name|record/i, drive: /file|folder|document|drawing|name|drive/i,
   files: /file|folder|document|name|report/i, pc: /file|folder|document|drawing|photo|name|report/i, docs: /file|document|sheet|workbook|excel|word|pdf|presentation|slide|deck|letter|report/i, pdf: /file|document|pdf|letter|report|presentation/i,
+  tables: /table|list|sheet|workbook|excel|file/i, undo: /file|folder|document|name|version|back/i, computers: /computer|pc\b/i,
   watch: /\bwatch|remind|repeat|\blook|\btell|notif|\bpages?\b/i, skills: /skill/i, knowledge: /knowledge|note|record/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
 }
 /** Nobody can say from outside what such a step did, so it may be what is spoken of. */
