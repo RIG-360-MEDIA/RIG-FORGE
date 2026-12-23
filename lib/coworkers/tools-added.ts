@@ -7,6 +7,7 @@ import type { Given } from './mcp'
 import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
 import { all, ANY, list, T } from './gives'
 import type { WithKey } from './sign-in-run'
+import { proofOf } from './proof-of'
 import { closedFor } from './rights'
 import { openedFor } from './to-open'
 import { defineAction, NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
@@ -90,7 +91,7 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
           throw new NotDoneError('tool-changed')
         },
       })))
-      return { result: { answer: text }, label: 'private', outsideText: true }
+      return { result: { answer: text }, label: 'private', outsideText: true, ...(risk === 'R' ? {} : { proof: proofOf(p.name, text) }) }
     },
   })
   return [{

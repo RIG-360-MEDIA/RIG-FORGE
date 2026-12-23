@@ -29,6 +29,8 @@ export const STARTS_A_DAY = 50
 const AGAIN_MS = 30_000
 const BODY_DAYS = 30
 const ROW_DAYS = 90
+const MOST_DEEP = 20
+const MOST_WIDE = 100_000
 
 /** "tender.number", "items.0.name". Null when it is not there or is more than one word or number. */
 export function fieldOf(sent: unknown, field: string): string | null {
@@ -47,6 +49,16 @@ export const fitsAll = (sent: unknown, fits: readonly Fit[]): boolean => fits.ev
   return f.is === 'same' ? plain(v) === plain(f.value) : f.is === 'not' ? plain(v) !== plain(f.value) : plain(v).includes(plain(f.value))
 })
 
+/** Boxes in boxes without end would grow a thousand times when they are written out with room between them. */
+const deeper = (v: unknown, left: number): boolean => typeof v === 'object' && v !== null && (left === 0 || Object.values(v).some((x) => deeper(x, left - 1)))
+/** Written out again: hidden letters may have stood in it as plain codes. */
+function bodyOf(sent: object): string {
+  const wide = JSON.stringify(sent, null, 1)
+  return (wide.length > MOST_WIDE ? JSON.stringify(sent) : wide).replace(/\p{Cs}/gu, '\uFFFD')
+}
+/** What a call is about, as it is compared and shown. */
+const thingOf = (v: string | null): string | null => (v === null ? null : cutText(plain(v.replace(/[\p{Cc}\p{Cf}\p{Cs}\s]+/gu, ' ')), 200) || null)
+
 const personLock = (q: Query, orgId: string, userId: string): Promise<unknown> => q(`SELECT pg_advisory_xact_lock(7232, hashtext($1))::text`, `${orgId}\n${userId}`)
 
 /** Everything a call from outside can do. It is stored once and then started, kept waiting, held for the person or left out. */
@@ -59,9 +71,8 @@ export async function takeCall(o: { db: CoworkerDb; stillHere: StillHere; now?: 
   if (!isSigned(c ? decryptSecret(c.secret) : null, head, bytes, now.getTime()) || !c) return 'no'
   let sent: unknown
   try { sent = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) } catch { return 'not-json' }
-  if (typeof sent !== 'object' || sent === null) return 'not-json'
-  // Written out again: hidden letters stood in it as plain codes.
-  const body = JSON.stringify(sent, null, 1).replace(/\p{Cs}/gu, '\uFFFD')
+  if (typeof sent !== 'object' || sent === null || deeper(sent, MOST_DEEP)) return 'not-json'
+  const body = bodyOf(sent)
   return o.db.tx(async (q): Promise<Taken> => {
     await q(`SELECT pg_advisory_xact_lock(7233, hashtext($1))::text`, c.id)
     // Asked again under the lock: it may have been ended, or its key changed, a moment ago.
@@ -73,10 +84,10 @@ export async function takeCall(o: { db: CoworkerDb; stillHere: StillHere; now?: 
     const why = !fits ? 'does-not-fit' : hasHidden(body) ? 'hidden-letters' : c.askMe ? 'asks-first' : null
     // Not written down: the sender may try the same call again later, and it still counts once.
     if (n!.all >= CALLS_AN_HOUR || (fits && why !== null && n!.held >= HELD_AN_HOUR)) return 'later'
-    const thing = c.thing ? fieldOf(sent, c.thing) : null
+    const thing = c.thing ? thingOf(fieldOf(sent, c.thing)) : null
     const [row] = await q<CallRow>(
       `INSERT INTO "CoworkerCall" ("id","organizationId","userId","callerId","callId","body","thing","state","why","at") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz) RETURNING *`,
-      randomUUID(), c.organizationId, c.userId, c.id, head.id, body, thing === null ? null : cutText(plain(thing), 200), !fits ? 'left-out' : why ? 'held' : 'waits', why, now.toISOString())
+      randomUUID(), c.organizationId, c.userId, c.id, head.id, body, thing, !fits ? 'left-out' : why ? 'held' : 'waits', why, now.toISOString())
     if (!fits) return 'taken'
     if (why) await held(q, c, row!, why, now)
     else await begin(q, c, row!, now)
@@ -102,7 +113,8 @@ export async function begin(q: Query, c: CallerRow, call: CallRow, now: Date, pr
   if (!r.ok && r.why === 'too-many-jobs') return waits(q, call, r.why, now)
   // Pressed by the person: they are told right there.
   if (!r.ok) return pressed ? { why: r.why } : held(q, c, call, r.why, now)
-  await q(`UPDATE "CoworkerJob" SET "sawOutsideText" = true WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id)
+  // Named after what it is about: jobs of one address all have the same task, so a title made from that would tell nothing.
+  await q(`UPDATE "CoworkerJob" SET "sawOutsideText" = true, "title" = $3, "titleBy" = 'words' WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, cutText(call.thing ? `${c.name}: ${call.thing}` : c.name, 80))
   await q(`UPDATE "CoworkerCall" SET "state" = 'started', "why" = NULL, "tryAt" = NULL, "jobId" = $2 WHERE "id" = $1`, call.id, r.id)
   return { jobId: r.id }
 }

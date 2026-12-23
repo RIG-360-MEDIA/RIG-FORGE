@@ -93,6 +93,10 @@ test('closed in the middle of a job: read again from its start it is shown the s
   assert.ok(first.tools!.some((t) => t.startsWith('files')) && !e.heard.at(-1)!.tools!.some((t) => t.startsWith('files')))
   must(await rights.end(boss, id))
   assert.deepEqual(await closed(asha), [])
+  // The coworker itself closed: the job does not go on, whatever it began with.
+  assert.ok(await mates.inJob(asha, 'w04', j.jobId))
+  await close('coworker:w04')
+  assert.equal(await mates.inJob(asha, 'w04', j.jobId), null)
 })
 
 test('a closed coworker cannot be started or given a repeating job; one somebody made loses only the closed tools', { skip }, async () => {

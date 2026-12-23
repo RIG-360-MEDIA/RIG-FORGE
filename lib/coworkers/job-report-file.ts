@@ -19,7 +19,7 @@ function table(title: string, head: string[], rows: string[][], none: string): B
 export function reportBlocks(r: JobReport, now: Date): Block[] {
   const facts: string[][] = [['What was asked', r.goal ?? 'Not shown: only the person sees the words'], ['Person', r.person], ['Coworker', r.coworker], ['Project', r.project ?? '-'], ['Started', `${time(r.startedAt)}, by: ${r.startedWords}`], ['Ended', r.endedAt ? `${time(r.endedAt)}. ${r.endedWords}` : r.endedWords],
     ['Outcomes', `${r.counts.done} done, ${r.counts.blocked} blocked or not done, ${r.counts.unsure} not sure, ${r.counts.open} still open, ${r.counts.read} things looked up`], ['The record', r.chain.words]]
-  const lines = (title: string, all: readonly ReportLine[], none: string): Block[] => table(title, ['When', 'What', 'Outcome', 'Why'], all.map((l) => [time(l.at), words(l), OUTCOME_WORDS[l.outcome], l.why]), none)
+  const lines = (title: string, all: readonly ReportLine[], none: string): Block[] => table(title, ['When', 'What', 'Outcome', 'Why'], all.map((l) => [time(l.at), words(l), OUTCOME_WORDS[l.outcome], [l.why, l.proof && `The service said: ${l.proof}.`, l.takenBack && 'It was taken back afterwards.'].filter(Boolean).join(' ')]), none)
   const money = (n: number, noPrice: number): string => `Rs ${n.toFixed(2)}${noPrice > 0 ? ` and ${noPrice} calls without a price` : ''}`
   return [
     { kind: 'table', rows: [['Fact', 'Value'], ...facts.map((f) => f.map(cell))] },

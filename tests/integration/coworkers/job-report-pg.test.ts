@@ -82,6 +82,18 @@ test('one job with every kind of end: who agreed to what and when, what was read
   assert.deepEqual([r.person, r.project, r.startedBy, r.startedWords, r.endedAt, r.chain.ok], ['Asha', 'Ward block', 'person', 'The person', null, true])
 })
 
+test('what the service said stands with the step, for the person only; a step taken back says so to everyone', { skip }, async () => {
+  const { j, ids } = await everyEnd()
+  await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "proof" = 'Gmail keeps it as 18f3c' WHERE "id" = $1`, ids.sent)
+  await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "undoes" = $2 WHERE "id" = $1`, ids.open, ids.sent)
+  const sent = async (who = asha) => { const l = (await jobReport(t.db, who, j.jobId))!.sent[0]!; return [l.proof, l.takenBack] }
+  assert.deepEqual(await sent(), ['Gmail keeps it as 18f3c', false], 'a way back that still waits for a yes took nothing back')
+  await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "undoes" = NULL WHERE "id" = $1`, ids.open)
+  await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "undoes" = $2 WHERE "id" = $1`, ids.list, ids.sent)
+  assert.deepEqual([await sent(), await sent(boss)], [['Gmail keeps it as 18f3c', true], [null, true]])
+  assert.match(JSON.stringify(reportBlocks((await jobReport(t.db, asha, j.jobId))!, new Date(s.clock.ms))), /The service said: Gmail keeps it as 18f3c\. It was taken back afterwards\./)
+})
+
 test('what started it comes from the record, and a job the record says nothing about is "not known", never "person"', { skip }, async () => {
   const typed = await t.db.tx((q) => startJob(q, asha, { goal: 'hello', coworkerId: 'w05', modelId: 'qwen' }, new Date(s.clock.ms)))
   const night = await t.db.tx((q) => startJob(q, asha, { goal: 'every night', coworkerId: 'w05', modelId: 'qwen', turn: { scheduleId: 'sch', dueAt: new Date(s.clock.ms) } }, new Date(s.clock.ms)))

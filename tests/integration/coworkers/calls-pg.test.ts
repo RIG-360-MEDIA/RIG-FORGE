@@ -88,14 +88,14 @@ test('not there, off, not let in yet, a wrong key, an old call and a person who 
     await call(a, {}, 'x', { at: w.now() - 301_000 }), await call(a, 'not json', 'x', { signature: 'v1,AAAA' }),
   ]
   must(await callers.pause(asha, a.id, false))
-  said.push(await call(a, {}))
+  said.push(await call(a, {}), await call(a, 'signed nonsense'))
   must(await callers.pause(asha, a.id, true))
   await w.q(`UPDATE "User" SET "isActive" = false WHERE "id" = 'asha'`)
   said.push(await call(a, {}))
   await w.q(`UPDATE "User" SET "isActive" = true WHERE "id" = 'asha'`)
   must(await callers.end(asha, a.id))
   said.push(await call(a, {}))
-  assert.deepEqual(said, Array(9).fill('no'))
+  assert.deepEqual(said, Array(10).fill('no'))
   assert.deepEqual([await rows(a), await rows(waiting)], [[], []])
 })
 
@@ -117,6 +117,18 @@ test('what is not JSON is said only to a sender with the right key', { skip }, a
   assert.deepEqual(await rows(a), [])
 })
 
+test('odd but rightly signed text is taken or told, never a fault: boxes in boxes, thousands of small things, letters a database cannot keep', { skip }, async () => {
+  const a = await made({ thing: 'no' })
+  assert.equal(await call(a, `${'['.repeat(30_000)}${']'.repeat(30_000)}`), 'not-json')
+  assert.equal(await call(a, `{"no":1,"deep":${'['.repeat(18)}${'1,'.repeat(20_000)}1${']'.repeat(18)}}`), 'taken')
+  assert.equal(await call(a, '{"no":"a\\u0000b\\ud800 \\u200b"}'), 'taken')
+  assert.equal(await call(a, { no: '  ' }), 'taken')
+  assert.equal(await call(a, { no: '😀'.repeat(150) }), 'taken')
+  const all = await rows(a)
+  assert.deepEqual(all.map((r) => r.thing?.slice(0, 4) ?? null), ['1', 'a b', null, '😀😀'])
+  assert.ok(all.every((r) => r.body !== null && r.body.length < 100_000))
+})
+
 test('only what fits starts a job; what does not is written down, so the person can see why nothing came', { skip }, async () => {
   const a = await made({ fits: [{ field: 'kind', is: 'same', value: 'tender' }, { field: 'place.state', is: 'has', value: 'उत्तर' }] })
   await call(a, { kind: 'Tender', place: { state: 'उत्तर प्रदेश' } })
@@ -131,10 +143,13 @@ test('a job about the same thing is still open: the next waits its turn, in the 
   const a = await made({ thing: 'no' })
   for (const [no, id] of [['T-1', 'a'], ['t-1 ', 'b'], ['T-1', 'c'], ['T-2', 'd']] as const) await call(a, { no, id })
   assert.deepEqual(await states(a), ['started', 'waits: same-thing', 'waits: same-thing', 'started'])
+  assert.deepEqual((await w.q<{ title: string }>(`SELECT "title" FROM "CoworkerJob" WHERE "status" = 'queued' ORDER BY "title"`)).map((x) => x.title), ['Tender portal: t-1', 'Tender portal: t-2'])
   w.clock.ms += 60_000
   while (await starter.runOne()) { /* both are looked at again */ }
   assert.deepEqual((await states(a)).slice(1, 3), ['waits: same-thing', 'waits: same-thing'])
   await end((await jobOf(a)).id)
+  await call(a, { no: 'T-1', id: 'e' })
+  assert.equal((await states(a)).at(-1), 'waits: same-thing', 'one that comes just now does not overtake those that wait')
   w.clock.ms += 60_000
   while (await starter.runOne()) { /* now one of them may */ }
   assert.deepEqual((await states(a)).slice(1, 3), ['started', 'waits: same-thing'], 'the older one goes first and the other still waits')
@@ -236,6 +251,7 @@ test('what was sent is read as outside text, only in its own job, with the last 
   await call(a, { no: 7, text: 'first' })
   await end((await jobOf(a)).id, 'It fitted.')
   await call(a, { no: 8, text: 'another' })
+  await end((await jobOf(a, 1)).id, 'The other one did not fit.')
   await call(a, { no: 7, text: 'दूसरा\u200b' }, 'second')
   const [held] = (await rows(a)).slice(-1)
   assert.equal(held!.state, 'held', 'a hidden letter')
