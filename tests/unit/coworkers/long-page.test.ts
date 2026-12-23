@@ -8,6 +8,7 @@ import { spansOf, wholeText } from '../../../lib/coworkers/browser-answers'
 import { compare } from '../../../lib/coworkers/browser-memory'
 import { faultNote, SITE_NEXT } from '../../../lib/coworkers/browser-words'
 import { Coverage } from '../../../lib/coworkers/coverage'
+import { pageKind } from '../../../lib/coworkers/page-kind'
 
 interface Part { text: string; next: number | null; end?: { from: number; text: string }; headings?: Array<{ from: number; title: string }>; more?: number }
 type Answer = { status?: number; why?: string } | null
@@ -134,4 +135,10 @@ test('sent, never left, or nobody knows: what the network says about the one req
   assert.deepEqual(['net::ERR_CONNECTION_RESET', 'net::ERR_EMPTY_RESPONSE', 'net::ERR_ABORTED', 'net::ERR_TIMED_OUT', 'net::ERR_FAILED', 'net::ERR_BLOCKED_BY_RESPONSE', ''].map((e) => Object.keys(failed(e)!)[0]), Array(7).fill('lost'))
   assert.deepEqual(Object.keys(failed('net::ERR_FAILED', { corsErrorStatus: { corsError: 'MissingAllowOriginHeader' } })!), ['lost'], 'it may well have arrived')
   assert.equal(landed('Network.dataReceived', {}, true), null)
+})
+
+test('a short page that only warns about its session is a page that works; one that says it is over is not', () => {
+  const page = (line: string): string => `Rates of this week\n${Array.from({ length: 14 }, (_, i) => `Cement of kind ${i + 1}: Rs ${400 + i} a bag`).join('\n')}\n${line}`
+  for (const warns of ['If your session has expired, log in again.', 'Your session will be ended after 10 minutes.', 'You can log in again at any time.']) assert.equal(pageKind({ text: page(warns) }), 'page', warns)
+  assert.equal(pageKind({ text: page('Your session has expired.') }), 'session-expired')
 })
