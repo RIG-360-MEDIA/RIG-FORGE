@@ -18,15 +18,15 @@ from .places import same_place, short_name
 
 KINDS = ("rule", "change", "whole_text_with_changes", "notice", "other")
 ROLE = {"rule": "main", "change": "change", "whole_text_with_changes": "consolidated", "notice": "notice", "other": "other"}
-START = re.compile(r"in exercise of the powers?|notification|अधिसूचना|gazette|राजपत्र|corrigendum|office (?:order|memorandum)|शुद्धि", re.I)
-NUMBERED = re.compile(r"\bno\b\.?|संख्या|dated|दिनांक|\bs\.?o\.?\b|\bg\.?s\.?r\b", re.I)
+START = re.compile(r"in exercise of the powers?|notification|अधिसूचना|gazette|राजपत्र|corrigendum|office (?:order|memorandum)|शुद्धि", re.IGNORECASE)
+NUMBERED = re.compile(r"\bno\b\.?|संख्या|dated|दिनांक|\bs\.?o\.?\b|\bg\.?s\.?r\b", re.IGNORECASE)
 SIGNS = re.compile(
     r"come into force|date of (?:its |their )?(?:final )?publication|short title|commencement|extends? to|applicab|repeal|supersession|supersed|"
-    r"rescind|\bdraft\b|objections?|suggestions?|as amended|amendment|प्रारूप|आपत्ति|सुझाव|प्रवृत्त|प्रारंभ|प्रारम्भ|निरस|विस्तार|संशोधन", re.I)
+    r"rescind|\bdraft\b|objections?|suggestions?|as amended|amendment|प्रारूप|आपत्ति|सुझाव|प्रवृत्त|प्रारंभ|प्रारम्भ|निरस|विस्तार|संशोधन", re.IGNORECASE)
 INVITES = re.compile(r"(?:objections?|suggestions?)[^.]{0,160}(?:invited|within (?:a period of )?\w+ days|may be (?:sent|addressed)|"
-                     r"reach|forwarded to)|(?:आपत्ति|सुझाव)[^।]{0,160}(?:आमंत्रित|दिनों के (?:भीतर|अंदर))", re.I | re.S)
+                     r"reach|forwarded to)|(?:आपत्ति|सुझाव)[^।]{0,160}(?:आमंत्रित|दिनों के (?:भीतर|अंदर))", re.IGNORECASE | re.DOTALL)
 MADE = re.compile(r"hereby (?:make|frame|notif|publish the final|amend)|(?:is|are) hereby (?:made|notified|amended)|"
-                  r"objections?[^.]{0,200}(?:have been|were|has been) (?:duly )?considered|एतद्द्वारा|एतद् ?द्वारा", re.I | re.S)
+                  r"objections?[^.]{0,200}(?:have been|were|has been) (?:duly )?considered|एतद्द्वारा|एतद् ?द्वारा", re.IGNORECASE | re.DOTALL)
 SAME = 88  # how alike two pieces of text must be, out of 100
 
 
@@ -274,12 +274,20 @@ def _left_out(rows: Sequence[Mapping[str, str]], pages: Mapping[int, str]) -> tu
                  and (page := find_words(r["words"], pages)) is not None)
 
 
-def same_name(one: str, two: str) -> bool:
-    def core(name: str) -> str:
-        name = re.sub(r"bye?[\s-]*laws?", "byelaws", name.lower())
-        return " ".join(re.sub(r"\b(?:19|20)\d\d\b|\b(?:the|draft|amendment|amended|of|and)\b|[\W_]+", " ", name).split())
+def _core(name: str) -> str:
+    name = re.sub(r"bye?[\s-]*laws?", "byelaws", name.lower())
+    return " ".join(re.sub(r"\b(?:19|20)\d\d\b|\b(?:the|draft|amendment|amended|of|and)\b|[\W_]+", " ", name).split())
 
-    first, second = core(one), core(two)
+
+def same_rule(one: str, two: str) -> bool:
+    """Two editions of one rule. A name with more words is another rule: "Energy Code Building Rules" never replaces "Building Rules"."""
+    first, second = _core(one), _core(two)
+    return bool(first and second) and (first == second or fuzz.token_sort_ratio(first, second) >= 92)
+
+
+def same_name(one: str, two: str) -> bool:
+    """Could these two names mean the same rule? One may be written shorter than the other."""
+    first, second = _core(one), _core(two)
     return bool(first and second) and (first == second or fuzz.token_set_ratio(first, second) >= 92)
 
 
@@ -335,7 +343,7 @@ def touched(pages: Mapping[int, str], model: Model) -> tuple[dict[str, Any], ...
         if len(text.strip()) < 40:
             continue
         for row in model.ask(SYSTEM_TOUCH, _framed(f"[PAGE {n}]\n{text[:6000]}"), TOUCH_FORM, longest=3000)["changes"]:
-            clause = re.sub(r"^(?:rule|clause|bye-?laws?|byelaw|regulation|नियम|उपविधि|खण्ड|खंड)\s*(?:no\.?)?\s*", "", row["clause"].strip(), flags=re.I).strip(" .:-")
+            clause = re.sub(r"^(?:rule|clause|bye-?laws?|byelaw|regulation|नियम|उपविधि|खण्ड|खंड)\s*(?:no\.?)?\s*", "", row["clause"].strip(), flags=re.IGNORECASE).strip(" .:-")
             if re.match(r"^\d", clause) and re.sub(r"\D", " ", clause).split()[0] in re.findall(r"\d+", text) and find_words(row["words"], {n: text}):
                 found.setdefault((clause, n), {"clause": clause, "action": row["action"], "page": n})
     return tuple(found.values())

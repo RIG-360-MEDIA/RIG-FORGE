@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -52,3 +53,14 @@ class OwnEmbedder:
 
     def question(self, text: str) -> list[float]:
         return self._all([text], self.choice.for_question)[0]
+
+
+class OneAtATime:
+    """The search model is shared by all desks, and used by one of them at a time."""
+
+    def __init__(self, inner: OwnEmbedder) -> None:
+        self.inner, self.name, self.dims, self._lock = inner, inner.name, inner.dims, threading.Lock()
+
+    def question(self, text: str) -> Sequence[float]:
+        with self._lock:
+            return self.inner.question(text)

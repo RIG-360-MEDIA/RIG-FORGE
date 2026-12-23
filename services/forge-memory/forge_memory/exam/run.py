@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import threading
 import time
@@ -18,7 +19,7 @@ from typing import Any
 from ..answer.agent import Limits
 from ..answer.engine import Place, Reply, Turn
 from ..answer.open import Desk
-from ..index.embed import OwnEmbedder
+from ..index.embed import OneAtATime
 from ..read.ask import OwnModel
 from ..search.found import Ask, Hit
 from .score import Given, HardMark, Mark, Proof, mark, mark_hard, summary, summary_hard
@@ -99,9 +100,12 @@ def main() -> int:
     parser.add_argument("--lane", choices=list(LANES), default="agent")
     parser.add_argument("--steps", action="store_true", help="keep the steps of every answer (practice only)")
     args = parser.parse_args()
+    if args.steps:
+        logging.basicConfig(level=logging.WARNING)
+        logging.getLogger("forge.answer.dropped").setLevel(logging.DEBUG)
     questions = [json.loads(line) for line in args.exam.read_text("utf-8").splitlines() if line.strip()]
     model = None if args.find_only else OwnModel.from_env()
-    embedder: OwnEmbedder | None = None
+    embedder: OneAtATime | None = None
     local, lock = threading.local(), threading.Lock()
 
     def desk() -> Desk:
@@ -109,7 +113,9 @@ def main() -> int:
         if not hasattr(local, "desk"):
             with lock:
                 local.desk = Desk(args.database, args.build, model, embedder=embedder)
-                embedder = embedder or local.desk.embedder
+                if embedder is None:  # one search model for all workers
+                    embedder = OneAtATime(local.desk.embedder)
+                    local.desk.embedder = local.desk.finder.embedder = embedder
         return local.desk
 
     def answer(question: dict[str, Any]) -> Given:

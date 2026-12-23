@@ -27,6 +27,9 @@ SQUARE = {"sqm": 1.0, "sqft": 0.09290304, "gaj": 0.83612736, "acre": 4046.856422
 SUBJECT = {"plot": re.compile(r"plot|site|भूख|प्लॉट", re.I), "road": re.compile(r"road|street|means of access|sadak|rasta|सड़क|सड़क|मार्ग|रास्त", re.I),
            "height": re.compile(r"height|high|tall|oonch|unch|ऊँचा|ऊंचा|ऊँची|ऊंची", re.I)}
 _BUILT = re.compile(r"built|floor|cover|carpet|construct|निर्मित|तल", re.I)
+_AREA = re.compile(r"\barea\b|क्षेत्रफल", re.I)
+COMMON = {"plot", "area", "building", "buildings", "above", "than", "more", "less", "what", "minimum", "maximum", "required", "allowed", "with", "from", "that",
+          "this", "shall", "much", "many"}
 _LIMIT_COLUMN = re.compile(r"max|permis|allow|अधिकतम", re.I)
 _UP_TO = re.compile(r"not\s+exceeding|not\s+more\s+than|up\s?to|less\s+than|below|under|within|तक|से\s*कम|[≤<]", re.I)
 _ABOVE = re.compile(r"above|exceed|more\s+than|over|beyond|greater|से\s*(?:अधिक|ऊपर|ज़्यादा|ज्यादा)|[≥>]", re.I)
@@ -116,6 +119,8 @@ def column_units(row: str, top: str) -> dict[str, set[str]]:
         for _, _, value, own in _measures(cell):
             if not own and units:
                 out.setdefault(f"{value:g}", set()).update(units)
+            elif own == "m" and _AREA.search(title):  # papers often print "5.0m" under "floor area" and mean square metres
+                out.setdefault(f"{value:g}", set()).add("sqm")
     return out
 
 
@@ -147,8 +152,8 @@ def table_top(body: str) -> str:
     return "\n".join(top)
 
 
-def shorten_table(body: str, room: int, facts: Mapping[str, float]) -> str:
-    """A long table keeps its headings and the rows that fit the person's measures; what is left out is said."""
+def shorten_table(body: str, room: int, facts: Mapping[str, float], about: str = "") -> str:
+    """A long table keeps its headings, the rows that speak of the thing asked for, and those that fit the person's measures; what is left out is said."""
     if len(body) <= room:
         return body
     lines = body.split("\n")
@@ -156,7 +161,10 @@ def shorten_table(body: str, room: int, facts: Mapping[str, float]) -> str:
     if ruler is None:
         return body[:room]
     head, rows, top = lines[:ruler + 1], lines[ruler + 1:], table_top(body)
-    fits = [n for n, row in enumerate(rows) if any(_row_facts(row, top, facts)) and not misfit(row, top, facts)]
+    asked = _words(about)
+    shared = [len(asked & _words(row)) for row in rows]
+    fitting = {n for n, row in enumerate(rows) if any(_row_facts(row, top, facts)) and not misfit(row, top, facts)}
+    fits = sorted((n for n in range(len(rows)) if shared[n] or n in fitting), key=lambda n: (-shared[n] - 2 * (n in fitting), n))
     kept: set[int] = set()
     left = room - sum(len(line) + 1 for line in head)
     for n in _in_turn(fits, len(rows)):
@@ -166,6 +174,10 @@ def shorten_table(body: str, room: int, facts: Mapping[str, float]) -> str:
         kept.add(n)
     out = len(rows) - len(kept)
     return "\n".join([*head, *(rows[n] for n in sorted(kept)), *([f"({out} rows are left out here)"] if out else [])])
+
+
+def _words(text: str) -> set[str]:
+    return {word for word in re.findall(r"[^\W\d_]{4,}", text.lower()) if word not in COMMON}
 
 
 def weight(text: str) -> int:

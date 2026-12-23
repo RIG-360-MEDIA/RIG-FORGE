@@ -23,7 +23,7 @@ from ..config import Settings
 from ..db import login
 from . import cards, places, save
 from .ask import Model, OwnModel
-from .cards import Card, same_name
+from .cards import Card, same_name, same_rule
 
 log = logging.getLogger("forge.sort")
 VERSION = "1"
@@ -51,7 +51,7 @@ def family_names(mains: Sequence[str], others: Sequence[str]) -> dict[str, str]:
     names: dict[str, str] = {}
     leaders: list[str] = []
     for name in mains:
-        leader = next((there for there in leaders if same_name(there, name)), None)
+        leader = next((there for there in leaders if same_rule(there, name)), None)
         if leader is None:
             leaders.append(name)
         names[name] = leader or name

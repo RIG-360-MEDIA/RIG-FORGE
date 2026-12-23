@@ -109,6 +109,11 @@ SAID = {
         "hi": "बाद का एक काग़ज़ इस नियम को बदलता है: {paper}, पन्ना {page}।",
         "hinglish": "Baad ka ek paper is niyam ko badalta hai: {paper}, page {page}.",
     },
+    "maybe_newer": {
+        "en": "Careful: we hold another paper of this law that is not sorted for sure. It may be newer than {paper}.",
+        "hi": "ध्यान दें: इस क़ानून का एक और काग़ज़ हमारे पास है जिसकी छँटाई पक्की नहीं है। वह {paper} से नया हो सकता है।",
+        "hinglish": "Dhyan dein: is kanoon ka ek aur paper hamare paas hai jiski chhantai pakki nahi hai. Woh {paper} se naya ho sakta hai.",
+    },
     "unclear": {
         "en": "A figure on page {page} is hard to read in the scan. Check it on the page picture.",
         "hi": "पन्ना {page} का एक आँकड़ा स्कैन में साफ़ नहीं है। पन्ने की तस्वीर पर जाँचें।",

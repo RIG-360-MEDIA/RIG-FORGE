@@ -8,9 +8,9 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.engine import Answerer, Place  # noqa: E402
-from forge_memory.read.ask import NoAnswer  # noqa: E402
-from forge_memory.search.found import Draft, Found, Hit  # noqa: E402
+from forge_memory.answer.engine import Answerer, Place
+from forge_memory.read.ask import NoAnswer
+from forge_memory.search.found import Draft, Found, Hit
 
 HERE = Place(7, "Sample State")
 TABLE = "Open spaces\n| Plot area | Front (m) | Rear (m) |\n|---|---|---|\n| 100 to 200 | 2.5 | 1.5 |\n| 200 to 300 | 3.0 | 2.0 |"
@@ -43,9 +43,9 @@ class StandModel:
         self.seen.append(question)
         if "language" in form["properties"]:
             return self.understood
-        if "holds" in form["properties"]:  # the second look at every point
+        if "looks" in form["properties"]:  # the second look at every point
             self.seen.pop()
-            return {"holds": self.holds}
+            return {"looks": [{"says": "", "holds": one} for one in self.holds]}
         given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(given, Exception):
             raise given
@@ -200,3 +200,15 @@ def test_the_writer_is_told_whose_rule_it_is_and_where_it_does_not_count():
     model = StandModel(says("The front setback is at least 3 m.", "front setback shall not be less than 3 m"))
     reply(StandFinder([hit(of_place="Sample State", not_in="Sampletown")]), model)
     assert "rule of Sample State" in model.seen[-1] and "does not count in Sampletown" in model.seen[-1]
+
+
+def test_a_rule_that_may_have_a_newer_text_says_so_loudly():
+    old = hit(words="latest final text we hold, dated 2004-12-04; another paper of this family is not sorted for sure")
+    got = reply(StandFinder([old]), StandModel(says("At least 3 m.", "front setback shall not be less than 3 m")))
+    assert got.status == "answered" and any("may be newer" in line for line in got.warnings)
+
+
+def test_the_proof_is_copied_before_the_verdict_is_given():
+    from forge_memory.answer.engine import ANSWER_FORM
+
+    assert list(ANSWER_FORM["properties"]) == ["where", "parts", "detail", "verdict"] and ANSWER_FORM["required"][-1] == "verdict"

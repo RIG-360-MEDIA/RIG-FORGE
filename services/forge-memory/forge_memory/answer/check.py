@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,12 +18,19 @@ SAME = 90
 # "page 4" or "rule 5" in an answer is a pointer, not a figure that needs proof.
 POINTER = re.compile(r"\b(?:page|rule|clause|table|byelaw|bye-law|regulation|section|पन्ना|पृष्ठ|नियम|तालिका)\s*(?:no\.?\s*)?\d+(?:[.()]\w+\)?)*", re.I)
 NOT = re.compile(r"\b(?:not|no|unless|except|without|neither|nor|prohibited|नहीं|नही|न|बिना|सिवाय|छोड़कर)\b|(?<=\s)(?:नहीं|नही|न|बिना)(?=\s)", re.I)
+SOURCE = re.compile(r"\bsources?\s*\[?\d", re.I)
 LINK = re.compile(r"https?:|www\.|\]\(|<\w+", re.I)
 NUMBER_WORDS = {
     "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10", "twelve": "12",
     "fifteen": "15", "twenty": "20", "thirty": "30", "sixty": "60", "ninety": "90", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5",
     "पांच": "5", "छह": "6", "सात": "7", "आठ": "8", "नौ": "9", "दस": "10", "half": "0.5", "one-third": "1/3",
+    "forty": "40", "fifty": "50", "seventy": "70", "eighty": "80",
 }
+TIMES = {"hundred": 100, "thousand": 1000, "lakh": 100000, "lakhs": 100000, "crore": 10000000, "hazaar": 1000, "hazar": 1000, "सौ": 100, "हजार": 1000,
+         "हज़ार": 1000, "लाख": 100000, "करोड़": 10000000}
+_COUNT = "|".join(sorted((re.escape(w) for w, n in NUMBER_WORDS.items() if n.isdigit()), key=len, reverse=True))
+_TENS = re.compile(r"\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-](one|two|three|four|five|six|seven|eight|nine)\b", re.I)
+_TIMES = re.compile(rf"(?<![\w.])({_COUNT}|\d[\d,]*(?:\.\d+)?)\s+({'|'.join(sorted(map(re.escape, TIMES), key=len, reverse=True))})(?!\w)", re.I)
 
 
 @dataclass(frozen=True)
@@ -39,9 +47,24 @@ def _plain(text: str) -> str:
     return re.sub(r"[^\w.]+|(?<!\d)\.|\.(?!\d)|_+", " ", text.lower()).strip()
 
 
+def _in_digits(text: str) -> str:
+    """"three thousand" as 3000 and "twenty-six" as 26, so that a figure in words is checked like any other."""
+    def tens(match: re.Match[str]) -> str:
+        return str(int(NUMBER_WORDS[match[1].lower()]) + int(NUMBER_WORDS[match[2].lower()]))
+
+    def times(match: re.Match[str]) -> str:
+        count = NUMBER_WORDS.get(match[1].lower(), match[1]).replace(",", "")
+        return f"{float(count) * TIMES[match[2].lower()]:.0f}"
+
+    text = _TENS.sub(tens, text)
+    for _ in range(2):  # "two hundred thousand"
+        text = _TIMES.sub(times, text)
+    return text
+
+
 def _figures(text: str) -> set[str]:
     """All figures as plain values: 3, 3.0 and 3.00 are the same."""
-    out = set()
+    text, out = _in_digits(text), set()
     for number in numbers(text):
         try:
             out.add(f"{float(number.replace(',', '.')):g}")
@@ -78,11 +101,26 @@ def _sentences(body: str) -> list[str]:
     return [s for s in out if s.strip()]
 
 
+def pieces(words: str) -> list[str]:
+    """A sentence and one line of the list under it are quoted as two pieces with "..." between them."""
+    return [piece for piece in re.split(r"\s*(?:\.{3,}|…)\s*", words) if len(_plain(piece)) >= 4] or [words]
+
+
 def whole(words: str, body: str) -> str:
     """The sentences or rows of the page that the words come from, as the page has them."""
+    return " ... ".join(" ".join(_lines(piece, body))[:900] or piece for piece in pieces(words))
+
+
+def _row(words: str, body: str) -> str:
+    """The full table row, when the words are a part of exactly one row; else the words themselves."""
+    taken = _lines(words, body)
+    return taken[0] if len(taken) == 1 and taken[0].startswith("|") else words
+
+
+def _lines(words: str, body: str) -> list[str]:
     at = _found(words, body)
     if at is None:
-        return words
+        return []
     taken, place = [], 0
     there = _plain(body)
     for sentence in _sentences(body):
@@ -93,7 +131,35 @@ def whole(words: str, body: str) -> str:
         place = start + len(plain)
         if start < at[1] and place > at[0]:
             taken.append(sentence.strip())
-    return " ".join(taken)[:900] or words
+    return taken
+
+
+def around(words: str, body: str) -> str:
+    """The sentences or rows that hold the words, marked, with the lines near them: they tell what a row or a point of a list belongs to."""
+    return "\n...\n".join(_around(piece, body) for piece in pieces(words))
+
+
+def _around(words: str, body: str, before: int = 700, after: int = 300) -> str:
+    lines, at = _sentences(body), _found(words, body)
+    if at is None:
+        return f">> {words}"
+    there, place, first, last = _plain(body), 0, None, 0
+    for n, line in enumerate(lines):
+        plain = _plain(line)
+        start = there.find(plain, place)
+        if start < 0 or not plain:
+            continue
+        place = start + len(plain)
+        if start < at[1] and place > at[0]:
+            first, last = n if first is None else first, n
+    if first is None:
+        return f">> {words}"
+    start, end = first, last
+    while start > 0 and before - len(lines[start - 1]) > 0:
+        start, before = start - 1, before - len(lines[start - 1])
+    while end + 1 < len(lines) and after - len(lines[end + 1]) > 0:
+        end, after = end + 1, after - len(lines[end + 1])
+    return "\n".join(f">> {line.strip()}" if first <= n <= last else line.strip() for n, line in enumerate(lines[start:end + 1], start))
 
 
 def nots(text: str) -> int:
@@ -103,8 +169,10 @@ def nots(text: str) -> int:
 def _wrong_unit(text: str, words: str, source: Hit, said: str) -> str:
     """A figure keeps its unit: 3 m on the page is never 3 ft in the answer."""
     there = units_of(words)
-    if words.strip().startswith("|"):
-        there = {**column_units(words, table_top(source.body)), **there}
+    row = _row(words, source.body)
+    if row.strip().startswith("|"):
+        columns = column_units(row, table_top(source.body))
+        there = {figure: there.get(figure, set()) | columns.get(figure, set()) for figure in {*there, *columns}}
     asked = units_of(said)
     for figure, units in units_of(text).items():
         real = there.get(figure, set()) | asked.get(figure, set())
@@ -121,6 +189,9 @@ def _other_place(text: str, source: Hit, sources: Sequence[Hit]) -> str:
                  and own not in text.lower()), "")
 
 
+dropped_log = logging.getLogger("forge.answer.dropped")  # only turned on for practice questions
+
+
 def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) -> tuple[list[Part], list[str]]:
     """The parts that hold, and for the others what is wrong with them."""
     good, wrong, facts = [], [], facts_of(question)
@@ -132,8 +203,9 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             wrong.append(f'"{text[:80]}": there is no source {number}.')
             continue
         source = sources[number - 1]
-        if quoted(words, source.body) is None:
-            wrong.append(f'"{text[:80]}": the words "{words[:80]}" do not stand in source {number}. Copy them exactly.')
+        strange = next((piece for piece in pieces(words) if quoted(piece, source.body) is None), None)
+        if strange is not None:
+            wrong.append(f'"{text[:80]}": the words "{strange[:80]}" do not stand in source {number}. Copy them exactly.')
             continue
         words = source.body if source.kind == "sum" else words  # the whole line of a sum is made by code
         problem = _untrue(text, words, source, sources, question, facts)
@@ -141,15 +213,19 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             wrong.append(f'"{text[:80]}": {problem}.')
             continue
         said, proof = _figures(POINTER.sub(" ", text)), _figures(words)
-        backed = proof | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set())
+        backed = proof | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
         missing = sorted(said - backed)
         if missing:
-            wrong.append(f'"{text[:80]}": the figure {", ".join(missing)} is not in the words you copied.')
+            wrong.append(f'"{text[:80]}": the figure {", ".join(missing)} is not in the words you copied. '
+                         'Copy the whole passage that holds it, two places of the source joined with "...", or leave it out.')
             continue
+        said -= _year(source)
         if said and proof and not said & proof:  # a figure from the question alone proves nothing
             wrong.append(f'"{text[:80]}": none of its figures is in the words you copied.')
             continue
         good.append(Part(text, words, source, UNCLEAR.strip() in words or _unclear_nearby(words, source.body), shown=whole(words, source.body)))
+    if wrong:
+        dropped_log.debug("CODE question=%r %s", question, " ## ".join(wrong))
     return good, wrong
 
 
@@ -159,8 +235,9 @@ def _untrue(text: str, words: str, source: Hit, sources: Sequence[Hit], said: st
         return "no links in an answer"
     if source.kind == "sum":
         return ""
-    at = _found(words, source.body)
-    if at is not None and nots(_plain(source.body)[at[0]:at[1]]) > nots(_plain(words)):
+    if SOURCE.search(text):
+        return "write for the architect: say what the rule is, never speak of sources or their numbers"
+    if any(at and nots(_plain(source.body)[at[0]:at[1]]) > nots(_plain(piece)) for piece in pieces(words) for at in [_found(piece, source.body)]):
         return "the page says not (or except) there, and you left it out. Copy the whole sentence"
     unit = _wrong_unit(text, words, source, said)
     if unit:
@@ -168,9 +245,14 @@ def _untrue(text: str, words: str, source: Hit, sources: Sequence[Hit], said: st
     other = _other_place(text, source, sources)
     if other:
         return f"source {sources.index(source) + 1} is a rule of {source.of_place}, not of {other}"
-    if misfit(words, table_top(source.body), facts):
+    if misfit(_row(words, source.body), table_top(source.body), facts):
         return "this row of the table is for another plot size, road or height than the person has. Take the row that fits"
     return ""
+
+
+def _year(source: Hit) -> set[str]:
+    """The year in the name of the paper, or of its day: "the 2025 change says" needs no other proof."""
+    return {figure for figure in _figures(f"{source.paper} {source.dated.year if source.dated else ''}") if re.fullmatch(r"(?:19|20)\d\d", figure)}
 
 
 def _unclear_nearby(words: str, body: str) -> bool:

@@ -11,13 +11,13 @@ import pytest
 
 pytest.importorskip("qdrant_client")
 
-from qdrant_client import QdrantClient  # noqa: E402
+from qdrant_client import QdrantClient
+from test_paper_cards import Papers, part
 
-from forge_memory.db import admin  # noqa: E402
-from forge_memory.index.store import IndexStore  # noqa: E402
-from forge_memory.index.worker import Worker, home_of  # noqa: E402
-from forge_memory.search.find import Ask, Finder, join_lists  # noqa: E402
-from test_paper_cards import Papers, part  # noqa: E402
+from forge_memory.db import admin
+from forge_memory.index.store import IndexStore
+from forge_memory.index.worker import Worker, home_of
+from forge_memory.search.find import Ask, Finder, join_lists
 
 COUNT = itertools.count(1)
 
@@ -231,3 +231,32 @@ def test_a_draft_and_a_replaced_paper_are_listed_but_open_nothing(world):
     others = [p for p in shelf.papers(seal, world.state) if not p.counts]
     assert {p.code for p in others} == {"draft", "replaced"}
     assert all(shelf.pages(seal, p.number, p.first, p.last, world.state) == [] for p in others)
+
+
+def test_copies_of_one_text_take_one_place_and_the_best_read_copy_stays():
+    from datetime import date
+
+    from test_answer import hit
+
+    from forge_memory.search.find import once
+
+    row = "The front open space shall not be less than 3.0 m for plots of 200 to 300 sq m and 2.5 m for smaller plots."
+    scan = hit(1, row.replace("3.0", "3.0 or 30 (unclear)"), file="scan", dated=date(2017, 11, 10))
+    typed, older = hit(2, row, file="typed", dated=date(2017, 11, 10)), hit(3, row, file="old", dated=date(2004, 1, 1))
+    other = hit(4, row.replace("3.0", "4.0"), file="other", dated=date(2017, 11, 10))
+    assert [h.file for h in once([scan, older, typed])] == ["typed", "old"]
+    assert len(once([typed, other])) == 2  # another figure is another text
+
+
+def test_an_unclear_row_is_never_the_copy_of_another_row():
+    from datetime import date
+
+    from test_answer import hit
+
+    from forge_memory.search.find import once
+
+    row = "Front open space for residential buildings on plots of 200 to 300 sq m along a road of 9 m: not less than 3.0 m"
+    other = row.replace("200 to 300", "300 to 500").replace("3.0 m", "4.0 m")
+    scan = hit(1, row.replace("3.0", "3.0 or 30 (unclear)"), file="scan", dated=date(2017, 11, 10))
+    assert len(once([scan, hit(2, other, file="typed", dated=date(2017, 11, 10))])) == 2
+    assert len(once([scan, hit(3, row, file="typed", dated=date(2017, 11, 10))])) == 1

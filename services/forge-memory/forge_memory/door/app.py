@@ -19,7 +19,7 @@ from .. import secrets_store
 from ..answer.engine import Place, Reply, Turn
 from ..answer.open import Desk, FirmDesk
 from ..config import Settings
-from ..index.embed import OwnEmbedder
+from ..index.embed import OneAtATime, OwnEmbedder
 from ..read.ask import Model, OwnModel
 from ..search.found import Hit
 from .rooms import Busy, FirmRoom, Plan, Pool
@@ -94,17 +94,6 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
             "parts": [{"text": part.text, "words": part.shown or part.words, "unclear": part.unclear, "source": _source(part.source),
                        "based_on": [_source(page) for page in part.based_on]} for part in reply.parts],
             "open": reply.open, "looked": reply.looked, "closest": [_source(hit) for hit in reply.closest], "seconds": reply.seconds}
-
-
-class OneAtATime:
-    """The search model is shared by all desks, and used by one of them at a time."""
-
-    def __init__(self, inner: OwnEmbedder) -> None:
-        self.inner, self.name, self.dims, self._lock = inner, inner.name, inner.dims, threading.Lock()
-
-    def question(self, text: str) -> Sequence[float]:
-        with self._lock:
-            return self.inner.question(text)
 
 
 class Door:

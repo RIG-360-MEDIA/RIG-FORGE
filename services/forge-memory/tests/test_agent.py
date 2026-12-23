@@ -73,8 +73,8 @@ class Script:
             if isinstance(step, Exception):
                 raise step
             return {"plan": "", "calls": step}
-        if "holds" in keys:
-            return {"holds": []}
+        if "looks" in keys:
+            return {"looks": []}
         if "follows" in keys:
             return {"follows": self.follows}
         if "short" in keys:

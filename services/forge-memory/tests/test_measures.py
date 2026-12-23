@@ -58,3 +58,12 @@ def test_a_long_table_keeps_its_top_and_the_rows_that_fit():
     short = shorten_table("Open spaces\n" + TOP + "\n" + "\n".join(rows), 600, {"plot": 3950.0})
     assert "Plot area (sq.m)" in short and "| 3900 to 4000 |" in short and "rows are left out" in short and len(short) < 800
     assert shorten_table("short text", 600, {}) == "short text"
+
+
+def test_a_long_table_keeps_the_rows_that_speak_of_the_thing_asked_for():
+    from forge_memory.answer.measures import shorten_table
+
+    rows = [f"| {side} set back | {letter}) Plot area above {size} sq.m : {deep} m, {'words ' * 12} |" for side, deep in (("Front", 2.0), ("Side", 1.2), ("Rear", 1.1))
+            for letter, size in zip("abcdefgh", range(100, 900, 100), strict=True)]
+    short = shorten_table("\n".join(["| Items | As per regulations |", "|---|---|", *rows]), 900, {"plot": 250.0}, "gap at the back of the house minimum rear setback")
+    assert "| Rear set back | a) Plot" in short and "Front" not in short and "rows are left out" in short

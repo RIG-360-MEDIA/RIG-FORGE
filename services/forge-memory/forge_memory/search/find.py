@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
@@ -9,14 +10,18 @@ from typing import Protocol
 
 import psycopg
 from qdrant_client import models as m
+from rapidfuzz import fuzz
 
 from ..index.store import MEANING, WORDS, IndexStore
 from ..index.words import sparse_question
+from ..read.numbers import UNCLEAR, numbers
 from .found import Ask, Draft, Found, Hit
 
 USABLE = ("latest", "change")
 POOL = 60  # entries each single search may bring
 OPEN_AT_MOST = 80
+SAME_TEXT = 90  # out of 100
+MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
 
 
@@ -35,6 +40,32 @@ def join_lists(first: Sequence[int], second: Sequence[int], *, keep_first: int, 
     sure = [i for i in kept[:keep_first] if i not in both]
     rest = [i for pair in zip(kept[keep_first:] + [None] * len(other), other) for i in pair if i is not None]
     return list(dict.fromkeys([*both, *sure, *rest, *other, *kept]))[:max(at_most, len(set(both) | set(sure)))]
+
+
+def _same_figures(one: str, two: str) -> bool:
+    """Every figure of one text stands in the other. A figure that is not clear counts as every value it may have."""
+    def known(body: str) -> tuple[set[str], set[str]]:
+        clear = set(numbers(MAYBE.sub(" ", body)))
+        return clear, clear | set(numbers(body))
+
+    (clear_one, all_one), (clear_two, all_two) = known(one), known(two)
+    return clear_one <= all_two and clear_two <= all_one
+
+
+def once(hits: Sequence[Hit]) -> list[Hit]:
+    """The same text often lies in several files. One copy stays, at the place of the first one: the copy that was read best."""
+    kept: list[Hit] = []
+    plain: list[str] = []
+    for hit in hits:
+        text = re.sub(r"[\W_]+", " ", MAYBE.sub("", hit.body).lower()).strip()
+        twin = next((n for n, there in enumerate(kept) if (there.place, there.dated, there.code, there.kind) == (hit.place, hit.dated, hit.code, hit.kind)
+                     and there.file != hit.file and fuzz.ratio(plain[n], text, score_cutoff=SAME_TEXT) and _same_figures(there.body, hit.body)), None)
+        if twin is None:
+            kept.append(hit)
+            plain.append(text)
+        elif hit.body.count(UNCLEAR) < kept[twin].body.count(UNCLEAR):
+            kept[twin], plain[twin] = hit, text
+    return kept
 
 
 def _any(key: str, values: Sequence[object]) -> m.FieldCondition:
@@ -68,7 +99,7 @@ class Finder:
         for other in ask.also:
             ids = join_lists(ids, self._search(other, limits), keep_first=ask.how_many, at_most=OPEN_AT_MOST)
         opened = self.open(seal, ids[:OPEN_AT_MOST], ask, day)
-        pool = [opened[i] for i in ids if i in opened]
+        pool = once([opened[i] for i in ids if i in opened])
         chosen = self._choose(ask, pool)
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
@@ -85,7 +116,7 @@ class Finder:
             ids = [i for i in self._search(ask.question, limits)[:SEATS * 4] if i not in have]
             opened = self.open(seal, ids, ask, day) if ids else {}
             more = list({hit.piece: hit for hit in [*more, *(opened[i] for i in ids if i in opened)]}.values())
-        return more[:open_seats]
+        return [hit for hit in once([*chosen, *more]) if hit.piece not in have][:open_seats]
 
     def _search(self, text: str, limits: m.Filter) -> list[int]:
         """Meaning and exact words together, in one call to the engine. Returns piece ids, best first."""

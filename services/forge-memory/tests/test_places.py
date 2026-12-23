@@ -2,8 +2,8 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.read.places import find_place, short_name  # noqa: E402
-from forge_memory.read.sorter import family_names, label  # noqa: E402
+from forge_memory.read.places import find_place, short_name
+from forge_memory.read.sorter import family_names, label
 
 KNOWN = {"Sample State": 1, "Oldtown": 2}
 
@@ -43,3 +43,10 @@ def test_a_short_change_name_is_matched_only_when_one_rule_fits():
 
 def test_the_label_names_place_law_and_kind():
     assert label("Oldtown", "Oldtown Building Rules", "change", "2022-06-02") == "Oldtown | Oldtown Building Rules | change of 2022-06-02"
+
+
+def test_a_rule_whose_name_holds_another_name_never_replaces_it():
+    mains = ["Sample Building Rules, 2017", "Sample Energy Conservation Building Code Rules, 2020", "Sample Building Rules, 2004"]
+    names = family_names(mains, ["Sample Building Rules, 2017 (Amendment)", "Sample Building Rules"])
+    assert names[mains[0]] == names[mains[2]] != names[mains[1]]
+    assert names["Sample Building Rules"] == names["Sample Building Rules, 2017 (Amendment)"] == names[mains[0]]

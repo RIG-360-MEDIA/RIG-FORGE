@@ -56,7 +56,7 @@ class Look:
         self.seen = question
         if self.says and isinstance(self.says[0], Exception):
             raise self.says[0]
-        return {"holds": self.says}
+        return {"looks": [{"says": "", "holds": one} for one in self.says]}
 
 
 def test_a_second_look_drops_what_the_page_does_not_prove():
@@ -79,3 +79,73 @@ def test_the_second_look_sees_the_headings_of_a_table():
     part = gate("3.0 m behind", "| 200 to 300 | 3.0 | 2.0 |", 3)[0]
     look = Look(False)
     assert proven(look, part, "How much behind?") == [] and "Front (m)" in look.seen
+
+
+def test_the_second_look_sees_what_a_line_belongs_to():
+    listed = hit(1, "Septic tanks and soak pits:\n(a) They need a cover.\n(b) Such provisions shall not be located within 15 m of a water source.")
+    look = Look(True)
+    proven(look, gate_of(listed, "At least 15 m away from water.", "Such provisions shall not be located within 15 m of a water source"), "q")
+    assert "Septic tanks and soak pits" in look.seen and ">> (b) Such provisions" in look.seen
+    merged = hit(1, "| Type | Plot (sq.m) | F.A.R | Side (m) |\n|---|---|---|---|\n| Standalone factory | 300 - 500 | 2.0 | 0.9 |\n|  | 501 - 1000 | 3.0 | 1.2 |", kind="table")
+    look = Look(True)
+    proven(look, gate_of(merged, "A standalone factory on 600 sq m has FAR 3.0.", "|  | 501 - 1000 | 3.0 | 1.2 |", "a factory on a plot of 600 sq m"), "q")
+    assert "Standalone factory" in look.seen and ">> |  | 501 - 1000" in look.seen and look.seen.count("| Type |") == 1
+
+
+def gate_of(source, text, words, said=""):
+    good, wrong = check([{"text": text, "words": words, "source": 1}], [source], said)
+    assert not wrong, wrong
+    return good
+
+
+def test_a_long_table_shows_its_headings_and_the_rows_near_the_quoted_one():
+    rows = [f"| {n} to {n + 1} | {n}.5 | {'x' * 60} |" for n in range(10, 60)]
+    look = Look(True)
+    proven(look, gate_of(hit(1, "\n".join(["| Depth (m) | Front (m) | Note |", "|---|---|---|", *rows]), kind="table"), "Front 40.5 m", rows[30]), "q")
+    assert look.seen.count("| Depth (m) |") == 1 and "| 39 to 40 |" in look.seen and "| 11 to 12 |" not in look.seen
+
+
+def test_an_area_column_that_prints_metres_is_read_as_square_metres():
+    rooms = hit(1, "| Room | Minimum width | Minimum Floor area |\n|---|---|---|\n| Kitchen | 1.8m | 5.0m |", kind="table")
+    assert gate_of(rooms, "A kitchen is at least 1.8 m wide and 5.0 sq m.", "| Kitchen | 1.8m | 5.0m |")
+    assert check([{"text": "A kitchen is 1.8 sq m.", "words": "| Kitchen | 1.8m | 5.0m |", "source": 1}], [rooms], "")[0] == []
+
+
+def test_figures_in_words_are_checked_too():
+    fee = hit(1, "Rs 3.00 per sq m with a maximum of Rs 3,000/- and 26% of the room")
+    assert gate_of(fee, "Three rupees per sq m, at most three thousand rupees.", "Rs 3.00 per sq m with a maximum of Rs 3,000/-")
+    assert gate_of(fee, "At most twenty-six percent.", "26% of the room")
+    for wrong in ("At most three hundred rupees.", "At most three lakh rupees.", "At most 3 thousand five hundred rupees."):
+        assert check([{"text": wrong, "words": "Rs 3.00 per sq m with a maximum of Rs 3,000/-", "source": 1}], [fee], "")[0] == []
+
+
+def test_a_rule_in_two_places_of_a_page_is_quoted_as_two_pieces():
+    solar = hit(1, "No new building in the following categories with hot water shall be built without a solar heater:\n(iv) Hotels and lodges\n(v) Houses above 150 sq.m plinth area")
+    words = "No new building in the following categories with hot water shall be built without a solar heater ... (v) Houses above 150 sq.m plinth area"
+    part = gate_of(solar, "A house above 150 sq m with hot water needs a solar heater.", words)[0]
+    assert "Hotels" not in part.shown and part.shown.count(" ... ") == 1
+    look = Look(True)
+    proven(look, [part], "q")
+    assert look.seen.count(">> ") == 2
+    invented = words.replace("(v) Houses above 150", "(v) Houses above 900")
+    assert check([{"text": "A house needs a solar heater.", "words": invented, "source": 1}], [solar], "")[0] == []
+
+
+def test_a_row_copied_without_its_first_bar_is_still_a_row():
+    good, wrong = gate("Your plot needs 2.5 m.", "100 to 200 | 2.5 | 1.5", 3)
+    assert good == [] and "row" in wrong[0]
+    assert gate("For a 250 sq m plot: 3.0 m", "200 to 300 | 3.0", 3)[0]
+
+
+def test_the_year_of_a_paper_needs_no_other_proof():
+    from datetime import date
+
+    change = hit(1, "In rule 9 the figure 3 m is replaced by 4 m.", paper="Sample Rules, 2012: change", dated=date(2024, 11, 7))
+    assert gate_of(change, "Since the 2024 change it is 4 m, before (2012 rules) 3 m.", "In rule 9 the figure 3 m is replaced by 4 m")
+    assert check([{"text": "The 2024 change speaks of it.", "words": "In rule 9 the figure 3 m", "source": 1}], [change], "")[0]
+    assert check([{"text": "The 2019 change says 4 m.", "words": "replaced by 4 m", "source": 1}], [change], "")[0] == []
+
+
+def test_an_answer_never_speaks_of_source_numbers():
+    good, wrong = gate("Source [1] says at least 3 m.", "front setback shall not be less than 3 m", 1)
+    assert good == [] and "never speak of sources" in wrong[0]
