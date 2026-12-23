@@ -31,6 +31,9 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   const field = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const next = useRef(0)
+  // The newest words, also for the microphone, which answers long after it was pressed.
+  const words = useRef('')
+  words.current = text
   const setText = (t: string) => { setWords(t); keepDraft(me, talk, t) }
   useEffect(() => { const had = readDraft(me, talk); if (had) setWords((now) => now || had) }, [me, talk])
   useEffect(() => { if (!canAsk) setAsks(false) }, [canAsk])
@@ -81,7 +84,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {canAsk && <button type="button" className={css.toggle} aria-pressed={asks} aria-label="Just ask" title="Just ask: the job goes on and does not notice" disabled={files.length > 0} onClick={() => { setAsks(!asks); field.current?.focus() }}><MessageCircleQuestion size={16} aria-hidden="true" /><span className="hidden sm:inline">Just ask</span></button>}
       {children}
-      {canHear && <Mic onText={(t) => { setText(`${text}${text && !/\s$/.test(text) ? ' ' : ''}${t}`.slice(0, max)); field.current?.focus() }} onProblem={setProblem} />}
+      {canHear && <Mic onText={(t) => { const had = words.current; setText(`${had}${had && !/\s$/.test(had) ? ' ' : ''}${t}`.slice(0, max)); field.current?.focus() }} onProblem={setProblem} />}
       <button type="submit" className={css.send} disabled={!can} aria-label="Send message"><ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" /></button>
       {problem && <p role="alert" className="w-full pb-1 text-[13px] text-[color:var(--bad)]">{problem}</p>}
       {shot && <ScreenPick picture={shot} onUse={(f) => void add([f], true)} onClose={() => setShot(null)} />}
