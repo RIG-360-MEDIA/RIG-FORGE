@@ -100,7 +100,7 @@ export async function connectWorld() {
   }
   /** Everything the admin asked for, as the worker does it. */
   const check = async (): Promise<number> => { let n = 0; while (await checks.runOne('tool')) n++; return n }
-  const clean = async (): Promise<void> => { await t.q(`DELETE FROM "CoworkerPlugin"`); await t.q(`DELETE FROM "CoworkerCheck"`); await t.q(`DELETE FROM "CoworkerSwitch"`); await t.q(`DELETE FROM "CoworkerSignIn"`); await t.q(`DELETE FROM "CoworkerSignInClient"`); out.hosts.clear(); out.seen.length = 0 }
+  const clean = async (): Promise<void> => { /* Each test has a minute of its own, so "the newest" is never one of the test before. */ clock.ms += 60_000; await t.q(`DELETE FROM "CoworkerPlugin"`); await t.q(`DELETE FROM "CoworkerCheck"`); await t.q(`DELETE FROM "CoworkerSwitch"`); await t.q(`DELETE FROM "CoworkerSignIn"`); await t.q(`DELETE FROM "CoworkerSignInClient"`); out.hosts.clear(); out.seen.length = 0 }
   return { t, q: t.q, db: t.db, clock, now, out, plugins, signIns, signInRun, registry, gate, checks, check, look, view, accepted, job, clean, close: t.close }
 }
 export type ConnectWorld = Awaited<ReturnType<typeof connectWorld>>

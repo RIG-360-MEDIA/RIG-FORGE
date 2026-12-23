@@ -17,12 +17,13 @@ const asha = { orgId: 'firm-a', userId: 'asha' }
 const one = (name: string, firstTask?: string) => ['coworkers.create', { name, does: `Looks after ${name}`, instructions: 'Check twice.', tools: ['web'], ...(firstTask ? { firstTask } : {}) }] as [string, unknown]
 const jobs = async (): Promise<number> => (await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerJob"`))[0]!.n
 
-test('three asked for in one step, one yes, one no: only what was agreed is made, and no first task is started', { skip }, async () => {
+test('three asked for in one step, two yes, one no: only what was agreed is made, and no first task is started', { skip }, async () => {
   const mates = new Mates({ db: t.db })
   let turn = 0
-  const e = await makeWorld(t, () => (turn++ === 0 ? [one('Tenders', 'Look for sewer tenders of this week.'), one('Rates', 'Compare the two rate lists.')] : 'done'), { more: () => ownTools({ db: t.db, mates, notes: null as never, schedules: null as never, skills: null as never }).filter((d) => d.id === 'coworkers') })
+  const e = await makeWorld(t, () => (turn++ === 0 ? [one('Tenders', 'Look for sewer tenders of this week.'), one('Rates', 'Compare the two rate lists.'), one('Letters', 'Draft the reminder letter.')] : 'done'), { more: () => ownTools({ db: t.db, mates, notes: null as never, schedules: null as never, skills: null as never }).filter((d) => d.id === 'coworkers') })
   const j = await e.job('make me two coworkers')
   await e.drain()
+  assert.equal((await e.waiting()).length, 3, 'all three wait together, so the person sees one card')
   let made = 0
   for (let i = 0; i < 3 && (await e.waiting()).length > 0; i++) {
     for (const a of await e.waiting()) {
@@ -35,8 +36,8 @@ test('three asked for in one step, one yes, one no: only what was agreed is made
     await e.drain()
   }
   assert.equal((await e.row(j.jobId)).status, 'done')
-  assert.equal(made, 1)
-  assert.deepEqual((await mates.list(asha)).map((m) => [m.name, m.firstTask]), [['Tenders', 'Look for sewer tenders of this week.']])
+  assert.equal(made, 2)
+  assert.deepEqual((await mates.list(asha)).map((m) => [m.name, m.firstTask]).sort(), [['Letters', 'Draft the reminder letter.'], ['Tenders', 'Look for sewer tenders of this week.']])
   assert.equal(await jobs(), 1, 'only the job that made them')
 })
 
