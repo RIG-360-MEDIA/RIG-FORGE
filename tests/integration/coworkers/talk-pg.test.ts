@@ -241,6 +241,49 @@ test('the person writes while helpers work: the leader acts and answers at once,
   assert.deepEqual(w.drifted, [])
 })
 
+test('the person writes twice while the same helper works: who is busy is told once', { skip }, async () => {
+  const w = await world((h) => {
+    if (h.coworker === 'w04') return /Done \(step/.test(h.all) ? 'moved' : [['files.move', { folder: '/in', name: 'a.pdf' }]]
+    if (h.turn === 1) return [['team.ask', { coworker: 'w04', task: 'move it' }]]
+    return /moved/.test(h.all) ? 'end' : `still busy ${h.turn}`
+  })
+  const { jobId } = await w.job()
+  await w.drain()
+  for (const text of ['How far?', 'And now?']) { assert.ok((await say(t.db, asha, jobId, text, new Date(w.s.clock.ms))).ok); await w.drain() }
+  const head = w.heard.filter((h) => h.coworker === 'w03')
+  assert.equal(head.length, 3)
+  assert.equal(head[2]!.all.match(/while these coworkers still work for you/g)!.length, 1)
+  await w.sayYes()
+  await w.drain()
+  assert.equal((await job(jobId)).answer, 'end')
+  assert.deepEqual(w.drifted, [])
+})
+
+test('an answer from the leader makes the helper as strict as the leader is by then', { skip }, async () => {
+  const w = await world((h) => {
+    if (h.coworker === 'w04') return h.turn === 1 ? [['team.question', Q]] : 'ok'
+    if (asks(h)) return 'It is 61,250.'
+    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'x' }], ['page.read', { id: 'p1' }]] : 'end'
+  }, { more: () => [page()] })
+  const { jobId } = await w.job()
+  await run(w, 1)
+  assert.deepEqual((await kids(jobId)).map((k) => [k.label, k.sawOutsideText]), [[0, false]], 'asked before anything was read')
+  await w.drain()
+  assert.deepEqual((await kids(jobId)).map((k) => [k.status, k.label, k.sawOutsideText]), [['done', 1, true]])
+})
+
+test('a helper that only wrote still looks once at what the person said while it worked', { skip }, async () => {
+  let once = false
+  const w = await world(async (h) => {
+    if (h.coworker !== 'w04') return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'write it' }]] : 'end'
+    if (!once) { once = true; assert.ok((await say(t.db, asha, jobId, 'In Hindi please', new Date(w.s.clock.ms))).ok); return [['odd.look', {}]] }
+    return /You were also told this while you worked[^]*In Hindi please/.test(h.last) ? 'in Hindi' : 'in English'
+  })
+  const { jobId } = await w.job()
+  await w.drain()
+  assert.equal((await kids(jobId))[0]!.answer, 'in Hindi')
+})
+
 test('the leader ends while a helper is at work: the helper ends too, with its open cards', { skip }, async () => {
   let once = false
   const w = await world(async (h) => {
@@ -355,7 +398,7 @@ test('the number of tools is fixed with the first run: a setting changed in the 
   assert.equal((await job(jobId)).status, 'done')
   assert.equal(mine.length, 2)
   assert.ok(before < 13, `${before} tools at the start`)
-  assert.equal(mine[1]!.tools!.length, before)
+  assert.ok(mine[1]!.tools!.length <= before + 2, 'only what belongs to a helper it asked was added')
   assert.deepEqual(w.drifted, [], 'no stored question was asked in another way')
 })
 

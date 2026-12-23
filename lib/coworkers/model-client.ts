@@ -4,14 +4,21 @@
  */
 import { z } from 'zod'
 
+import { tokensOf } from './fold'
 import { ModelFault, type ModelCaller, type ModelMessage } from './model-door'
 import { wireSettings } from './model-settings'
 import { OutboundError, outboundFetch, type OutboundDeps, type OutboundResponse } from './outbound'
+import { beforeRepeats } from './repair'
 
 /** Services give the thinking under one of two names. It is never part of the answer. */
 const thought = { reasoning_content: z.string().nullish(), reasoning: z.string().nullish() }
 const thoughtOf = (m: { reasoning_content?: string | null; reasoning?: string | null } | null | undefined): string => m?.reasoning_content ?? m?.reasoning ?? ''
 const MOST_THOUGHT = 100_000
+/** A long question is read for a while before the first word comes. After that a machine at work never pauses this long. */
+const PACE = { firstMs: 4 * 60_000, nextMs: 120_000 }
+/** How often the growing answer is looked at, and how much of its end. */
+const LOOK_EVERY = 1500
+const LOOK_AT = 12_000
 
 const replySchema = z.object({
   choices: z.array(z.object({
@@ -52,13 +59,43 @@ const chunkSchema = z.object({
   usage: z.object({ prompt_tokens: z.number().int().min(0), completion_tokens: z.number().int().min(0) }).nullish(),
 })
 
-export function fromPieces(text: string): z.infer<typeof replySchema> {
+/** Watches the answer while it comes: one that goes round in circles is ended there, so it does not hold the machine for minutes. */
+export class PieceWatch {
+  private rest = ''
+  private readonly said = { content: '', thinking: '' }
+  private looked = { content: 0, thinking: 0 }
+  circles = false
+
+  see(piece: string): boolean {
+    const lines = (this.rest + piece).split(/\r?\n/)
+    this.rest = lines.pop() ?? ''
+    for (const line of lines) {
+      const data = /^data:\s?(\{.*)$/.exec(line)?.[1]
+      if (!data) continue
+      try {
+        const got = chunkSchema.safeParse(JSON.parse(data))
+        const delta = got.success ? got.data.choices[0]?.delta : null
+        this.said.content += delta?.content ?? ''
+        this.said.thinking += thoughtOf(delta)
+      } catch { /* read again as a whole at the end, where a fault counts */ }
+    }
+    for (const k of ['content', 'thinking'] as const) {
+      if (this.said[k].length - this.looked[k] < LOOK_EVERY) continue
+      this.looked[k] = this.said[k].length
+      if (beforeRepeats(this.said[k].slice(-LOOK_AT)) !== null) this.circles = true
+    }
+    return this.circles
+  }
+}
+
+/** `ended`: we closed the line ourselves, so the last piece may be half and the reason for the end is missing. */
+export function fromPieces(text: string, ended = false): z.infer<typeof replySchema> {
   let content = ''
   let thinking = ''
   let finish: string | null = null
   let usage: { prompt_tokens: number; completion_tokens: number } | null = null
   const calls: Array<{ id: string; function: { name: string; arguments: string } }> = []
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of ended ? text.slice(0, text.lastIndexOf('\n') + 1).split(/\r?\n/) : text.split(/\r?\n/)) {
     const data = /^data:\s?(.*)$/.exec(line)?.[1]?.trim()
     if (!data || data === '[DONE]') continue
     const piece = chunkSchema.parse(JSON.parse(data))
@@ -74,6 +111,8 @@ export function fromPieces(text: string): z.infer<typeof replySchema> {
       call.function.arguments += t.function?.arguments ?? ''
     }
   }
+  // A call that was still being written is left out: the engine must never see half of one.
+  if (ended) return { choices: [{ finish_reason: 'length', message: { content, reasoning_content: thinking } }], usage: usage ?? { prompt_tokens: 0, completion_tokens: tokensOf(content + thinking) } }
   // Ended without saying why it stopped: the line broke in the middle, so nothing of it may be used.
   if (finish === null || !usage) throw new ModelFault('away', 'the answer broke off')
   const whole = [...calls].map((c, i) => ({ id: c?.id || `call${i}`, function: { name: c?.function.name ?? '', arguments: c?.function.arguments ?? '' } }))
@@ -84,6 +123,8 @@ export interface ModelClientConfig {
   /** Finds a stored key by name. Called at the moment of use; the key is never logged or returned. */
   keyFor: (keyRef: string) => Promise<string | null>
   outbound?: OutboundDeps
+  /** For our own machines: how long until the first sign, and at most between two. */
+  pace?: { firstMs: number; nextMs: number }
 }
 
 const FINISH: Record<string, 'stop' | 'length' | 'tool-calls'> = { stop: 'stop', length: 'length', tool_calls: 'tool-calls' }
@@ -104,10 +145,13 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
     if (model.keyRef && !key) throw new ModelFault('failed', 'the key for this model is missing')
     const pieces = model.isPrivate
     const keep = model.settings.thinking?.keep ?? false
+    const watch = pieces ? new PieceWatch() : null
+    const utf8 = new TextDecoder()
     const res = await outboundFetch(
       `${model.address.replace(/\/+$/, '')}/chat/completions`,
       {
-        method: 'POST', signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 10 * 60 * 1000, maxBytes: 20 * 1024 * 1024,
+        method: 'POST', signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 15 * 60 * 1000, maxBytes: 20 * 1024 * 1024,
+        ...(watch ? { pace: cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
         headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({
           model: model.remoteModel, max_tokens: ask.maxOutput, ...wireSettings(model.settings, ask.think), messages: ask.messages.map((m) => toWire(m, keep)),
@@ -119,7 +163,7 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
     ).catch((e: unknown) => { throw e instanceof OutboundError && ['timeout', 'connection-failed', 'not-found'].includes(e.why) ? new ModelFault('away', e.message) : e })
     if (res.status !== 200) throw faultFor(res)
     const text = res.body.toString('utf8')
-    const body = pieces && /^\s*(?:data:|:|event:)/.test(text) ? fromPieces(text) : replySchema.parse(JSON.parse(text))
+    const body = pieces && /^\s*(?:data:|:|event:)/.test(text) ? fromPieces(text, watch?.circles) : replySchema.parse(JSON.parse(text))
     const [choice] = body.choices
     const thinking = keep ? thoughtOf(choice!.message).slice(-MOST_THOUGHT) : ''
     const calls = (choice!.message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, args: c.function.arguments }))
