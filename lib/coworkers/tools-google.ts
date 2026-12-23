@@ -7,6 +7,7 @@ import { all, ANY, list, maybe, T, YES } from './gives'
 import { appeared, inList, LIST_MAX, sameText } from './look-back'
 import { done, email, id, line, listedIn, outside, rows, thing } from './tools-google-kit'
 import { mailTools, type MailExtras } from './tools-mail'
+import { calendarWhen } from './tools-when'
 import { type LookContext, type LookedBack, defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const at = z.iso.datetime({ offset: true }).describe('With the time zone, such as 2027-01-15T10:00:00+05:30')
@@ -61,6 +62,7 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb, x: MailExtras = {}): 
     {
       id: 'calendar', name: 'Calendar', about: 'meetings: see, find a free time, add, invite, move, cancel',
       actions: {
+        when: calendarWhen(g, db, x.now),
         list: defineAction({ returns: list({ id: T, title: T, start: maybe(T), end: maybe(T), location: maybe(T), attendees: list({ email: T, status: ANY }) }), risk: 'R', describe: 'Events in a period.', args: z.strictObject({ ...span, words: z.string().max(100).nullable() }), summary: () => 'Look at your calendar', run: async (a, c) => outside(await g.calendar.list(c, a)) }),
         free: defineAction({
           returns: all({ free: z.array(T), unseen: z.array(T) }),
