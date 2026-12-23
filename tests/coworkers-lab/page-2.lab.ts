@@ -196,15 +196,17 @@ test('"I did it myself" ends a card without doing it; the second model is sent o
   assert.equal(app.sent.length, before, 'nothing went out')
   await page.getByText('You did it yourself').first().waitFor()
 
-  const sent: Array<Record<string, unknown>> = []
-  await page.route('**/api/coworkers/jobs', async (r) => { if (r.request().method() !== 'POST') return r.continue(); sent.push(r.request().postDataJSON() as Record<string, unknown>); await r.fulfill({ status: 409, json: { data: null, error: 'no-such-model' } }) })
+  app.play = () => 'Hello to you.'
+  const start = async (goal: string) => { await page.getByRole('button', { name: 'New job' }).click(); await page.getByLabel('What should get done?').fill(goal); await page.getByRole('button', { name: 'Send message' }).click(); await page.getByLabel('Conversation').getByText('Hello to you.').waitFor() }
   await page.getByRole('button', { name: 'New job' }).click()
   await app.shot(page, '14-new-job')
-  const start = async () => { await page.getByLabel('What should get done?').fill('Hello'); await Promise.all([page.waitForRequest((q) => q.method() === 'POST' && q.url().endsWith('/jobs')), page.getByRole('button', { name: 'Send message' }).click()]) }
-  await start()
+  await start('Say hello')
+  await page.getByRole('button', { name: 'New job' }).click()
   await page.getByLabel('A second model for when it gets stuck').selectOption('paid')
-  await start()
-  assert.deepEqual(sent.map((s) => s.strongModelId ?? null), [null, 'paid'])
+  await start('Say hello twice')
+  const jobs = await app.t.q<{ goal: string; strongModelId: string | null }>(`SELECT "goal","strongModelId" FROM "CoworkerJob" WHERE "goal" LIKE 'Say hello%' ORDER BY "goal"`)
+  assert.deepEqual(jobs.map((j) => j.strongModelId), [null, 'paid'])
+  assert.deepEqual(app.problems, [])
 })
 
 const sumOf = (b: Buffer): number => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1 } return ~c >>> 0 }
