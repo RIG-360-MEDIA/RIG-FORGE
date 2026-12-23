@@ -111,6 +111,7 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/page-not-there|page-not-reached/, 'Search for the page again instead of guessing its address.'],
   [/page-refused|page-not-allowed|robots/, 'This site does not let programs read it. Use another source, or ask the person to open it.'],
   [/page-too-large|too-large|too-big|^too long/, 'Ask for a smaller part.'],
+  [/^no-such-step/, 'Use a step id that stands in this talk, such as t3c0.'],
   [/no-such-|not-found|name-does-not-match|not there/, 'Look it up first and use the exact id and name from the list.'],
   [/not-connected|connect-again|computer-not-connected|key-refused|key-cannot-be-opened|account-not-set/, 'Only the person can connect this. Do the rest, and say what they need to connect.'],
   [/file-changed|changed-meanwhile|changed-since|window-changed|tool-changed/, 'It changed since you looked. Look again, then decide.'],
@@ -201,6 +202,10 @@ export function askedNote(asked: readonly string[], limits: readonly string[], h
   return `Keep in mind. ${helper ? 'Your task' : 'What the person asked, in their words'}${rows.length > 1 ? ' (the newest counts most)' : ''}:\n${list}${limits.length > 0 ? `\n${LIMITS_HEAD}\n${limits.map((l) => `- ${l}`).join('\n')}` : ''}`
 }
 export const LIMITS_HEAD = 'Limits the person set, word for word:'
+
+export const MISSING_ASK = `Before you plan: what is not said, and would change the result?
+Write at most five lines, each with one thing that is missing, and "look up" if your tools can find it or "ask" if only the person knows. Leave out what does not change the result. If nothing is missing, write only: nothing.`
+export const missingNote = (list: string): string => `You noted what is missing:\n${list}\nLook up first what you can look up. Then ask the person at most three questions, all together, each with your own guess, so a yes is enough. Then write the plan.`
 
 export const lastWordsAsk = (why: string): string => `You must stop now. ${REASONS[why] ?? why}
 Write to the person in plain words, at most 120 words: what you did, what you found, what is not done and why, and what they could do next. Do not call a tool. Do not promise anything.`

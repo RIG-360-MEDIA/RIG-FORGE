@@ -182,7 +182,7 @@ test('an open step of the plan goes back twice, then the program writes what is 
   const answer = done(await w.run())
   assert.equal(answer, 'All finished.\n\nNot done:\n- Make the sheet')
   assert.match(w.asks[1]!.last, /1\. \[ \] Read the tender\n2\. \[ \] Make the sheet/)
-  assert.match(w.asks[2]!.last, /1\. \[done\] Read the tender/)
+  assert.match(w.asks[2]!.last, /Finished: 1 Read the tender\./)
   assert.equal(w.asks.length, 5)
   const all = new World((a) => (a.n === 1 ? [['plan.set', { steps: [{ what: 'Read' }] }]] : a.n === 2 ? [['plan.tick', { step: 1, state: 'not-possible', note: 'file is locked' }], ['plan.tick', { step: 7, state: 'done' }]] : 'Could not read it.'))
   assert.equal(done(await all.run()), 'Could not read it.\n\nNot done:\n- Read (file is locked)')
@@ -497,4 +497,65 @@ test('what was cut off at the end was not read, until the coworker reads on', as
   }
   assert.match(((await cut(false)) as { answer: string }).answer, /read 0 of 1 file in full\. Only in part: plan 1\.pdf/)
   assert.equal(((await cut(true)) as { answer: string }).answer, 'Fine.')
+})
+
+// --- a stronger model, what is missing, and the plan in short -----------------------------------------------------------
+
+/** Which of the main questions asked for the stronger model. */
+const strongAt = (w: World): number[] => w.asks.filter((a) => a.key.startsWith('t') && a.ask.strong).map((a) => a.n)
+
+test('the program, not the model, asks for the stronger one: after the same fault twice, once each time', async () => {
+  const w = new World((a) => (a.n <= 3 ? [['files.read', { id: '1' }]] : 'Could not read it.'), () => { throw new Error('locked') })
+  assert.equal((await w.run()).state, 'done')
+  assert.deepEqual(strongAt(w), [3, 4], 'after the second and the third time, not after the first')
+  await w.run()
+})
+
+test('and for a plan of more than seven steps, and when the second look says no twice', async () => {
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => ({ what: `Step ${i + 1}`, state: 'done' }))
+  for (const [n, want] of [[7, []], [8, [2]]] as Array<[number, number[]]>) {
+    const w = new World((a) => (a.n === 1 ? [['plan.set', { steps: steps(n) }]] : 'Done.'))
+    await w.run()
+    assert.deepEqual(strongAt(w), want, `${n} steps`)
+  }
+  const asks: ModelAsk[] = []
+  const r = await runEngine({ instructions: 'x', goal: 'mail', tools: TOOLS }, {
+    askModel: async (key, ask) => {
+      asks.push(ask)
+      const n = asks.length
+      return { ok: true, modelId: 'm', nearLimit: false, reply: { text: n > 4 ? 'I could not send it.' : '', toolCalls: n > 4 ? [] : [{ id: 'x', name: 'mail__send', args: JSON.stringify({ id: `${key}` }) }], finish: 'stop', tokensIn: 1, tokensOut: 1 } }
+    },
+    act: async (key) => ({ status: 'refused', actionId: key, why: 'does-not-fit', message: 'No.' }) as GateAnswer,
+  })
+  assert.equal(r.state, 'done')
+  assert.deepEqual(asks.map((a, i) => (a.strong ? i + 1 : 0)).filter(Boolean), [3, 5])
+})
+
+test('before a plan the person will see, the model is asked once what is missing; "nothing" adds no words', async () => {
+  const w = new World((a) => (a.key === 'g1' ? '- plot size: ask\n- rate of steel: look up' : 'Here is the plan.'), undefined, { planFirst: true })
+  await w.run()
+  assert.equal(w.asks[0]!.key, 'g1')
+  assert.deepEqual(w.asks[0]!.ask.tools, [], 'a question in passing: nothing can be done with it')
+  assert.match(w.asks[0]!.last, /what is not said, and would change the result/)
+  assert.match(w.asks[1]!.all, /You noted what is missing:\n- plot size: ask\n- rate of steel: look up\nLook up first/)
+  await w.run()
+  for (const said of ['Nothing.', 'nothing', '']) {
+    const v = new World((a) => (a.key === 'g1' ? said : 'Here is the plan.'), undefined, { planFirst: true })
+    await v.run()
+    assert.doesNotMatch(v.asks[1]!.all, /You noted what is missing/)
+  }
+  const plain = new World(() => 'Fine.')
+  await plain.run()
+  assert.equal(plain.asks[0]!.key, 't1')
+  const away = new World((a) => (a.key === 'g1' ? 'away!' : 'x'), undefined, { planFirst: true })
+  assert.deepEqual(await away.run(), { state: 'later', why: 'model-away' })
+})
+
+test('a long plan is shown in short: what is finished in a line, the next seven in full', async () => {
+  const steps = Array.from({ length: 12 }, (_, i) => ({ what: `Do part ${i + 1}`, check: `part ${i + 1} is right`, ...(i < 2 ? { state: 'done' } : i === 2 ? { state: 'not-possible' } : i === 3 ? { state: 'doing' } : {}) }))
+  const w = new World((a) => (a.n === 1 ? [['plan.set', { steps }]] : 'So far.'))
+  await w.run()
+  const note = w.asks[1]!.last
+  assert.match(note, /Your plan now:\nFinished: 1 Do part 1; 2 Do part 2; 3 Do part 3 \(not possible\)\.\n4\. \[doing\] Do part 4; check: part 4 is right\n5\. \[ \] Do part 5[^]*\n10\. \[ \] Do part 10; check: part 10 is right\n\(2 more steps follow, up to 12\.\)\nMark a step/)
+  assert.doesNotMatch(note, /Do part 11|\[done\]/)
 })

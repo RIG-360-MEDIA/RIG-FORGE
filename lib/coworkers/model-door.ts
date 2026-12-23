@@ -26,7 +26,7 @@ const message = z.discriminatedUnion('role', [
 const tool = z.object({ name: z.string().regex(/^[\w-]{1,64}$/), description: z.string().max(4000), parameters: z.record(z.string(), z.unknown()) }).strict()
 const hasPicture = (m: z.infer<typeof message>): boolean => m.role === 'user' && m.image !== undefined
 const askSchema = z
-  .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000), think: z.enum(THINK).default('normal') })
+  .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000), think: z.enum(THINK).default('normal'), /** The job is stuck: the stronger model may answer this one, if the person allowed one. */ strong: z.boolean().optional() })
   .strict()
   .refine((a) => a.messages.filter(hasPicture).length <= 1, 'one picture at a time')
 
@@ -134,6 +134,8 @@ interface Admitted {
   model: ModelRow
   job: JobRow
   nearLimit: boolean
+  /** The stronger model, asked once. Its faults never count for the job's own model. */
+  strong: boolean
 }
 
 export class ModelDoor {
@@ -150,6 +152,10 @@ export class ModelDoor {
     const parsed = askSchema.safeParse(input)
     if (!parsed.success || !/^[\w.:-]{1,200}$/.test(String(requestKey))) return no('bad-request')
 
+    if (parsed.data.strong) {
+      const helped = await this.askStrong(t.claims, requestKey, parsed.data, kind, outer)
+      if (helped) return helped
+    }
     const first = await this.admit(t.claims, requestKey, parsed.data, null)
     if (!('callId' in first)) return first
     const answer = await this.run(first, parsed.data, kind, outer)
@@ -162,10 +168,18 @@ export class ModelDoor {
     return moved.why === 'model-away' ? moved : answer
   }
 
-  private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null): Promise<Admitted | DoorAnswer> {
+  /** Null when there is no stronger model for this, or it did not answer: then the job's own model does it, as always. */
+  private async askStrong(c: TicketClaims, requestKey: string, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer | null> {
+    const a = await this.admit(c, requestKey, ask, null, true)
+    if (!('callId' in a)) return a.ok ? a : null
+    const said = await this.run(a, ask, kind, outer)
+    return said.ok || said.why === 'job-not-active' ? said : null
+  }
+
+  private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null, strong = false): Promise<Admitted | DoorAnswer> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
-      const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null }) | null
+      const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null; strongModelId?: string | null }) | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
       if (!ACTIVE.includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
@@ -184,7 +198,7 @@ export class ModelDoor {
       if (seen?.status === 'running') return no('still-running')
 
       const sees = ask.messages.some(hasPicture)
-      const wanted = failed ? failed.backupId : sees ? await seeingModel(q, c.orgId, job.modelId ?? '') : job.modelId
+      const wanted = strong ? job.strongModelId : failed ? failed.backupId : sees ? await seeingModel(q, c.orgId, job.modelId ?? '') : job.modelId
       if (!wanted) return no(sees ? 'no-model-for-pictures' : 'no-model-chosen')
       const model = await findModel(q, c.orgId, wanted)
       if (!model) return no('model-not-available')
@@ -193,7 +207,7 @@ export class ModelDoor {
       const why = refusalFor(job, model, ask, failed)
       if (why) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: ${why}` }, now)
-        if (why === 'too-long') await q(
+        if (why === 'too-long' && !strong) await q(
           `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reason","reservedMicros","costMicros","createdAt","finishedAt")
            VALUES ($1,$2,$3,$4,$5,$6,$7,'failed','too-long',0,0,$8::timestamptz,$8::timestamptz)
            ON CONFLICT ("organizationId","jobId","requestKey","modelId") DO UPDATE SET "reason" = 'too-long' WHERE "CoworkerModelCall"."status" = 'failed'`,
@@ -219,8 +233,8 @@ export class ModelDoor {
          VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz)`,
         callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
       )
-      await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : ''}`, contentHash: requestHash }, now)
-      return { callId, maxOutput, model, job, nearLimit: money.near }
+      await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : strong ? ', the stronger one' : ''}`, contentHash: requestHash }, now)
+      return { callId, maxOutput, model, job, nearLimit: money.near, strong }
     })
   }
 
@@ -243,7 +257,7 @@ export class ModelDoor {
       }
       const kindOf = faultOf(e)
       // Never sent, or turned away for its length: free. Sent and failed: we cannot know, so the full amount stays counted.
-      await this.settle(a, 'failed', sent && kindOf !== 'too-long' ? null : BigInt(0), null, kindOf === 'too-long' ? 'too-long' : e instanceof Error ? e.name : 'error')
+      await this.settle(a, 'failed', sent && kindOf !== 'too-long' ? null : BigInt(0), null, kindOf === 'too-long' ? (a.strong ? 'stronger-too-long' : 'too-long') : e instanceof Error ? e.name : 'error')
       return no(kindOf === 'too-long' ? 'too-long' : kindOf === 'away' ? 'model-away' : 'model-failed')
     }
     await this.settle(a, 'done', costOf(a.model, reply.tokensIn, reply.tokensOut), reply, null)

@@ -17,7 +17,7 @@ import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from '.
 import { OPEN_TOOL, ToolShelf, type Shelf } from './tool-shelf'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
-import { askedNote, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, partEnd, personsWords, readable, REASONS, shownFor, sortedJson, stamp, toModelName, helperAsks, stillWorking, youAnswered } from './words'
+import { askedNote, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, MISSING_ASK, missingNote, ownLastWords, partEnd, personsWords, readable, REASONS, shownFor, sortedJson, stamp, toModelName, helperAsks, stillWorking, youAnswered } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -50,6 +50,8 @@ export interface EngineInput {
   /** What the job's model can read at once. Fixed for the whole job. */
   contextTokens?: number
   maxTurns?: number
+  /** The person wants to see the plan first. */
+  planFirst?: boolean
   /** Names of values the asking coworker wants back one by one. */
   give?: readonly string[]
 }
@@ -95,6 +97,8 @@ const EMPTY_LIMIT = 2
 const MAX_CHECKS = 2
 const MAX_PIECES = 4
 const SIDE_BY_SIDE = 4
+/** Longer plans are where small models lose the thread. */
+const LONG_PLAN = 7
 /** Less than this for the talk itself, and no work is possible. */
 const LEAST_ROOM = 2_500
 /** The time is told again when this much has passed since it was last told. */
@@ -161,6 +165,9 @@ class Run {
   private toldBusy = ''
   /** How hard to think next: deep at the start, after the person wrote and at the last look, less when an answer was cut off. */
   private think: Think = 'deep'
+  /** Stuck: the next answer may come from the stronger model. Decided here, because a weak model misjudges when it needs one. */
+  private strong = false
+  private unfit = 0
 
   constructor(private readonly input: EngineInput, private readonly doors: EngineDoors) {
     this.byName = new Map(input.tools.map((t) => [toModelName(t.gateName), t]))
@@ -223,10 +230,20 @@ class Run {
   async go(): Promise<EngineResult> {
     if (this.room.most - this.fixed < LEAST_ROOM) return { state: 'blocked', why: 'too-long-for-model', message: 'This is too long for the chosen model. Choose a model that can read more, or put the long text in a file.' }
     if (this.input.from !== 'coworker') await this.learn('w0', this.input.goal)
+    if (this.input.planFirst) await this.whatIsMissing()
     for (let turn = 1; ; turn++) {
       const end = await this.turn(turn)
       if (end) return end
     }
+  }
+
+  /** Once, before a plan the person will see: what is not said and would change the result. Asked by the program, because no model does it by itself. */
+  private async whatIsMissing(): Promise<void> {
+    const said = await this.doors.askModel('g1', { messages: [...this.head.map((l) => l.m), { role: 'user', text: MISSING_ASK }], tools: [], maxOutput: 800, think: 'normal' })
+    if (!said.ok && said.why === 'model-away') throw new ModelAway()
+    const list = said.ok ? tidyReply(said.reply, [], this.given).text.trim() : ''
+    if (list === '' || /^\W*nothing\b/i.test(list)) return
+    this.forge(missingNote(middle(list, 2000)))
   }
 
   private async turn(turn: number): Promise<EngineResult | null> {
@@ -257,8 +274,9 @@ class Run {
   private async askModel(key: string): Promise<DoorAnswer> {
     const words = this.note()
     const note = words ? [{ role: 'user' as const, text: words }] : []
-    const said = await this.doors.askModel(key, { messages: [...this.talk(), ...note], tools: this.tools, maxOutput: this.answerRoom, think: this.think })
+    const said = await this.doors.askModel(key, { messages: [...this.talk(), ...note], tools: this.tools, maxOutput: this.answerRoom, think: this.think, ...(this.strong ? { strong: true } : {}) })
     this.think = 'normal'
+    this.strong = false
     const guess = this.room.fixed + talkSize(this.lines)
     // A count far below the guess is most likely only the part that was not in the model's own memory.
     if (said.ok && guess > 1000 && said.reply.tokensIn > guess * 0.6) this.scale = Math.min(3, Math.max(0.85, said.reply.tokensIn / guess))
@@ -518,7 +536,8 @@ class Run {
       note: () => {
         if (answer.status === 'done') this.count(tool, call.id, args, answer)
         this.steps.push({ step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: answer.status, about: middle(about, 160), why: 'why' in answer ? answer.why : null })
-        if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick') } return null }
+        if (answer.status === 'refused' && answer.why === 'does-not-fit' && ++this.unfit % 2 === 0) this.strong = true
+        if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick'); if (action === 'set' && (this.plan?.steps.length ?? 0) > LONG_PLAN) this.strong = true } return null }
         return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done')
       },
     }
@@ -537,6 +556,7 @@ class Run {
   /** Puts a result into the talk, in the order asked, with a hint and the time when there is a reason for them. */
   private take(o: StepOut): void {
     const hint = o.note?.() ?? null
+    if (hint) this.strong = true
     const time = o.at ? this.timeNote(new Date(o.at)) : ''
     this.push({ ...o.line, m: { ...o.line.m, text: `${o.line.m.text}${hint ? `\n\n${hint}` : ''}${time}` } as ModelMessage })
   }
@@ -582,6 +602,7 @@ class Run {
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.assumed)) this.assumed = [...new Set([...this.assumed, ...(got.result.assumed as Array<{ question: string; guess: string }>).map((x) => `${x.question} → ${x.guess}`)])]
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.did)) this.steps.push(...(got.result.did as Step[]).map((d) => ({ ...d, step })))
       if (got.status === 'done') this.cover.take(got.cover, step)
+      if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.sources)) this.shelf.need('results.read', 'results.find')
       const text = describe(got, { step, gateName: 'team.collect', parameters: {}, canRead: this.canRead, shown: this.shown })
       this.push({ m: { role: 'user', text: `A coworker you asked has finished.\n${text}${'at' in got && got.at ? this.timeNote(new Date(got.at)) : ''}` }, step, tool: 'team.collect' })
     }

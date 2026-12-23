@@ -1,32 +1,44 @@
 /** Lets a coworker read again what a step of this same job brought, in parts, instead of doing the step twice. */
 import { z } from 'zod'
 
-import type { CoworkerDb } from './db'
+import type { CoworkerDb, Query } from './db'
 import { LABELS } from './labels'
 import { all, list, maybe, N, T } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { partEnd, readable, SHOWN_CHARS } from './words'
 
-const step = z.string().regex(/^t\d{1,4}[ch]\d{1,2}$/).describe('Step id, such as t3c0')
+/** `t3h0:t4c0` is step t4c0 of the coworker whose result came as t3h0. */
+const step = z.string().regex(/^(?:t\d{1,4}h\d{1,2}:)?t\d{1,4}[ch]\d{1,2}$/).describe('Step id, such as t3c0. For what a coworker you asked has read: the step of its result first, such as t3h0:t4c0')
 const AROUND = 220
 const MOST_PLACES = 12
 
+/** What a finished step of this job brought, or of a coworker this job asked. Never of any other job. */
+export async function storedResult(q: Query, orgId: string, jobId: string, id: string): Promise<{ result: unknown; label: number; outside: boolean } | null> {
+  const find = async (job: string, key: string): Promise<{ result: unknown; label: number; outside: boolean } | null> => (await q<{ result: unknown; label: number; outside: boolean }>(
+    `SELECT a."result", j."label", j."sawOutsideText" AS outside FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+     WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3 AND a."status" = 'done'`, orgId, job, key))[0] ?? null
+  const [first, inner] = id.split(':') as [string, string | undefined]
+  if (inner === undefined) return find(jobId, first)
+  const [helper] = await q<{ id: string }>(
+    `SELECT c."id" FROM "CoworkerAction" a JOIN "CoworkerJob" c ON c."organizationId" = a."organizationId" AND c."id" = a."args"->>'jobId' AND c."parentJobId" = a."jobId"
+     WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3 AND a."tool" = 'team' AND a."action" = 'collect' AND a."status" = 'done'`, orgId, jobId, first)
+  return helper ? find(helper.id, inner) : null
+}
+
 export function resultTools(db: CoworkerDb): ToolDef[] {
-  const load = async (ctx: ToolContext, id: string): Promise<{ text: string; rest: Pick<ToolOutcome, 'label' | 'outsideText'> }> => {
-    const [row] = await db.tx((q) => q<{ result: unknown; label: number; outside: boolean }>(
-      `SELECT a."result", j."label", j."sawOutsideText" AS outside FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
-       WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3 AND a."status" = 'done'`, ctx.orgId, ctx.jobId, id))
+  const load = async (ctx: ToolContext, id: string): Promise<{ text: string; rest: Pick<ToolOutcome, 'label' | 'outsideText'> }> => db.tx(async (q) => {
+    const row = await storedResult(q, ctx.orgId, ctx.jobId, id)
     if (!row) throw new NotDoneError('no-such-step')
-    // The job already carries the strictest label of everything in it.
+    // The job already carries the strictest label of everything in it, a helper's too.
     return { text: readable(row.result), rest: { label: LABELS[row.label] ?? 'private', outsideText: row.outside } }
-  }
+  })
   return [{
     id: 'results', name: 'Earlier results', about: 'read an earlier long result again',
     actions: {
       read: defineAction({
         returns: all({ text: T, from: N, next: maybe(N), size: N }),
         risk: 'R', args: z.strictObject({ step, from: z.number().int().min(0).max(5_000_000).optional().describe('Start at this character') }),
-        describe: 'Read again what an earlier step of this job brought, or its next part.',
+        describe: 'Read again what an earlier step of this job brought, or its next part. Also what a coworker you asked has read.',
         summary: (a) => `Read step ${a.step} again${a.from ? ` from ${a.from}` : ''}`,
         run: async (a, ctx) => {
           const { text, rest } = await load(ctx, a.step)

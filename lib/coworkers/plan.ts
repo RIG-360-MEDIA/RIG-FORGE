@@ -42,9 +42,19 @@ export const openSteps = (plan: Plan | null): string[] => (plan?.steps ?? []).fi
 export const impossibleSteps = (plan: Plan | null): string[] => (plan?.steps ?? []).filter((s) => s.state === 'not-possible').map((s) => (s.note ? `${s.what} (${s.note})` : s.what))
 
 const MARK: Record<PlanStep['state'], string> = { open: ' ', doing: 'doing', done: 'done', 'not-possible': 'not possible' }
-/** Shown to the model at every step, always last, so the talk before it stays still. */
-export const planNote = (plan: Plan): string =>
-  `Your plan now:\n${plan.steps.map((s, i) => `${i + 1}. [${MARK[s.state]}] ${s.what}${s.who ? ` (${s.who})` : ''}${s.note ? `: ${s.note}` : s.check && s.state !== 'done' ? `; check: ${s.check}` : ''}`).join('\n')}\nMark a step with plan__tick when it changes, together with your next call. If the plan no longer fits, write a new one with plan__set and say why.`
+/** A long list is not followed, by small models least of all. */
+const OPEN_SHOWN = 7
+const SHORT = 50
+const finished = (s: PlanStep): boolean => s.state === 'done' || s.state === 'not-possible'
+/** Shown to the model at every step, always last, so the talk before it stays still. The next steps in full, the finished ones in a line. */
+export function planNote(plan: Plan): string {
+  const rows = plan.steps.map((s, i) => ({ s, no: i + 1 }))
+  const open = rows.filter((r) => !finished(r.s))
+  const closed = rows.filter((r) => finished(r.s)).map((r) => `${r.no} ${r.s.what.length > SHORT ? `${r.s.what.slice(0, SHORT)}…` : r.s.what}${r.s.state === 'done' ? '' : ' (not possible)'}${r.s.note ? `: ${r.s.note}` : ''}`)
+  const line = ({ s, no }: { s: PlanStep; no: number }): string => `${no}. [${MARK[s.state]}] ${s.what}${s.who ? ` (${s.who})` : ''}${s.note ? `: ${s.note}` : s.check ? `; check: ${s.check}` : ''}`
+  return `Your plan now:\n${[...(closed.length > 0 ? [`Finished: ${closed.join('; ')}.`] : []), ...open.slice(0, OPEN_SHOWN).map(line), ...(open.length > OPEN_SHOWN ? [`(${open.length - OPEN_SHOWN} more steps follow, up to ${plan.steps.length}.)`] : [])].join('\n')}
+Mark a step with plan__tick when it changes, together with your next call. If the plan no longer fits, write a new one with plan__set and say why.`
+}
 
 /** What the new plan holds that the person has not agreed to. */
 export const newInPlan = (agreed: Plan | null, next: Plan): boolean => {

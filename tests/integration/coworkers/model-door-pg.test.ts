@@ -300,3 +300,35 @@ test('money: helpers spend from the job that asked, not on top of it', { skip },
   assert.equal(why(await w.ask(kids[0]!, 'z')), 'model-away', "the job's own limit covers its helpers: one more fits")
   assert.equal(why(await w.ask(kids[1]!, 'z')), 'money-limit')
 })
+
+test('the stronger model: only when asked for, only when the person allowed one, and never in place of a rule', { skip }, async () => {
+  const w = await world({ mode: (m) => (m.id === 'strong-bad' ? 'fail' : 'ok') })
+  await w.add('strong', { workAllowed: true, paidNoTraining: true })
+  await w.add('strong-bad', { workAllowed: true, paidNoTraining: true })
+  await w.add('strong-small', { workAllowed: true, paidNoTraining: true, contextTokens: 1000 })
+  const strong = { strong: true }
+  const job = async (model: string | null, label = 0) => { const j = await w.job('qwen', label); await t.q(`UPDATE "CoworkerJob" SET "strongModelId" = $2 WHERE "id" = $1`, j.jobId, model); return j }
+
+  const j = await job('strong')
+  assert.equal(why(await w.ask(j, 'k1', 'hi')), 'ok:qwen', 'not asked for')
+  assert.equal(why(await w.ask(j, 'k2', 'hi', strong)), 'ok:strong')
+  const before = w.got.length
+  assert.equal(why(await w.ask(j, 'k2', 'hi', strong)), 'ok:strong')
+  assert.equal(w.got.length, before, 'a second run gets the stored answer')
+  assert.equal(why(await w.ask(await job(null), 'k', 'hi', strong)), 'ok:qwen', 'the person allowed none')
+
+  const secret = await job('strong', 2)
+  assert.equal(why(await w.ask(secret, 'k', 'SECRET-WORDS', strong)), 'ok:qwen', 'private content stays on our own machines')
+  assert.equal(w.got.filter((g) => g.model === 'strong' && g.text.includes('SECRET-WORDS')).length, 0)
+
+  const bad = await job('strong-bad')
+  assert.equal(why(await w.ask(bad, 'k', 'hi', strong)), 'ok:qwen', 'a fault of the stronger one is not a fault of the job')
+  const n = w.got.length
+  assert.equal(why(await w.ask(bad, 'k', 'hi', strong)), 'ok:qwen')
+  assert.equal(w.got.length, n, 'the answer that was given stays the answer')
+
+  const small = await job('strong-small')
+  assert.equal(why(await w.ask(small, 'k', 'long '.repeat(3000), strong)), 'ok:qwen', 'too long for that one only')
+  await w.budget('job', 1)
+  assert.equal(why(await w.ask(await job('strong'), 'k', 'hi', strong)), 'ok:qwen', 'no money for it: the own, free model goes on')
+})
