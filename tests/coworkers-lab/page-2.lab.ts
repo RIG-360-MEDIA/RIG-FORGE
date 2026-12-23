@@ -37,7 +37,7 @@ test('a question, then the plan, then the team at work, then a card with its war
     if (/stopped to ask you something/.test(last)) return 'With GST.'
     if (turn === 0) return { use: [['person.ask', { questions: [{ question: 'Which building is the door for?', choices: [{ choice: 'Lake House', means: 'The opening is 900 x 2100 mm', best: true }, { choice: 'Hill School', means: 'The opening must be measured first' }, 'Both'] }], why: 'The size of the opening depends on it.' }]] }
     if (turn === 1) return { use: [['plan.set', { steps: [{ what: 'Find makers of two-hour doors and their prices', who: 'w03', check: 'each price has its page' }, { what: 'Pick the best one under 5,000 rupees' }, { what: 'Ask them for an offer', who: 'w08', check: 'the client is not named' }], needsYes: ['the email to the supplier'], why: null }]] }
-    if (turn === 2) return { text: 'Research looks for the doors while Email and calendar prepares the letter.', use: [['team.ask', { coworker: 'w03', task: 'Find makers of two-hour fire doors, 900 x 2100 mm, and what they cost.' }], ['team.ask', { coworker: 'w08', task: 'Write a short letter asking the best supplier for an offer.' }]] }
+    if (turn === 2) return { text: 'Research looks for the doors while Email and calendar prepares the letter.', use: [['team.ask', { why: 'much-reading', coworker: 'w03', task: 'Find makers of two-hour fire doors, 900 x 2100 mm, and what they cost.' }], ['team.ask', { why: 'its-own-tools', coworker: 'w08', task: 'Write a short letter asking the best supplier for an offer.' }]] }
     if (!/"state":"done"|step 3|All 3/i.test(last) && turn === 4) return { use: [['plan.tick', { step: 1, state: 'done', note: 'Sharma & Sons, Rs. 4,850' }], ['plan.tick', { step: 2, state: 'done' }], ['plan.tick', { step: 3, state: 'done', note: 'sent to sales@doors.example' }]] }
     return 'Sharma & Sons ask Rs. 4,850 for a two-hour door. I have asked them for an offer.'
   }
@@ -180,23 +180,15 @@ test('a question answered in own words, help with something, a message taken bac
 
 test('"I did it myself" ends a card without doing it; the second model is sent only when picked', { skip, timeout: 300_000 }, async () => {
   app.look = { fit: 'fits', why: '' }
-  app.play = ({ turn, all }) => (turn === 0 ? { use: [['mail.send', LETTER]] } : /The person did this themselves/.test(all) ? 'Good, then it is done.' : 'Not heard.')
+  const offer = { ...LETTER, text: 'Hello,\n\nWe can pay Rs. 7,50,000 for doors of 900 mm. This stands until 3 March 2027.\n\nThank you,\nAsha' }
+  app.play = ({ turn, all }) => (turn === 0 ? { use: [['mail.send', offer]] } : /The person did this themselves/.test(all) ? 'Good, then it is done.' : 'Not heard.')
   const { page } = await app.signIn('asha')
-  await app.begin(page, 'Write to sales@doors.example about the door.', 'Email and calendar')
+  await app.begin(page, 'Write to sales@doors.example about the 900 mm door.', 'Email and calendar')
   const card = page.getByRole('region', { name: 'Needs your OK' })
   await card.waitFor()
-  // The engine will name figures it finds nowhere. Until then there is no line; the page is shown one here.
-  assert.equal(await card.getByText('Not found in anything read').count(), 0)
-  await page.route(/coworkers\/jobs\/[^/]+$/, async (r) => {
-    const res = await r.fetch()
-    const body = (await res.json()) as { data: { waiting: object[] } }
-    await r.fulfill({ response: res, json: { ...body, data: { ...body.data, waiting: body.data.waiting.map((w) => ({ ...w, nowhere: ['12 lakh', '900 x 2100'] })) } } })
-  })
-  await page.reload()
-  await page.getByRole('navigation', { name: 'Jobs' }).getByText('Write to sales@doors.example').click()
-  await card.getByText('Not found in anything read for this job: 12 lakh, 900 x 2100. Check them.').waitFor()
+  // The program compares the letter with everything read and written: these two stand nowhere, 900 the person wrote.
+  await card.getByText('Not found in anything read: 7,50,000, 3 March 2027. Check them.').waitFor()
   await app.shot(page, '12-figures-from-nowhere', { at: card })
-  await page.unroute(/coworkers\/jobs\/[^/]+$/)
   const before = app.sent.length
   await card.getByRole('button', { name: 'I did it myself' }).click()
   await page.getByLabel('Conversation').getByText('Good, then it is done.').waitFor()

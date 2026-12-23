@@ -11,7 +11,7 @@ import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import { appendRecord, cutText } from './record'
-import { lookAsk, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
+import { lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
@@ -76,6 +76,7 @@ export interface JobRow {
   maxSteps: number
   deadlineAt: Date
   planFirst?: 'asked' | 'agreed' | null
+  leaseUntil?: Date | null
 }
 
 export interface ActionRow {
@@ -105,6 +106,8 @@ export interface ActionRow {
   words?: string | null
   fit?: Fit | null
   fitWhy?: string | null
+  /** Figures and dates in it that stand in nothing that was read or that the person wrote. */
+  nowhere?: string[]
   createdAt?: Date
   finishedAt?: Date | null
 }
@@ -179,7 +182,8 @@ export class Gate {
     const looked = await this.lookFirst(t.claims, req, def, parsed.data)
     // Stopped while it was being looked at: nothing is stored, so another run can still have it looked at properly.
     if (looked && req.signal?.aborted) return refusal(null, 'stopped', 'The job was stopped.')
-    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked))
+    const nowhere = await this.nowhereFirst(t.claims, req, def, parsed.data)
+    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked, nowhere))
     if ('answer' in step) return step.answer
     return this.run(step.action, step.job, def, false, req.signal)
   }
@@ -200,9 +204,18 @@ export class Gate {
     return readLook(await second.ask(c, `fits:${req.requestKey}`, ask, req.signal).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' })), whole)
   }
 
+  /** Read outside the lock too: a long job has much to look through. */
+  private async nowhereFirst(c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<string[]> {
+    if (!hasEffect(def.risk) || def.waitsForAnswer || def.refuse?.(args)) return []
+    return this.cfg.db.tx(async (q) => {
+      const [root] = await q<{ id: string }>(`${JOB_FAMILY} SELECT r."id" FROM root r JOIN "CoworkerJob" j ON j."id" = $2 AND j."organizationId" = $1 AND j."userId" = $3`, c.orgId, c.jobId, c.userId)
+      return root ? nowhereIn(q, c.orgId, root.id, args, new Date(this.now())) : []
+    })
+  }
+
   /** Stores and records the decision. Returns the action to run now, or the answer. */
   private async admit(
-    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null,
+    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null, nowhere: readonly string[],
   ): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow }> {
     const now = new Date(this.now())
     const job = await lockJob(q, c.orgId, c.jobId)
@@ -224,7 +237,7 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? decide({
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -242,7 +255,7 @@ export class Gate {
     const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
-      summary: def.summary(args), status, reason: decision.why, now, looked,
+      summary: def.summary(args), status, reason: decision.why, now, looked, nowhere,
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
@@ -394,7 +407,7 @@ export class Gate {
     for (const o of open) {
       const one = this.cfg.db.tx(async (q) => {
         const now = new Date(this.now())
-        await lockJob(q, orgId, o.jobId)
+        const job = await lockJob(q, orgId, o.jobId)
         const a = await lockAction(q, orgId, o.id)
         if (!a) return
         const overdue = (a.status === 'waiting' || a.status === 'approved') && a.expiresAt !== null && now >= a.expiresAt
@@ -405,6 +418,10 @@ export class Gate {
         // Nobody answered the helper: it goes on with its own guess.
         await setStatus(q, a, guess ? 'done' : to, guess ? 'no-answer' : overdue ? 'expired' : 'interrupted', now, guess ? NO_ANSWER : null)
         if (to === 'unsure') await this.planLook(q, a, now)
+        // The clean-up may come before the job is taken up again. A read is then simply done again, as in closeInterrupted; not
+        // while somebody works on the job, because the coworker may have been told already.
+        const alone = job?.status !== 'working' || !job.leaseUntil || job.leaseUntil <= now
+        if (lost && a.risk === 'R' && !a.approvedBy && alone) await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
         await appendRecord(q, { orgId, event: to, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: a.summary, contentHash: a.hash }, now)
         count[to] += 1
       })
@@ -661,15 +678,15 @@ export async function setStatus(q: Query, a: Pick<ActionRow, 'organizationId' | 
 
 interface NewAction {
   orgId: string; jobId: string; requestKey: string; tool: string; action: string; risk: Risk; args: unknown; hash: string
-  summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date; looked: Looked | null
+  summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date; looked: Looked | null; nowhere: readonly string[]
 }
 
 async function insertAction(q: Query, a: NewAction): Promise<ActionRow> {
   const [row] = await q<ActionRow>(
-    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19) RETURNING *`,
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy","nowhere")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19,$20::text[]) RETURNING *`,
     randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, cutText(a.summary, 2000), a.status, a.reason,
-    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null,
+    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null, a.nowhere,
   )
   if (!row) throw new Error('action was not stored')
   return row
@@ -688,11 +705,27 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
   }
 }
 
+/**
+ * The person said no to exactly this, and has written nothing since. The same card a second time is how people end up
+ * pressing yes, so code keeps it away, whatever the model tries. A new message from them opens the way again, and so does
+ * a no with words ("first put the date in the file") once something was made or changed after it: then it is asked again,
+ * marked as a repeat.
+ */
+async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
+  const rows = await q(
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND a."args" = $5::jsonb
+       AND a."status" = 'rejected' AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
+       AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) LIMIT 1`,
+    job.organizationId, job.id, tool, action, JSON.stringify(args),
+  )
+  return rows.length > 0
+}
+
 /** Same tool, action and details anywhere in this job or its helpers, unless it certainly did not happen. */
 async function askedBefore(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
   const rows = await q(
     `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND "args" = $5::jsonb
-       AND "status" IN ('waiting','approved','running','done','unsure') LIMIT 1`,
+       AND "status" IN ('waiting','approved','running','done','unsure','rejected') LIMIT 1`,
     job.organizationId, job.id, tool, action, JSON.stringify(args),
   )
   return rows.length > 0

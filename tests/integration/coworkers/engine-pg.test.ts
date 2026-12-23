@@ -200,7 +200,7 @@ test('helpers inherit strictness, cannot multiply without end, and forbidden one
   await w.drain()
   assert.equal((await w.row(deep.jobId)).answer, 'up')
   assert.equal((await w.row(no.jobId)).answer, 'refused')
-  assert.equal((await w.row(many.jobId)).answer, 'failed 3')
+  assert.equal((await w.row(many.jobId)).answer, 'failed 10')
   const kids = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT * FROM "CoworkerJob" WHERE "goal" LIKE 'deeper%'`)
   assert.equal(kids.length, 2, 'a helper of a helper, and no deeper')
   assert.ok(kids.every((k) => k.label === 2 && k.sawOutsideText))

@@ -63,7 +63,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
     },
   })
   return [{
-    id: 'added', name: 'Added tools',
+    id: 'added', name: 'Added tools', about: 'tools the company connected itself',
     actions: {
       find: defineAction({
         returns: all({ tools: list({ tool: all({ id: T, name: T }), action: T, does: T, use: T, details: ANY }) }),

@@ -42,7 +42,7 @@ const client = z.strictObject({ salutation: z.string().max(30), name: z.string()
 export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
   return [
     {
-      id: 'projects', name: 'Projects',
+      id: 'projects', name: 'Projects', about: 'projects in Forge: find, health, create, change, archive',
       actions: {
         list: defineAction({ returns: list({ id: T, name: T, status: T, priority: T, deadline: maybe(T), leadName: maybe(T), taskProgress: all({ total: N, done: N, overdue: N }) }), risk: 'R', describe: 'Projects the person can see, with task progress.', args: z.strictObject({ status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']).nullable() }), summary: () => 'Look through projects', run: async (a, c) => own(await f.projects.list(c, a)) }),
         get: defineAction({ returns: all({ id: T, name: T, status: T, deadline: maybe(T), members: list({ id: T, name: T }), tasks: list({ id: T, title: T, status: T }) }), risk: 'R', describe: 'One project: team, tasks, deadline.', args: z.strictObject({ project: id }), summary: () => 'Read a project', run: async (a, c) => own(await f.projects.get(c, a.project)) }),
@@ -63,24 +63,24 @@ export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
       },
     },
     {
-      id: 'tasks', name: 'Tasks',
+      id: 'tasks', name: 'Tasks', about: 'tasks in Forge',
       actions: {
         list: defineAction({ returns: list({ id: T, title: T, status: T, priority: T, dueDate: maybe(T), projectName: T, assigneeName: maybe(T), isOverdue: YES }), risk: 'R', describe: 'Tasks, soonest first. isOverdue marks late ones. `project` and `person` are ids or null.', args: z.strictObject({ project: id.nullable(), status: taskStatus.nullable(), person: id.nullable() }), summary: () => 'Look through tasks', run: async (a, c) => own(await f.tasks.list(c, a)) }),
         create: defineAction({ returns: all({ id: T, title: T }), risk: 'C', describe: 'Create a task.', args: z.strictObject({ project, title: z.string().min(1).max(200), description: z.string().max(2000), person: person.nullable().describe('Who does it, or null'), due: day.nullable(), priority }), summary: (a) => `Create the task "${a.title}" in "${a.project.name}"${a.person ? ` for ${a.person.name}` : ''}`, place: (a) => a.project.id, run: async (a, c) => own(await f.tasks.create(c, a)), check: async (a, c) => appeared(await f.look.newTask(c, a, from(c)), c) }),
         status: defineAction({ returns: all({ id: T, status: T }), risk: 'C', describe: 'Mark a task as to do, in progress or done.', args: z.strictObject({ task: named('The task (name = its title)'), status: taskStatus }), summary: (a) => `Mark "${a.task.name}" as ${WORDS[a.status]}`, run: async (a, c) => own(await f.tasks.setStatus(c, a)), check: async (a, c) => appeared((await f.look.task(c, a.task.id))?.status === a.status, c) }),
       },
     },
-    { id: 'people', name: 'People', actions: { list: defineAction({ returns: list({ id: T, name: T, role: T, currentStatus: ANY }), risk: 'R', describe: 'People in the firm. `project` is an id or null.', args: z.strictObject({ words: z.string().max(100).nullable().describe('Part of a name, or null'), project: id.nullable() }), summary: () => 'Look through the team', run: async (a, c) => own(await f.people.list(c, a)) }) } },
+    { id: 'people', name: 'People', about: 'who works in the company', actions: { list: defineAction({ returns: list({ id: T, name: T, role: T, currentStatus: ANY }), risk: 'R', describe: 'People in the firm. `project` is an id or null.', args: z.strictObject({ words: z.string().max(100).nullable().describe('Part of a name, or null'), project: id.nullable() }), summary: () => 'Look through the team', run: async (a, c) => own(await f.people.list(c, a)) }) } },
     {
-      id: 'tickets', name: 'Tickets',
+      id: 'tickets', name: 'Tickets', about: 'requests for help in Forge',
       actions: {
         list: defineAction({ returns: list({ id: T, title: T, status: T, projectName: T, ageHours: N }), risk: 'R', describe: 'Help tickets.', args: z.strictObject({ project: id.nullable(), status: z.enum(['OPEN', 'ACCEPTED', 'COMPLETED', 'CANCELLED']).nullable() }), summary: () => 'Look through tickets', run: async (a, c) => own(await f.tickets.list(c, a)) }),
         create: defineAction({ returns: all({ id: T, title: T }), risk: 'C', describe: 'Ask the team for help with a ticket.', args: z.strictObject({ project, title: z.string().min(5).max(200), description: z.string().min(20).max(4000) }), summary: (a) => `Create the ticket "${a.title}" in "${a.project.name}"`, place: (a) => a.project.id, run: async (a, c) => own(await f.tickets.create(c, a)), check: async (a, c) => appeared(await f.look.newTicket(c, a, from(c)), c) }),
       },
     },
-    { id: 'bylaws', name: 'Bylaws', actions: { search: defineAction({ returns: all({ matches: z.array(ANY) }), risk: 'R', describe: 'Search the firm’s bylaws and building codes. Give the full question with plot size and place.', args: z.strictObject({ question: z.string().min(3).max(500) }), summary: (a) => `Look in the bylaws: ${a.question}`, run: async (a, c) => ({ result: await f.bylaws.search(c, a.question), label: 'work', outsideText: true }) }) } },
+    { id: 'bylaws', name: 'Bylaws', about: 'building rules, with their source', actions: { search: defineAction({ returns: all({ matches: z.array(ANY) }), risk: 'R', describe: 'Search the firm’s bylaws and building codes. Give the full question with plot size and place.', args: z.strictObject({ question: z.string().min(3).max(500) }), summary: (a) => `Look in the bylaws: ${a.question}`, run: async (a, c) => ({ result: await f.bylaws.search(c, a.question), label: 'work', outsideText: true }) }) } },
     {
-      id: 'proposals', name: 'Proposals',
+      id: 'proposals', name: 'Proposals', about: 'fee proposals',
       actions: {
         list: defineAction({ returns: list({ id: T, refNo: T, status: T, client: T, projectType: T, location: T, date: ANY }), risk: 'R', describe: 'Fee proposals, newest first. Admins only.', args: z.strictObject({}), summary: () => 'Look through proposals', run: async (_a, c) => own(await f.proposals.list(c)) }),
         read: defineAction({ returns: all({ id: T, refNo: T, status: T, seen: T, content: ANY }), risk: 'R', describe: 'One proposal in full.', args: z.strictObject({ proposal: id }), summary: () => 'Read a proposal', run: async (a, c) => own(await f.proposals.read(c, a.proposal)) }),
@@ -111,9 +111,9 @@ export function forgeTools(f: ForgeDoor, db: CoworkerDb): ToolDef[] {
         }),
       },
     },
-    { id: 'payments', name: 'Payments', actions: { view: defineAction({ returns: all({ project: T, totals: all({ fee: T, payable: T, received: T, outstanding: T }), stages: list({ amount: T }) }), risk: 'R', describe: 'Fee, stages, received and still due for a project. Admins only. Nothing here moves money.', args: z.strictObject({ project: id }), summary: () => 'Look at what is paid and due', run: async (a, c) => own(await f.payments.view(c, a.project)) }) } },
+    { id: 'payments', name: 'Payments', about: 'payments of a project', actions: { view: defineAction({ returns: all({ project: T, totals: all({ fee: T, payable: T, received: T, outstanding: T }), stages: list({ amount: T }) }), risk: 'R', describe: 'Fee, stages, received and still due for a project. Admins only. Nothing here moves money.', args: z.strictObject({ project: id }), summary: () => 'Look at what is paid and due', run: async (a, c) => own(await f.payments.view(c, a.project)) }) } },
     {
-      id: 'chats', name: 'Forge messages',
+      id: 'chats', name: 'Forge messages', about: 'messages inside Forge',
       actions: {
         list: defineAction({ returns: list({ id: T, name: T, group: YES, unread: N }), risk: 'R', describe: 'The person’s chats in Forge.', args: z.strictObject({}), summary: () => 'Look through your chats', run: async (_a, c) => own(await f.chats.list(c)) }),
         read: defineAction({ returns: list({ from: T, at: T, text: T }), risk: 'R', describe: 'The last 50 messages of one chat.', args: z.strictObject({ chat: id }), summary: () => 'Read a chat', run: async (a, c) => ({ result: await f.chats.read(c, a.chat), label: 'private', outsideText: true }) }),

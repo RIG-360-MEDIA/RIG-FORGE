@@ -25,7 +25,7 @@ test('starting: only real coworkers, and only models this firm has turned on', {
   const who = { orgId: 'd1', userId: 'asha' }
   assert.deepEqual((await d.models('d1')).map((m) => m.id), ['qwen'])
   assert.deepEqual((await d.models('firm-z')).map((m) => m.id).sort(), ['qwen', 'theirs'])
-  for (const [over, why] of [[{ goal: '  ' }, 'empty'], [{ goal: 'x'.repeat(8001) }, 'empty'], [{ coworkerId: 'nobody' }, 'no-such-coworker'], [{ modelId: 'old' }, 'no-such-model'], [{ modelId: 'theirs' }, 'no-such-model']] as const) {
+  for (const [over, why] of [[{ goal: '  ' }, 'empty'], [{ goal: 'x'.repeat(8001) }, 'empty'], [{ coworkerId: 'nobody' }, 'no-such-coworker'], [{ modelId: 'old' }, 'no-such-model'], [{ strongModelId: 'old' }, 'no-such-model'], [{ strongModelId: 'theirs' }, 'no-such-model'], [{ modelId: 'theirs' }, 'no-such-model']] as const) {
     assert.deepEqual(await d.start(who, { ...input, ...over }), { ok: false, why })
   }
 })

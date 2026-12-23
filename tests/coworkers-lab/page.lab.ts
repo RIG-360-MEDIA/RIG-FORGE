@@ -129,7 +129,7 @@ function script(who: string, goal: string, turn: number, last: string, came: str
   }
   if (/error on my screen/.test(goal)) return turn === 0 ? use('pictures__look', { file: /(\S+) "My screen/.exec(goal)![1], question: 'What is the error?' }) : say('Your disk is full. Empty the bin, then try again.')
   if (/This is what the person did/.test(goal)) return say('I wrote the skill down.')
-  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
+  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { why: 'its-own-tools', coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
   if (turn === 0) return use('forms__look', { form: 'permit' })
   if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
   return say(/^Done/.test(last) ? 'submitted' : 'not sent')

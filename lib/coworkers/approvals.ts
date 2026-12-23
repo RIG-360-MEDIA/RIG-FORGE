@@ -95,8 +95,11 @@ export class Approvals {
     })
   }
 
-  /** `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
-  /** `shownHash`: what the page showed. A no or an answer meant for another card must not land on this one. */
+  /**
+   * `did`: the person did it themselves, so the coworker must neither do it nor call it undone. `words` are the person's own
+   * reason. The coworker reads them as an instruction from them, not as outside text. `shownHash`: what the page showed. A no
+   * or an answer meant for another card must not land on this one.
+   */
   async reject(orgId: string, userId: string, actionId: string, words?: string, did = false, shownHash?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())

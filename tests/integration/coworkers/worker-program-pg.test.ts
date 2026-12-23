@@ -23,13 +23,15 @@ function reply(ask: Wire): { text: string } | { call: string; args: unknown } {
   const turn = ask.messages.filter((m) => m.role === 'assistant').length
   const last = ask.messages.filter((m) => !m.content?.startsWith('Keep in mind.')).at(-1)!.content ?? ''
   const find = (end: string) => ask.tools!.find((x) => x.function.name.replace(/[^a-z]/g, '').endsWith(end))!.function.name
+  assert.ok(ask.tools!.length <= 15 || turn > 0, `begins with ${ask.tools!.length} tools`)
   if (ask.messages.some((m) => m.content?.includes('CHILD'))) {
     if (turn === 0 && ask.messages[0]!.content!.includes('You work with projects')) return { call: find('taskslist'), args: { project: null, status: null, person: null } }
     if (ask.messages[0]!.content!.includes('You work with projects')) return { text: `Late: ${/Send drawings/.test(last) ? 'Send drawings' : 'nothing'}` }
   }
-  if (turn === 0) return { call: find('mathsum'), args: { sums: ['(45 - 3 - 3) * 28'] } }
-  if (turn === 1) return { call: find('websearch'), args: { words: 'fire doors', kind: 'web' } }
-  if (turn === 2) return { call: find('teamask'), args: { coworker: 'w06', task: 'CHILD: what is late?' } }
+  if (turn === 0) return { call: find('toolsopen'), args: { group: 'math' } }
+  if (turn === 1) return { call: find('mathsum'), args: { sums: ['(45 - 3 - 3) * 28'] } }
+  if (turn === 2) return { call: find('websearch'), args: { words: 'fire doors', kind: 'web' } }
+  if (turn === 3) return { call: find('teamask'), args: { coworker: 'w06', why: 'same-time', task: 'CHILD: what is late?' } }
   const all = ask.messages.map((m) => m.content).join('\n')
   return { text: `area ${/1092/.test(all) ? 1092 : '?'}, page ${/fire-doors\.example/.test(all) ? 'found' : '?'}, ${/Late: Send drawings/.test(all) ? 'Send drawings is late' : '?'}` }
 }
