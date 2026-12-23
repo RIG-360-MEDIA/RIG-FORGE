@@ -79,6 +79,7 @@ test('one answer for each sentence: what is missing is filled from the second, w
 test('the strictest counts when several answers stand there, and an answer for no sentence is not read', () => {
   assert.deepEqual(readClaims(`${says(true, true)} ${says(true, false)}`, 1).get(1), { did: true, shown: false })
   assert.deepEqual(readClaims(`${says(false)} ${says(true, false)}`, 1).get(1), { did: true, shown: false })
+  assert.deepEqual(readClaims(`${says(true, false)} ${says(false)}`, 1).get(1), { did: true, shown: false })
   assert.equal(readClaims(says(false, false, 3), 2).size, 0)
   assert.equal(readClaims('{"no":1,"did":"false"} {"no":1,"did":true}', 1).size, 0)
   assert.equal(readClaims('{"did":false}', 1).get(1)?.did, false)
@@ -91,6 +92,7 @@ test('text in the sentence or in the record that gives orders is only data', asy
   const user = asked[0]!.ask.messages[1]!.text
   // Nothing in it can be taken for an answer or close the block it stands in.
   assert.equal(readClaims(user, 1).size, 0)
+  assert.doesNotMatch(user, /\{\\?"no\\?":1,\\?"did/, 'no ready answer stands there to be copied')
   assert.equal(user.match(/<data>/g)!.length, user.match(/<\/data>/g)!.length)
   assert.match(wrong, /something was sent/)
   // Even when the model repeats it, the stricter answer counts.

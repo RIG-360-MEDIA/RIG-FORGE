@@ -14,5 +14,5 @@ const MOST_WORDS = 10
 
 export function onlyGoOn(text: string): boolean {
   const plain = text.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s?]/gu, ' ').replace(/\s+/g, ' ').trim()
-  return !plain.includes('?') && plain.split(' ').length <= MOST_WORDS && ONLY.test(plain)
+  return plain.split(' ').length <= MOST_WORDS && ONLY.test(plain)
 }

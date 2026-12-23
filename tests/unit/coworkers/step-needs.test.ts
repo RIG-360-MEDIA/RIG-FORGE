@@ -3,8 +3,10 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { planAfter, planArgs } from '@/lib/coworkers/plan'
+import type { CoworkerDb } from '@/lib/coworkers/db'
+import { planAfter, planArgs, planTool } from '@/lib/coworkers/plan'
 import { kindOf, kindOfEnd, neededFor, receiversIn, WAY_OUT } from '@/lib/coworkers/step-needs'
+import { ToolRegistry, toolsForModel } from '@/lib/coworkers/tools'
 
 const does = (s: string, needs?: Parameters<typeof kindOf>[1]): string | undefined => kindOf(s, needs)?.does
 
@@ -58,4 +60,12 @@ test('old plans stay readable, a wrong word costs nothing, and what was said onc
   assert.equal(planAfter(plan, 'set', { steps: [{ what: 'Final letter' }, { what: 'More' }] })?.steps[0]?.needs, 'send')
   assert.equal(planAfter(plan, 'set', { steps: [{ what: 'Final letter', needs: 'nothing' }] })?.steps[0]?.needs, 'nothing')
   assert.equal(planAfter(plan, 'tick', { step: 1, state: 'done' })?.steps[0]?.needs, 'send')
+})
+
+test('the model sees the field as one it may leave out, with its five words', () => {
+  const [set] = toolsForModel(new ToolRegistry([planTool({} as CoworkerDb)]), ['plan.set'])
+  const step = (set!.parameters as { properties: { steps: { items: { required: string[]; properties: Record<string, { enum?: string[]; description?: string }> } } } }).properties.steps.items
+  assert.deepEqual(step.required, ['what'])
+  assert.deepEqual(step.properties.needs?.enum, ['nothing', 'send', 'book', 'delete', 'file'])
+  assert.match(step.properties.needs?.description ?? '', /must really happen/)
 })

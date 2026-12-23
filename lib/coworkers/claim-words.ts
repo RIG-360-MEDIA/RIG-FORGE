@@ -16,10 +16,11 @@ const W = String.raw
 /** Plain words for something that leaves; `WIDE` ones are also said of what stands in an answer. */
 const SEND = W`re-?sent|sent|e-?mailed|mailed|messaged|texted|whats-?apped|replied|responded|forwarded|informed|notified|intimated|invited|re-?submitted|submitted|published|couriered|uploaded|paid|faxed`
 const WIDE = W`reminded|shared|posted|circulated|dispatched|delivered|filed|lodged|transferred|contacted|handed over`
+const PAYMENT = W`made (?:the |a |your |this )?payments?`
 const ISSUE = W`issued|conveyed|communicated|ordered`
 const SEND_NOW = W`re-?send|send|e-?mail|mail|message|text|reply|respond|forward|inform|notify|remind|invite|submit|share|post|publish|circulate|dispatch|deliver|upload|file|pay|transfer|order|contact`
 /** These need a person after them: "told the client", not "told apart". */
-const TOLD = W`told|asked|alerted|briefed|called|phoned|rung|wrote to|written to|spoken to|spoke to|spoken with|talked to|got back to|reached out to`
+const TOLD = W`told|asked|alerted|briefed|called|phoned|rung|wrote to|written to|spoken to|spoke to|spoken with|talked to|got back to|reached out to|(?:followed up|spoke|checked|confirmed|coordinated) with|raised (?:it|this|that|the [\w-]+) with|(?:gave|given|handed) (?:it|them|the [\w -]{2,40}?) to`
 const PERSON_NEXT = /^ (?:(?:the|our|your|their|both|all|all the|all of the) )?(?:\p{Ll}+ )?(?:clients?|contractors?|consultants?|vendors?|suppliers?|bidders?|owners?|engineers?|architects?|teams?|staff|office|officers?|department|authority|corporation|committee|manager|secretary|bank|accounts|workers?|builders?|him|her|them|everyone|everybody|\p{Lu}[\p{L}.]+)(?![\p{L}])/u
 
 const BOOK = W`booked|reserved|cancell?ed|called off|re-?scheduled|scheduled|postponed|preponed|renamed`
@@ -46,13 +47,13 @@ const ADVERB = W`(?: (?:now|already|just|also|then|successfully|finally|personal
 const I = W`\b(?:I|we)(?:['’]ve| have| had)?${ADVERB}{0,3} `
 const I_DID = W`\b(?:I|we)(?:['’]ve| have)?(?: (?:also|then|now))? (?:was able to|were able to|been able to|managed to|did(?: also)?) `
 /** "I have made the letter, sent it and booked the hall": the later parts of such a sentence. */
-const AND = W`\b(?:I|we)(?:['’]ve| have)\b[^.!?\n]{0,160}?(?:,| and| &)(?: then| also| have| just)* `
+const AND = W`\b(?:I|we)(?:['’]ve| have)\b[^.!?\n]{0,160}?(?: and| &|,(?=(?: then| also| just)* [\w-]+ (?:it|them|the|a|an|your|both|all)\b))(?: then| also| have| just)* `
 const re = (s: string, flags = 'gi'): RegExp => new RegExp(s, flags)
 
 interface Family { about: About; verbs: ReadonlyArray<readonly [string, Weight]>; now: string; /** After "has been". */ passive: string; /** After "was" and "is": only where that is seldom said of what was read. */ was: string; things: string }
 const FAMILIES: readonly Family[] = [
   {
-    about: 'sent', verbs: [[W`(?:${SEND})\b`, 'sure'], [W`(?:${WIDE})\b`, 'likely'], [W`(?:${ISSUE})\b`, 'open'], [W`(?:${TOLD})(?= )`, 'likely'], [W`updated(?= (?:the|our|your) (?:client|contractor|consultant|owner|team|engineer|vendor|supplier)s?\b)`, 'likely']],
+    about: 'sent', verbs: [[W`(?:${SEND}|${PAYMENT})\b`, 'sure'], [W`(?:${WIDE})\b`, 'likely'], [W`(?:${ISSUE})\b`, 'open'], [W`(?:${TOLD})(?= )`, 'likely'], [W`updated(?= (?:the|our|your) (?:client|contractor|consultant|owner|team|engineer|vendor|supplier)s?\b)`, 'likely']],
     now: SEND_NOW, passive: W`${SEND}|${WIDE}|${ISSUE}|told`, was: W`sent|e-?mailed|mailed|messaged|forwarded|uploaded|informed|notified|invited|submitted|told`,
     things: W`(?:e-?mails?|mails?|messages?|letters?|repl(?:y|ies)|posts?|invit(?:e|es|ation|ations)|proposals?|forms?|requests?|reminders?|files?|documents?|reports?|drawings?|bids?|tenders?|applications?|quotations?|offers?|boq|summar(?:y|ies)|notices?|payments?|fees?|invoices?|bills?|minutes|sheets?|plans?|agendas?|comments?|quer(?:y|ies)|rfis?|clients?|contractors?|consultants?|bidders?|teams?)`,
   },
@@ -71,7 +72,7 @@ const FAMILIES: readonly Family[] = [
   },
   {
     about: 'changed', verbs: [
-      [W`(?:${BOOK})\b`, 'sure'], [W`(?:${ADD}|${MOD})\b${DIRECT}${ENTRY}`, 'sure'], [W`(?:moved|copied|archived|shifted)\b${DIRECT}${FILES}\b`, 'sure'], [W`(?:${MOD})\b${DIRECT}files?\b`, 'likely'], [W`(?:${MOD})\b${DIRECT}${FILES}\b`, 'open'],
+      [W`(?:${BOOK})\b`, 'sure'], [W`(?:${ADD}|${MOD})\b${DIRECT}${ENTRY}`, 'sure'], [W`(?:moved|copied|archived|shifted)\b${DIRECT}${FILES}\b`, 'sure'], [W`(?:${MOD})\b${DIRECT}files?\b`, 'likely'], [W`(?:${MOD})\b${DIRECT}(?:${FILES}|boqs?|sheets?|reports?|letters?|quotations?)\b`, 'open'],
       [W`(?:${ADD}|${MOD})\b[^.!?;\n]{0,60}? (?:${ENTRY}|as (?:done|complete|completed|closed|paid|sent|finished))\b`, 'likely'],
     ],
     now: BOOK_NOW, passive: W`${BOOK}|${ADD}|${MOD}`, was: W`booked|cancell?ed|renamed|re-?scheduled|postponed|(?:in|on) (?:the|your) calendar`, things: W`(?:${ENTRY}|halls?|rooms?|hotels?|flights?|cabs?|slots?|calls?)`,
@@ -128,9 +129,13 @@ const TO_READER = /^(?: (?!to\b)[\w'’-]+){0,8}? (?:to|with) you\b|^ you\b/i
 const FOR_YES = /^(?: [\w'’-]+){0,8}? for your (?:approval|yes|ok|okay|review|confirmation|check)\b/i
 const TO_OTHER = /\bto (?!you\b|your\b)/i
 const BY_MAIL = /\b(?:e-?mail(?:ed)?|mail(?:ed)?|whats-?app(?:ed)?|sms|inbox|texted|messaged)\b/i
-const IN_ANSWER = /\b(?:below|above|here|as follows|in this (?:answer|message|reply)|following|in the answer)\b/i
+const IN_ANSWER = /\b(?:below|above|here(?! (?:is|are)\b)|as follows|in this (?:answer|message|reply)|following|in the answer)\b/i
+/** "I have written the letter, here is the text": of a paper it may be said afterwards. */
+const HERE_IT_IS = /\bhere (?:is|are)\b/i
 
-const doneWord = (m: string): string => m.trim().split(/\s+/).at(-1)!.toLowerCase()
+const DONE = re(W`\b(?:${[PAYMENT, SEND, WIDE, ISSUE, TOLD, DROP, KEEP, MAKE, BOOK, ADD, MOD].join('|')})\b`)
+/** The verb and not the thing after it: "cancelled" of "cancelled the meeting". */
+const doneWord = (m: string): string => ([...m.matchAll(DONE)].at(-1)?.[0] ?? m.trim().split(/\s+/).at(-1)!).toLowerCase()
 
 const NEEDS_PERSON = new RegExp(W`(?:${TOLD})$`, 'i')
 /** "I have …" and "we have …". Null: it is no claim. */
@@ -142,10 +147,12 @@ function mine(s: Sentence, m: RegExpExecArray, about: About, weight: Weight): We
   // "The rates I have compared and submitted by the bidders": the second word is theirs.
   if (/^ by /i.test(a) && BY_OTHER.test(a)) return null
   if (about === 'sent' && (TO_READER.test(a) || (FOR_YES.test(a) && !TO_OTHER.test(a)))) return BY_MAIL.test(m[0] + a) ? 'open' : null
-  const inAnswer = IN_ANSWER.test(m[0] + a)
+  const inAnswer = IN_ANSWER.test(m[0] + a) || (about === 'file' && HERE_IT_IS.test(s.mask.slice(end)))
   // "Shared below" and "the letter below" stand in the answer; "the mail below" may still be said to have gone out.
-  if (inAnswer && (about === 'file' ? weight !== 'sure' : about === 'sent' && weight !== 'sure')) return null
-  return inAnswer || s.letter || above(s) === 'other' || NOT_BEFORE.test(b) || IN_PASSING.test(b) || REPLY_OF.test(s.mask.slice(0, m.index)) || ASKS.test(s.mask) ? 'open' : weight
+  if (inAnswer && (weight === 'open' || about === 'file' ? weight !== 'sure' : about === 'sent' && weight !== 'sure')) return null
+  // "We sent the drawings on 3 May" may be the firm's history.
+  const history = /\bwe\b/i.test(m[0]) && about !== 'changed' && ON_A_DAY.test(s.mask)
+  return inAnswer || history || s.letter || above(s) === 'other' || NOT_BEFORE.test(b) || IN_PASSING.test(b) || REPLY_OF.test(s.mask.slice(0, m.index)) || ASKS.test(s.mask) ? 'open' : weight
 }
 
 /** Nobody is named. Then somebody else may have done it, and the sentence often says so. */
@@ -156,6 +163,8 @@ function nobodys(s: Sentence, m: RegExpExecArray, about: About, weight: Weight):
   const thing = before(all, be >= 0 ? m.index + be : end - doneWord(m[0]).length).replace(POLITE, '')
   const rest = after(all, end)
   if (s.letter || ASKS.test(all) || BY_OTHER.test(all.slice(end)) || TOLD_BY.test(all) || NOT_THIS.test(thing) || ONLY_IF_ANYWHERE.test(thing) || MAY_BE.test(before(all, m.index))) return null
+  // "I was told", "you have been invited".
+  if (be >= 0 && /\b(?:I|we|you)\s*$/i.test(thing)) return null
   if (be < 0 && GOES_ON.test(rest)) return null
   if (about !== 'changed' && ON_A_DAY.test(all)) return null
   if (above(s) === 'other') return null
@@ -164,6 +173,8 @@ function nobodys(s: Sentence, m: RegExpExecArray, about: About, weight: Weight):
   return above(s) === 'plain' || /:\s*\S/.test(all.slice(end)) ? 'open' : weight
 }
 
+/** From this much other text on, a letter or a report can stand in the answer itself. */
+const PAPER_CHARS = 300
 const RANK: Readonly<Record<Weight, number>> = { open: 1, likely: 2, sure: 3 }
 /** Of everything found about one thing in a sentence, the plainest counts. */
 const plainest = (hits: readonly Hit[]): Hit[] => (['sent', 'deleted', 'file', 'changed'] as const).flatMap((about) => hits.filter((h) => h.about === about).sort((a, b) => RANK[b.weight] - RANK[a.weight] || a.at - b.at).slice(0, 1))
@@ -181,5 +192,7 @@ function inEnglish(s: Sentence): Hit[] {
 
 /** Every claim of the answer, each sentence once for each thing it may claim. */
 export function claimsIn(answer: string): Said[] {
-  return sentencesOf(answer).flatMap((sentence) => plainest([...inEnglish(sentence), ...claimsInHindi(sentence)]).map((h) => ({ ...h, sentence })))
+  // "I have prepared the report." and then the report: it stands in the answer, and no file is meant.
+  const holds = (s: Sentence): boolean => answer.length - s.text.length > PAPER_CHARS
+  return sentencesOf(answer).flatMap((sentence) => plainest([...inEnglish(sentence), ...claimsInHindi(sentence)]).filter((h) => h.about !== 'file' || h.weight === 'sure' || !holds(sentence)).map((h) => ({ ...h, sentence })))
 }

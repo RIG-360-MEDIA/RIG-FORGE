@@ -33,7 +33,7 @@ export const takesAway = (r: Ran): boolean => r.risk === 'X' || (r.risk === 'C' 
 export const makesFile = (r: Ran): boolean => changes(r) && r.risk !== 'X' && fits(r, 'file document')
 export const books = (r: Ran): boolean => changes(r) && (['calendar', 'schedules'].includes(groupOf(r)) || mayBeAny(r))
 
-const PAID = /\bpaid\b|\bpa(?:id|y)\b|payment|भुगतान|पेमेंट/i
+const PAID = /\bpa(?:id|y)\b|payment|भुगतान|पेमेंट/i
 const TO_DRIVE = /upload|share|अपलोड|शेयर|साझा/i
 const CANCEL = /cancel|called off|radd|रद्द|कैंस/i
 const BOOK = /book|reserve|schedul|postpone|prepone|tay\b|बुक|आरक्षित|शेड्यूल|तय|स्थगित/i
@@ -42,7 +42,7 @@ const BOOK = /book|reserve|schedul|postpone|prepone|tay\b|बुक|आरक्
 export function canShow(r: Ran, about: About, verb: string, words: string): boolean {
   if (about === 'sent') return (r.risk === 'S' && (!PAID.test(verb) || mayBeAny(r))) || (TO_DRIVE.test(verb) && changes(r) && groupOf(r) === 'drive')
   if (about === 'deleted') return takesAway(r)
-  if (about === 'file') return makesFile(r)
+  if (about === 'file') return makesFile(r) || (/attach/i.test(verb) && r.risk === 'S')
   if (CANCEL.test(verb)) return takesAway(r)
   if (BOOK.test(verb)) return books(r)
   return changes(r) && (fits(r, words) || !namesAThing(words))

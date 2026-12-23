@@ -28,7 +28,10 @@ const WORDS: Readonly<Record<string, number>> = { both: 2, two: 2, three: 3, fou
 /** Only things that are each a send of their own: two letters can go in one mail. */
 const COUNTED = /(?<![\p{L}\p{N}])(both|two|three|four|five|six|seven|eight|nine|ten|\d{1,3}|dono|donon|teeno|teenon|दोनों|तीनों)\s+(?:of (?:the |them )?|the |new |separate )*(?:[\w-]+ ){0,2}(?:e-?mails?|mails?|messages?|replies|posts|invites?|invitations?|reminders?|मेल|ईमेल|मैसेज|संदेश)(?![\p{L}\p{M}])/iu
 const NAME = String.raw`(?:(?:Mr|Ms|Mrs|Dr|Shri|Smt|Er|Ar)\.? )?\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*){0,3}`
-const NAMED = new RegExp(String.raw`\b(?:to|for|with|informed|told|asked|reminded|invited|notified|messaged|emailed|mailed|called|paid) (?:the |our |your |both )?(${NAME}(?:, ${NAME})*(?:,? (?:and|&) ${NAME})?)`, 'u')
+/** "I sent it to Ravi and Meena has replied": Meena begins something new. */
+const NOT_NEW = String.raw`(?![\p{L}'’-])(?! (?:has|have|had|will|is|was|said|says|can|may|must|should|did|does|wants?|asked|replied|confirmed|sent)\b)`
+const PEOPLE = String.raw`(?:the |our |your |both )?(${NAME}(?:, ${NAME})*(?:,? (?:and|&) ${NAME}${NOT_NEW})?)`
+const NAMED: readonly RegExp[] = [String.raw`\bto ${PEOPLE}`, String.raw`\b(?:informed|told|asked|reminded|invited|notified|messaged|emailed|mailed|called|paid) ${PEOPLE}`, String.raw`\bshared\b.{0,60}? with ${PEOPLE}`].map((x) => new RegExp(x, 'u'))
 /** "Shah & Associates" is one house, not two people. */
 const HOUSE = / (?:&|and) (?:Associates?|Sons|Co|Company|Partners|Brothers|Bros|Consultants?|Architects?|Engineers?|Builders?|Developers?)(?:\b|$)\.?/gu
 /** Words with a capital letter that name nobody. */
@@ -47,9 +50,10 @@ function isIn(name: string, text: string): boolean {
   return /[\u0900-\u097F]/.test(name) && text.split(/[^a-z]+/).some((t) => words.some((w) => bones(w).length > 1 && bones(t).startsWith(bones(w))))
 }
 function namesIn(s: string): string[] {
-  const list = NAMED.exec(s.replace(HOUSE, ''))?.[1]?.split(/, (?:and )?| and | & /) ?? []
+  const plain = s.replace(HOUSE, '')
+  const list = NAMED.map((r) => r.exec(plain)?.[1]).find(Boolean)?.split(/, (?:and )?| and | & /) ?? []
   const hindi = [...s.matchAll(HINDI_NAMED)].map((m) => m[1]!).filter((n) => !NOBODY.test(n) && (/[\u0900-\u097F]/.test(n) || /^\p{Lu}/u.test(n)))
-  return [...list, ...hindi].filter((n) => n !== '' && !NO_NAME.test(n.split(' ')[0]!))
+  return [...list, ...hindi].map((n) => n.replace(/['’]s?$/, '').replace(/['’]s /g, ' ').trim()).filter((n) => n !== '' && !NO_NAME.test(n.split(' ')[0]!))
 }
 
 type Fault = { why: string; sure: boolean; strict: boolean }

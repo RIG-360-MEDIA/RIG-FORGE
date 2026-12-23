@@ -86,7 +86,8 @@ function weigh(s: Sentence, all: string, m: RegExpExecArray, about: About, weigh
   if (who === 'other') return null
   const byMail = has(re(`${L}(?:${MAIL})${R}`), all)
   if (about === 'sent' && (has(TO_READER, part) || has(FOR_YES, part))) return byMail ? 'open' : null
-  if (has(IN_ANSWER, part)) return weight === 'sure' ? 'open' : null
+  // "Letter bana diya hai, neeche dekhiye": of a paper it may also be said afterwards.
+  if (has(IN_ANSWER, about === 'file' || weight !== 'sure' ? all : part)) return weight === 'sure' ? 'open' : null
   if (who === 'me') return s.letter || above(s) === 'other' ? 'open' : needs && !has(OUTSIDE, all) ? 'open' : weight
   // "mail mein bata diya gaya hai" tells what a mail says.
   if (s.letter || above(s) === 'other' || has(TOLD_BY, all) || /bata|बता/iu.test(m[0]) || (about !== 'changed' && has(A_DAY, all))) return null

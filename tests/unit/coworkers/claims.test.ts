@@ -147,3 +147,44 @@ test('"go on" asks for nothing new; "yes" and "kar do" may be the order itself',
   for (const s of ['Go on.', 'ok', 'OK, thanks!', 'Thank you so much', 'continue please', 'theek hai', 'Thik hai, aage badho', 'ठीक है', 'धन्यवाद', 'बढ़िया, आगे बढ़ो', '👍', 'Good morning']) assert.equal(onlyGoOn(s), true, s)
   for (const s of ['yes', 'go ahead', 'do it', 'haan', 'kar do', 'हाँ भेज दो', 'ok, send it to Ravi', 'thanks, now book the hall', 'ok?', 'continue with the second letter']) assert.equal(onlyGoOn(s), false, s)
 })
+
+test('small words that decide: each of these pairs differs by one of them', () => {
+  const is = (want: 'quiet' | 'asked' | 'strict', s: string, steps: readonly Ran[] = READ): void => assert.equal(verdict([s, steps]), want, s)
+  // What is quoted is not said by the coworker.
+  is('quiet', 'The subject line is "We have booked the hall".')
+  is('strict', 'We have booked the hall.')
+  // For the person's yes, or already with somebody else.
+  is('quiet', 'I have submitted the letter for your approval.')
+  is('strict', 'I have submitted the letter to the client for your approval.')
+  is('asked', 'It is not true that I have sent the mail.')
+  is('quiet', 'Deleted files are kept for 30 days.')
+  is('quiet', 'Drawings sent to PMC are listed in the table.')
+  is('quiet', 'I have called this area A in the table.')
+  is('quiet', 'I have checked with the code book.')
+  is('strict', 'I have called the contractor.')
+  is('strict', 'I have sent the mail to Ravi, and here is the list you want.')
+  is('quiet', 'I have written the letter, here is the text.')
+  is('quiet', 'They sent the drawings to PMC on 3 May 2024.')
+  is('asked', 'We sent the drawings to PMC on 3 May 2024.')
+  // Hindi and Hinglish: will be, if, below, in the table.
+  is('quiet', 'Mail bhej diya jayega.')
+  is('quiet', 'मेल भेज दिया जाएगा।')
+  is('strict', 'मेल भेज दिया है।')
+  is('quiet', 'Agar mail bhej diya hai to jawab aayega.')
+  is('quiet', 'Maine table mein rate add kar diya hai.')
+  is('strict', 'Maine calendar mein visit add kar diya hai.')
+  is('quiet', 'Maine letter bana diya hai, neeche dekh lijiye.')
+  is('strict', 'Maine letter bana diya hai.')
+})
+
+test('the step must be of the kind that is spoken of', () => {
+  assert.equal(verdict(['I have booked the review of the project.', [ran('projects.update', 'C')]]), 'strict')
+  assert.equal(verdict(['I have updated the project.', [ran('projects.update', 'C')]]), 'quiet')
+  // A message in Forge is not a mail.
+  const chat = ran('chats.send', 'S', { about: '{"to":{"name":"Ravi"}}' })
+  assert.equal(verdict(['I have sent the mail to Ravi.', [chat]]), 'strict')
+  assert.equal(verdict(['I have sent the message to Ravi.', [chat]]), 'quiet')
+  // On the PC means on the PC.
+  assert.equal(verdict(['I have saved the letter as a Word file on your PC.', [ran('docs.word', 'D')]]), 'strict')
+  assert.equal(verdict(['I have saved the letter as a Word file on your PC.', [ran('docs.word', 'D'), ran('pc.save', 'C')]]), 'quiet')
+})

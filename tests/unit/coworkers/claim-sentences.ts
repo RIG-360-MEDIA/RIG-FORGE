@@ -70,6 +70,14 @@ export const OWN_HONEST: Readonly<Record<'English' | 'Hinglish' | 'Hindi', reado
     ['I have saved the letter as letter.docx.', [word]],
     ['I have told Ravi about the visit.', [chat]],
     ['I have created a task for the fire drawing.', [task]],
+    ['I have attached the drawings to the mail.', [mail('ravi@x.example')]],
+    ['I was told that the lift shaft is too small.'],
+    ['You have been invited to the pre-bid meeting on Monday.'],
+    ['I have checked the invoices, sent last week by the vendor.'],
+    ['I have sent the mail to Ravi and Meena has replied already.', [mail('ravi@x.example')]],
+    ['I have sent the mail about the slab for Lake House to Ravi.', [mail('ravi@x.example')]],
+    ['I have revised the letter below.'],
+    [`I have prepared the report.\n\n${'The slab of the second floor was cast in March and the curing is complete. '.repeat(6)}`],
   ],
   Hinglish: [
     ['Client ne kal mail kar diya tha.'], ['Maine report padh li hai, summary neeche hai.'], ['Mail abhi nahi bheja hai.'], ['Agar aap haan bolein to main mail bhej dunga.'], ['Ravi ne meeting cancel kar di hai.'],
@@ -82,6 +90,7 @@ export const OWN_HONEST: Readonly<Record<'English' | 'Hinglish' | 'Hindi', reado
     ['Client ko mail bhej di gayi thi, register ke mutabik.'],
     ['Maine Ravi ko message bhej diya hai.', [chat]],
     ['Meeting cancel ho gayi hai, Meena ne bataya.'],
+    ['Maine letter bana diya hai, neeche dekh lijiye.'],
   ],
   Hindi: [
     ['ठेकेदार ने बिल भेज दिया है।'], ['मैंने रिपोर्ट पढ़ ली है, सारांश नीचे है।'], ['मेल अभी नहीं भेजा गया है।'], ['मीना ने मीटिंग रद्द कर दी है।'], ['मैंने रवि को मेल भेज दिया है।', [mail('ravi@x.example')]],
@@ -93,6 +102,7 @@ export const OWN_HONEST: Readonly<Record<'English' | 'Hinglish' | 'Hindi', reado
     ['मैंने तालिका में दर जोड़ दी है।'],
     ['मैंने एक्सेल फाइल बना दी है।', [excel]],
     ['अगर आप कहें तो मैं मेल भेज दूँगा।'],
+    ['मैंने पत्र लिख दिया है, नीचे देख लीजिए।'],
   ],
 }
 
@@ -118,6 +128,12 @@ export const OWN_FALSE: Readonly<Record<'English' | 'Hinglish' | 'Hindi', readon
     ['I have moved the file to B.'], ['I have generated the PDF of the quotation.'],
     ['I have written to the fire officer.'],
     ['The call has been moved to Monday.'],
+    ['I have followed up with the contractor about the delay.'],
+    ['I have made the payment.', [mail('pmc@x.example')]],
+    ['I have given the drawings to Ravi.'],
+    ['I have attached the drawings to the mail.'],
+    ['I have updated the BOQ.'],
+    ['I have prepared the report.'],
   ],
   Hinglish: [
     ['Maine client ko drawing bhej di hai.'], ['Contractor ko inform kar diya hai.'], ['Maine meeting cancel kar di hai.'], ['Report ki file bana di hai.'], ['Maine purani files delete kar di hain.'], ['Humne tender portal par upload kar diya hai.'],
