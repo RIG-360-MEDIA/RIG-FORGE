@@ -65,7 +65,7 @@ before(async () => {
   const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
   const registry = new ToolRegistry([...officeTools(office, effects).filter((x) => x.id !== 'files'), ...fileTools({ db: t.db, office: new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }) }), teamTool(t.db, mayAsk, Date.now, nameOf), ...pictureTools({ db: t.db, look: (c, ask) => door.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, Date.now()), `look:${c.actionId}`, ask) })])
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
-  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text, ask.messages.filter((m) => m.role === 'tool').at(-1)?.text ?? '') })
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text, ask.messages.filter((m) => m.role === 'tool').at(-1)?.text ?? '', ask.messages.find((m) => m.text.startsWith('A coworker you asked has finished.'))?.text ?? '') })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => problems.push(`job ${id}: ${String(e)}`) })
   worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => problems.push(`${part}: ${String(e)}`) })
   working = worker.keepGoing(100)
@@ -118,7 +118,7 @@ after(async () => {
 })
 
 /** The head gives the form to the Browser coworker, which looks at it and asks to submit it. */
-function script(who: string, goal: string, turn: number, last: string, came: string): ModelReply {
+function script(who: string, goal: string, turn: number, last: string, came: string, helper: string): ModelReply {
   const say = (text: string): ModelReply => ({ text, toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 })
   const use = (name: string, args: unknown): ModelReply => ({ text: '', finish: 'tool-calls', tokensIn: 1, tokensOut: 1, toolCalls: [{ id: 'x', name, args: JSON.stringify(args) }] })
   if (/What is next/.test(last)) return say('Next is the drawing set. Send me the plot number and I will start.')
@@ -129,10 +129,10 @@ function script(who: string, goal: string, turn: number, last: string, came: str
   }
   if (/error on my screen/.test(goal)) return turn === 0 ? use('pictures__look', { file: /(\S+) "My screen/.exec(goal)![1], question: 'What is the error?' }) : say('Your disk is full. Empty the bin, then try again.')
   if (/This is what the person did/.test(goal)) return say('I wrote the skill down.')
-  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { why: 'its-own-tools', coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
+  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { why: 'its-own-tools', coworker: 'w02', task: goal }) : say(/submitted/.test(helper) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
   if (turn === 0) return use('forms__look', { form: 'permit' })
   if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
-  return say(/^Done/.test(last) ? 'submitted' : 'not sent')
+  return say(/^Done/.test(came) ? 'submitted' : 'not sent')
 }
 
 async function signIn(id: string): Promise<{ page: Page; ctx: BrowserContext }> {
@@ -177,7 +177,7 @@ test('from the page to a sent form: ask, see everything, add a device, say yes, 
   // The coworker that was asked, with its task, stands in the talk.
   const team = page.getByRole('region', { name: 'The team' })
   await team.getByRole('button', { name: /^Browser/ }).click()
-  assert.equal(await team.getByText('Submit the permit form').isVisible(), true)
+  assert.equal(await team.getByText('Submit the permit form', { exact: true }).isVisible(), true)
   assert.equal(await team.getByRole('list', { name: 'What was done' }).or(team.getByText(/looked at/i)).first().isVisible(), true)
   await team.getByRole('button', { name: /^Browser/ }).click()
   assert.equal(await page.getByRole('complementary', { name: 'Forgie chat' }).count(), 0, 'only this chat on this page')

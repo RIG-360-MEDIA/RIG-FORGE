@@ -182,7 +182,7 @@ test('the team: who works on what, what each one asked and gave back; one can be
   const w = await world((h) => {
     if (h.coworker === 'w04') return h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : 'sent'
     if (h.coworker === 'w05') return h.turn === 1 ? [['odd.look', {}]] : 'The area is 40 m².'
-    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'write to the client' }], ['team.ask', { coworker: 'w05', task: 'work out the area' }]] : `end ${/You stopped it|stopped/i.test(h.all)}`
+    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'write to the client\n\n(Written on Wednesday 23 December 2026, 16:22 (Indian time).)' }], ['team.ask', { coworker: 'w05', task: 'work out the area' }]] : `end ${/You stopped it|stopped/i.test(h.all)}`
   })
   const j = await w.job('do it')
   await w.drain()

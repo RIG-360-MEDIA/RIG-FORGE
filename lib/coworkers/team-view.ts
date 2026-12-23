@@ -25,6 +25,9 @@ export interface HelperView {
   /** It still works, so the person may stop it. */
   open: boolean
 }
+/** A coworker that hands its own request on whole also copies Forge's note about the time. That is not for the person. */
+const taskOf = (h: { goal: string; task: string | null }): string => (h.task ?? h.goal.split('\n\n')[0]!).split('\n\n(Written on ')[0]!
+
 interface HelperDb { id: string; parentJobId: string; coworkerId: string; goal: string; status: string; statusReason: string | null; answer: string | null; again: number; createdAt: Date; task: string | null }
 export interface TeamStep extends StepView { jobId: string; action: string; args: unknown }
 
@@ -54,7 +57,7 @@ export function teamOf(rows: readonly HelperDb[], steps: readonly TeamStep[], qu
     const own = steps.filter((s) => s.jobId === h.id)
     const [state, text] = stateOf(h, own.findLast((s) => s.status === 'running'))
     return {
-      id: h.id, parentId: h.parentJobId, coworkerId: h.coworkerId, coworker: nameOf(h.coworkerId), task: h.task ?? h.goal.split('\n\n')[0]!, state: h.statusReason === REASONS['not-mine'] ? 'not-mine' : state, line: text, at: h.createdAt, again: h.again,
+      id: h.id, parentId: h.parentJobId, coworkerId: h.coworkerId, coworker: nameOf(h.coworkerId), task: taskOf(h), state: h.statusReason === REASONS['not-mine'] ? 'not-mine' : state, line: text, at: h.createdAt, again: h.again,
       questions: questions.filter((x) => x.jobId === h.id).map(({ jobId: _j, ...x }) => x), answer: h.answer, open: !FINISHED.includes(h.status),
       steps: own.filter((s) => worthSeeing(s) && s.status !== 'waiting').map(({ jobId: _j, args: _g, ...s }) => s),
     }
