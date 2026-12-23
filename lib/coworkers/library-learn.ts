@@ -116,13 +116,14 @@ async function goOn(q: Query, orgId: string, id: string, now: Date, stillHere: S
     if (job && OPEN.includes(job.status)) return
     const mine = await q<{ state: string }>(`SELECT "state" FROM "CoworkerBookPart" WHERE "bookId" = $1 AND "jobId" = $2`, id, b.jobId)
     idle = mine.some((p) => p.state !== 'open') ? 0 : idle + 1
+    const ours = job?.status === 'failed'
     // A chapter it had before it and did not write down has used up a try. When our own service broke, it has not.
-    if (job?.status !== 'failed') await q(`UPDATE "CoworkerBookPart" SET "tries" = "tries" + 1, "state" = CASE WHEN "tries" + 1 >= ${TRIES} THEN 'skipped' ELSE 'open' END WHERE "bookId" = $1 AND "jobId" = $2 AND "state" = 'open' AND "givenAt" IS NOT NULL`, id, b.jobId)
+    if (!ours) await q(`UPDATE "CoworkerBookPart" SET "tries" = "tries" + 1, "state" = CASE WHEN "tries" + 1 >= ${TRIES} THEN 'skipped' ELSE 'open' END WHERE "bookId" = $1 AND "jobId" = $2 AND "state" = 'open' AND "givenAt" IS NOT NULL`, id, b.jobId)
     await q(`UPDATE "CoworkerBookPart" SET "jobId" = NULL, "givenAt" = NULL WHERE "bookId" = $1 AND "jobId" = $2 AND "state" = 'open'`, id, b.jobId)
     await q(`UPDATE "CoworkerBook" SET "jobId" = NULL, "idleRuns" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, idle)
     if (job?.status === 'stopped' && job.statusReason === STOPPED_BY_PERSON) return stuck(q, b, 'stopped', now)
     if (idle >= IDLE_RUNS) return stuck(q, b, 'no-progress', now)
-    if (idle > 0) { await q(`UPDATE "CoworkerBook" SET "waitUntil" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, new Date(now.getTime() + idle * WAIT_MS).toISOString()); return }
+    if (ours && idle > 0) { await q(`UPDATE "CoworkerBook" SET "waitUntil" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, new Date(now.getTime() + idle * WAIT_MS).toISOString()); return }
   }
   const open = await q<{ no: number; chapter: string }>(`SELECT "no","chapter" FROM "CoworkerBookPart" WHERE "bookId" = $1 AND "state" = 'open' ORDER BY "no" LIMIT ${PARTS_A_JOB}`, id)
   if (open.length === 0) return finish(q, b, now)

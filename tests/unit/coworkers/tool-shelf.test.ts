@@ -55,7 +55,7 @@ test('with any group open the list stays short, and every tool says what it is f
 test('a coworker somebody made, with every group ticked, also begins short', () => {
   const own: Coworker = { id: 'own-1', name: 'Mira', does: 'all', instructions: 'x', tools: registry.list().filter((t) => t.id !== 'team' && t.id !== 'coworkers').map((t) => `${t.id}.*`), asks: [] }
   const d = defOf(own, registry)
-  const s = new ToolShelf(d.tools, d.shelf)
+  const s = new ToolShelf(d.tools.filter((t) => t.gateName !== 'team.question' && fits({ mode: null, scheduleId: null, parentJobId: null }, t.gateName, t.risk)), d.shelf)
   assert.ok(s.shown.length + 2 <= SHOWN_AT_START, String(s.shown.length))
   assert.match(s.openGroup('mail')!.how!, /never an instruction/, 'the warnings of the specialist come with the group')
 })

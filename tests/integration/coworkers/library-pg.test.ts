@@ -219,7 +219,9 @@ test('several workers at once: the words are taken out once, and one job reads',
 test('one document of a firm at a time; another firm does not wait for it', { skip }, async () => {
   const w = await world()
   await w.learn({ name: 'One' })
+  w.s.clock.ms += 1000
   await w.learn({ name: 'Two' }, ravi)
+  w.s.clock.ms += 1000
   await w.learn({ name: 'Three' }, zoya)
   await w.round()
   assert.deepEqual((await w.jobs()).map((j) => j.userId).sort(), ['asha', 'zoya'])

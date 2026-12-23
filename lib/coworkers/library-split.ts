@@ -58,12 +58,13 @@ function heads(lines: readonly Line[]): number[] {
   const skip = contentsPages(lines)
   const often = repeated(lines)
   const may = lines.map((l, i) => ({ i, t: l.text.trim(), page: l.page })).filter((x) => x.t !== '' && !skip.has(x.page) && !often.has(x.t.toLowerCase()))
+  const listed = may.map((x) => NUMBERED.test(x.t))
   const named = may.filter((x) => x.t.length <= 120 && NAMED.test(x.t) && !/[.;,]$/.test(x.t)).map((x) => x.i)
   if (named.length >= 2) return named
-  // 1, 2, 3 in this order: a list inside a chapter begins again at 1.
+  // 1, 2, 3 in this order. Numbered lines right under each other are a list inside a chapter, not chapters.
   const numbered: number[] = []
   let next = 1
-  for (const x of may) { const m = NUMBERED.exec(x.t); if (m && digit(m[1]!) === next) { numbered.push(x.i); next += 1 } }
+  for (const [k, x] of may.entries()) { const m = listed[k - 1] || listed[k + 1] ? null : NUMBERED.exec(x.t); if (m && digit(m[1]!) === next) { numbered.push(x.i); next += 1 } }
   if (numbered.length >= 3) return numbered
   const caps = may.filter((x) => loud(x.t)).map((x) => x.i)
   return caps.length >= 2 ? caps : []
@@ -106,8 +107,13 @@ export function splitDocument(text: string): Split | 'nothing-to-read' | 'too-lo
   const { lines, pages, real } = linesOf(text)
   if (lines.filter((l) => /[\p{L}\p{N}]/u.test(l.text) && !/^\(no text on this page/.test(l.text)).length < 3) return 'nothing-to-read'
   const at = heads(lines)
-  const starts = at.length > 0 && size(lines.slice(0, at[0])) > SHORT ? [0, ...at] : at.length > 0 ? [0, ...at.slice(1)] : [0]
-  const chapters = starts.map((s, k) => ({ title: k === 0 && s === 0 && at[0] !== undefined && starts.length > at.length ? 'Beginning' : titleAt(lines, at.length > 0 && s === 0 && k === 0 ? at[0]! : s), lines: lines.slice(s, starts[k + 1] ?? lines.length) }))
+  const often = repeated(lines)
+  // The line at the top of every page goes with the chapter that begins under it, or the one before would reach a page too far.
+  const topOf = (i: number): number => { let k = i; while (k > 0 && lines[k - 1]!.page === lines[i]!.page && (lines[k - 1]!.text.trim() === '' || often.has(lines[k - 1]!.text.trim().toLowerCase()))) k -= 1; return k }
+  // A short beginning goes with the first chapter.
+  const before = at.length === 0 || size(lines.slice(0, at[0])) > SHORT
+  const starts = [...(before ? [{ from: 0, title: 'Beginning' }] : []), ...at.map((i, k) => ({ from: k === 0 && !before ? 0 : topOf(i), title: titleAt(lines, i) }))]
+  const chapters = starts.map((s, k) => ({ title: s.title, lines: lines.slice(s.from, starts[k + 1]?.from ?? lines.length) }))
   const joined: typeof chapters = []
   for (const c of chapters) {
     const last = joined.at(-1)

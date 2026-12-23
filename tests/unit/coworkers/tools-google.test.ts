@@ -10,6 +10,7 @@ import { forgeTools } from '../../../lib/coworkers/tools-forge'
 import { freeSlots, googleTools } from '../../../lib/coworkers/tools-google'
 import { pcTools } from '../../../lib/coworkers/tools-pc'
 import { fileTools } from '../../../lib/coworkers/tools-files'
+import { libraryTools } from '../../../lib/coworkers/tools-library'
 import { appTools } from '../../../lib/coworkers/tools-apps'
 import { actionName } from '../../../lib/coworkers/visible'
 
@@ -69,7 +70,7 @@ test('free times: Indian hours, gaps between meetings, and people who cannot be 
 
 test('every action that can ask has plain words, and every coworker’s tools exist', () => {
   const none = {} as never
-  const all = [...googleTools(door, db), ...forgeTools(none, db), ...pcTools({ db, sender: none }), ...fileTools({ db, office: none }), ...appTools(none)]
+  const all = [...googleTools(door, db), ...forgeTools(none, db), ...pcTools({ db, sender: none }), ...fileTools({ db, office: none }), ...appTools(none), ...libraryTools(db)]
   const asks = all.flatMap((t) => Object.entries(t.actions).filter(([, a]) => ['C', 'S', 'X'].includes((a as { risk: string }).risk)).map(([n]) => [t.id, n] as const))
   assert.deepEqual(asks.filter(([t, a]) => actionName(t, a).includes('(')), [])
   const names = new Set(all.flatMap((t) => [`${t.id}.*`, ...Object.keys(t.actions).map((a) => `${t.id}.${a}`)]))
