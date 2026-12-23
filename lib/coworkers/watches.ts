@@ -21,7 +21,7 @@ export const READS: Readonly<Record<(typeof WATCH_KINDS)[number], string>> = { p
 const then = z.enum(['tell', 'job'])
 export const watchSchema = z.discriminatedUnion('what', [
   z.object({ what: z.literal('page'), address: z.string(), title: z.string(), words: z.array(z.string()), then }),
-  z.object({ what: z.literal('folder'), folder: z.string(), then }),
+  z.object({ what: z.literal('folder'), folder: z.string(), computer: z.string().optional(), then }),
   z.object({ what: z.literal('mail'), from: z.string(), then }),
 ])
 export type Watch = z.infer<typeof watchSchema>

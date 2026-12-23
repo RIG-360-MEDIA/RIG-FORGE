@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { MAX_NOTE, MAX_SKILL, MAX_TOPIC, MAX_WHEN } from './sizes'
@@ -31,7 +32,7 @@ export function holdsSecret(text: string): boolean {
     || /(pass\s?word|passcode|passwd|\bpwd\b|\bm?pin\b(?!\s?code)|\botp\b|\bcvv\b|पासवर्ड|ओटीपी)\s*(?:is|=|:|-|है)?\s*\S*\d/iu.test(text)
 }
 
-const tidy = (s: string): string => s.normalize('NFC').replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').trim()
+const tidy = (s: string): string => noHidden(s.normalize('NFC'), ' ').replace(/[\t\r]/g, ' ').trim()
 const isAdmin = async (q: Query, who: Person): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $1 AND "organizationId" = $2 AND "isActive" AND "role"::text IN ('ADMIN','SUPER_ADMIN')`, who.userId, who.orgId)).length === 1
 const leads = async (q: Query, who: Person, projectId: string): Promise<boolean> =>
   (await q(`SELECT 1 AS x FROM "Project" WHERE "id" = $1 AND "organizationId" = $2 AND "leadId" = $3`, projectId, who.orgId, who.userId)).length === 1 || isAdmin(q, who)

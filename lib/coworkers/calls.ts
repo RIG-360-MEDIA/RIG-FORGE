@@ -10,6 +10,7 @@ import { decryptSecret } from '@/lib/secret-box'
 import { isSigned, type CallHead } from './call-sign'
 import { hasHidden } from './added-text'
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import { cutText, appendRecord } from './record'
 import { OPEN, startJob } from './start'
 
@@ -57,7 +58,7 @@ function bodyOf(sent: object): string {
   return (wide.length > MOST_WIDE ? JSON.stringify(sent) : wide).replace(/\p{Cs}/gu, '\uFFFD')
 }
 /** What a call is about, as it is compared and shown. */
-const thingOf = (v: string | null): string | null => (v === null ? null : cutText(plain(v.replace(/[\p{Cc}\p{Cf}\p{Cs}\s]+/gu, ' ')), 200) || null)
+const thingOf = (v: string | null): string | null => (v === null ? null : cutText(plain(noHidden(v, ' ').replace(/[\p{Cs}\s]+/gu, ' ')), 200) || null)
 
 const personLock = (q: Query, orgId: string, userId: string): Promise<unknown> => q(`SELECT pg_advisory_xact_lock(7232, hashtext($1))::text`, `${orgId}\n${userId}`)
 

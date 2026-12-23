@@ -184,6 +184,25 @@ test('a new file in a folder: once, not half written, not the hidden ones of Off
   assert.deepEqual(broken, [])
 })
 
+test('a watched folder keeps to the computer its job worked on; a PC that is locked or in use by its person is no fault', { skip }, async () => {
+  files = [{ path: `${FOLDER}\\old.pdf`, bytes: 10, seen: 's1' }]
+  const asked: Array<string | undefined> = []
+  let rests: string | null = null
+  const own: typeof eyes = { ...eyes, computer: async (who) => `pc of ${who.userId}`, folder: async (_w, _f, _s, computer) => { asked.push(computer); if (rests) throw new NotDoneError(rests); return { files, more: false } } }
+  const [folder] = watchTools({ watches: new Watches({ db: t.db, now: clock }), schedules: schedules(), eyes: own, db: t.db, forgeHosts: ['forge.example'], now: clock })
+  const c = crew({ t, site, now: clock, notify: turnEnded, say: (a) => say(a), more: () => [folder!, ...tools().filter((x) => x.id === 'schedules')] })
+  await make(c, asha, 'folder', { folder: FOLDER, task: null })
+  for (const why of ['pc-is-locked', 'windows-asks-something', 'paused-by-person']) {
+    rests = why
+    now += DAY
+    for (let i = 0; i < 4; i++) { await watcher(own).lookDue(); now += 11 * 60_000 }
+    assert.deepEqual([(await bells()).length, (await schedules().list(asha))[0]!.reason], [0, 'waiting-for-computer'], why)
+  }
+  assert.ok(asked.length > 6)
+  assert.deepEqual(new Set(asked), new Set(['pc of asha']))
+  assert.deepEqual(broken, [])
+})
+
 test('mail from one exact sender: a name that only looks like it, an old mail and the same mail again start nothing', { skip }, async () => {
   const m = (id: string, from: string, at = now, subject = `Subject ${id}`): MailHead => ({ id, from, subject, date: new Date(at).toUTCString() })
   mails = [m('m1', 'Town Office <office@town.example>')]

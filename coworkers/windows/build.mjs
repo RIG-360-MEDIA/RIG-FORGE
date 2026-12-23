@@ -11,14 +11,17 @@ export function compile(source, out, { lab = false, window = false, link = [], m
   if (r.status !== 0) throw new Error(r.stdout + r.stderr)
 }
 
+/** Copies of written-over files, whose turn it is, long work, pictures of a window. */
+const PARTS = ['Copies', 'Present', 'Work', 'Picture'].map((n) => process.env[`COWORKERS_${n.toUpperCase()}_SOURCE`] || `coworkers/windows/${n}.cs`)
+
 export function buildGuard(out, lab = false, source = 'coworkers/windows/Guard.cs', helper = null) {
   const tmp = mkdtempSync(path.join(path.dirname(path.resolve(out)), 'build-'))
   try {
     compile('coworkers/windows/Interop.cs', path.join(tmp, 'Interop.exe'))
     execFileSync(path.join(tmp, 'Interop.exe'), [tmp])
     const link = [path.join(tmp, 'UIA.dll')]
-    compile(source, out, { lab, link })
-    if (helper) compile([source, process.env.COWORKERS_HELPER_SOURCE || 'coworkers/windows/Helper.cs', process.env.COWORKERS_FILES_SOURCE || 'coworkers/windows/Files.cs', process.env.COWORKERS_WATCH_SOURCE || 'coworkers/windows/Watch.cs'], helper, { lab, link, main: 'Start', window: !lab })
+    compile([source, ...PARTS], out, { lab, link, main: 'Guard' })
+    if (helper) compile([source, process.env.COWORKERS_HELPER_SOURCE || 'coworkers/windows/Helper.cs', process.env.COWORKERS_FILES_SOURCE || 'coworkers/windows/Files.cs', process.env.COWORKERS_WATCH_SOURCE || 'coworkers/windows/Watch.cs', ...PARTS], helper, { lab, link, main: 'Start', window: !lab })
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

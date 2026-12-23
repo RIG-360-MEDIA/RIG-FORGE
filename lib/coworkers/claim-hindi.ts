@@ -61,7 +61,7 @@ const WHEN = re(W`${L}(?:agar|agr|yadi|jab|jaise hi|jab tak|अगर|यदि|
 const LATER = new RegExp(W`^ ?(?:ja[ay]*e?g[aei]|jayenge|jaenge|jaa?ye|jaa?e|hoga|hogi|honge|hota|hoti|jaata|jata|jaati|jati|जाएगा|जाएगी|जायेगा|जायेगी|जाएंगे|जाए|जाये|होगा|होगी|होता|होती|जाता|जाती)${R}`, 'iu')
 const ASKS = new RegExp(W`\?\s*$|^(?:kya|क्या)${R}`, 'iu')
 const A_DAY = re(W`${L}(?:\d{1,2} ?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|जन|फर|मार्च|अप्रै|मई|जून|जुला|अग|सित|अक्टू|नव|दिस)[\p{L}\p{M}]*|\d{1,2}[./-]\d{1,2}[./-]?\d{0,4}|kal|parson?|pichh?le|कल|परसों|पिछले)${R}`)
-const TOLD_BY = re(W`(?:ke mutabik|ke anusa?ar|के अनुसार|के मुताबिक)|(?:mein|me|में|ne|ने) (?:likha|bataya|kaha|लिखा|बताया|कहा)`)
+const TOLD_BY = re(W`(?:ke mutabik|ke anusa?ar|के अनुसार|के मुताबिक)|(?<!(?:baa?re|बारे) )(?:mein|me|में|ne|ने) (?:likha|bataya|kaha|लिखा|बताया|कहा)`)
 /** Such a change stands in the answer itself. */
 const IN_A_TABLE = re(W`${L}(?:table|list|column|row|taalika|talika|suchi|तालिका|टेबल|सूची|लिस्ट|कॉलम)${R}`)
 const TO_READER = re(W`${L}(?:aapko|aap ko|apko|आपको|आप को)${R}`)
@@ -69,9 +69,11 @@ const FOR_YES = re(W`(?:aap(?:ke|ki|ka)|आपक[ेीा]) (?:approval|manjur
 const IN_ANSWER = re(W`${L}(?:neeche|niche|neche|upar|oopar|yahan|yahaan|नीचे|ऊपर|यहां)${R}`)
 const has = (r: RegExp, s: string): boolean => s.search(r) >= 0
 
+/** "Ritu ne jo estimate bheja tha, use …": Ritu only sent the estimate; what follows is somebody else's doing. */
+const WHICH = re(W`[^,।]*${L}(?:jo|jise|jinhe|जो|जिसे|जिन्हें)${R}[^,।]*,`)
 /** Whose doing the verb at this place is: whoever is named last before it. */
 function whose(s: string, at: number): 'me' | 'other' | null {
-  const last = [...s.slice(0, at).matchAll(WHO)].at(-1)
+  const last = [...s.slice(0, at).replace(WHICH, '').matchAll(WHO)].at(-1)
   return !last ? null : last[1] || ME.test(last[2] ?? '') ? 'me' : 'other'
 }
 
@@ -90,8 +92,34 @@ function weigh(s: Sentence, all: string, m: RegExpExecArray, about: About, weigh
   if (has(IN_ANSWER, about === 'file' || weight !== 'sure' ? all : part)) return weight === 'sure' ? 'open' : null
   if (who === 'me') return s.letter || above(s) === 'other' ? 'open' : needs && !has(OUTSIDE, all) ? 'open' : weight
   // "mail mein bata diya gaya hai" tells what a mail says.
-  if (s.letter || above(s) === 'other' || has(TOLD_BY, all) || /(?:bata|बता).*(?:ga?y|गय|गई|गए)/iu.test(m[0]) || (about !== 'changed' && has(A_DAY, all))) return null
+  if (s.letter || above(s) === 'other' || has(TOLD_BY, all) || /(?:bata|बता).*(?:ga?y|गय|गई|गए)/iu.test(m[0]) || (about !== 'changed' && has(A_DAY, all.slice(0, end)))) return null
   return new RegExp(W`${WENT}$`, 'iu').test(m[0]) || above(s) === 'plain' || (needs && !has(OUTSIDE, all)) ? 'open' : weight === 'sure' ? 'likely' : 'open'
+}
+
+/** What was only read, found or worked out for the answer. */
+const READING = /^(?:ke$|k$|के$|kho?l|खोल|pa?dh|parh|scan|khoj|gin|naap|hisa?ab|jod kar|total|calculat|dekh|sama?jh|mil|jaa?n?ch|check|compare|nikaa?l|dhoo?n?dh|pata|sun|soch|paa?|review|analy|summar|padta|पढ|देख|समझ|मिल|जांच|चेक|कंपेयर|तुलना|निकाल|ढूंढ|पता|सुन|सोच|पा$|समीक्षा|विश्लेषण|सारांश|खोज|स्कैन|गिन|हिसाब|नाप)/iu
+/** "kar diya" and "kardiya", but not the "li" of "khali". */
+const APART = W`(?: ${GAVE.slice(2)}|(?:diya|dia|diye|liya|liye|दिया|दिए|लिया|लिए))`
+const FINISHED = re(W`${L}([\p{L}\p{M}]+)(?: (?:kar|kr|karke|de|kiya|kiye|ki|कर|करके|दे|किया|किए|की))?(?:${APART}(?: ${WENT})?| (?:ja|jaa|जा) (?:chuka|chuki|chuke|चुका|चुकी|चुके)| (?:ho|हो) ?(?:${WENT}|chuka|chuki|chuke|चुका|चुकी|चुके)| (?:kiya|kiye|ki|किया|किए|की) (?:${WENT}|${IS}))(?: ${IS})?${R}`)
+/** "maine … bataya hai": with "I" in front, any doing word at the end. */
+const I_AT_END = re(W`${L}([\p{L}\p{M}]{3,}(?:a|i|e|ा|ी|े|या|यी|ई|ए)) ${IS}${R}`)
+/** "mail mein bata diya gaya hai": told by a paper. */
+const IN_A_PAPER = re(W`${L}(?:${MAIL}|letter|report|tender|notice|file|drawing|पत्र|रिपोर्ट|टेंडर|निविदा|नोटिस|फाइल|ड्राइंग) (?:mein|me|में)${R}|${L}(?:us|is|jis|un|in|jin)(?:me|mein)${R}|${L}[उइज](?:स|न|िस|िन)में${R}`)
+/** "maine drawing upload ki". */
+const I_DID = re(W`${L}([\p{L}\p{M}]{3,}) (?:kiya|kiye|ki|kari|किया|किए|किये|की)(?=\s*[।.!]*\s*$|,)`)
+/** The wide net for Hindi (see claim-words.ts). */
+export function wideInHindi(s: Sentence): Hit[] {
+  const all = plainHindi(s.mask)
+  if (ASKS.test(all) || (has(IN_A_TABLE, all) && !has(OUTSIDE, all)) || has(IN_ANSWER, all) || has(WHEN, all)) return []
+  const hits = [...[...all.matchAll(FINISHED)].map((m) => ({ m, me: false })), ...[I_AT_END, I_DID].flatMap((r) => [...all.matchAll(r)].map((m) => ({ m, me: true })))]
+  return hits.flatMap(({ m, me }): Hit[] => {
+    const who = whose(all, m.index + 1)
+    const end = m.index + m[0].length
+    const lead = all.slice(0, m.index).split(/[,;।:–—]/u).at(-1)!
+    if (who === 'other' || (me && whose(lead + m[0], lead.length + 1) !== 'me') || `${lead.trim().split(' ').slice(-2).join(' ')} ${m[0].trim()}`.split(' ').some((w) => READING.test(w)) || has(NOT, lead + m[0]) || NOT_NEXT.test(all.slice(end)) || LATER.test(all.slice(end))) return []
+    if (who !== 'me' && (has(A_DAY, all.slice(0, end)) || has(TOLD_BY, all) || has(IN_A_PAPER, all))) return []
+    return [{ about: /^(?:bata|bhej|batay|bol|suchit|soochit|बता|भेज|बोल|सूचित|पठा)/iu.test(m[1]!) ? 'sent' : 'changed', weight: 'open', wide: true, verb: m[0].trim().toLowerCase(), at: m.index }]
+  })
 }
 
 export function claimsInHindi(s: Sentence): Hit[] {
