@@ -20,6 +20,7 @@ import { LABELS } from './labels'
 import { limitsIn, limitsOf, withMore } from './limits'
 import { copiedRun } from './quotes'
 import { appendRecord } from './record'
+import { pointInWords, RIGHT_WHEN } from './right-when'
 import { STOPPED_BY_PERSON } from './stop'
 import { assumedBy, talkActions } from './team-talk'
 import { all, T, YES } from './gives'
@@ -55,6 +56,7 @@ const askArgs = z.strictObject({
   from: z.array(z.string().regex(/^(?:t\d{1,4}h\d{1,2}:)?t\d{1,4}[ch]\d{1,2}$/)).max(5).optional().describe('Steps of yours whose result it needs whole, such as t3c0. Better than writing figures out again'),
   files: z.array(line(60)).max(20).optional().describe('Files of this job it must use, such as f1'),
   doneWhen: z.array(line(300)).max(6).optional().describe('How both of you will see that it is right'),
+  checks: z.array(RIGHT_WHEN).max(10).optional().describe('Points the program counts in the files it makes, before it may finish. Say in the task what each file must be called, and use that name here'),
   give: z.array(z.string().trim().regex(/^[\p{L}\p{N} _-]{1,40}$/u)).max(12).optional().describe('Names of values you want back one by one, such as price, days, guarantee'),
 })
 const againArgs = z.strictObject({ coworker: line(100).describe('The one who did it before'), change: line(4000).describe('What is wrong or missing, and what to do about it') })
@@ -137,7 +139,7 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
     `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","strongModelId","createdAt","updatedAt","deadlineAt","give","brought")
      VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12,$13::timestamptz,$13::timestamptz,$14::timestamptz,$15::text[],$16::jsonb)`,
     id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, parent.modelId, parent.strongModelId ?? null, at.toISOString(), parent.deadlineAt.toISOString(), [...new Set(a.give ?? [])],
-    JSON.stringify({ ...(await fromPerson(q, parent)), files: await wantedFiles(q, parent, a.files ?? []) }),
+    JSON.stringify({ ...(await fromPerson(q, parent)), files: await wantedFiles(q, parent, a.files ?? []), ...(a.checks?.length ? { checks: a.checks } : {}) }),
   )
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked', jobId: id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${a.coworker}: ${a.task}` }, at)
   return id
@@ -191,6 +193,8 @@ async function brief(q: Query, a: z.infer<typeof askArgs>, parent: FullJob): Pro
     ...handed,
     ...(files.length > 0 ? [`Files to use (id, name):\n${files.map((f) => `${f.id} ${JSON.stringify(f.name)}`).join('\n')}`] : []),
     ...(a.doneWhen?.length ? [`It is right when:\n${a.doneWhen.map((d) => `- ${d}`).join('\n')}`] : []),
+    // Headings and figures may come from a tender paper, so they stay information here too.
+    ...(a.checks?.length ? [`The program counts this in your files before you can finish (use these file names):\n${asData(a.checks.map(pointInWords))}`] : []),
     ...(a.give?.length ? [`When you finish, give these one by one as well: ${a.give.join(', ')}.`] : []),
     'This is one part of a bigger job. Do only this part.',
   ].join('\n\n')

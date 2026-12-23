@@ -42,3 +42,10 @@ test('whatever is closed, nobody ever gets a tool they did not have', () => {
   // With everything closed the ways of working are still there.
   assert.ok(allows(less(findCoworker('w01')!, sets.at(-1)!)!, 'plan', 'set'))
 })
+
+test('waiting for emails goes with the emails and with the jobs that begin later; drafts and labels go with the emails', () => {
+  for (const what of ['tools:mail', 'tools:repeating']) assert.ok(closedTools([what]).has('mailwatch'), what)
+  assert.deepEqual([closedTools(['tools:mail']).has('mailbox'), closedTools(['tools:repeating']).has('mail'), closedTools(['tools:calendar']).has('mailwatch')], [true, false, false])
+  const c = less(findCoworker('w08')!, ['tools:mail'])!
+  assert.ok(!c.tools.some((t) => /^(?:mail|mailbox|mailwatch|day)\./.test(t)) && allows(c, 'calendar', 'list'))
+})

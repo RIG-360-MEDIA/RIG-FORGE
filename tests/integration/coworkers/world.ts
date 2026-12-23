@@ -28,6 +28,8 @@ export interface WorldOptions {
   leaseMs?: number; perUser?: number; mayUse?: (c: string, t: string) => boolean
   /** More tools than the usual ones. */
   more?: (now: () => number) => ToolDef[]
+  /** Pretend tools that are left out, because `more` brings the real one of that name. */
+  without?: readonly string[]
   /** Instead of the script: what the model service itself does. */
   service?: (n: number, signal: AbortSignal) => Promise<void>
   contextTokens?: number; watchMs?: number
@@ -69,7 +71,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const odd = { id: 'odd', name: 'Odd', actions: { order: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'odd', run: async () => ({ result: { zebra: 1, a: { y: 1, bb: 2, c: [{ q: 1, b: 2 }] } }, label: 'public', outsideText: false }) }),
     look: defineAction({ risk: 'R', args: z.object({}).strict(), summary: () => 'look', run: async () => ({ result: { files: looks++ }, label: 'public', outsideText: false }) }) } }
   const more = o.more?.(now) ?? []
-  const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now, undefined, o.hasMore), ...more])
+  const registry = new ToolRegistry([...fakeTools(s.world).filter((x) => !o.without?.includes(x.id)), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now, undefined, o.hasMore), ...more])
   const drifted: string[] = []
   /** What went wrong inside a run. The job is tried again, so without this a fault only shows as a job that never ends. */
   const faults: string[] = []
@@ -95,7 +97,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")
              VALUES ('*','qwen','q','q','http://x',true,$1::int,4000,0,0,'{tools}',true)`, o.contextTokens ?? 1_000_000)
   const extra = more.flatMap((d) => Object.keys(d.actions).map((a) => `${d.id}.${a}`))
-  const real = toolsForModel(registry, [...TOOLS, ...extra])
+  const real = toolsForModel(registry, [...TOOLS.filter((x) => !o.without?.includes(x.split('.')[0]!)), ...extra])
   const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real.filter((x) => o.has?.(x.gateName) ?? true), ...(o.first ? { shelf: { first: o.first, about: {} } } : {}) })
   const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name, onError: (_job, e) => { faults.push(String((e as Error)?.stack ?? e)) }, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
   const main = runner()

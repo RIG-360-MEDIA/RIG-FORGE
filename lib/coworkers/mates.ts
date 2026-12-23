@@ -21,7 +21,7 @@ export const GROUPS = [
   { id: 'apps', name: 'Programs on your PC', tools: ['apps.*', 'undo.*', 'computers.*'] },
   { id: 'projects', name: 'Projects, tasks and chats', tools: ['projects.*', 'tasks.*', 'people.list', 'tickets.*', 'chats.*'] },
   { id: 'bylaws', name: 'Bylaws', tools: ['bylaws.search'] },
-  { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'calendar.*', 'contacts.search', 'drive.*'] },
+  { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'mailbox.*', 'day.*', 'mailwatch.*', 'calendar.*', 'contacts.search', 'drive.*'] },
   { id: 'social', name: 'Social media', tools: ['social.*'] },
   { id: 'added', name: 'Tools your company added', tools: ['added.*'] },
 ] as const
