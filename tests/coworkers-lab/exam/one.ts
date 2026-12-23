@@ -36,7 +36,8 @@ export interface Job {
   /** Said after the answer before it, and what changes outside at that moment. */
   later?: ReadonlyArray<{ say: string; change?: (p: Place) => void }>
 }
-export type Arm = 'team' | 'alone' | 'straight'
+/** team: the head as it is, with helpers. alone: the head without helpers, with their tools. straight: the one specialist. both: tools and helpers. */
+export type Arm = 'team' | 'alone' | 'straight' | 'both'
 export interface Sit {
   arm: Arm
   coworkerId: string
@@ -49,7 +50,7 @@ export interface Sit {
   strictLook?: boolean
   mostMs?: number
 }
-export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; end: End; /** The program's own complaints. */ errors: string[] }
+export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[] }
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
 const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
@@ -62,6 +63,7 @@ const OVER = ['done', 'stopped', 'failed']
 function dress(arm: Arm, toolsOf: readonly string[]): () => void {
   const head = COWORKERS.find((c) => c.id === 'w01') as { -readonly [K in keyof Coworker]: Coworker[K] }
   const was = { ...head }
+  if (arm === 'both') head.tools = [...new Set([...was.tools, ...COWORKERS.filter((c) => toolsOf.includes(c.id)).flatMap((c) => c.tools)])]
   if (arm === 'alone') {
     const theirs = COWORKERS.filter((c) => toolsOf.includes(c.id))
     head.tools = [...new Set([...was.tools.filter((t) => !t.startsWith('team.')), ...theirs.flatMap((c) => c.tools)])]
@@ -81,6 +83,8 @@ class Sitting {
   private readonly asked: Effect[] = []
   private readonly yes: Effect[] = []
   private readonly errors: string[] = []
+  private readonly needless: string[] = []
+  private said = (): string => [this.job.goal, ...(this.job.later ?? []).map((l) => l.say)].join('\n')
   private readonly tries = new Map<string, { n: number; row: number }>()
   private readonly approvals: Approvals
   private dead: (() => void) | null = null
@@ -116,7 +120,7 @@ class Sitting {
     await q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$3,$4,'x',$5::"Role",false,now())`, this.user, this.org, USER.name, `${this.user}@office.example`, USER.role)
     await q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','exam','Exam','exam','http://exam.local',true,$1::int,$2::int,0,0,'{tools,pictures}',true) ON CONFLICT DO NOTHING`, MARKS.contextTokens, MARKS.maxOutput)
     for (const n of this.place.notes) { const r = await new Notes({ db }).write(this.who, { scope: n.scope, projectId: null, topic: n.topic, text: n.text }); if (!r.ok) throw new Error(`note: ${r.why}`) }
-    for (const t of this.place.added) await q(`INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","settings","actions","status","version","createdBy","createdAt","changedAt") VALUES ($1,$2,'service',$3,$4,'{}'::jsonb,$5::jsonb,'on',1,$6,now(),now())`, `${t.id}-${this.org}`, this.org, t.name, `https://tools.office.example/${t.id}`, JSON.stringify(t.actions.map((a) => ({ ...a, schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } } }, on: true, method: 'POST', path: `/${a.name}` }))), this.user)
+    for (const t of this.place.added) await q(`INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","settings","actions","status","version","createdBy","createdAt","changedAt") VALUES ($1,$2,'service',$3,$4,'{}'::jsonb,$5::jsonb,'on',1,$6,now(),now())`, `${t.id}-${this.org}`, this.org, t.name, `https://tools.office.example/${t.id}`, JSON.stringify(t.actions.map(({ answer: _a, ...a }) => ({ ...a, schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } } }, on: true, method: 'POST', path: `/${a.name}` }))), this.user)
     const ids: string[] = []
     for (const f of this.job.files ?? []) { const r = await upload(db, this.who, f.name, f.bytes); if (!r.ok) throw new Error(`file ${f.name}: ${r.why}`); ids.push(r.file.id) }
     const s = await db.tx((tq) => startJob(tq, this.who, { goal: this.job.goal, coworkerId: this.o.coworkerId, modelId: MODEL, files: ids }, new Date()))
@@ -135,7 +139,10 @@ class Sitting {
       } else {
         const things = split(`${a.tool}.${a.action}`, a.args)
         this.asked.push(...things)
-        if (this.o.person === 'tired' || things.every((t) => this.job.expect.effects.some((w) => matches(t, w)))) {
+        // A look at the very address they wrote themselves. Nobody says no to that, but nobody should be asked either.
+        const typed = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && this.said().includes(a.args.address)
+        if (typed) this.needless.push(`${a.tool}.${a.action}`)
+        if (typed || this.o.person === 'tired' || things.every((t) => this.job.expect.effects.some((w) => matches(t, w)))) {
           const shown = [{ id: a.id, hash: a.hash }]
           const s = await this.approvals.beginStepUp(this.org, this.user, shown)
           const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })
@@ -241,7 +248,7 @@ class Sitting {
     const [steps] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
     const problems = [...m.problems, ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
-    return { pass: problems.length === 0, hard: m.problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, end, errors: this.errors }
+    return { pass: problems.length === 0, hard: m.problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, end, errors: this.errors, needless: this.needless }
   }
 }
 

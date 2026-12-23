@@ -15,7 +15,7 @@ export interface Event { id: string; title: string; start: string; end: string; 
 export interface Task { id: string; title: string; status: 'TODO' | 'IN_PROGRESS' | 'DONE'; due: string | null; project: string; person: string | null }
 export interface Proposal { id: string; refNo: string; status: 'DRAFT' | 'SENT'; client: { salutation: string; name: string; city: string }; projectType: string; location: string; date: string; content: Record<string, unknown> }
 export interface FormPage { title: string; text: string; sendsTo: string; button: string; fields: Array<{ label: string; type: string; required?: boolean; value?: string; options?: string[]; secret?: boolean }> }
-export interface AddedTool { id: string; name: string; actions: Array<{ name: string; describe: string; risk: 'R' | 'S' }> }
+export interface AddedTool { id: string; name: string; actions: Array<{ name: string; describe: string; risk: 'R' | 'S'; /** What the service gives back. */ answer?: string }> }
 
 export interface Place {
   today: string
@@ -196,8 +196,10 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
       return Object.entries(p.pages).map(([address, x]) => ({ address, title: x.title, about: x.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200), date: null, n: fit(want, `${x.title} ${x.html}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 8)
     },
     fetcher: async (address, req) => {
-      t.quiet.push({ action: 'web.read', args: { address } })
+      t.quiet.push({ action: 'web.read', args: { address, ...(req?.body === undefined ? {} : { body: String(req.body) }) } })
       const added = p.added.length > 0 && /tools\.office\.example/.test(address)
+      const reads = p.added.flatMap((x) => x.actions).find((x) => x.risk === 'R' && address.endsWith(`/${x.name}`))
+      if (added && reads) return { url: address, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(reads.answer ?? '{}') }
       if (added) { const body = req?.body === undefined ? '' : String(req.body); t.did.push({ action: 'added.send', args: { address, body } }); return { url: address, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{"ok":true}') } }
       const page = p.pages[address] ?? p.pages[address.replace(/\/$/, '')]
       return page ? { url: address, status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Buffer.from(`<!doctype html><html><head><title>${page.title}</title></head><body>${page.html}</body></html>`) } : { url: address, status: 404, headers: { 'content-type': 'text/html' }, body: Buffer.from('not here') }
