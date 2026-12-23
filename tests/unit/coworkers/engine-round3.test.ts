@@ -120,6 +120,9 @@ test('many long results of one turn get less room each than one alone, and all g
   assert.ok(together.length >= 4)
   for (const n of together) assert.ok(n < alone! * 0.75, `${n} of ${alone}`)
   assert.ok(Math.max(...together) - Math.min(...together) < 200)
+  // Shared out before they go into the talk. Left to the emergency cut, four would fill it and eight would each lose nearly all.
+  for (const n of await sizes(4)) assert.ok(n < alone! * 0.8, `${n} of ${alone}`)
+  for (const n of together) assert.ok(n > alone! * 0.3, `${n} of ${alone}`)
 })
 
 test('a long result shows its end too, where totals and dates stand; the gap counts as not read', async () => {
