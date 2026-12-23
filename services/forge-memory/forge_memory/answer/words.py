@@ -104,6 +104,16 @@ SAID = {
         "hi": "उत्तर लिखने वाला अभी उपलब्ध नहीं है। ये सबसे नज़दीकी अंश हैं।",
         "hinglish": "Answer likhne wala abhi available nahi hai. Yeh sabse nazdeeki passages hain.",
     },
+    "broken": {
+        "en": "Something was not working while I looked this up, so I can not say what the papers hold. Please ask again in a few minutes.",
+        "hi": "खोजते समय कुछ काम नहीं कर रहा था, इसलिए मैं नहीं कह सकता कि काग़ज़ों में क्या है। कृपया कुछ मिनट बाद फिर पूछें।",
+        "hinglish": "Dhoondhte waqt kuch kaam nahi kar raha tha, isliye main nahi bata sakta ki papers me kya hai. Kuch minute baad phir poochhein.",
+    },
+    "part_down": {
+        "en": "One look-up did not work. What is missing here may still be in the papers: please ask for it again.",
+        "hi": "एक खोज काम नहीं कर पाई। जो यहाँ नहीं है, वह काग़ज़ों में हो सकता है: कृपया उसे फिर पूछें।",
+        "hinglish": "Ek khoj kaam nahi kar payi. Jo yahan nahi hai, woh papers me ho sakta hai: use phir se poochhein.",
+    },
     "changed_by": {
         "en": "A later paper changes this clause: {paper}, page {page}.",
         "hi": "बाद का एक काग़ज़ इस नियम को बदलता है: {paper}, पन्ना {page}।",

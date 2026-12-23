@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.agent import Agent, Limits  # noqa: E402
+from forge_memory.answer.agent import _amounts, Agent, Limits  # noqa: E402
 from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place, Turn  # noqa: E402
 from forge_memory.read.ask import NoAnswer  # noqa: E402
@@ -706,3 +706,60 @@ def test_the_same_refused_sum_again_gets_its_reason_again():
     model = Script([[wrong], [wrong], [DONE]], BOTH)
     chat(model)
     assert any(seen.count("nobody said 900") >= 2 and "changes nothing" in seen for seen in model.seen)
+
+
+FEE_TEXT = "The fee for a tower shall be Rs 75,000. For every company that shares it an additional amount of Rs 30,000 shall be charged. The roof costs Rs 300 per sq ft."
+TOWER = hit(21, FEE_TEXT, paper="North Rules", of_place="North", file="fn")
+AMOUNTS = {"tower fee": "The fee for a tower shall be Rs 75,000", "sharing": "an additional amount of Rs 30,000 shall be charged"}
+
+
+def test_a_rate_is_no_amount_of_its_own():
+    assert _amounts("Rs 300 per sq ft for three years") == set() and _amounts("a fee of Rs. 75,000. Then 30,000/- more, 1,200 rupees per floor") == {75000.0, 30000.0}
+
+
+def tower(asked):
+    words = next((words for thing, words in AMOUNTS.items() if thing in asked), "")
+    return {"verdict": "answer", "detail": "", "parts": [{"source": 1, "words": words, "text": words}]} if words else {"verdict": "not_there", "detail": "", "parts": []}
+
+
+def total(*amounts):
+    return {"tool": "sum", "kind": "total", "what": "To pay", "formula": "", "unit": "rs", "inputs": [
+        {"name": f"p{n}", "value": value, "unit": "rs", "source": 1, "words": words} for n, (value, words) in enumerate(amounts)]}
+
+
+class TowerFinder(PlaceFinder):
+    def find(self, seal, ask):
+        self.asked.append(ask)
+        return Found([TOWER])
+
+
+def test_a_total_that_leaves_out_a_proven_amount_is_sent_back_once():
+    share, fee, roof = ("30,000", AMOUNTS["sharing"]), ("75,000", AMOUNTS["tower fee"]), ("300", "The roof costs Rs 300 per sq ft")
+    asks = [rules("North", question=thing) for thing in AMOUNTS]
+    model = Script([asks, [total(share, share)], [DONE], [total(fee, share)], [DONE]], {"short": "", "open": [], "parts": []}, reads=tower,
+                   places=[{"name": "North", "state": ""}], needs=["sum"])
+    chat(model, finder=TowerFinder(), question="North: tower with one more company, what do I pay in total?")
+    back = [seen for seen in model.seen if "leaves out" in seen]
+    assert back and "75,000" in back[0].split("leaves out")[1][:200]
+    assert roof  # a rate is no amount: it is never asked for
+    model = Script([asks, [total(fee, share)], [DONE]], {"short": "", "open": [], "parts": []}, reads=tower, places=[{"name": "North", "state": ""}], needs=["sum"])
+    chat(model, finder=TowerFinder(), question="North: tower with one more company, what do I pay in total?")
+    assert not any("leaves out" in seen for seen in model.seen)
+
+
+def test_a_breakdown_is_never_told_as_not_found():
+    class Away:
+        name = "away"
+
+        def ask(self, *_, **__):
+            raise NoAnswer("away")
+
+    for here in (NORTH, None):  # nothing understood, nothing read
+        got = chat(Away(), here=here)
+        assert got.status == "no_model" and not got.parts
+
+    def dead(asked):
+        raise NoAnswer("away")
+
+    got = chat(Script([[rules("North", "South")], [DONE]], BOTH, reads=dead))
+    assert got.status == "no_model" and not got.parts and "not find" not in got.text.lower()

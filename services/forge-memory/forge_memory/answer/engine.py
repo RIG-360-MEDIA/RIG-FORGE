@@ -185,6 +185,11 @@ class _Asked:
 _Read = tuple[str, list[Part], str, Sequence[Hit]]  # verdict, proven points, what it depends on, passages read
 
 
+def _broken(reply: Reply, language: str) -> Reply:
+    """Something was down while this was looked up. That is never told as "not found"."""
+    return replace(reply, status="no_model", text=say("broken", language))
+
+
 class Answerer:
     """office: searches the firm's own files for the person who asks. Without it only the rules are searched.
     agent: the second gear, for questions of several steps. Every question starts without it."""
@@ -218,6 +223,8 @@ class Answerer:
             with ThreadPoolExecutor(1) as beside:
                 return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started, once=True).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
+        if understood.get("failed") and reply.status == "not_found":  # the question was not understood: nobody may say that nothing is there
+            return _broken(reply, language)
         if self.agent is None or reply.status == "no_model":
             return reply
         if self.agent.limits.second_look and asked.rule and reply.status == "not_found" and not asked.village:
@@ -313,7 +320,8 @@ class Answerer:
             work = self.agent.work(task, looked, opening=asked.several)
         except Exception:
             log.exception("the agent failed")
-            return quick()[0]
+            reply = quick()[0]
+            return _broken(reply, language) if reply.status == "not_found" else reply
         first, seen = quick()
         if first.status == "no_model" and not work.parts:
             return first
@@ -321,6 +329,8 @@ class Answerer:
         if work.ask and not work.parts:
             return Reply("ask", language, say(f"need_{work.ask}", language), missing=DETAILS[work.ask], warnings=warnings, note=first.note, seconds=seconds,
                          place=asked.place, looked=work.trail)
+        if not work.parts and first.status == "not_found" and work.model_away:
+            return replace(_broken(first, language), seconds=seconds, looked=work.trail)
         if not work.parts:
             names = " + ".join(name for name, _ in asked.places)
             missed = say("not_found_both" if self.office else "not_found", language, place=names) if names and first.status == "not_found" and not asked.village else first.text
@@ -332,6 +342,7 @@ class Answerer:
             lines.append(say("only_office", language))
         lines += [say("not_looked_at", language, things=", ".join(work.skipped))] if work.skipped else []
         lines += [say("not_all_rules", language)] if work.checked else []
+        lines += [say("part_down", language)] if work.model_away and work.open else []
         need = say(f"need_{work.ask}", language) if work.ask else ""  # what is proven is shown together with what is still needed
         text = "\n\n".join(t for t in (work.short, _grouped(work.parts, language), _still_open(work.open, language), need) if t)
         return Reply("ask" if need else "answered", language, text, work.parts, DETAILS[work.ask] if need else "", list(dict.fromkeys(lines)),
@@ -417,7 +428,7 @@ class Answerer:
         try:
             understood = {**empty, **self.model.ask(system, asked, form, longest=700)}
         except NoAnswer:
-            return empty
+            return {**empty, "failed": True}
         if language == "hi" or understood["language"] == "hi":
             understood["language"] = language  # the letters decide this, not the model
         said = " ".join([question, *(turn.question for turn in before)])

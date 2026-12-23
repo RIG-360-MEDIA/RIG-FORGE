@@ -93,7 +93,7 @@ class Work:
     trail: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # places that were asked for and not looked at
     checked: bool = False  # a measure of the person was held against a limit
-    model_away: bool = False
+    model_away: bool = False  # the model or a search was down at some step: what is missing may still be in the papers
 
 
 class Evidence:
@@ -125,6 +125,16 @@ class Evidence:
             hit = self.get(number)
             out += self.based_on.get(number, ()) if hit is not None and hit.origin == "sum" else [hit] if hit is not None else []
         return tuple({(h.origin, h.piece): h for h in out}.values())
+
+
+_AMOUNT = re.compile(r"(?:\brs\.?|₹|`|\brupees|रु[०.]?|रुपय[ेा])\s*([\d,]++(?:\.\d+)?+)(?!\s*(?:/-)?\s*(?:per\b|a\s+sq|/\s*sq|प्रति))"
+                     r"|([\d,]++(?:\.\d+)?+)\s*(?:/-|rs\b|rupees|rupaye|₹|रुपय)(?!\s*(?:per\b|/|प्रति))", re.I)
+
+
+def _amounts(text: str) -> set[float]:
+    """Sums of money that stand for themselves; a rate for every square metre is none."""
+    found = {(m[1] or m[2]).replace(",", "").rstrip(".") for m in _AMOUNT.finditer(text)}
+    return {float(figure) for figure in found if figure}
 
 
 def _text(longest: int = 300) -> dict[str, Any]:
@@ -258,6 +268,8 @@ class _Run:
         self.started, self.calls, self.searched, self.stale = agent.clock(), 0, 0, 0
         self.asked: set[tuple[str, str]] = set()
         self.log: list[str] = []
+        self.down = False  # something did not work: then "not found" can not be said
+        self.total: set[float] = set()  # what the last total of money was made from
         self.trail: list[str] = []
         self.ask, self.use, self.skipped, self.checked = "", [], [], False
         self.facts, self.about = facts_of(task.said), task.question
@@ -343,6 +355,7 @@ class _Run:
                     self.before[_same(call)] = f"{results[-1]}. The same sum again changes nothing: put this right first" if refused else ", ".join(dict.fromkeys(re.findall(r"^\[\d+\]", results[-1], re.M))) or "above"
             except Exception:
                 log.exception("a step failed: %s", name)
+                self.down = True
                 results.append(f"{name}: this did not work.")
         self.idle = 0 if new else self.idle + 1
         if searching:
@@ -412,7 +425,19 @@ class _Run:
                         "(floor_area, ground_cover), then use is_enough or is_within for each. Look a limit up if it is missing."]
         if "sum" in self.task.needs and not any(hit.origin == "sum" for hit in self.found.hits):
             return ["done: not yet. The question asks for a worked-out figure: use sum for it. If a figure for it is missing, look that up."]
-        return []
+        return self._not_in_total()
+
+    def _not_in_total(self) -> list[str]:
+        """Amounts that were proven and that stand neither in the total nor in a figure it was made from."""
+        if not self.total:
+            return []
+        summed = set().union(*(_amounts(hit.body) for hit in self.found.hits if hit.origin == "sum"))
+        lacking = {amount: _clean(quote.text)[:160] for number, quotes in self.found.quotes.items() if self.found.hits[number - 1].origin != "sum"
+                   for quote in quotes for amount in _amounts(quote.words) & _amounts(quote.text) if amount not in self.total | summed}
+        if not lacking:
+            return []
+        return ["done: not yet. The total leaves out these proven amounts: " + "; ".join(f"{amount:,.0f} ({words})" for amount, words in list(lacking.items())[:4])
+                + ". Make the total again with every one that this person must pay too. One that is not for this case stays out: name it in the answer."]
 
     def after_opening(self, first: Callable[[], Looked] | None) -> None:
         """What the quick look at the whole question found, and which papers there are to open."""
@@ -495,6 +520,7 @@ class _Run:
         try:
             return self.task.look_up(place, question, rule_words)
         except NoAnswer:
+            self.down = True
             return None
 
     def _point(self, part: Part, looked_for: str = "") -> str:
@@ -587,6 +613,8 @@ class _Run:
         hit = done.as_hit(len(self.found.hits) + 1)
         number = self.found.add(hit, Part(done.line, done.line, hit))
         self.checked |= call["kind"] in ("is_enough", "is_within")
+        if call["kind"] == "total" and call.get("unit") == "rs":
+            self.total = _amounts(" ".join(f"rs {given['value']}" for given in call["inputs"])) | _amounts(done.line)
         self.fed |= {f"[{given['source']}]" for given in call["inputs"] if given["source"]}
         self.put_in |= {f"{float(given['value'].replace(',', '')):g}" for given in call["inputs"] if not given["source"] and re.fullmatch(r"[\d.,]+", given["value"])}
         self.found.based_on[number] = self.found.pages_of(done.sources)
@@ -648,7 +676,7 @@ class Agent:
                 break
         if run.ask and not run.found.quotes:
             return Work(ask=run.ask, hits=run.found.hits, trail=run.trail)
-        return replace(self._final(run, away), skipped=run.skipped, checked=run.checked, ask=run.ask)
+        return replace(self._final(run, away or run.down), skipped=run.skipped, checked=run.checked, ask=run.ask)
 
     def _final(self, run: _Run, away: bool) -> Work:
         task, hits = run.task, run.found.hits
@@ -679,7 +707,7 @@ class Agent:
         lacking = {(quote.words, quote.text): replace(quote, based_on=run.found.based_on.get(n, ())) for _, n, quote in run.left_out(parts)}
         parts += list(lacking.values())[:6]
         still_open = [line.strip() for line in raw["open"] if line.strip() and _figures(line) <= _figures(task.said) and not LINK.search(line)]
-        return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away and not parts)
+        return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away)
 
     @staticmethod
     def _with_working(part: Part) -> Part:
