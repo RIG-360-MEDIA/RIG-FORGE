@@ -543,7 +543,7 @@ const askedTheLead = async (q: Query, job: JobRow): Promise<number> =>
 async function nobodyWatches(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>): Promise<PolicyDecision | null> {
   const [top] = job.parentJobId ? await q<Pick<JobRow, 'mode' | 'scheduleId'>>(`${JOB_FAMILY} SELECT "mode","scheduleId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM root)`, job.organizationId, job.id) : [job]
   const name = `${req.tool}.${req.action}`
-  const why = heldBack(top?.mode ?? null, def.risk, name) ?? (top?.scheduleId && ASKS.includes(name) ? 'nobody-there' as const : null)
+  const why = heldBack(top?.mode ?? null, def.risk, name) ?? ((top?.scheduleId || top?.mode) && ASKS.includes(name) ? 'nobody-there' as const : null)
   return why ? { kind: 'refuse', why } : null
 }
 

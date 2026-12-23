@@ -41,7 +41,8 @@ export function fits(job: ModeJob, name: string, risk: Risk | undefined): boolea
   if (job.parentJobId) return !name.startsWith('standing.') && name !== SUGGEST
   // In a trial it may reach for a send: that it would do so is part of what is tried out.
   if (job.mode !== 'trial' && heldBack(job.mode, risk ?? 'X', name) !== null) return false
-  return job.scheduleId ? !ASKS.includes(name) : name !== HAND_ON
+  if (name === HAND_ON) return job.scheduleId !== null
+  return (job.scheduleId === null && job.mode === null) || !ASKS.includes(name)
 }
 /** Questions that wait for the person. */
 export const ASKS: readonly string[] = ['person.ask', 'person.help']

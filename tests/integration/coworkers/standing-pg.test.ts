@@ -81,7 +81,7 @@ test('what a job may do at most is kept by the gate: also against an admin’s s
         const [tool, action] = name.split('.') as [string, string]
         const a = await w.gate.request({ ticket: issueTicket(who, 'gate', keys, w.s.clock.ms), tool, action, args, requestKey: `t1c${i}` })
         if (a.status === 'done') got.push(name)
-        else assert.deepEqual([a.status, a.status === 'refused' && a.why], ['refused', says[mode]], `${mode} ${name}`)
+        else assert.deepEqual([a.status, a.status === 'refused' && a.why], ['refused', mode === 'prepare' && name === 'person.ask' ? 'nobody-there' : says[mode]], `${mode} ${name}`)
       }
       assert.deepEqual(got.sort(), may[mode], `${mode} ${who === top ? 'itself' : 'its helper'}`)
     }

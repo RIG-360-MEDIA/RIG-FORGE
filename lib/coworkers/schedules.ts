@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { enoughToday, newThings } from './happenings'
 import { coworkerFor, namesFor } from './mates'
 import { tell } from './notify'
 import type { Person } from './passkeys'
@@ -14,7 +15,7 @@ import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { notWorking, outcomeOf, type Outcome } from './standing-outcome'
 import { extrasOf, keepExtras, neverRead, NO_EXTRAS, type Extras } from './standing-set'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
-import { indiaDate, ruleInWords, ruleSchema, type Rule } from './when'
+import { anyRuleSchema, indiaDate, ruleInWords, type Rule } from './when'
 
 const MAX_SCHEDULES = 20
 const WAIT_FOR_COMPUTER_MS = 24 * 3_600_000
@@ -33,11 +34,11 @@ export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines'; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
   extras: Extras; nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string; outcome: Outcome | null; why: string | null } | null
 }
-interface Row extends StandingRow { onlyIf: Extras['onlyIf']; freshFrom: Date | null; id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
+interface Row extends StandingRow { createdAt: Date; onlyIf: Extras['onlyIf']; freshFrom: Date | null; id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
 
 /** The row itself is unreadable. Trying again cannot help. */
 class Unreadable extends Error {}
-const ruleOf = (s: Row): Rule => { const r = ruleSchema.safeParse(s.rule); if (!r.success) throw new Unreadable(); return r.data }
+const ruleOf = (s: Row): Rule => { const r = anyRuleSchema.safeParse(s.rule); if (!r.success) throw new Unreadable(); return r.data }
 
 export class Schedules {
   private readonly now: () => number
@@ -49,7 +50,7 @@ export class Schedules {
        LEFT JOIN LATERAL (SELECT "id","status","statusReason","outcome" FROM "CoworkerJob" WHERE "scheduleId" = s."id" AND "organizationId" = $1 ORDER BY "createdAt" DESC LIMIT 1) j ON true
        WHERE s."organizationId" = $1 AND s."userId" = $2 ORDER BY s."createdAt" DESC`, who.orgId, who.userId) }))
     return rows.map((s) => {
-      const rule = ruleSchema.safeParse(s.rule).data ?? null // one broken row must not hide the others
+      const rule = anyRuleSchema.safeParse(s.rule).data ?? null // one broken row must not hide the others
       return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? ruleInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, extras: extrasOf(s), nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null }
     })
   }
@@ -59,7 +60,7 @@ export class Schedules {
     if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
     const now = new Date(this.now())
     const nextAt = nextWithin(a.rule, a.extras?.endsOn ?? null, now)
-    if (!nextAt) return { ok: false, why: 'never-comes' }
+    if (!nextAt || (a.rule.every === 'happening' && !a.extras?.onlyIf)) return { ok: false, why: 'never-comes' }
     return this.cfg.db.tx(async (q) => {
       if (!(await coworkerFor(q, who, a.coworkerId))) return { ok: false as const, why: 'no-such-coworker' as const }
       await q(`SELECT pg_advisory_xact_lock(7209, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
@@ -84,7 +85,7 @@ export class Schedules {
     return this.cfg.db.tx(async (q) => {
       const [s] = await q<Row>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" <> 'ended' FOR UPDATE`, id, who.orgId, who.userId)
       if (!s) return false
-      const rule = ruleSchema.safeParse(s.rule).data
+      const rule = anyRuleSchema.safeParse(s.rule).data
       const next = on && rule ? nextWithin(rule, s.endsOn, new Date(this.now())) : null
       if (on && !next) return false
       await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "freshFrom" = CASE WHEN $2 = 'on' THEN $5::timestamptz ELSE "freshFrom" END WHERE "id" = $1`, id, on ? 'on' : 'paused', reason, next?.toISOString() ?? null, new Date(this.now()).toISOString())
@@ -151,13 +152,17 @@ export class Schedules {
 
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
     if (last && OPEN.includes(last.status)) { await onward('last-one-still-open', false); return false }
+    // Looked up without a model: when nothing new stands in Forge, no job is started.
+    const things = s.onlyIf ? await newThings(q, who, s, s.onlyIf) : []
+    if (s.onlyIf && things.length === 0) { await onward('nothing-new-yet', false); return false }
+    if (s.onlyIf && (await enoughToday(q, s.organizationId, s.id, now))) { await onward('enough-for-today', false); return false }
     const useless = last ? await notWorking(q, s.organizationId, s.id, STOP_AFTER) : null
     if (useless) {
       await pause(useless)
       await tell(q, who, { title: 'A repeating job was paused', body: `"${cutText(s.goal.replace(/\s+/g, ' '), 140)}" ${useless === 'failed-many-times' ? 'could not finish' : 'did not get its work done'} five times in a row. Look at the last one, then turn it on again or change it.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}`, bad: true }, now)
       return false
     }
-    if (await neverRead(q, s)) {
+    if (await neverRead(q, s, now)) {
       await pause('results-not-read')
       await tell(q, who, { title: 'Shall this repeating job go on?', body: `Nobody has read the last five results of "${cutText(s.goal.replace(/\s+/g, ' '), 140)}". It is paused. Turn it on again if you still want it.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}` }, now)
       return false
@@ -174,7 +179,7 @@ export class Schedules {
     const goal = s.kind === 'deadlines' ? await deadlineGoal(q, who, s.projectId, now) : s.goal
     if (goal === null) { await onward('nothing-due', false); return false }
     const r = await startJob(q, who, { goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, turn: { scheduleId: s.id, dueAt: due } }, now)
-    if (r.ok) { await begin(q, s, r.id, due, now); await onward(null, true); return true }
+    if (r.ok) { await begin(q, s, r.id, due, now, false, things); await onward(null, true); return true }
     if (r.why === 'too-many-jobs') await later('too-many-jobs')
     else await pause(r.why)
     return false

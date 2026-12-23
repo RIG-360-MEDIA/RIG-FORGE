@@ -41,10 +41,9 @@ test('a card names what was really read; subject, sender and date come from the 
   assert.deepEqual([c!.kind, c!.title, c!.sourceLine, c!.fromOutside, c!.jobId], ['work', 'Renew the experience letter', 'Renewal m1, from council@example.org, 2026-12-20', true, jobId])
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerJob"`)).length, 1, 'no job by itself')
   for (const who of [ravi, zoya]) { assert.deepEqual(await offers.list(who), []); assert.equal((await offers.yes(who, c!.id)).ok, false); assert.equal(await offers.no(who, c!.id), false) }
-  await t.q(`UPDATE "CoworkerJob" SET "projectId" = 'a-project-they-left' WHERE "id" = $1`, jobId)
   assert.deepEqual(await offers.yes(asha, c!.id), { ok: false, why: 'no-such-project' })
   assert.equal((await offers.list(asha)).length, 1, 'a card that could not be started is not used up')
-  await t.q(`UPDATE "CoworkerJob" SET "projectId" = NULL WHERE "id" = $1`, jobId)
+  await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','School','ACTIVE','MEDIUM','asha',now())`)
   // Start, pressed twice at once: one job, as private and as careful as where it came from.
   const got = await Promise.all([offers.yes(asha, c!.id), offers.yes(asha, c!.id)])
   assert.equal(got.filter((g) => g.ok).length, 1)
