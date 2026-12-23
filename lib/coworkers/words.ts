@@ -112,6 +112,7 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/page-refused|page-not-allowed|robots/, 'This site does not let programs read it. Use another source, or ask the person to open it.'],
   [/page-too-large|too-large|too-big|^too long/, 'Ask for a smaller part.'],
   [/^no-such-step/, 'Use a step id that stands in this talk, such as t3c0.'],
+  [/^a-secret-in-the-text/, 'Leave that part out, or ask the person how they want to pass it on.'],
   [/no-such-|not-found|name-does-not-match|not there/, 'Look it up first and use the exact id and name from the list.'],
   [/not-connected|connect-again|computer-not-connected|key-refused|key-cannot-be-opened|account-not-set/, 'Only the person can connect this. Do the rest, and say what they need to connect.'],
   [/file-changed|changed-meanwhile|changed-since|window-changed|tool-changed/, 'It changed since you looked. Look again, then decide.'],

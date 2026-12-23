@@ -117,7 +117,10 @@ export class PretendGmail {
   private fits(m: Kept, q: string): boolean {
     const text = `${m.payload.headers.map((h) => decoded(h.value)).join(' ')} ${all(m.payload).map((p) => (p.mimeType.startsWith('text/') ? p.bytes?.toString('utf8') : p.filename) ?? '').join(' ')}`.toLowerCase()
     if (!/\bin:(?:trash|spam|anywhere)\b/.test(q) && (m.labelIds.includes('TRASH') || m.labelIds.includes('SPAM'))) return false
-    return (q.match(/(?:[^\s"]+:)?"[^"]*"|\S+/g) ?? []).every((w) => {
+    // (one OR other)
+    const either = /\(([^()]*)\)/g
+    if (![...q.matchAll(either)].every((g) => g[1]!.split(' OR ').some((x) => this.fits(m, x)))) return false
+    return (q.replace(either, ' ').match(/(?:[^\s"]+:)?"[^"]*"|\S+/g) ?? []).every((w) => {
       const [, no, key, v] = /^(-?)(?:([a-z0-9_]+):)?"?([^"]*)"?$/i.exec(w)!
       const has = ((): boolean => {
         if (!key) return text.includes(v!.toLowerCase())

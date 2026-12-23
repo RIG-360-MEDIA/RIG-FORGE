@@ -50,6 +50,12 @@ export interface OutgoingValue {
   value: string
 }
 
+/** One line on the card, worked out by code before the person is asked. */
+export interface CardNote { kind: 'warn' | 'info'; text: string }
+/** `stop`: a certain mistake. Then no card is made, and the coworker hears why. */
+export interface Noted { stop?: string; notes: CardNote[] }
+export type BeforeContext = Omit<ToolContext, 'actionId' | 'idempotencyKey'> & { now: Date }
+
 export interface ActionDef<A = unknown> {
   risk: Risk
   /** What the model is told about this action. */
@@ -76,6 +82,8 @@ export interface ActionDef<A = unknown> {
   leadAnswers?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
+  /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
+  before?: (args: A, ctx: BeforeContext) => Promise<Noted>
   /** Looks again just before an approved action runs. 'changed' asks the person afresh. */
   recheck?: (args: A, ctx: ToolContext) => Promise<'same' | 'changed'>
   run: (args: A, ctx: ToolContext) => Promise<ToolOutcome>

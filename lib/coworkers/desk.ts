@@ -10,6 +10,7 @@ import { limitsOf } from './limits'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
 import type { Fit } from './second-look'
+import type { CardNote } from './tools'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { actionName } from './visible'
 
@@ -24,6 +25,8 @@ export interface WaitingView {
   repeat: boolean
   /** What a separate look said about it, seeing only the person's words and this action. Never a reason to skip reading the card. */
   fit: Fit | null; fitWhy: string | null
+  /** What code found out: a new address, a day that does not fit their words. Warnings come first. */
+  notes: CardNote[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
@@ -126,5 +129,5 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
 
 const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
   id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
-  details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
+  notes: a.notes ?? [], details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })
