@@ -42,7 +42,7 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
   const name = `cw_${randomBytes(6).toString('hex')}`
   const admin = new PrismaClient({ datasourceUrl: PG_URL })
   await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`)
-  const url = PG_URL.replace(/\/[^/?]*(\?.*)?$/, `/${name}?connection_limit=20`)
+  const url = PG_URL.replace(/\/[^/?]*(?:\?(.*))?$/, (_all, more?: string) => `/${name}?connection_limit=20${more ? `&${more}` : ''}`)
   const cli = path.resolve('node_modules/prisma/build/index.js')
   if (o.withForge) {
     const r = spawnSync(process.execPath, [cli, 'db', 'push', '--skip-generate', '--accept-data-loss'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: url, DIRECT_URL: url } })
