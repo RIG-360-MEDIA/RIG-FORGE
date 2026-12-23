@@ -16,10 +16,12 @@ import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } fro
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
+import type { DoorAnswer, ModelAsk } from './model-door'
+import { cleanWithModel, type AskAside } from './planted-check'
 import { appendRecord, cutText } from './record'
 import { lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
-import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
+import { verifyTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
 import { NotDoneError, ToolSaid, type ActionDef, type LookedBack, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
@@ -39,6 +41,8 @@ export interface GateConfig {
   stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
   /** Looks at each change, send and delete before the person is asked (see second-look.ts). */
   secondLook?: SecondLook
+  /** Asks the firm's own model which lines of a text speak to an AI program. Without it only the fixed rules look. */
+  readsLines?: (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => Promise<DoorAnswer>
   /** Each coworker has its own tools. Without this every coworker may use every tool (tests only). */
   mayUse?: (coworkerId: string, tool: string, action: string, who: { orgId: string; userId: string }) => boolean | Promise<boolean>
 }
@@ -130,6 +134,7 @@ const MAX_ARGS_CHARS = 256 * 1024
 const MAX_RESULT_CHARS = 1024 * 1024
 const MAX_SAID = 4000
 const LOOK_TIMEOUT_MS = 30_000
+const LINES_TIMEOUT_MS = 60_000
 const ENDED = ['done', 'failed', 'stopped']
 /** Actions may only start while a job is in one of these. */
 const REQUEST_STATES = ['planning', 'working']
@@ -400,9 +405,26 @@ export class Gate {
     return this.finish(action, job, 'done', null, outcome)
   }
 
+  /** The lines are as private as the answer they stand in, so the job is marked first: then the door asks only a model that may see them. */
+  private lineCheck(action: ActionRow, job: JobRow, came: ToolOutcome): AskAside | undefined {
+    const ask = this.cfg.readsLines
+    if (!ask) return undefined
+    let marked: Promise<unknown> | null = null
+    const mark = (): Promise<unknown> => this.cfg.db.tx((q) => q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint) WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, labelRank(parseLabel(came.label))))
+    const who = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, jobId: job.id, coworkerId: job.coworkerId }
+    return async (n, lines) => {
+      await (marked ??= mark())
+      return ask(who, `planted:${action.id}:${n}`, lines, AbortSignal.timeout(LINES_TIMEOUT_MS))
+    }
+  }
+
   private async finish(
-    action: ActionRow, job: JobRow, status: 'done' | 'failed' | 'unsure' | 'refused', why: string | null, outcome: ToolOutcome | null,
+    action: ActionRow, job: JobRow, status: 'done' | 'failed' | 'unsure' | 'refused', why: string | null, came: ToolOutcome | null,
   ): Promise<GateAnswer> {
+    // Here every answer of every tool comes by, so no tool can forget to have it cleaned (S15).
+    const cleaned = came && (came.outsideText ?? true) ? await cleanWithModel(came.result, this.lineCheck(action, job, came)) : null
+    const outcome = came && cleaned ? { ...came, result: cleaned.value } : came
+    const planted = cleaned && cleaned.found.length > 0 ? ' (words for AI programs were left out)' : ''
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const orgId = job.organizationId
@@ -428,7 +450,7 @@ export class Gate {
       if (status === 'unsure') await this.planLook(q, action, now)
       if (status === 'done' && action.undoes) await tellUndone(q, job, action.undoes, now)
       if (status === 'failed' && action.undoes) await tellPerson(q, job, why === 'changed-since' && isRecord(result) && typeof result.said === 'string' ? result.said : NOT_UNDONE, now)
-      await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
+      await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: `${action.summary}${why ? ` (${why})` : ''}${planted}`, contentHash: action.hash }, now)
       return answerOf({ ...action, status, reason: why, result, cover: outcome?.cover ?? null, finishedAt: now })
     })
   }
