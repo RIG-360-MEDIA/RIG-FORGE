@@ -37,7 +37,8 @@ export interface MarkGiven { reader: DoorReader; answer: number; good: boolean; 
 export type StartResult = { kind: 'started'; ticket: string } | DoorTrouble
 /** lost: the door does not know this ticket (any more), for example after a restart. */
 export type LookResult = { kind: 'waiting'; steps: string[] } | { kind: 'done'; reply: DoorReply } | { kind: 'lost' } | Broken | DoorTrouble
-export type PageResult = { kind: 'page'; picture: ReadableStream<Uint8Array> } | { kind: 'missing' } | DoorTrouble
+/** file: the original stays on the office drive; the app opens it there, with its own rules for folders. */
+export type PageResult = { kind: 'page'; picture: ReadableStream<Uint8Array> } | { kind: 'file'; server: string; path: string; page: number | null } | { kind: 'missing' } | DoorTrouble
 export type MarkResult = { kind: 'kept' } | DoorTrouble
 
 export interface Door {
@@ -50,6 +51,12 @@ export interface Door {
 // Longest wait for one call. A page may have to be drawn first; the connector gives up after 90 s.
 const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, mark: 15_000 } as const
 const FAILED: DoorTrouble = { kind: 'failed' }
+
+function fileOf(raw: unknown): PageResult | null {
+  const file = (raw as { file?: { server?: unknown; path?: unknown; page?: unknown } } | null)?.file
+  if (!file || typeof file.server !== 'string' || !file.server || typeof file.path !== 'string' || !file.path.startsWith('/')) return null
+  return { kind: 'file', server: file.server, path: file.path, page: typeof file.page === 'number' && file.page > 0 ? Math.floor(file.page) : null }
+}
 
 function troubleOf(code: number): DoorTrouble {
   // 3xx: the tunnel sends somebody without access to a login page.
@@ -106,6 +113,7 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
     async page(ask) {
       const res = await send('page', ask)
       if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
+      if (res.headers.get('content-type')?.startsWith('application/json')) return fileOf(await res.json().catch(() => null)) ?? FAILED
       if (!res.body || !res.headers.get('content-type')?.startsWith('image/png')) return FAILED
       return { kind: 'page', picture: res.body }
     },

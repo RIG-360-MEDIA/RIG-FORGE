@@ -151,6 +151,17 @@ def test_the_page_picture_comes_only_from_the_folders_of_the_originals(house, tm
     assert house["one"].send("/v1/page", {**ask, "page": 2}).status_code == 404
 
 
+def test_an_original_on_the_office_drive_is_opened_by_the_app(house):
+    office = house["office"]
+    piece = next(p["piece"] for b in range(64) for _, p in office.store.points(b) if p.get("h") == office.a)
+    ask = {"readers": [{"user": "1", "groups": ["staff"]}], "origin": "office", "piece": piece}
+    with admin(office.firm.settings, office.firm.database) as con:
+        con.execute("UPDATE original SET place = 'DRIVE1/Work/Lake house/a b.pdf', media = 'pdf' WHERE hash = %s", (office.a,))
+    got = house["one"].send("/v1/page", ask)
+    assert got.status_code == 200 and got.json() == {"file": {"server": "DRIVE1", "path": "/Work/Lake house/a b.pdf", "page": 1}}
+    assert house["one"].send("/v1/page", {**ask, "readers": [{"user": "9", "groups": []}]}).status_code == 404, "nobody learns where a closed file lies"
+
+
 def test_a_group_talk_shows_only_what_all_may_see(house):
     alone = house["one"].ask("slab thickness of the terrace", "2", groups=())
     assert "200 mm" in alone.text

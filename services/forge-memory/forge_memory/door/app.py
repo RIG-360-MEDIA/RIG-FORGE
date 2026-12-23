@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .. import secrets_store
@@ -159,7 +160,8 @@ class Door:
             return found
         return law.places.finder(None)(where.name) if where.name else None
 
-    def page(self, firm: str, asked: PageAsk) -> bytes:
+    def page(self, firm: str, asked: PageAsk) -> bytes | dict[str, Any]:
+        """The picture of the page. An original that stays on the office drive is not here: then where it lies, and the app opens it with its own rules."""
         room = self.plan.firms[firm]
         if asked.origin == "law":
             with self.law.desk() as law:
@@ -173,7 +175,11 @@ class Door:
                         break
         if row is None or not row[2] or (asked.page is not None and asked.page not in row[2]):
             raise HTTPException(404, "no such page for you")
-        return self._picture(Path(row[0]), asked.page or row[2][0])
+        number = asked.page or row[2][0]
+        if asked.origin != "law" and "/" in row[0] and not row[0].startswith("/"):
+            server, _, path = row[0].partition("/")
+            return {"file": {"server": server, "path": f"/{path}", "page": number if row[1] == "pdf" else None}}
+        return self._picture(Path(row[0]), number)
 
     def _picture(self, file: Path, page: int) -> bytes:
         file = file.resolve()
@@ -264,7 +270,9 @@ def create_app(door: Door) -> FastAPI:
     @app.post("/v1/page")
     async def page(request: Request) -> Response:
         firm, asked = await _let_in(request, PageAsk)
-        return Response(await _work(door.page, firm, asked), media_type="image/png", headers={"Cache-Control": "private, no-store"})
+        got = await _work(door.page, firm, asked)
+        headers = {"Cache-Control": "private, no-store"}
+        return JSONResponse(got, headers=headers) if isinstance(got, dict) else Response(got, media_type="image/png", headers=headers)
 
     @app.post("/v1/mark")
     async def mark(request: Request) -> dict[str, bool]:

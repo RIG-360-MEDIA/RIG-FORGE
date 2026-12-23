@@ -118,6 +118,19 @@ test('page: the picture for the person and firm of the session, private and not 
   assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], origin: 'office', piece: 41, page: 12 })
 })
 
+test('page: a file that stays on the office drive is opened by the route of the drive, at its page', async () => {
+  const me = { cookie: cookie('org-a') }
+  const drive = (file: unknown) => fakeDoor(undefined, { '/v1/page': () => new Response(JSON.stringify({ file }), { status: 200, headers: { 'content-type': 'application/json' } }) })
+  door = drive({ server: 'DRIVE1', path: '/Work/Lake & house/a b.pdf', page: 3 })
+  const res = await openPage('origin=office&piece=41', me)
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.get('location'), '/api/nas/download?server=DRIVE1&path=%2FWork%2FLake%20%26%20house%2Fa%20b.pdf&inline=1#page=3')
+  for (const bad of [null, {}, { server: 'DRIVE1', path: 'https://else.example/x' }, { server: '', path: '/a' }]) {
+    door = drive(bad)
+    assert.equal((await openPage('origin=office&piece=41', me)).status, 502)
+  }
+})
+
 test('page: a wrong link, a page that is not open to the person, a door that is away', async () => {
   const me = { cookie: cookie('org-a') }
   for (const bad of ['', 'origin=sum&piece=1', 'origin=law', 'origin=law&piece=-1', 'origin=law&piece=1&page=0', 'origin=law&piece=1;2', 'origin=../x&piece=1']) assert.equal((await openPage(bad, me)).status, 400, bad)

@@ -28,7 +28,7 @@ def page_with(answers):
 
 def test_a_question_goes_through_the_signed_door_and_comes_back():
     page, seen = page_with({"/v1/start": httpx.Response(202, json={"ticket": "t" * 24}), "/v1/look": httpx.Response(200, json={"state": "working", "steps": ["one"]}),
-                            "/v1/page": httpx.Response(200, content=b"PNG")})
+                            "/v1/page": httpx.Response(200, content=b"PNG", headers={"content-type": "image/png"})})
     assert page.post("/ask", json={"question": "front gap?", "place": "North"}).json() == {"ticket": "t" * 24}
     assert page.get(f"/look/{'t' * 24}").json()["steps"] == ["one"]
     assert page.get("/page/law/7/3").content == b"PNG"
@@ -45,3 +45,9 @@ def test_what_the_door_refuses_is_refused_and_says_no_more():
 def test_the_page_holds_no_key():
     page, _ = page_with({})
     assert "k" * 40 not in page.get("/").text and "x-forge" not in page.get("/").text
+
+
+def test_a_file_that_stays_on_the_office_drive_is_not_shown_as_a_picture():
+    page, _ = page_with({"/v1/page": httpx.Response(200, json={"file": {"server": "DRIVE1", "path": "/Work/a b.pdf", "page": 1}})})
+    got = page.get("/page/office/7/1")
+    assert got.status_code == 404 and "a b.pdf" not in got.text

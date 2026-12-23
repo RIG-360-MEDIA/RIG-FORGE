@@ -51,10 +51,12 @@ const states = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Prades
 states.forEach((s) => $('place').append(new Option(s, s)))
 const send = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error(r.status === 429 ? 'Too many questions right now. Please try again in a moment.' : 'Something is not working right now. Please try again.'); return r.json() }
 
+const named = (source) => `${source.paper}${source.page ? `, page ${source.page}` : ''}`
+
 function show(source) {
-  document.body.classList.add('open'); $('which').textContent = `${source.paper}, page ${source.page}`
+  document.body.classList.add('open'); $('which').textContent = named(source)
   const sheet = $('sheet'), img = new Image(); sheet.replaceChildren(el('div', 'note', 'Opening the page …'))
-  img.alt = $('which').textContent; img.onerror = () => sheet.replaceChildren(el('div', 'note', 'This page could not be opened.'))
+  img.alt = $('which').textContent; img.onerror = () => sheet.replaceChildren(el('div', 'note', source.origin === 'law' ? 'This page could not be opened.' : 'This file stays on the office drive. In the app it opens from there.'))
   img.onload = () => {
     sheet.replaceChildren(img); const w = img.naturalWidth, h = img.naturalHeight
     if (Math.max(w, h) >= 2400) return  // drawn smaller than usual: the size of the page is not known here
@@ -67,14 +69,14 @@ function show(source) {
     }
     sheet.querySelector('.spot')?.scrollIntoView({ block: 'center' })
   }
-  img.src = `page/${source.origin}/${source.piece}/${source.page}`
+  img.src = `page/${source.origin}/${source.piece}/${source.page || 1}`
 }
 
 function answer(turn, reply) {
   turn.append(el('div', 'answer', reply.text)); const seen = new Set(), proof = el('div', 'proof')
   for (const part of reply.parts) for (const source of part.source.origin === 'sum' ? part.based_on : [part.source]) {
-    const key = `${source.piece}|${part.source.origin === 'sum' ? '' : part.words}`; if (seen.has(key) || !source.page) continue; seen.add(key)
-    const card = el('button'); card.type = 'button'; card.append(el('small', '', `${source.paper}, page ${source.page}${source.dated ? `, dated ${source.dated}` : ''}`))
+    const key = `${source.piece}|${part.source.origin === 'sum' ? '' : part.words}`; if (seen.has(key) || (!source.page && source.origin === 'law')) continue; seen.add(key)
+    const card = el('button'); card.type = 'button'; card.append(el('small', '', `${named(source)}${source.dated ? `, dated ${source.dated}` : ''}`))
     if (part.source.origin !== 'sum') card.append(el('q', '', part.words))
     card.onclick = () => show(source); proof.append(card)
   }

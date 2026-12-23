@@ -71,6 +71,8 @@ def create_page(caller: Caller) -> FastAPI:
     @app.get("/page/{origin}/{piece}/{number}")
     def picture(origin: str, piece: int, number: int) -> Response:
         got = caller.send("/v1/page", {"readers": readers, "origin": origin, "piece": piece, "page": number})
+        if not got.headers.get("content-type", "").startswith("image/"):
+            raise HTTPException(404, "this file stays on the office drive")
         return Response(got.content, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
     return app

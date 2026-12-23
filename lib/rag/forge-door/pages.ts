@@ -45,6 +45,11 @@ export async function pageResponse(
       return new Response(got.picture, {
         headers: { 'Content-Type': 'image/png', 'Content-Disposition': 'inline', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
       })
+    case 'file': {
+      // Always an address of this app: that route checks the person, the folder rules and the path once more.
+      const at = `/api/nas/download?server=${encodeURIComponent(got.server)}&path=${encodeURIComponent(got.path)}&inline=1${got.page ? `#page=${got.page}` : ''}`
+      return new Response(null, { status: 302, headers: { Location: at, 'Cache-Control': 'private, no-store' } })
+    }
     case 'missing':
       return errorResponse('This page is not open to you, or its original is not on the server', 404)
     case 'busy':
