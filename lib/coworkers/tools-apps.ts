@@ -41,7 +41,7 @@ async function ask<T>(sender: CommandSender, ctx: ToolContext, what: string, arg
 
 export function appTools(sender: CommandSender): ToolDef[] {
   return [{
-    id: 'apps', name: 'Your Windows programs', oneAtATime: true,
+    id: 'apps', name: 'Your Windows programs', about: 'work a program on the person’s Windows PC', oneAtATime: true,
     actions: {
       list: defineAction({
         returns: all({ programs: z.array(T), windows: list({ program: T, window: N, title: T }) }),

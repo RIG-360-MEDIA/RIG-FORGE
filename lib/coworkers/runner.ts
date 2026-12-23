@@ -16,7 +16,9 @@ import { startNotes } from './notes'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
+import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
+import { firstWords, needsTitle, readTitle, titleAsk } from './title'
 import { asData, DEFAULT_ROOM, REASONS } from './words'
 
 export { stopJob }
@@ -25,6 +27,8 @@ export interface CoworkerDef {
   id: string
   instructions: string
   tools: readonly EngineTool[]
+  /** What it sees at the start and what it can open. Without it, everything is shown. */
+  shelf?: Shelf
 }
 
 export interface RunnerConfig {
@@ -46,7 +50,7 @@ export interface RunnerConfig {
   watchMs?: number
 }
 
-type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { goal: string; title: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 const MAX_RUNS = 200
@@ -87,6 +91,7 @@ export class Runner {
       await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
       await this.cfg.door.closeInterrupted(job.organizationId, job.id)
       const result = await this.engine(job, stop.signal)
+      if (!job.parentJobId && job.title === null) await this.title(job, stop.signal)
       await this.finish(job, claim, result)
     } catch (error) {
       // Something broke on our side (database, bug). It is tried again soon, a little later each time. If even this
@@ -157,7 +162,8 @@ export class Runner {
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const input: EngineInput = {
       instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'),
-      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined,
+      shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null,
       more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
@@ -172,12 +178,22 @@ export class Runner {
     })
   }
 
+  /** Once, after its first stretch of work, so the person's answer never waits for it at the start. Without a usable one, the first words are the title. */
+  private async title(job: Job, signal: AbortSignal): Promise<void> {
+    const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
+    const made = needsTitle(job.goal) ? readTitle(await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), 'title', titleAsk(job.goal), 'coworker', signal)) : null
+    if (signal.aborted) return
+    await this.cfg.db.tx((q) => q(`UPDATE "CoworkerJob" SET "title" = $3, "titleBy" = $4 WHERE "organizationId" = $1 AND "id" = $2 AND "title" IS NULL`, job.organizationId, job.id, made ?? firstWords(job.goal), made ? 'model' : 'words'))
+  }
+
   /** How much the job's model reads at once. Fixed at the first run: a second run must shorten the talk at the same places. */
   private async room(job: Job): Promise<number> {
     if (job.room !== null) return job.room
+    // With it, once: how many tools this model can choose from well. A model without a number gets the careful one.
     return this.cfg.db.tx(async (q) => {
-      const [m] = await q<{ n: number }>(`SELECT GREATEST("contextTokens" - COALESCE(("settings"->'thinking'->>'room')::int, 0), "contextTokens" / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
-      const [j] = await q<{ room: number }>(`UPDATE "CoworkerJob" SET "room" = COALESCE("room", $3::int) WHERE "organizationId" = $1 AND "id" = $2 RETURNING "room"`, job.organizationId, job.id, m?.n ?? DEFAULT_ROOM)
+      const [m] = await q<{ n: number; tools: number | null }>(`SELECT ("settings"->>'tools')::int AS tools, GREATEST("contextTokens" - COALESCE(("settings"->'thinking'->>'room')::int, 0), "contextTokens" / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
+      const [j] = await q<{ room: number; toolsAtOnce: number }>(`UPDATE "CoworkerJob" SET "room" = COALESCE("room", $3::int), "toolsAtOnce" = COALESCE("toolsAtOnce", $4::int) WHERE "organizationId" = $1 AND "id" = $2 RETURNING "room","toolsAtOnce"`, job.organizationId, job.id, m?.n ?? DEFAULT_ROOM, m?.tools ?? SHOWN_AT_START)
+      job.toolsAtOnce = j?.toolsAtOnce ?? SHOWN_AT_START
       return j?.room ?? DEFAULT_ROOM
     })
   }
@@ -277,7 +293,7 @@ export class Runner {
     return this.cfg.db.tx(async (q) => {
       const rows = await q(
         `UPDATE "CoworkerJob" j SET "status" = 'queued' WHERE j."organizationId" = $1 AND j."status" = 'waiting' AND (
-           (j."statusReason" IN ('needs-a-yes','needs-answer') AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."status" IN ('waiting','approved','running')))
+           (j."statusReason" IN ('needs-a-yes','needs-answer') AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."undoes" IS NULL AND a."status" IN ('waiting','approved','running')))
            OR (j."statusReason" = 'waiting-for-helper' AND (NOT EXISTS (SELECT 1 FROM "CoworkerJob" c WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND NOT c."status" = ANY($2::text[]))
              OR EXISTS (SELECT 1 FROM "CoworkerJob" c JOIN "CoworkerAction" x ON x."organizationId" = $1 AND x."jobId" = c."id" AND x."tool" = 'team' AND x."action" = 'question' AND x."status" = 'waiting' WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND c."status" = 'waiting')
              OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'person' AND m."turn" IS NULL))))

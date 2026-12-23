@@ -15,6 +15,8 @@ const warmth = z.strictObject({
 type Warmth = z.infer<typeof warmth>
 
 export const modelSettings = z.strictObject({
+  /** How many tools it may see at once. Small models choose badly from many. */
+  tools: z.number().int().min(10).max(100).optional(),
   /** When the model answers without thinking first. */
   plain: warmth.optional(),
   /** Only for models that can think first. */
