@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
-import { addMessage } from './chat'
+import { addMessage, readAt } from './chat'
 import { peopleIn } from './claims'
 import { Coverage, type Cover, type Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
@@ -47,7 +47,7 @@ const PERSON_MESSAGES = 4
 /** Enough to hold every page a job can have read lately, and quick to look through. */
 const MOST_OUTSIDE = 5_000_000
 
-type FullJob = JobRow & { goal: string; brought: Brought | null; parentJobId: string | null; modelId: string | null; modelBy: string | null; strongModelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; again: number; createdAt: Date }
+type FullJob = JobRow & { heard: number; goal: string; brought: Brought | null; parentJobId: string | null; modelId: string | null; modelBy: string | null; strongModelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; again: number; createdAt: Date }
 
 const line = (max: number) => z.string().trim().min(1).max(max)
 const askArgs = z.strictObject({
@@ -172,7 +172,7 @@ async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext
   await ownWords(q, parent, a.change)
   const steps = await takeSteps(q, parent, MAX_AGAIN_STEPS)
   const at = new Date(now())
-  await addMessage(q, ctx.orgId, child.id, 'asks', a.change, null, at)
+  await addMessage(q, ctx.orgId, child.id, 'asks', a.change, readAt(child), at)
   await q(
     `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "answer" = NULL, "fields" = NULL, "again" = "again" + 1, "maxSteps" = "steps" + $3::int, "deadlineAt" = $7::timestamptz, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean, "updatedAt" = $6::timestamptz
      WHERE "organizationId" = $1 AND "id" = $2`,

@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { lockTree } from './job-family'
 import { LABELS } from './labels'
 import { coworkerFor } from './mates'
 import { AUTO, chooseModel } from './model-choice'
@@ -22,10 +23,13 @@ export class ModelChanges {
   ask(who: Person, jobId: string, modelId: string): Promise<ChangeAnswer> {
     return this.cfg.db.tx(async (q): Promise<ChangeAnswer> => {
       const at = new Date(this.now())
+      const mine = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL AND "checkId" IS NULL`, who.orgId, jobId, who.userId)
+      if (mine.length === 0) return { ok: false, why: 'no-such-job' }
+      await lockTree(q, who.orgId, jobId)
       const jobs = await q<Job>(
         `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL AND "checkId" IS NULL
            UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-         SELECT j.*, (j."status" = 'working' OR EXISTS (SELECT 1 FROM "CoworkerModelCall" m WHERE m."organizationId" = $1 AND m."jobId" = j."id")) AS "begun" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM tree) ORDER BY j."createdAt", j."id" FOR UPDATE OF j`, who.orgId, jobId, who.userId)
+         SELECT j.*, (j."status" = 'working' OR EXISTS (SELECT 1 FROM "CoworkerModelCall" m WHERE m."organizationId" = $1 AND m."jobId" = j."id")) AS "begun" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM tree) ORDER BY j."createdAt", j."id"`, who.orgId, jobId, who.userId)
       const root = jobs.find((j) => j.parentJobId === null)
       if (!root) return { ok: false, why: 'no-such-job' }
       const model = await this.wanted(q, who, root, modelId, at)

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 
 import { addMessage } from './chat'
 import type { CoworkerDb, Query } from './db'
-import { JOB_FAMILY } from './job-family'
+import { JOB_FAMILY, lockTree } from './job-family'
 import { nextMonth, monthOf, purses, rupees, type Scope } from './money'
 import { bellAdmins } from './notify'
 import type { Person } from './passkeys'
@@ -79,8 +79,9 @@ export class MoneyPage {
       const m = a.rupees === null ? null : micros(a.rupees)
       if (a.rupees !== null && m === null) return { ok: false, why: 'bad-amount' }
       const at = new Date(this.now())
-      await this.write(q, who, a.scope, a.person || '*', m, at)
+      // Jobs are locked before the money and the record, as everywhere.
       await wakeStanding(q, { orgId: who.orgId, reason: NEEDS_MONEY }, at)
+      await this.write(q, who, a.scope, a.person || '*', m, at)
       return { ok: true }
     })
   }
@@ -116,6 +117,8 @@ export class MoneyPage {
   answer(who: Person, askId: string, amount: number | null): Promise<MoneyDone> {
     return this.cfg.db.tx(async (q): Promise<MoneyDone> => {
       if (!(await isAdmin(q, who))) return { ok: false, why: 'not-allowed' }
+      const [of] = await q<{ jobId: string }>(`SELECT "jobId" FROM "CoworkerMoneyAsk" WHERE "id" = $1 AND "organizationId" = $2`, askId, who.orgId)
+      if (of) await lockTree(q, who.orgId, of.jobId)
       const [a] = await q<{ jobId: string; userId: string; scope: Scope }>(`SELECT * FROM "CoworkerMoneyAsk" WHERE "id" = $1 AND "organizationId" = $2 AND "state" = 'asked' FOR UPDATE`, askId, who.orgId)
       if (!a) return { ok: false, why: 'not-found' }
       const at = new Date(this.now())
@@ -124,11 +127,12 @@ export class MoneyPage {
       if (m !== null) {
         const p = (await purses(q, { organizationId: who.orgId, userId: a.userId, id: a.jobId }, at)).find((x) => x.scope === a.scope)
         if (p && m <= (p.used > p.limit ? p.used : p.limit)) return { ok: false, why: 'too-little' }
-        await this.write(q, who, a.scope, a.scope === 'job' ? a.jobId : a.scope === 'user' ? a.userId : '*', m, at)
       }
       await q(`UPDATE "CoworkerMoneyAsk" SET "state" = $2, "answeredBy" = $3, "answeredAt" = $4::timestamptz WHERE "id" = $1`, askId, m === null ? 'refused' : 'raised', who.userId, at.toISOString())
       await addMessage(q, who.orgId, a.jobId, 'note', m === null ? 'Your admin said no to more money for this job. You can go on with a model of our own.' : 'Your admin allowed more money. The job goes on.', null, at)
-      if (m !== null) await wakeStanding(q, { orgId: who.orgId, reason: NEEDS_MONEY }, at)
+      if (m === null) return { ok: true }
+      await wakeStanding(q, { orgId: who.orgId, reason: NEEDS_MONEY }, at)
+      await this.write(q, who, a.scope, a.scope === 'job' ? a.jobId : a.scope === 'user' ? a.userId : '*', m, at)
       return { ok: true }
     })
   }

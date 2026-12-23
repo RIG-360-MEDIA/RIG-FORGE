@@ -94,20 +94,24 @@ const TESTS: Array<[string, () => Promise<string>]> = [
   }],
 ]
 
-let failed = 0
-for (const [name, run] of TESTS) {
-  const began = Date.now()
-  try {
-    console.log(`GOOD   ${name}: ${await run()} [${((Date.now() - began) / 1000).toFixed(1)} s]`)
-  } catch (e) {
-    failed += 1
-    console.log(`WRONG  ${name} [${((Date.now() - began) / 1000).toFixed(1)} s]: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`)
-    if (failed === 1 && e instanceof ModelFault && e.kind === 'away') {
-      const opens = m.settings.hours && opensAt(m.settings.hours, new Date())
-      console.log(opens ? offNow(m.name, m.settings.hours!) : 'The DGX does not answer, though it should be on now. Is its connector window open on this computer?')
-      process.exit(3)
+async function main(): Promise<void> {
+  let failed = 0
+  for (const [name, run] of TESTS) {
+    const began = Date.now()
+    try {
+      console.log(`GOOD   ${name}: ${await run()} [${((Date.now() - began) / 1000).toFixed(1)} s]`)
+    } catch (e) {
+      failed += 1
+      console.log(`WRONG  ${name} [${((Date.now() - began) / 1000).toFixed(1)} s]: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`)
+      if (failed === 1 && e instanceof ModelFault && e.kind === 'away') {
+        const opens = m.settings.hours && opensAt(m.settings.hours, new Date())
+        console.log(opens ? offNow(m.name, m.settings.hours!) : 'The DGX does not answer, though it should be on now. Is its connector window open on this computer?')
+        process.exit(3)
+      }
     }
   }
+  console.log(`\n${TESTS.length - failed} of ${TESTS.length} good`)
+  process.exit(failed > 0 ? 1 : 0)
 }
-console.log(`\n${TESTS.length - failed} of ${TESTS.length} good`)
-process.exit(failed > 0 ? 1 : 0)
+
+void main()

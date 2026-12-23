@@ -187,16 +187,22 @@ export const goodFold = (text: string): boolean => missingHeadings(text).length 
 /** Long numbers as they are meant: "8,40,000" and "840000" are one. */
 const longNumbers = (text: string): Map<string, string> => new Map([...text.matchAll(/\d(?:[\d,.]*\d)?/g)].map((m) => [m[0].replace(/[,.]/g, ''), m[0]] as [string, string]).filter(([k]) => k.length >= 3))
 
-/** Figures in the account that stand nowhere in what was folded: made up, or copied wrongly. */
-export function strangeFigures(account: string, older: readonly Line[]): string[] {
+/**
+ * Figures in the account that stand nowhere in what was folded: made up, or copied wrongly. `before`: those that were
+ * strange in an earlier account. That account is itself part of what is folded now, so they would look known: they stay
+ * strange until something that was read, or the person, really names them.
+ */
+export function strangeFigures(account: string, older: readonly Line[], before: readonly string[] = []): string[] {
+  const read = longNumbers(older.filter((l) => l.short === undefined && l.m.role !== 'assistant').map((l) => l.m.text).join('\n'))
+  const still = new Set([...longNumbers(before.join(' ')).keys()].filter((k) => !read.has(k)))
   const known = longNumbers(older.map((l) => `${l.short ?? ''}\n${l.m.text}\n${l.m.role === 'assistant' ? (l.m.toolCalls ?? []).map((c) => c.args).join('\n') : ''}`).join('\n'))
-  return [...longNumbers(account)].filter(([k]) => !known.has(k)).map(([, shown]) => shown).slice(0, 20)
+  return [...longNumbers(account)].filter(([k]) => still.has(k) || !known.has(k)).map(([, shown]) => shown).slice(0, 20)
 }
 
 /** What is wrong with an account, in words the model can act on. Empty when it can be used as it is. */
-export function foldFaults(account: string, older: readonly Line[]): string[] {
+export function foldFaults(account: string, older: readonly Line[], before: readonly string[] = []): string[] {
   const missing = missingHeadings(account)
-  const strange = strangeFigures(account, older)
+  const strange = strangeFigures(account, older, before)
   return [
     ...(missing.length > 0 ? [`These headings are missing: ${missing.join(', ')}. Write "- none" under one that is empty.`] : []),
     ...(strange.length > 0 ? [`These figures stand nowhere in the talk: ${strange.join(', ')}. Copy the right ones, or leave the line out.`] : []),

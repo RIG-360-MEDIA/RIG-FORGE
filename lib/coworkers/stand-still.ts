@@ -4,7 +4,7 @@
  * model, when an admin raises the limit, or when a new month begins.
  */
 import type { Query } from './db'
-import { JOB_FAMILY } from './job-family'
+import { JOB_FAMILY, lockTree } from './job-family'
 import { LABELS } from './labels'
 import { coworkerFor } from './mates'
 import { chooseModel } from './model-choice'
@@ -85,8 +85,8 @@ export async function wakeStanding(q: Query, w: Standing, now: Date): Promise<nu
     w.orgId, reasons, w.before?.toISOString() ?? null, w.jobIds ? [...w.jobIds] : null)
   let woken = 0
   for (const j of jobs) {
-    // The asking job before its helper, as everywhere.
-    await q(`${JOB_FAMILY} SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM family) ORDER BY "createdAt","id" FOR UPDATE`, j.organizationId, j.id)
+    const [top] = await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, j.organizationId, j.id)
+    if (top) await lockTree(q, j.organizationId, top.id)
     const went = await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "stands" = NULL, "notBefore" = NULL, "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'waiting' AND "statusReason" = ANY($3::text[]) RETURNING "id"`, j.organizationId, j.id, reasons, now.toISOString())
     if (went.length === 0) continue
     woken += 1

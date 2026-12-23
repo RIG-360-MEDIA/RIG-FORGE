@@ -105,7 +105,7 @@ export class Desk {
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
       const steps = await q<ActionRow & { createdAt: Date; coworkerId: string; proof: string | null; undone: string | null; back: boolean }>(
-        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS back,
+        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" p WHERE p."organizationId" = $1 AND p."id" = a."undoes" AND p."undoes" IS NOT NULL) AS back,
            (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."againAt" IS NULL AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS undone FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
         who.orgId, id, who.userId, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString(),
       )

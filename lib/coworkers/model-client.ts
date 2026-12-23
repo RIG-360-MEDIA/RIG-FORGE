@@ -199,17 +199,17 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((r
   signal.addEventListener('abort', end, { once: true })
 })
 /** Our own machine costs nothing to ask twice. An outside service may have done the work and charged for it, unless it said that it did not begin. */
-const mayAskAgain = (e: unknown, m: ModelRow): boolean => e instanceof ModelFault && e.soon && (m.isPrivate || /answered (?:429|503)$/.test(e.message))
+export const mayAskAgain = (e: unknown, m: Pick<ModelRow, 'isPrivate'>): boolean => e instanceof ModelFault && e.soon && (m.isPrivate || /answered (?:429|503)$/.test(e.message))
 const nothingSaid = (r: ModelReply): boolean => r.text.trim() === '' && r.toolCalls.length === 0 && !r.circles
 
 export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
   const once = askOnce(cfg)
-  const patient: ModelCaller = async (model, ask, signal) => {
+  const patient: ModelCaller = async (model, ask, signal, how) => {
     // By its hours it is off, so silence is no accident: no use knocking four times.
-    const pauses = model.settings.hours && opensAt(model.settings.hours, new Date((cfg.now ?? Date.now)())) ? [] : cfg.againMs ?? AGAIN_MS
+    const pauses = how?.once || how?.firstMs || model.settings.hours && opensAt(model.settings.hours, new Date((cfg.now ?? Date.now)())) ? [] : cfg.againMs ?? AGAIN_MS
     for (let i = 0; ; i++) {
       try {
-        return await once(model, ask, signal)
+        return await once(model, ask, signal, how)
       } catch (e) {
         if (i >= pauses.length || signal.aborted || !mayAskAgain(e, model)) throw e
         await pause(pauses[i]!, signal)
@@ -217,8 +217,8 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
       }
     }
   }
-  return async (model, ask, signal) => {
-    const first = await patient(model, ask, signal)
+  return async (model, ask, signal, how) => {
+    const first = await patient(model, ask, signal, how)
     if (!model.isPrivate || !thinks(model.settings, ask.think) || !nothingSaid(first) || signal.aborted) return first
     // The thinking took all the room and nothing was said. Once more, with twice the room, as far as the machine has it.
     const room = Math.min(ask.maxOutput * 2, model.contextTokens - first.tokensIn - 200)
@@ -229,7 +229,7 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
 }
 
 function askOnce(cfg: ModelClientConfig): ModelCaller {
-  return async (model, ask, signal) => {
+  return async (model, ask, signal, how) => {
     const key = model.keyRef ? await cfg.keyFor(model.keyRef, model) : null
     if (model.keyRef && !key) throw new ModelFault('failed', 'the key for this model is missing')
     const own = ownForm(model)
@@ -246,7 +246,7 @@ function askOnce(cfg: ModelClientConfig): ModelCaller {
       `${model.address.replace(/\/+$/, '')}${own ? own.path(model) : '/chat/completions'}`,
       {
         method: 'POST', signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 15 * 60 * 1000, maxBytes: 20 * 1024 * 1024,
-        ...(watch ? { pace: cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
+        ...(watch ? { pace: how?.firstMs ? { ...(cfg.pace ?? PACE), firstMs: Math.min(how.firstMs, (cfg.pace ?? PACE).firstMs) } : cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
         headers: { 'content-type': 'application/json', ...headersFor(model.isPrivate ? null : serviceOf(model.service), key) },
         body: JSON.stringify(question),
       },

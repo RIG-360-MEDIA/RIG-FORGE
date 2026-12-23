@@ -67,7 +67,7 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
       }),
       reply: defineAction({
         returns: all({ answered: YES, id: T }),
-        risk: 'S', describe: 'Answer one comment, for everyone to see.', args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
+        risk: 'S', describe: 'Answer one comment, for everyone to see.', toWhom: (a) => [a.comment.id], args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
         outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: a.text }],
         run: async (a, c) => {
           const p = await pick(c, a.account)

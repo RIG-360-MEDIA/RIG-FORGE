@@ -4,6 +4,7 @@
  */
 import type { Query } from './db'
 import type { JobRow } from './gate'
+import { lockAbove } from './job-family'
 import { LABELS } from './labels'
 import { findModel, type ListedModel } from './model-list'
 import type { ModelSizes } from './model-size'
@@ -46,6 +47,8 @@ export async function takeWish(q: Query, job: Job, requestKey: string, tools: re
 }
 /** The talk does not fit into the new model, however short it is made. The job stays with the one before. */
 export async function takeBack(q: Query, job: { organizationId: string; id: string }, requestKey: string, now: Date): Promise<void> {
+  await lockAbove(q, job.organizationId, job.id)
+  await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, job.organizationId, job.id)
   const [w] = await q<Wish>(`UPDATE "CoworkerModelChange" SET "state" = 'refused', "why" = '${LESS_ROOM}' WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3 AND "state" = 'counts' RETURNING *`, job.organizationId, job.id, requestKey)
   if (!w) return
   const [m] = await q<{ name: string }>(`SELECT "name" FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, w.modelId)

@@ -21,8 +21,8 @@ export async function afterModelCheck(q: Query, c: CheckRow, result: unknown, no
   }
   if (r.ok) {
     await q(`UPDATE "CoworkerModel" SET "passedAt" = $3::timestamptz, "enabled" = true, "marks" = '{chat,tools}' WHERE "organizationId" = $1 AND "id" = $2`, c.organizationId, c.target, now.toISOString())
-    if (!m.enabled) await appendRecord(q, { orgId: c.organizationId, event: 'model-passed', jobId: null, actorId: c.userId, summary: `${m.name}: its check went well, so it is on` }, now)
     if (!m.enabled) await wakeStanding(q, { orgId: c.organizationId, reason: NEEDS_MODEL }, now)
+    if (!m.enabled) await appendRecord(q, { orgId: c.organizationId, event: 'model-passed', jobId: null, actorId: c.userId, summary: `${m.name}: its check went well, so it is on` }, now)
     return
   }
   // It worked with the old key and does not with the new one. Later faults of the service itself do not switch it off.
