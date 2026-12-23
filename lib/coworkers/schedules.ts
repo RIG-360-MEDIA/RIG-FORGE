@@ -7,8 +7,9 @@ import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import { coworkerFor, namesFor } from './mates'
+import { tell } from './notify'
 import type { Person } from './passkeys'
-import { appendRecord } from './record'
+import { appendRecord, cutText } from './record'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
 import { indiaDate, nextTime, ruleInWords, ruleSchema, type Rule } from './when'
 
@@ -16,6 +17,8 @@ const MAX_SCHEDULES = 20
 const WAIT_FOR_COMPUTER_MS = 24 * 3_600_000
 const TRY_AGAIN_MS = 10 * 60_000
 const STOP_AFTER = 5
+/** A start that breaks may be a passing fault, so it is tried this many times before the row is set aside. */
+const MAX_FAULTS = 3
 const ONLINE_MS = 90_000
 /** Days before a deadline when a draft is prepared; then once on the day after it. */
 const STEPS = [3, 1, 0]
@@ -24,14 +27,18 @@ const MAX_DEADLINES = 15
 export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'too-many-schedules'
 export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: Rule; needsComputer: boolean }
 export interface ScheduleView {
-  id: string; kind: 'job' | 'deadlines'; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
+  id: string; kind: 'job' | 'deadlines'; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
   nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string } | null
 }
-interface Row { id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null }
+interface Row { id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
+
+/** The row itself is unreadable. Trying again cannot help. */
+class Unreadable extends Error {}
+const ruleOf = (s: Row): Rule => { const r = ruleSchema.safeParse(s.rule); if (!r.success) throw new Unreadable(); return r.data }
 
 export class Schedules {
   private readonly now: () => number
-  constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number }) { this.now = cfg.now ?? Date.now }
+  constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, error: unknown) => void }) { this.now = cfg.now ?? Date.now }
 
   async list(who: Person): Promise<ScheduleView[]> {
     const { rows, nameOf } = await this.cfg.db.tx(async (q) => ({ nameOf: await namesFor(q, who.orgId), rows: await q<Row & { jobId: string | null; jobStatus: string | null }>(
@@ -39,8 +46,8 @@ export class Schedules {
        LEFT JOIN LATERAL (SELECT "id","status" FROM "CoworkerJob" WHERE "scheduleId" = s."id" AND "organizationId" = $1 ORDER BY "createdAt" DESC LIMIT 1) j ON true
        WHERE s."organizationId" = $1 AND s."userId" = $2 ORDER BY s."createdAt" DESC`, who.orgId, who.userId) }))
     return rows.map((s) => {
-      const rule = ruleSchema.parse(s.rule)
-      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: ruleInWords(rule), rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus! } : null }
+      const rule = ruleSchema.safeParse(s.rule).data ?? null // one broken row must not hide the others
+      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? ruleInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus! } : null }
     })
   }
 
@@ -73,9 +80,10 @@ export class Schedules {
     return this.cfg.db.tx(async (q) => {
       const [s] = await q<Row>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" <> 'ended' FOR UPDATE`, id, who.orgId, who.userId)
       if (!s) return false
-      const next = on ? nextTime(ruleSchema.parse(s.rule), new Date(this.now())) : null
+      const rule = ruleSchema.safeParse(s.rule).data
+      const next = on && rule ? nextTime(rule, new Date(this.now())) : null
       if (on && !next) return false
-      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL WHERE "id" = $1`, id, on ? 'on' : 'paused', reason, next?.toISOString() ?? null)
+      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0 WHERE "id" = $1`, id, on ? 'on' : 'paused', reason, next?.toISOString() ?? null)
       return true
     })
   }
@@ -88,27 +96,52 @@ export class Schedules {
   async startDue(): Promise<number> {
     let started = 0
     for (let n = 0; n < 200; n++) {
-      const did = await this.cfg.db.tx((q) => this.one(q))
-      if (did === null) break
-      if (did) started += 1
+      let row: Row | null = null
+      try {
+        const did = await this.cfg.db.tx((q) => this.one(q, (s) => { row = s }))
+        if (did === null) break
+        if (did) started += 1
+      } catch (error) {
+        if (row === null) throw error // not one row's fault: the database itself
+        await this.setAside(row, error)
+      }
     }
     return started
   }
 
-  /** null: nothing is due. */
-  private async one(q: Query): Promise<boolean | null> {
+  /** The row that broke would be the oldest again next time and block every firm. So it waits, or stops and its owner hears it. */
+  private async setAside(s: Row, error: unknown): Promise<void> {
+    this.cfg.onError?.('a repeating job', error)
+    const now = new Date(this.now())
+    const stop = error instanceof Unreadable ? 'could-not-be-read' : s.faults + 1 >= MAX_FAULTS ? 'could-not-start' : null
+    // Another worker may have met the same row: only the first one changes it.
+    const mine = await this.cfg.db.tx((q) => q(
+      `UPDATE "CoworkerSchedule" SET "status" = $3, "statusReason" = $4, "faults" = "faults" + 1, "nextAt" = $5::timestamptz, "dueAt" = $6::timestamptz WHERE "id" = $1 AND "status" = 'on' AND "nextAt" = $2::timestamptz RETURNING "id"`,
+      s.id, s.nextAt!.toISOString(), stop ? 'paused' : 'on', stop ?? 'trying-again', stop ? null : new Date(now.getTime() + TRY_AGAIN_MS).toISOString(), stop ? null : (s.dueAt ?? s.nextAt!).toISOString(),
+    ))
+    if (mine.length === 0 || !stop) return
+    const goal = cutText(s.goal.replace(/\s+/g, ' '), 140)
+    await this.cfg.db.tx(async (q) => {
+      await appendRecord(q, { orgId: s.organizationId, event: 'schedule-stopped', jobId: null, actorId: 'forge', summary: `${stop}: ${goal}` }, now)
+      await tell(q, { orgId: s.organizationId, userId: s.userId }, { title: 'A repeating job has stopped', body: stop === 'could-not-be-read' ? `Forge can no longer read when "${goal}" should run. Remove it and make it again.` : `Forge tried three times to start "${goal}" and could not. Turn it on again to give it another try.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}`, bad: true }, now)
+    }).catch((e: unknown) => this.cfg.onError?.('telling about a repeating job', e)) // it stays set aside
+  }
+
+  /** null: nothing is due. `took` hears which row this is before anything can go wrong with it. */
+  private async one(q: Query, took: (s: Row) => void): Promise<boolean | null> {
     const now = new Date(this.now())
     const [s] = await q<Row>(`SELECT * FROM "CoworkerSchedule" WHERE "status" = 'on' AND "nextAt" <= $1::timestamptz ORDER BY "nextAt", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
     if (!s) return null
+    took(s)
     const who: Person = { orgId: s.organizationId, userId: s.userId }
     const due = s.dueAt ?? s.nextAt!
     const pause = (why: string) => q(`UPDATE "CoworkerSchedule" SET "status" = 'paused', "statusReason" = $2, "nextAt" = NULL, "dueAt" = NULL WHERE "id" = $1`, s.id, why)
     /** Everything missed until now counts as this one turn. */
     const onward = async (reason: string | null, ran: boolean): Promise<void> => {
-      const next = nextTime(ruleSchema.parse(s.rule), now)
-      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "lastAt" = CASE WHEN $5::boolean THEN $6::timestamptz ELSE "lastAt" END WHERE "id" = $1`, s.id, next ? 'on' : 'ended', reason, next?.toISOString() ?? null, ran, now.toISOString())
+      const next = nextTime(ruleOf(s), now)
+      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "lastAt" = CASE WHEN $5::boolean THEN $6::timestamptz ELSE "lastAt" END WHERE "id" = $1`, s.id, next ? 'on' : 'ended', reason, next?.toISOString() ?? null, ran, now.toISOString())
     }
-    const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz WHERE "id" = $1`, s.id, reason, new Date(now.getTime() + TRY_AGAIN_MS).toISOString(), due.toISOString())
+    const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz, "faults" = 0 WHERE "id" = $1`, s.id, reason, new Date(now.getTime() + TRY_AGAIN_MS).toISOString(), due.toISOString())
     if (this.cfg.stillHere && !(await this.cfg.stillHere(q, s.organizationId, s.userId))) { await pause('person-left'); return false }
 
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
