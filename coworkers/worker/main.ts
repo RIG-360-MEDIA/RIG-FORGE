@@ -21,12 +21,11 @@ async function main(): Promise<void> {
   const s = read.settings
   // Forge's proposal page is written for Next's builder, which adds React by itself.
   Object.assign(globalThis, { React })
-  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { googleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }] = await Promise.all([
+  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { googleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }, { modelKeys }] = await Promise.all([
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
-    import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'),
+    import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'), import('../../lib/coworkers/model-keys'),
   ])
-  // The keys in the settings are RIG's. A model that a firm added by itself never gets one of them, whatever name it gives.
-  const keyFor = async (ref: string, m: { organizationId: string }): Promise<string | null> => (m.organizationId === '*' ? s.modelKey(ref) : null)
+  const keyFor = modelKeys({ db: prismaCoworkerDb(prisma as never), ofRig: s.modelKey })
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
     call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),

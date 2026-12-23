@@ -56,7 +56,7 @@ before(async () => {
   await add('tested', ['tools', 'pictures'], 'spare')
   await add('bare', [], null)
   checks = new ModelChecks({ db: w.db, now: w.now })
-  const call = openAiStyleCaller({ keyFor: async () => 'right-key' })
+  const call = openAiStyleCaller({ keyFor: async () => 'right-key', againMs: [1, 1, 1] })
   const runner = new CheckRunner({ db: w.db, now: w.now, stillHere: async () => true, does: { model: modelTest({ db: w.db, keys, call, sizeOf: sizeReader({ keyFor: async () => 'right-key' }), queueFor: () => null, now: w.now, oneMs: 700 }) } })
   run = () => runner.runOne('model')
 })

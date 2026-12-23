@@ -5,7 +5,7 @@
 import type { CheckRow } from './checks'
 import type { CoworkerDb } from './db'
 import { noHidden } from './letters'
-import { ModelDoor, ModelFault, type DoorAnswer, type ModelAsk, type ModelCaller, type ModelReply, type ModelRow } from './model-door'
+import { ModelDoor, ModelFault, NO_LIMIT, type DoorAnswer, type ModelAsk, type ModelCaller, type ModelReply, type ModelRow } from './model-door'
 import type { ModelChecked, PartId, PartResult } from './model-checks'
 import type { SizeReader } from './model-size'
 import type { FairQueue } from './queue'
@@ -102,12 +102,12 @@ export function modelTest(o: { db: CoworkerDb; keys: TicketKeys; call: ModelCall
         : { part: 'size', state: 'good', words: reads === model.contextTokens ? 'Right.' : `Right. Its machine could read more (${n(reads)}).`, ms: null, said: null }
     }
     const one = async (part: Asked): Promise<PartResult> => {
-      if (part === 'tools' && !model?.marks.includes('tools')) return skip(part, 'The model list does not mark it for tools, so coworkers do not work with it.')
+      if (part === 'tools' && !model?.marks.includes('tools') && !(model as { addedBy?: string | null } | undefined)?.addedBy) return skip(part, 'The model list does not mark it for tools, so coworkers do not work with it.')
       if (part === 'picture' && !(model?.isPrivate && model.marks.includes('pictures'))) return skip(part, 'The model list does not mark it for pictures. Forge uses another model for those.')
       seen = null
       const a: DoorAnswer = await door.ask(issueTicket(who, 'model-door', o.keys, now()), `check:${part}`, ASKS[part](model ?? null), 'coworker', outer)
       const s = seen as { ms: number; fault: unknown } | null
-      if (!a.ok) return s?.fault ? { part, state: 'bad', words: faultInWords(s.fault), ms: s.ms, said: null } : a.why === 'too-long' ? { part, state: 'bad', words: DOOR_WORDS['too-long']!, ms: null, said: null } : skip(part, DOOR_WORDS[a.why] ?? 'This could not be asked.')
+      if (!a.ok) return s?.fault ? { part, state: 'bad', words: faultInWords(s.fault), ms: s.ms, said: null } : a.why === 'too-long' ? { part, state: 'bad', words: DOOR_WORDS['too-long']!, ms: null, said: null } : skip(part, a.message === NO_LIMIT ? NO_LIMIT : DOOR_WORDS[a.why] ?? 'This could not be asked.')
       const judged = JUDGE[part](a.reply)
       const ms = s?.ms ?? null
       if (!judged.good) return { part, state: 'bad', words: judged.words, ms, said: cutText(noHidden(a.reply.text), 200) || null }

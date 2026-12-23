@@ -152,7 +152,7 @@ export function fromPieces(text: string, ended = false): z.infer<typeof replySch
 
 export interface ModelClientConfig {
   /** Finds a stored key by name. Called at the moment of use; the key is never logged or returned. */
-  keyFor: (keyRef: string, model: Pick<ModelRow, 'organizationId'>) => Promise<string | null>
+  keyFor: (keyRef: string, model: Pick<ModelRow, 'organizationId' | 'id'>) => Promise<string | null>
   outbound?: OutboundDeps
   /** For our own machines: how long until the first sign, and at most between two. */
   pace?: { firstMs: number; nextMs: number }
@@ -254,6 +254,8 @@ function askOnce(cfg: ModelClientConfig): ModelCaller {
     ).catch((e: unknown) => { throw e instanceof OutboundError && ['timeout', 'connection-failed', 'not-found'].includes(e.why) ? new ModelFault('away', e.message, e.why === 'connection-failed') : e })
     if (res.status !== 200) throw faultFor(res)
     const text = res.body.toString('utf8')
+    // A service that gives our key back in its answer would put it on the page and into the record.
+    if (!model.isPrivate && key && text.includes(key)) throw new ModelFault('failed', 'the model service gave the key back')
     if (own) return own.read(model, JSON.parse(text), question)
     const body = pieces && /^\s*(?:data:|:|event:)/.test(text) ? fromPieces(text, watch?.circles) : replySchema.parse(JSON.parse(text))
     const [choice] = body.choices

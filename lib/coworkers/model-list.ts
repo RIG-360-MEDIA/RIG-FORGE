@@ -27,7 +27,8 @@ export interface ListedModel extends ModelRow, ModelFacts {
   marks: string[]
   addedBy: string | null
   passedAt: Date | null
-  stoppedAt: Date | null
+  /** When its key was last changed. */
+  changedAt: Date | null
   /** When each mark that needs an exam was given, and by which exam. */
   exams: ReadonlyArray<{ mark: string; exam: string; passed: boolean; at: string }>
 }
@@ -41,7 +42,7 @@ type Row = Omit<ListedModel, 'failed' | 'settings'> & { settings: unknown }
 export async function listModels(q: Query, who: { orgId: string; userId: string }, only: string | null = null): Promise<ListedModel[]> {
   const rows = await q<Row>(
     `SELECT m."organizationId", m."id", m."name", m."remoteModel", m."address", m."keyRef", m."isPrivate", m."workAllowed" AND COALESCE(u."workAllowed", true) AS "workAllowed", m."paidNoTraining", m."contextTokens", m."maxOutput",
-            m."inMicros", m."outMicros", m."marks", m."backupId", m."settings", m."service", m."enabled", m."addedBy", m."passedAt", m."stoppedAt",
+            m."inMicros", m."outMicros", m."marks", m."backupId", m."settings", m."service", m."enabled", m."addedBy", m."passedAt", m."changedAt",
             EXISTS (SELECT 1 FROM "CoworkerSwitch" s WHERE s."organizationId" IN ($1, '*') AND (s."scope" = 'all' OR (s."scope" = 'tool' AND s."target" = 'model:' || m."id"))) AS "off",
             (u."modelId" IS NULL OR (cardinality(u."roles") = 0 AND cardinality(u."people") = 0) OR $2 = ANY(u."people")
               OR EXISTS (SELECT 1 FROM "User" p WHERE p."id" = $2 AND p."organizationId" = $1 AND p."role"::text = ANY(u."roles"))) AS "forYou",

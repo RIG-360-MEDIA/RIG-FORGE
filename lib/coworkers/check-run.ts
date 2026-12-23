@@ -20,6 +20,8 @@ export interface CheckConfig {
   stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
   /** Carries one check out and says what came of it. It must not throw for a fault of the thing itself. */
   does: Partial<Record<CheckKind, (c: CheckRow, who: TicketSubject) => Promise<unknown>>>
+  /** What follows from it, stored in the same step as the result, so it happens once or not at all. */
+  after?: (q: Query, c: CheckRow, result: unknown, now: Date) => Promise<void>
   now?: () => number
 }
 
@@ -76,9 +78,11 @@ export class CheckRunner {
   }
 
   private async end(c: CheckRow, jobId: string | null, result: unknown): Promise<true> {
-    const now = new Date(this.now()).toISOString()
+    const at = new Date(this.now())
+    const now = at.toISOString()
     await this.cfg.db.tx(async (q) => {
-      await q(`UPDATE "CoworkerCheck" SET "status" = 'done', "result" = $3::jsonb, "doneAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'running' AND "tries" = $5::int`, c.organizationId, c.id, JSON.stringify(result), now, c.tries)
+      const mine = await q(`UPDATE "CoworkerCheck" SET "status" = 'done', "result" = $3::jsonb, "doneAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'running' AND "tries" = $5::int RETURNING "id"`, c.organizationId, c.id, JSON.stringify(result), now, c.tries)
+      if (mine.length === 1) await this.cfg.after?.(q, c, result, at)
       if (jobId) await q(`UPDATE "CoworkerJob" SET "status" = 'done', "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'planning'`, c.organizationId, jobId, now)
     })
     return true

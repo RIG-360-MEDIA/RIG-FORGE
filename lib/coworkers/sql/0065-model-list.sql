@@ -3,16 +3,16 @@
 ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "service"   text;        -- which way of asking; empty: the usual one
 ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "addedBy"   text;
 ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "addedAt"   timestamptz;
--- When "Check this model" passed, when an admin stopped it, when it was taken away. The row stays, so old jobs keep its name.
+-- When "Check this model" passed, when its key was last changed, when it was taken away. The row stays, so old jobs keep its name.
 ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "passedAt"  timestamptz;
-ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "stoppedAt" timestamptz;
+ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "changedAt" timestamptz;
 ALTER TABLE "CoworkerModel" ADD COLUMN IF NOT EXISTS "removedAt" timestamptz;
 
 -- One that a firm added can only be on after it passed, whatever a program does.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'CoworkerModel_on_after_check') THEN
     ALTER TABLE "CoworkerModel" ADD CONSTRAINT "CoworkerModel_on_after_check"
-      CHECK ("addedBy" IS NULL OR NOT "enabled" OR ("passedAt" IS NOT NULL AND "stoppedAt" IS NULL AND "removedAt" IS NULL));
+      CHECK ("addedBy" IS NULL OR NOT "enabled" OR ("passedAt" IS NOT NULL AND "removedAt" IS NULL));
   END IF;
 END $$;
 
