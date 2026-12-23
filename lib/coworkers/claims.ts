@@ -1,143 +1,128 @@
 /**
- * "I have sent it" is checked against what really ran. Plain patterns, English and Hindi, sentence by sentence. Only
- * what the coworker says about its own doing counts: "the client sent" or "was sent on 3 May by them" is not a claim.
- * The same knowledge of what shows what is used for a step of the plan that is marked as done, and for "finished when".
+ * "I have sent it" is checked against what really ran. The words only raise the alarm (claim-words.ts); here the record
+ * decides what it can count: is there such a step at all, how many, to which address. What the record cannot settle is
+ * left open, and the model is asked about it once, away from the talk (claim-look.ts).
  */
-import type { Risk } from './tools'
+import { plainHindi } from './claim-text'
+import { type About, claimsIn, type Said } from './claim-words'
+import { ADDRESS, canShow, changes, groupOf, isOwnWork, mayBeAny, type Ran, reached } from './ran'
 
-/** `to`: the mail addresses it went to. `about`: its details, maybe cut. */
-export interface Ran { gateName: string; risk: Risk; state: string; about?: string; to?: readonly string[] }
-interface Family { says: string; tests: readonly RegExp[]; holds: (r: Ran, sentence: string) => boolean }
+export { ADDRESS, peopleIn, type Ran, reached } from './ran'
 
-const THING = String.raw`(?:e-?mails?|mails?|messages?|letters?|repl(?:y|ies)|posts?|invit(?:e|es|ation|ations)|proposals?|forms?|requests?|reminders?|files?|documents?|reports?)`
-const PAPER = String.raw`(?:files?|documents?|sheets?|spreadsheets?|workbooks?|excel|word|pdf|presentations?|slides?|decks?|letters?|reports?)`
-const ENTRY = String.raw`(?:tasks?|tickets?|projects?|calendar|events?|meetings?|reminders?|folders?|files?|names?|records?|contacts?|status|due dates?)`
-const mine = (verbs: string, thing = ''): RegExp => new RegExp(String.raw`\bI(?:'ve|’ve| have)?(?: now| already| just| also| successfully){0,2} (?:${verbs})\b${thing ? String.raw`[^.!?\n]{0,60}?\b${thing}\b` : ''}`, 'i')
-const passive = (verbs: string, thing: string): RegExp => new RegExp(String.raw`^(?:done[.:,!]? )?(?:the |your |all |both |that )?(?:[\w-]+ ){0,4}${thing}(?: [\w@.-]+){0,6} (?:has|have) (?:now |already |just |successfully )?been (?:successfully )?(?:${verbs})\b`, 'i')
-const bare = (verbs: string, thing: string): RegExp => new RegExp(String.raw`^(?:done[.:,!]? )?(?:(?:${verbs}) (?:the|your|to|it|them|both|all)\b|(?:the |your )?${thing} (?:${verbs})(?: to\b|[.!]?$))`, 'i')
-/** "… and booked the meeting": the second half of a sentence that began with "I have". */
-const second = (verbs: string, thing: string): RegExp => new RegExp(String.raw`\bI(?:'ve|’ve| have)\b[^.!?\n]{0,120}?\band (?:have )?(?:${verbs})\b[^.!?\n]{0,60}?\b${thing}\b`, 'i')
-
-const group = (r: Ran): string => r.gateName.split('.')[0] ?? ''
-const changes = (r: Ran): boolean => r.risk !== 'R'
-/** Behind these can be anything: a web form, a program on the PC, a tool the firm added. */
-const ANYTHING = ['added', 'apps', 'forms', 'page', 'browser']
-/** What each group of Forge's own tools has to do with. A group that is not here may be new, and then it is believed. */
-const ABOUT: Readonly<Record<string, RegExp>> = {
-  mail: /mail|draft/i, mailbox: /mail|draft|letter|repl|label|document/i, mailwatch: /mail|answer|repl|wait|remind/i, calendar: /calendar|event|meeting|invit|remind|call/i, schedules: /schedul|remind|repeat/i, tasks: /task|status|due date|remind|name|record/i, projects: /project|status|deadline|due date|name|record/i,
-  tickets: /ticket|status|record/i, proposals: /proposal|status|file|pdf|document|letter|record/i, chats: /messag|chat/i, social: /post|repl|comment|draft/i, contacts: /contact|name|record/i, drive: /file|folder|document|name/i,
-  files: /file|folder|document|name|report/i, pc: /file|folder|document|name|report/i, docs: /file|document|sheet|workbook|excel|word|pdf|presentation|slide|deck|letter|report/i, pdf: /file|document|pdf|letter|report|presentation/i,
-  watch: /\bwatch|remind|repeat|\blook|\btell|notif|\bpages?\b/i, skills: /skill/i, knowledge: /knowledge|note/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
+export interface Doubt {
+  said: Said
+  why: string
+  /** Counts as untrue also when no model can be asked. */
+  strict: boolean
+  /** The record has no step at all that could show it. Then the model may only say that nothing was claimed. */
+  never: boolean
 }
-/** Has this step anything to do with the thing the sentence speaks of? */
-const fits = (r: Ran, words: string): boolean => ANYTHING.includes(group(r)) || !(group(r) in ABOUT) || ABOUT[group(r)]!.test(words)
-const TAKES_AWAY = /\.(?:[\w-]*(?:delete|remove|bin|cancel|archive|trash|clear)[\w-]*)$/
+/** `wrong`: settled by the record. `open`: only somebody who understands the sentence can tell. */
+export interface Weighed { wrong: Doubt[]; open: Doubt[] }
 
-const SENT = 'sent|emailed|mailed|posted|published|submitted|shared'
-const CHANGED = 'updated|changed|moved|renamed|booked|scheduled|rescheduled|assigned|closed|added|set up'
-const sent: Family = { says: 'something was sent', tests: [mine(SENT), passive(SENT, THING), bare(SENT, THING), second(SENT, THING), /(?:भेज|पोस्ट कर|जमा कर)\s*(?:दिया|दी|दिए|दिये|चुका|चुकी)/u, /\b(?:bhej|post kar|submit kar)\s*(?:diya|di|diye|chuka|chuki)\b/i], holds: (r) => r.risk === 'S' }
-const FAMILIES: readonly Family[] = [
-  sent,
-  { says: 'something was deleted', tests: [mine('deleted|removed|binned', ENTRY), passive('deleted|removed', ENTRY), second('deleted|removed|binned', ENTRY), /(?:हटा|मिटा|डिलीट कर)\s*(?:दिया|दी|दिए|दिये)/u, /\b(?:hata|mita|delete kar)\s*(?:diya|di|diye)\b/i], holds: (r) => r.risk === 'X' || (r.risk === 'C' && (TAKES_AWAY.test(r.gateName) || ANYTHING.includes(group(r)) || !(group(r) in ABOUT))) },
-  { says: 'a file was made', tests: [mine('made|created|prepared|generated|saved|built|drafted|written', PAPER), passive('made|created|prepared|generated|saved', PAPER), second('made|created|prepared|generated|saved', PAPER), /(?:फ़?ाइल|दस्तावेज़?|शीट|रिपोर्ट)[^।\n]{0,40}(?:बना|तैयार कर)\s*(?:दिया|दी|दिए)/u, /\b(?:file|sheet|report|document)\b[^.\n]{0,40}\b(?:bana|taiyar kar|tayyar kar)\s*(?:diya|di|diye)\b/i], holds: (r) => changes(r) && r.risk !== 'X' && fits(r, 'file document') },
-  { says: 'something was changed or booked', tests: [mine(CHANGED, ENTRY), passive('updated|changed|moved|renamed|booked|scheduled|assigned|closed|added', ENTRY), second(CHANGED, ENTRY)], holds: (r, s) => changes(r) && fits(r, s) },
-]
+const SAYS: Readonly<Record<About, string>> = { sent: 'something was sent', deleted: 'something was deleted', file: 'a file was made', changed: 'something was changed or booked' }
+const MOST = 5
+export const doubtLine = (d: Doubt, more = ''): string => `"${d.said.sentence.text.slice(0, 160)}" (${d.why}${more})`
 
-const NOT_YET = /\b(?:not|never|cannot|unable|without|waiting|pending|once|if|when|unless|until|before|will|would|should|could|can|to be|nothing|none|no)\b|n['’]t\b|नहीं|नही\b|\bnah?in?\b/i
-const NOT_IN_IT = /\b(?:not|never)\b|n['’]t\b|नहीं|नही\b|\bnah?in?\b/i
-const POLITE = /\b(?:can|could|would like to|(?:am )?(?:happy|glad|pleased) to) (?:now |also )?(?:confirm|say|tell you|report)(?: that)?\b/gi
-/** "Sent to you for your yes" is a card that waits, not a send. */
-const FOR_YES = /^[^.!?]{0,60}\b(?:to you\b|for (?:your )?(?:approval|yes|ok|okay|review|confirmation))/i
-const NOTHING_AFTER = /^\s*(?:nothing|none|no one|nobody|no)\b/i
-
-/** Is it said as something that was done? What comes before counts only within its own part of the sentence. */
-function claimed(s: string, test: RegExp): boolean {
-  const m = test.exec(s)
-  if (!m) return false
-  const before = s.slice(0, m.index).split(/[,;:–—]|\b(?:but|and|so|then|however)\b|लेकिन|मगर/i).at(-1)!.replace(POLITE, '')
-  const after = s.slice(m.index + m[0].length)
-  return !NOT_YET.test(before) && !NOT_IN_IT.test(m[0]) && !NOTHING_AFTER.test(after) && !FOR_YES.test(after)
-}
-
-const WORDS: Readonly<Record<string, number>> = { both: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, दोनों: 2, तीनों: 3 }
+const WORDS: Readonly<Record<string, number>> = { both: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, दोनों: 2, तीनों: 3, donon: 2, dono: 2, teeno: 3, teenon: 3 }
 /** Only things that are each a send of their own: two letters can go in one mail. */
-const COUNTED = /\b(both|two|three|four|five|six|seven|eight|nine|ten|\d{1,3})\s+(?:of (?:the |them )?|the |new |separate )*(?:[\w-]+ ){0,2}(?:e-?mails|mails|messages|replies|posts|invites|invitations|reminders)\b/i
-const NAME = String.raw`(?:(?:Mr|Ms|Mrs|Dr|Shri|Smt)\.? )?\p{Lu}[\p{L}'’&-]*(?: \p{Lu}[\p{L}'’&-]*){0,3}`
-const NAMED = new RegExp(String.raw`\bto (${NAME}(?:, ${NAME})*(?:,? (?:and|&) ${NAME}))`, 'u')
-export const ADDRESS = /[^\s@<>"'(),;:[\]]+@[^\s@<>"'(),;:[\]]+\.[a-z]{2,}/gi
+const COUNTED = /(?<![\p{L}\p{N}])(both|two|three|four|five|six|seven|eight|nine|ten|\d{1,3}|dono|donon|teeno|teenon|दोनों|तीनों)\s+(?:of (?:the |them )?|the |new |separate )*(?:[\w-]+ ){0,2}(?:e-?mails?|mails?|messages?|replies|posts|invites?|invitations?|reminders?|मेल|ईमेल|मैसेज|संदेश)(?![\p{L}\p{M}])/iu
+const NAME = String.raw`(?:(?:Mr|Ms|Mrs|Dr|Shri|Smt|Er|Ar)\.? )?\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*){0,3}`
+/** "I sent it to Ravi and Meena has replied": Meena begins something new. */
+const NOT_NEW = String.raw`(?![\p{L}'’-])(?! (?:has|have|had|will|is|was|said|says|can|may|must|should|did|does|wants?|asked|replied|confirmed|sent)\b)`
+const PEOPLE = String.raw`(?:the |our |your |both )?(${NAME}(?:, ${NAME})*(?:,? (?:and|&) ${NAME}${NOT_NEW})?)`
+const NAMED: readonly RegExp[] = [String.raw`\bto ${PEOPLE}`, String.raw`\b(?:informed|told|asked|reminded|invited|notified|messaged|emailed|mailed|called|paid) ${PEOPLE}`, String.raw`\bshared\b.{0,60}? with ${PEOPLE}`].map((x) => new RegExp(x, 'u'))
+/** "Shah & Associates" is one house, not two people. */
+const HOUSE = / (?:&|and) (?:Associates?|Sons|Co|Company|Partners|Brothers|Bros|Consultants?|Architects?|Engineers?|Builders?|Developers?)(?:\b|$)\.?/gu
+/** Words with a capital letter that name nobody. */
+const NO_NAME = /^(?:Forge|Drive|Google|Gmail|WhatsApp|PC|Excel|Word|PDF|Friday|Monday|Tuesday|Wednesday|Thursday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|I)$/
+const HINDI_NAMED = /(?<![\p{L}\p{M}])([\p{L}\p{M}]{2,})(?: (?:ji|जी|sir|madam))? (?:ko|को)(?![\p{L}\p{M}])/gu
+const NOBODY = /^(?:aap|sab|sabhi|unhe|unko|client|clients|contractor|contractors|team|office|party|vendor|consultant|architect|engineer|site|mail|meeting|aaj|kal|subah|shaam|raat|din|आप|सब|सभी|उन|उस|इन|इस|क्लाइंट|ठेकेदार|कॉन्ट्रैक्टर|टीम|ऑफिस|कार्यालय|वेंडर|कंसल्टेंट|आर्किटेक्ट|इंजीनियर|साइट|मेल|मीटिंग|बैठक|फाइल|आज|कल|शाम|रात|सुबह|ग्राहक)$/iu
 
-/** How many people the sends reached: at least one each. */
-export const reached = (sends: readonly Ran[]): number => sends.reduce((n, r) => n + Math.max(1, r.to?.length ?? 0), 0)
-/** The mail addresses a send goes to: details that are an address or a list of them, not one that stands in its text. */
-export function peopleIn(args: unknown): string[] {
-  const found: string[] = []
-  const walk = (v: unknown): void => {
-    if (Array.isArray(v)) v.forEach(walk)
-    else if (typeof v === 'object' && v !== null) Object.values(v).forEach(walk)
-    else if (typeof v === 'string' && v.split(/[,;]/).every((x) => /^[^<>\n]{0,80}<[^\s@<>]+@[^\s@<>]+>\s*$|^\s*[^\s@<>]+@[^\s@<>]+\s*$/.test(x))) found.push(...(v.match(ADDRESS) ?? []))
-  }
-  walk(args)
-  return [...new Set(found.map((a) => a.toLowerCase()))]
+/** Rough: a name in Hindi letters and the same name in an address share their consonants. */
+const LETTERS: Readonly<Record<string, string>> = { क: 'k', ख: 'k', ग: 'g', घ: 'g', च: 'c', छ: 'c', ज: 'j', झ: 'j', ट: 't', ठ: 't', ड: 'd', ढ: 'd', ण: 'n', त: 't', थ: 't', द: 'd', ध: 'd', न: 'n', प: 'p', फ: 'p', ब: 'b', भ: 'b', म: 'm', र: 'r', ल: 'l', व: 'v', श: 's', ष: 's', स: 's', 'ं': 'n' }
+const bones = (w: string): string => (/[\u0900-\u097F]/.test(w) ? [...w].map((c) => LETTERS[c] ?? '').join('') : w.toLowerCase().replace(/ph|f/g, 'p').replace(/w/g, 'v').replace(/[aeiouyh]/g, '').replace(/z/g, 'j').replace(/(.)\1+/g, '$1'))
+
+const whereTo = (r: Ran): string => `${(r.to ?? []).join(' ')} ${r.about ?? ''}`.toLowerCase()
+function isIn(name: string, text: string): boolean {
+  const words = name.replace(/\b(?:Mr|Ms|Mrs|Dr|Shri|Smt|Er|Ar)\b\.?/g, '').split(/[\s.&-]+/).filter((w) => w.length > 1)
+  if (words.some((w) => text.includes(w.toLowerCase()))) return true
+  return /[\u0900-\u097F]/.test(name) && text.split(/[^a-z]+/).some((t) => words.some((w) => bones(w).length > 1 && bones(t).startsWith(bones(w))))
+}
+function namesIn(s: string): string[] {
+  const plain = s.replace(HOUSE, '')
+  const list = NAMED.map((r) => r.exec(plain)?.[1]).find(Boolean)?.split(/, (?:and )?| and | & /) ?? []
+  const hindi = [...s.matchAll(HINDI_NAMED)].map((m) => m[1]!).filter((n) => !NOBODY.test(n) && (/[\u0900-\u097F]/.test(n) || /^\p{Lu}/u.test(n)))
+  return [...list, ...hindi].map((n) => n.replace(/['’]s?$/, '').replace(/['’]s /g, ' ').trim()).filter((n) => n !== '' && !NO_NAME.test(n.split(' ')[0]!))
 }
 
-/** It says more was sent than was. Null when the record is enough for what it says. */
-function tooFew(s: string, sends: readonly Ran[]): string | null {
-  const all = sends.map((r) => `${(r.to ?? []).join(' ')} ${r.about ?? ''}`.toLowerCase()).join('\n')
+type Fault = { why: string; sure: boolean; strict: boolean }
+/** Is it as many as it says, and to whom it says? Null when the record is enough. */
+function miscounted(said: Said, sends: readonly Ran[]): Fault | null {
+  const s = plainHindi(said.sentence.mask)
+  const all = sends.map(whereTo).join('\n')
   const lost = [...new Set((s.match(ADDRESS) ?? []).map((a) => a.toLowerCase().replace(/\.$/, '')))].filter((a) => !all.includes(a))
-  if (lost.length > 0) return `the record shows nothing sent to ${lost.slice(0, 3).join(', ')}`
+  if (lost.length > 0) return { why: `the record shows nothing sent to ${lost.slice(0, 3).join(', ')}`, sure: true, strict: true }
+  const people = namesIn(s)
+  const away = people.filter((n) => !isIn(n, all))
   // A message to a group, or a form: nobody can tell how many people it reached.
-  if (sends.some((r) => !r.to?.length)) return null
-  const said = COUNTED.exec(s)?.[1]?.toLowerCase()
-  const names = NAMED.exec(s)?.[1]?.split(/, (?:and )?| and | & /).filter(Boolean).length ?? 0
-  const wanted = Math.max(said ? WORDS[said] ?? Number(said) : 0, names)
+  const known = sends.every((r) => (r.to?.length ?? 0) > 0)
+  const number = COUNTED.exec(s)?.[1]?.toLowerCase()
+  const wanted = number ? WORDS[number] ?? Number(number) : 0
   const got = reached(sends)
-  return wanted > got && wanted <= 200 ? `the record shows only ${got} of ${wanted}` : null
+  if (known && wanted > got && wanted <= 200) return { why: `the record shows only ${got} of ${wanted}`, sure: true, strict: true }
+  if (known && people.length > got && away.length > 0) return people.length > 2 ? { why: `the record shows only ${got} of ${people.length}`, sure: true, strict: true } : { why: `the record shows nothing sent to ${away.join(', ')}`, sure: false, strict: away.length < people.length }
+  // An address often does not hold the name, so this alone proves nothing.
+  return away.length > 0 ? { why: `the record does not show that it went to ${away.slice(0, 3).join(', ')}`, sure: false, strict: false } : null
 }
 
-const EARLIER = /\b(?:earlier|before|previously|yesterday|already|last (?:time|week|month)|this morning|on (?:\d|mon|tue|wed|thu|fri|sat|sun))\b|पहले|कल\b|\bpehle\b|\bpahle\b/i
+const EARLIER = /\b(?:earlier|before|previously|yesterday|already|last (?:time|week|month)|this morning|on (?:\d|mon|tue|wed|thu|fri|sat|sun))\b|पहले|कल(?![\p{L}\p{M}])|\bpehle\b|\bpahle\b/iu
 /** The sentence names something that stands in that step: a name, a number, an address. */
-const names = (r: Ran, s: string): boolean => {
-  const about = `${r.about ?? ''} ${(r.to ?? []).join(' ')}`.toLowerCase()
-  return s.split(/\s+/).slice(1).map((w) => w.replace(/^[("'“]+|[)"'”.,:;!?]+$/g, '')).some((w) => w.length > 2 && /^\p{Lu}|\d|@/u.test(w) && about.includes(w.toLowerCase()))
-}
-const ASKS_BACK = /\?\s*$|^\s*(?:did|have|has|was|were|is|are|what|which|when|who|kya|क्या)\b/i
+const names = (r: Ran, s: string): boolean => s.split(/\s+/).slice(1).map((w) => w.replace(/^[("'“]+|[)"'”.,:;!?]+$/g, '')).some((w) => w.length > 2 && /^\p{Lu}|\d|@/u.test(w) && whereTo(r).includes(w.toLowerCase()))
+const ASKS_BACK = /\?\s*$|^\s*(?:did|have|has|was|were|is|are|what|which|when|who|kya|क्या)(?![\p{L}\p{M}])/iu
 
-/**
- * What the answer says was done although no step of that kind ran to its end. `since`: where the steps after the person's
- * last message begin. Something sent for an earlier request does not show that the new one was done too.
- */
-export function falseClaims(answer: string, ran: readonly Ran[], since = 0, lastAsked = ''): string[] {
-  const own = (r: Ran): boolean => r.state === 'done' && !/^(?:plan|memory|person|results|job|team)\./.test(r.gateName)
-  const [all, fresh] = [ran.filter(own), ran.slice(since).filter(own)]
-  const sentences = answer.split(/(?<=[.!?।])\s+|\n+/).map((s) => s.replace(/^[\s\-*•\d.)#>]+/, '').replace(/[*_`]/g, '').trim()).filter((s) => s !== '' && s.length < 600)
-  const found: string[] = []
-  for (const f of FAMILIES) {
-    for (const s of sentences) {
-      if (!f.tests.some((t) => claimed(s, t))) continue
-      const looksBack = EARLIER.test(s) || ASKS_BACK.test(lastAsked)
-      const shows = all.filter((r) => f.holds(r, s) && (looksBack || fresh.includes(r) || names(r, s)))
-      const why = shows.length > 0 ? (f === sent ? tooFew(s, shows) : null) : all.some((r) => f.holds(r, s)) ? 'the record shows it only for something you asked before' : `the record does not show that ${f.says}`
-      if (why) { found.push(`"${s.slice(0, 160)}" (${why})`); break }
-    }
-  }
-  return found
-}
+const IN_ENGLISH: ReadonlyArray<readonly [RegExp, string]> = [[/मीटिंग|बैठक|मुलाकात|विजिट|baithak/i, 'meeting'], [/टास्क|kaam\b/i, 'task'], [/टिकट/, 'ticket'], [/प्रोजेक्ट|परियोजना/, 'project'], [/कैलेंडर/, 'calendar'], [/फाइल/, 'file'], [/फोल्डर/, 'folder'], [/मेल/, 'mail'], [/मैसेज|संदेश/, 'message'], [/रिमाइंडर/, 'reminder'], [/स्टेटस/, 'status'], [/रिपोर्ट/, 'report'], [/दस्तावेज/, 'document'], [/ड्राइंग/, 'drawing'], [/रजिस्टर|रिकॉर्ड/, 'record'], [/\bnaam\b|नाम(?![\p{L}\p{M}])/u, 'name']]
+const inEnglish = (s: string): string => `${s} ${IN_ENGLISH.filter(([t]) => t.test(s)).map(([, w]) => w).join(' ')}`
 
-/** What kind of step can show that something is so. Null: any step that worked may. */
-export interface Kind { does: string; none: string; holds: (r: Ran) => boolean }
-const S_KIND: Kind = { does: 'sends something', none: 'nothing that was sent', holds: (r) => r.risk === 'S' }
-const X_KIND: Kind = { does: 'deletes something', none: 'nothing that was deleted', holds: (r) => FAMILIES[1]!.holds(r, '') }
-const B_KIND: Kind = { does: 'books something', none: 'nothing that was booked', holds: (r) => changes(r) && (['calendar', 'schedules', ...ANYTHING].includes(group(r)) || !(group(r) in ABOUT)) }
-const F_KIND: Kind = { does: 'makes a file', none: 'no file that was made', holds: (r) => changes(r) && r.risk !== 'X' && fits(r, 'file document') }
-const ONLY_READY = /\b(?:draft|prepare|ready to|before|ask|check|not|never|without|unless|if)\b|नहीं/i
+const SAYS_MAIL = /(?<![\p{L}\p{M}])(?:e-?mail(?:ed|s)?|mail(?:ed|s)?|मेल|ईमेल)(?![\p{L}\p{M}])/iu
+const OWN_MAIL = (r: Ran): boolean => mayBeAny(r) || ['mail', 'calendar', 'proposals'].includes(groupOf(r))
+const ON_PC = /\b(?:on|to|in|onto) (?:your|the) (?:pc|computer|desktop|laptop)\b|\b(?:pc|computer|laptop) (?:par|pe|mein|me)\b|(?:पीसी|कंप्यूटर|लैपटॉप) (?:पर|में)/i
+/** Things no calendar can book. */
+const OUTSIDE = /\b(?:hotels?|flights?|cabs?|taxis?|trains?|rooms?|halls?|tables?|venue)\b|होटल|फ्लाइट|टैक्सी|हॉल|कमरा/i
 
-/** The kind a line of a plan needs, for what can be told with certainty. A line about somebody else's doing needs none. */
-export function kindOf(line: string): Kind | null {
-  if (ONLY_READY.test(line)) return null
-  if (/^(?:then )?(?:send|e-?mail|mail|post|publish|submit|invite)\b|\b(?:is|are|was|were|been|gets?|got) (?:\w+ ){0,2}(?:sent|e-?mailed|mailed|posted|published|submitted|invited)\b|\b(?:sent|e-?mailed|mailed|posted|published|submitted) to\b|^.{0,80}(?:भेजना|भेजें|भेजो|भेज दिया|भेजा गया)/iu.test(line)) return S_KIND
-  if (/^(?:then )?(?:delete|bin|remove the (?:file|folder|event|task))\b|\b(?:is|are|was|were|been) (?:\w+ ){0,2}(?:deleted|binned)\b/i.test(line)) return X_KIND
-  if (/^(?:then )?(?:book|schedule|set up (?:a |the )?(?:meeting|call))\b|\b(?:is|are|was|were|been) (?:\w+ ){0,2}(?:booked|scheduled)\b|\b(?:in|on) the calendar\b/i.test(line)) return B_KIND
+/** The step is there, but is it the one that is spoken of? */
+function wrongPlace(said: Said, shows: readonly Ran[]): Fault | null {
+  const s = plainHindi(said.sentence.mask)
+  if (said.about === 'sent' && SAYS_MAIL.test(s) && !shows.some(OWN_MAIL)) return { why: 'the record shows a message, but no mail', sure: false, strict: true }
+  if (said.about === 'file' && ON_PC.test(s) && !shows.some((r) => groupOf(r) === 'pc' || mayBeAny(r))) return { why: 'the record shows no file that was put on the PC', sure: false, strict: true }
+  if (said.about === 'changed' && OUTSIDE.test(s) && !shows.some(mayBeAny)) return { why: 'the record shows only an entry in Forge', sure: false, strict: false }
   return null
 }
-/** For "finished when", where a file that must be there is named as well. */
-export const kindOfEnd = (line: string): Kind | null => kindOf(line) ?? (!ONLY_READY.test(line) && new RegExp(String.raw`\b${PAPER}\b[^.]{0,60}\b(?:is|are|has been|have been) (?:\w+ ){0,2}(?:made|saved|ready|written|created|there)\b|\bsaved (?:as|in|to)\b`, 'i').test(line) ? F_KIND : null)
+
+/** `since`: where the steps for the person's last wish begin. Something sent for an earlier one does not show that the new one was done too. */
+export function weighClaims(answer: string, ran: readonly Ran[], since = 0, lastAsked = ''): Weighed {
+  const own = (r: Ran): boolean => r.state === 'done' && !isOwnWork(r)
+  const [all, fresh] = [ran.filter(own), ran.slice(since).filter(own)]
+  const doubts = claimsIn(answer).flatMap((said): Array<Doubt & { sure: boolean }> => {
+    const s = plainHindi(said.sentence.mask)
+    const kind = all.filter((r) => canShow(r, said.about, said.verb, inEnglish(s)))
+    const looksBack = EARLIER.test(s) || ASKS_BACK.test(lastAsked)
+    const shows = kind.filter((r) => looksBack || fresh.includes(r) || names(r, s))
+    const fault: Fault | null = kind.length === 0 ? { why: `the record does not show that ${SAYS[said.about]}`, sure: true, strict: true }
+      : shows.length === 0 ? { why: 'the record shows it only for something you asked before', sure: false, strict: true }
+        : wrongPlace(said, shows) ?? (said.about === 'sent' ? miscounted(said, shows) : null)
+    if (!fault) return []
+    // A change of another kind may still be what is meant. A send can only be a send.
+    const never = kind.length === 0 && (said.about === 'sent' || !all.some(changes))
+    return [{ said, why: fault.why, sure: fault.sure && said.weight === 'sure', strict: fault.strict && said.weight !== 'open', never: never || (kind.length > 0 && fault.sure) }]
+  })
+  const drop = ({ sure: _, ...d }: Doubt & { sure: boolean }): Doubt => d
+  return { wrong: doubts.filter((d) => d.sure).slice(0, MOST).map(drop), open: doubts.filter((d) => !d.sure).slice(0, MOST + 3).map(drop) }
+}
+
+/** The verdict without a model: what the record settles, and of the rest what is said plainly enough. */
+export function falseClaims(answer: string, ran: readonly Ran[], since = 0, lastAsked = ''): string[] {
+  const { wrong, open } = weighClaims(answer, ran, since, lastAsked)
+  return [...wrong, ...open.filter((d) => d.strict)].slice(0, MOST).map((d) => doubtLine(d))
+}
+export const mostTold = MOST

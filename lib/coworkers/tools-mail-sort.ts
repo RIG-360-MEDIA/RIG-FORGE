@@ -1,7 +1,7 @@
 /** New emails, sorted into "needs you" and "can wait" (OD4). It only reads: nothing is moved, marked or answered. */
 import { z } from 'zod'
 
-import type { CoworkerDb } from './db'
+import type { CoworkerDb, Query } from './db'
 import { all, list, N, T } from './gives'
 import type { GoogleDoor } from './google'
 import { labelRank } from './labels'
@@ -23,6 +23,9 @@ const cut = (s: string, most: number): string => (s.length > most ? `${s.slice(0
 export const lineOf = (s: Sorted): Record<string, string> => ({ id: s.id, from: cut(s.from, 40), subject: cut(s.subject, 90), at: brief(s.at), why: s.why })
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
 
+/** The model reads emails while the tool runs, so the job must count as private now, not only after this step. */
+export const nowPrivate = (q: Query, c: ToolContext): Promise<unknown> => q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "sawOutsideText" = true WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId, labelRank('private'))
+
 export async function sortNew(g: GoogleDoor, db: CoworkerDb, ask: AskModel | null, c: ToolContext, o: { since: Date; now: () => number; most?: number; forMs?: number }): Promise<NewMail> {
   const most = o.most ?? MOST_SORTED
   const until = o.now() + (o.forMs ?? SORT_FOR_MS)
@@ -31,8 +34,7 @@ export async function sortNew(g: GoogleDoor, db: CoworkerDb, ask: AskModel | nul
   const me = await g.mail.me(c).catch(() => '')
   const sent = await g.mail.sent(c).then((r) => r.messages, () => [])
   const name = await db.tx(async (q) => {
-    // The model reads the emails now, so the job must count as private now, not only after this step.
-    await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "sawOutsideText" = true WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId, labelRank('private'))
+    await nowPrivate(q, c)
     return (await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.userId))[0]?.name ?? ''
   })
   const mails = got.mails.filter((m) => !m.labels.includes('SENT') && !m.labels.includes('DRAFT')).map((m) => toSortable(m, { name, address: me }, sent))

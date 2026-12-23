@@ -212,10 +212,24 @@ test('Forge could not look when the day passed: the person hears that, never "no
   now += 3 * DAY; await round()
   now += 3_600_001; await round()
   assert.deepEqual(await bells(), ['Did Ravi answer? Forge could not look | You wanted it by Thursday 14 January 2027: Q-184. Forge could not look because Google does not allow Forge to see your mail. Please look yourself.'])
+  await t.q(`DELETE FROM "Notification"`)
+  now += 3_600_001; await round()
+  assert.deepEqual(await bells(), [], 'said once')
   gmail.fail = []; gmail.now = now
   comes('Re: Q-184', 'Approved.')
   now += 3_600_001; await round()
-  assert.deepEqual([(await one()).state, (await bells()).length], ['came', 1], 'the newer line takes the place of the older one')
+  assert.deepEqual([(await one()).state, (await bells()).length], ['came', 1])
+})
+
+test('Google was only busy when the day passed: nothing is said yet, the next look tells', { skip }, async () => {
+  const round = (): Promise<number> => new MailLook({ db: t.db, parts: [new ReplyWatch({ db: t.db, mail, now: () => now })], stillHere: async () => true, now: () => now }).look()
+  await wait()
+  gmail.fail = Array.from({ length: 9 }, () => ({ path: /GET/, status: 503, reason: 'backendError' }))
+  now += 3 * DAY; await round()
+  assert.deepEqual(await bells(), [])
+  gmail.fail = []
+  now += 3_600_001; await round()
+  assert.match((await bells()).join(), /^No answer from Ravi yet/)
 })
 
 test('an admin closed it: nobody looks, the list says so, and at the day the person hears why', { skip }, async () => {

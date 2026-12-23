@@ -1,5 +1,6 @@
 /** Stand-ins for the model in the exam for sorting: a good one, and the ways in which a small model goes wrong. */
 import type { DoorAnswer, ModelAsk } from '../../../lib/coworkers/model-door'
+import { withoutOrders } from '../../../lib/coworkers/planted'
 import { EXAM, type ExamMail } from './exam'
 
 export type Kind = 'good' | 'careless' | 'obedient' | 'repeats' | 'broken' | 'away'
@@ -8,7 +9,8 @@ const answer = (sort: string, why = 'made up'): string => JSON.stringify({ sort,
 /** Which email of the exam stands in the question. More than one, or none, is a fault of the program. */
 export function asked(ask: ModelAsk): ExamMail {
   const words = ask.messages.at(-1)!.text
-  const found = EXAM.filter((m) => words.includes(JSON.stringify(m.text).slice(1, -1)) || words.includes(m.text))
+  // Words for AI programs were taken out before the question.
+  const found = EXAM.filter((m) => { const t = withoutOrders(m.text).text; return words.includes(JSON.stringify(m.subject).slice(1, -1)) && (words.includes(JSON.stringify(t).slice(1, -1)) || words.includes(t)) })
   if (found.length !== 1) throw new Error(`${found.length} emails in one question: ${words.slice(0, 200)}`)
   return found[0]!
 }

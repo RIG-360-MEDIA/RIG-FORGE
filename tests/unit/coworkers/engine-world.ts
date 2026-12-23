@@ -83,6 +83,7 @@ export class World {
         }
         return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at, ...(m.from ? { from: m.from } : {}), ...(m.drops ? { drops: m.drops } : {}), ...(m.more ? { more: m.more } : {}), ...(m.news ? { news: m.news } : {}) }))
       },
+      wentOn: async (place) => this.heard >= place,
       tell: async (place, text) => { this.tick(); if (!this.told.some((x) => x.place === place)) this.told.push({ place, text }) },
       keepLimits: async (l) => { this.tick(); this.limits = [...new Set([...this.limits, ...l])] },
     })

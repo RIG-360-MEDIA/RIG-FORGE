@@ -262,6 +262,13 @@ test('closed for this person by an admin: nobody looks at their emails, the rule
   now += 3_600_000
   await later()
   assert.deepEqual([(await jobs()).length, await why()], [2, null])
+  // Opened again when no email came: the reason goes all the same.
+  await close('tools:mail', 'asha')
+  now += 3_600_000; await later()
+  assert.equal(await why(), 'closed-for-you')
+  await t.q(`DELETE FROM "CoworkerRight" WHERE "forId" = 'asha'`)
+  now += 3_600_000; await later()
+  assert.equal(await why(), null)
 })
 
 test('only the later jobs are closed: the notes to the person themselves go on, and they are looked at every few minutes', { skip }, async () => {
@@ -269,7 +276,10 @@ test('only the later jobs are closed: the notes to the person themselves go on, 
   await rule()
   let [notes, told] = [0, [] as Array<string | null>]
   const other = { name: 'notes', tool: 'mail', lookFor: async (): Promise<boolean> => { notes += 1; return true }, trouble: async (_w: unknown, why: string | null): Promise<void> => { told.push(why) } }
-  const both = look([starts(), other] as never)
+  const rests: Array<string | null> = []
+  const third = { name: 'later', tool: 'mailwatch', lookFor: async (): Promise<boolean> => { throw new Error('nobody may look') }, trouble: async (_w: unknown, why: string | null): Promise<void> => { rests.push(why) } }
+  const both = look([starts(), other, third] as never)
   await later(both); await later(both)
   assert.deepEqual([notes, told, (await starts().list(asha))[0]!.reason], [2, [null, null], 'closed-for-you'])
+  assert.deepEqual(rests, ['closed-for-you', 'closed-for-you'], 'it hears why it rests, and nothing else')
 })

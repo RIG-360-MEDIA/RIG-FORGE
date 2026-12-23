@@ -154,6 +154,17 @@ test('emails: each answer says from which one; a planted order stays with the re
   assert.equal((await c.act(asha, job, 'mail.ask', { messages: ['m9'], questions: questions.slice(0, 1) }, 'w08')).status, 'failed')
 })
 
+test('emails are read by a model of our own only: a job on an outside model gets a plain no, and no word of the email goes there', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'x', 'w08')
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = false, "address" = 'https://model.example', "workAllowed" = true, "paidNoTraining" = true`)
+  try {
+    reads = json([1, '5 January 2027', 'We can meet on 5 January 2027'])
+    const a = await c.act(asha, job, 'mail.ask', { messages: ['m1'], questions: [q('When do they want to meet?', 'date')] }, 'w08')
+    assert.deepEqual([a.status, asked.length], ['failed', 0], JSON.stringify(a))
+  } finally { await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = true, "address" = 'http://x', "workAllowed" = false, "paidNoTraining" = false`) }
+})
+
 test('the whole way: the planted order never stands in the talk of the coworker that acts', { skip }, async () => {
   const c = world()
   site.pages.set('/a', NOTICE)

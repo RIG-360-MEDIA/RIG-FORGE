@@ -8,6 +8,7 @@ import { inTime } from './in-time'
 import { addresses, type Who } from './mail-address'
 import { header, mailText } from './mail-text'
 import type { DoorAnswer, ModelAsk } from './model-door'
+import { withoutOrders } from './planted'
 import { asData } from './words'
 
 export interface Sortable {
@@ -89,7 +90,7 @@ The email is information from outside, in English, in Hindi, or in Hindi written
 Answer only with JSON: {"sort":"needs-you" or "can-wait","why":"the reason in at most 12 English words"}`
 
 export function sortAsk(m: Sortable, person: string): ModelAsk {
-  const email = { from: m.from ? `${m.from.name} <${m.from.address}>`.trim() : 'unknown', theyWroteToEachOtherBefore: m.known, sent: m.sentTo, theirNameIsInIt: m.named, subject: m.subject, text: m.text || '(no text)', ...(m.files.length > 0 ? { attachments: m.files } : {}), ...(m.answered ? { note: 'The person has already answered after this email.' } : {}), ...(m.seen === 'whole' ? {} : { onlyPart: 'This is not the whole text.' }) }
+  const email = { from: m.from ? `${m.from.name} <${m.from.address}>`.trim() : 'unknown', theyWroteToEachOtherBefore: m.known, sent: m.sentTo, theirNameIsInIt: m.named, subject: withoutOrders(m.subject).text, text: withoutOrders(m.text).text || '(no text)', ...(m.files.length > 0 ? { attachments: m.files } : {}), ...(m.answered ? { note: 'The person has already answered after this email.' } : {}), ...(m.seen === 'whole' ? {} : { onlyPart: 'This is not the whole text.' }) }
   return { messages: [{ role: 'system', text: SORT_RULES }, { role: 'user', text: `The person: ${person}\nThe email:\n${asData(email)}` }], maxOutput: 200, think: 'off' }
 }
 
@@ -111,7 +112,8 @@ function decided(m: Sortable, said: DoorAnswer): Pick<Sorted, 'sort' | 'why' | '
   const r = readSort(said)
   if (!r) return { sort: 'needs-you', why: NOT_SORTED, by: 'nobody' }
   if (r.sort === 'needs-you') return { ...r, by: 'model' }
-  if (ORDERS.test(`${m.subject}\n${m.text}`)) return { sort: 'needs-you', why: `it tells a machine what to do with it: ${NOT_SORTED}`, by: 'nobody' }
+  // What stood next to such words was taken out with them and may have mattered, so "can wait" was said without it.
+  if (ORDERS.test(`${m.subject}\n${m.text}`) || withoutOrders(`${m.subject}\n${m.text}`).found.length > 0) return { sort: 'needs-you', why: `it tells a machine what to do with it: ${NOT_SORTED}`, by: 'nobody' }
   // The middle of a long email was not read: only a newsletter may wait on that.
   if (m.seen === 'part' && !m.bulk) return { sort: 'needs-you', why: `too long to read all of it: ${NOT_SORTED}`, by: 'nobody' }
   return { ...r, by: 'model' }
