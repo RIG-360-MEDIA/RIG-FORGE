@@ -347,7 +347,8 @@ export async function release(tabId, selector, approved, mayChange = []) {
   const l = t.landing
   while (!l.end && Date.now() < l.until && tabs.get(tabId) === t) await new Promise((r) => setTimeout(r, 50))
   if (l.end?.lost) throw new Error(l.end.lost)
-  return l.end?.why ? { sent: false, why: l.end.why } : { ...result, late: !l.end }
+  if (!l.end) return { ...result, late: true }
+  return l.end.why ? { sent: false, why: l.end.why } : result
 }
 
 /** Throws the typed text away by leaving the page while everything is still shut. */
