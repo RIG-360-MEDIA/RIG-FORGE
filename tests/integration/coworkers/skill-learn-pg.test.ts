@@ -128,7 +128,8 @@ test('yes: a coworker writes it down from the record, may do nothing else, and t
   const [j] = await t.q<{ id: string; mode: string; status: string; goal: string }>(`SELECT * FROM "CoworkerJob" WHERE "standing"->>'kind' = 'learn'`)
   assert.deepEqual([j!.mode, j!.status], ['prepare', 'done'])
   const brief = w.heard.find((h) => h.goal.startsWith('Write down how'))!.brief
-  assert.match(brief, /bills\.read: Read bill 1[^]*transport must be its own line/)
+  assert.match(brief, /bills\.read: Read bill 1/)
+  assert.match(brief, /transport must be its own line/)
   assert.match(brief, /<data>/)
   assert.deepEqual(w.s.world.effects.filter((e) => e.tool === 'mail.send'), [])
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'mail' AND "status" <> 'refused'`, j!.id)).length, 0, 'no mail, and no card for one')

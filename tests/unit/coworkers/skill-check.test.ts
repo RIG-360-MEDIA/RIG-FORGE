@@ -45,6 +45,7 @@ test('at most three hints, and none for the twenty ready skills', () => {
   assert.equal(bad.length, 3)
   assert.match(bad[0]!, /no check at the end/)
   assert.ok(hints({ name: 'x', useWhen: 'after a site visit', steps: '1. Write what was seen.\n2. Send by 5 January 2027.\n3. Check the names.' }).some((h) => /5 January 2027/.test(h)))
+  assert.deepEqual(hints({ name: 'x', useWhen: 'after a site visit', steps: '1. One date form (5 January 2027).\n2. Check the names.' }), [])
 })
 
 test('a correction is told from thanks, questions and new wishes, in three ways of writing', () => {

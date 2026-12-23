@@ -22,15 +22,17 @@ const T = (gateName: string): EngineTool => ({ gateName, description: gateName, 
 const names = (s: ToolShelf<EngineTool>): string[] => s.shown.map((t) => t.gateName)
 
 test('no coworker begins with more tools than a small model can choose from, and each can reach all it has', () => {
-  for (const c of COWORKERS) for (const helper of [true, false]) {
+  // What the job is for decides which of its tools make sense, just as the runner does it.
+  const kinds = [{}, { scheduleId: 'a repeating job' }, { mode: 'look' as const, standing: { kind: 'wording' } }, { parentJobId: 'a lead' }].map((k) => ({ mode: null, scheduleId: null, parentJobId: null, ...k }))
+  for (const c of COWORKERS) for (const job of kinds) {
     const d = defOf(c, registry)
-    const tools = d.tools.filter((t) => helper || t.gateName !== 'team.question')
+    const tools = d.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk))
     const s = new ToolShelf(tools, d.shelf)
     const calls = s.shown.length + 1 + (s.groups.size > 0 ? 1 : 0)
     assert.ok(calls <= SHOWN_AT_START, `${c.name} begins with ${calls}`)
     const reach = new Set([...names(s), ...[...s.groups.values()].flat().map((t) => t.gateName), ...LATER])
     assert.deepEqual(tools.map((t) => t.gateName).filter((n) => !reach.has(n)), [], `${c.name} cannot reach these`)
-    assert.deepEqual((c.first ?? []).filter((n) => !tools.some((t) => t.gateName === n)), [], `${c.name} begins with a tool it does not have`)
+    if (job.mode === null) assert.deepEqual((c.first ?? []).filter((n) => !tools.some((t) => t.gateName === n)), [], `${c.name} begins with a tool it does not have`)
   }
 })
 

@@ -66,15 +66,12 @@ async function noteChosen(q: Query, who: Person, jobId: string, id: string, now:
   if (v) await noteUse(q, who, jobId, { id, skillId: v.skillId, from: 'me' }, 'chosen', now)
 }
 
-/** Before a skill is read: are there already as many as help? Counts what this job asked for at an earlier step, whatever runs at the same time. */
-export async function mayLoad(q: Query, who: Person, job: { jobId: string; actionId: string }, s: Skill, now: Date): Promise<boolean> {
-  const [j] = await q<{ method: string | null; skillId: string | null }>(`SELECT "method","skillId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, who.orgId, job.jobId)
-  if (!j) return false
-  const before = await q<{ id: string }>(
-    `SELECT DISTINCT b."args"->'skill'->>'id' AS id FROM "CoworkerAction" b JOIN "CoworkerAction" me ON me."organizationId" = $1 AND me."id" = $3
-     WHERE b."organizationId" = $1 AND b."jobId" = $2 AND b."tool" = 'skills' AND b."action" = 'read' AND b."status" IN ('running','done') AND (length(b."requestKey"), b."requestKey") < (length(me."requestKey"), me."requestKey")`, who.orgId, job.jobId, job.actionId)
-  const loaded = new Set([...before.map((b) => b.id), ...(j.method !== null && j.skillId && !j.skillId.startsWith('shown:') ? [j.skillId] : [])])
-  if (!loaded.has(s.id) && loaded.size >= MAX_LOADED) return false
+/** Before a skill is read: are there already as many as help? The one the person chose counts as well. */
+export async function mayLoad(q: Query, who: Person, job: { jobId: string }, s: Skill, now: Date): Promise<boolean> {
+  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, who.orgId, job.jobId)).length === 0) return false
+  // The row of the job is held, so calls of one breath are counted one after the other, in whatever order they come.
+  const loaded = new Set((await q<{ skillId: string }>(`SELECT "skillId" FROM "CoworkerSkillUse" WHERE "organizationId" = $1 AND "jobId" = $2 AND "how" <> 'offered'`, who.orgId, job.jobId)).map((x) => x.skillId))
+  if (!loaded.has(s.skillId) && loaded.size >= MAX_LOADED) return false
   await noteUse(q, who, job.jobId, s, 'read', now)
   return true
 }

@@ -27,7 +27,7 @@ export async function putSkillFile(db: CoworkerDb, who: Person, skillId: string,
   if ('why' in t) return { ok: false, why: t.why }
   const file: SkillFile = { id: randomUUID(), name: cleanName(name, t.type), type: t.type, size: bytes.length, at: now }
   return db.tx(async (q) => {
-    if (!(await own(q, who, skillId))) return { ok: false, why: 'not-found' }
+    if (!(await own(q, who, skillId))) return { ok: false as const, why: 'not-found' as const }
     await q(`DELETE FROM "CoworkerSkillFile" WHERE "organizationId" = $1 AND "skillId" = $2 AND lower("name") = lower($3)`, who.orgId, skillId, file.name)
     const have = await q(`SELECT 1 AS x FROM "CoworkerSkillFile" WHERE "organizationId" = $1 AND "skillId" = $2`, who.orgId, skillId)
     if (have.length >= MAX_SKILL_FILES) throw new Full()

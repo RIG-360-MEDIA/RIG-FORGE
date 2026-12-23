@@ -24,7 +24,7 @@ const GOAL = 'Write a letter to Meera Joshi about the delay at Lake House until 
 const NEXT: Record<string, string> = { 'Meera Joshi': 'Kiran Rao', 'Lake House': 'North Block', '5 January 2027': '9 March 2027', 'Rs 4,50,000': 'Rs 80,000', 'Q-184': 'Q-201', Meera: 'Kiran' }
 const FIRST = /meera|joshi|lake|184|4,50,000|january|marble/i
 const PLAN = { steps: [{ what: 'Look up what Meera Joshi was told about Lake House' }, { what: 'Read the bill of Marble Mart of 12 December' }, { what: 'Write the letter in plain words', check: 'The amount is Rs 4,50,000' }, { what: 'Check every name and date' }] }
-const writes: Script = (h) => (h.turn === 1 ? [['plan.write', PLAN]] : 'The letter to Meera Joshi of Marble Mart is written.')
+const writes: Script = (h) => (h.turn === 1 ? [['plan.set', PLAN]] : 'The letter to Meera Joshi of Marble Mart is written.')
 const world = async (script: Script = writes) => {
   const w = await makeWorld(t, script)
   const now = () => new Date((w.s.clock.ms += 1000))
@@ -122,7 +122,7 @@ test('a job done by a skill keeps the skill in its newest version, and asks its 
 })
 
 test('steps learned from outside text keep the job careful, and a job of another mode is not repeated', { skip }, async () => {
-  const w = await world((h) => (h.turn === 1 ? [['web.open', { url: 'https://example.com/a' }], ['plan.write', PLAN]] : 'Done.'))
+  const w = await world((h) => (h.turn === 1 ? [['web.open', { url: 'https://example.com/a' }], ['plan.set', PLAN]] : 'Done.'))
   const id = await w.first(`${GOAL} See https://example.com/a`)
   assert.equal((await w.full(id)).sawOutsideText, true)
   const r = await w.again(id, { values: await w.filled(id) })

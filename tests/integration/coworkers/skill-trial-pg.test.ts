@@ -110,9 +110,10 @@ test('nobody tries or sees another person’s skill; a firm’s one only for an 
   assert.ok((await w.trial(id)).ok)
   for (const who of [ravi, zoya, boss]) assert.equal(await w.view(id, who), null)
   // Jobs of someone else are never tried on, also when they are named.
-  const [theirs] = await t.q<{ id: string }>(`UPDATE "CoworkerJob" SET "userId" = 'ravi' WHERE "mode" IS NULL AND "goal" LIKE 'Make%' RETURNING "id"`)
+  const { jobId: theirs } = await w.job('Make the snag list for the roof', { userId: 'ravi' })
+  await w.drain()
   await t.q(`UPDATE "CoworkerJob" SET "status" = 'done' WHERE "mode" = 'trial'`)
-  const r = await w.trial(id, asha, [theirs!.id])
+  const r = await w.trial(id, asha, [theirs])
   assert.deepEqual([r.ok, !r.ok && r.why], [false, 'no-job-fits'])
 })
 

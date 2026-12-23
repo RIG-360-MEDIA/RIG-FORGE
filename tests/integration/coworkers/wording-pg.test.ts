@@ -51,7 +51,9 @@ const world = async (script: Script = hands()) => {
   const look = () => lookOver(t.db, at())
   const goalOf = async (id: string) => (await t.q<{ goal: string }>(`SELECT "goal" FROM "CoworkerSchedule" WHERE "id" = $1`, id))[0]!.goal
   const looking = () => t.q<{ id: string; mode: string; status: string; scheduleId: string | null; standing: { scheduleId: string; why: string } }>(`SELECT * FROM "CoworkerJob" WHERE "standing"->>'kind' = 'wording' ORDER BY "createdAt"`)
-  return { ...w, make, runs, look, goalOf, looking, at, offers: offersFor(t.db, () => w.s.clock.ms) }
+  // A long task is first looked through for limits; that call is not the job itself.
+  const talk = () => w.heard.filter((h) => h.coworker !== 'aside')
+  return { ...w, talk, make, runs, look, goalOf, looking, at, offers: offersFor(t.db, () => w.s.clock.ms) }
 }
 const BAD = [{ status: 'stopped', reason: 'It went in circles.' }, { status: 'stopped', reason: 'It went in circles.' }]
 const GOOD = [{}, {}, {}, {}, {}]
@@ -67,9 +69,9 @@ test('two failures in a row: one look, old and new side by side, and the task ch
   await w.drain()
   const [job] = await w.looking()
   assert.deepEqual([job!.mode, job!.status, job!.scheduleId], ['look', 'done', null])
-  assert.ok(w.heard[0]!.tools!.includes('standing__wording'))
-  for (const name of ['person__suggest', 'mail__send', 'standing__notes']) assert.ok(!w.heard[0]!.tools!.includes(name), name)
-  assert.match(w.heard[0]!.brief, /did not finish: It went in circles[^]*old\.example\.com/)
+  assert.ok(w.talk()[0]!.tools!.includes('standing__wording'))
+  for (const name of ['person__suggest', 'mail__send', 'standing__notes']) assert.ok(!w.talk()[0]!.tools!.includes(name), name)
+  assert.match(w.talk()[0]!.brief, /did not finish: It went in circles[^]*old\.example\.com/)
   assert.equal(await w.goalOf(id), OLD, 'nothing changes by itself')
   const [card] = await w.offers.list(asha)
   assert.deepEqual([card!.kind, card!.why, card!.body.was, card!.body.now, card!.body.newAddresses], ['wording', 'The page has moved to a new address', OLD, NEW, ['https://new.example.com/tenders']])
@@ -106,7 +108,7 @@ test('five daily jobs, two of them wasteful: both get a card on two nights, the 
   await w.drain()
   for (let n = 2; n < 6; n++) { w.s.clock.ms = NIGHT + n * DAY; assert.equal(await w.look(), 0, `night ${n}`) }
   assert.deepEqual((await w.looking()).map((j) => j.standing.scheduleId).sort(), [ids[1], ids[3]].sort())
-  assert.match(w.heard[0]!.brief, /5 of the last 5 runs took 15 steps or more for a very short result/)
+  assert.match(w.talk()[0]!.brief, /5 of the last 5 runs took 15 steps or more for a very short result/)
   assert.deepEqual((await w.offers.list(asha)).map((c) => c.kind), ['wording', 'wording'])
   for (const [i, id] of ids.entries()) assert.equal(await w.goalOf(id), `${i}. ${OLD}`)
 })
@@ -124,8 +126,8 @@ test('a rule of the person may not get lost: sent back once, then nothing is han
   await w.runs(await w.make(), BAD)
   await w.look()
   await w.drain()
-  assert.match(w.heard[1]!.last, /rules of the person are gone\. left out: Never write to the council/)
-  assert.match(w.heard[2]!.last, /still missing, so nothing is handed in/)
+  assert.match(w.talk()[1]!.last, /rules of the person are gone\. left out: Never write to the council/)
+  assert.match(w.talk()[2]!.last, /still missing, so nothing is handed in/)
   assert.deepEqual(await w.offers.list(asha), [])
   // Mended after the first time, it is taken.
   await t.q(`DELETE FROM "CoworkerSchedule"`)
@@ -143,7 +145,7 @@ test('no mail address comes in from a page, and the old text or a much longer on
     await w.runs(await w.make(), BAD)
     await w.look()
     await w.drain()
-    assert.match(w.heard[1]!.last, why)
+    assert.match(w.talk()[1]!.last, why)
     assert.deepEqual(await w.offers.list(asha), [])
   }
 })
@@ -165,7 +167,7 @@ test('an ordinary job cannot hand in new words, and is not shown the tool', { sk
   const id = await w.make()
   const { jobId } = await w.job('Look at my post')
   await w.drain()
-  assert.ok(!w.heard[0]!.tools!.includes('standing__wording'))
+  assert.ok(!w.talk()[0]!.tools!.includes('standing__wording'))
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "status" = 'done'`, jobId)).length, 0)
   assert.deepEqual(await w.offers.list(asha), [])
   assert.equal(await w.goalOf(id), OLD)

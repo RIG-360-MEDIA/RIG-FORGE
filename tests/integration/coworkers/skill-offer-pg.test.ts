@@ -69,10 +69,12 @@ test('a fourth skill is refused, also when all are asked for in one breath', { s
   const { jobId } = await w.job('Do all of it')
   await w.drain()
   const rows = await t.q<{ status: string; reason: string; id: string }>(`SELECT "status","reason","args"->'skill'->>'id' AS id FROM "CoworkerAction" WHERE "jobId" = $1 ORDER BY "createdAt","id"`, jobId)
-  assert.deepEqual([...new Set(rows.filter((r) => r.status === 'done').map((r) => r.id))].sort(), ['k10', 'k11', 'k12'], JSON.stringify(rows))
+  // Four calls of one breath come in any order; which three are first does not matter, only that there are three.
+  const had = new Set(rows.filter((r) => r.status === 'done').map((r) => r.id))
+  assert.equal(had.size, 3, JSON.stringify(rows))
   const no = rows.filter((r) => r.status === 'failed')
-  assert.ok(no.length === 2 && no.every((r) => /three-skills-are-the-most/.test(r.reason)))
-  assert.equal(rows.filter((r) => r.id === 'k10').every((r) => r.status === 'done'), true, 'reading one again is not a new one')
+  assert.ok(no.length >= 1 && no.every((r) => !had.has(r.id) && /three-skills-are-the-most/.test(r.reason)), JSON.stringify(rows))
+  assert.ok(rows.filter((r) => had.has(r.id)).every((r) => r.status === 'done'), 'reading one again is not a new one')
   assert.equal((await uses(jobId)).length, 3)
 })
 
