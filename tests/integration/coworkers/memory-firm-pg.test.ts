@@ -46,17 +46,17 @@ test('the firm’s rules are told at the start and again after each result, to e
   assert.match(heard[2]!.note, /Rules of the firm:/)
   assert.equal(heard[1]!.brief.split(RULE).length, 2, 'once in the first message')
 
-  // Stopped in the middle, the rule is changed, and the job goes on: it still reads the old one, and no step is asked anew.
+  // It waits for a yes, the rule is changed, and the job is run again from the start: it still reads the old one.
   heard.length = 0
-  let stop = true
-  const y = await makeWorld(t, (h) => { heard.push({ brief: h.brief, note: h.note }); if (h.turn === 2 && stop) { stop = false; throw new Error('cut off') } return h.turn <= 2 ? [['files.list', {}]] : 'Done.' }, { more: own })
+  const y = await makeWorld(t, (h) => { heard.push({ brief: h.brief, note: h.note }); return h.turn === 1 ? [['files.list', {}]] : h.turn === 2 ? [['mail.send', { to: 'client@example.com', text: 'hello' }]] : 'Done.' }, { more: own })
   const j = await y.job('List the files again')
-  await y.main.runOne()
-  await new Notes({ db: t.db }).write(boss, { scope: 'firm', projectId: null, topic: 'Letters', text: 'Letters are blue', always: true })
-  y.s.clock.ms += 120_000
   await y.drain()
-  assert.equal((await y.row(j.jobId)).status, 'done')
-  assert.ok(heard.length >= 3 && heard.every((h) => !/blue/.test(h.brief + h.note)) && heard.slice(1).every((h) => h.note.includes(RULE)), JSON.stringify(heard.map((h) => h.note)))
+  await new Notes({ db: t.db }).write(boss, { scope: 'firm', projectId: null, topic: 'Letters', text: 'Letters are blue', always: true })
+  await y.sayYes()
+  await y.drain()
+  assert.deepEqual([(await y.row(j.jobId)).status, (await y.row(j.jobId)).runs], ['done', 2])
+  // The last question is the program's own check of the answer.
+  assert.deepEqual(heard.map((h) => [/blue/.test(h.brief + h.note), h.brief.includes(RULE), h.note.includes(RULE)]), [[false, true, false], [false, true, true], [false, true, true], [false, true, false]])
   assert.deepEqual(y.drifted, [], 'every question was the same as the first time')
   await y.job('The next job')
   await y.drain()
@@ -71,6 +71,7 @@ test('the firm’s rules have 600 letters together: the number that is too many 
   const x = await world((h) => { note = h.note; return h.turn === 1 ? [['files.list', {}]] : 'Done.' })
   const rule = (topic: string, n: number) => ({ scope: 'firm' as const, projectId: null, topic, text: 'word '.repeat(n).trim(), always: true })
   assert.equal((await x.notes.write(boss, rule('One', 100))).ok, true)
+  x.w.s.clock.ms += 1000
   const two = await x.notes.write(boss, rule('Two', 40))
   assert.deepEqual(two, { ok: false, why: 'no-room', free: (7 + 499 + 1) + (7 + 199 + 1) - FIRM_CHARS })
   assert.equal((await x.notes.write(boss, { ...rule('Two', 40), always: false })).ok, true)

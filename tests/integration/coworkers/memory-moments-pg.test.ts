@@ -208,13 +208,14 @@ test('a reminder set in a talk works; after outside text it waits for a yes; a s
   assert.equal(await reminders(w).answer(asha, evil.id, false, evil.say), true)
   assert.equal((await reminders(w).list(asha)).length, list.length - 1)
 
-  let broken = true
+  // It waits for a yes and is run again from the start: the same line, told and counted once.
   const briefs: string[] = []
-  const w2 = await makeWorld(t, (h) => { briefs.push(h.brief); if (broken) { broken = false; throw new Error('crash') } return 'Ok.' }, { more: own })
-  await w2.job('hospital tender')
-  await w2.main.runOne()
-  w2.s.clock.ms += 120_000
+  const w2 = await makeWorld(t, (h) => { briefs.push(h.brief); return h.turn === 1 ? [['mail.send', { to: 'client@example.com', text: 'hello' }]] : 'Ok.' }, { more: own })
+  const j2 = await w2.job('hospital tender')
   await w2.drain()
+  await w2.sayYes()
+  await w2.drain()
+  assert.deepEqual([(await w2.row(j2.jobId)).status, (await w2.row(j2.jobId)).runs, w2.drifted], ['done', 2, []])
   assert.equal(new Set(briefs).size, 1)
   assert.match(briefs[0]!, /Ask about the drawings/)
   assert.equal(Math.max(...(await reminders(w2).list(asha)).map((x) => x.told)), 1)

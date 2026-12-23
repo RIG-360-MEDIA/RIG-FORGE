@@ -135,13 +135,15 @@ test('chosen once: a second run is told the same, though the notes have changed;
   await wipe()
   await me('Letterhead', 'Logo on the left')
   const briefs: string[] = []
-  let broken = true
-  const w = await makeWorld(t, (h) => { briefs.push(h.brief); if (broken) { broken = false; throw new Error('crash') } return 'Done.' }, { more: own })
+  // It waits for a yes and is then run again from the start, as after a crash.
+  const w = await makeWorld(t, (h) => { briefs.push(h.brief); return h.turn === 1 ? [['mail.send', { to: 'client@example.com', text: 'hello' }]] : 'Done.' }, { more: own })
   const j = await w.job('letterhead')
-  await w.main.runOne()
-  await me('Letterhead', 'Logo on the right')
-  w.s.clock.ms += 120_000
   await w.drain()
+  await me('Letterhead', 'Logo on the right')
+  await w.sayYes()
+  await w.drain()
+  assert.deepEqual([(await w.row(j.jobId)).status, (await w.row(j.jobId)).runs, w.drifted], ['done', 2, []])
+  assert.ok(briefs.length >= 2)
   const seen = [...new Set(briefs)]
   assert.equal(seen.length, 1, 'the same words both times')
   assert.match(seen[0]!, /Logo on the left/)

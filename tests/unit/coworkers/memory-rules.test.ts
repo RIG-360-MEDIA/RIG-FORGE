@@ -60,9 +60,21 @@ test('the date is written behind its word, and how long a fact is true comes fro
   assert.deepEqual(spanOf('31 tareekh tak chhutti par hai', said), { from: '2026-12-23', until: '2026-12-31' })
 })
 
+test('a date that is written out ends a fact too; without a year it is the next one', () => {
+  for (const [text, until] of [
+    ['Steel rate is fixed until 31 March 2027', '2027-03-31'], ['Steel rate is fixed till 31st March', '2027-03-31'], ['Rate valid up to 05/01/2027', '2027-01-05'], ['Meeting on 6 Jan about the lifts', '2027-01-06'],
+    ['31 मार्च तक रेट पक्का है', '2027-03-31'], ['15 janvari tak chhutti par hai', '2027-01-15'], ['Visit is on 28 Dec', '2026-12-28'],
+    // No end is told, or the day does not exist.
+    ['The school tender closes on 14 March 2027', null], ['The office was begun on 3 June 2019', null], ['Fixed until 31 February 2027', null], ['12 rooms and 3 stairs until now', null],
+  ] as const) assert.equal(spanOf(text, said).until, until, text)
+  assert.equal(spanOf('New rate from 1 April 2027', said).from, '2027-04-01')
+})
+
 test('huge and odd texts take no time', () => {
   const at = Date.now()
   for (const t of ['kal '.repeat(20_000), 'a'.repeat(100_000), 'गा'.repeat(30_000)]) { areaOf(t); isRule(t) }
   datesIn('agle '.repeat(4000), said)
+  spanOf('12 '.repeat(20_000), said)
+  spanOf('3 march '.repeat(5000), said)
   assert.ok(Date.now() - at < 5000, `${Date.now() - at}`)
 })

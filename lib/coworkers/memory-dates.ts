@@ -86,9 +86,23 @@ function dayInMonth(d: number, today: string, way: 1 | -1 | 0): { from: string; 
   return null
 }
 
+const MONTH_WORDS = ['jan(?:uary|vari|wari)?|जनवरी', 'feb(?:ruary)?|farvari|फ़?रवरी|फरवरी', 'mar(?:ch)?|मार्च', 'apr(?:il)?|aprail|अप्रैल', 'may|mai|मई', 'june?|जून', 'july?|julai|जुलाई', 'aug(?:ust)?|agast|अगस्त', 'sept?(?:ember)?|sitambar|सितंबर|सितम्बर', 'oct(?:ober)?|aktubar|अक्टूबर|अक्तूबर', 'nov(?:ember)?|navambar|नवंबर|नवम्बर', 'dec(?:ember)?|disambar|दिसंबर|दिसम्बर']
+const WRITTEN = new RegExp(`${EDGE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTH_WORDS.join('|')})(?:,?\\s+(\\d{4}))?${END}|${EDGE}(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})${END}`, 'giu')
+/** Dates that are written out: "31 March", "31/03/2027". Without a year it is the next one. */
+function written(text: string, today: string): DateFound[] {
+  return [...text.matchAll(WRITTEN)].flatMap((m): DateFound[] => {
+    const month = m[2] ? MONTH_WORDS.findIndex((w) => new RegExp(`^(?:${w})$`, 'iu').test(m[2]!)) : Number(m[5]) - 1
+    const [day, year] = [Number(m[1] ?? m[4]), Number(m[3] ?? m[6] ?? today.slice(0, 4))]
+    const make = (y: number): string | null => { const d = new Date(Date.UTC(y, month, day)); return d.getUTCMonth() === month && d.getUTCDate() === day ? d.toISOString().slice(0, 10) : null }
+    const at = make(year)
+    const next = at !== null && !m[3] && !m[6] && at < today ? make(year + 1) : at
+    return next ? [{ word: m[0], from: next, until: next }] : []
+  })
+}
+
 /** From when, and until when, a fact is true, when the text says so itself. */
 export function spanOf(text: string, saidAt: Date): { from: string; until: string | null } {
-  const { dates } = datesIn(text, saidAt)
+  const dates = [...datesIn(text, saidAt).dates, ...written(text, dayOf(saidAt))]
   const near = (d: DateFound, after: RegExp, before: RegExp): boolean => { const i = text.indexOf(d.word); return after.test(text.slice(i + d.word.length, i + d.word.length + 6)) || before.test(text.slice(Math.max(0, i - 10), i)) }
   const until = dates.find((d) => near(d, /^\s*(?:tak|तक)/i, /(?:until|till|by|upto|up to)\s*$/i))
   const from = dates.find((d) => near(d, /^\s*(?:se|से)(?![\p{L}])/iu, /(?:from|since|starting)\s*$/i))
