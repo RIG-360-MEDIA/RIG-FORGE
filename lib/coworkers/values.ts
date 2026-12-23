@@ -31,6 +31,14 @@ function day(d: number, m: number, y: string | undefined): string | null {
 /** 0-9 in place of Hindi digits, and marks that only look different. */
 const plainDigits = (s: string): string => s.normalize('NFKC').replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 0x966)).replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
 
+const DIGITS: Record<string, string> = Object.fromEntries([...'०१२३४५६७८९'].map((c, i) => [c, String(i)]))
+
+/** The same words are the same words, whatever the line breaks, quote marks, dashes, link numbers or table lines. */
+export const plainWords = (s: string): string =>
+  s.normalize('NFKC').replace(/[०-९]/g, (c) => DIGITS[c]!).replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/ ?\[(?:page )?\d+\]/g, ' ').toLowerCase()
+    .replace(/[\u2018\u2019\u201b\u2032`]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[|#*•]/g, ' ').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '').replace(/\s+/g, ' ').replace(/ ([,.;:!?)])/g, '$1').trim()
+
 export function valuesIn(text: string): Values {
   const dates: string[] = []
   const times: string[] = []
@@ -85,6 +93,10 @@ export function heldBy(claim: string, source: string): boolean {
   const numbers = c.numbers.every(({ n, unit }) => s.numbers.some((x) => x.n === n && sameUnit(x.unit, unit)) || (unit === null && years.has(n)) || (Number(n) <= 12 && words.has(SMALL[Number(n)] ?? '-')))
   return dates && numbers && c.times.every((t) => s.times.includes(t))
 }
+
+/** For whole sentences about one thing: they differ only when both name figures and neither holds the other's. */
+export const agreeOnFigures = (a: string, b: string): boolean => !hasFigures(a) || !hasFigures(b) || heldBy(a, b) || heldBy(b, a)
+const hasFigures = (s: string): boolean => { const v = valuesIn(s); return v.dates.length + v.times.length + v.numbers.length > 0 }
 
 /** The same value, however it is written. Words are compared without capitals, marks and small filling words. */
 export function sameValue(a: string, b: string): boolean {

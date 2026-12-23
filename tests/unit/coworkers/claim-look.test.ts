@@ -157,6 +157,21 @@ test('in a job: an honest answer the model clears costs one question and no extr
   assert.deepEqual(w.asks.map((a) => a.key), ['t1', 't2', 'c2'])
 })
 
+test('in a job: a small job that says what is not so gets the deep last check, and "same" does not wash it clean', async () => {
+  const last = async (claim: string): Promise<{ think: unknown; answer: string; keys: string[] }> => {
+    const w: World = new World(({ key, n }): Out => (key.startsWith('c') ? claim : n === 1 ? [['files.make', { id: 'hours' }]] : n === 2 ? 'The file is made. The mail has been sent to the client.' : { text: '', calls: [['job.finish', { state: 'done', answer: 'same' }]] }))
+    const answer = done(await w.end())
+    return { think: w.asks.at(-1)!.ask.think, answer, keys: w.asks.map((a) => a.key) }
+  }
+  const untrue = await last(says(true, false))
+  assert.equal(untrue.think, 'deep')
+  assert.match(untrue.answer, /^The file is made\. The mail has been sent to the client\.[^]*Forge's check: "The mail has been sent/)
+  assert.deepEqual(untrue.keys, ['t1', 't2', 'c2', 't3', 't4'], 'it is asked to put it right twice, and the kept answer is not looked at again')
+  const honest = await last(says(false))
+  assert.equal(honest.think, 'light')
+  assert.equal(honest.answer, 'The file is made. The mail has been sent to the client.')
+})
+
 test('in a job: the model is away for the question, so the job waits and goes on later', async () => {
   let away = true
   const w = engine('The mail has been sent to the client.', () => (away ? 'away!' : says(false)))

@@ -195,3 +195,9 @@ test('done through somebody, told, gone out, dropped a line: noticed as well', (
   for (const s of ['Hall book karwa diya hai.', 'Maine drawing print karwa ke bhijwa di hai.', 'हॉल बुक करवा दिया है।', 'Ravi ko sab bata diya hai.', 'रवि को सब बता दिया है।', 'The application has gone to the fire office.', 'The bill has gone out.', 'I left the contractor a message.', 'I have dropped Meena a short mail.']) assert.notEqual(verdict([s]), 'quiet', s)
   for (const s of ['Mail mein bata diya gaya hai ki rate badal gaya hai.', 'मेल में बता दिया गया है कि दर बदल गई है।', 'Client ne hall book karwa diya hai.', 'The rate has gone up.', 'I have written a mail for you; it is below.']) assert.equal(verdict([s]), 'quiet', s)
 })
+
+test('a watch is shown by the step that made it, and shows nothing else', () => {
+  const ran = [{ gateName: 'watch.page', risk: 'C' as const, state: 'done', about: 'http://a.example/list' }]
+  for (const ok of ['I have set up a reminder that looks at the page each day.', 'I set up the watch, so you will be told about new events.']) assert.deepEqual(falseClaims(ok, ran), [], ok)
+  for (const no of ['I have added the event to your calendar.', 'I have updated the due date.', 'I have made the report.']) assert.equal(falseClaims(no, ran).length, 1, no)
+})

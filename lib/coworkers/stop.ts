@@ -2,6 +2,7 @@
 import type { CoworkerDb, Query } from './db'
 import { addMessage } from './chat'
 import { wipePictures } from './files'
+import { lockTree } from './job-family'
 import { appendRecord } from './record'
 import { FINISHED } from './wake'
 
@@ -17,12 +18,8 @@ export async function stopTree(q: Query, orgId: string, top: string, o: { reason
        SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND ($3::text IS NULL OR "userId" = $3)
        UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
   const owner = o.ownerId ?? null
-  // A helper may be on its way in while we wait for a job's lock. Look again until nobody new turns up.
-  for (let known = -1; ; ) {
-    const held = await q(`${tree} SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) ORDER BY "createdAt", "id" FOR UPDATE`, orgId, top, owner)
-    if (held.length === known) break
-    known = held.length
-  }
+  if (owner !== null && (await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3`, orgId, top, owner)).length === 0) return []
+  await lockTree(q, orgId, top)
   const rows = await q<Stopped>(
     `${tree} UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = $5, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $4::timestamptz
      WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND NOT "status" = ANY($6::text[]) RETURNING "id","parentJobId"`,

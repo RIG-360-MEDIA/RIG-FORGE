@@ -4,6 +4,7 @@ import { wipeOldPictures } from './files'
 import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
+import { KeptPages } from './kept'
 import { CommandSender } from './link'
 import { ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
 import { ModelSizes, type SizeReader } from './model-size'
@@ -12,17 +13,18 @@ import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
 import { Notes } from './notes'
-import { bell } from './notify'
 import { CheckRunner } from './check-run'
 import { callTools } from './tools-calls'
 import { modelTest } from './check-model'
 import { toolTest } from './check-tool'
 import { Errands } from './errands'
+import { pageOpener, type PdfReader } from './open-page'
 import { Mates } from './mates'
 import { allows, defOf, hasMore, mayAsk, nameOf } from './people'
 import { describePlugin } from './plugin-client'
 import { Plugins } from './plugins'
 import { machineLines } from './queue'
+import type { AskReader } from './reader'
 import { Runner } from './runner'
 import { Schedules } from './schedules'
 import { socialDoor } from './social'
@@ -33,23 +35,31 @@ import { Skills } from './skills'
 import { staffOf } from './staff'
 import { teamTool } from './team'
 import { issueTicket, type TicketClaims, type TicketKeys } from './ticket'
+import { turnEnded } from './turns'
 import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { CHECKER, CHECK_TOOL, checkTools } from './tools-check'
 import { appTools } from './tools-apps'
 import { browserTools } from './tools-browser'
-import { fileTools } from './tools-files'
+import { fileTools, fileWords } from './tools-files'
 import { forgeTools } from './tools-forge'
 import { googleTools } from './tools-google'
 import { planTool } from './plan'
 import { mathTools } from './tools-math'
 import { ownTools } from './tools-own'
-import { pcTools } from './tools-pc'
+import { folderLook, pcTools } from './tools-pc'
 import { personTool } from './tools-person'
 import { pictureTools } from './tools-pictures'
 import { resultTools } from './tools-results'
 import { socialTools } from './tools-social'
+import { reviewTool } from './tools-review'
+import { watchTools } from './tools-watch'
 import { webTools, type SearchService } from './tools-web'
+import { SiteManners } from './site-manners'
+import { Watcher } from './watcher'
+import { mailLook } from './tools-google'
+import { pageRefusal } from './refusals'
+import { Watches } from './watches'
 import { Worker } from './worker'
 
 export interface WorkerParts {
@@ -84,17 +94,24 @@ export function assemble(p: WorkerParts): Crew {
   const office = new Office(p.office)
   const stillHere = staffOf(p.orgIds)
   const notes = new Notes({ db })
-  const schedules = new Schedules({ db, stillHere })
+  const schedules = new Schedules({ db, stillHere, onError: p.onError })
   const mates = new Mates({ db })
   const calls = new CallStarter({ db, stillHere })
   const plugins = new Plugins({ db })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
+  const ask: AskReader = (ctx, key, question) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), key, question, undefined, ctx.signal)
+  const kept = new KeptPages({ db })
+  const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
+  // Pages, folders and mail that are watched: seen through the same doors as everything else.
+  const [watches, manners] = [new Watches({ db }), new SiteManners({ db, fetcher: p.fetcher })]
+  const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), mail: mailLook(p.google) }
+  const watcher = new Watcher({ db, eyes, stillHere, onError: p.onError })
   const signIns = new SignInRunner({ db, fetcher: p.fetcher, plugins })
   const registry = new ToolRegistry([
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
-    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
-    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
+    ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask, words: fileWords({ db, office }) }),
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
   const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { if (id === CHECKER || tool === CHECK_TOOL) return id === CHECKER && tool === CHECK_TOOL; if (tool === 'calls') return true; const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
@@ -102,9 +119,9 @@ export function assemble(p: WorkerParts): Crew {
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await calls.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
-    runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
+    tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await calls.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
+    runner: new Runner({ db, gate, door, keys, notify: turnEnded, review: true, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) } })
   const reports = new ReportMaker({ db, office })
@@ -114,5 +131,5 @@ export function assemble(p: WorkerParts): Crew {
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError)
-  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { errands.stop(); slow.stop(); readers.stop(); for (const w of workers) w.stop() } }
+  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { watcher.stop(); errands.stop(); slow.stop(); readers.stop(); for (const w of workers) w.stop() } }
 }
