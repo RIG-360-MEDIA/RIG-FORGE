@@ -1,9 +1,11 @@
 /** Searching the web and reading public pages, from Forge's side: no sign-ins, only checked public addresses (T01, T02). */
 import { z } from 'zod'
 
+import type { CoworkerDb } from './db'
 import type { KeptPages } from './kept'
 import { pageOpener, type Fetcher, type PdfReader } from './open-page'
 import { OutboundError } from './outbound'
+import { restOf, type Heading } from './page-outline'
 import { pageText } from './page-text'
 import type { AskReader } from './reader'
 import { pageRefusal } from './refusals'
@@ -13,6 +15,7 @@ import { defineAction, NotDoneError, type ToolDef } from './tools'
 import { wasSeen } from './page-kind'
 import { askPageAction } from './web-ask'
 import { checkAction } from './web-check'
+import { findAction } from './web-find'
 
 export { decodePage, type Fetcher } from './open-page'
 export interface Found { title: string; address: string; about: string; date: string | null }
@@ -55,12 +58,20 @@ export interface WebToolsConfig {
   readPdf?: PdfReader
   /** The reader without tools. */
   ask?: AskReader
+  /** For research in rounds: what earlier rounds of this job found. */
+  db?: CoworkerDb
 }
 
 export function webTools(o: WebToolsConfig): ToolDef[] {
   if (o.forgeHosts.length === 0) throw new Error("Forge's own addresses are needed, so coworkers can be kept off them")
   const usable = (a: string): boolean => webAddress.safeParse(a).success && pageRefusal(a, o.forgeHosts) === null
   const opener = pageOpener({ fetcher: o.fetcher, readPdf: o.readPdf, usable })
+  /** What a search gives that may be opened, each address once. */
+  const searched = async (words: string, kind: SearchKind, signal: AbortSignal): Promise<Array<{ title: string; address: string; about: string; date: string | null }>> => {
+    const found = await o.search(words, kind, signal).catch((e: unknown) => { throw e instanceof OutboundError ? new NotDoneError('search-not-working') : e })
+    const seen = new Set<string>()
+    return found.filter((r) => usable(r.address) && !seen.has(r.address) && seen.add(r.address)).slice(0, MAX_RESULTS).map((r) => ({ title: clean(r.title, 200), address: r.address, about: clean(r.about, 400), date: r.date }))
+  }
   return [{
     id: 'web', name: 'Web', about: 'search the web and read pages',
     actions: {
@@ -71,16 +82,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         summary: (a) => `Search the web for "${a.words}"`,
         outgoing: (a) => [{ kind: 'search-words', value: a.words }],
         run: async (a, ctx) => {
-          let found: Found[]
-          try {
-            found = await o.search(a.words, a.kind, ctx.signal)
-          } catch (e) {
-            if (e instanceof OutboundError) throw new NotDoneError('search-not-working')
-            throw e
-          }
-          const seen = new Set<string>()
-          const results = found.filter((r) => usable(r.address) && !seen.has(r.address) && seen.add(r.address)).slice(0, MAX_RESULTS)
-            .map((r) => ({ title: clean(r.title, 200), address: r.address, about: clean(r.about, 400), date: r.date }))
+          const results = await searched(a.words, a.kind, ctx.signal)
           if (results.length > 0 && o.kept) {
             const [read, before] = [await o.kept.readBefore(ctx, results.map((r) => r.address)), await o.kept.foundBefore(ctx, results.map((r) => r.address))]
             const fresh = results.filter((r) => !before.has(r.address)).length
@@ -91,8 +93,8 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         },
       }),
       read: defineAction({
-        returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('page, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), notes: z.array(T) }),
-        risk: 'R', describe: 'Read a public web page as text. Long pages come in parts: ask again with "from". Links are numbered.',
+        returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('page, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), rest: list({ title: T, from: N }).optional().describe('headings after this part'), notes: z.array(T) }),
+        risk: 'R', describe: 'Read a public web page as text. A long page comes in parts, with the headings of the rest: ask again with the "from" of the part you need. Links are numbered.',
         args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0) }),
         summary: (a) => `Read ${a.address}`,
         refuse: (a) => pageRefusal(a.address, o.forgeHosts),
@@ -105,17 +107,22 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
           const linksIn = (t: string) => p.links.filter((l) => t.includes(`[${l.n}]`))
           // The links take room too. A part with its links is never longer than what the coworker is shown.
           let size = PAGE_CHARS
+          // With the first part go the headings of what follows, so that the right part can be opened at once.
+          const restAt = (end: number): Heading[] => (a.from === 0 && end < p.text.length ? restOf(p.text, end) : [])
           const most = (ctx.shown ?? SHOWN_CHARS) - 700 - p.title.length
-          while (size > 1000 && size + JSON.stringify(linksIn(p.text.slice(a.from, a.from + size))).length > most) size = Math.max(1000, Math.floor(size * 0.8))
+          const extra = (n: number): number => { const stop = partEnd(p.text, a.from, n); return JSON.stringify([linksIn(p.text.slice(a.from, stop)), restAt(stop)]).length }
+          while (size > 1000 && size + extra(size) > most) size = Math.max(1000, Math.floor(size * 0.8))
           const end = partEnd(p.text, a.from, size)
           const text = p.text.slice(a.from, end)
           const next = end < p.text.length ? end : null
           const links = linksIn(text)
+          const rest = restAt(end)
           const notes = [...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
-          return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, notes }, label: 'public', outsideText: true, known: [p.address, ...links.map((l) => l.address)], cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
+          return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, ...(rest.length > 0 ? { rest } : {}), notes }, label: 'public', outsideText: true, known: [p.address, ...links.map((l) => l.address)], cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),
       ...(o.kept && o.ask ? { ask: askPageAction({ kept: o.kept, opener, ask: o.ask, webAddress, refuse: (a) => pageRefusal(a, o.forgeHosts) }) } : {}),
+      ...(o.kept && o.ask && o.db ? { find: findAction({ db: o.db, kept: o.kept, opener, ask: o.ask, search: (words, signal) => searched(words, 'web', signal) }) } : {}),
       ...(o.kept ? { check: checkAction({ kept: o.kept, opener, ask: o.ask ?? null }) } : {}),
     },
   }]

@@ -64,6 +64,24 @@ test('reading on stays in the copy that was begun, although the page changes mea
   assert.equal(site.hits.length, 1, 'asked once')
 })
 
+test('a long page: the first part comes with the headings of the rest, and each opens at its place', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'x')
+  const part = (i: number) => `<h2>Part ${i}: ${i === 7 ? 'Payment of bills' : `Rules for ward ${i}`}</h2>${Array.from({ length: 30 }, (_, k) => `<p>In ward ${i} the builder keeps to line ${k} of these rules, and asks the office <a href="/w/${i}/${k}">first</a>.</p>`).join('')}`
+  site.pages.set('/long', html('All rules', `${Array.from({ length: 9 }, (_, i) => part(i + 1)).join('')}<p>Signed on 5 January 2027 by the town office.</p>`))
+  type Long = Page & { text: string; next: number | null; rest?: Array<{ title: string; from: number }>; links: unknown[] }
+  const one = ok<Long>(await c.act(asha, job, 'web.read', { address: site.at('/long') }))
+  const pay = one.rest!.find((h) => h.title === 'Part 7: Payment of bills')!
+  assert.ok(one.rest!.every((h) => h.from >= one.next!), 'only what was not shown')
+  assert.match(one.rest!.at(-1)!.title, /^The end: .*Signed on 5 January 2027 by the town office\.$/)
+  assert.ok(JSON.stringify(one).length < 12_000, `${JSON.stringify(one).length} letters, all of it is shown`)
+  const two = ok<Long>(await c.act(asha, job, 'web.read', { address: site.at('/long'), from: pay.from }))
+  assert.match(two.text, /^#* ?Part 7: Payment of bills/)
+  assert.equal(two.rest, undefined, 'the headings come once')
+  site.pages.set('/short', NOTICE)
+  assert.equal(ok<Long>(await c.act(asha, job, 'web.read', { address: site.at('/short') })).rest, undefined)
+})
+
 test('kept pages belong to one job of one person', { skip }, async () => {
   const c = world()
   const [one, two, theirs, other] = [await c.start(asha, 'a'), await c.start(asha, 'b'), await c.start(ravi, 'c'), await c.start(zoya, 'd')]
@@ -298,7 +316,7 @@ test('pages that lie, break, hang on or lead inside are refused in plain words, 
     assert.deepEqual([a.status, (a as { why?: string }).why], ['failed', why], p)
   }
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerKeptPage" WHERE "jobId" = $1`, job)).length, 0)
-  assert.ok(ok<Page>(await c.act(asha, job, 'web.read', { address: site.at('/sorry') })).notes.some((n) => /This is not the page itself: the site says that it is not working/.test(n)))
+  assert.ok(ok<Page>(await c.act(asha, job, 'web.read', { address: site.at('/sorry') })).notes.some((n) => /The site says that it is not working.*Do not say that nothing was found/.test(n)))
 })
 
 test('an address that nobody gave still asks the person, also one that differs by one letter', { skip }, async () => {

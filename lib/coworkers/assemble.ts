@@ -93,7 +93,7 @@ export function assemble(p: WorkerParts): Crew {
   const eyes = { opener: pageOpener({ fetcher: p.fetcher, readPdf, calm: true, usable: (a) => pageRefusal(a, p.forgeHosts) === null }), manners, folder: folderLook(sender), mail: mailLook(p.google) }
   const watcher = new Watcher({ db, eyes, stillHere, onError: p.onError })
   const registry = new ToolRegistry([
-    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
     ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask, words: fileWords({ db, office }) }),
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }

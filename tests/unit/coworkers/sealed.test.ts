@@ -17,7 +17,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
   'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Starts one program only: the locked-down document box.
-  'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
+  'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'web-find.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
   'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],

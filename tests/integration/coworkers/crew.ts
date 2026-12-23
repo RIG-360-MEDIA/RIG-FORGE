@@ -37,7 +37,7 @@ export function crew(o: CrewOptions) {
   const kept = new KeptPages({ db: t.db, now })
   const ask: AskReader = (ctx, key, question) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, now()), key, question, undefined, ctx.signal)
   const registry = new ToolRegistry([
-    ...webTools({ search: async (words) => o.found?.(words) ?? [], fetcher: o.site.fetcher, forgeHosts: ['forge.example'], kept, ask }),
+    ...webTools({ search: async (words) => o.found?.(words) ?? [], fetcher: o.site.fetcher, forgeHosts: ['forge.example'], kept, ask, db: t.db }),
     ...mathTools(), teamTool(t.db, mayAsk, now, nameOf), ...(o.more?.(ask) ?? []),
   ])
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, mayUse, stillHere: async () => true })
