@@ -801,7 +801,7 @@ async function askedBefore(q: Query, job: JobRow, tool: string, action: string, 
     `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND ("sameAs" = $6 OR "args" = $5::jsonb)
        AND "undoes" IS NULL AND "status" IN ('waiting','approved','running','done','unsure','rejected','expired')
        AND NOT ("status" = 'done' AND EXISTS (SELECT 1 FROM unnest($7::text[]) f WHERE "args"->f IS DISTINCT FROM $5::jsonb->f)) LIMIT 1`,
-    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs, [...movesOn],
+    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs, movesOn.map((f) => f.split('[]')[0]),
   )
   return rows.length > 0
 }

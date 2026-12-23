@@ -68,7 +68,7 @@ export function undoTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: ()
         },
       }),
       back: defineAction({
-        returns: MANY_GIVES, changedSince: changedOnPc(cfg.sender),
+        returns: MANY_GIVES, changedSince: changedOnPc(cfg.sender), passingAfterNo: ['files[].seen'],
         risk: 'X', describe: 'Put things back, all in one call: the items of `back` from undo.list. For an old version: how "old-version" with its path, copy and seen, and to = null. The present version is kept too.', args: z.strictObject({ files: z.array(item).min(1).max(MOST) }),
         summary: (a) => (a.files.length === 1 ? WORDS[a.files[0]!.how](a.files[0]!) : `Put ${a.files.length} things back on your PC`),
         run: async (a, ctx) => manyOutcome('', a, await askPc(cfg.sender, ctx, 'pc.back', a, true, manyDone)), late: (a, said) => manyOutcome('', a, manyDone.parse(said)),

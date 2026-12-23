@@ -71,7 +71,8 @@ export async function longEnd(db: CoworkerDb, ctx: LookContext, now: number, loo
   return r.data.notDone.length === 0 ? { happened: 'yes' } : { happened: 'part', said: `Done: ${r.data.done}. Not done: number ${r.data.notDone.slice(0, 20).map((n) => n.number).join(', ')} of the list` }
 }
 
-export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef[] {
+export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: () => number }): ToolDef[] {
+  const time = cfg.now ?? Date.now
   const ask = <T>(ctx: ToolContext, what: string, args: unknown, effect: boolean, shape: z.ZodType<T>): Promise<T> => askPc(cfg.sender, ctx, what, args, effect, shape)
   /** Brings a file of this job over, part by part. Nothing of the person's is touched by that. */
   const bring = async (a: { file: string; name: string; path: string }, ctx: ToolContext): Promise<{ id: string; sha256: string }> => {
@@ -87,10 +88,10 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
   /** A list of files: at once, or when long work has ended. */
   const changedSince = changedOnPc(cfg.sender)
   const long = <A extends { files: readonly unknown[] }>(action: 'copy' | 'move' | 'bin', look: (a: A, ctx: LookContext) => Promise<LookedBack>) => ({
-    returns: MANY_GIVES, ...(action === 'copy' ? {} : { changedSince }),
+    returns: MANY_GIVES, passingAfterNo: ['files[].seen'], ...(action === 'copy' ? {} : { changedSince }),
     run: async (a: A, ctx: ToolContext) => manyOutcome(action, a, await ask(ctx, `pc.${action}`, a, true, manyDone)),
     late: (a: A, said: unknown) => manyOutcome(action, a, manyDone.parse(said)),
-    check: (a: A, ctx: LookContext) => longEnd(cfg.db, ctx, Date.now(), () => look(a, ctx)),
+    check: (a: A, ctx: LookContext) => longEnd(cfg.db, ctx, time(), () => look(a, ctx)),
   })
   const look = { label: 'private' as const, outsideText: true }
   const folderOf = (p: string): string => { const f = p.slice(0, p.lastIndexOf('\\')); return /^[a-z]:$/i.test(f) ? `${f}\\` : f }

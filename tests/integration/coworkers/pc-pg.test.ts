@@ -7,6 +7,7 @@ import { after, afterEach, before, test } from 'node:test'
 
 import { say } from '../../../lib/coworkers/chat'
 import { chooseComputer, howFar, jobComputers } from '../../../lib/coworkers/computers'
+import { Desk } from '../../../lib/coworkers/desk'
 import { keep } from '../../../lib/coworkers/files'
 import { computerTools } from '../../../lib/coworkers/tools-computers'
 import { pcTools } from '../../../lib/coworkers/tools-pc'
@@ -30,7 +31,7 @@ async function world(script: Script, pcs: ReadonlyArray<{ name: string; kind?: '
   for (const table of ['CoworkerCommand', 'CoworkerJobComputer', 'CoworkerComputer', 'CoworkerRule']) await t.q(`DELETE FROM "${table}"`)
   const clock = { now: () => 0 }
   const l = lines(t, () => clock.now())
-  const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? 'A short title' : script(h)), { lookAfterMs: [0, MIN, 10 * MIN], more: (now) => { clock.now = now; return [...pcTools({ db: t.db, sender: l.sender }), ...undoTools({ db: t.db, sender: l.sender, now }), ...computerTools({ db: t.db, now })] } })
+  const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? 'A short title' : script(h)), { lookAfterMs: [0, MIN, 10 * MIN], more: (now) => { clock.now = now; return [...pcTools({ db: t.db, sender: l.sender, now }), ...undoTools({ db: t.db, sender: l.sender, now }), ...computerTools({ db: t.db, now })] } })
   const all: FakePc[] = []
   for (const p of pcs) { const pc = await new FakePc(l.link, p.name, p.kind).connect(p.who ?? asha); pc.start(); on.push(pc); all.push(pc) }
   const rows = (jobId: string) => t.q<Row>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 ORDER BY (regexp_match("requestKey", '^t(\\d+)c'))[1]::int NULLS LAST, "createdAt"`, jobId)
@@ -114,6 +115,35 @@ test('a file somebody changed since is never touched by an undo', { skip }, asyn
   }
 })
 
+test('a no holds also when the file was changed meanwhile; after a move that was done, a changed file is a new question', { skip }, async () => {
+  const calls: Array<Array<[string, unknown]>> = []
+  const { w, pc, rows } = await world((h) => calls[h.turn - 1] ?? 'Ready.')
+  const move = (seen: string): Array<[string, unknown]> => [['pc.move', { files: [{ from: W('a.txt'), to: W('b.txt'), seen }] }]]
+  calls.push(move(pc.put(W('a.txt'), 'one')), move('9-9'))
+  const no = await w.job()
+  await w.drain()
+  const [card] = await w.waiting()
+  assert.ok((await w.approvals.reject('firm-a', 'asha', card!.id)).ok)
+  await w.main.wakeAfterAnswer('firm-a', card!.id)
+  await w.drain()
+  assert.deepEqual((await rows(no.jobId)).map((r) => r.status).sort(), ['refused', 'rejected'])
+  assert.ok(pc.files.has(W('a.txt')))
+
+  calls.length = 0
+  calls.push(move(pc.seen(W('a.txt'))))
+  const yes = await w.job()
+  await w.drain(); await w.sayYes()
+  assert.deepEqual((await rows(yes.jobId)).map((r) => r.status), ['done'])
+  // The person takes that one away and puts a new one in the first place.
+  pc.files.delete(W('b.txt'))
+  calls.push(move(pc.put(W('a.txt'), 'a new one')))
+  await w.drain()
+  assert.deepEqual((await new Desk({ db: t.db, now: () => w.s.clock.ms }).waiting(asha)).map((c) => c.repeat), [false])
+  await w.sayYes()
+  assert.equal(pc.files.get(W('b.txt'))?.data, 'a new one')
+  assert.deepEqual(w.faults, [])
+})
+
 test('when only a part of a list was done, there is no "Undo" for the whole, but undo.list still knows the part', { skip }, async () => {
   let args: unknown
   let found: unknown
@@ -126,6 +156,22 @@ test('when only a part of a list was done, there is no "Undo" for the whole, but
   assert.deepEqual([move!.status, move!.wayBack], ['done', null])
   assert.deepEqual((list!.result as { back: unknown }).back, [{ how: 'move', path: W('c.txt'), to: W('b.txt'), copy: null, seen: pc.seen(W('c.txt')) }])
   assert.match(String(found), /c\.txt/)
+})
+
+test('what was taken back with the button is not offered again, and neither is the taking back', { skip }, async () => {
+  const calls: Array<[string, unknown]> = []
+  const { w, pc, rows, through, undo } = await world((h) => (calls[h.turn - 1] ? [calls[h.turn - 1]!] : 'Ready.'))
+  calls.push(['pc.move', { files: [{ from: W('a.txt'), to: W('b.txt'), seen: pc.put(W('a.txt'), 'one') }] }])
+  const { jobId } = await w.job()
+  await through()
+  assert.ok((await undo((await rows(jobId))[0]!.id)).ok)
+  assert.ok(pc.files.has(W('a.txt')))
+  calls.push(['undo.list', { path: null }], ['undo.list', { path: null }], ['undo.list', { path: null }])
+  await say(t.db, asha, jobId, 'What can still be put back?', new Date(w.s.clock.ms))
+  await through()
+  const list = (await rows(jobId)).filter((r) => r.action === 'list')
+  assert.ok(list.length > 0)
+  assert.deepEqual((list[0]!.result as { back: unknown[] }).back, [])
 })
 
 test('"put everything back": one look, one yes; what the person changed stays and is named; a second time there is nothing left', { skip }, async () => {
@@ -290,6 +336,51 @@ test('the helper was closed in the middle: that is said, and Forge looks which o
   assert.match(JSON.stringify(a!.result), /Done for 10 of 40/)
 })
 
+test('the end is never told: after ten minutes of silence Forge looks for itself', { skip }, async () => {
+  let args: { files: Array<{ from: string; to: string; seen: string }> }
+  const { w, pc, rows, round } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : 'Ready.'))
+  args = forty(pc)
+  pc.longFrom = 20
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes()
+  for (const f of args.files.slice(0, 3)) { pc.files.set(f.to, pc.files.get(f.from)!); pc.files.delete(f.from) }
+  pc.forget()
+  await pc.hello()
+  for (const m of [11, 11, 11, 11]) { w.s.clock.ms += m * MIN; await pc.poll(); await round() }
+  const [a] = await rows(jobId)
+  assert.equal(a!.reason, 'looked-again')
+  assert.match(JSON.stringify(a!.result), /Done for 3 of 40/)
+})
+
+test('a PC that says "I have begun" when it was only asked to look is not believed: the answer still counts', { skip }, async () => {
+  const { w, pc, rows, through } = await world((h) => (h.turn === 1 ? [['pc.list', { folder: 'C:\\Work' }]] : 'Ready.'))
+  pc.put(W('a.txt'), 'one')
+  pc.dawdles = true
+  const { jobId } = await w.job()
+  await through()
+  assert.deepEqual(pc.told, [{ kept: false }, { kept: true }])
+  assert.equal((await rows(jobId))[0]!.status, 'done')
+})
+
+test('putting back got lost, and the file is nowhere: that is not "done"', { skip }, async () => {
+  let args: unknown
+  const { w, pc, rows } = await world((h) => (h.turn === 1 ? [['undo.back', args]] : 'Ready.'))
+  args = { files: [{ how: 'move', path: W('b.txt'), to: W('a.txt'), copy: null, seen: pc.put(W('b.txt'), 'one') }] }
+  pc.loses = 'pc.back'
+  pc.whenLost = () => { pc.files.delete(W('a.txt')) }
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes()
+  assert.notEqual((await rows(jobId))[0]!.status, 'done')
+})
+
+test('a computer nobody knows is not chosen, also after a yes', { skip }, async () => {
+  const { w, rows, through } = await world((h) => (h.turn === 1 ? [['computers.use', { name: 'Nowhere' }]] : 'Ready.'))
+  const { jobId } = await w.job()
+  await through()
+  const [a] = await rows(jobId)
+  assert.deepEqual([a!.status, a!.reason], ['failed', 'no-such-computer'])
+})
+
 test('a job stopped in Forge stops the long work at the next file', { skip }, async () => {
   let args: unknown
   const { w, pc, round, rows } = await world((h) => (h.turn === 1 ? [['pc.move', args]] : 'Ready.'))
@@ -303,7 +394,8 @@ test('a job stopped in Forge stops the long work at the next file', { skip }, as
   await pc.far(2)
   assert.equal(pc.told.at(-1)!.stop, true)
   await pc.goOn(); await round()
-  assert.equal((await rows(jobId))[0]!.status, 'failed')
+  const [a] = await rows(jobId)
+  assert.deepEqual([a!.status, a!.reason], ['failed', 'stopped-by-person'], 'what the PC says, without a second look')
   assert.ok(pc.files.has(W('d5.txt')), 'the rest stays where it was')
 })
 

@@ -36,13 +36,17 @@ export class FakePc {
   readonly pressed: Array<{ window: number; x: number; y: number }> = []
   /** Every command it was given, in order. */
   readonly heard: Array<{ what: string; by?: string; args: Args }> = []
-  readonly told: Array<{ stop?: true }> = []
+  readonly told: Array<{ kept: boolean; stop?: true }> = []
   state: ScreenState = 'open'
   version: number | null = 2
   /** A list with at least this many files takes long: it goes on when `goOn` is called. */
   longFrom = Infinity
   /** Does the next change, and then the answer gets lost. */
   loses = ''
+  /** What happens on the PC before Forge looks how it went. */
+  whenLost: () => void = () => undefined
+  /** Says "I have begun" also when it was only asked to look. */
+  dawdles = false
   private n = 0
   private id = ''
   private session = ''
@@ -91,7 +95,7 @@ export class FakePc {
   private async loop(): Promise<void> { while (this.going) { await this.poll().catch(() => undefined); await pause(5) } }
   private async tell(id: string, status: 'done' | 'failed' | 'unsure' | 'going', result: unknown): Promise<void> {
     const r = await this.inTurn(() => this.link.result(this.req('result'), this.session, id, { status, result }))
-    if (r) this.told.push(r.stop ? { stop: true } : {})
+    if (r) this.told.push({ kept: r.kept, ...(r.stop ? { stop: true as const } : {}) })
     const w = this.waiting.find((x) => x.id === id)
     if (r?.stop && w) w.stop = true
   }
@@ -102,18 +106,21 @@ export class FakePc {
       this.waiting.push({ id: c.id, what: c.what, args: c.args, of: c.args.files!.length, stop: false })
       return this.tell(c.id, 'going', { done: 0, of: c.args.files!.length })
     }
+    if (this.dawdles) await this.tell(c.id, 'going', { done: 0, of: 1 })
     await this.finish(c.id, c.what, c.args)
   }
   private async finish(id: string, what: string, args: Args, stop = false): Promise<void> {
     try {
       const out = this.carry(what, args, stop)
       const lost = this.loses === what
-      if (lost) this.loses = ''
+      if (lost) { this.loses = ''; this.whenLost() }
       await (lost ? this.tell(id, 'unsure', { why: 'link-lost' }) : this.tell(id, 'done', out))
     } catch (e) { if (!(e instanceof No)) throw e; await this.tell(id, 'failed', { why: e.message }) }
   }
   /** Half way: Forge hears how far it is. */
   async far(done: number): Promise<void> { for (const w of this.waiting) await this.tell(w.id, 'going', { done, of: w.of }) }
+  /** It was taken off the PC in the middle: the end is never told. */
+  forget(): void { this.waiting.length = 0 }
   async goOn(): Promise<void> { for (const w of this.waiting.splice(0)) await this.finish(w.id, w.what, w.args, w.stop) }
   /** The helper was closed in the middle: it says so over the new link. */
   async cutOff(): Promise<void> { await this.hello(); for (const w of this.waiting.splice(0)) await this.tell(w.id, 'unsure', { why: 'helper-was-restarted', done: 1, of: w.of }) }

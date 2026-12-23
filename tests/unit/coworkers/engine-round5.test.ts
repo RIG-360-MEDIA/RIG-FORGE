@@ -235,6 +235,11 @@ test('capitals, spaces and the number of a window do not make another request; o
   assert.equal(sameHash('mail', 'send', a, ['window']), sameHash('mail', 'send', { window: 9, text: 'the fee is 12 lakh.\n', to: 'ravi@x.in ' }, ['window']))
   assert.notEqual(sameHash('mail', 'send', a, ['window']), sameHash('mail', 'send', { ...a, text: 'The fee is 11 lakh.' }, ['window']))
   assert.notEqual(sameHash('mail', 'send', a), sameHash('mail', 'draft', a))
+  // A detail in every line of a list.
+  const move = (seen: string, to = 'C:\\b') => ({ files: [{ from: 'C:\\a', to, seen }], seen })
+  assert.equal(sameHash('pc', 'move', move('1'), ['files[].seen', 'seen']), sameHash('pc', 'move', move('2'), ['files[].seen', 'seen']))
+  assert.notEqual(sameHash('pc', 'move', move('1'), ['files[].seen']), sameHash('pc', 'move', move('2'), ['files[].seen']), 'the outer one was not named')
+  assert.notEqual(sameHash('pc', 'move', move('1'), ['files[].seen', 'seen']), sameHash('pc', 'move', move('1', 'C:\\c'), ['files[].seen', 'seen']))
   assert.notEqual(askedHash('mail', 'send', a), askedHash('mail', 'send', { ...a, window: 5 }), 'what was asked is kept to the letter')
   assert.equal(askedHash('mail', 'send', { a: 1, b: 2 }), askedHash('mail', 'send', { b: 2, a: 1 }))
   assert.equal(askedHash('mail', 'send', { a: '\u0000' }), null)

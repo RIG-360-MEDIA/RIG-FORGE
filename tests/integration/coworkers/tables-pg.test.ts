@@ -150,6 +150,16 @@ test('the same step twice makes its tables once, and two steps at the same momen
   assert.deepEqual(new Set(both.map((x) => (x.result as Opened)[0]!.table)), new Set(Array.from({ length: 12 }, (_, i) => `table${i + 2}`)))
   const [count] = await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerTable" WHERE "jobId" = $1`, job)
   assert.equal(count!.n, 13)
+  // The next number is only looked up when nobody else is writing tables of this job.
+  let done = false
+  let later: Promise<unknown> = Promise.resolve()
+  await t.db.tx(async (q) => {
+    await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "id" = $1 FOR NO KEY UPDATE`, job)
+    later = run('later').then(() => { done = true })
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.equal(done, false, 'it waits its turn')
+  })
+  await later
 })
 
 test('a wrong name of a column is told with the right ones; a picture, a letter and an unknown table say so', { skip }, async () => {

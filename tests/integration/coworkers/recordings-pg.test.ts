@@ -106,7 +106,14 @@ test('a worker that died in the middle costs one part; one that comes back too l
 
 test('two workers at once take two recordings, never the same', { skip }, async () => {
   await add(asha); await add(ravi)
-  assert.deepEqual(await Promise.all([hearNext(t.db, place, now), hearNext(t.db, place, now), hearNext(t.db, place, now)]).then((r) => r.filter(Boolean).length), 2)
+  // Nobody is ready before all three have looked for work.
+  let ready: () => void = () => undefined
+  const hold = new Promise<void>((r) => { ready = r })
+  answer = (a) => ({ ...five(a), hold })
+  const three = [0, 1, 2].map(() => hearNext(t.db, place, now))
+  const first = await Promise.race([...three, new Promise((r) => setTimeout(() => r('all three are at work'), 5000))])
+  ready()
+  assert.deepEqual([first, (await Promise.all(three)).filter(Boolean).length], [false, 2])
   assert.deepEqual((await t.q<{ d: number }>(`SELECT "doneTo" AS d FROM "CoworkerSound"`)).map((x) => x.d), [118.4, 118.4])
 })
 

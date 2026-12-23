@@ -75,6 +75,13 @@ test('an owner counts when the person speaks for themselves, also in Hindi; a da
   ] })
   assert.deepEqual(proven(said, text, { from: 0, to: text.length }).map((l) => [l.who, l.by, l.at]), [['राहुल', 'शुक्रवार तक', 7], ['Meera', 'next month', text.indexOf('I pay')], [null, null, text.indexOf('I pay')]])
   assert.deepEqual(proven('no json', text, { from: 0, to: 10 }), [])
+  // Words nobody said, words too few to prove anything, a figure that is not in them, and words from another part.
+  const bad = [
+    { kind: 'action', what: 'Pay the second part', quote: 'I will pay all of it tomorrow morning.' }, { kind: 'action', what: 'Call the bank', quote: 'call' },
+    { kind: 'decision', what: 'Meera pays 4 lakh', quote: 'I pay the second part next month.' }, { kind: 'action', what: '', quote: 'I pay the second part next month.' },
+  ]
+  for (const l of bad) assert.deepEqual(proven(JSON.stringify({ lines: [l] }), text, { from: 0, to: text.length }), [], JSON.stringify(l))
+  assert.deepEqual(proven(said, text, { from: 0, to: text.indexOf('Meera') }).map((l) => l.what), ['नक्शे भेजना'])
 })
 
 test('the second look works with numbers only: it cannot add words, drop by an earlier line, or lose a line it forgot', () => {
