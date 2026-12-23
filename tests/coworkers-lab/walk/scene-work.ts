@@ -76,7 +76,7 @@ export const WORK: Scene = {
     { n: 'B2', way: 'A job, the quiet line about its steps', act: 'Open it', must: 'Each step that was done, in plain words', fresh: true, go: async (s) => {
       await at(s, 'Birch Court')
       await s.talk.locator('summary').filter({ hasText: /sum|step/i }).first().click()
-      await s.page.getByRole('list', { name: 'What was done' }).getByText(/28/).first().waitFor()
+      await s.page.getByRole('list', { name: 'What was done' }).getByText('Work out a sum').first().waitFor()
     } },
     { n: 'B3', needs: 'Steps.tsx', way: 'The open list of steps', act: 'Press a step', must: 'What came back from it', go: async (s) => {
       await s.page.getByRole('list', { name: 'What was done' }).getByRole('button', { name: /See what came back/ }).first().click()

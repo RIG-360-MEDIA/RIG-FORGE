@@ -133,7 +133,8 @@ async function walkScene(app: WalkApp, code: PageCode, scene: Scene, shots: stri
       put(l, 'ok')
       broken = null
     } catch (e) {
-      put(l, 'failed', short(e))
+      const wait = await app.answersIn()
+      put(l, 'failed', `${short(e)}${wait > 5 ? ` (THE APP ITSELF WAS SLOW: ${wait.toFixed(0)} s for the smallest answer)` : ''}`)
       broken = `after ${l.n}`
       if (shots) for (const [i, p] of stage.pages().entries()) await p.screenshot({ path: path.join(shots, `walk-${l.n}-${i}.png`) }).catch(() => {})
     }

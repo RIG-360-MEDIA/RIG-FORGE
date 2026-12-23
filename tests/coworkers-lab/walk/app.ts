@@ -3,7 +3,7 @@
 import '../plain-ok'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
@@ -15,8 +15,13 @@ import { PRETEND, WATCH } from './watch'
 
 const PEOPLE = [['asha', 'Asha', 'EMPLOYEE'], ['ravi', 'Ravi', 'EMPLOYEE'], ['boss', 'Boss', 'ADMIN']] as const
 export type Who = (typeof PEOPLE)[number][0]
-/** `next dev` rewrites these two; they are put back afterwards. */
-const TOUCHED = ['tsconfig.json', 'next-env.d.ts']
+const CONFIG = readdirSync('.').find((f) => /^next\.config\.(?:m?js|ts)$/.test(f)) ?? 'next.config.js'
+/** `next dev` rewrites the first two; they are put back afterwards. */
+const TOUCHED = ['tsconfig.json', 'next-env.d.ts', CONFIG]
+/** `next dev` throws a part of the app away when nobody used it for a minute, and builds it again: then each press waits for that. */
+const KEEP_ALL = "  onDemandEntries: { maxInactiveAge: 7_200_000, pagesBufferLength: 500 },\n"
+/** Every address of the coworkers in the app. */
+const ROUTES = (): string[] => (readdirSync('app/api/coworkers', { recursive: true }) as string[]).filter((f) => /(?:^|[\\/])route\.ts$/.test(f)).map((f) => `/api/coworkers/${f.replace(/\\/g, '/').replace(/\/?route\.ts$/, '').replace(/\[[^\]]+\]/g, 'none')}`)
 /** The first time a page is opened, the app has to build it first. */
 const SLOW = 180_000
 
@@ -42,6 +47,9 @@ export class WalkApp {
 
   async start(): Promise<void> {
     this.was = TOUCHED.map((f) => [f, readFileSync(f, 'utf8')] as const)
+    const config = this.was.find(([f]) => f === CONFIG)![1]
+    assert.equal(config.split('  distDir:').length, 2, 'the place in the settings of the app')
+    writeFileSync(CONFIG, config.replace('  distDir:', `${KEEP_ALL}  distDir:`))
     this.t = await freshDatabase({ withForge: true })
     await this.model.start()
     await this.people()
@@ -110,6 +118,12 @@ export class WalkApp {
     return { page, ctx }
   }
 
+  /** How long the app itself needs for the smallest answer, in seconds. A slow app is no broken button. */
+  async answersIn(): Promise<number> {
+    const from = Date.now()
+    await fetch(`${this.origin}/api/coworkers/jobs`, { signal: AbortSignal.timeout(60_000) }).catch(() => null)
+    return (Date.now() - from) / 1000
+  }
   slowText(): string {
     return [...this.took].map(([at, all]) => ({ at, all: [...all].sort((a, b) => a - b) })).sort((a, b) => b.all.at(-1)! - a.all.at(-1)!)
       .map(({ at, all }) => `${at}: ${all.length} answers, half within ${all[Math.floor(all.length / 2)]} ms, the slowest ${all.at(-1)} ms, over two seconds ${all.filter((x) => x > 2000).length}`).join('\n')
@@ -117,6 +131,8 @@ export class WalkApp {
 
   /** Opens every part of the page once, so no later step has to wait while the app builds it. */
   async warm(page: Page): Promise<void> {
+    for (const at of ROUTES()) await page.context().request.get(`${this.origin}${at}`, { timeout: SLOW }).catch(() => null)
+    this.took.clear()
     await page.goto(`${this.origin}/dashboard/coworkers`, { timeout: SLOW })
     await page.getByRole('option', { name: /Main model/ }).first().waitFor({ state: 'attached', timeout: SLOW })
   }

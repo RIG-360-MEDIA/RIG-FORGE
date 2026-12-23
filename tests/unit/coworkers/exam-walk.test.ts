@@ -3,9 +3,12 @@
 import '../../coworkers-lab/plain-ok'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 import { controlsIn, nameOf, pageCode, usedBy, wordsIn } from '../../coworkers-lab/walk/controls'
-import { listText, marksOf, notAgreed, readAgreed, SCENES } from '../../coworkers-lab/walk/lines'
+import { HERE, listText, marksOf, notAgreed, readAgreed, SCENES } from '../../coworkers-lab/walk/lines'
 import { walkText } from '../../coworkers-lab/walk/result'
 import { gaps } from '../../coworkers-lab/walk/walker'
 
@@ -34,6 +37,22 @@ test('a changed, new, lost or used-again number is named', () => {
   assert.match(said[1]!, /A3 is new/)
   assert.match(said[2]!, /A9 was used before/)
   assert.match(said[3]!, /A2 is missing/)
+})
+
+test('a number given to two things is an error, and a mark changes with what is expected and not with its layout', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'exam-walk-'))
+  try {
+    mkdirSync(path.join(root, HERE), { recursive: true })
+    const put = (file: string, text: string): void => writeFileSync(path.join(root, HERE, file), text)
+    put('scene-a.ts', `export const A = [{ n: 'A1', must: 'it opens' }]`)
+    const first = marksOf(root).get('A1')
+    put('scene-a.ts', `export const A = [{ n: 'A1',\n    must: 'it opens' }]`)
+    assert.equal(marksOf(root).get('A1'), first)
+    put('scene-a.ts', `export const A = [{ n: 'A1', must: 'it may open' }]`)
+    assert.notEqual(marksOf(root).get('A1'), first)
+    put('scene-b.ts', `export const B = [{ n: 'A1', must: 'it closes' }]`)
+    assert.throws(() => marksOf(root), /A1 is given twice/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
 test('every button, box, form and place to drop is found in the code of the page', () => {
