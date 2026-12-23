@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
 import type { MailDoor } from '../../../lib/coworkers/google-mail'
-import { awaited, ReplyWatch, stopWaiting, waitForReply, type Awaited, type WaitInput } from '../../../lib/coworkers/reply-watch'
+import { MailLook } from '../../../lib/coworkers/mail-look'
+import { awaited, ReplyWatch, restsBecause, stopWaiting, waitForReply, type Awaited, type WaitInput } from '../../../lib/coworkers/reply-watch'
 import { PretendGmail, plainMail } from '../../coworkers-lab/mail/gmail'
 import { freshDatabase, skip, type TestDb } from './harness'
 
@@ -27,7 +28,7 @@ before(async () => {
   for (const id of ['asha', 'om']) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,'firm-a',$1,$2,'x','EMPLOYEE',false,now())`, id, `${id}@studio.example`)
 })
 after(async () => { if (skip) return; await gmail.stop(); await t.close() })
-beforeEach(async () => { if (skip) return; now = START; gmail.now = START; gmail.mails = []; gmail.fail = []; gmail.asked = []; for (const x of ['CoworkerReplyWait', 'CoworkerMailLook', 'Notification']) await t.q(`DELETE FROM "${x}"`) })
+beforeEach(async () => { if (skip) return; now = START; gmail.now = START; gmail.mails = []; gmail.fail = []; gmail.asked = []; for (const x of ['CoworkerRight', 'CoworkerReplyWait', 'CoworkerMailLook', 'Notification']) await t.q(`DELETE FROM "${x}"`) })
 
 const wait = (o: Partial<WaitInput> = {}, own = [SAID], who = asha) => t.db.tx((q) => waitForReply(q, who, { ...WAIT, ...o }, own, new Date(now)))
 const list = (who = asha): Promise<Awaited[]> => t.db.tx((q) => awaited(q, who, new Date(now)))
@@ -200,4 +201,30 @@ test('an answer that holds nothing but the older email says nothing: a yes in th
   await look()
   const a = await one()
   assert.deepEqual([a.state, a.hint, a.sentence], ['waiting', 'unclear', '(no text)'])
+})
+
+test('Forge could not look when the day passed: the person hears that, never "no answer"; a later answer still counts', { skip }, async () => {
+  const round = (): Promise<number> => new MailLook({ db: t.db, parts: [new ReplyWatch({ db: t.db, mail, now: () => now })], stillHere: async () => true, now: () => now }).look()
+  await wait()
+  gmail.fail = Array.from({ length: 3 }, () => ({ path: /GET \/messages/, status: 403, reason: 'insufficientPermissions' }))
+  now += 60_000; await round()
+  assert.deepEqual(await bells(), [], 'not before the day')
+  now += 3 * DAY; await round()
+  now += 3_600_001; await round()
+  assert.deepEqual(await bells(), ['Did Ravi answer? Forge could not look | You wanted it by Thursday 14 January 2027: Q-184. Forge could not look because Google does not allow Forge to see your mail. Please look yourself.'])
+  gmail.fail = []; gmail.now = now
+  comes('Re: Q-184', 'Approved.')
+  now += 3_600_001; await round()
+  assert.deepEqual([(await one()).state, (await bells()).length], ['came', 1], 'the newer line takes the place of the older one')
+})
+
+test('an admin closed it: nobody looks, the list says so, and at the day the person hears why', { skip }, async () => {
+  const round = (): Promise<number> => new MailLook({ db: t.db, parts: [new ReplyWatch({ db: t.db, mail, now: () => now })], stillHere: async () => true, now: () => now }).look()
+  const why = (): Promise<string | null> => t.db.tx((q) => restsBecause(q, asha))
+  await wait()
+  assert.equal(await why(), null)
+  await t.q(`INSERT INTO "CoworkerRight" ("id","organizationId","forKind","what","except","byUserId","createdAt") VALUES ('r','firm-a','everyone','tools:repeating','{}','om',now())`)
+  now += 3 * DAY; await round()
+  assert.deepEqual([await why(), gmail.asked.length], ['closed-for-you', 0])
+  assert.match((await bells()).join(), /could not look because an admin has closed this for you/)
 })

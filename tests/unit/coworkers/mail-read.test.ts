@@ -4,6 +4,7 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
+import type { AskReader } from '../../../lib/coworkers/reader'
 import { bench, type Bench } from '../../coworkers-lab/mail/bench'
 import { plainMail } from '../../coworkers-lab/mail/gmail'
 
@@ -139,4 +140,32 @@ test('search: the words go to Google as they are, and a list that was cut off sa
   assert.deepEqual([r.matches, r.more, o.cover!.more], [25, true, true])
   assert.equal(r.messages[0]!.subject, 'Corrigendum 26', 'newest first')
   assert.equal('mark' in r.messages[0]!, false)
+})
+
+test('questions about emails: read in full where Google gives it, with the names of the attachments; else it says that only previews were read', async () => {
+  const asked: string[] = []
+  const says = JSON.stringify({ answers: [{ n: 1, answer: '9 February 2027', quote: 'The slab is cast on 9 February 2027' }] })
+  const ask: AskReader = async (_c, _k, a) => { asked.push(a.messages[1]!.text); return { ok: true, reply: { text: says, finish: 'stop', tokensIn: 1, tokensOut: 1, toolCalls: [] } } as never }
+  const [full, short] = [await bench({ ask }), await bench({ ask, whole: false })]
+  try {
+    short.gmail.scopes = ['metadata', 'send']
+    const long = `Dear Asha,\n${'We checked the drawing once more. '.repeat(30)}\nThe slab is cast on 9 February 2027.`
+    const questions = [{ ask: 'When is the slab cast?', kind: 'date' }]
+    const m = full.gmail.put(['From: ' + RAVI, 'Subject: Slab', 'Content-Type: multipart/mixed; boundary=a', '', '--a', 'Content-Type: text/plain', '', long, '--a', 'Content-Type: application/pdf; name=Slab-12.pdf', 'Content-Disposition: attachment; filename=Slab-12.pdf', '', '%PDF-1.4', '--a--'].join('\n'))
+    const o = await full.run('mail.ask', { messages: [m.id], questions })
+    assert.deepEqual((o.result.answers as Array<{ answer: string; message: string }>).map((a) => [a.answer, a.message]), [['9 February 2027', m.id]])
+    assert.deepEqual([o.result.notes, o.cover!.opened![0]!.span], [[], undefined])
+    assert.ok(asked[0]!.includes('Attachments: Slab-12.pdf') && asked[0]!.includes('From: Ravi Rao'), asked[0])
+    // Longer than the reader takes at once: the answer counts, and the email does not count as read to its end.
+    const huge = full.gmail.put(plainMail({ from: RAVI, subject: 'Rates', text: `${long}\n${Array.from({ length: 3000 }, (_, i) => `Item ${i} costs Rs ${i * 7}.`).join('\n')}` }))
+    assert.deepEqual((await full.run('mail.ask', { messages: [huge.id], questions })).cover!.opened![0]!.span, { from: 0, to: 1000, of: 2000 })
+    const p = short.gmail.put(plainMail({ from: RAVI, subject: 'Slab', text: long }))
+    const few = await short.run('mail.ask', { messages: [p.id], questions })
+    assert.equal((few.result.answers as Array<{ answer: string | null }>)[0]!.answer, null, 'the preview does not say it')
+    assert.ok((few.result.notes as string[]).includes('Only the short preview of each email was read.'))
+    assert.deepEqual(few.cover!.opened![0]!.span, { from: 0, to: 1000, of: 2000 })
+    // Google can take the wider permission back for one person at any time.
+    full.gmail.fail = [{ path: new RegExp(`GET /messages/${huge.id}$`), status: 403, reason: 'insufficientPermissions' }]
+    assert.ok(((await full.run('mail.ask', { messages: [m.id, huge.id], questions })).result.notes as string[]).includes('Of 1 of the 2 emails only the short preview was read.'))
+  } finally { await full.gmail.stop(); await short.gmail.stop() }
 })

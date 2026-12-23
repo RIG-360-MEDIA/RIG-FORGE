@@ -10,6 +10,7 @@ import { sameText } from './look-back'
 import { header, mailText, type MailText } from './mail-text'
 import { id, listedIn, outside, rows, thing } from './tools-google-kit'
 import { type ActionDef, defineAction, NotDoneError, type ToolContext } from './tools'
+import type { Mail } from './web-ask'
 import { partEnd, stamp } from './words'
 
 /** One answer to the model; longer texts are read in parts, as with files. */
@@ -32,6 +33,15 @@ const noRight = (e: unknown): boolean => e instanceof NotDoneError && e.message 
 export async function openMail(g: GoogleDoor, c: ToolContext, message: string): Promise<RawMail> {
   if (g.mail.whole) try { return await g.mail.get(c, message, true) } catch (e) { if (!noRight(e)) throw e }
   return g.mail.get(c, message, false)
+}
+
+/** One email as plain text, for the reader that answers questions about it. */
+export async function mailAsText(g: GoogleDoor, c: ToolContext, message: string): Promise<Mail> {
+  const m = await openMail(g, c, message)
+  const t = m.whole ? mailText(m.payload, header(m.payload, 'Subject')) : null
+  const top = (name: string): string[] => { const v = header(m.payload, name)?.replace(/\s+/g, ' ').trim(); return v ? [`${name}: ${v}`] : [] }
+  const files = (t?.files ?? []).filter((f) => !f.inText).map((f) => f.name)
+  return { id: message, name: subjectOf(m), whole: m.whole, text: [...top('From'), ...top('To'), ...top('Cc'), `Subject: ${subjectOf(m)}`, `Date: ${stamp(m.at)}`, ...(files.length > 0 ? [`Attachments: ${files.join('; ')}`] : []), t ? wholeText(t).text : `Preview: ${m.snippet}`].join('\n') }
 }
 
 export function mailReading(g: GoogleDoor, db: CoworkerDb): Record<string, ActionDef<never>> {

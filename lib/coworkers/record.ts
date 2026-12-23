@@ -87,12 +87,13 @@ export type ChainCheck = { ok: true; rows: number; head: string } | { ok: false;
  * Re-computes a firm's chain. `anchor` is a fingerprint kept somewhere else: without it, someone who can edit
  * the database could rewrite the whole chain or cut its end without a trace.
  */
-export function checkChain(rows: readonly RecordRow[], anchor?: { seq: number; hash: string }): ChainCheck {
-  let prev = FIRST_HASH
+export function checkChain(rows: readonly RecordRow[], anchor?: { seq: number; hash: string }, /** Read in parts: where the last part ended. */ after = { seq: 0, hash: FIRST_HASH }): ChainCheck {
+  let prev = after.hash
   for (const [i, r] of rows.entries()) {
-    if (Number(r.seq) !== i + 1) return { ok: false, brokenAt: i + 1, why: 'gap' }
-    if (r.prevHash !== prev) return { ok: false, brokenAt: i + 1, why: 'link' }
-    if (rowHash(r) !== r.hash) return { ok: false, brokenAt: i + 1, why: 'content' }
+    const place = after.seq + i + 1
+    if (Number(r.seq) !== place) return { ok: false, brokenAt: place, why: 'gap' }
+    if (r.prevHash !== prev) return { ok: false, brokenAt: place, why: 'link' }
+    if (rowHash(r) !== r.hash) return { ok: false, brokenAt: place, why: 'content' }
     prev = r.hash
   }
   if (anchor && rows[anchor.seq - 1]?.hash !== anchor.hash) return { ok: false, brokenAt: anchor.seq, why: 'anchor' }

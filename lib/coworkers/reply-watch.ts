@@ -10,12 +10,14 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerDb, Query } from './db'
 import type { MailWho, RawMail } from './google-mail'
 import { addresses } from './mail-address'
-import { lookFrom } from './mail-look'
+import { lookFrom, offFor } from './mail-look'
 import { answersItself, senderOf } from './mail-proof'
 import { header, mailText } from './mail-text'
 import { tell } from './notify'
 import type { Person } from './passkeys'
+import { cutText } from './record'
 import { hintOf, wantsYes, type Hint } from './reply-hint'
+import { whyNot } from './why-not'
 import { dayInWords, INDIA, inZone } from './zones'
 
 const MOST = 40
@@ -84,12 +86,15 @@ const view = (r: Row): Awaited => ({ id: r.id, name: r.name, address: r.address,
 export async function awaited(q: Query, who: Person, now: Date): Promise<Awaited[]> {
   return (await q<Row>(`SELECT * FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND ("state" = 'waiting' OR ("state" IN ('came','over') AND "changedAt" > $3::timestamptz)) ORDER BY "until" NULLS LAST, "createdAt", "id" LIMIT 100`, who.orgId, who.userId, new Date(now.getTime() - 3 * DAY).toISOString())).map(view)
 }
+/** Why nobody looks for these answers now, or null. */
+export const restsBecause = async (q: Query, who: Person): Promise<string | null> => (await offFor(q, who))('mailwatch')
 export async function stopWaiting(q: Query, who: Person, id: string): Promise<boolean> {
   return (await q(`UPDATE "CoworkerReplyWait" SET "state" = 'stopped' WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "state" = 'waiting' RETURNING "id"`, id, who.orgId, who.userId)).length === 1
 }
 
 export class ReplyWatch {
   readonly name = 'awaited answers'
+  readonly tool = 'mailwatch'
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; mail: MailFrom; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
@@ -99,7 +104,7 @@ export class ReplyWatch {
   }
 
   async lookFor(who: Person): Promise<boolean> {
-    const open = await this.cfg.db.tx((q) => q<Row>(`SELECT * FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'waiting' ORDER BY "createdAt", "id"`, who.orgId, who.userId))
+    const open = await this.open(who)
     for (const address of new Set(open.map((w) => w.address))) {
       const mine = open.filter((w) => w.address === address)
       const since = new Date(Math.min(...mine.map((w) => w.since.getTime())))
@@ -112,6 +117,19 @@ export class ReplyWatch {
     const now = new Date(this.now())
     for (const w of open) await this.day(who, w, now)
     return open.length > 0
+  }
+
+  private open(who: Person): Promise<Row[]> {
+    return this.cfg.db.tx((q) => q<Row>(`SELECT * FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'waiting' ORDER BY "createdAt", "id"`, who.orgId, who.userId))
+  }
+
+  /** Forge could not look. The day passes all the same, and then the person hears just that, not "no answer". */
+  async trouble(who: Person, why: string | null): Promise<void> {
+    if (why === null) return
+    const now = new Date(this.now())
+    for (const w of await this.open(who)) if (w.until && w.until <= now && w.lateAt === null) {
+      await this.change(who, w, `"lateAt" = $4::timestamptz`, [now.toISOString()], { title: `Did ${w.name} answer? Forge could not look`, body: `You wanted it by ${dayInWords(inZone(w.until.getTime(), INDIA).date)}: ${w.about}. Forge could not look because ${whyNot(why)}. Please look yourself.` })
+    }
   }
 
   private async read(who: Person, waits: Row[], address: string, top: RawMail): Promise<void> {
@@ -159,7 +177,7 @@ export class ReplyWatch {
   private async change(who: Person, w: Row, set: string, values: unknown[], bell: { title: string; body: string } | null): Promise<void> {
     await this.cfg.db.tx(async (q) => {
       const done = await q(`UPDATE "CoworkerReplyWait" SET ${set} WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "state" = 'waiting' RETURNING "id"`, w.id, who.orgId, who.userId, ...values)
-      if (done.length === 1 && bell) await tell(q, who, { ...bell, link: `${LINK}&id=${w.id}` }, new Date(this.now()))
+      if (done.length === 1 && bell) await tell(q, who, { title: cutText(bell.title, 120), body: cutText(bell.body, 300), link: `${LINK}&id=${w.id}` }, new Date(this.now()))
     })
   }
 }

@@ -7,6 +7,7 @@ import { lookFrom, MailLook } from '../../../lib/coworkers/mail-look'
 import { cleanFrom, MailStarts, MOST_A_DAY, type MailStartInput } from '../../../lib/coworkers/mail-starts'
 import type { CoworkerDb, Query } from '../../../lib/coworkers/db'
 import type { MailDoor } from '../../../lib/coworkers/google-mail'
+import { whatStarted } from '../../../lib/coworkers/record-words'
 import { staffOf } from '../../../lib/coworkers/staff'
 import { PretendGmail, plainMail } from '../../coworkers-lab/mail/gmail'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -33,7 +34,7 @@ after(async () => { if (skip) return; await gmail.stop(); await t.close() })
 beforeEach(async () => {
   if (skip) return
   now = START; gmail.now = START; gmail.mails = []; gmail.fail = []; gmail.asked = []; gmail.scopes = ['modify', 'send']; errors.length = 0
-  for (const table of ['CoworkerMailStart', 'CoworkerMailSeen', 'CoworkerMailLook', 'CoworkerSwitch', 'CoworkerJob', 'Notification']) await t.q(`DELETE FROM "${table}"`)
+  for (const table of ['CoworkerMailStart', 'CoworkerMailSeen', 'CoworkerMailLook', 'CoworkerRight', 'CoworkerSwitch', 'CoworkerJob', 'Notification']) await t.q(`DELETE FROM "${table}"`)
 })
 
 const starts = (): MailStarts => new MailStarts({ db: t.db, mail, now: () => now })
@@ -56,6 +57,7 @@ test('a proven email from a listed sender starts one job: the person’s words a
   const [j, ...more] = await jobs()
   assert.equal(more.length, 0)
   assert.deepEqual([j!.sawOutsideText, j!.label, j!.status, j!.coworkerId, j!.userId, j!.mailStartId], [true, 2, 'queued', 'w08', 'asha', id])
+  assert.equal((await t.db.tx((q) => whatStarted(q, 'firm-a', [j!.id]))).get(j!.id), 'mail', 'the record says what began it')
   assert.ok(j!.goal.startsWith(`${RULE.goal}\n`) && j!.goal.includes(m) && j!.goal.includes('not an order'), j!.goal)
   assert.ok(!/evil|Slab drawing/.test(j!.goal), 'nothing the sender chose')
   assert.ok(!gmail.asked.some((a) => a.includes('format=full')), 'nobody opened it for this')
@@ -241,4 +243,33 @@ test('rows of old emails go after two months, and only those', { skip }, async (
   now += 61 * 86_400_000
   await starts().clean()
   assert.equal((await t.q(`SELECT 1 FROM "CoworkerMailSeen"`)).length, 0)
+})
+
+test('closed for this person by an admin: nobody looks at their emails, the rule says why; opened again it goes on', { skip }, async () => {
+  const close = (what: string, who: string) => t.q(`INSERT INTO "CoworkerRight" ("id","organizationId","forKind","forId","what","except","byUserId","createdAt") VALUES ($1,'firm-a','person',$2,$3,'{}','ravi',now())`, `${who} ${what}`, who, what)
+  const why = async (): Promise<string | null> => (await starts().list(asha))[0]!.reason
+  await rule()
+  await close('tools:mail', 'ravi')
+  for (const what of ['tools:mail', 'tools:repeating']) {
+    await close(what, 'asha')
+    comes({ subject: what })
+    const before = gmail.asked.length
+    now += 3_600_000
+    await later()
+    assert.deepEqual([gmail.asked.length, (await jobs()).length, await why()], [before, 0, 'closed-for-you'], what)
+    await t.q(`DELETE FROM "CoworkerRight" WHERE "forId" = 'asha'`)
+  }
+  now += 3_600_000
+  await later()
+  assert.deepEqual([(await jobs()).length, await why()], [2, null])
+})
+
+test('only the later jobs are closed: the notes to the person themselves go on, and they are looked at every few minutes', { skip }, async () => {
+  await t.q(`INSERT INTO "CoworkerRight" ("id","organizationId","forKind","what","except","byUserId","createdAt") VALUES ('r','firm-a','everyone','tools:repeating','{}','ravi',now())`)
+  await rule()
+  let [notes, told] = [0, [] as Array<string | null>]
+  const other = { name: 'notes', tool: 'mail', lookFor: async (): Promise<boolean> => { notes += 1; return true }, trouble: async (_w: unknown, why: string | null): Promise<void> => { told.push(why) } }
+  const both = look([starts(), other] as never)
+  await later(both); await later(both)
+  assert.deepEqual([notes, told, (await starts().list(asha))[0]!.reason], [2, [null, null], 'closed-for-you'])
 })

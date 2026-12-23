@@ -85,3 +85,9 @@ test('which kind of step a line of the plan needs, and only where that is certai
   assert.equal(kindOf('The letter is saved in the project folder'), null)
   for (const s of ['Read what the client sent', 'Check that the mail was sent', 'Draft the mail to send', 'Find who booked the hall', 'Ask before anything is sent', 'Ravi has the summary', 'Compare the two offers']) assert.equal(does(s), undefined, s)
 })
+
+test('a watch is shown by the step that made it, and shows nothing else', () => {
+  const ran = [{ gateName: 'watch.page', risk: 'C' as const, state: 'done', about: 'http://a.example/list' }]
+  for (const ok of ['I have set up a reminder that looks at the page each day.', 'I set up the watch, so you will be told about new events.']) assert.deepEqual(falseClaims(ok, ran), [], ok)
+  for (const no of ['I have added the event to your calendar.', 'I have updated the due date.', 'I have made the report.']) assert.equal(falseClaims(no, ran).length, 1, no)
+})

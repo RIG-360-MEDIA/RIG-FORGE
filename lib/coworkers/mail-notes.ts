@@ -68,6 +68,7 @@ export async function putAnswerAway(q: Query, who: Person, mailId: string): Prom
 
 export class MailNotes {
   readonly name = 'notes by email'
+  readonly tool = 'mail'
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; mail: NotesMail; /** Forge's own address, such as "forge.example". */ host: string; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
@@ -172,7 +173,7 @@ export class MailNotes {
     const now = new Date(this.now())
     await this.cfg.db.tx(async (q) => {
       if (!(await this.keep(q, who, note, { id: m.id, at: m.at, from }, 'held', 'not-from-you', now))) return
-      await tell(q, who, { title: 'An answer is held, unread', body: `It answers a note from Forge and says it comes from ${from}, not from you. Nobody opened it, and nothing of it went into the job.`, link: '/dashboard/coworkers?held=1' }, now)
+      await tell(q, who, { title: 'An answer is held, unread', body: `It answers a note from Forge and says it comes from ${cutText(from, 120)}, not from you. Nobody opened it, and nothing of it went into the job.`, link: '/dashboard/coworkers?held=1' }, now)
     })
   }
   private async keep(q: Query, who: Person, note: Note, m: { id: string; at: Date; from: string }, state: 'taken' | 'held' | 'refused', why: string | null, now: Date): Promise<boolean> {

@@ -4,7 +4,7 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { tokensOf } from '@/lib/coworkers/fold'
+import { strangeFigures, tokensOf, type Line } from '@/lib/coworkers/fold'
 import type { Thing } from '@/lib/coworkers/coverage'
 import { done, FIN, T, TOOLS, World, type Ask, type Out } from './engine-world'
 
@@ -261,6 +261,23 @@ test('a second account that is no better is not taken, and a wrong figure is mar
   const last = w.asks.at(-1)!.all
   assert.ok(last.includes('the good first account') && !last.includes('88,456'))
   assert.match(last, /could not find these figures in the talk, so do not use them: 77,123/)
+})
+
+test('a made-up figure stays marked however often the talk is folded, until it is really read somewhere', async () => {
+  const first = account({ 'Facts to keep': ['Cost 77,123', 'the good first account'] })
+  const MARK = /do not use them: [^)]*77,123/
+  const w = reader((a) => (a.key.endsWith('r') ? account({ 'Facts to keep': ['Cost 88,456 and 99,789'] }) : first), 30)
+  await w.run()
+  assert.ok(new Set(w.asks.filter((a) => a.key.startsWith('f')).map((a) => parseInt(a.key.slice(1), 10))).size >= 4, 'folded again and again')
+  const shown = w.asks.filter((a) => a.key.startsWith('t') && a.all.includes('Cost 77,123'))
+  assert.ok(shown.length > 15)
+  assert.deepEqual(shown.filter((a) => !MARK.test(a.all)).map((a) => a.key), [])
+  // One that the talk later names is an ordinary figure from then on.
+  const line = (text: string, more: Partial<Line> = {}): Line => ({ m: { role: 'user', text }, ...more })
+  const old = line('folded', { short: 'Cost 77,123' })
+  assert.deepEqual(strangeFigures('Cost 77,123', [old], ['77,123']), ['77,123'])
+  assert.deepEqual(strangeFigures('Cost 77,123', [old, { m: { role: 'assistant', text: 'So it costs 77,123.' } }], ['77,123']), ['77,123'], 'the coworker saying it again proves nothing')
+  assert.deepEqual(strangeFigures('Cost 77,123', [old, line('The bill says 77123 rupees.')], ['77,123']), [])
 })
 
 test('a decision outlives every later account, also when the model forgets it; what was open may go', async () => {

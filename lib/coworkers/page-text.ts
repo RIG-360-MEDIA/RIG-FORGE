@@ -27,7 +27,11 @@ function noEmptyCells(line: string): string {
   return line.slice(0, end)
 }
 
-export function pageText(html: string, address: string): PageText {
+/** Boxes that hold adverts, visitor numbers or a clock. Only for watching a page: a reader still sees them. */
+const RESTLESS = /^(?:ads?|adsbygoogle|advert\w*|ad-?(?:box|slot|unit|banner|container|wrapper)|banner-?ads?|sponsor\w*|visitors?|visitor-?\w*|hit-?counter|visit-?counter|counter|clock|live-?(?:clock|time)|date-?time|current-?(?:date|time))$/i
+const isRestless = (a: Record<string, string>): boolean => `${a.id ?? ''} ${a.class ?? ''}`.split(/\s+/).some((n) => RESTLESS.test(n))
+
+export function pageText(html: string, address: string, calm = false): PageText {
   const out: string[] = []
   const links: Array<{ text: string; address: string }> = []
   const numbers = new Map<string, number>()
@@ -61,7 +65,7 @@ export function pageText(html: string, address: string): PageText {
       if (name === 'title' && title === '' && !stack.some((s) => s.name === 'svg')) titleOpen = true
       if (name === 'base' && attrs.href) try { base = new URL(attrs.href, address).href } catch { /* a broken base is ignored, as browsers do */ }
       const up = stack[stack.length - 1]
-      const skip = (up?.skip ?? false) || SKIP.has(name)
+      const skip = (up?.skip ?? false) || SKIP.has(name) || (calm && isRestless(attrs))
       const hidden = (up?.hidden ?? false) || isHidden(attrs)
       if (!VOID.has(name)) {
         if (stack.length >= MAX_DEPTH) throw new Error('page-too-deep')

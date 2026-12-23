@@ -20,13 +20,15 @@ export interface PolicyInput {
   /** Another send to one of the same people was already asked for in this job. */
   samePerson?: boolean
   seniorUserId: string | null
+  /** The person's own rule fits: "always ask me before this". It only turns going on by itself into asking. */
+  askFirst?: boolean
 }
 
 export type PolicyDecision =
   | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' }
   /** `question` and `plan` come from the gate itself: the coworker asks the person something, or shows the plan first. */
-  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'same-person' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
-  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'site-resting' }
+  | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'same-person' | 'own-rule' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
+  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'done-by-person' | 'site-resting' }
 
 export function decide(i: PolicyInput): PolicyDecision {
   if (i.refusal) return { kind: 'refuse', why: i.refusal }
@@ -41,9 +43,9 @@ export function decide(i: PolicyInput): PolicyDecision {
   if (leaving) return { kind: 'ask', why: 'leaving-check', needsStepUp: true, seniorUserId: null }
   if (i.risk === 'C') {
     if (i.repeat) return { kind: 'ask', why: 'repeat', needsStepUp: false, seniorUserId: null }
-    return i.allowRule && !i.sawOutsideText
-      ? { kind: 'allow', why: 'allow-rule' }
-      : { kind: 'ask', why: 'change', needsStepUp: false, seniorUserId: null }
+    if (!i.allowRule || i.sawOutsideText) return { kind: 'ask', why: 'change', needsStepUp: false, seniorUserId: null }
+    if (!i.askFirst) return { kind: 'allow', why: 'allow-rule' }
   }
+  if (i.askFirst) return { kind: 'ask', why: 'own-rule', needsStepUp: false, seniorUserId: null }
   return { kind: 'allow', why: i.risk === 'R' ? 'read' : 'draft' }
 }

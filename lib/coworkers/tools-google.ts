@@ -10,8 +10,9 @@ import { inTime } from './in-time'
 import { appeared, inList, LIST_MAX, sameText } from './look-back'
 import { whoNotes } from './mail-who'
 import { ownWords } from './own-words'
+import type { AskReader } from './reader'
 import { done, email, id, keptAs, line, listedIn, outside, rows, thing } from './tools-google-kit'
-import { mailTools, type MailExtras } from './tools-mail'
+import { mailTools } from './tools-mail'
 import { calendarWhen } from './tools-when'
 import { type BeforeContext, type CardNote, type LookContext, type LookedBack, type Noted, defineAction, NotDoneError, type ToolDef, type ToolOutcome } from './tools'
 import { dayInWords, INDIA, inZone } from './zones'
@@ -19,6 +20,12 @@ import { dayInWords, INDIA, inZone } from './zones'
 const at = z.iso.datetime({ offset: true }).describe('With the time zone, such as 2027-01-15T10:00:00+05:30')
 const span = { from: at, to: at }
 const order = (a: { start: string; end: string }): boolean => Date.parse(a.end) > Date.parse(a.start)
+
+/** For watching one sender: the newest mails that Google finds for this address. Who really sent them is checked by the watch. */
+export const mailLook = (g: GoogleDoor) => async (who: { orgId: string; userId: string }, from: string): Promise<Array<{ id: string; from: string; subject: string; date: string }>> => {
+  const { messages } = await g.mail.search({ orgId: who.orgId, userId: who.userId }, `from:${from}`)
+  return messages.map((m) => ({ id: m.id, from: m.from ?? '', subject: m.subject || '(no subject)', date: m.date ?? '' }))
+}
 
 /** India has one time zone and no clock changes. */
 const OFFSET = 330 * 60_000
@@ -43,7 +50,7 @@ export function freeSlots(busy: readonly Busy[], a: { from: string; to: string; 
 }
 const clock = (ms: number): string => `${new Date(ms + OFFSET).toISOString().slice(0, 16)}:00+05:30`
 
-export function googleTools(g: GoogleDoor, db: CoworkerDb, x: MailExtras = {}): ToolDef[] {
+export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): ToolDef[] {
   /** Same title, start and end. The list holds all events of that time, unless there are too many to list. */
   const inCalendar = async (a: { title: string; start: string; end: string }, c: LookContext): Promise<LookedBack> => {
     const all = rows(await g.calendar.list(c, { from: a.start, to: a.end, words: null }))
@@ -91,11 +98,11 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb, x: MailExtras = {}): 
   const eventRef = z.strictObject({ id, title: z.string().max(1000), start: z.string().max(40) }).describe('id, title and start, exactly as listed')
   const eventArgs = { title: line(300).min(1), start: at, end: at, place: z.string().max(500), notes: z.string().max(4000), video: z.boolean().describe('Add a Google Meet link') }
   return [
-    ...mailTools(g, db, x),
+    ...mailTools(g, db, { ask }),
     {
       id: 'calendar', name: 'Calendar', about: 'meetings: see, find a free time, add, invite, move, cancel',
       actions: {
-        when: calendarWhen(g, db, x.now),
+        when: calendarWhen(g, db),
         list: defineAction({ returns: list({ id: T, title: T, start: maybe(T), end: maybe(T), location: maybe(T), attendees: list({ email: T, status: ANY }) }), risk: 'R', describe: 'Events in a period.', args: z.strictObject({ ...span, words: z.string().max(100).nullable() }), summary: () => 'Look at your calendar', run: async (a, c) => outside(await g.calendar.list(c, a)) }),
         free: defineAction({
           returns: all({ free: z.array(T), unseen: z.array(T) }),

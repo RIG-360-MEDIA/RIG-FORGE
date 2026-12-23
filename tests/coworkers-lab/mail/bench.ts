@@ -1,6 +1,7 @@
 /** The email tools on the pretend Gmail, without a database: for tests of one tool at a time. */
 import type { CoworkerDb } from '../../../lib/coworkers/db'
 import type { GoogleDoor } from '../../../lib/coworkers/google'
+import type { AskReader } from '../../../lib/coworkers/reader'
 import { ToolRegistry, type LookContext, type LookedBack, type ToolContext, type ToolOutcome } from '../../../lib/coworkers/tools'
 import { googleTools } from '../../../lib/coworkers/tools-google'
 import { PretendGmail } from './gmail'
@@ -17,10 +18,10 @@ export interface Bench {
   has: (what: string) => boolean
   door: GoogleDoor
 }
-export async function bench(o: { whole?: boolean; more?: Partial<GoogleDoor> } = {}): Promise<Bench> {
+export async function bench(o: { whole?: boolean; more?: Partial<GoogleDoor>; ask?: AskReader } = {}): Promise<Bench> {
   const gmail = new PretendGmail()
   const door = { mail: await gmail.door(o.whole ?? true), ...o.more } as unknown as GoogleDoor
-  const reg = new ToolRegistry(googleTools(door, oneFile))
+  const reg = new ToolRegistry(googleTools(door, oneFile, o.ask))
   const ctx = { orgId: 'o', userId: 'u', projectId: null, coworkerId: 'w08', jobId: 'j', actionId: 'a-1', idempotencyKey: 'k', signal: new AbortController().signal } as ToolContext
   const find = (what: string) => { const d = reg.find(...(what.split('.') as [string, string])); if (!d) throw new Error(`no ${what}`); return d }
   return {

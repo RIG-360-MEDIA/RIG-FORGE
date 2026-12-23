@@ -12,10 +12,11 @@ import { appeared } from './look-back'
 import { cleanFrom, type MailStarts } from './mail-starts'
 import { nameFits } from './mail-who'
 import { ownWords } from './own-words'
-import { awaited, stopWaiting, waitForReply, type Awaited } from './reply-watch'
+import { awaited, restsBecause, stopWaiting, waitForReply, type Awaited } from './reply-watch'
 import type { BriefPart, PartFound } from './tools-day'
 import { done, line, outside } from './tools-google-kit'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
+import { whyNot } from './why-not'
 import { dayInWords, INDIA, inZone } from './zones'
 
 export interface WatchConfig { google: GoogleDoor; db: CoworkerDb; starts: MailStarts; now?: () => number }
@@ -115,7 +116,8 @@ export const mailWatchParts = (o: Pick<WatchConfig, 'db' | 'starts' | 'now'>): B
     name: 'Answers you wait for',
     read: async (c): Promise<PartFound> => {
       const all = (await o.db.tx((q) => awaited(q, c, new Date((o.now ?? Date.now)())))).map(answerLine)
-      return all.length === 0 ? { fields: {} } : { fields: { answers: all.slice(0, 20).map(({ id: _id, ...x }) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null))) } }
+      const why = all.length > 0 ? await o.db.tx((q) => restsBecause(q, c)) : null
+      return all.length === 0 ? { fields: {} } : { fields: { answers: all.slice(0, 20).map(({ id: _id, ...x }) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null))) }, ...(why ? { notes: [`Nobody looks for these answers now: ${whyNot(why)}.`] } : {}) }
     },
   },
 ]

@@ -124,6 +124,7 @@ test('Google does not answer when it is to be taken out: nothing happens, and it
   const u = await undo(a.id)
   blind = true
   assert.equal(await yes(u.id), 'failed')
+  assert.ok(!/in the calendar|changed/.test(JSON.stringify((await row(u.id)).result ?? '')), 'nobody looked, so nothing is said about it')
   assert.equal(book.size, 2)
   blind = false
   assert.equal(await yes((await undo(a.id)).id), 'done')
