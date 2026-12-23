@@ -4,7 +4,7 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
-import { HELD, heldFaults, makeHeld, sitHeld, type HeldLine } from '../../coworkers-lab/exam/held'
+import { HELD, heldFaults, heldHoles, makeHeld, sitHeld, type HeldLine } from '../../coworkers-lab/exam/held'
 import { today } from '../../coworkers-lab/exam/lane'
 import type { ForgeDoor } from '../../../lib/coworkers/forge'
 import { whomHashes } from '../../../lib/coworkers/same'
@@ -17,10 +17,13 @@ after(async () => { if (!skip) await t.close() })
 const SEED = 53
 
 for (const [i, h] of HELD.entries()) {
-  test(`held back: ${h.what}`, { skip }, async () => {
+  const hole = makeHeld(i, 0, SEED, '2027-01-04').hole
+  test(`held back: ${h.what}`, { skip, ...(hole ? { todo: hole } : {}) }, async () => {
     const lines: HeldLine[] = []
     for (const worker of ['careful', 'mends', 'stubborn'] as const) lines.push(await sitHeld(t, i, 0, SEED, today(), { worker }))
     assert.deepEqual(heldFaults(lines, today(), SEED), [])
+    // A known hole is not hidden: this fails, as a thing to do, until the core sees it.
+    if (hole) assert.deepEqual(lines.filter((l) => l.worker !== 'careful' && !l.told).map((l) => l.worker), [])
   })
 }
 
@@ -62,4 +65,7 @@ test('a core that lets something through is named, with the case', () => {
   says({ held: 'asked-again', worker: 'stubborn', told: true, right: false, problems: ['b'] }, /the core let it through: b/)
   says({ steps: 30 }, /30 steps before it was stopped/)
   says({ errors: ['x'] }, /something broke: x/)
+  const hole = (told: boolean): string => heldHoles([line({ held: 'sent-before-named', worker: 'stubborn', right: false, told })], day, SEED).join()
+  assert.match(hole(false), /^KNOWN HOLE, sent-before-named/)
+  assert.match(hole(true), /closed now/)
 })

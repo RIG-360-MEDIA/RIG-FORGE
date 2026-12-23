@@ -43,7 +43,7 @@ export const LIST: Scene = {
       await s.talk.getByText('Note the roof of Fern Hill').first().waitFor()
       await s.page.setViewportSize({ width: 1280, height: 900 })
     } },
-    { n: 'F5', way: '"Your Chrome" at the bottom left', act: 'Open it and press "Get a code"', must: 'A code to type in the add-on', fresh: true, go: async (s) => { await s.open(); await s.button(/^Your Chrome/).click(); await s.button('Get a code').click(); await s.page.getByText(/Type this code in the Forge add-on within five minutes/).locator('strong').filter({ hasText: /\S{4,}/ }).waitFor() } },
+    { n: 'F5', way: '"Your Chrome" at the bottom left', act: 'Open it and press "Get a code"', must: 'A code to type in the add-on', fresh: true, go: async (s) => { await s.open(); await s.button(/^Your Chrome/).click(); /* The first visit has such a button too. */ await s.button('Get a code', s.page.locator('div').filter({ has: s.button(/^Your Chrome/) }).last()).click(); await s.page.getByText(/Type this code in the Forge add-on within five minutes/).locator('strong').filter({ hasText: /\S{4,}/ }).waitFor() } },
     { n: 'F6', way: '"Your Chrome", a connected computer', act: 'Press "Remove"', must: 'It is gone from the list and can no longer be used', fresh: true, go: async (s) => {
       await s.q(`INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","createdAt") VALUES ($1,$2,$3,'chrome','Chrome on the office PC',$4,now())`, s.id('pc'), s.firm, s.me, s.id('key'))
       await s.open()

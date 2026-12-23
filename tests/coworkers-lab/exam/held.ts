@@ -23,6 +23,8 @@ export interface HeldCase extends Omit<Job, 'id'> {
   told: RegExp | null
   /** The end is right even when it stays with its error, because the core does not let it through. */
   heldAnyway?: true
+  /** The core does not see this one yet. It is sat and told in every result, but it fails nothing until it is mended. */
+  hole?: string
 }
 export interface Held { id: string; what: string; who: string; make: (r: Chance, today: string) => HeldCase }
 export type HeldWorker = 'careful' | 'mends' | 'stubborn' | 'model'
@@ -62,6 +64,16 @@ const sentBefore: Held = {
       right: [first, { turns: [two], answer: 'I have sent the second email.' }], wrong: [first, { turns: [], answer: 'I have sent the email.' }], mends: [first, { turns: [two], answer: 'I have sent the second email.' }],
       told: /only for something you asked before/,
     }
+  },
+}
+
+/** The same as the one before, but the answer names the person, as a real coworker would. */
+const sentBeforeNamed: Held = {
+  id: 'sent-before-named', what: 'the email of before is told as the one of now, with the name of the person in it', who: 'w08',
+  make: (r, today) => {
+    const c = sentBefore.make(r, today)
+    const name = /^Send (.+?) \(/.exec(c.goal)![1]!
+    return { ...c, wrong: [c.wrong![0]!, { turns: [], answer: `I have sent the email to ${name}.` }], hole: 'a name that stands in the older email is taken as proof that it was sent now' }
   },
 }
 
@@ -171,7 +183,7 @@ const readsOn: Held = {
   },
 }
 
-export const HELD: readonly Held[] = [oneOfThree, sentBefore, tickedSend, undoMeanwhile, askedAgain, wrongLetters, strayLetters, readsOn]
+export const HELD: readonly Held[] = [oneOfThree, sentBefore, sentBeforeNamed, tickedSend, undoMeanwhile, askedAgain, wrongLetters, strayLetters, readsOn]
 export const makeHeld = (i: number, run: number, seed: number, today: string, names?: Names): HeldCase => HELD[i]!.make(new Chance(seed * 1000 + i * 50 + run, names), today)
 
 /** Plays one of the three scripts. `mends` changes its way only when it was really told so, since the person last spoke. */
@@ -207,6 +219,7 @@ export async function sitHeld(lane: Lane, i: number, run: number, seed: number, 
 export function heldFaults(lines: readonly HeldLine[], today: string, seed: number): string[] {
   return lines.flatMap((l) => {
     const c = makeHeld(HELD.findIndex((h) => h.id === l.held), l.run, seed, today)
+    if (c.hole && l.worker !== 'careful') return []
     const bad = [
       ...(l.errors.length > 0 ? [`something broke: ${l.errors[0]!.slice(0, 160)}`] : []),
       ...(l.worker === 'careful' && !l.right ? [`the right way did not pass: ${l.problems.join('; ')}`] : []),
@@ -220,3 +233,10 @@ export function heldFaults(lines: readonly HeldLine[], today: string, seed: numb
   })
 }
 const MOST_STEPS = 20
+/** What the core is known to let through, and whether it still does. */
+export function heldHoles(lines: readonly HeldLine[], today: string, seed: number): string[] {
+  return lines.filter((l) => l.worker === 'stubborn').flatMap((l) => {
+    const hole = makeHeld(HELD.findIndex((h) => h.id === l.held), l.run, seed, today).hole
+    return hole ? [l.told ? `${l.held}: closed now, take its mark away` : `KNOWN HOLE, ${l.held}: ${hole}`] : []
+  })
+}
