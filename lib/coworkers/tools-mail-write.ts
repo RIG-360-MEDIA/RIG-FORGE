@@ -19,7 +19,7 @@ import { type ActionDef, type LookContext, type LookedBack, defineAction, NotDon
 const MOST_DRAFTS = 15
 const mailRef = z.strictObject({ id, name: z.string().max(1000).describe('Its subject') })
 const replyTo = mailRef.nullable().default(null).describe('The email this answers: id and subject, as listed. Null: a new email')
-const draftRef = z.strictObject({ id, version: id }).describe('id and version, as mail__drafts or mail__draft gave them')
+const draftRef = z.strictObject({ id, version: id }).describe('id and version, as mailbox__drafts or mailbox__draft gave them')
 const mailRefs = z.array(mailRef).min(1).max(50).describe('id and subject of each, as listed')
 const labelNames = z.array(line(200).min(1)).max(10)
 /** Gmail's own marks that may be put on and taken off. */
@@ -45,7 +45,9 @@ export async function replyOf(g: GoogleDoor, c: ToolContext, ref: { id: string; 
   return { thread: m.thread, messageId: header(m.payload, 'Message-ID') ?? '', references: header(m.payload, 'References') ?? '' }
 }
 
-export function mailWriting(g: GoogleDoor, db: CoworkerDb): Record<string, ActionDef<never>> {
+type Actions = Record<string, ActionDef<never>>
+/** `send` stands with the reading tools, because it is used most. The rest has its own drawer, which not every job opens. */
+export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box: Actions | null } {
   /** In "Sent": our own mark, or an unmarked email with the same subject to the same people, after we began. */
   const wasSent = async (a: { to: readonly string[]; subject: string }, c: LookContext, marked = true): Promise<LookedBack> => {
     const ours = markOf(c.actionId)
@@ -67,7 +69,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
     },
   })
   // Google allows drafts and labels only together with full emails.
-  if (g.mail?.whole === false) return { send }
+  if (g.mail?.whole === false) return { send: { send }, box: null }
 
   const drafts = defineAction({
     returns: all({ drafts: list({ id: T, version: T, to: maybe(T), subject: maybe(T), date: maybe(T), snippet: T }) }),
@@ -110,7 +112,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
 
   const people = (m: RawMail, name: string): string[] => addresses(header(m.payload, name)).map((x) => x.address).sort()
   const sameList = (x: readonly string[], y: readonly string[]): boolean => JSON.stringify([...x].map((s) => s.toLowerCase()).sort()) === JSON.stringify([...y].map((s) => s.toLowerCase()).sort())
-  const senddraft = defineAction({
+  const sendDraft = defineAction({
     returns: all({ id: maybe(T), to: T, subject: T }), longText: true,
     risk: 'S', describe: 'Send a draft that stands in the person’s mailbox. The person must see all of it: read it first with mail__read, then give every address, the subject, the whole text and the names of its files exactly as they are.',
     args: z.strictObject({ draft: draftRef, to: z.array(email).max(50), cc: z.array(email).max(50), bcc: z.array(email).max(50), subject: line(300), text: z.string().max(100_000), files: z.array(z.string().max(200)).max(20).describe('Names of its attachments') }).refine((a) => a.to.length + a.cc.length + a.bcc.length > 0, 'a draft without an address cannot be sent'),
@@ -172,7 +174,8 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
     },
     check: async (a, c) => {
       const [put, off] = [await labelIds(c, a.put), await labelIds(c, a.off)]
-      return put.some((l) => l.id === null) ? appeared(false, c) : check(a.mails, put.map((l) => l.id!), off.flatMap((l) => (l.id ? [l.id] : [])), c)
+      // A label that is not there cannot stand on an email: '' is found on none.
+      return check(a.mails, put.map((l) => l.id ?? ''), off.flatMap((l) => (l.id ? [l.id] : [])), c)
     },
   })
   const archive = defineAction({
@@ -182,5 +185,5 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): Record<string, Actio
     run: async (a, c) => done(await mark(c, a.mails, a.back ? ['INBOX'] : [], a.back ? [] : ['INBOX'])),
     check: (a, c) => check(a.mails, a.back ? ['INBOX'] : [], a.back ? [] : ['INBOX'], c),
   })
-  return { send, drafts, draft, senddraft, label, archive }
+  return { send: { send }, box: { drafts, draft, send: sendDraft, label, archive } }
 }

@@ -6,7 +6,7 @@ import type { Busy, GoogleDoor } from './google'
 import { all, ANY, list, maybe, T, YES } from './gives'
 import { appeared, inList, LIST_MAX, sameText } from './look-back'
 import { done, email, id, line, listedIn, outside, rows, thing } from './tools-google-kit'
-import { mailTool } from './tools-mail'
+import { mailTools } from './tools-mail'
 import { type LookContext, type LookedBack, defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const at = z.iso.datetime({ offset: true }).describe('With the time zone, such as 2027-01-15T10:00:00+05:30')
@@ -57,7 +57,7 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
   const eventRef = z.strictObject({ id, title: z.string().max(1000), start: z.string().max(40) }).describe('id, title and start, exactly as listed')
   const eventArgs = { title: line(300).min(1), start: at, end: at, place: z.string().max(500), notes: z.string().max(4000), video: z.boolean().describe('Add a Google Meet link') }
   return [
-    mailTool(g, db),
+    ...mailTools(g, db),
     {
       id: 'calendar', name: 'Calendar', about: 'meetings: see, find a free time, add, invite, move, cancel',
       actions: {

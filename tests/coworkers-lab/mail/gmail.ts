@@ -92,7 +92,14 @@ export class PretendGmail {
     const rootUrl = await this.start()
     const auth = new google.auth.OAuth2()
     auth.setCredentials({ access_token: 'pretend' })
-    const d = mailDoor(async (_w: MailWho, fn) => { try { return await fn(google.gmail({ version: 'v1', auth, rootUrl })) } catch (e) { throw plainFault(e) } }, whole)
+    /** Google's library sends long emails to Google's own address whatever it was told. Here nothing may leave this machine. */
+    const adapter = async (o: { url: URL }, go: (o: { url: URL }) => Promise<unknown>): Promise<unknown> => {
+      const url = new URL(o.url)
+      if (url.origin === 'https://gmail.googleapis.com' && url.pathname.startsWith('/upload/')) return go({ ...o, url: new URL(`${url.pathname}${url.search}`, rootUrl) })
+      if (url.origin !== new URL(rootUrl).origin) throw new Error(`a test wanted to reach ${url.host}`)
+      return go(o)
+    }
+    const d = mailDoor(async (_w: MailWho, fn) => { try { return await fn(google.gmail({ version: 'v1', auth, rootUrl, adapter: adapter as never })) } catch (e) { throw plainFault(e) } }, whole)
     return { ...d, search: (w, words, most) => (words === SENT_WORDS ? d.sent(w) : d.search(w, words, most)) }
   }
 

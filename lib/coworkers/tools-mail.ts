@@ -5,4 +5,10 @@ import type { ToolDef } from './tools'
 import { mailReading } from './tools-mail-read'
 import { mailWriting } from './tools-mail-write'
 
-export const mailTool = (g: GoogleDoor, db: CoworkerDb): ToolDef => ({ id: 'mail', name: 'Email', about: 'find, read, write and answer email; drafts, labels', actions: { ...mailReading(g, db), ...mailWriting(g, db) } })
+export function mailTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
+  const w = mailWriting(g, db)
+  return [
+    { id: 'mail', name: 'Email', about: 'find, read, send and answer email', actions: { ...mailReading(g, db), ...w.send } },
+    ...(w.box ? [{ id: 'mailbox', name: 'Drafts and labels', about: 'draft emails, labels, take emails out of the inbox', actions: w.box }] : []),
+  ]
+}
