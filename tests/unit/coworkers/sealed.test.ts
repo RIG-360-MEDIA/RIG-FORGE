@@ -13,7 +13,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Forge's own functions, run as the person inside their firm. Only the tools use these two files.
   'forge.ts': ['node:util', '@/lib/assistant/tools/bylaws', '@/lib/assistant/tools/members', '@/lib/assistant/tools/projects', '@/lib/assistant/tools/tasks', '@/lib/assistant/tools/tickets', '@/lib/chat/forgie', '@/lib/chat/service', '@/lib/db', '@/lib/org-features', '@/lib/payment-types', '@/lib/payments', '@/lib/proposal-pdf', '@/lib/proposal-types', '@/lib/proposals', '@/lib/tenant-context'],
   'google.ts': ['googleapis', '@/lib/assistant/tools/gcal', '@/lib/assistant/tools/gcontacts', '@/lib/assistant/tools/gdrive', '@/lib/assistant/tools/gmail', '@/lib/google/oauth', '@/lib/tenant-context'],
-  'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-google-kit.ts': ['zod'], 'tools-mail-read.ts': ['zod'], 'tools-mail-sort.ts': ['zod'], 'tools-mail-write.ts': ['zod'],
+  'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-google-kit.ts': ['zod'], 'tools-mail-read.ts': ['zod'], 'tools-mail-sort.ts': ['zod'], 'tools-day.ts': ['zod'], 'tools-mail-write.ts': ['zod'],
   // Gmail's client comes in from google.ts: here only its types. Emails are taken apart and built in plain code.
   'google-mail.ts': ['zod'], 'mail-text.ts': ['htmlparser2'], 'mail-raw.ts': ['node:crypto'],
   'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
@@ -96,7 +96,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'plugin-client', 'tools-added', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

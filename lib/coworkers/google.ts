@@ -51,6 +51,8 @@ function mail(whole: boolean) {
 export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
   mail: mail(o.wholeMail),
   calendar: {
+    /** The time zone the person set in Google. */
+    zone: (w: GoogleWho) => use(w, 'calendar', async () => (await (await calendar(w)).events.list({ calendarId: 'primary', maxResults: 1, fields: 'timeZone' })).data.timeZone ?? ''),
     list: (w: GoogleWho, a: { from: string; to: string; words: string | null }) => use(w, 'calendar', () => gcal.listEvents(w.userId, { timeMin: a.from, timeMax: a.to, query: a.words ?? undefined, limit: LIST_MAX.events })),
     /** Busy times, and whose calendar could not be seen: that is not the same as free. */
     busy: (w: GoogleWho, a: { from: string; to: string; people: string[] }) => use(w, 'calendar', async () => {
