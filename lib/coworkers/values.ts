@@ -1,0 +1,107 @@
+/**
+ * Figures, dates and times in one plain form, so "5,00,000", "5 lakh" and "Rs. 500000" are the same amount and "15.01.2027"
+ * is 15 January 2027. Dates are read the Indian way: day, month, year. Plain sums only: no clock, no chance.
+ */
+const MONTHS: ReadonlyArray<readonly [string, number]> = [
+  ['jan(?:uary)?|जनवरी', 1], ['feb(?:ruary)?|फ़?रवरी|फरवरी', 2], ['mar(?:ch)?|मार्च', 3], ['apr(?:il)?|अप्रैल', 4], ['may|मई', 5], ['june?|जून', 6], ['july?|जुलाई', 7], ['aug(?:ust)?|अगस्त', 8],
+  ['sept?(?:ember)?|सितंबर|सितम्बर', 9], ['oct(?:ober)?|अक्टूबर|अक्तूबर', 10], ['nov(?:ember)?|नवंबर|नवम्बर', 11], ['dec(?:ember)?|दिसंबर|दिसम्बर', 12],
+]
+const MONTH = `(${MONTHS.map(([m]) => m).join('|')})`
+const EDGE = '(?![\\p{L}\\p{M}\\p{N}])'
+const monthOf = (s: string): number => MONTHS.find(([m]) => new RegExp(`^(?:${m})$`, 'iu').test(s))?.[1] ?? 0
+const TIMES: Record<string, number> = { thousand: 1e3, hazar: 1e3, 'हज़ार': 1e3, 'हजार': 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, 'लाख': 1e5, million: 1e6, crore: 1e7, crores: 1e7, cr: 1e7, 'करोड़': 1e7, billion: 1e9 }
+/** What is counted. A right number with the wrong unit is a wrong fact. */
+const UNITS: ReadonlyArray<readonly [string, string]> = [
+  ['%', '%|percent|per cent|प्रतिशत|फ़?ीसदी'], ['sqm', 'sq\\.? ?(?:m|metres?|meters?|mtrs?)|square (?:metres?|meters?)|m2|वर्ग मीटर'], ['sqft', 'sq\\.? ?(?:ft|feet)\\.?|square f(?:ee|oo)t|sft|वर्ग फ़?ुट'], ['mm', 'mm'], ['cm', 'cms?'], ['km', 'kms?'],
+  ['m', 'm|metres?|meters?|mtrs?|मीटर'], ['ft', 'ft|feet|foot|फ़?ुट'], ['in', 'inch(?:es)?'], ['day', 'days?|दिन'], ['week', 'weeks?|सप्ताह'], ['month', 'months?|महीने|महीना|माह'], ['year', 'years?|yrs?|वर्ष|साल'], ['hour', 'hours?|घंटे'],
+  ['kg', 'kgs?'], ['tonne', 'tonnes?|tons?|mt'], ['acre', 'acres?|एकड़'], ['ha', 'ha|hectares?|हेक्टेयर'],
+]
+const UNIT = UNITS.map(([, u]) => u).join('|')
+const unitOf = (s: string | undefined): string | null => (s ? UNITS.find(([, u]) => new RegExp(`^(?:${u})$`, 'iu').test(s))?.[0] ?? null : null)
+const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+
+export interface Values { dates: string[]; times: string[]; numbers: Array<{ n: string; unit: string | null }> }
+
+const two = (n: number): string => String(n).padStart(2, '0')
+/** Null when no such day exists. Without a year it stands as "-01-15". */
+function day(d: number, m: number, y: string | undefined): string | null {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null
+  return `${y ? (y.length === 2 ? `20${y}` : y) : ''}-${two(m)}-${two(d)}`
+}
+/** 0-9 in place of Hindi digits, and marks that only look different. */
+const plainDigits = (s: string): string => s.normalize('NFKC').replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 0x966)).replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
+
+export function valuesIn(text: string): Values {
+  const dates: string[] = []
+  const times: string[] = []
+  const numbers: Values['numbers'] = []
+  // What was understood is taken out, so the parts of a date are not counted as numbers as well.
+  const take = (s: string, re: RegExp, read: (...g: string[]) => string | null, into: string[]): string => s.replace(re, (all: string, ...g: unknown[]) => {
+    const v = read(...(g as string[]))
+    if (v === null) return all
+    into.push(v)
+    return ' ; '
+  })
+  let s = plainDigits(text)
+  s = take(s, /(?<![\d.,/-])(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g, (y, m, d) => day(+d!, +m!, y), dates)
+  s = take(s, /(?<![\d.,/-])(\d{1,2}) ?[./-] ?(\d{1,2}) ?[./-] ?(\d{4}|\d{2})(?![\d/])/g, (a, b, y) => day(+a!, +b!, y) ?? day(+b!, +a!, y), dates)
+  s = take(s, new RegExp(`(?<![\\d.,])(\\d{1,2})(?:st|nd|rd|th)?[\\s.\\-/]*(?:of )?${MONTH}${EDGE}(?:[\\s.,\\-/'’]*(\\d{4})(?!\\d)| ?[\\-/'’](\\d{2})(?!\\d))?`, 'giu'), (d, m, y, short) => day(+d!, monthOf(m!), y ?? short), dates)
+  s = take(s, new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${MONTH}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])(?:,? (\\d{4})(?!\\d))?`, 'giu'), (m, d, y) => day(+d!, monthOf(m!), y), dates)
+  const clock = (h: string | undefined, m: string | undefined, half: string | undefined): string | null => {
+    const hour = +h! % (half ? 12 : 100) + (half?.toLowerCase().startsWith('p') ? 12 : 0)
+    return hour > 24 || +(m ?? 0) > 59 ? null : `${two(hour)}:${m ?? '00'}`
+  }
+  s = take(s, /(?<![\d.,:])(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})? ?([ap]\.?m\b\.?)/gi, (h, m, half) => clock(h, m, half), times)
+  s = take(s, /(?<![\d.,:])(\d{1,2}):(\d{2})(?::\d{2})?(?![\d:])/g, (h, m) => clock(h, m, undefined), times)
+  s = take(s, /(?<![\d.,:])(\d{1,2})\.?(\d{2}) ?(?:hrs?|hours|बजे)(?![\p{L}\p{M}])/giu, (h, m) => clock(h, m, undefined), times)
+  for (const m of s.matchAll(FIGURE)) {
+    const [n, unit] = [amount(m[1]!, m[2]), unitOf(m[3])]
+    if (!numbers.some((x) => x.n === n && x.unit === unit)) numbers.push({ n, unit })
+  }
+  return { dates: [...new Set(dates)], times: [...new Set(times)], numbers }
+}
+
+const FIGURE = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)(?:[ -]?(${Object.keys(TIMES).join('|')})${EDGE})?(?:[ -]?(${UNIT})${EDGE})?`, 'giu')
+function amount(raw: string, times: string | undefined): string {
+  const n = raw.replace(/,/g, '').replace(/^0+(?=\d)/, '')
+  const plain = n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n
+  if (!times) return plain
+  const size = String(TIMES[times.toLowerCase()] ?? 1).length - 1
+  // Moving the point in the written number keeps every digit, where a sum would round.
+  const [whole, part = ''] = plain.split('.') as [string, string?]
+  const moved = `${whole}${part.slice(0, size).padEnd(size, '0')}`.replace(/^0+(?=\d)/, '')
+  return part.length > size ? `${moved}.${part.slice(size)}` : moved
+}
+
+const sameUnit = (a: string | null, b: string | null): boolean => a === null || b === null || a === b
+
+/** Is every figure, date and time of `claim` also in `source`? A year or a day that is only in the claim is not. */
+export function heldBy(claim: string, source: string): boolean {
+  const [c, s] = [valuesIn(claim), valuesIn(source)]
+  const words = new Set(plainDigits(source).toLowerCase().match(/[a-z]+/g) ?? [])
+  const dates = c.dates.every((d) => s.dates.some((x) => x === d || (d.startsWith('-') && x.endsWith(d))))
+  // "2027" alone is held by "15.01.2027", and 15 by nothing but 15.
+  const years = new Set(s.dates.map((d) => d.slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
+  const numbers = c.numbers.every(({ n, unit }) => s.numbers.some((x) => x.n === n && sameUnit(x.unit, unit)) || (unit === null && years.has(n)) || (Number(n) <= 12 && words.has(SMALL[Number(n)] ?? '-')))
+  return dates && numbers && c.times.every((t) => s.times.includes(t))
+}
+
+/** For whole sentences about one thing: they differ only when both name figures and neither holds the other's. */
+export const agreeOnFigures = (a: string, b: string): boolean => !hasFigures(a) || !hasFigures(b) || heldBy(a, b) || heldBy(b, a)
+const hasFigures = (s: string): boolean => { const v = valuesIn(s); return v.dates.length + v.times.length + v.numbers.length > 0 }
+
+/** The same value, however it is written. Words are compared without capitals, marks and small filling words. */
+export function sameValue(a: string, b: string): boolean {
+  const [x, y] = [valuesIn(a), valuesIn(b)]
+  const figures = (v: Values): number => v.dates.length + v.times.length + v.numbers.length
+  const alike = <T>(p: readonly T[], q: readonly T[], same: (m: T, n: T) => boolean): boolean => p.every((m) => q.some((n) => same(m, n))) && q.every((n) => p.some((m) => same(m, n)))
+  const times = x.times.length === 0 || y.times.length === 0 || alike(x.times, y.times, (m, n) => m === n)
+  // The day decides: "15 January 2027" and "15 Jan, extended by 7 days" name the same last date.
+  if (x.dates.length > 0 && y.dates.length > 0) return times && alike(x.dates, y.dates, (m, n) => m === n || (m.startsWith('-') && n.endsWith(m)) || (n.startsWith('-') && m.endsWith(n)))
+  if (figures(x) > 0 && figures(y) > 0) return times && x.dates.length === y.dates.length && alike(x.numbers, y.numbers, (m, n) => m.n === n.n && sameUnit(m.unit, n.unit))
+  const bare = (s: string): string => (plainDigits(s).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => !['the', 'a', 'an', 'of', 'is', 'are', 'and', 'ltd', 'limited', 'pvt', 'private', 'rs', 'inr'].includes(w)).join(' ')
+  const [p, q] = [bare(a), bare(b)]
+  return p === q || (figures(x) + figures(y) === 0 && p !== '' && q !== '' && (` ${p} `.includes(` ${q} `) || ` ${q} `.includes(` ${p} `)) && !NOT.test(a) && !NOT.test(b))
+}
+/** A word that turns the meaning round. */
+export const NOT = /(?<![\p{L}\p{M}])(?:not|no|never|none|nor|without|cannot|isn['’]t|won['’]t|don['’]t|doesn['’]t|नहीं|नही|न|मत|nahi|nahin)(?![\p{L}\p{M}])/iu

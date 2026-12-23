@@ -5,10 +5,14 @@
  */
 import { z } from 'zod'
 
+import { askFiles, notReadable } from './ask-files'
 import type { CoworkerDb } from './db'
+import type { FileText } from './file-parts'
 import { jobFiles, keep, keepText, openFile, type OpenFile, shortName } from './files'
 import type { Office, OfficeWork } from './office'
+import { noHidden } from './letters'
 import { all, ANY, FILE, list, maybe, N, T } from './gives'
+import type { AskReader } from './reader'
 import { partEnd } from './words'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
@@ -43,7 +47,8 @@ const slidesArgs = z.strictObject({
 }).refine((a) => a.slides.every((s) => !s.table || s.table.every((r) => r.length === s.table![0]!.length)), 'every row of a table needs the same number of cells')
 const page = z.number().int().min(1).max(5000)
 
-export interface FileToolsConfig { db: CoworkerDb; office: Office; now?: () => number }
+/** `ask`: the reader without tools, through the model door. Without it `files.ask` says that no model is there. */
+export interface FileToolsConfig { db: CoworkerDb; office: Office; ask?: AskReader; now?: () => number }
 
 export function fileTools(cfg: FileToolsConfig): ToolDef[] {
   const work = async (w: OfficeWork, ctx: ToolContext): Promise<Record<string, unknown>> => {
@@ -66,7 +71,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     if (f.text !== null) return { text: f.text, notes: f.notes }
     if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-text')
     const r = await work({ do: 'read', type: ['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : (f.type as 'pdf'), bytes: f.bytes }, ctx)
-    const got = { text: String(r.text).replaceAll('\u0000', ''), notes: r.notes as string[] }
+    const got = { text: noHidden(String(r.text)), notes: r.notes as string[] }
     await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
     return got
   }
@@ -106,6 +111,40 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
             const part = w.text.slice(a.from, end)
             const next = end < w.text.length ? end : null
             return { result: { name: f.name, text: part, characters: w.text.length, next, ...(w.notes.length > 0 ? { warnings: w.notes } : {}) }, label: 'private', outsideText: true, cover: { opened: [{ id: shortName(f), name: f.name, span: { from: a.from, to: a.from + part.length, of: w.text.length } }] } }
+          },
+        }),
+        ask: defineAction({
+          returns: all({ answers: list({ n: N, answer: T, quote: T, file: T, place: T }), notFound: list({ n: N, near: z.array(T) }), unread: list({ file: T, why: T }), next: T }),
+          risk: 'R', describe: 'Ask up to 10 questions about up to 8 files, however long they are. Each answer comes with the exact words and the page. Use this for long files instead of reading them part by part.',
+          args: z.strictObject({
+            files: z.array(fileId).min(1).max(8),
+            questions: z.array(z.strictObject({ ask: z.string().trim().min(3).max(400).describe('One question'), words: z.array(z.string().trim().min(1).max(60)).max(8).describe('Other words it may stand under in the files, also in their language: "EMD", "bid security"') })).min(1).max(10),
+          }),
+          summary: (a) => `Look for ${a.questions.length} answer${a.questions.length === 1 ? '' : 's'} in ${a.files.length} file${a.files.length === 1 ? '' : 's'}`,
+          run: async (a, ctx) => {
+            if (!cfg.ask) throw new NotDoneError('no-model-chosen')
+            const texts: FileText[] = []
+            const unread: Array<{ file: string; why: string }> = []
+            for (const f of await Promise.all([...new Set(a.files)].map((id) => get(ctx, id)))) {
+              if (texts.some((x) => x.id === shortName(f))) continue
+              // One file that cannot be read does not spoil the others.
+              try { texts.push({ id: shortName(f), name: f.name, type: f.type, text: (await wordsOf(ctx, f)).text }) } catch (e) {
+                if (!(e instanceof NotDoneError)) throw e
+                unread.push({ file: `${shortName(f)} ${f.name}`, why: e.message })
+              }
+            }
+            if (texts.every((x) => x.text.trim() === '')) throw new NotDoneError(unread[0]?.why ?? 'no-words-in-this-file')
+            const r = await askFiles({ ask: cfg.ask, ctx, files: texts, questions: a.questions, ...(cfg.now ? { now: cfg.now } : {}) })
+            const next = [
+              r.answers.some((x) => x.doubt) ? 'Open the page of an answer with `doubt` before you use it.' : '',
+              r.notFound.length > 0 ? 'For what was not found, read the nearest pages or ask once more with other words. If it is still not there, say so: never fill it in yourself.' : '',
+              r.meaningChecked ? '' : 'Only words and figures were checked. Read once more whether each quote really says its answer.',
+              'Name the file and the page behind each fact.',
+            ].filter(Boolean).join(' ')
+            return {
+              result: { answers: r.answers, notFound: r.notFound, unread: [...unread, ...notReadable(texts)], next }, label: 'private', outsideText: true,
+              cover: { opened: r.seen.map((s) => ({ id: texts[s.file]!.id, name: texts[s.file]!.name, span: { from: s.from, to: s.to, of: texts[s.file]!.text.length } })) },
+            }
           },
         }),
       },
