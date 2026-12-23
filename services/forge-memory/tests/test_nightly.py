@@ -8,6 +8,7 @@ import pytest
 
 from forge_memory import nightly
 from forge_memory.backup import BackupError
+from forge_memory.db import admin
 from forge_memory.index.compare import Report
 from forge_memory.nightly import Line, NotFine, run, say, write
 
@@ -46,12 +47,19 @@ def test_the_result_file_is_whole_and_an_empty_night_is_not_a_good_night(tmp_pat
     assert not list(file.parent.glob("*.new"))
 
 
-def test_every_forge_database_is_looked_at_and_one_without_a_search_copy_is_reported(x, y):
+def test_every_forge_database_is_looked_at_and_builds_without_a_live_one_are_reported(x, y):
     names = nightly.all_databases(x.settings)
     assert {x.database, y.database} <= set(names) and not {"postgres", "template1"} & set(names)
     pytest.importorskip("qdrant_client")
-    with pytest.raises(NotFine, match="no search copy is live"):
+    assert "nothing to compare" in nightly.compare_live(x.settings, y.database)
+    with admin(x.settings, y.database) as con:
+        con.execute("INSERT INTO index_build (name, search_model, made_from) VALUES ('try', 'm', 'x')")
+    with pytest.raises(NotFine, match="none is live"):
         nightly.compare_live(x.settings, y.database)
+
+
+def test_the_names_of_towns_are_counted_for_the_library_and_skipped_for_a_firm(x):
+    assert "no list of towns" in nightly.refresh_names(x.settings, x.database)
 
 
 def test_the_keys_of_every_database_are_loaded_with_one_command(x, monkeypatch, capsys):

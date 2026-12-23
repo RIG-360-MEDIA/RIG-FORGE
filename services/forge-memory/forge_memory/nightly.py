@@ -51,8 +51,18 @@ def compare_live(settings: Settings, database: str) -> str:
     with login(settings, database, "worker", autocommit=True) as con:
         live = con.execute("SELECT id, name FROM index_build WHERE live").fetchone()
         if live is None:
-            raise NotFine("no search copy is live")
+            if con.execute("SELECT EXISTS (SELECT 1 FROM index_build)").fetchone()[0]:
+                raise NotFine("search copies were made, but none is live")
+            return "no search copy was ever made here, so there is nothing to compare"
         return say(compare(con, open_store(con, database, live[1]), live[0]))
+
+
+def refresh_names(settings: Settings, database: str) -> str:
+    """The names that stand in the papers of a place, counted again after new papers came in."""
+    with login(settings, database, "worker", autocommit=True) as con:
+        if con.execute("SELECT to_regprocedure('count_names()')").fetchone()[0] is None:
+            return "a firm's database keeps no list of towns"
+        return f"{con.execute('SELECT count_names()').fetchone()[0]} names counted"
 
 
 def steps(settings: Settings, place: backup.Place, databases: Iterable[str]) -> list[Step]:
@@ -61,11 +71,14 @@ def steps(settings: Settings, place: backup.Place, databases: Iterable[str]) -> 
         gone = backup.prune(place)
         return f"{copy.name} is whole; {len(gone)} old copies removed"
 
+    databases = list(databases)
+
     def log() -> str:
         backup.push_log(settings, place)
         return "the newest changes are in the log folder"
 
-    return [("backup", take), ("change log", log), *((f"search copy of {name}", lambda name=name: compare_live(settings, name)) for name in databases)]
+    return [("backup", take), ("change log", log), *((f"search copy of {name}", lambda name=name: compare_live(settings, name)) for name in databases),
+            *((f"names in the papers of {name}", lambda name=name: refresh_names(settings, name)) for name in databases)]
 
 
 def run(parts: Sequence[Step]) -> list[Line]:
