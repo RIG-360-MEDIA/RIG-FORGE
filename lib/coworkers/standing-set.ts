@@ -8,7 +8,6 @@ import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob, type StartFailure } from './start'
-import { STOPPED_BY_PERSON } from './stop'
 import { canTry, lastTryDay } from './trigger-try'
 import { anyRuleSchema, ruleInWords, type Rule } from './when'
 
@@ -49,7 +48,7 @@ export function nextDates(rule: Rule, x: Pick<Extras, 'endsOn' | 'quiet' | 'time
   return out
 }
 
-interface Full extends StandingRow { createdAt: Date; freshFrom: Date | null; kind: 'job' | 'deadlines'; projectId: string | null; coworkerId: string; modelId: string; rule: unknown; status: string; byHand: string[] }
+interface Full extends StandingRow { createdAt: Date; freshFrom: Date | null; kind: string; projectId: string | null; coworkerId: string; modelId: string; rule: unknown; status: string; byHand: string[] }
 
 // --- running it now ----------------------------------------------------------------------------------------------------
 
@@ -57,7 +56,8 @@ interface Full extends StandingRow { createdAt: Date; freshFrom: Date | null; ki
 export async function runNow(q: Query, who: Person, id: string, now: Date, first = false): Promise<{ ok: true; id: string } | { ok: false; why: StartFailure | 'not-found' | 'already-running' | 'only-by-itself' }> {
   const [s] = await q<Full>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 FOR UPDATE`, id, who.orgId, who.userId)
   if (!s) return { ok: false, why: 'not-found' }
-  if (s.kind === 'deadlines') return { ok: false, why: 'only-by-itself' }
+  // Reminders before a deadline, and a watch: there is no task to run.
+  if (s.kind !== 'job') return { ok: false, why: 'only-by-itself' }
   if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 AND "status" = ANY($3::text[]) LIMIT 1`, who.orgId, id, OPEN)).length > 0) return { ok: false, why: 'already-running' }
   const r = await startJob(q, who, { goal: s.goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, turn: { scheduleId: s.id, dueAt: now } }, now)
   if (!r.ok) return r
@@ -73,7 +73,7 @@ export const editSchema = z.strictObject({
   ...extrasSchema.shape,
 }).partial()
 export type Edit = z.infer<typeof editSchema>
-export type EditResult = { ok: true; when: string; next: Date[]; /** What the person set by hand, so the proposal left it alone. */ leftAlone: string[] } | { ok: false; why: 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'only-its-time' }
+export type EditResult = { ok: true; when: string; next: Date[]; /** What the person set by hand, so the proposal left it alone. */ leftAlone: string[] } | { ok: false; why: 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'only-its-time' | 'is-a-watch' }
 
 /**
  * The person's own change is the yes. A proposal of a coworker, once the person took it, never overwrites a field the
@@ -82,6 +82,8 @@ export type EditResult = { ok: true; when: string; next: Date[]; /** What the pe
 export async function editSchedule(q: Query, who: Person, id: string, wanted: Edit, now: Date, by: 'person' | 'proposal' = 'person'): Promise<EditResult> {
   const [s] = await q<Full>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" <> 'ended' FOR UPDATE`, id, who.orgId, who.userId)
   if (!s) return { ok: false, why: 'not-found' }
+  // What it looks at and how often belong together: it is removed and made again.
+  if (s.kind !== 'job' && s.kind !== 'deadlines') return { ok: false, why: 'is-a-watch' }
   const leftAlone = by === 'proposal' ? Object.keys(wanted).filter((k) => s.byHand.includes(k)) : []
   const e = Object.fromEntries(Object.entries(wanted).filter(([k, v]) => v !== undefined && !leftAlone.includes(k))) as Edit
   if (s.kind === 'deadlines' && (e.goal !== undefined || e.coworkerId !== undefined || e.onlyIf)) return { ok: false, why: 'only-its-time' }
@@ -99,7 +101,7 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
   const fresh = e.goal !== undefined || e.coworkerId !== undefined || e.modelId !== undefined
   await q(
     `UPDATE "CoworkerSchedule" SET "goal" = $2, "rule" = $3::jsonb, "coworkerId" = $4, "modelId" = $5, "projectId" = $6, "needsComputer" = COALESCE($7::boolean, "needsComputer"),
-       "nextAt" = CASE WHEN "status" = 'on' THEN $8::timestamptz ELSE "nextAt" END, "dueAt" = NULL, "faults" = 0, "freshFrom" = CASE WHEN $9::boolean THEN $10::timestamptz ELSE "freshFrom" END,
+       "nextAt" = CASE WHEN "status" = 'on' THEN $8::timestamptz ELSE "nextAt" END, "dueAt" = NULL, "faults" = 0, "retries" = 0, "badRuns" = CASE WHEN $9::boolean THEN 0 ELSE "badRuns" END, "freshFrom" = CASE WHEN $9::boolean THEN $10::timestamptz ELSE "freshFrom" END,
        "byHand" = CASE WHEN $11::boolean THEN ARRAY(SELECT DISTINCT unnest("byHand" || $12::text[]) ORDER BY 1) ELSE "byHand" END WHERE "id" = $1`,
     id, e.goal ?? s.goal, JSON.stringify(rule), e.coworkerId ?? s.coworkerId, e.modelId ?? s.modelId, e.projectId !== undefined ? e.projectId : s.projectId, e.needsComputer ?? null,
     next.toISOString(), fresh, now.toISOString(), by === 'person', Object.keys(e))
@@ -121,12 +123,13 @@ const UNREAD_LIMIT = 5
 /** Five results within a morning are not five that nobody wants. */
 const UNREAD_FOR_MS = 3 * 86_400_000
 /** Its last results, those that rang the bell, were never looked at. */
+/** A run that broke has no result to read, and the same fault rings only once: such runs are not counted here. */
 export async function neverRead(q: Query, s: { id: string; organizationId: string; userId: string; freshFrom?: Date | null }, now: Date): Promise<boolean> {
   const rows = await q<{ seen: boolean; at: Date }>(
     `SELECT j."createdAt" AS "at", (j."seenAt" IS NOT NULL OR EXISTS (SELECT 1 FROM "Notification" n WHERE n."organizationId" = $1 AND n."userId" = $3 AND n."linkTo" = '/dashboard/coworkers?job=' || j."id" AND n."read")
-        OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'person') OR j."statusReason" IS NOT DISTINCT FROM $5) AS "seen"
-     FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."scheduleId" = $2 AND j."parentJobId" IS NULL AND j."status" IN ('done','stopped','failed') AND j."outcome" IS DISTINCT FROM 'nothing-new'
-       AND j."createdAt" > COALESCE($4::timestamptz, '-infinity') ORDER BY j."createdAt" DESC, j."id" DESC LIMIT ${UNREAD_LIMIT}`, s.organizationId, s.id, s.userId, s.freshFrom?.toISOString() ?? null, STOPPED_BY_PERSON)
+        OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'person')) AS "seen"
+     FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."scheduleId" = $2 AND j."parentJobId" IS NULL AND j."status" = 'done' AND j."outcome" IS DISTINCT FROM 'nothing-new'
+       AND j."createdAt" > COALESCE($4::timestamptz, '-infinity') ORDER BY j."createdAt" DESC, j."id" DESC LIMIT ${UNREAD_LIMIT}`, s.organizationId, s.id, s.userId, s.freshFrom?.toISOString() ?? null)
   return rows.length === UNREAD_LIMIT && rows.every((r) => !r.seen) && now.getTime() - rows.at(-1)!.at.getTime() >= UNREAD_FOR_MS
 }
 

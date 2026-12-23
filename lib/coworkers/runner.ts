@@ -11,6 +11,7 @@ import { runEngine, type Brought, type EngineInput, type EngineResult, type Engi
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
 import { JOB_FAMILY, lockAbove, lockTree } from './job-family'
+import { withSources } from './kept'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { offNow } from './model-hours'
@@ -22,6 +23,7 @@ import { withFixedReads } from './fixed-reads'
 import { keepOutcome } from './standing-outcome'
 import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
+import { withOpenParts } from './turns'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
@@ -57,9 +59,11 @@ export interface RunnerConfig {
   notify?: (q: Query, job: Pick<Job, 'id' | 'organizationId' | 'userId' | 'coworkerId' | 'goal' | 'scheduleId' | 'createdAt'>, what: 'done' | 'failed' | 'needs-a-yes', now: Date) => Promise<void>
   /** How often a running job is looked at for the person's Stop. */
   watchMs?: number
+  /** One look by a fresh reader at finished work (see fresh-look.ts). Needs the tool review.look. */
+  review?: boolean
 }
 
-type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 /** Runs in a row that brought nothing: no step, no answer of the model, no message. A talk of months has many runs, and each of them brings something. */
@@ -210,7 +214,7 @@ export class Runner {
     }, new Date(this.now())))
     const input: EngineInput = {
       ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
-      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null,
+      goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null, review: this.cfg.review && job.review && !job.parentJobId,
       more: methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
@@ -303,9 +307,12 @@ export class Runner {
       }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        const { answer, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
-        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
-        if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, new Date(this.now()), answer)
+        const at = new Date(this.now())
+        const { answer: own, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
+        const sourced = mine.parentJobId ? own : await withSources(q, mine.organizationId, mine.id, own)
+        const answer = mine.parentJobId ? sourced : await withOpenParts(q, mine, sourced, at)
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, at)
+        if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, at, answer, answer !== sourced)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         await q(`UPDATE "CoworkerJob" SET "shownBy" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, r.state === 'done' && r.shownBy ? JSON.stringify(r.shownBy) : null)
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)

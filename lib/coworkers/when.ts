@@ -15,12 +15,18 @@ export type TimedRule = z.infer<typeof ruleSchema>
 /** Not at a time but when something new stands in Forge. Only a person sets this, on the page. */
 export const anyRuleSchema = z.discriminatedUnion('every', [...ruleSchema.options, z.strictObject({ every: z.literal('happening') })])
 export type Rule = z.infer<typeof anyRuleSchema>
+/** How often something is looked at: also more than once a day, never only once. */
+export const lookSchema = z.discriminatedUnion('every', [z.strictObject({ every: z.literal('hours'), hours: z.number().int().min(1).max(12) }), ruleSchema.options[1], ruleSchema.options[2], ruleSchema.options[3]])
+export type LookRule = z.infer<typeof lookSchema>
+export const nextLook = (r: LookRule, after: Date): Date => (r.every === 'hours' ? new Date(after.getTime() + r.hours * 3_600_000) : nextTime(r, after)!)
+export const lookInWords = (r: LookRule): string => (r.every === 'hours' ? (r.hours === 1 ? 'Every hour' : `Every ${r.hours} hours`) : ruleInWords(r))
 
 const OFFSET = 330 * 60_000
 const DAY = 86_400_000
 /** How often Forge looks whether something new is there. */
 export const LOOK_EVERY_MS = 5 * 60_000
 export const NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 /** Whole days since 1970 in India. */
 const dayOf = (ms: number): number => Math.floor((ms + OFFSET) / DAY)
 const weekday = (day: number): number => ((((day + 3) % 7) + 7) % 7) + 1
@@ -28,7 +34,12 @@ const weekday = (day: number): number => ((((day + 3) % 7) + 7) % 7) + 1
 const weekNo = (day: number): number => Math.floor((day + 3) / 7)
 /** Every second week, counted from the week of `from`. */
 const itsWeek = (r: Extract<Rule, { every: 'week' }>, day: number): boolean => r.weeks !== 2 || (weekNo(day) - (r.from ? weekNo(Date.parse(r.from) / DAY) : 0)) % 2 === 0
+/** 1 is Monday, in India. */
+export const weekdayOf = (d: Date): number => weekday(dayOf(d.getTime()))
 export const indiaDate = (ms: number): string => new Date(ms + OFFSET).toISOString().slice(0, 10)
+
+/** "23 December 2026", in India. */
+export const dayInWords = (d: Date): string => { const [y, m, day] = indiaDate(d.getTime()).split('-').map(Number) as [number, number, number]; return `${day} ${MONTHS[m - 1]} ${y}` }
 
 /** The first time after `after`, or null when there is none left. */
 export function nextTime(r: Rule, after: Date): Date | null {

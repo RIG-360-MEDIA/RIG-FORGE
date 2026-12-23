@@ -35,11 +35,12 @@ const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().m
 /** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
 const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
   ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf]) })
-/** What somebody changed since the coworker's own change, or null. */
+/** What somebody changed since the coworker's own change, or null. A watch only says that it was on. */
 function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   if (!s) return 'it is not there any more.'
   const [was, is] = [still as Partial<ReturnType<typeof asItIs>>, asItIs(s)]
   if (is.status !== was.status) return is.status === 'on' ? 'it is switched on already.' : is.status === 'paused' ? 'it stands still already.' : 'it has ended.'
+  if (was.task === undefined) return null
   if (is.task !== was.task) return `its task is now "${is.task.slice(0, 120)}".`
   if (is.when !== was.when) return `it now runs ${is.when.slice(0, 1).toLowerCase()}${is.when.slice(1)}.`
   return is.rest === was.rest ? null : 'its settings were changed.'

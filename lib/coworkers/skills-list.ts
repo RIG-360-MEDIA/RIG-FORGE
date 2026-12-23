@@ -196,16 +196,14 @@ const WRITTEN: readonly Written[] = [
 6. Leave marked spaces where a drawing or picture belongs and list which ones to add.`,
   },
   {
-    id: 'k18', name: 'Watch government notices', useWhen: 'You want to know when an authority changes a rule', coworker: 'w01', uses: ['web.read', 'web.search', 'knowledge.search', 'schedules.create'],
+    id: 'k18', name: 'Watch government notices', useWhen: 'You want to know when an authority changes a rule', coworker: 'w01', uses: ['watch.page', 'watch.news', 'web.read', 'web.search', 'web.check'],
     check: 'Every notice in your answer has a number or title, a date and the address of its page. Say which pages you read and which did not open.',
-    steps: `1. Which authority and which pages? If you were not told, look in company knowledge, then ask once. Use only the authority's own website. News and blogs may point you there but are not proof.
-2. Open the notices page. Compare with your notes from the last run: only what is not in them is new. On the first run, take the last thirty days and say so.
-3. For each new one: date, number, title, address of the page. Read it.
-4. Say in two lines what changes, from which date, and for which kind of plot or building. Quote the one line that matters most.
-5. Keep for the next run: the number and date of the newest notice you saw on each page.
-6. Nothing new: one line that says so.
-7. If a page does not open or looks different, say that. Never report "nothing new" when you could not read it.
-8. If the person wants this to go on by itself, offer a repeating job. It only reads.`,
+    steps: `1. Use only the authority's own website. News and blogs may point you there but are not proof.
+2. To be told of new notices from now on: open the notices page once, then use watch__page on it, with the words that matter if the person named some. Forge looks by itself and calls you when something is new. Do not make a repeating job that only looks.
+3. When you are asked what is new: use watch__news. If nobody watches the page yet, read it and list the newest notices: date, number, title, address.
+4. Read each new one. Say in two lines what changes, from which date, and for which kind of plot or building.
+5. Quote the one line that matters most, and prove dates and figures with web__check.
+6. Nothing new: one line that says so. If the page did not open, asked to sign in or said it does not work, say that. Never report "nothing new" when you could not read it.`,
   },
   {
     id: 'k19', name: 'Office document in house style', useWhen: 'A text must become a proper office document', coworker: 'w05', uses: ['files.read', 'docs.word', 'docs.pdf', 'knowledge.search'],

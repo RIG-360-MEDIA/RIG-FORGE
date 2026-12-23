@@ -37,7 +37,7 @@ type Why = 'failed-twice' | 'after-some-runs'
 const RUNS = `SELECT j."id", j."status", j."statusReason", j."outcome", j."answer", j."createdAt" AS "at", j."sawOutsideText", j."label",
     (SELECT count(*)::int FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."tool" NOT IN ('plan','standing')) AS "steps",
     ARRAY(SELECT DISTINCT a."tool" || '.' || a."action" || ': ' || left(COALESCE(a."reason", a."status"), 100) FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."status" IN ('failed','refused') ORDER BY 1 LIMIT 5) AS "faults"
-  FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."scheduleId" = $2 AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped')
+  FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."scheduleId" = $2 AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') AND j."outcome" IS DISTINCT FROM 'tried-again'
     AND j."createdAt" > COALESCE((SELECT "freshFrom" FROM "CoworkerSchedule" WHERE "id" = $2 AND "organizationId" = $1), '-infinity') ORDER BY j."createdAt" DESC, j."id" DESC LIMIT ${LOOK_AT}`
 
 /** Our own service was away or broke: other words would not help. */
@@ -75,10 +75,10 @@ export async function lookOver(db: CoworkerDb, now: Date, stillHere?: (q: Query,
 
 /** Its last two runs ended badly, and it was not looked at since it last did well. */
 const FAILED = `SELECT s."id", s."organizationId" FROM "CoworkerSchedule" s WHERE s."status" = 'on' AND s."kind" = 'job' AND $1::timestamptz IS NOT NULL AND (s."mendedAt" IS NULL OR s."mendedAt" < GREATEST(s."lastGoodAt", s."freshFrom"))
-  AND (SELECT count(*) FROM (SELECT j."status" FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') ORDER BY j."createdAt" DESC, j."id" DESC LIMIT 2) x WHERE x."status" IN ('failed','stopped')) = 2 ORDER BY s."id" LIMIT 200`
+  AND (SELECT count(*) FROM (SELECT j."status" FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') AND j."outcome" IS DISTINCT FROM 'tried-again' ORDER BY j."createdAt" DESC, j."id" DESC LIMIT 2) x WHERE x."status" IN ('failed','stopped')) = 2 ORDER BY s."id" LIMIT 200`
 /** Not looked at in this wording yet; one for each person, and none for a person who had such a job within the day. */
 const SOME_RUNS = `SELECT DISTINCT ON (s."organizationId", s."userId") s."id", s."organizationId" FROM "CoworkerSchedule" s WHERE s."status" = 'on' AND s."kind" = 'job' AND (s."lookedAt" IS NULL OR s."lookedAt" < s."freshFrom")
-  AND (SELECT count(*) FROM (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') AND j."createdAt" > COALESCE(s."freshFrom", '-infinity') LIMIT ${RUNS_FIRST}) x) = ${RUNS_FIRST}
+  AND (SELECT count(*) FROM (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') AND j."outcome" IS DISTINCT FROM 'tried-again' AND j."createdAt" > COALESCE(s."freshFrom", '-infinity') LIMIT ${RUNS_FIRST}) x) = ${RUNS_FIRST}
   AND NOT EXISTS (SELECT 1 FROM "CoworkerJob" o WHERE o."organizationId" = s."organizationId" AND o."userId" = s."userId" AND o."standing"->>'kind' = 'wording' AND o."createdAt" > $1::timestamptz - make_interval(secs => ${A_DAY / 1000})) ORDER BY s."organizationId", s."userId", s."createdAt", s."id" LIMIT 500`
 
 async function one(q: Query, orgId: string, id: string, why: Why, now: Date, stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<boolean> {

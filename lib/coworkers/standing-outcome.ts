@@ -19,9 +19,9 @@ export function outcomeOf(j: Ended): Outcome | null {
   return j.outcome === 'partly' || j.outcome === 'nothing-new' ? j.outcome : 'worked'
 }
 
-/** Call when a job ends as done. `left`: something was asked and is not done, by its own word or by its plan. */
-export async function keepOutcome(q: Query, job: Parameters<typeof handOver>[1] & { userId: string }, left: boolean, now: Date, answer = ''): Promise<void> {
-  const { outcome, goalMet } = await handOver(q, job, left, now, answer)
+/** Call when a job ends as done. `left`: something was asked and is not done, by its own word or by its plan. `unread`: a page of an earlier run is still not read. */
+export async function keepOutcome(q: Query, job: Parameters<typeof handOver>[1] & { userId: string }, left: boolean, now: Date, answer = '', unread = false): Promise<void> {
+  const { outcome, goalMet } = await handOver(q, job, left, now, answer, unread)
   await q(`UPDATE "CoworkerJob" SET "outcome" = $3 WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, outcome)
   if (!goalMet || !job.scheduleId) return
   // Only the person ends a standing task. The coworker's word goes on a card.
@@ -29,10 +29,13 @@ export async function keepOutcome(q: Query, job: Parameters<typeof handOver>[1] 
   if (s?.doneWhen) await makeOffer(q, { orgId: job.organizationId, userId: job.userId }, { kind: 'goal-met', jobId: job.id, scheduleId: job.scheduleId, source: job.scheduleId, coworkerId: job.coworkerId, title: `Is this done? ${s.doneWhen}`, why: goalMet, body: {}, fromOutside: job.sawOutsideText, label: job.label }, now)
 }
 
-/** The last runs that say something, newest first, since the person last turned it on or changed it. */
+/**
+ * Not counted: a run with `tried-again`. It broke before it did anything and the same turn was started once more within
+ * minutes (`turns.ts`), so it is no bad day of its own, and nobody has to read it.
+ * The last runs that say something, newest first, since the person last turned it on or changed it. */
 export async function lastOutcomes(q: Query, orgId: string, scheduleId: string, many: number): Promise<Outcome[]> {
   const rows = await q<Ended>(
-    `SELECT "status","statusReason","outcome" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 AND "parentJobId" IS NULL AND NOT ("status" = 'stopped' AND "statusReason" IS NOT DISTINCT FROM $3)
+    `SELECT "status","statusReason","outcome" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 AND "parentJobId" IS NULL AND "outcome" IS DISTINCT FROM 'tried-again' AND NOT ("status" = 'stopped' AND "statusReason" IS NOT DISTINCT FROM $3)
        AND "createdAt" > COALESCE((SELECT "freshFrom" FROM "CoworkerSchedule" WHERE "id" = $2 AND "organizationId" = $1), '-infinity') ORDER BY "createdAt" DESC, "id" DESC LIMIT $4::int`,
     orgId, scheduleId, STOPPED_BY_PERSON, many)
   return rows.map(outcomeOf).filter((o) => o !== null)

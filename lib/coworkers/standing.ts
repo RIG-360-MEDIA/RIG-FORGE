@@ -123,11 +123,12 @@ export interface HandOn { notes?: string; nothingNew?: boolean; goalMet?: string
 /**
  * May this run be quiet? The coworker says that nothing is new, the program checks it: not when a step failed and was
  * never made good, something waits for a yes, something was changed or sent, a card was made, or a part is not done.
+ * The look of a second reader is no step of the work.
  */
 export async function mayBeQuiet(q: Query, orgId: string, jobId: string): Promise<boolean> {
   const [r] = await q<{ loud: boolean }>(
     `WITH RECURSIVE family AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN family f ON c."parentJobId" = f."id" WHERE c."organizationId" = $1)
-     SELECT (EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND (
+     SELECT (EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" <> 'review' AND (
          a."status" IN ('waiting','approved','running','unsure') OR (a."status" = 'done' AND a."risk" IN ('C','S','X'))
          OR (a."status" NOT IN ('done','waiting','approved','running','unsure') AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" = a."jobId" AND b."tool" = a."tool" AND b."action" = a."action" AND b."status" = 'done' AND b."createdAt" >= a."createdAt"))))
        OR EXISTS (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM family) AND j."id" <> $2 AND (j."status" <> 'done' OR j."outcome" = 'partly'))
@@ -144,12 +145,12 @@ export async function nothingNew(q: Query, orgId: string, jobId: string): Promis
 interface Ending { id: string; organizationId: string; scheduleId: string | null; standing: unknown; handOn: unknown; coworkerId: string; sawOutsideText: boolean; label: number; mode: JobMode | null }
 
 /** When a run ended as done: its notes become the schedule's, and it is known how it went. */
-export async function handOver(q: Query, job: Ending, left: boolean, now: Date, answer = ''): Promise<{ outcome: 'worked' | 'partly' | 'nothing-new'; goalMet: string | null }> {
+export async function handOver(q: Query, job: Ending, left: boolean, now: Date, answer = '', unread = false): Promise<{ outcome: 'worked' | 'partly' | 'nothing-new'; goalMet: string | null }> {
   const h = (job.handOn ?? {}) as HandOn
   const told = job.standing as Told | null
   // While it only writes what it would do, a thing with its number decides, not the coworker's word.
   const quiet = told?.kind === 'run' && told.trying ? !namesAThing(answer, told.things?.length ?? 0) : h.nothingNew === true || job.mode === 'look'
-  const outcome = left ? 'partly' as const : job.scheduleId && quiet && (await mayBeQuiet(q, job.organizationId, job.id)) ? 'nothing-new' as const : 'worked' as const
+  const outcome = left ? 'partly' as const : job.scheduleId && quiet && !unread && (await mayBeQuiet(q, job.organizationId, job.id)) ? 'nothing-new' as const : 'worked' as const
   if (!job.scheduleId) return { outcome, goalMet: null }
   if (h.notes !== undefined && told?.kind === 'run') await keepNotes(q, job, h.notes, told.notesNo, now)
   if (!left) await q(`UPDATE "CoworkerSchedule" SET "lastGoodAt" = GREATEST("lastGoodAt", $3::timestamptz) WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.scheduleId, told?.kind === 'run' ? told.started : now.toISOString())

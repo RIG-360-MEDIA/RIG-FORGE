@@ -69,6 +69,18 @@ test('several workers at once: set aside once, told once', { skip }, async () =>
   assert.equal((await bells(asha)).length, 1)
 })
 
+test('two workers meet the same broken job at the same moment: counted once, told once', { skip }, async () => {
+  const weak = await make(asha, 'Weak one', '09:45')
+  now = Date.parse('2026-12-22T04:35:00Z')
+  await t.q(`UPDATE "CoworkerSchedule" SET "faults" = 1 WHERE "id" = $1`, weak)
+  // The first worker has let go of the row and not yet set it aside. The second one takes it, breaks too, and is quicker.
+  const slow = shaky('Weak one', 9)
+  let turn = 0
+  const late: CoworkerDb = { tx: async (fn) => { if (++turn === 2) await schedules({ db: shaky('Weak one', 9) }).startDue(); return slow.tx(fn) } }
+  await schedules({ db: late }).startDue()
+  assert.deepEqual([(await row(weak)).faults, (await row(weak)).status, (await bells(asha)).length], [2, 'on', 0])
+})
+
 test('the owner still sees the whole list, can remove the broken one, and cannot turn it on as it is', { skip }, async () => {
   const [broken, good] = [await make(asha, 'Broken one'), await make(asha, 'Good one')]
   await spoil(broken)

@@ -94,3 +94,9 @@ test('a reminder, a card on the board or a learned document is not a file, a mee
     assert.equal(kindOf('Schedule the reminder for Friday')!.holds(step), step === remind)
   }
 })
+
+test('a watch is shown by the step that made it, and shows nothing else', () => {
+  const ran = [{ gateName: 'watch.page', risk: 'C' as const, state: 'done', about: 'http://a.example/list' }]
+  for (const ok of ['I have set up a reminder that looks at the page each day.', 'I set up the watch, so you will be told about new events.']) assert.deepEqual(falseClaims(ok, ran), [], ok)
+  for (const no of ['I have added the event to your calendar.', 'I have updated the due date.', 'I have made the report.']) assert.equal(falseClaims(no, ran).length, 1, no)
+})

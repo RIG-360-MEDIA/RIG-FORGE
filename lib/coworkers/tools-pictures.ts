@@ -22,7 +22,7 @@ export function pictureTools(cfg: PictureToolsConfig): ToolDef[] {
     actions: {
       look: defineAction({
         returns: all({ seen: T }),
-        risk: 'R', describe: 'Look at an attached picture (png or jpg), such as a part of the person’s screen, and answer one question about it.',
+        asksModel: true, risk: 'R', describe: 'Look at an attached picture (png or jpg), such as a part of the person’s screen, and answer one question about it.',
         args: z.strictObject({ file: z.string().max(60).describe('A file id'), question: z.string().trim().min(1).max(2000) }),
         summary: () => 'Look at a picture',
         run: async (a, ctx) => {

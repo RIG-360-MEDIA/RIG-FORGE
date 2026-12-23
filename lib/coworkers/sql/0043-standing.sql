@@ -1,6 +1,9 @@
 -- Work that goes on by itself: how each run ended, its own notes, goals, dates and pace. Safe to run again.
 -- A job can run to its end and still not have done the work. Written when it ends, by the program.
-ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "outcome" text CHECK ("outcome" IN ('worked','partly','nothing-new'));
+ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "outcome" text;
+ALTER TABLE "CoworkerJob" DROP CONSTRAINT IF EXISTS "CoworkerJob_outcome_check";
+-- tried-again: it broke before it did anything, and the same turn was started once more.
+ALTER TABLE "CoworkerJob" ADD CONSTRAINT "CoworkerJob_outcome_check" CHECK ("outcome" IN ('worked','partly','nothing-new','tried-again'));
 -- Runs before this do not count any more: the person turned it on again or changed it.
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "freshFrom" timestamptz;
 
