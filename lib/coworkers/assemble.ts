@@ -4,16 +4,19 @@ import { wipeOldPictures } from './files'
 import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
+import { KeptPages } from './kept'
 import { CommandSender } from './link'
 import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
 import { Office } from './office'
 import { Notes } from './notes'
 import { bell } from './notify'
+import type { PdfReader } from './open-page'
 import { Mates } from './mates'
 import { allows, defOf, mayAsk, nameOf } from './people'
 import { describePlugin } from './plugin-client'
 import { Plugins } from './plugins'
 import { FairQueue } from './queue'
+import type { AskReader } from './reader'
 import { Runner } from './runner'
 import { Schedules } from './schedules'
 import { socialDoor } from './social'
@@ -75,8 +78,11 @@ export function assemble(p: WorkerParts): Crew {
   const plugins = new Plugins({ db })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const look: Parameters<typeof pictureTools>[0]['look'] = (ctx, ask) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), `look:${ctx.actionId}`, ask)
+  const ask: AskReader = (ctx, key, question) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, Date.now()), key, question, undefined, ctx.signal)
+  const kept = new KeptPages({ db })
+  const readPdf: PdfReader = async (bytes, signal) => { const r = await office.open({ do: 'read', type: 'pdf', bytes }, signal); return r.ok ? { ok: true, text: String(r.value.text ?? ''), notes: Array.isArray(r.value.notes) ? r.value.notes.map(String) : [] } : r }
   const registry = new ToolRegistry([
-    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
+    ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask }), ...browserTools(sender, p.forgeHosts), ...appTools(sender),
     ...fileTools({ db, office }), ...pcTools({ db, sender }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db), ...addedTools({ plugins, fetcher: p.fetcher }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf), planTool(db), personTool(), ...resultTools(db),
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
@@ -91,7 +97,7 @@ export function assemble(p: WorkerParts): Crew {
   }
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
-    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
+    db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await kept.clean() }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }

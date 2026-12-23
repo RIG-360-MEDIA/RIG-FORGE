@@ -13,10 +13,14 @@ export type Rule = z.infer<typeof ruleSchema>
 const OFFSET = 330 * 60_000
 const DAY = 86_400_000
 export const NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 /** Whole days since 1970 in India. */
 const dayOf = (ms: number): number => Math.floor((ms + OFFSET) / DAY)
 const weekday = (day: number): number => ((((day + 3) % 7) + 7) % 7) + 1
 export const indiaDate = (ms: number): string => new Date(ms + OFFSET).toISOString().slice(0, 10)
+
+/** "23 December 2026", in India. */
+export const dayInWords = (d: Date): string => { const [y, m, day] = indiaDate(d.getTime()).split('-').map(Number) as [number, number, number]; return `${day} ${MONTHS[m - 1]} ${y}` }
 
 /** The first time after `after`, or null when there is none left. */
 export function nextTime(r: Rule, after: Date): Date | null {

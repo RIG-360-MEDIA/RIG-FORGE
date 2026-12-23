@@ -87,6 +87,8 @@ export interface ActionDef<A = unknown> {
 export interface ToolDef {
   id: string
   name: string
+  /** One line for a coworker that has it put away: what it is for. */
+  about?: string
   /** There is one browser window or one PC behind it, so even its reads go one after the other. */
   oneAtATime?: boolean
   actions: Readonly<Record<string, ActionDef<never>>>

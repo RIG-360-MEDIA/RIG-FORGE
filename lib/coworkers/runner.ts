@@ -10,6 +10,7 @@ import type { CoworkerDb, Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
+import { withSources } from './kept'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
@@ -215,9 +216,10 @@ export class Runner {
       }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.place, new Date(this.now()))
+        const answer = mine.parentJobId ? r.answer : await withSources(q, mine.organizationId, mine.id, r.answer)
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
-        return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, r.answer)
+        return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)
       }
       if (r.state === 'blocked') return this.end(q, mine, 'failed', r.message, null)
       const asksLead = r.state === 'waiting' && r.lead === true

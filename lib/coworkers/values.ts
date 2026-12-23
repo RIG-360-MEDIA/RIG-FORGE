@@ -86,6 +86,10 @@ export function heldBy(claim: string, source: string): boolean {
   return dates && numbers && c.times.every((t) => s.times.includes(t))
 }
 
+/** For whole sentences about one thing: they differ only when both name figures and neither holds the other's. */
+export const agreeOnFigures = (a: string, b: string): boolean => !hasFigures(a) || !hasFigures(b) || heldBy(a, b) || heldBy(b, a)
+const hasFigures = (s: string): boolean => { const v = valuesIn(s); return v.dates.length + v.times.length + v.numbers.length > 0 }
+
 /** The same value, however it is written. Words are compared without capitals, marks and small filling words. */
 export function sameValue(a: string, b: string): boolean {
   const [x, y] = [valuesIn(a), valuesIn(b)]
