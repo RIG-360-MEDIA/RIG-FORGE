@@ -187,7 +187,7 @@ export default function CoworkersDesk() {
           )}
         </footer>
       </section>
-      {look && <FileLook key={look.id} file={look} onClose={() => setLook(null)} />}
+      {look && <FileLook key={look.id} file={look} job={job && !view ? { id: job.id, twin: job.files.some((f) => f.id !== look.id && f.name === look.name) } : null} onSent={forCards.onDone} onClose={() => setLook(null)} />}
     </div>
   )
 }

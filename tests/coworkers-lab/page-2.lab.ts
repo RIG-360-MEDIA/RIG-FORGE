@@ -4,6 +4,7 @@
 import './plain-ok'
 import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
+import { deflateSync } from 'node:zlib'
 
 import type { Page } from '@playwright/test'
 
@@ -214,7 +215,15 @@ test('"I did it myself" ends a card without doing it; the second model is sent o
   assert.deepEqual(sent.map((s) => s.strongModelId ?? null), [null, 'paid'])
 })
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAGCAIAAABxZ0isAAAAFUlEQVR42mNkYPhfz0AEYBxVSF+FABKaBgFMZXyRAAAAAElFTkSuQmCC', 'base64')
+const sumOf = (b: Buffer): number => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1 } return ~c >>> 0 }
+/** A small drawing: walls on white, 640 by 420. */
+function drawing(): Buffer {
+  const [w, h] = [640, 420]
+  const rows = Array.from({ length: h }, (_y, y) => Buffer.from([0, ...Array.from({ length: w }, (_x, x) => ([60, 580].some((v) => Math.abs(x - v) < 5) && y > 50 && y < 370) || ([55, 365, 210].some((v) => Math.abs(y - v) < 5) && x > 55 && x < 585) ? 40 : 250)]))
+  const part = (kind: string, data: Buffer): Buffer => { const body = Buffer.concat([Buffer.from(kind), data]); const n = Buffer.alloc(4); n.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(sumOf(body)); return Buffer.concat([n, body, c]) }
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', deflateSync(Buffer.concat(rows))), part('IEND', Buffer.alloc(0))])
+}
 
 test('files are looked at inside the page: a table, a picture, and one on a yes card before it goes out', { skip, timeout: 400_000 }, async () => {
   app.look = { fit: 'fits', why: '' }
@@ -222,7 +231,7 @@ test('files are looked at inside the page: a table, a picture, and one on a yes 
   const { page } = await app.signIn('ravi')
   await app.open(page)
   await page.getByRole('group', { name: 'Your team' }).getByRole('button', { name: 'Email and calendar' }).click()
-  await page.getByLabel('Files to attach').setInputFiles([{ name: 'fees.csv', mimeType: 'text/csv', buffer: Buffer.from('Item,Fee in lakh,Note\nConcept,4,"Two rounds, no more"\nDrawings,11,=1+1\nसाइट का काम,3,\n') }, { name: 'site.png', mimeType: 'image/png', buffer: PNG }])
+  await page.getByLabel('Files to attach').setInputFiles([{ name: 'fees.csv', mimeType: 'text/csv', buffer: Buffer.from('Item,Fee in lakh,Note\nConcept,4,"Two rounds, no more"\nDrawings,11,=1+1\nसाइट का काम,3,\n') }, { name: 'site.png', mimeType: 'image/png', buffer: drawing() }])
   await page.getByLabel('What should get done?').fill('Send the fee table to sales@doors.example')
   await page.getByRole('button', { name: 'Send message' }).click()
   const card = page.getByRole('region', { name: 'Needs your OK' })
@@ -232,6 +241,15 @@ test('files are looked at inside the page: a table, a picture, and one on a yes 
   await look.getByRole('cell', { name: 'Two rounds, no more' }).waitFor()
   await look.getByRole('cell', { name: 'साइट का काम' }).waitFor()
   await app.shot(page, '20-file-table')
+  // Notes are not lost by one wrong key.
+  await look.getByRole('button', { name: 'Mark', exact: true }).click()
+  await look.getByRole('button', { name: 'Mark B2, 4' }).click()
+  await page.keyboard.type('Should be 5')
+  await app.shot(page, '32-marks-table')
+  page.once('dialog', (d) => void d.dismiss())
+  await page.keyboard.press('Escape')
+  assert.equal(await look.getByLabel(/B2, now/).inputValue(), 'Should be 5')
+  page.once('dialog', (d) => void d.accept())
   await page.keyboard.press('Escape')
   await look.waitFor({ state: 'detached' })
   assert.equal(await card.count(), 1, 'looking is no answer')
@@ -239,8 +257,20 @@ test('files are looked at inside the page: a table, a picture, and one on a yes 
   const picture = page.getByRole('dialog', { name: 'site.png' })
   await picture.getByRole('img', { name: 'site.png' }).waitFor()
   assert.ok(await picture.getByRole('img').evaluate((i: HTMLImageElement) => i.naturalWidth > 0), 'the picture is drawn')
-  await picture.getByRole('button', { name: 'Close' }).click()
+  // Two marks on the drawing, sent as one message.
+  await picture.getByRole('button', { name: 'Mark', exact: true }).click()
+  const canvas = picture.getByRole('button', { name: 'Mark a place on the picture' })
+  const at = (await canvas.boundingBox())!
+  await canvas.click({ position: { x: at.width * 0.1, y: at.height * 0.15 } })
+  await page.keyboard.type('Wrong north arrow')
+  await canvas.click({ position: { x: at.width * 0.5, y: at.height * 0.5 } })
+  await page.keyboard.type('Write 230 mm')
+  await app.shot(page, '31-marks')
+  await picture.getByRole('button', { name: 'Send 2 notes' }).click()
   await picture.waitFor({ state: 'detached' })
+  const said = page.getByLabel('Conversation').getByText('Notes on site.png:')
+  await said.waitFor()
+  assert.match(await said.innerText(), /1\. On the picture, top left \(10% from the left, 15% from the top\): Wrong north arrow\n2\. On the picture, middle \(50% from the left, 50% from the top\): Write 230 mm/)
   assert.deepEqual(app.problems, [])
 })
 
@@ -256,7 +286,7 @@ test('what needs the person is in one list, from every job; what was remembered 
   await page.getByRole('button', { name: 'Send message' }).click()
   await page.getByRole('region', { name: 'Needs your OK' }).waitFor()
   await page.waitForFunction(() => document.title === '(2) Coworkers')
-  await page.getByRole('navigation', { name: 'Jobs' }).getByRole('button', { name: /Needs you/ }).click()
+  await page.getByRole('navigation', { name: 'Jobs' }).getByRole('button', { name: /^Needs you \d/ }).click()
   const list = page.getByRole('region', { name: 'What needs you' })
   await list.getByRole('region', { name: 'Has a question' }).waitFor()
   assert.equal(await list.getByRole('region', { name: 'Needs your OK' }).count(), 1)
@@ -385,6 +415,7 @@ async function tabTo(page: Page, name: RegExp, most = 80): Promise<void> {
 
 test('with the keyboard alone: start a job, answer its question, refuse a card with a reason, open and close the settings', { skip, timeout: 300_000 }, async () => {
   app.look = { fit: 'fits', why: '' }
+  await app.t.q(`DELETE FROM "CoworkerRule"`) // from the case before: here the card comes to this person
   app.play = ({ turn, all }) => (turn === 0 ? { use: [['person.ask', { questions: [{ question: 'Which door?', choices: ['The front door', 'The back door'] }] }]] } : turn === 1 ? { use: [['mail.send', LETTER]] } : /the size is wrong/.test(all) ? 'I will ask for the size first.' : 'Not heard.')
   const { page } = await app.signIn('asha')
   await app.open(page)

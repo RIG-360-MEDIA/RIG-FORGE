@@ -29,7 +29,7 @@ export async function editSchedule(q: Query, who: Person, id: string, e: Edit, n
   // A paused one stays paused: changing it is not the same as turning it on.
   await q(
     `UPDATE "CoworkerSchedule" SET "goal" = $2, "rule" = $3::jsonb, "coworkerId" = $4, "modelId" = $5, "projectId" = $6, "needsComputer" = COALESCE($7::boolean, "needsComputer"),
-       "nextAt" = CASE WHEN "status" = 'on' THEN $8::timestamptz ELSE "nextAt" END, "dueAt" = NULL, "faults" = 0 WHERE "id" = $1`,
+       "nextAt" = CASE WHEN "status" = 'on' THEN $8::timestamptz ELSE "nextAt" END, "dueAt" = NULL WHERE "id" = $1`,
     id, e.goal ?? s.goal, JSON.stringify(rule), e.coworkerId ?? s.coworkerId, e.modelId ?? s.modelId, e.projectId !== undefined ? e.projectId : s.projectId, e.needsComputer ?? null, next.toISOString())
   await appendRecord(q, { orgId: who.orgId, event: 'schedule-changed', jobId: null, actorId: who.userId, summary: `${ruleInWords(rule)}: ${cutText((e.goal ?? s.goal).replace(/\s+/g, ' '), 200)}` }, now)
   return { ok: true, when: ruleInWords(rule) }

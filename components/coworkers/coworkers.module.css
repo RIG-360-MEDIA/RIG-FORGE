@@ -1,13 +1,13 @@
 /* The Coworkers page only. Light first; Forge's .dark on <html> swaps it. */
 .page {
-  --side: #fdfdfc; --panel: #fdfdfc; --ink: #141413; --soft: rgba(20, 20, 19, 0.62); --faint: rgba(20, 20, 19, 0.56);
+  --side: #fdfdfc; --panel: #fdfdfc; --ink: #141413; --soft: rgba(20, 20, 19, 0.66); --faint: rgba(20, 20, 19, 0.62);
   --bubble: rgba(20, 20, 19, 0.055); --hover: rgba(20, 20, 19, 0.045); --line: #e6e6e3; --field: #ffffff;
   --mine: #141413; --mine-ink: #ffffff; --card: #ffffff; --shade: 0 1px 2px rgba(20, 20, 19, 0.04), 0 8px 24px rgba(20, 20, 19, 0.05); --eye: #ffffff; --bad: #b3261e; --ring: rgba(20, 20, 19, 0.28); --edge: transparent; --disc: #ffffff; --disc-line: #e6e6e3; --good: #1c7a4c; --good-ink: #ffffff; --warn: #fdf3dc;
   display: grid; grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 56px - 56px); min-height: 26rem;
   background: var(--panel); color: var(--ink); font-size: 15px; line-height: 1.5; letter-spacing: -0.005em;
 }
 :global(.dark) .page {
-  --side: #1b1b1a; --panel: #242423; --ink: #f0f0ee; --soft: rgba(255, 255, 255, 0.64); --faint: rgba(255, 255, 255, 0.56);
+  --side: #1b1b1a; --panel: #242423; --ink: #f0f0ee; --soft: rgba(255, 255, 255, 0.67); --faint: rgba(255, 255, 255, 0.61);
   --bubble: rgba(255, 255, 255, 0.075); --hover: rgba(255, 255, 255, 0.06); --line: rgba(255, 255, 255, 0.1); --field: #1e1e1d;
   --mine: #ecece8; --mine-ink: #161615; --card: #272726; --shade: none; --eye: #1b1b1a; --bad: #ff9a92; --ring: rgba(255, 255, 255, 0.28); --edge: rgba(255, 255, 255, 0.1); --disc: rgba(255, 255, 255, 0.06); --disc-line: transparent; --good: #58c98d; --good-ink: #12291d; --warn: rgba(224, 165, 38, 0.15);
 }
@@ -134,7 +134,7 @@ button.step[aria-expanded='true'] > svg:last-child { transform: rotate(90deg); }
 .warn { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 11px 14px; border-radius: 14px; background: var(--warn); font-size: 14px; }
 .choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 9px 15px; border-radius: 14px; background: var(--bubble); text-align: left; transition: background 0.15s; }
 .choice:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 11%, transparent); }
-.choice[aria-pressed='true'] { background: var(--mine); color: var(--mine-ink); }
+.choice[aria-pressed='true'], .choice[aria-pressed='true']:hover:not(:disabled) { background: var(--mine); color: var(--mine-ink); }
 .choice[aria-pressed='true'] span { color: inherit; }
 .answer { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 3px 4px 3px 15px; border: 1px solid var(--line); border-radius: 999px; }
 .answer:focus-within { border-color: var(--ring); }
@@ -212,3 +212,11 @@ details[open] > .entry svg { transform: rotate(90deg); }
 .outcome[data-outcome='done'] { color: var(--good); }
 .outcome[data-outcome='blocked'], .outcome[data-outcome='not-done'] { color: var(--bad); }
 .outcome[data-outcome='unsure'], .outcome[data-outcome='unknown'] { background: var(--warn); }
+
+/* Numbered marks on a file. */
+.number { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; margin-right: 6px; flex: none; border-radius: 999px; background: var(--mine); color: var(--mine-ink); font-size: 12px; font-weight: 600; line-height: 1; }
+.spot { display: block; width: 100%; min-height: 1.6em; padding: 1px 8px; margin: 0 -8px; border-radius: 8px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+.spot:hover { background: var(--hover); }
+.canvas { position: relative; display: inline-block; cursor: crosshair; border-radius: 12px; }
+.onPicture { position: absolute; margin: 0; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--mine-ink); }
+.notes { max-height: 42%; overflow-y: auto; padding: 14px 20px 18px; border-top: 1px solid var(--line); }

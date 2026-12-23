@@ -198,7 +198,8 @@ test('a choice may carry what follows from it; the answer is the choice itself, 
 })
 
 test('"I did it myself": the coworker never does it, knows it is done, and the record says who did it', { skip }, async () => {
-  const w = await world((h) => (h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : `heard: ${h.last}`))
+  const heard: string[] = []
+  const w = await world((h) => { heard.push(h.last); return h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : 'end' })
   const j = await w.job('do it')
   await w.drain()
   const [c] = (await seen(w, j.jobId)).waiting
@@ -209,7 +210,7 @@ test('"I did it myself": the coworker never does it, knows it is done, and the r
   assert.equal((await w.s.yes('firm-a', 'asha', [c!.id])).ok, false, 'no yes any more')
   await w.main.wakeAfterAnswer('firm-a', c!.id); await w.drain()
   const v = await seen(w, j.jobId)
-  assert.match(texts(v, 'coworker').at(-1)!, /did this themselves.*"by phone"/)
+  assert.ok(heard.some((h) => /did this themselves\. Do not do it again.*"by phone"/.test(h)), 'the coworker hears it, with the words')
   assert.deepEqual([v.steps[0]!.status, v.steps[0]!.reason], ['rejected', 'done-by-person'])
   assert.equal(w.s.world.effects.length, 0, 'nothing was sent')
   const { lines } = await recordOf(t.db, ASHA, { firm: false })
