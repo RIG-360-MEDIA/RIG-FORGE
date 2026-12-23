@@ -7,6 +7,7 @@ import type { Given } from './mcp'
 import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
 import { all, ANY, list, T } from './gives'
 import type { WithKey } from './sign-in-run'
+import { closedFor } from './rights'
 import { openedFor } from './to-open'
 import { defineAction, NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
 
@@ -55,8 +56,13 @@ const KEY_FAULTS: readonly string[] = ['key-refused', 'key-cannot-be-opened', 'a
 
 export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: PluginFetcher; withKey?: WithKey }): ToolDef[] {
   const withKey: WithKey = o.withKey ?? ((p, call) => call(p))
+  /** Without the ones an admin closed for this person. */
+  const usable = async (c: ToolContext): Promise<Plugin[]> => {
+    const closed = await o.db.tx((q) => closedFor(q, c))
+    return (await o.plugins.usable(c.orgId)).filter((p) => p.kind !== 'social' && !closed.includes(`added:${p.id}`))
+  }
   const pick = async (a: Use, c: ToolContext, risk: 'R' | 'C' | 'S' | 'X'): Promise<{ p: Plugin; action: PluginAction }> => {
-    const p = (await o.plugins.usable(c.orgId)).find((x) => x.id === a.tool.id && x.kind !== 'social')
+    const p = (await usable(c)).find((x) => x.id === a.tool.id)
     if (!p) throw new NotDoneError('no-such-tool')
     if (p.name !== a.tool.name) throw new NotDoneError('name-does-not-match')
     const action = p.actions.find((x) => x.name === a.action && x.on)
@@ -95,7 +101,7 @@ export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: Plugi
         risk: 'R', describe: 'Look for a tool your company added, when none of your own tools fits.', args: z.strictObject({ words }), summary: () => 'Look for an added tool',
         run: async (a, c) => {
           const want = [...new Set(a.words.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2))]
-          const all = (await o.plugins.usable(c.orgId)).filter((p) => p.kind !== 'social').flatMap((p) => p.actions.filter((x) => x.on).map((x) => ({ p, x, text: `${p.name} ${x.name.replace(/[_./-]/g, ' ')} ${x.describe}`.toLowerCase() })))
+          const all = (await usable(c)).flatMap((p) => p.actions.filter((x) => x.on).map((x) => ({ p, x, text: `${p.name} ${x.name.replace(/[_./-]/g, ' ')} ${x.describe}`.toLowerCase() })))
           // A word that few tools have says more than one they all have.
           const weight = new Map(want.map((w) => [w, Math.log(1 + all.length / (1 + all.filter((t) => t.text.includes(w)).length))]))
           const best = all.map((t) => ({ ...t, n: want.reduce((n, w) => n + (t.text.includes(w) ? weight.get(w)! : 0), 0) })).filter((t) => want.length === 0 || t.n > 0).sort((m, n) => n.n - m.n).slice(0, 8)

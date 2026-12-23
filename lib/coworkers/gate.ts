@@ -8,6 +8,7 @@ import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { asksFirst } from './asks-first'
+import { isClosed } from './rights'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -370,6 +371,7 @@ export class Gate {
     if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
+    if (await isClosed(q, job, tool)) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
     return (await this.switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
 

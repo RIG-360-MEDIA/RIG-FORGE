@@ -39,7 +39,7 @@ export function projectsOf(q: Query, who: Person, only: string | null = null): P
 }
 
 /** Call inside a transaction, and take it back if this says no after `files-not-found`. */
-export async function startJob(q: Query, who: Person, input: StartInput, now: Date): Promise<StartResult> {
+export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' }, now: Date): Promise<StartResult> {
   const goal = input.goal.trim()
   if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
   if (!(await coworkerFor(q, who, input.coworkerId))) return { ok: false, why: 'no-such-coworker' }
@@ -64,6 +64,6 @@ export async function startJob(q: Query, who: Person, input: StartInput, now: Da
   )
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
   await rememberKnown(q, who.orgId, id, typedAddresses(goal))
-  await appendRecord(q, { orgId: who.orgId, event: input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
+  await appendRecord(q, { orgId: who.orgId, event: input.by ? `job-started-by-${input.by}` : input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
   return { ok: true, id }
 }

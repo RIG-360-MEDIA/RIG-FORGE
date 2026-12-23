@@ -16,7 +16,9 @@ import { Desk } from './desk'
 import { Link, type SignedRequest } from './link'
 import { Passkeys, type Person } from './passkeys'
 import type { SpeechPlace } from './speech'
+import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
+import type { StillHere, Taken } from './calls'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
@@ -130,6 +132,30 @@ export function linkRoute<B>(schema: z.ZodType<B>, handler: (link: Link, signed:
     } catch (error) {
       console.error('[coworkers] link failed:', error instanceof Error ? error.name : 'unknown')
       return errorResponse('Something went wrong.', 500)
+    }
+  }
+}
+
+/**
+ * Another program that starts a job. It has no login and no cookie is read, so a page in somebody's browser gains nothing
+ * here: only the signature counts. "Not there", "not on" and "not signed" get the same answer.
+ */
+export function callRoute(take: (o: { db: CoworkerDb; stillHere: StillHere }, id: string, head: CallHead, body: Uint8Array) => Promise<Taken>) {
+  return async (request: NextRequest, ctx?: { params?: Record<string, string> }): Promise<NextResponse> => {
+    const { orgs } = settings()
+    if (orgs.length === 0) return errorResponse('Not found', 404)
+    const h = (n: string): string => (request.headers.get(`webhook-${n}`) ?? '').slice(0, 1000)
+    try {
+      const body = await bodyUpTo(request, MAX_BODY)
+      if (!body) return errorResponse('That is too long.', 413)
+      const out = await take({ db: prismaCoworkerDb(prisma as never), stillHere: staffOf(orgs) }, ctx?.params?.id ?? '', { id: h('id'), time: h('timestamp'), signature: h('signature') }, body)
+      const res = out === 'taken' ? NextResponse.json({ ok: true }, { status: 202 }) : out === 'later' ? errorResponse('Too many calls. Try again later.', 429) : out === 'not-json' ? errorResponse('Send JSON.', 400) : errorResponse('Not found', 404)
+      if (out === 'later') res.headers.set('retry-after', '900')
+      res.headers.set('cache-control', 'no-store')
+      return res
+    } catch (error) {
+      console.error('[coworkers] call failed:', error instanceof Error ? error.name : 'unknown')
+      return errorResponse('Something went wrong. Please send it again.', 500)
     }
   }
 }

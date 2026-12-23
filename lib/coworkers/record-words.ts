@@ -16,7 +16,7 @@ const ASKED: Readonly<Record<string, string>> = {
 }
 const ENDED: Readonly<Record<string, string>> = {
   question: 'It asked a question.', plan: 'It showed its plan first.', 'plan-first': 'The plan was not agreed yet.', 'does-not-fit': 'A second look found that nobody asked for this.', 'said-no': 'The person had already said no to exactly this.', rejected: 'The person said no.', 'done-by-person': 'The person did it themselves.', 'unknown-risk': 'Forge did not know how risky this is.', 'only-for-helpers': 'Only a helper may do this.', 'asked-enough': 'It had asked often enough.',
-  expired: 'Nobody answered in time.', 'person-left': 'The person no longer works here.', 'job-stopped': 'The job was stopped.', stopped: 'The job was stopped.', 'switched-off': 'An admin had turned this off.', 'tool-changed': 'The tool changed after the yes, so it was not used.', 'changed-since-yes': 'Something changed after the yes, so it was not done.', interrupted: 'It was cut off halfway.', 'no-answer': 'No answer came back.',
+  expired: 'Nobody answered in time.', 'person-left': 'The person no longer works here.', 'job-stopped': 'The job was stopped.', stopped: 'The job was stopped.', 'switched-off': 'An admin had turned this off.', 'closed-for-you': 'An admin had closed this for this person.', 'tool-changed': 'The tool changed after the yes, so it was not used.', 'changed-since-yes': 'Something changed after the yes, so it was not done.', interrupted: 'It was cut off halfway.', 'no-answer': 'No answer came back.',
   'job-out-of-time': 'The job ran out of time.', 'job-out-of-steps': 'The job used all its steps.', 'tool-error': 'The tool did not work.', 'did-not-happen': 'It was looked at again later: it did not happen.', 'looked-again': 'It was looked at again later.', 'tool-said': 'The other side said no.', timeout: 'It did not answer in time.',
 }
 const BY_OUTCOME: Readonly<Record<Outcome, string>> = { done: 'It was allowed.', blocked: 'It is not allowed here.', 'not-done': 'It did not work.', open: 'It still waits.', unsure: 'No clear answer came back. Please check.', unknown: 'Forge has no words for what became of this.' }
@@ -31,10 +31,10 @@ export function whyWords(status: string, reason: string | null): string {
   return Object.hasOwn(ASKED, id) && (o === 'done' || o === 'open') ? ASKED[id]! : BY_OUTCOME[o]
 }
 
-export type Starter = 'person' | 'schedule' | 'helper' | 'mail' | 'reminder' | 'watch' | 'check' | 'not-known'
+export type Starter = 'person' | 'schedule' | 'helper' | 'mail' | 'reminder' | 'watch' | 'call' | 'check' | 'not-known'
 /** The event in the record that began a job. A new way to start a job needs its own event, or it shows as not known. */
-const STARTS: Readonly<Record<string, Starter>> = { 'job-started': 'person', 'job-started-by-schedule': 'schedule', 'helper-asked': 'helper', 'job-started-by-mail': 'mail', 'job-started-by-reminder': 'reminder', 'job-started-by-watch': 'watch' }
-export const STARTER_WORDS: Readonly<Record<Starter, string>> = { person: 'The person', schedule: 'A repeating job', helper: 'Another coworker', mail: 'An email', reminder: 'A reminder', watch: 'Something that is watched', check: 'A check', 'not-known': 'Not known' }
+const STARTS: Readonly<Record<string, Starter>> = { 'job-started': 'person', 'job-started-by-schedule': 'schedule', 'helper-asked': 'helper', 'job-started-by-mail': 'mail', 'job-started-by-reminder': 'reminder', 'job-started-by-watch': 'watch', 'job-started-by-call': 'call' }
+export const STARTER_WORDS: Readonly<Record<Starter, string>> = { person: 'The person', schedule: 'A repeating job', helper: 'Another coworker', mail: 'An email', reminder: 'A reminder', watch: 'Something that is watched', call: 'A call from another program', check: 'A check', 'not-known': 'Not known' }
 
 /** What started each of these jobs, from the record alone. */
 export async function whatStarted(q: Query, orgId: string, jobIds: readonly string[]): Promise<Map<string, Starter>> {
