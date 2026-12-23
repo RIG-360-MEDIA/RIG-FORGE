@@ -23,7 +23,7 @@ import { previews, type Preview } from './shows'
 import { lineFor, standOf, type Stand } from './stand'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { stillFor, type StillJob } from './still'
-import { answered, besideCalls, newsForPerson, withoutTwice } from './talk-view'
+import { answered, besideCalls, inOrder, newsForPerson, withoutTwice } from './talk-view'
 import { teamOf, teamRows, type HelperQuestionView, type HelperView, type TeamStep } from './team-view'
 import { firstWords } from './title'
 import { UNDO_DAYS } from './undo'
@@ -212,7 +212,7 @@ async function talk(q: Query, orgId: string, jobId: string, rows: readonly StepD
   const said = (await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; drops: string[] | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, orgId, jobId))
     .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.role === 'news' ? newsForPerson(m.text) : m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null, canTakeBack: m.role === 'person' && m.turn === null && (m.drops ?? []).length === 0 }))
   const asked = answered(rows.filter((r) => r.tool === 'person' && r.status === 'done').map((r) => ({ ...r, at: r.createdAt, answeredAt: r.finishedAt, helper: r.jobId !== jobId })), nameOf)
-  return [...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said), ...asked].sort((a, b) => a.at.getTime() - b.at.getTime())
+  return inOrder([...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said)], asked)
 }
 
 /** An answer on a card that the coworker has not read yet says so, and can be taken back. */

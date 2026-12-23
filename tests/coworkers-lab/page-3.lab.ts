@@ -28,7 +28,12 @@ test('the first visit: each step ticks when it is done, the safe job fills the b
   await first.getByRole('button', { name: 'Add', exact: true }).click()
   await first.getByText('Add your fingerprint, face or PIN (done)').waitFor()
   assert.equal(await first.getByRole('button', { name: 'Add', exact: true }).count(), 0)
+  // The code for the add-on; the page sees by itself when it was used.
+  await first.getByRole('button', { name: 'Get a code' }).click()
+  await first.getByText(/Type this code in the Forge add-on/).waitFor()
   await app.shot(page, '41-first-visit-one-done')
+  await app.t.q(`INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","createdAt") VALUES ('pc-asha','firm-a','asha','chrome','Chrome','p1',now())`)
+  await first.getByText('Join your PC (done)').waitFor()
   await first.getByRole('button', { name: 'Try it' }).click()
   assert.match(await page.getByLabel('What should get done?').inputValue(), /Only look, change nothing/)
   await page.getByRole('button', { name: 'Send message' }).click()
@@ -50,13 +55,14 @@ test('the first visit: each step ticks when it is done, the safe job fills the b
 
 test('on a phone: a question with a picture and lines of a file is answered with one tap, taken back, answered again; then a quick reply and a thumb', { skip, timeout: 400_000 }, async () => {
   app.play = ({ turn, all }) => {
-    if (turn === 0) return { text: 'The table and the drawing do not agree about door D4.', use: [['person.ask', { questions: [{ question: 'Which one is right for door D4?', show: 'f1:2-4', choices: [{ choice: 'The table', means: '900 mm', best: true }, { choice: 'The drawing', means: '1,000 mm', show: 'f2' }] }], why: 'The opening in the wall depends on it.' }]] }
+    if (turn === 0) return { use: [['files.read', { file: 'f1', from: 0 }]] }
+    if (turn === 1) return { text: 'The table and the drawing do not agree about door D4.', use: [['person.ask', { questions: [{ question: 'Which one is right for door D4?', show: 'f1:2-4', choices: [{ choice: 'The table', means: '900 mm', best: true }, { choice: 'The drawing', means: '1,000 mm', show: 'f2' }] }], why: 'The opening in the wall depends on it.' }]] }
     if (/Compare it with D5/.test(all)) return 'D5 is 1,000 mm in both.'
     return { text: `Door D4 is ${/The table/.test(all) ? '900' : '1,000'} mm wide. I have noted it.`, use: [['job.finish', { state: 'done', replies: ['Compare it with D5', 'Yes, send it', 'Make a door table'] }]] }
   }
   app.hold('go')
   const play = app.play
-  app.play = async (a) => { if (a.turn === 1) await app.held('go'); return play(a) }
+  app.play = async (a) => { if (a.turn === 2) await app.held('go'); return play(a) }
   const { page } = await app.signIn('asha', { phone: true })
   await app.open(page)
   await page.getByLabel('Files to attach').setInputFiles([{ name: 'doors.csv', mimeType: 'text/csv', buffer: Buffer.from('Door,Width,Fire\nD3,800,none\nD4,900,two hours\nD5,1000,none\n') }, { name: 'site.png', mimeType: 'image/png', buffer: drawing() }])
@@ -105,8 +111,8 @@ test('on a phone: a question with a picture and lines of a file is answered with
 test('a plan says when it is finished; a change is taken back after its own yes; a send shows its proof; the title is short and can be changed', { skip, timeout: 400_000 }, async () => {
   app.proof = 'The mailbox keeps it as 18f3c'
   app.tasks['Order the fire doors'] = 'to do'
-  app.play = ({ who, turn, last, all }) => {
-    if (who === 'aside') return 'Fire doors for Lake House'
+  app.title = 'Fire doors for Lake House'
+  app.play = ({ turn, last, all }) => {
     if (/took this back/.test(last)) return 'The task is open again.'
     if (turn === 0) return { use: [['plan.set', { steps: [{ what: 'Ask the maker for a price' }, { what: 'Mark the task as done' }], finishedWhen: ['The maker has the letter', 'The task "Order the fire doors" is done'] }]] }
     if (turn === 1) return { use: [['mail.send', LETTER]] }

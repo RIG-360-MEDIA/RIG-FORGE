@@ -14,6 +14,7 @@ export default function JobTitle({ job, onChanged }: { job: Job; onChanged: () =
   // A title made from the first words ends with three dots. Nobody wants those in a title of their own.
   const now = job.title.replace(/…$/, '')
   const save = async () => {
+    if (busy) return
     const title = (text ?? '').trim()
     if (title === '' || title === now) return setText(null)
     if (await act(() => api(`jobs/${encodeURIComponent(job.id)}/title`, { title }))) setText(null)

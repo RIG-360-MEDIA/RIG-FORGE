@@ -19,7 +19,7 @@ export default function MateForm({ id, onDone }: { id: string | null; onDone: (i
   const [busy, setBusy] = useState(false)
   const [round, setRound] = useState(0)
   useEffect(() => {
-    api<Mates>('mates').then((d) => { setData(d); const had = d.mine.find((x) => x.id === id); if (had) setM(had) /* a new one keeps what was typed while this loaded */ }, (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.'))
+    api<Mates>('mates').then((d) => { setData(d); const had = d.mine.find((x) => x.id === id); if (had) setM(had) /* a new one keeps what was typed while this loaded */; else if (id !== null) setError('This is no longer here.') }, (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.'))
   }, [id, round])
   const act = async (fn: () => Promise<string | null>) => {
     setBusy(true)
@@ -27,6 +27,8 @@ export default function MateForm({ id, onDone }: { id: string | null; onDone: (i
     await fn().then(onDone, (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.'))
     setBusy(false)
   }
+  // Nobody types into a form that is about to be filled: the words would be gone a moment later.
+  if (id !== null && m.id === null) return <p role={error ? 'alert' : 'status'} className={cn('mx-auto w-full max-w-2xl px-4 text-sm md:px-6', error ? 'text-[color:var(--bad)]' : 'text-[color:var(--soft)]')}>{error ?? 'Opening it'}</p>
   return (
     <form className={cn('mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-10 md:px-6', css.come)} onSubmit={(e) => { e.preventDefault(); void act(async () => (await api<{ id: string }>('mates', { id: m.id, name: m.name, does: m.does, instructions: m.instructions, tools: m.tools, ...(m.id ? { seen: m.version } : {}) })).id) }}>
       <span className="flex items-center gap-4">

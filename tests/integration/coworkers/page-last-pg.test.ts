@@ -206,7 +206,14 @@ test('what was found stands above the question it leads to, however short it is'
   const w = await world((h) => (h.turn === 1 ? { text: 'The two drawings differ in the stair.', calls: [['person.ask', { questions: [{ question: 'Which one holds?' }] }]] } : 'end'))
   const j = await w.job('check the drawings')
   await w.drain()
+  const texts = async (): Promise<string[]> => (await seen(w, j.jobId)).messages.map((m) => m.text)
   assert.deepEqual((await seen(w, j.jobId)).messages.map((m) => [m.text, m.beside]), [['The two drawings differ in the stair.', false]])
+  // It is stored a moment after the card, as in real life. It still stands above the question once that is answered.
+  await t.q(`UPDATE "CoworkerMessage" SET "createdAt" = "createdAt" + interval '40 milliseconds' WHERE "jobId" = $1 AND "role" = 'coworker'`, j.jobId)
+  const [card] = (await seen(w, j.jobId)).waiting
+  w.s.clock.ms += 60_000
+  assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['The second'], card!.hash)).ok, true)
+  assert.deepEqual(await texts(), ['The two drawings differ in the stair.', 'Which one holds?', 'The second'])
 })
 
 test('an answer can be taken back until the coworker goes on: the card stands there again and nothing of it stays', { skip }, async () => {
@@ -349,4 +356,23 @@ test('a side question is no working time of the job', { skip }, async () => {
   await t.q(`UPDATE "CoworkerModelCall" SET "finishedAt" = "createdAt" + interval '5 minutes' WHERE "jobId" = $1 AND "requestKey" LIKE 'aside:%'`, j.jobId)
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerModelCall" WHERE "jobId" = $1 AND "requestKey" LIKE 'aside:%'`, j.jobId)).length, 1)
   assert.ok((await seen(w, j.jobId)).workedMs < 60_000)
+})
+
+test('the program stops while a question waits, or right after it was put up: the question is there once, with one answer', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which rate?', choices: ['This year', 'Last year'] }] }]] : `heard ${h.last.includes('This year')}`))
+  const j = await w.job('work out the steel')
+  await w.drain()
+  const [card] = (await seen(w, j.jobId)).waiting
+  for (const status of ['queued', 'working']) {
+    // As a crash leaves it: the job is taken up again and read from its start.
+    await t.q(`UPDATE "CoworkerJob" SET "status" = $2, "statusReason" = NULL, "leaseBy" = 'gone', "leaseUntil" = $3::timestamptz WHERE "id" = $1`, j.jobId, status, new Date(w.s.clock.ms - 1000).toISOString())
+    await w.drain()
+    assert.deepEqual((await seen(w, j.jobId)).waiting.map((c) => c.id), [card!.id], status)
+  }
+  assert.equal(w.heard.length, 1, 'the model is not asked again')
+  assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['This year'], card!.hash)).ok, true)
+  await w.main.wakeAfterAnswer('firm-a', card!.id)
+  await w.drain()
+  assert.equal((await w.row(j.jobId)).answer, 'heard true')
+  assert.deepEqual(w.drifted, [])
 })

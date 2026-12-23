@@ -12,6 +12,7 @@ import css from './coworkers.module.css'
 
 type Version = Sent<MateVersion>
 const PART: Record<MatePart, string> = { name: 'the name', does: 'what it does', instructions: 'how it should work', tools: 'what it may use' }
+const said = (v: Version): string => [v.now && 'as it is now', v.changed.length > 0 ? `changed ${list(v.changed.map((p) => PART[p]))}` : !v.now && 'the oldest one kept'].filter(Boolean).join(', ')
 const list = (parts: readonly string[]): string => (parts.length < 2 ? parts[0] ?? '' : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
 
 interface MateVersionsProps { id: string; groupName: (id: string) => string; /** Called after an older one was put back. */ onBack: () => void }
@@ -34,7 +35,7 @@ export default function MateVersions({ id, groupName, onBack }: MateVersionsProp
             <li key={v.no} className="border-t border-[color:var(--line)] py-2.5 first:border-0">
               <details>
                 <summary className={css.entry}>
-                  <span className="min-w-0 flex-1 text-sm">{when(v.at)}<span className="text-[color:var(--soft)]"> · {v.now ? 'as it is now' : v.changed.length > 0 ? `changed ${list(v.changed.map((p) => PART[p]))}` : 'the oldest one kept'}</span></span>
+                  <span className="min-w-0 flex-1 text-sm">{when(v.at)}<span className="text-[color:var(--soft)]"> · {said(v)}</span></span>
                   <ChevronRight size={14} aria-hidden="true" className="mt-1 text-[color:var(--faint)]" />
                 </summary>
                 <div className="pt-2 text-sm">

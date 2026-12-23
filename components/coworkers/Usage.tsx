@@ -8,6 +8,7 @@ import type { Used, UsageView } from '@/lib/coworkers/usage'
 import { api, type Sent } from './api'
 import css from './coworkers.module.css'
 
+const many = (count: number, what: string): string => `${n(count)} ${what}${count === 1 ? '' : 's'}`
 const n = (x: number): string => x.toLocaleString('en-IN')
 const rupees = (x: number): string => (x > 0 && x < 1 ? 'less than ₹1' : `₹${n(Math.round(x))}`)
 const cost = (u: Used): string => (u.unknown > 0 ? `${rupees(u.cost)} or more` : rupees(u.cost))
@@ -40,13 +41,13 @@ export default function Usage() {
         <div><dt>Cost</dt><dd>{cost(mine)}</dd></div>
       </dl>
       <Marks m={data.marks} />
-      {models.length > 0 && <ul className="mt-3">{models.map((m) => <Row key={m.name} name={m.name} more={`${m.inside ? 'Inside RIG' : 'Outside company'} · asked ${n(m.calls)} times`} end={m.cost === null ? 'price not known' : m.inside && m.cost === 0 ? 'no cost' : rupees(m.cost)} />)}</ul>}
+      {models.length > 0 && <ul className="mt-3">{models.map((m) => <Row key={m.name} name={m.name} more={`${m.inside ? 'Inside RIG' : 'Outside company'} · asked ${many(m.calls, 'time')}`} end={m.cost === null ? 'price not known' : m.inside && m.cost === 0 ? 'no cost' : rupees(m.cost)} />)}</ul>}
       {firm && (
         <>
           <h3 className="mt-8 font-semibold">The whole company</h3>
-          <p className="text-sm text-[color:var(--soft)]">{n(firm.all.jobs)} jobs, {cost(firm.all)}{firm.limit !== null && ` of the ${rupees(firm.limit)} limit for models outside`}.</p>
+          <p className="text-sm text-[color:var(--soft)]">{many(firm.all.jobs, 'job')}, {cost(firm.all)}{firm.limit !== null && ` of the ${rupees(firm.limit)} limit for models outside`}.</p>
           <Marks m={firm.marks} />
-          <ul className="mt-2">{firm.people.map((p, i) => <Row key={`${p.name}-${i}`} name={p.name} more={`${n(p.jobs)} jobs`} end={cost(p)} />)}</ul>
+          <ul className="mt-2">{firm.people.map((p, i) => <Row key={`${p.name}-${i}`} name={p.name} more={many(p.jobs, 'job')} end={cost(p)} />)}</ul>
         </>
       )}
     </>

@@ -3,7 +3,7 @@
 import './plain-ok'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -47,6 +47,8 @@ export class PageApp {
   play: Play = () => 'Done.'
   /** What the separate look says to the next cards. */
   look: { fit: string; why: string } = { fit: 'fits', why: '' }
+  /** The short title the model gives the next jobs. Empty: it gives none, and the first words stand there. */
+  title = ''
   /** What the mailbox says when it took an email. */
   proof: string | null = null
   /** The tasks as they stand, which the coworkers can change and take back. */
@@ -83,6 +85,7 @@ export class PageApp {
     const base = { tokensIn: 1200, tokensOut: 80 }
     const texts = ask.messages.map((m) => m.text)
     if (texts[0] === LOOK_RULES) return { ...base, text: JSON.stringify(this.look), toolCalls: [], finish: 'stop' }
+    if (texts[0]!.startsWith('Write a title')) return { ...base, text: this.title, toolCalls: [], finish: 'stop' }
     const who = texts[0] === ASIDE_RULES ? 'beside' : WHO.find(([w]) => w.test(texts[0]!))?.[1] ?? 'aside'
     const r = await this.play({ who, goal: texts[1] ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length, last: texts.at(-1)!, all: texts.slice(1).join('\n') })
     if (typeof r === 'string') return { ...base, text: r, toolCalls: [], finish: 'stop' }
@@ -130,7 +133,7 @@ export class PageApp {
     this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
       // A group of its own on Linux, so its helpers can be stopped with it.
       detached: process.platform !== 'win32',
-      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin },
+      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64') },
     })
     this.app.stdout?.on('data', (d) => (this.log += d))
     this.app.stderr?.on('data', (d) => (this.log += d))
