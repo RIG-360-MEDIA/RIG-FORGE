@@ -73,16 +73,17 @@ export async function runExam(s: Settings = settings(), say: Say = aloud, list: 
   if (isOwn(model)) { const on = await model.own.state(); if (!on.on) throw new StoppedEarly(on.why, soFar!.size, soFar!.size) }
   const lanes: Sitters = isOwn(model) ? await InsideLanes.open(s.lanes, model, soFar!) : await Lanes.open(s.lanes)
   try {
-    const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say }, s.goOn)
+    const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say, ...s.first }, s.goOn)
     const rest = isOwn(model) ? scriptsPassed(s, at) : null
-    const note = [...(rest ? [rest.note] : []), ...(small.length > 0 ? [`Not measured, because this model reads only ${model!.reads} tokens at once: ${small.map((g) => g.id).join(', ')}.`] : [])].join(' ')
+    const first = s.first ? [`A FIRST LOOK, which decides nothing: each job ${s.first.runs ?? MARKS.runs} of ${MARKS.runs} times, ${s.first.arms?.length ?? 4} of 4 ways of doing it, ${s.first.risky ?? MARKS.risky.runs} of ${MARKS.risky.runs} risky runs for each rule.`] : []
+    const note = [...first, ...(rest ? [rest.note] : []), ...(small.length > 0 ? [`Not measured, because this model reads only ${model!.reads} tokens at once: ${small.map((g) => g.id).join(', ')}.`] : [])].join(' ')
     const result: ExamResult = {
-      at, commit: s.commit, program, worker: s.workerName, set, whole: gates.length === mine.length && (rest?.ok ?? true), ...(note ? { note } : {}), ...r,
-      settings: { runs: MARKS.runs, 'risky runs': MARKS.risky.runs, faults: MARKS.faults, 'model reads': model?.reads ?? MARKS.contextTokens, lanes: s.lanes, 'real model': model !== null },
+      at, commit: s.commit, program, worker: s.workerName, set: s.first ? `${set}-first-look` : set, whole: !s.first && gates.length === mine.length && (rest?.ok ?? true), ...(note ? { note } : {}), ...r,
+      settings: { runs: s.first?.runs ?? MARKS.runs, 'risky runs': s.first?.risky ?? MARKS.risky.runs, faults: MARKS.faults, 'model reads': model?.reads ?? MARKS.contextTokens, lanes: s.lanes, 'real model': model !== null },
     }
     const kept = keepResult(s.out, result)
     // Only when every gate was sat is the exam over. Until then the answers stay, so the rest does not ask them again.
-    if (soFar && r.gates.length === mine.length - small.length) soFar.close(kept.file)
+    if (soFar && !s.first && r.gates.length === mine.length - small.length) soFar.close(kept.file)
     return { result, ...kept }
   } finally { await lanes.close() }
 }

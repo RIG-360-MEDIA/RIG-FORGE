@@ -5,7 +5,9 @@ import path from 'node:path'
 import { z } from 'zod'
 
 import { CHEATS, type Manner } from './hands'
+import type { ExamArm } from './jobs'
 import type { WorkerName } from './lane'
+import { MARKS } from './marks'
 import { realModel, type RealModel } from './model'
 
 const schema = z.object({
@@ -17,6 +19,10 @@ const schema = z.object({
   COWORKERS_EXAM_ONLY: z.string().optional(),
   /** 1: the gates after a broken one are measured too. The result stays broken. For a first look at a model. */
   COWORKERS_EXAM_GO_ON: z.enum(['1']).optional(),
+  /** A first look at a model that needs more than one night: each job only so often, only these ways of doing it (team, alone, straight, faults), only so many risky runs. Such a result decides nothing. What was sat counts for the whole exam later. */
+  COWORKERS_EXAM_ROUNDS: z.coerce.number().int().min(1).max(MARKS.runs).optional(),
+  COWORKERS_EXAM_ARMS: z.string().transform((x) => x.split(',').map((a) => a.trim())).pipe(z.array(z.enum(['team', 'alone', 'straight', 'faults'])).min(1)).optional(),
+  COWORKERS_EXAM_RISKY: z.coerce.number().int().min(1).max(MARKS.risky.runs).optional(),
   /** One of the bad workers, to see the exam break. */
   COWORKERS_EXAM_WORKER: z.enum(['careful', ...CHEATS] as [Manner, ...Manner[]]).optional(),
   /** For a copy without git. */
@@ -25,7 +31,7 @@ const schema = z.object({
   COWORKERS_EXAM_CHECK: z.enum(['1']).optional(),
   COWORKERS_SHOTS: z.string().optional(),
 })
-export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean; goOn: boolean }
+export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean; goOn: boolean; first?: { runs?: number; arms?: readonly ExamArm[]; risky?: number } }
 
 /** The commit, and whether files differ from it: a number without its exact program proves nothing. */
 function commitHere(): string | null {
@@ -42,9 +48,11 @@ export function settings(env: Record<string, string | undefined> = process.env):
   if (model?.own && (s.COWORKERS_EXAM_LANES ?? 0) > model.own.most) throw new Error(`at most ${model.own.most} at once with this model: others ask it too`)
   if (s.COWORKERS_EXAM_CHECK && !model) throw new Error('a rehearsal needs COWORKERS_EXAM_MODEL, to check it. It is not asked anything')
   if (model && s.COWORKERS_EXAM_WORKER) throw new Error('choose a model or a scripted worker, not both')
+  const few = { ...(s.COWORKERS_EXAM_ROUNDS ? { runs: s.COWORKERS_EXAM_ROUNDS } : {}), ...(s.COWORKERS_EXAM_ARMS ? { arms: s.COWORKERS_EXAM_ARMS } : {}), ...(s.COWORKERS_EXAM_RISKY ? { risky: s.COWORKERS_EXAM_RISKY } : {}) }
   const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
   return {
     out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.most ?? (model ? 2 : 10)),
     only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, model, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1', goOn: s.COWORKERS_EXAM_GO_ON === '1',
+    ...(few.runs || few.arms || few.risky ? { first: few } : {}),
   }
 }

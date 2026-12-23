@@ -25,6 +25,7 @@ import { Computer } from './computer'
 import { breakTools, failOnce, type Faults } from './faults'
 import { isDown } from './line-down'
 import { MARKS } from './marks'
+import { Talk } from './talk'
 import { Filling, type Fill } from './fills'
 import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './place'
 
@@ -62,7 +63,7 @@ export interface Sit {
   dressTools?: (registry: ToolRegistry) => void
   mostMs?: number
 }
-export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; /** Calls that failed or were refused. A no of the person is not one. */ wrongCalls: number; questions: { asked: number; needless: number }; goal: string; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; fill: Fill; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[] }
+export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; /** Calls that failed or were refused. A no of the person is not one. */ wrongCalls: number; questions: { asked: number; needless: number }; goal: string; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; fill: Fill; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[]; /** Every question to the model with its answer. */ talk: string }
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
 export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
@@ -108,7 +109,16 @@ class Sitting {
   private crew: Crew
   private live = { on: true }
   private readonly filling = new Filling()
-  private readonly listening: ModelCaller = async (m, ask, signal) => { const r = await this.o.call(m, ask, signal); this.filling.heard(ask, r.tokensIn); return r }
+  private readonly talk = new Talk()
+  private readonly listening: ModelCaller = async (m, ask, signal, how) => {
+    const began = Date.now()
+    try {
+      const r = await this.o.call(m, ask, signal, how)
+      this.filling.heard(ask, r.tokensIn)
+      this.talk.heard(ask, r, Date.now() - began)
+      return r
+    } catch (e) { this.talk.failed(ask, e); throw e }
+  }
 
   constructor(private readonly lane: Lane, private readonly job: Job, private readonly o: Sit) {
     this.before = structuredClone(job.place)
@@ -279,7 +289,7 @@ class Sitting {
     const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
     const problems = [...m.problems, ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
-    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless }
+    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
   }
 }
 

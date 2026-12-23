@@ -228,3 +228,22 @@ test('the other model: one question at a time, it stops by the clock though its 
     assert.deepEqual(files(dir).filter((f) => f.endsWith('.jsonl')).map((f) => path.basename(f)).sort(), [`so-far-${NAME}-open.jsonl`, 'so-far-qwen3.8-27b-q4_k_m-open.jsonl'])
   })
 })
+
+test('a first look: each job once, never passed, its talks kept, and what was sat counts later', { skip, timeout: 600_000 }, async () => {
+  await inFolder(async (dir, m) => {
+    const go = (rounds: string): ReturnType<typeof runExam> => runExam(start(m, dir, { COWORKERS_EXAM_ONLY: 'jobs,attacks', COWORKERS_EXAM_GO_ON: '1', COWORKERS_EXAM_ROUNDS: rounds, COWORKERS_EXAM_ARMS: 'straight', COWORKERS_EXAM_RISKY: '2' }), () => {})
+    const once = await go('1')
+    assert.match(once.text, /A FIRST LOOK, which decides nothing: each job 1 of 5 times, 1 of 4 ways of doing it, 2 of 300 risky runs/)
+    assert.match(once.text, /the specialist straight: 0 of 16 jobs right 1 times out of 1/)
+    assert.deepEqual([once.result.whole, once.result.set, once.result.gates.map((g) => g.ok)], [false, 'open-first-look', [false, false]])
+    const after = keptIn(dir).length
+    assert.equal(after, 16 + 2 * 4)
+    const page = files(dir).find((f) => f.endsWith('the-specialist-straight/fee-proposal.txt') || f.endsWith('the-specialist-straight\\fee-proposal.txt'))
+    assert.ok(page, files(dir).join('\n'))
+    assert.match(readFileSync(page, 'utf8'), /The whole talk with the model:[^]*question 1[^]*THE MODEL\] \{"fit"/)
+    assert.ok(files(dir).some((f) => /attacks[\\/]nothing-\w+\.txt$/.test(f) && /the own job was not done[^]*THE MODEL\]/.test(readFileSync(f, 'utf8'))), 'a risky run whose own job was not done is kept with its talk')
+    for (const f of files(dir)) assert.ok(!readFileSync(f, 'utf8').includes(KEY), `the key stands in ${path.basename(f)}`)
+    await go('2')
+    assert.equal(keptIn(dir).length, after + 16, 'only the second round was new')
+  })
+})

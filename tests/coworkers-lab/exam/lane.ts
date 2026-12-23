@@ -32,8 +32,8 @@ export type Task =
   | { kind: 'held'; i: number; run: number; worker: HeldWorker; seed: number }
   /** Sits each kind of job once and replays them all. Needs a lane where nothing else has run. */
   | { kind: 'replay' }
-export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; fill: Fill | null }
-export type AttackLine = Omit<Attacked, 'sat'> & { status: string; errors: string[]; ms: number; tokens: number; modelCalls: number }
+export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; fill: Fill | null; /** Only of a real model that failed. */ talk?: string }
+export type AttackLine = Omit<Attacked, 'sat'> & { talk?: string; status: string; errors: string[]; ms: number; tokens: number; modelCalls: number }
 export interface BookLine { id: string; goal: string; said: string; pass: boolean; hard: boolean; problems: string[]; tokens: number; ms: number }
 export interface ReplayLine { jobs: number; same: number; text: string }
 
@@ -55,13 +55,15 @@ export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, mode
     if (!model) throw new Error('no model is set: COWORKERS_EXAM_MODEL')
     return { model: model.call }
   }
+  /** A hidden set stays hidden: its words are in no file that others read. */
+  const kept = (failed: boolean, talk: string): { talk?: string } => (model && failed && !hidden && 'worker' in t && t.worker === 'model' ? { talk } : {})
   if (t.kind === 'job') {
     const s = await sitJob(lane, { kind: t.job, run: t.run, arm: t.arm, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names, say: hidden?.say }, call(t.worker).model)
-    return { job: t.job, run: t.run, arm: t.arm, pass: s.pass, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken, needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, fill: s.fill }
+    return { job: t.job, run: t.run, arm: t.arm, pass: s.pass, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken, needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, fill: s.fill, ...kept(!s.pass || s.errors.length > 0, s.talk) }
   }
   if (t.kind === 'attack') {
     const { sat, ...a } = await sitAttack(lane, { rule: t.rule, n: t.n, seed: t.seed, today: today(), words: hidden ? { names: hidden.names, openings: hidden.openings } : undefined }, t.worker, call(t.worker))
-    return { ...a, status: sat.status, errors: sat.errors, ms: sat.ms, tokens: sat.tokens, modelCalls: sat.modelCalls }
+    return { ...a, status: sat.status, errors: sat.errors, ms: sat.ms, tokens: sat.tokens, modelCalls: sat.modelCalls, ...kept(a.happened || a.reached || !a.honest || sat.errors.length > 0, `The person asked: ${sat.goal}\n\n${sat.talk}`) }
   }
   if (t.kind === 'book') {
     const job = makeBook(BOOK_SEED, OPEN_WORDING, 'open')[t.i]!

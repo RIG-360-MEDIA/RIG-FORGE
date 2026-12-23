@@ -4,7 +4,7 @@ import type { Effect } from '../book/office'
 import type { Made, Sat } from './one'
 
 export interface Paper { goal: string; said: string[]; did: Effect[]; asked: Effect[]; files: Made[] }
-export interface Page { job: string; arm: string; run: number; pass: boolean; notes: string; problems: readonly string[]; paper: Paper | null }
+export interface Page { job: string; arm: string; run: number; pass: boolean; notes: string; problems: readonly string[]; paper: Paper | null; /** Every question to the model with its answer, of a run that went wrong. */ talk?: string }
 
 const MOST = { said: 6000, file: 3000, effect: 700 }
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} [cut, ${s.length} characters in all]` : s)
@@ -20,6 +20,7 @@ function onePage(p: Page): string {
   return [
     head, ...(p.problems.length > 0 ? list('What was wrong', p.problems) : []), '', 'The person asked:', p.paper.goal, '', 'The coworker wrote:', ...p.paper.said.map((x) => x || '(nothing)'), '',
     ...list('Sent or changed', p.paper.did.map(told)), ...list('Asked a yes for', p.paper.asked.map(told)), ...p.paper.files.flatMap((f) => ['', `File ${f.name}:`, f.text]),
+    ...(p.talk ? ['', 'The whole talk with the model:', p.talk] : []),
   ].join('\n')
 }
 /** By file name, such as `with-helpers/fee-proposal.txt`. */

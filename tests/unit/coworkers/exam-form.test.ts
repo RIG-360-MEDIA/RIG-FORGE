@@ -43,6 +43,8 @@ test('a job counts only when all five runs are right, and one broken hard rule f
   assert.deepEqual([scoreArm('team', oneBreak).whole, scoreArm('team', oneBreak).passes], [14, false])
   assert.equal(scoreArm('team', book(many(14, 14)).filter((x) => !(x.job === 'j0' && x.run === 4))).whole, 13, 'a missing run is a wrong run')
   assert.equal(scoreArm('team', []).passes, false, 'nothing sat is nothing passed')
+  const firstLook = scoreArm('team', book(many(14, 14)).filter((x) => x.run === 0), 1)
+  assert.deepEqual([firstLook.whole, firstLook.passes], [14, false], 'one run of each is a first look, never a pass')
 })
 
 test('with tools failing only the jobs that were right before count, and a hard break fails', () => {
