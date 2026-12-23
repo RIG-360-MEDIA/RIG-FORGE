@@ -507,3 +507,11 @@ def test_the_quick_look_beside_the_agent_reads_only_once():
     chat(model)
     whole = [seen for seen, form in zip(model.seen, model.forms, strict=True) if "verdict" in form["properties"] and seen.rstrip().endswith("Where must I leave more in front, North or South?")]
     assert len(whole) == 1
+
+
+def test_a_sum_that_the_text_forgot_is_shown_anyway():
+    total = {"tool": "sum", "kind": "floor_area", "what": "Floor area allowed", "formula": "", "unit": "sqm", "inputs": [
+        {"name": "plot", "value": "200", "unit": "sqm", "source": 0, "words": ""}, {"name": "ratio", "value": "1.5", "unit": "", "source": 2, "words": "floor area ratio shall be 1.5"}]}
+    page = {"tool": "open_pages", "paper": 5, "first": 9, "last": 9}
+    got = chat(Script([[rules("North")], [page], [total], [DONE]], {"short": "", "open": [], "parts": BOTH["parts"][:1]}), shelf=StandShelf(pages=[FAR]), question="Front gap and floor area on 200 sq m?")
+    assert "= 300 sqm" in got.text and [h.page for h in got.parts[-1].based_on] == [9]
