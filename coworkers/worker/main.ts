@@ -25,9 +25,11 @@ async function main(): Promise<void> {
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
     import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'),
   ])
+  // The keys in the settings are RIG's. A model that a firm added by itself never gets one of them, whatever name it gives.
+  const keyFor = async (ref: string, m: { organizationId: string }): Promise<string | null> => (m.organizationId === '*' ? s.modelKey(ref) : null)
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
-    call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }), sizeOf: sizeReader({ keyFor: async (ref) => s.modelKey(ref) }),
+    call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: googleDoor,

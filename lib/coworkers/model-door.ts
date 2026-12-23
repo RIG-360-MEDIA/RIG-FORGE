@@ -11,6 +11,7 @@ import type { CoworkerDb, Query } from './db'
 import { lockJob, type JobRow } from './gate'
 import { JOB_FAMILY } from './job-family'
 import { LABELS, modelMayRead } from './labels'
+import { opensAt, type Hours } from './model-hours'
 import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
 import { cutShort, type ModelSizes } from './model-size'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
@@ -80,7 +81,8 @@ export type DoorAnswer =
 
 /** Thrown by a caller that knows what kind of fault it was. Anything else is judged by its looks. */
 export class ModelFault extends Error {
-  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string) {
+  /** `soon`: worth asking again within seconds. Not after a long silence: that was waited for already. */
+  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string, readonly soon = false) {
     super(message)
   }
 }
@@ -345,6 +347,13 @@ export class ModelDoor {
   async reads(orgId: string, modelId: string): Promise<number | null> {
     const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, orgId, modelId)) : null
     return m && this.cfg.sizes!.learn(m)
+  }
+
+  /** Is its machine off at this time of day? Then the name of the model, its hours, and when it comes on. */
+  async off(orgId: string, modelId: string): Promise<{ name: string; hours: Hours; opens: Date } | null> {
+    const m = await this.cfg.db.tx((q) => findModel(q, orgId, modelId))
+    const opens = m?.settings.hours ? opensAt(m.settings.hours, new Date(this.now())) : null
+    return m && opens ? { name: m.name, hours: m.settings.hours!, opens } : null
   }
 
   /** Called when a runner takes up a job: its last run is over, so a call it left open is over too. The full amount stays counted. */

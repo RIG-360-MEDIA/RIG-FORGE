@@ -26,6 +26,7 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   const r = readSettings(good)
   assert.ok(r.ok)
   assert.deepEqual([r.settings.orgIds, r.settings.atOnce, r.settings.searchUrl, r.settings.modelKey('open-ai'), r.settings.modelKey('nope'), r.settings.modelKey('../X')], [['a', 'b'], 4, null, 'model-key', null, null])
+  assert.equal(r.settings.modelKey('dgx'), null, 'not set')
   const wrong: Array<[string, string]> = [
     ['DATABASE_URL', ''], ['COWORKERS_ORG_IDS', ' , '], ['COWORKERS_FORGE_HOSTS', ''], ['COWORKERS_TICKET_KEY', `k1:${Buffer.from('short-secret').toString('base64')}`], ['COWORKERS_TICKET_KEYS_OLD', 'bad'],
     ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
