@@ -15,7 +15,7 @@ const LONGEST_REST_MS = 10_000
 /** How long a site may take to answer at all, on top of the time a page has to load. */
 const SLOW_MS = 20_000
 /** What the person said yes to is on its way: stopping it might undo it, so it gets much longer and is never stopped. */
-const SENT_MS = 55_000
+const SENT_MS = 45_000
 const IDLE_MS = 45 * 60_000
 /** A page that waits for the person's yes is kept, but not for long: until then this site stands still in the person's own tabs. */
 let heldMs = 30 * 60_000

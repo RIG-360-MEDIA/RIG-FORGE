@@ -90,7 +90,9 @@ export async function startPortal(address: string): Promise<Portal> {
         if (u.pathname === '/apply/2') return go('/apply/3')
         if (u.pathname === '/apply/3') return page(shell(user, 'Received', `<p>Your bid number is BID-${++count}.</p>`))
         if (u.pathname === '/api/save') return void res.writeHead(200, { 'content-type': 'application/json' }).end(`{"no":"S-${++count}"}`)
-        return page(shell(user, 'Thank you', `<p>Received. Number R-${++count}.</p>`))
+        const thanks = `<p>Received. Number R-${++count}.</p>`
+        if (u.searchParams.has('wait')) return void setTimeout(() => page(shell(user, 'Thank you', thanks)), Number(u.searchParams.get('wait')))
+        return page(shell(user, 'Thank you', thanks))
       }
       reads.push(u.pathname + u.search)
       if (own.has(u.pathname)) return page(own.get(u.pathname)!)

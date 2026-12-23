@@ -28,7 +28,7 @@ const looked = z.object({
   buttons: z.array(z.object({ label: z.string(), sendsTo: z.string().nullable() })),
 })
 const read = z.object({ address: z.string(), title: z.string(), text: z.string() })
-const sent = z.object({ sent: z.literal(true), address: z.string().optional(), title: z.string().optional(), text: z.string(), note: z.string().optional() })
+const sent = z.object({ sent: z.literal(true), address: z.string().optional(), title: z.string().optional(), text: z.string(), fresh: z.string().optional(), note: z.string().optional() })
 
 /** The computer's answer is outside data like any other: checked before use. */
 async function ask<T>(sender: CommandSender, ctx: ToolContext, what: string, args: unknown, effect: boolean, shape: z.ZodType<T>): Promise<T> {
@@ -83,8 +83,8 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           told: (a) => a.values,
           outgoing: (a) => [{ kind: 'address', value: a.address }, ...Object.values(a.values).map((value) => ({ kind: 'message' as const, value }))],
           run: async (a, ctx) => {
-            const result = await ask(sender, ctx, 'forms.submit', a, true, sent)
-            const proof = siteProof(result.text)
+            const { fresh, ...result } = await ask(sender, ctx, 'forms.submit', a, true, sent)
+            const proof = siteProof(fresh)
             return { result, label: 'private', outsideText: true, ...(proof ? { proof } : {}) }
           },
           cannotCheck: 'A website does not say whether it got a form. The person can see it on the page, or by the email it sends.',

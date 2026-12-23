@@ -28,7 +28,7 @@ test('the words of the page when it has taken it: the number first, then that it
     ['आपका आवेदन सफलतापूर्वक जमा हो गया। आवेदन संख्या: 88213', 'आवेदन संख्या: 88213'],
     ['शिकायत दर्ज हो गई', 'शिकायत दर्ज हो गई'],
     ['Aapka form jama ho gaya. Kramank 55812', 'Kramank 55812'],
-    ['Your "number" is 4711', "Your 'number' is 4711"],
+    ['Your number is "4711"', "Your number is '4711'"],
   ]
   for (const [text, want] of cases) assert.equal(siteProof(`Home | Contact\n${text}\n[4 button] Print`), said(want), text)
   assert.equal(siteProof('', [{ text: 'Request received. Request number 5512.' }]), said('Request number 5512.'), 'a small window counts too')

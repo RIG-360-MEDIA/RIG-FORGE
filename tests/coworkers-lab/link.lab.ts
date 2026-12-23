@@ -208,6 +208,7 @@ test('a form with every kind of field: seen, approved, filled, sent once, answer
   const p = new URLSearchParams(got[0]!.body)
   assert.deepEqual(Object.fromEntries([...p].filter(([n]) => n !== 'token')), { plot: 'P-412', owner: 'Leela Nambiar', notes: 'Line one\r\nरेखा दो & more = "ok"', zone: 'b', visit: '2027-01-15', drawings: 'on', building: 'shop', country: 'India', owner2: '', pin: '560001' })
   assert.match((a as { result: { text: string } }).result.text, /BP-77/)
+  assert.equal((await t.q<{ proof: string }>(`SELECT "proof" FROM "CoworkerAction" WHERE "id" = $1`, (a as { actionId: string }).actionId))[0]!.proof, 'The page said: "Your number is BP-77."')
   assert.equal(openTabs(), 0, 'its tabs are closed again')
 })
 

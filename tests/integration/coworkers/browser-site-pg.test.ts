@@ -179,11 +179,15 @@ test('a site that fails: the coworker is told what kind of fault it was, in the 
   assert.equal(await why('/fault?code=503'), 'answered-503')
   assert.equal(await why('/fault?code=500'), 'answered-500')
   assert.equal(await why('/fault?code=404'), 'page-not-there')
+  // After three in a row the core lets a site rest, so a page that works comes in between.
+  await w.open('/tenders')
   assert.equal(await why('/fault?code=403'), 'page-refused-us')
   assert.equal(await why('/fault?code=429'), 'page-refused-us')
+  await w.open('/tenders')
   assert.equal(await why('/fault?code=418'), 'page-broken')
   assert.equal(await why(`http://nobody.localhost:${portal.port}/`), 'no-such-site')
   assert.equal(await why('http://tender.localhost:65001/'), 'page-not-reached')
+  await w.open('/tenders')
   assert.equal(await why('/never'), 'page-too-slow')
   // It works again afterwards, and what came was the page itself.
   assert.match((await w.open('/tenders')).text, /Road repair 1/)

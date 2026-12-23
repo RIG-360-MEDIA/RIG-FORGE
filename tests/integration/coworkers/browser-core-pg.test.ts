@@ -61,6 +61,21 @@ test('words that stood on the page before are no proof, and neither are those of
   assert.equal((await stored(done)).proof, null)
 })
 
+test('a site that takes its time over a send is not cut off, and one that never answers is told as sent', { skip, timeout: 240_000 }, async () => {
+  const w = await worker()
+  portal.changes.length = 0
+  const slow = await w.yes(await sendOne(w, FORM.replace('via=form', 'via=form&wait=27000')))
+  assert.equal(slow.status, 'done', JSON.stringify(slow))
+  assert.match((await stored(slow)).proof ?? '', /^The page said: "Number R-\d+\."$/)
+  assert.equal(portal.changes.length, 1)
+  const never = await w.yes(await sendOne(w, FORM.replace('via=form', 'via=form&wait=170000'), 'Rao Two'))
+  assert.equal(never.status, 'done', JSON.stringify(never))
+  assert.deepEqual([(await stored(never)).proof, portal.changes.length], [null, 2])
+  assert.match(((never as { result: { notes: string[] } }).result.notes).join(), /sent, but the page after it could not be read/)
+  // The coworker goes on with another page.
+  assert.match((await w.open('/tenders')).text, /Road repair 1/)
+})
+
 test('after a no the same form is not put up again, also from a new look with new hidden numbers; another value is', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
   const form = (token: string): string => FORM.replace('<label>Firm', `<input type=hidden name=token value="${token}"><label>Firm`)
