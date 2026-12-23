@@ -6,6 +6,9 @@ import path from 'node:path'
 import ts from 'typescript'
 
 export const PAGE_CODE = 'components/coworkers'
+/** Stands among the files when the menu of Forge leads to the page. */
+export const MENU = 'the menu of Forge'
+const MENU_CODE = 'components/shared'
 /** What a person does with it. */
 export type Way = 'press' | 'fill' | 'submit' | 'drop' | 'paste' | 'enter' | 'draw' | 'escape'
 export interface Control { file: string; line: number; column: number; tag: string; ways: Way[]; /** The code itself, to find it. */ text: string }
@@ -51,7 +54,8 @@ export function pageCode(root = '.'): PageCode {
   const dir = path.resolve(root, PAGE_CODE)
   const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).sort()
   const code = files.map((f) => [f, readFileSync(path.join(dir, f), 'utf8')] as const)
-  return { files: new Set(files), controls: code.filter(([f]) => f.endsWith('.tsx')).flatMap(([f, c]) => controlsIn(f, c)), words: new Set(code.flatMap(([, c]) => wordsIn(c))) }
+  const menu = readdirSync(path.resolve(root, MENU_CODE)).filter((f) => f.endsWith('.tsx')).some((f) => readFileSync(path.resolve(root, MENU_CODE, f), 'utf8').includes('/dashboard/coworkers'))
+  return { files: new Set([...files, ...(menu ? [MENU] : [])]), controls: code.filter(([f]) => f.endsWith('.tsx')).flatMap(([f, c]) => controlsIn(f, c)), words: new Set(code.flatMap(([, c]) => wordsIn(c))) }
 }
 
 /** What the browser says about one element: `CoworkersDesk.tsx:140:12`, and its tag. */

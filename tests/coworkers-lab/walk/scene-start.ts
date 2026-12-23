@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import type { Page } from '@playwright/test'
 
+import { MENU } from './controls'
 import type { Scene, Stage } from './walker'
 
 const file = (name: string, text: string | Buffer) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.isBuffer(text) ? text : Buffer.from(text) })
@@ -24,7 +25,7 @@ export const START: Scene = {
   id: 'A', title: 'Start a job', who: 'asha',
   plays: () => [{ key: 'Amber House', answer: () => 'I have noted Amber House.' }],
   lines: [
-    { n: 'A1', needs: 'the menu of Forge', way: 'Any page of Forge, the menu', act: 'Choose the coworkers', must: 'The coworkers page opens', fresh: true, go: async (s) => {
+    { n: 'A1', needs: MENU, way: 'Any page of Forge, the menu', act: 'Choose the coworkers', must: 'The coworkers page opens', fresh: true, go: async (s) => {
       await s.page.goto(`${s.app.origin}/dashboard`)
       await s.page.getByRole('link', { name: /coworkers/i }).first().click()
       await s.box.waitFor()

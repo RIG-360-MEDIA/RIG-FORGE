@@ -184,6 +184,26 @@ export const WORK: Scene = {
       assert.ok(said.some((x) => x?.includes('list of doors')) && said.at(-1) === null, JSON.stringify(said))
     } },
     { n: 'B18', way: 'A finished job, the box', act: 'Ask one more thing', must: 'The same coworker answers in the same talk', fresh: true, go: async (s) => { await at(s, 'Birch Court'); await write(s, 'Which door is cheaper?'); await s.talk.getByText('The first one is cheaper.').waitFor() } },
+    { n: 'B25', needs: 'Thumbs.tsx', way: 'The newest answer', act: 'Press "Good answer", and once more', must: 'It is marked, then not any more', fresh: true, go: async (s) => {
+      await at(s, 'Birch Court')
+      const up = s.button('Good answer').last()
+      for (const on of ['true', 'false']) { await up.click(); await s.until(`it is ${on}`, async () => (await up.getAttribute('aria-pressed')) === on) }
+    } },
+    { n: 'B26', needs: 'Thumbs.tsx', way: 'The newest answer', act: 'Press "Not a good answer", then "Close"; again, say why, press "Save"', must: 'It is noted with the reason, and the coworker never sees it', fresh: true, go: async (s) => {
+      await at(s, 'Birch Court')
+      const down = s.button('Not a good answer').last()
+      const why = s.page.getByRole('form', { name: 'What was not good?' })
+      await down.click()
+      await s.button('Close', why).click()
+      await down.click()
+      await s.until('the mark is off', async () => (await down.getAttribute('aria-pressed')) === 'false')
+      await down.click()
+      await s.button('Not everything was done', why).click()
+      await why.getByLabel('In your own words (optional)').fill('The back door is not in it')
+      await s.button('Save', why).click()
+      await s.page.getByText('Noted, thank you.').waitFor()
+      assert.equal((await s.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "text" LIKE '%back door is not in it%'`, s.firm)).length, 0)
+    } },
     { n: 'B19', way: 'A finished job', act: 'Press "Save this as a skill"', must: 'It writes the way of working down, for the person to accept', fresh: true, go: async (s) => {
       await at(s, 'Birch Court')
       await s.button('Save this as a skill').click()

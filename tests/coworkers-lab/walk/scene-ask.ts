@@ -1,7 +1,8 @@
 // D: questions, things only the person can do, and the plan before the work. E: the team at work.
 import assert from 'node:assert/strict'
 
-import { at } from './scene-work'
+import { attach } from './scene-start'
+import { at, drawing } from './scene-work'
 import type { Scene } from './walker'
 
 const STEPS = { steps: [{ what: 'Measure the stairs', check: 'each flight has a width' }, { what: 'Compare them with the rule' }], needsYes: ['send the letter'] }
@@ -25,6 +26,7 @@ export const ASK: Scene = {
       if (a.did('plan.tick') === 0) return { use: [['plan.tick', { step: 1, state: 'done', note: '1.2 m' }], ['plan.tick', { step: 2, state: 'done' }]] }
       return 'The stairs are wide enough.'
     } },
+    { key: 'Dewberry', answer: (a) => (a.did('person.ask') === 0 ? { use: [['person.ask', { questions: [{ question: 'Is this the right side?', show: 'f1', choices: [{ choice: 'Yes, this one', show: 'f2:1-2' }, 'No'] }] }]] } : 'Then I know the side.') },
     { key: 'Dahlia', answer: (a) => (a.did('person.ask') === 0 ? { use: [['person.ask', { questions: [{ question: 'Which gate?', choices: ['North', 'South'] }] }]] } : 'Then I know the gate.') },
   ],
   lines: [
@@ -108,7 +110,29 @@ export const ASK: Scene = {
       await s.button('Find the other gate of Dahlia', s.part('What needs you')).click()
       await s.talk.getByText('Find the other gate of Dahlia').first().waitFor()
     } },
-    { n: 'D12', way: 'A long talk with a card further down', act: 'Press the pill at the bottom', must: 'The card comes into sight', go: async (s) => {
+    { n: 'D13', needs: 'Preview.tsx', way: 'A question about a picture or a file', act: 'Press the small picture, close it, press the few lines of the file', must: 'What it asks about stands with it; the whole of it opens', fresh: true, go: async (s) => {
+      await s.open()
+      await s.page.getByRole('group', { name: 'Your team' }).getByRole('button', { name: 'Bylaws' }).click()
+      await attach(s, 'side.png', drawing())
+      await s.page.getByText(/^Picture · /).waitFor()
+      await attach(s, 'sides.txt', 'North side: brick.\nSouth side: glass.\n')
+      await s.page.getByText('Text · 1 KB').waitFor()
+      await s.box.fill('Find the right side of Dewberry')
+      await s.button('Send message').click()
+      const q = s.part('Has a question')
+      for (const [name, seen] of [['side.png', null], ['sides.txt', 'South side: glass.']] as const) {
+        if (seen) await q.getByText(seen).waitFor()
+        await s.button(`Open ${name}`, q).click()
+        const d = s.page.getByRole('dialog', { name })
+        await d.waitFor()
+        await s.button('Close', d).click()
+        await d.waitFor({ state: 'detached' })
+      }
+      await s.button(/^Yes, this one/, q).click()
+      await s.talk.getByText('Then I know the side.').waitFor()
+    } },
+    { n: 'D12', fresh: true, way: 'A long talk with a card further down', act: 'Press the pill at the bottom', must: 'The card comes into sight', go: async (s) => {
+      await at(s, 'other gate')
       await s.page.setViewportSize({ width: 390, height: 420 })
       const pill = s.button('Has a question')
       await s.talk.getByText('Find the other gate of Dahlia').first().scrollIntoViewIfNeeded()
