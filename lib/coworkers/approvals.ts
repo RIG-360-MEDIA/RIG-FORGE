@@ -96,7 +96,8 @@ export class Approvals {
   }
 
   /** `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
-  async reject(orgId: string, userId: string, actionId: string, words?: string): Promise<ApprovalResult> {
+  /** `shownHash`: what the page showed. A no or an answer meant for another card must not land on this one. */
+  async reject(orgId: string, userId: string, actionId: string, words?: string, shownHash?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -105,6 +106,7 @@ export class Approvals {
       // What coworkers ask each other is not a card for the person.
       if (!a || a.tool === 'team' || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
       await setStatus(q, a, 'rejected', 'rejected', now)
       const said = words?.trim().slice(0, MAX_WORDS)
       if (said) {
@@ -117,7 +119,7 @@ export class Approvals {
   }
 
   /** The person's answer to a question. It is never a yes to anything: nothing runs because of it. */
-  async answer(orgId: string, userId: string, actionId: string, answers: readonly string[]): Promise<ApprovalResult> {
+  async answer(orgId: string, userId: string, actionId: string, answers: readonly string[], shownHash?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -125,6 +127,7 @@ export class Approvals {
       const [a] = found.actions
       if (!a || a.tool !== 'person' || found.job.userId !== userId) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
       const result = answerFor(a.args, answers)
       if (!result) return { ok: false, why: 'answer-missing' }
       const text = answers.join('\n')

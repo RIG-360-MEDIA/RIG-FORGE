@@ -3,21 +3,32 @@
  * what is waiting for their yes. It runs in the web app, which has no tools and cannot carry anything out: the
  * separate worker does that, so a fault in one cannot act through the other.
  */
+import { factsFor, type CardFacts } from './card-facts'
 import type { CoworkerDb, Query } from './db'
+import { kindOf, planOf, worthSeeing, type CardKind, type Still } from './desk-view'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
 import { limitsOf } from './limits'
 import { namesFor } from './mates'
 import type { Person } from './passkeys'
+import type { Plan } from './plan'
 import type { Fit } from './second-look'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
+import { stillFor, type StillJob } from './still'
+import { answered, besideCalls, withoutTwice } from './talk-view'
+import { teamOf, teamRows, type HelperQuestionView, type HelperView, type TeamStep } from './team-view'
 import { actionName } from './visible'
+import { isRecord } from './words'
 
-
-export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; lastWords: string | null }
-export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string }
+/** `needs`: what the person has to do first in this job. `why`: what else it waits for. */
+export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; needs: CardKind | null; why: 'away' | 'helper' | 'other' | null; lastWords: string | null }
+/** `hasResult`: there is something to open under "See what came back". `words`: what the person wrote with their no. */
+export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; risk: string; hasResult: boolean; words: string | null }
 export interface WaitingView {
-  id: string; hash: string; jobId: string; goal: string; coworker: string; what: string; risk: string
+  kind: CardKind
+  /** What the program found out about it. Only for a yes. */
+  facts: CardFacts | null
+  id: string; hash: string; /** The job the person started, also when a helper asks. */ jobId: string; goal: string; coworker: string; coworkerId: string; what: string; risk: string; at: Date
   /** Set when a helper does it: what the coworker asked for, in its words. `goal` is always the person's own. */
   task: string | null
   /** The same thing was already asked for, done, or may have been done, in this job. */
@@ -28,18 +39,30 @@ export interface WaitingView {
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
 }
-/** `read` is false while the coworker has not reached the person's message yet. */
-export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean }
+/** `read` is false while the coworker has not reached the person's message yet. `beside`: written next to a step. `by`: a helper, when it was not the coworker of this job. */
+export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean; beside: boolean; by: { id: string; name: string } | null }
 /** `limits`: what the person said must or must not be, word for word. They can take each one back. */
-export interface JobView extends JobLine { limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
+export interface JobView extends JobLine {
+  /** The plan with its ticks, once the person agreed or was not asked. */
+  plan: Plan | null
+  planAt: Date | null
+  team: HelperView[]
+  /** What happens now, or why nothing moves. Null when it has ended. */
+  still: Still | null
+  limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
 
 class NoFiles extends Error {}
 
-interface JobDb { id: string; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint; lastWords?: string | null }
-type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; createdAt: Date }
+interface JobDb extends StillJob { goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; lastWords?: string | null }
+type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
+interface StepDb { id: string; jobId: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null }
 
 type NameOf = (id: string) => string
-const line = (j: JobDb, nameOf: NameOf): JobLine => ({ id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: Number(j.n ?? 0), lastWords: j.lastWords ?? null })
+/** `cards`: what waits for this person in the job, oldest first. */
+const line = (j: JobDb, nameOf: NameOf, cards: readonly CardKind[], other: boolean): JobLine => ({
+  id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: cards.length, needs: cards[0] ?? null, lastWords: j.lastWords ?? null,
+  why: j.statusReason === 'waiting-for-model' && j.status === 'queued' ? 'away' : other ? 'other' : j.status === 'waiting' && j.statusReason === 'waiting-for-helper' ? 'helper' : null,
+})
 
 /** This job and every helper under it. */
 const TREE = `WITH RECURSIVE tree AS (
@@ -76,13 +99,13 @@ export class Desk {
     return this.cfg.db.tx(async (q) => {
       const nameOf = await namesFor(q, who.orgId)
       const rows = await q<JobDb>(
-        `SELECT j.*, (WITH RECURSIVE t AS (SELECT j."id" UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-                     SELECT count(*) FROM "CoworkerAction" a JOIN t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND a."status" = 'waiting') AS n,
-                (SELECT left(m."text", 160) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
+        `SELECT j.*, (SELECT left(m."text", 160) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
          FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
         who.orgId, who.userId,
       )
-      return rows.map((j) => line(j, nameOf))
+      const cards = await waitingRows(q, who, null)
+      const others = await forOthers(q, who)
+      return rows.map((j) => line(j, nameOf, cards.filter((c) => c.rootId === j.id).map(kindOf), others.has(j.id)))
     })
   }
 
@@ -92,39 +115,89 @@ export class Desk {
       const [j] = await q<JobDb & { modelName: string | null }>(`SELECT j.*, (SELECT m."name" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS "modelName" FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, id, who.userId)
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
-      const steps = await q<ActionRow & { createdAt: Date; coworkerId: string }>(
-        `${TREE} SELECT a.*, t."coworkerId" FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
-        who.orgId, id, who.userId,
-      )
+      const rows = await stepRows(q, who, id)
+      const steps = rows.map((s) => stepView(s, nameOf))
       const waiting = await waitingRows(q, who, id)
-      const said = await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, who.orgId, id)
+      const files = await jobFiles(q, who.orgId, id)
+      const team = teamOf(await teamRows(q, who, id), steps, helperQuestions(rows), nameOf)
+      const plans = rows.filter((s) => s.jobId === id && s.tool === 'plan' && s.status === 'done')
+      const mine = waiting.map(kindOf)
+      const other = (await forOthers(q, who)).get(id) ?? null
       return {
-        files: await jobFiles(q, who.orgId, id),
-        limits: await limitsOf(q, who.orgId, id),
-        messages: said.map((m) => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
-        ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText, waiting: waiting.map((a) => card(a, nameOf)),
-        steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool })),
+        ...line(j, nameOf, mine, other !== null), reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText,
+        files, limits: await limitsOf(q, who.orgId, id), messages: await talk(q, who.orgId, id, rows, nameOf),
+        plan: planOf(plans), planAt: plans.findLast((s) => s.action === 'set')?.createdAt ?? null, team,
+        still: await stillFor(q, who, j, { steps, helpers: team, mine, other, files, now: new Date(this.now()) }),
+        waiting: await cards(q, who, waiting, nameOf, files),
+        steps: steps.filter((s) => s.jobId === id && worthSeeing(s)).map(({ jobId: _j, action: _a, args: _g, ...s }) => s),
       }
     })
   }
 
   /** Everything waiting for this person, including what a colleague's job needs their senior yes for. */
   async waiting(who: Person): Promise<WaitingView[]> {
-    return this.cfg.db.tx(async (q) => { const nameOf = await namesFor(q, who.orgId); return (await waitingRows(q, who, null)).map((a) => card(a, nameOf)) })
+    return this.cfg.db.tx(async (q) => cards(q, who, await waitingRows(q, who, null), await namesFor(q, who.orgId), null))
   }
+}
+
+/** All steps of the job and its helpers. Long results stay in the database; the page asks for one when it is opened. */
+function stepRows(q: Query, who: Person, jobId: string): Promise<StepDb[]> {
+  return q<StepDb>(
+    `${TREE} SELECT * FROM (SELECT a."id", a."jobId", a."tool", a."action", a."summary", a."status", a."reason", a."risk", a."words", a."createdAt", a."finishedAt", a."seniorUserId", t."coworkerId", a."result" IS NOT NULL AS "hasResult",
+         CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result"
+       FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId)
+}
+const stepView = (s: StepDb, nameOf: NameOf): TeamStep => ({
+  id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, jobId: s.jobId, action: s.action, args: s.args,
+})
+
+function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { jobId: string }> {
+  return rows.filter((r) => r.tool === 'team' && r.action === 'question' && ['waiting', 'done'].includes(r.status)).map((r) => {
+    const a = isRecord(r.args) ? r.args : {}
+    return { id: r.id, jobId: r.jobId, question: String(a.question ?? ''), guess: String(a.myGuess ?? ''), answer: isRecord(r.result) && typeof r.result.answer === 'string' ? r.result.answer : null, open: r.status === 'waiting' }
+  })
+}
+
+/** The whole talk in the order it happened: what was said, what was written beside a step, and each question with its answer. */
+async function talk(q: Query, orgId: string, jobId: string, rows: readonly StepDb[], nameOf: NameOf): Promise<MessageView[]> {
+  const said = (await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, orgId, jobId))
+    .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null }))
+  const asked = answered(rows.filter((r) => r.tool === 'person' && r.status === 'done').map((r) => ({ ...r, at: r.createdAt, answeredAt: r.finishedAt, helper: r.jobId !== jobId })), nameOf)
+  return [...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said), ...asked].sort((a, b) => a.at.getTime() - b.at.getTime())
+}
+
+/** Jobs of this person that wait for someone else's yes, with that person's name. */
+async function forOthers(q: Query, who: Person): Promise<Map<string, string>> {
+  const rows = await q<{ rootId: string; name: string | null }>(
+    `WITH RECURSIVE w AS (SELECT a."seniorUserId", j."id", j."parentJobId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+         WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND a."seniorUserId" IS NOT NULL AND a."seniorUserId" <> $2 AND j."userId" = $2
+       UNION SELECT w."seniorUserId", p."id", p."parentJobId" FROM "CoworkerJob" p JOIN w ON w."parentJobId" = p."id" WHERE p."organizationId" = $1)
+     SELECT w."id" AS "rootId", (SELECT u."name" FROM "User" u WHERE u."id" = w."seniorUserId" AND u."organizationId" = $1) AS "name" FROM w WHERE w."parentJobId" IS NULL`, who.orgId, who.userId)
+  return new Map(rows.map((r) => [r.rootId, r.name ?? 'a colleague']))
 }
 
 function waitingRows(q: Query, who: Person, jobId: string | null): Promise<WaitingDb[]> {
   return q<WaitingDb>(
-    `${TREE} SELECT a.*, (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal" UNION SELECT p."id", p."parentJobId", p."goal" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
-         SELECT "goal" FROM up WHERE "parentJobId" IS NULL) AS "goal", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+    `${TREE} SELECT a.*, r."goal", r."id" AS "rootId", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+       CROSS JOIN LATERAL (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal" UNION SELECT p."id", p."parentJobId", p."goal" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
+         SELECT "id","goal" FROM up WHERE "parentJobId" IS NULL LIMIT 1) r
      WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND a."tool" <> 'team' AND ($2::text IS NULL OR a."jobId" IN (SELECT "id" FROM tree))
-       AND ((a."seniorUserId" IS NULL AND j."userId" = $3) OR (a."seniorUserId" = $3 AND j."userId" <> $3)) ORDER BY a."createdAt" LIMIT 100`,
+       AND ((a."seniorUserId" IS NULL AND j."userId" = $3) OR (a."seniorUserId" = $3 AND j."userId" <> $3)) ORDER BY a."createdAt", a."id" LIMIT 100`,
     who.orgId, jobId, who.userId,
   )
 }
 
-const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
-  id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
-  details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
+/** `files`: those of the one job shown, or null to look them up for each card. A colleague's files are never listed here. */
+async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: NameOf, files: FileView[] | null): Promise<WaitingView[]> {
+  const out: WaitingView[] = []
+  for (const a of rows) {
+    const own = a.jobUserId !== who.userId ? [] : files ?? (await jobFiles(q, who.orgId, a.rootId))
+    out.push({ ...card(a, nameOf), facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null })
+  }
+  return out
+}
+
+const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts'> => ({
+  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
+  details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })
