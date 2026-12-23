@@ -23,6 +23,7 @@ FILTER_FIELDS: dict[str, m.PayloadSchemaType] = {
     "who": m.PayloadSchemaType.KEYWORD,
     "roles": m.PayloadSchemaType.KEYWORD,
     "items": m.PayloadSchemaType.INTEGER,
+    "things": m.PayloadSchemaType.INTEGER,
     "place": m.PayloadSchemaType.INTEGER,
     "places": m.PayloadSchemaType.INTEGER,
     "not_in": m.PayloadSchemaType.INTEGER,

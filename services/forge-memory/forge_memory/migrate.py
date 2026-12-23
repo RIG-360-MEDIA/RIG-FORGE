@@ -45,8 +45,8 @@ class Step:
 
 
 def steps_for(kind: str, folder: Path = FOLDER) -> list[Step]:
-    """Every database has the core tables; the law library has its own on top."""
-    parts = ["core"] + (["law"] if kind == "law" else [])
+    """Every database has the core tables; the law library and the firms have their own on top."""
+    parts = ["core", "law" if kind == "law" else "firm"]
     found = []
     for part in parts:
         for path in sorted((folder / part).glob("*.sql")):

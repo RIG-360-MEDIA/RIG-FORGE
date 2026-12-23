@@ -1,0 +1,73 @@
+"""Find passages in a firm's own files. The search copy only suggests; the firm's database decides who may read what."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import psycopg
+from qdrant_client import models as m
+
+from ..index.store import MEANING, WORDS, IndexStore
+from ..index.words import sparse_question
+from .find import QuestionEmbedder, _any, join_lists
+from .found import Hit
+
+POOL = 40
+NEVER = ("withdrawn", "clause removed")  # not shown as an answer at all
+
+
+@dataclass(frozen=True)
+class Person:
+    """One reader: a signed pass of this firm, and the names in it (only to search less, never to decide)."""
+
+    seal: str
+    names: tuple[str, ...]
+
+
+class OfficeFinder:
+    def __init__(self, con: psycopg.Connection, store: IndexStore, embedder: QuestionEmbedder) -> None:
+        self.con, self.store, self.embedder = con, store, embedder
+
+    def find(self, readers: Sequence[Person], question: str, also: Sequence[str] = (), *, project: int | None = None, how_many: int = 8) -> list[Hit]:
+        """Only what every reader may see: in a group, the one with the fewest rights decides."""
+        if not readers:
+            raise ValueError("who is asking?")
+        ids = self._all(readers, question, also, None, how_many)
+        if project is not None:  # the project comes first, but the rest of the office is never left out
+            own = self._all(readers, question, also, project, how_many)
+            ids = [*own, *(i for i in ids if i not in own)]
+        opened = self._open(readers, ids[:POOL * 2])
+        found = [opened[i] for i in ids if i in opened]
+        if project is None:
+            return found[:how_many]
+        inside = set(own)
+        first = [hit for hit in found if hit.piece in inside][:max(how_many - 2, 1)]
+        return (first + [hit for hit in found if hit not in first])[:how_many]
+
+    def _all(self, readers: Sequence[Person], question: str, also: Sequence[str], project: int | None, how_many: int) -> list[int]:
+        must = [_any("who", reader.names) for reader in readers]
+        limits = m.Filter(must=[*must, *([_any("things", [project])] if project is not None else [])])
+        ids = self._search(question, limits)
+        for other in also:
+            ids = join_lists(ids, self._search(other, limits), keep_first=how_many, at_most=POOL)
+        return ids
+
+    def _search(self, text: str, limits: m.Filter) -> list[int]:
+        words = sparse_question(text)
+        parts = [m.Prefetch(query=list(self.embedder.question(text)), using=MEANING, filter=limits, limit=POOL)]
+        if words:
+            parts.append(m.Prefetch(query=m.SparseVector(indices=list(words), values=list(words.values())), using=WORDS, filter=limits, limit=POOL))
+        found = self.store.client.query_points(self.store.collection, prefetch=parts, query=m.RrfQuery(rrf=m.Rrf(k=20)), limit=POOL,
+                                               with_payload=["piece"]).points
+        return list(dict.fromkeys(int(point.payload["piece"]) for point in found if point.payload))
+
+    def _open(self, readers: Sequence[Person], ids: Sequence[int]) -> dict[int, Hit]:
+        rows = []
+        for reader in readers:  # each pass opens what is left, so only what all may read survives
+            rows = self.con.execute(
+                "SELECT id, hash, page, spots, title, dated, coalesce(heading, ''), clause, kind, body, how, state, type_id, coalesce(projects, '') "
+                "FROM open_office(%s, %s)", (reader.seal, list(ids))).fetchall()
+            ids = [row[0] for row in rows]
+        return {row[0]: Hit(*row[:11], code="office", words=row[11], only_in=None, by_person=False, state=row[11], project=row[13],
+                            origin="project" if row[12].endswith(".project") else "office") for row in rows if row[11] not in NEVER}
