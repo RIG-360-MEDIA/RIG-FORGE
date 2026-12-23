@@ -36,7 +36,8 @@ export const pathsIn = (args: unknown): string[] => textsIn(args).filter((t) => 
 export function placeFits(place: RulePlace | null, at: StepPlace): boolean {
   if (!place) return true
   if (place.kind === 'project') return at.projectId === place.id || textsIn(at.args).includes(place.id)
-  const folder = plainPath(place.id)
+  // A whole drive is kept as "x:". Read by itself that would mean "some folder on X".
+  const folder = plainPath(/^[a-z]:$/i.test(place.id) ? `${place.id}\\` : place.id)
   const paths = pathsIn(at.args).map((p) => plainPath(p)!)
   // "X:plan.pdf" means some folder on X, and a search names none at all: nobody can say it is another place.
   return folder === null || paths.length === 0 || paths.some((p) => p === folder || p.startsWith(`${folder}\\`) || (!/^[a-z]:(\\|$)/.test(p) && p[0] === folder[0]))

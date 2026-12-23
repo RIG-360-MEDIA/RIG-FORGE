@@ -52,6 +52,9 @@ test('a folder is the same folder however it is written, and nothing else is', (
   assert.ok(placeFits({ kind: 'folder', id: 'X:\\' }, { tool: 'pc', args: { path: 'x:\\a\\b.pdf' }, projectId: null }))
   assert.ok(placeFits({ kind: 'folder', id: 'C:\\निविदा' }, { tool: 'pc', args: { path: 'c:/निविदा/क.pdf' }, projectId: null }))
   assert.equal(plainPath('Tenders\\a.pdf'), null)
+  // A whole drive, as it is kept.
+  const drive = (path: string): boolean => placeFits({ kind: 'folder', id: plainPath('X:/')! }, { tool: 'pc', args: { path }, projectId: null })
+  assert.deepEqual(['X:\\b.pdf', 'x:/a/b.pdf', 'X:\\', 'X:', 'X:b.pdf', 'C:\\b.pdf'].map(drive), [true, true, true, true, true, false])
   assert.deepEqual(pathsIn({ a: 'hello C:\\x', b: ['C:\\y'] }), ['C:\\y'])
   // Very many files in one list: still quick, and nothing breaks.
   assert.ok(!fits({ files: Array.from({ length: 20_000 }, (_, i) => ({ from: `C:\\a\\${i}.pdf` })) }))

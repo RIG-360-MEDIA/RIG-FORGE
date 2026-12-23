@@ -38,6 +38,8 @@ const machine = http.createServer((req, res) => {
     say(200, { choices: [{ finish_reason: calls ? 'tool_calls' : 'stop', message: { content: calls ? '' : text, tool_calls: calls } }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
   })
 })
+/** The firm's spending limit. Without one no model is asked at all. */
+const limit = (micros: number) => w.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") SELECT o, 'firm', '*', $1::bigint FROM unnest(ARRAY['firm-a','firm-b']) o ON CONFLICT ("organizationId","scope","target") DO UPDATE SET "limitMicros" = EXCLUDED."limitMicros"`, micros)
 const rows = () => w.q(`SELECT * FROM "CoworkerModel" ORDER BY "organizationId","id"`)
 const view = async (id = 'tested') => (await checks.list(boss)).find((x) => x.id === id)!
 const words = async (id?: string): Promise<string[]> => (await view(id)).last!.parts.map((p) => `${p.state}: ${p.words}`)
@@ -57,7 +59,7 @@ before(async () => {
   run = () => runner.runOne('model')
 })
 after(async () => { if (!skip) { machine.closeAllConnections(); machine.close(); await w.close() } })
-beforeEach(async () => { if (!skip) { Object.assign(m, good); m.seen.length = 0; await w.q(`DELETE FROM "CoworkerCheck"`); await w.q(`DELETE FROM "CoworkerSwitch"`); await w.q(`DELETE FROM "CoworkerBudget"`) } })
+beforeEach(async () => { if (!skip) { Object.assign(m, good); m.seen.length = 0; await w.q(`DELETE FROM "CoworkerCheck"`); await w.q(`DELETE FROM "CoworkerSwitch"`); await limit(1e9) } })
 
 test('a good model: four small questions, each with its time, and no setting is changed', { skip }, async () => {
   const before = await rows()
@@ -111,11 +113,11 @@ test('what the list does not mark is not tried and says so; the spending limit a
   await w.q(`UPDATE "CoworkerModel" SET "address" = (SELECT "address" FROM "CoworkerModel" WHERE "id" = 'spare') WHERE "id" = 'bare'`)
   must(await checks.ask(boss, 'bare')); await run()
   assert.deepEqual((await words('bare')).map((x) => x.split(':')[0]), ['good', 'not-tried', 'good', 'not-tried'])
-  await w.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") VALUES ('firm-a','firm','*',0)`)
+  await limit(0)
   m.seen.length = 0
   must(await checks.ask(boss, 'tested')); await run()
   assert.deepEqual([(await words())[0], m.seen.length, (await view()).last!.ok], ['not-tried: The spending limit is reached, so this was not asked.', 0, false])
-  await w.q(`DELETE FROM "CoworkerBudget"`)
+  await limit(1e9)
   await w.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-a','tool','model:tested','boss',now())`)
   must(await checks.ask(boss, 'tested')); await run()
   assert.equal((await words())[0], 'not-tried: This model is switched off for your firm.')

@@ -43,6 +43,8 @@ const file = async (jobId: string, name: string, lines: string[], who = asha, ty
   assert.ok(made.ok, JSON.stringify(made))
   return must(await keep(t.db, { ...who, jobId, actionId: randomUUID() }, 'coworker', name, Buffer.from(made.value.bytes as Uint8Array), new Date(now()))).file.id
 }
+/** The firm's spending limit. Without one no model is asked at all. */
+const limit = (micros: number) => t.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") SELECT o, 'firm', '*', $1::bigint FROM unnest(ARRAY['firm-a','firm-b']) o ON CONFLICT ("organizationId","scope","target") DO UPDATE SET "limitMicros" = EXCLUDED."limitMicros"`, micros)
 const all = async (): Promise<number> => { let n = 0; while (await looker.runOne()) n++; return n }
 const counts = async (sql: string): Promise<number> => Number((await t.q<{ n: bigint }>(`SELECT count(*) AS n FROM ${sql}`))[0]!.n)
 
@@ -58,7 +60,7 @@ before(async () => {
   looker = new LookOver({ db: t.db, door, keys, office, now, stillHere: async (_q, _o, u) => !gone.has(u) })
 })
 after(async () => { if (!skip) await t.close() })
-beforeEach(async () => { if (skip) return; reader = careful; asked.length = 0; gone.clear(); for (const x of ['CoworkerFirmCheck', 'CoworkerModelCall', 'CoworkerBudget', 'CoworkerJob']) await t.q(`DELETE FROM "${x}"`) })
+beforeEach(async () => { if (skip) return; reader = careful; asked.length = 0; gone.clear(); for (const x of ['CoworkerFirmCheck', 'CoworkerModelCall', 'CoworkerJob']) await t.q(`DELETE FROM "${x}"`); await limit(1e9) })
 
 test('a bid with the wrong validity: the finding names the page and quotes it; put right, the second reading finds nothing', { skip }, async () => {
   must(await checks.add(boss, VALID)); must(await checks.add(boss, EMD))
@@ -175,9 +177,9 @@ test('when it cannot be read, that is said and never "fits": no words, no money,
   }
   assert.match(await one(() => {}, [' ']), /holds no words/)
   assert.match(await one(() => {}, undefined, { label: 3 }), /identity document/)
-  await t.q(`INSERT INTO "CoworkerBudget" ("organizationId","scope","target","limitMicros") VALUES ('firm-a','firm','*',0)`)
+  await limit(0)
   assert.match(await one(() => {}), /spending limit/)
-  await t.q(`DELETE FROM "CoworkerBudget"`)
+  await limit(1e9)
   asked.length = 0
   assert.match(await one(() => { reader = () => 'Looks fine to me!' }), /Please check it yourself/)
   assert.equal(asked.length, 3, 'three tries, then it stops')

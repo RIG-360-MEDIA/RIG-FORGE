@@ -34,7 +34,7 @@ before(async () => {
   await t.q(`ALTER TABLE "Project" ADD COLUMN "isActive" boolean DEFAULT true`)
   for (const [id, org, role] of [['boss', 'firm-a', 'ADMIN'], ['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","role","isActive") VALUES ($1,$2,initcap($1),$3,true)`, id, org, role)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","leadId") VALUES ('p1','firm-a','Ward block','asha')`)
-  for (const [id, own, price] of [['qwen', true, 0], ['big', false, 2000], ['odd', false, 0]] as const) await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*',$1,initcap($1),$1,'http://x',$2::boolean,60000,4000,$3::int,$3::int,true)`, id, own, price)
+  for (const [id, own, price] of [['qwen', true, 0], ['big', false, 2000], ['odd', false, 0]] as const) await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*',$1,initcap($1),$1,'https://models.example/v1',$2::boolean,60000,4000,$3::int,$3::int,true)`, id, own, price)
   const root = process.cwd()
   office = new Office({ box: path.join(root, 'coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].flatMap((p) => [path.join(root, p, '*'), path.join(realpathSync(path.join(root, p)), '*')]) })
 })
@@ -98,7 +98,7 @@ test('a changed step shows: another content, another yes, another end; and a cha
   const line = async (id: string) => { const r = (await jobReport(t.db, asha, j.jobId))!; return [...r.done, ...r.blocked, ...r.unsure, ...r.open, ...r.read].find((l) => l.id === id)! }
   await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "approvedBy" = 'boss' WHERE "id" = $1`, ids.sent)
   assert.deepEqual([(await line(ids.sent!)).trusted, (await line(ids.sent!)).outcome], [false, 'unsure'])
-  await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "approvedBy" = 'asha', "hash" = 'other' WHERE "id" = $1`, ids.sent)
+  await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "approvedBy" = 'asha', "hash" = repeat('a', 64) WHERE "id" = $1`, ids.sent)
   assert.equal((await line(ids.sent!)).trusted, false)
   await byHand('CoworkerAction', `UPDATE "CoworkerAction" SET "status" = 'done' WHERE "id" = $1`, ids.no)
   assert.deepEqual([(await line(ids.no!)).trusted, (await line(ids.no!)).why], [false, 'This line does not fit the chained record. Please check it.'])
