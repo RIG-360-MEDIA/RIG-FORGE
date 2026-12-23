@@ -44,6 +44,14 @@ test('a file is looked into: only its owner, words by the worker once, and a wip
   const v = (await lookInside(t.db, ASHA, id))!
   assert.deepEqual([v.ready, v.why, v.notes, v.sheets?.[0]?.rows], [true, null, ['One note'], [['Item', 'Fee'], ['Plan, drawn', '12']]])
   assert.equal(await readWanted(t.db, office), false, 'words are taken out once')
+  // Another worker has it in its hands: this one goes on at once and does not read it as well.
+  const held = await up(ASHA, 'held.txt', 'x')
+  await lookInside(t.db, ASHA, held)
+  await t.db.tx(async (q) => {
+    await q(`SELECT 1 AS x FROM "CoworkerFile" WHERE "id" = $1 FOR UPDATE`, held)
+    assert.equal(await Promise.race([readWanted(t.db, office), new Promise((r) => { setTimeout(r, 3000, 'it stood waiting') })]), false)
+  })
+  assert.equal(await readWanted(t.db, office), true)
   // A locked one says why, and is not tried for ever.
   const locked = await up(ASHA, 'locked.txt', 'x')
   await lookInside(t.db, ASHA, locked)
@@ -146,6 +154,8 @@ test('a rule for a senior: tried on what really happened, made with a device che
   await w.job('of ravi', { userId: 'ravi' })
   await w.job('of firm b', { orgId: 'firm-b', userId: 'zoya' })
   await w.drain()
+  // One that was refused stays refused with any rule, so it does not count.
+  assert.equal((await t.q(`INSERT INTO "CoworkerAction" SELECT (jsonb_populate_record(a, '{"id":"no-1","requestKey":"t9c0","status":"refused"}'::jsonb)).* FROM "CoworkerAction" a WHERE a."organizationId" = 'firm-a' AND a."tool" = 'mail' LIMIT 1 RETURNING "id"`)).length, 1)
   for (const who of [ASHA, OMAR]) assert.deepEqual(await tryRule(t.db, who, rule), { ok: false, why: who === ASHA ? 'not-allowed' : 'not-found' })
   assert.equal(await rulesOf(t.db, ASHA), null)
   const tried = await tryRule(t.db, BOSS, rule)
@@ -193,6 +203,7 @@ test('a repeating job is changed by its owner only: words, time and coworker; wh
   assert.deepEqual(await mine(), { ...was, when: 'Every day at 8 am', next: '2026-12-24T02:30:00.000Z' })
   await all.turn(ASHA, made.id, false)
   assert.ok((await edit(ASHA, { goal: 'देर वाले काम दिखाओ', coworkerId: 'w03', needsComputer: false })).ok)
+  assert.deepEqual(await t.q(`SELECT "nextAt" FROM "CoworkerSchedule" WHERE "id" = $1`, made.id), [{ nextAt: null }], 'no next time is written down for it either')
   assert.deepEqual(await mine(), { goal: 'देर वाले काम दिखाओ', who: 'w03', when: 'Every day at 8 am', pc: false, status: 'paused', next: null }, 'a paused one stays paused')
   assert.deepEqual((await t.q<{ actorId: string }>(`SELECT "actorId" FROM "CoworkerRecord" WHERE "event" = 'schedule-changed'`)).map((r) => r.actorId), ['asha', 'asha'])
   // The ready-made one for deadlines has only its time to change.

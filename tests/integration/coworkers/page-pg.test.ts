@@ -162,6 +162,7 @@ test('one letter off: added, left out, changed or swapped; plain names and short
   assert.equal(looksLike('a@gmail.com', []), null)
   assert.equal(looksLike('ravi@firm.example', ['rani@firm.example']), null, 'four letters: too short to tell')
   assert.equal(looksLike('sureshk@firm.example', ['suresh@firm.example']), 'suresh@firm.example')
+  assert.equal(looksLike('sureshk@firm.example', ['suresh@firm.example', 'sureshk@firm.example']), null, 'both were written to before')
   assert.equal(looksLike('a@gmаil.com', []), OTHER_LETTERS)
   assert.equal(looksLike('a@xn--gmil-6na.com', []), OTHER_LETTERS)
 })

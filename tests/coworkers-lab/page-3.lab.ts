@@ -169,7 +169,7 @@ test('a plan says when it is finished; a change is taken back after its own yes;
   app.tasks['Order the fire doors'] = 'waiting for a price'
   await talk.getByRole('button', { name: 'Undo: Mark "Order the fire doors" as done' }).click()
   await back.getByRole('button', { name: 'Take it back' }).click()
-  await talk.getByText('It is "waiting for a price" now, so nothing was taken back.').waitFor()
+  await talk.getByText('Nothing was taken back, because it was changed since: it is "waiting for a price" now.').waitFor()
   assert.equal(app.tasks['Order the fire doors'], 'waiting for a price')
   await app.shot(page, '53-changed-since')
 

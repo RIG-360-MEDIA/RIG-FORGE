@@ -104,7 +104,7 @@ export class PageApp {
         send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], run: did('mail.send') }),
       } },
       { id: 'tasks', name: 'Tasks', actions: {
-        status: defineAction({ risk: 'C', describe: 'Change a task.', args: z.strictObject({ task: z.string(), status: z.string() }), summary: (a) => `Mark "${a.task}" as ${a.status}`, changedSince: async (still, a) => (this.tasks[a.task] === still ? null : `It is "${this.tasks[a.task] ?? 'gone'}" now, so nothing was taken back.`), run: async (a) => {
+        status: defineAction({ risk: 'C', describe: 'Change a task.', args: z.strictObject({ task: z.string(), status: z.string() }), summary: (a) => `Mark "${a.task}" as ${a.status}`, changedSince: async (still, a) => (this.tasks[a.task] === still ? null : `it is "${this.tasks[a.task] ?? 'gone'}" now.`), run: async (a) => {
           const was = this.tasks[a.task] ?? 'to do'
           this.tasks[a.task] = a.status
           return { result: { task: a.task, was, now: a.status }, label: 'work', outsideText: false, undo: { tool: 'tasks', action: 'status', args: { task: a.task, status: was }, still: a.status } }

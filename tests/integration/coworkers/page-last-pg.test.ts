@@ -188,13 +188,13 @@ test('a question shows a picture or lines of a file of this job, and never of an
   const [mine, foreign] = [await file(ASHA, 'rates.txt', 'steel'), await file(ASHA, 'secret.txt', 'hidden')]
   const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`)
   await t.db.tx(async (q) => { await keepText(q, 'firm-a', mine, lines.join('\n'), []); await keepText(q, 'firm-a', foreign, 'hidden', []) })
-  const ask = { questions: [{ question: 'Which rate?', show: 'f1:3-5', choices: [{ choice: 'B', show: 'f1:18-90' }, { choice: 'C', show: 'f9' }, { choice: 'D', show: `${foreign}:1` }, { choice: 'E', show: 'f1' }] }, { question: 'And this?', show: 'f1:50' }, { question: 'Three?' }, { question: 'Four?' }] }
+  const ask = { questions: [{ question: 'Which rate?', show: 'f1:3-5', choices: [{ choice: 'B', show: 'f1:10-90' }, { choice: 'C', show: 'f9' }, { choice: 'D', show: `${foreign}:1` }, { choice: 'E', show: 'f1' }] }, { question: 'And this?', show: 'f1:50' }, { question: 'Three?' }, { question: 'Four?' }] }
   const w = await world((h) => (h.turn === 1 ? [['person.ask', ask]] : 'end'))
   const j = await w.job('which rate')
   assert.equal(await t.db.tx((q) => attach(q, ASHA, j.jobId, null, [mine])), true)
   await w.drain()
   const [card] = (await seen(w, j.jobId)).waiting
-  assert.deepEqual(card!.shows.map((s) => [s.show, s.file.name, s.from, s.lines]), [['f1:3-5', 'rates.txt', 3, ['line 3', 'line 4', 'line 5']], ['f1:18-90', 'rates.txt', 18, ['line 18', 'line 19', 'line 20']], ['f1', 'rates.txt', null, null], ['f1:50', 'rates.txt', 50, null]])
+  assert.deepEqual(card!.shows.map((s) => [s.show, s.file.name, s.from, s.lines]), [['f1:3-5', 'rates.txt', 3, ['line 3', 'line 4', 'line 5']], ['f1:10-90', 'rates.txt', 10, lines.slice(9, 17)], ['f1', 'rates.txt', null, null], ['f1:50', 'rates.txt', 50, null]])
   assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['B', 'yes', 'x', 'y'], card!.hash)).ok, true, 'four at once')
 })
 
@@ -231,6 +231,12 @@ test('an answer can be taken back until the coworker goes on: the card stands th
   const had = await known()
   const given = (await seen(w, j.jobId)).messages.find((m) => m.id === `answer:${card!.id}`)!
   assert.deepEqual([given.read, given.canTakeBack], [false, true])
+  // It was taken up since the answer and is in the line again: the answer may have been heard.
+  const ran = (when: string) => t.q(`UPDATE "CoworkerJob" SET "lastRunAt" = (SELECT "finishedAt" + $3::interval FROM "CoworkerAction" WHERE "id" = $2) WHERE "id" = $1`, j.jobId, card!.id, when)
+  await ran('1 second')
+  assert.equal((await seen(w, j.jobId)).messages.find((m) => m.id === `answer:${card!.id}`)!.canTakeBack, false)
+  assert.deepEqual(await takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w)), { ok: false, why: 'already-read' })
+  await ran('-1 second')
   for (const who of STRANGERS) assert.deepEqual(await takeAnswerBack(t.db, who, j.jobId, card!.id, at(w)), { ok: false, why: 'no-such-job' })
   assert.deepEqual(await takeAnswerBack(t.db, ASHA, 'other', card!.id, at(w)), { ok: false, why: 'no-such-job' })
   const both = await Promise.all([takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w)), takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w))])
@@ -293,7 +299,7 @@ test('what fills the model: counted at each call, shown to an admin of this firm
 const place = z.strictObject({ name: z.string(), to: z.string() })
 const stands: Record<string, string> = {}
 const shelf = { id: 'shelf', name: 'Shelf', actions: {
-  move: defineAction({ risk: 'C', args: place, summary: (a) => `Move ${a.name} to ${a.to}`, changedSince: async (still, a) => (stands[a.name] === still ? null : `It is on ${stands[a.name]} now, so nothing was taken back.`), run: async (a) => { const was = stands[a.name] ?? 'A'; stands[a.name] = a.to; return { result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: was }, still: a.to } } } }),
+  move: defineAction({ risk: 'C', args: place, summary: (a) => `Move ${a.name} to ${a.to}`, changedSince: async (still, a) => (stands[a.name] === still ? null : `it is on ${stands[a.name]} now.`), run: async (a) => { const was = stands[a.name] ?? 'A'; stands[a.name] = a.to; return { result: { ok: true }, label: 'work', outsideText: false, undo: { tool: 'shelf', action: 'move', args: { name: a.name, to: was }, still: a.to } } } }),
   post: defineAction({ risk: 'S', args: place, summary: (a) => `Send ${a.name}`, run: async () => ({ result: { ok: true }, label: 'work', outsideText: false, proof: 'The service keeps it as 18f3' }) }),
 } }
 const says = (h: { turn: number }) => (h.turn === 1 ? [['shelf.move', { name: 'plan', to: 'B' }], ['shelf.post', { name: 'plan', to: 'x' }]] : 'Moved and sent.') as ReturnType<Script>
@@ -312,7 +318,7 @@ test('a step shows its proof and that it can be taken back; the card says what i
   assert.ok(asked.ok)
   const open = await seen(w, j.jobId)
   assert.deepEqual(open.waiting.map((c) => [c.id, c.undo, c.title, c.details]), [[asked.id, 'Move plan to B', 'Plan to B', { name: 'plan', to: 'A' }]])
-  assert.deepEqual([open.stand, open.line, open.status, open.steps.length, open.steps.find((s) => s.id === change.id)!.canUndo], ['you', 'Needs your OK to take a change back', 'done', 2, true], 'the card is no step, and the list says that something waits')
+  assert.deepEqual([open.stand, open.line, open.status, open.steps.length, of(open).find((s) => s[0] === 'move')], ['you', 'Needs your OK to take a change back', 'done', 2, ['move', null, true, false]], 'the card is no step, and the list says that something waits')
   assert.deepEqual((await desk(w).jobs(ASHA)).map((x) => [x.title, x.stand, x.needsYes]).slice(0, 1), [['Plan to B', 'you', 1]])
   for (const who of STRANGERS) assert.deepEqual(await askUndo(t.db, who, change.id, at(w)), { ok: false, why: 'not-found' })
   await w.sayYes(); await w.drain()
@@ -334,7 +340,7 @@ test('a step shows its proof and that it can be taken back; the card says what i
   assert.equal((await seen(w, j.jobId)).waiting[0]!.putsBack, false)
   await w.sayYes(); await w.drain()
   const kept = await seen(w, j.jobId)
-  assert.deepEqual([stands.plan, kept.messages.at(-1)!.role, kept.messages.at(-1)!.text], ['C', 'note', 'It is on C now, so nothing was taken back.'])
+  assert.deepEqual([stands.plan, kept.messages.at(-1)!.role, kept.messages.at(-1)!.text], ['C', 'note', 'Nothing was taken back, because it was changed since: it is on C now.'])
   assert.deepEqual(kept.steps.filter((s) => s.status === 'failed').map((s) => s.reason), ['changed-since'], 'what did not work stays in sight')
 })
 

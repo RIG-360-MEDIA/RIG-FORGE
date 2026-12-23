@@ -68,6 +68,18 @@ test('a message nobody has read can be taken back, once, by its writer only; the
   assert.deepEqual(await takeBack(t.db, ASHA, j.jobId, late.id, at(w)), { ok: false, why: 'already-read' })
 })
 
+test('a message only a helper has read so far stays as well', { skip }, async () => {
+  const w = await world((h) => (h.coworker === 'w03' && h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'look' }]] : h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : 'end'))
+  const j = await w.job('do it')
+  await w.drain()
+  w.s.clock.ms += 1000
+  assert.equal((await say(t.db, ASHA, j.jobId, 'use the green one', at(w))).ok, true)
+  assert.equal((await t.q(`UPDATE "CoworkerMessage" SET "turn" = 1 WHERE "jobId" <> $1 AND strpos("text", 'green') > 0 RETURNING "id"`, j.jobId)).length, 1)
+  const [m] = (await seen(w, j.jobId)).messages.filter((x) => x.role === 'person')
+  assert.deepEqual(await takeBack(t.db, ASHA, j.jobId, m!.id, at(w)), { ok: false, why: 'already-read' })
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE strpos("text", 'green') > 0`)).length, 2, 'both copies are still there')
+})
+
 test('a message that already changed something stays: it answered a question', { skip }, async () => {
   const w = await world((h) => (h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which?' }] }]] : 'end'))
   const j = await w.job('do it')

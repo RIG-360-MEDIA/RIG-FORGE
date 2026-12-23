@@ -7,9 +7,6 @@ import type { MessageView } from './desk'
 import { tidyReply } from './repair'
 import { FINISH, isRecord, toModelName } from './words'
 
-/** What was found stands above the question it leads to, however short it is. */
-const QUESTION = toModelName('person.ask')
-
 /** What Forge tells the coworker about a change that was taken back or put back, in words for the person who did it. */
 export const newsForPerson = (text: string): string => text.replace(/^The person took this back: ([^]*?)(?: \(step [^()]*\))?\. It counts as not done\.[^]*$/, 'You took this back: $1')
   .replace(/^The person put this back(?: as it was after your step)?: ([^]*?)(?: \(step [^()]*\))?\. It counts as done again\.[^]*$/, 'You put this back: $1')
@@ -30,7 +27,7 @@ export async function besideCalls(q: Query, orgId: string, jobId: string): Promi
   const again = new Set(rows.filter((r) => r.requestKey.endsWith('b')).map((r) => r.requestKey.slice(0, -1)))
   return rows.reverse().filter((r) => !again.has(r.requestKey) && !r.names?.includes(toModelName(FINISH))).flatMap((r): MessageView[] => {
     const text = tidyReply({ text: r.text, toolCalls: [], finish: 'stop', tokensIn: 0, tokensOut: 0 }, r.names ?? [], []).text.trim()
-    return text === '' ? [] : [{ id: `beside:${r.requestKey}`, role: 'coworker', text, at: r.at, read: true, beside: isAside(text) && !r.names?.includes(QUESTION), by: null, canTakeBack: false }]
+    return text === '' ? [] : [{ id: `beside:${r.requestKey}`, role: 'coworker', text, at: r.at, read: true, beside: isAside(text), by: null, canTakeBack: false }]
   })
 }
 

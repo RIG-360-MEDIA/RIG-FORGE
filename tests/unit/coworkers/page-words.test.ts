@@ -35,6 +35,7 @@ test('the line in the list: the last question, else the last sentence, never a l
     ['The file is ready.\n\nFeel free to ask for changes!', 'The file is ready.'],
     ['Two of three are done.\n\nNot done:\n- the letter', 'Two of three are done.'],
     ['It is **ready**.\n\nForge\'s check: 2 files were not read.', 'It is ready.'],
+    ['The door costs Rs. 4,850.\n\nForge\'s check: two figures were not found. Please look at them once more.', 'The door costs Rs. 4,850.'],
     ['मैंने फाइल पढ़ ली। क्या मैं मेल भेज दूँ?', 'क्या मैं मेल भेज दूँ?'],
     ['मैंने फाइल पढ़ ली। रिपोर्ट तैयार है।', 'रिपोर्ट तैयार है।'],
     ['File padh li hai. Kaunsa rate lagana hai?', 'Kaunsa rate lagana hai?'],
