@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { JOB_FAMILY } from './job-family'
+import { restingSite } from './site-rest'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -237,7 +239,7 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? decide({
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -650,14 +652,6 @@ function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'wo
       return { ...refusal(a.id, why, `The person's answer: ${a.status}. Nothing was done.`), ...(a.words ? { words: a.words } : {}), ...at }
   }
 }
-
-/** `root` is the job the person started ($2 may be any helper in it); `family` is that job and every helper. */
-export const JOB_FAMILY = `WITH RECURSIVE up AS (
-    SELECT "id","parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2
-    UNION SELECT p."id", p."parentJobId" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1
-  ), root AS (SELECT "id" FROM up WHERE "parentJobId" IS NULL
-  ), family AS (
-    SELECT "id" FROM root UNION SELECT c."id" FROM "CoworkerJob" c JOIN family f ON c."parentJobId" = f."id" WHERE c."organizationId" = $1)`
 
 export async function lockJob(q: Query, orgId: string, jobId: string): Promise<JobRow | null> {
   const [j] = await q<JobRow>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, orgId, jobId)
