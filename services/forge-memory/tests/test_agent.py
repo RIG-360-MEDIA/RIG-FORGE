@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("rapidfuzz")
 
 from forge_memory.answer.agent import Agent, Limits  # noqa: E402
+from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place, Turn  # noqa: E402
 from forge_memory.read.ask import NoAnswer  # noqa: E402
 from forge_memory.search.found import Found  # noqa: E402
@@ -644,3 +645,9 @@ def test_two_lines_about_one_thing_in_two_places_are_two_lines():
     model = Script(steps, BOTH)
     chat(model)
     assert any("Still open on your list: South: floor area" in seen for seen in model.seen)
+
+
+def test_the_same_sentence_is_told_once_and_the_sum_is_its_proof():
+    page, total = hit(33, "The ratio shall be 1.5.", paper="Rules"), hit(1, "200 × 1.5 = 300 sqm", paper="", origin="sum")
+    told = [Part("You may build 300 sqm.", "1.5", page), Part("You may build 300 sqm", "= 300 sqm", total), Part("Other.", "x", page)]
+    assert [(p.source.origin, p.text) for p in Agent._once(told)] == [("sum", "You may build 300 sqm"), ("law", "Other.")]

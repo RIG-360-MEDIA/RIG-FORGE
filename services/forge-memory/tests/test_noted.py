@@ -44,6 +44,7 @@ def test_the_year_is_no_part_of_the_name():
 def test_a_change_names_its_clauses_page_by_page():
     texts = {1: "In exercise of the powers under section 75 of the Act", 2: "In rule 13, in sub-rule (3), for the words. In rule 5.2 (a) and Annexure B", 3: "नियम 26 में"}
     assert [(t["clause"], t["page"]) for t in clauses_in(texts, "Sample Building Rules, 2019")] == [("13", 2), ("5.2(a)", 2), ("B", 2), ("26", 3)]
+    assert clauses_in({1: "the rules of the State, and regulations in force, bye-laws to be read"}, "Sample Building Rules, 2019") == ()
     assert [t["clause"] for t in clauses_in({1: "In section 12, after rule 4"}, "Sample Planning Act, 1973")] == ["12"]
 
 

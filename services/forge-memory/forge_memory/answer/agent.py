@@ -659,10 +659,20 @@ class Agent:
         parts = list({(id(p.source), p.words, frozenset(_figures(p.text)) or p.text): p for p in reversed(parts)}.values())[::-1]  # the same point twice is one
         held = proven(self.model, parts, task.question)
         parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in [*held, *self._still_true(run, parts, held)]]
-        parts += self._untold(run, parts)
+        parts = self._once(parts) + self._untold(run, parts)
         parts += [replace(run.found.quotes[n][0], based_on=run.found.based_on.get(n, ())) for n in dict.fromkeys(n for _, n in run.left_out(parts))][:4]
         still_open = [line.strip() for line in raw["open"] if line.strip() and _figures(line) <= _figures(task.said) and not LINK.search(line)]
         return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away and not parts)
+
+    @staticmethod
+    def _once(parts: Sequence[Part]) -> list[Part]:
+        """The same sentence is told once, with the sum as its proof when there is one: the sum shows its pages."""
+        best: dict[str, Part] = {}
+        for part in parts:
+            said = re.sub(r"\W+", " ", part.text.lower()).strip()
+            if said not in best or (part.source.origin == "sum" and best[said].source.origin != "sum"):
+                best[said] = part
+        return list(best.values())
 
     @staticmethod
     def _still_true(run: _Run, written: Sequence[Part], held: Sequence[Part]) -> list[Part]:

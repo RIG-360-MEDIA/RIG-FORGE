@@ -208,6 +208,12 @@ def test_a_rule_that_may_have_a_newer_text_says_so_loudly():
     assert got.status == "answered" and any("may be newer" in line for line in got.warnings)
 
 
+def test_what_was_noted_about_a_paper_is_told_to_the_reader():
+    noted = hit(words="latest final text we hold; warning: The part on four floors is stopped by a court.")
+    got = reply(StandFinder([noted]), StandModel(says("At least 3 m.", "front setback shall not be less than 3 m")))
+    assert got.status == "answered" and any("Sample Building Rules" in line and line.endswith("The part on four floors is stopped by a court.") for line in got.warnings)
+
+
 def test_the_proof_is_copied_before_the_verdict_is_given():
     from forge_memory.answer.engine import ANSWER_FORM
 

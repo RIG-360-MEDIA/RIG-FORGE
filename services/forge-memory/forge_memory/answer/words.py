@@ -114,6 +114,11 @@ SAID = {
         "hi": "ध्यान दें: इस क़ानून का एक और काग़ज़ हमारे पास है जिसकी छँटाई पक्की नहीं है। वह {paper} से नया हो सकता है।",
         "hinglish": "Dhyan dein: is kanoon ka ek aur paper hamare paas hai jiski chhantai pakki nahi hai. Woh {paper} se naya ho sakta hai.",
     },
+    "warned": {
+        "en": "Known about {paper}: {words}",
+        "hi": "{paper} के बारे में ध्यान रखें: {words}",
+        "hinglish": "{paper} ke baare me dhyan rakhein: {words}",
+    },
     "unclear": {
         "en": "A figure on page {page} is hard to read in the scan. Check it on the page picture.",
         "hi": "पन्ना {page} का एक आँकड़ा स्कैन में साफ़ नहीं है। पन्ने की तस्वीर पर जाँचें।",

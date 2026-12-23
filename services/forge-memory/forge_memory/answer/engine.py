@@ -30,6 +30,7 @@ CLOSE = 4  # passages in a closer reading: among many, our model overlooks a lin
 PER_SOURCE, ALL_SOURCES = 4500, 38000  # letters of one passage, and of all together, that our model reads at once
 KEEP_TURNS, TURN_LENGTH = 3, 600  # how much of the talk is read again with a new question
 TONGUE = {"en": "English", "hi": "Hindi in Hindi letters", "hinglish": "Hindi in English letters"}
+WARNING = "; warning: "  # how the library marks a note on a paper (law/0018)
 OFFICE_STATES = {"older copy": "older_copy", "draft": "office_draft"}
 log = logging.getLogger("forge.answer")
 
@@ -99,7 +100,8 @@ UNDERSTAND = (
     "projects or people.\n"
     "needs: what a full answer needs. one_rule: one rule in one place, and nothing else. more_rules: two or more different things are asked, such as the "
     "gaps and the height. more_places: two or more places. sum: a figure must be worked out from a rate, a share or a ratio, such as a fee in rupees, a number "
-    "of cars or the floor area for this plot. check: a design or plan is held against the rules. list: everything that applies.")
+    "of cars or the floor area for this plot. check: a design or plan is held against the rules. list: everything that applies, "
+    "also when all that must be paid, left open or handed in is wanted, with or without a total.")
 FOLLOW_UP = (
     "\nThe question may go on from the talk before it. full: the question made complete with what the person said before (place, plot, road, "
     "height, use, subject), in the language of the question. If it stands alone, or starts something new, full is the question itself, unchanged. "
@@ -473,6 +475,8 @@ class Answerer:
                     lines.append(say("changed_by", language, paper=_name(by_piece[change]), page=by_piece[change].page))
             if "not sorted for sure" in page.words:  # the database holds another paper of this law and could not place it
                 lines.append(say("maybe_newer", language, paper=_name(page)))
+            if WARNING in page.words:  # what was written down about the paper itself, for example that a court has stopped a part of it
+                lines.append(say("warned", language, paper=_name(page), words=page.words.split(WARNING, 1)[1].strip()))
             if page.only_in:
                 lines.append(say("only_in", language, page=page.page, name=page.only_in))
             if page.state in OFFICE_STATES:

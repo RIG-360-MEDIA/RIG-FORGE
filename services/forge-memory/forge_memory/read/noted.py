@@ -28,7 +28,7 @@ KIND_OF_AREA = re.compile(r"\b(?:areas?|municipalities|corporations|councils|pan
 ONE_AREA = re.compile(r"(?:Development|Improvement|Metropolitan|Planning|Municipal|Kolkata|Greater|Bengaluru|Master Plan|Region\b)", re.I)
 CLAUSE = re.compile(
     r"(?:sub-?\s*)?(?P<what>rules?|regulations?|clauses?|bye-?\s*laws?|para(?:graph)?s?|appendix|annexure|schedule|chapter|sections?|नियम|विनियम|खण्ड|खंड|उपविधि|धारा|कलम)"
-    r"\s*(?:no\.?|nos\.?|number|क्रमांक|क्र\.?)?\s*[-–:]?\s*(?P<number>\d{1,3}(?:[.\-]\d{1,3})*(?:\s*\([0-9a-zA-Z]{1,5}\)){0,3}|[A-Z]{1,2}(?:-?\d{1,2})?(?![\w]))", re.I)
+    r"\s*(?:no\.?|nos\.?|number|क्रमांक|क्र\.?)?\s*[-–:]?\s*(?P<number>\d{1,3}(?:[.\-]\d{1,3})*(?:\s*\([0-9a-zA-Z]{1,5}\)){0,3}|(?-i:[A-Z]{1,2})(?:-?\d{1,2})?(?![\w]))", re.I)
 OF_ACTS = re.compile(r"^(?:section|धारा|कलम)", re.I)
 ACT = re.compile(r"\b(?:act|ordinance|adhiniyam|regulation)\b", re.I)
 
@@ -72,7 +72,7 @@ def clauses_in(texts: Mapping[int, str], law: str) -> tuple[dict[str, Any], ...]
                 continue
             number = re.sub(r"\s+", "", hit["number"])
             seen.setdefault((number.lower(), page), {"clause": number, "page": page, "action": "unknown", "words": hit[0][:160]})
-    return tuple(seen.values())
+    return tuple(seen.values())  # none: the library then takes it that the change may touch any clause
 
 
 def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = "", warnings: Sequence[str] = ()) -> Card:
