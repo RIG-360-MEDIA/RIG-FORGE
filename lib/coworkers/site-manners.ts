@@ -18,6 +18,8 @@ export class ComeBack extends Error { constructor(readonly at: Date) { super('co
 export interface MannersConfig { db: CoworkerDb; fetcher: Fetcher; now?: () => number; gapMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<void> }
 export class SiteManners {
   private readonly now: () => number
+  /** Two looks at one site at the same moment ask for its rules once. */
+  private readonly asking = new Map<string, Promise<string>>()
   constructor(private readonly cfg: MannersConfig) { this.now = cfg.now ?? Date.now }
 
   /** Returns when it is our turn at this site, or throws when it may not be read or cannot be read now. */
@@ -43,8 +45,16 @@ export class SiteManners {
     if (at > now) await (this.cfg.wait ?? pause)(at - now, signal)
   }
 
-  private async rulesOf(address: string, signal: AbortSignal): Promise<string> {
-    const [site, now] = [new URL(address).origin, new Date(this.now())]
+  private rulesOf(address: string, signal: AbortSignal): Promise<string> {
+    const site = new URL(address).origin
+    const going = this.asking.get(site)
+    if (going) return going
+    const mine = this.findRules(site, signal).finally(() => this.asking.delete(site))
+    this.asking.set(site, mine)
+    return mine
+  }
+  private async findRules(site: string, signal: AbortSignal): Promise<string> {
+    const now = new Date(this.now())
     const [kept] = await this.cfg.db.tx((q) => q<{ rules: string | null; rulesAt: Date | null }>(`SELECT "rules","rulesAt" FROM "CoworkerSite" WHERE "site" = $1`, site))
     if (kept?.rules != null && kept.rulesAt && now.getTime() - kept.rulesAt.getTime() < RULES_FOR_MS) return kept.rules
     const rules = await this.askRules(`${site}/robots.txt`, signal)
