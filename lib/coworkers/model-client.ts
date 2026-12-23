@@ -198,8 +198,8 @@ export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
         return await once(model, ask, signal, how)
       } catch (e) {
         if (i >= pauses.length || signal.aborted || !mayAskAgain(e, model)) throw e
+        // Stopped meanwhile: the next try ends at once, before anything is sent.
         await pause(pauses[i]!, signal)
-        if (signal.aborted) throw e
       }
     }
   }

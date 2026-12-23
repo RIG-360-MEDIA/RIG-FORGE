@@ -142,6 +142,12 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
   })
 }
 
+/** A place is only marked as heard without a message when the job went on there. A changed rule may see its end earlier than it was. */
+export async function wentOn(q: Query, orgId: string, jobId: string, place: number): Promise<boolean> {
+  const [job] = await q<{ heard: number }>(`SELECT "heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId)
+  return (job?.heard ?? 0) >= place
+}
+
 /** The steps of one turn that stand in the record already. */
 export async function begunIn(q: Query, orgId: string, jobId: string, turn: number): Promise<string[]> {
   return (await q<{ requestKey: string }>(`SELECT "requestKey" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" LIKE $3 ORDER BY 1`, orgId, jobId, `t${turn}c%`)).map((r) => r.requestKey)

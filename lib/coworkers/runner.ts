@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { addMessage, begunIn, hear, keepLimits, unread } from './chat'
+import { addMessage, begunIn, hear, keepLimits, unread, wentOn } from './chat'
 import type { CoworkerDb, Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
@@ -229,6 +229,7 @@ export class Runner {
       },
       begun: (turn) => this.cfg.db.tx((q) => begunIn(q, job.organizationId, job.id, turn)),
       hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
+      wentOn: (place) => this.cfg.db.tx((q) => wentOn(q, job.organizationId, job.id, place)),
       keepLimits: (limits) => this.cfg.db.tx(async (q) => keepLimits(q, job.organizationId, (await rootJob(q, job.organizationId, job.id)) ?? job.id, limits, new Date(this.now()))),
       helpers: (place, asked) => this.cfg.db.tx((q) => helperState(q, job.organizationId, job.id, place, asked)),
       questions: (turn, place, asked) => this.cfg.db.tx((q) => helperQuestions(q, job.organizationId, job.id, turn, place, asked)),
