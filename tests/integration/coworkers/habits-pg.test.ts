@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, before, beforeEach, test } from 'node:test'
 
-import { healthOf, OFTEN } from '../../../lib/coworkers/health'
+import { healthOf, OFTEN, troubles } from '../../../lib/coworkers/health'
 import { offersFor } from '../../../lib/coworkers/offer-take'
 import { makeOffer } from '../../../lib/coworkers/offers'
 import { watchOver } from '../../../lib/coworkers/overseer'
@@ -190,6 +190,9 @@ test('a tool that fails the same way three times: the admins hear it once, in pl
   await did(id, 1, { tool: 'mail', action: 'read', status: 'failed', reason: 'google-connect-again: token of meera@example.com' })
   await did(id, 3, { tool: 'pc', action: 'look', status: 'failed', reason: 'some-new-fault' })
   assert.deepEqual((await health(boss))!.map((x) => [x.what, x.say, x.times, x.people]), [['Email: read', 'needs Google to be connected again', 3, 1], ['Folders on the PC: look', 'did not work (some-new-fault)', 3, 1]])
+  // The other firm neither sees it on its page nor hears of it.
+  assert.deepEqual([await health(zoya), await health(asha)], [[], null])
+  assert.deepEqual((await t.db.tx((q) => troubles(q, new Date(now)))).map((x) => [x.organizationId, x.userId]), [['firm-a', 'boss'], ['firm-a', 'boss']])
   assert.equal(await watchOver(t.db, new Date(now)), 2)
   const notes = await t.q<{ userId: string; title: string; body: string }>(`SELECT "userId","title","body" FROM "Notification"`)
   assert.deepEqual(notes.map((n) => [n.userId, n.title]), [['boss', 'Something fails again and again']])

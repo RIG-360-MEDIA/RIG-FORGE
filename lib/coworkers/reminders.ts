@@ -104,23 +104,24 @@ export async function ringDue(db: CoworkerDb, now: Date, stillHere?: (q: Query, 
   let rung = 0
   const busy: string[] = []
   for (let n = 0; n < 500; n++) {
-    const did = await db.tx(async (q): Promise<boolean> => {
+    // It only says what it did: when it clashed with another it is run once more, and must not count twice.
+    const did = await db.tx(async (q): Promise<'nobody' | 'rung' | 'nothing' | { busy: string }> => {
       const [first] = await q<{ organizationId: string; userId: string }>(`SELECT "organizationId","userId" FROM "CoworkerReminderDate" WHERE "ringAt" <= $1::timestamptz AND NOT ("organizationId" || E'\\n' || "userId") = ANY($2::text[]) ORDER BY "ringAt", "id" LIMIT 1`, now.toISOString(), busy)
-      if (!first) return false
+      if (!first) return 'nobody'
       const who: Person = { orgId: first.organizationId, userId: first.userId }
       // One worker for one person, or two of them would share the list and ring twice.
       const key = `${who.orgId}\n${who.userId}`
       const [mine] = await q<{ ok: boolean }>(`SELECT pg_try_advisory_xact_lock(7247, hashtext($1)) AS "ok"`, key)
-      if (!mine!.ok) { busy.push(key); return true }
+      if (!mine!.ok) return { busy: key }
       const due = await q<{ id: string; on: string; time: string }>(`SELECT "id","on","time" FROM "CoworkerReminderDate" WHERE "organizationId" = $1 AND "userId" = $2 AND "ringAt" <= $3::timestamptz FOR UPDATE`, who.orgId, who.userId, now.toISOString())
-      if (due.length === 0) return true
+      if (due.length === 0) return 'nothing'
       for (const d of due) {
         const at = momentOf(d.on, d.time)!
         // The early bell has rung; the one on the day is still to come.
         const later = at > now
         await q(`UPDATE "CoworkerReminderDate" SET "ringAt" = $2::timestamptz, "state" = $3, "rungAt" = $4::timestamptz WHERE "id" = $1`, d.id, later ? at.toISOString() : null, later ? 'open' : 'told', now.toISOString())
       }
-      if (stillHere && !(await stillHere(q, who.orgId, who.userId))) return true
+      if (stillHere && !(await stillHere(q, who.orgId, who.userId))) return 'nothing'
       // Those of earlier today that nobody has seen yet stay on the note.
       const seen = (await q(`SELECT 1 AS x FROM "Notification" WHERE "organizationId" = $1 AND "userId" = $2 AND "linkTo" = $3 AND NOT "read"`, who.orgId, who.userId, LINK)).length === 0
       const lines = await q<{ on: string; time: string; what: string; title: string; draft: boolean }>(
@@ -133,10 +134,11 @@ export async function ringDue(db: CoworkerDb, now: Date, stillHere?: (q: Query, 
         return `${cutText(l.what === l.title ? l.what : `${l.what} (${l.title})`, 110)}: ${when}${l.draft ? '. A draft is ready' : ''}`
       })
       if (lines.length > 0) await tell(q, who, { title: lines.length === 1 ? 'A reminder' : `${lines.length} reminders`, body: [...say, ...(lines.length > 4 ? [`and ${lines.length - 4} more`] : [])].join('\n'), link: LINK }, now)
-      rung += 1
-      return true
+      return 'rung'
     })
-    if (!did) break
+    if (did === 'nobody') break
+    if (did === 'rung') rung += 1
+    else if (did !== 'nothing') busy.push(did.busy)
   }
   return rung
 }
