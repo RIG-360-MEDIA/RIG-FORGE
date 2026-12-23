@@ -3,123 +3,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { runEngine, type EngineInput, type EngineResult, type EngineTool, type Said } from '@/lib/coworkers/engine'
+import { runEngine, type EngineResult } from '@/lib/coworkers/engine'
 import type { Cover } from '@/lib/coworkers/coverage'
 import type { GateAnswer } from '@/lib/coworkers/gate'
-import type { ModelAsk, ModelReply } from '@/lib/coworkers/model-door'
+import type { ModelAsk } from '@/lib/coworkers/model-door'
 import { tokensOf } from '@/lib/coworkers/fold'
-
-type Out = string | Array<[string, unknown]> | { text?: string; calls?: Array<[string, unknown]>; finish?: ModelReply['finish'] } | 'away!'
-interface Ask { key: string; n: number; last: string; note: string; all: string; system: string; ask: ModelAsk }
-const T = (gateName: string, risk: EngineTool['risk'], sideBySide = false): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object', properties: { id: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, step: { type: 'integer' } } }, risk, sideBySide })
-const TOOLS = [T('web.read', 'R', true), T('files.read', 'R', true), T('files.make', 'D'), T('tasks.move', 'C'), T('mail.send', 'S'), T('pc.remove', 'X'), T('plan.set', 'D'), T('plan.tick', 'D'), T('results.read', 'R', true), T('skills.read', 'R'), T('team.ask', 'D'), T('person.ask', 'R')]
-const T0 = Date.parse('2026-12-23T05:10:00Z') // 10:40 in India
-
-/** The reminder after a result: looked at in its own tests. */
-const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
-
-class World {
-  asks: Ask[] = []
-  ran: string[] = []
-  running = 0
-  most = 0
-  private models = new Map<string, { hash: string; reply: ModelReply }>()
-  private acts = new Map<string, { hash: string; answer: GateAnswer }>()
-  waiting = new Set<string>()
-  messages: Array<{ text: string; at: Date; place: number | null } & Partial<Said>> = []
-  limits: string[] = []
-  shown: string[] = []
-  heard = 0
-  left = Infinity
-  /** What a tool says it listed or opened. */
-  covers: (name: string, args: Record<string, unknown>) => Cover | undefined = () => undefined
-  now = T0
-  constructor(private readonly model: (a: Ask) => Out | Promise<Out>, private readonly tool: (name: string, args: Record<string, unknown>, key: string) => unknown = () => ({ ok: true }), readonly input: Partial<EngineInput> = {}, private readonly count: (guess: number) => number = () => 1, private readonly tooLongAt = Infinity) {}
-
-  private tick(): void { if (this.left-- <= 0) throw new Error('killed') }
-  say(text: string, more: Partial<Said> = {}): void { this.messages.push({ text, at: new Date(this.now), place: null, ...more }) }
-
-  run(): Promise<EngineResult> {
-    return runEngine({ instructions: 'I am a test.', goal: 'Do the job.', tools: TOOLS, ...this.input }, {
-      askModel: async (key, ask) => {
-        this.tick()
-        const hash = JSON.stringify(ask)
-        const had = this.models.get(key)
-        if (had) { assert.equal(hash, had.hash, `the request ${key} differs on a second run`); return { ok: true, reply: had.reply, modelId: 'm', nearLimit: false } }
-        const texts = ask.messages.map((m) => m.text)
-        const a: Ask = { key, n: Number(/\d+/.exec(key)![0]), last: texts.filter((x) => !isNote(x)).at(-1)!, note: texts.filter(isNote).at(-1) ?? '', all: texts.slice(1).join('\n'), system: texts[0]!, ask }
-        const size = tokensOf(JSON.stringify(ask.messages))
-        if (key.startsWith('t') && size > this.tooLongAt) return { ok: false, why: 'too-long', message: 'too long' }
-        const out = await this.model(a)
-        if (out === 'away!') return { ok: false, why: 'model-away' as never, message: 'away' }
-        this.asks.push(a)
-        const o = typeof out === 'string' ? { text: out } : Array.isArray(out) ? { calls: out } : out
-        const reply: ModelReply = { text: o.text ?? '', toolCalls: (o.calls ?? []).map(([name, args], i) => ({ id: `x${i}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })), finish: o.finish ?? (o.calls ? 'tool-calls' : 'stop'), tokensIn: this.count(size), tokensOut: 1 }
-        this.tick()
-        this.models.set(key, { hash, reply })
-        return { ok: true, reply, modelId: 'm', nearLimit: false }
-      },
-      act: async (key, tool, action, args, onlyAsk) => {
-        this.tick()
-        const name = `${tool}.${action}`
-        const hash = JSON.stringify([name, args])
-        const had = this.acts.get(key)
-        if (had) { assert.equal(hash, had.hash, `the step ${key} differs on a second run`); return had.answer }
-        if (this.waiting.has(key)) return { status: 'waiting', actionId: key, why: 'send' } as GateAnswer
-        if (['mail.send', 'pc.remove', 'person.ask'].includes(name)) { this.waiting.add(key); this.pending.set(key, { name, args: args as Record<string, unknown>, hash }); return { status: 'waiting', actionId: key, why: 'send' } as GateAnswer }
-        if (onlyAsk) return { status: 'refused', actionId: null, why: 'not-asked', message: '' }
-        return this.carryOut(key, name, args as Record<string, unknown>, hash)
-      },
-      hear: async (place, answer) => {
-        this.tick()
-        if (place > this.heard) {
-          const fresh = this.messages.filter((m) => m.place === null)
-          if (fresh.length > 0 || answer === null) this.heard = place
-          for (const m of fresh) m.place = place
-          if (fresh.length > 0 && answer) this.shown.push(answer)
-        }
-        return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at, ...(m.from ? { from: m.from } : {}), ...(m.drops ? { drops: m.drops } : {}), ...(m.more ? { more: m.more } : {}) }))
-      },
-      keepLimits: async (l) => { this.tick(); this.limits = [...new Set([...this.limits, ...l])] },
-    })
-  }
-  private pending = new Map<string, { name: string; args: Record<string, unknown>; hash: string }>()
-  private async carryOut(key: string, name: string, args: Record<string, unknown>, hash: string): Promise<GateAnswer> {
-    this.most = Math.max(this.most, ++this.running)
-    await new Promise((r) => setTimeout(r, 1))
-    this.running -= 1
-    let answer: GateAnswer
-    try {
-      const result = this.tool(name, args, key)
-      this.ran.push(name)
-      const cover = this.covers(name, args)
-      answer = { status: 'done', actionId: key, result, ...(cover ? { cover } : {}), at: new Date(this.now).toISOString() } as GateAnswer
-    } catch (e) {
-      answer = { status: 'failed', actionId: key, why: (e as Error).message, at: new Date(this.now).toISOString() } as GateAnswer
-    }
-    this.acts.set(key, { hash, answer })
-    return answer
-  }
-  async yes(keys = [...this.waiting]): Promise<void> {
-    for (const k of keys) { const p = this.pending.get(k)!; this.waiting.delete(k); await this.carryOut(k, p.name, p.args, p.hash) }
-  }
-  no(key: string, words?: string): void {
-    const p = this.pending.get(key)!
-    this.waiting.delete(key)
-    this.acts.set(key, { hash: p.hash, answer: { status: 'refused', actionId: key, why: 'rejected', message: 'No.', ...(words ? { words } : {}), at: new Date(this.now).toISOString() } as GateAnswer })
-  }
-  /** To the end, saying yes to all. */
-  async end(): Promise<EngineResult> {
-    for (let i = 0; i < 50; i++) {
-      const r = await this.run()
-      if (r.state !== 'waiting') return r
-      await this.yes()
-    }
-    throw new Error('never ended')
-  }
-}
-const FIN: [string, unknown] = ['job.finish', { state: 'done' }]
-const done = (r: EngineResult): string => { assert.equal(r.state, 'done', JSON.stringify(r)); return (r as { answer: string }).answer }
+import { TOOLS, T0, isNote, World, FIN, done, type Out } from './engine-world'
 
 test('a plain question takes one call and no check', async () => {
   const w = new World(() => 'FSI is floor space index.')
@@ -144,7 +33,7 @@ test('the coworker knows the day: with the task, with a later message, and after
 })
 
 test('"I will now read it" is not the end; a promise again and again ends all the same', async () => {
-  const w = new World((a) => (a.n === 1 ? 'I will now read the tender.' : a.n === 2 ? [['files.read', { id: 'f1' }]] : 'The last date is 4 May.'))
+  const w = new World((a) => (a.n === 1 ? 'I will now read the tender.' : a.n === 2 ? [['files.read', { id: 'f1' }]] : 'The last date is 4 May.'), () => ({ ok: true, text: 'Last date: 4 May' }))
   assert.equal(done(await w.run()), 'The last date is 4 May.')
   assert.deepEqual(w.ran, ['files.read'])
   assert.match(w.asks[1]!.last, /nothing has been done yet/)
@@ -195,7 +84,7 @@ test('a long answer cut in the middle is written on and joined; half a tool call
   const half = new World((a) => (a.n === 1 ? { calls: [['files.make', '{"id":"a very lo']], finish: 'length' } : 'I could not make it in one piece.'))
   await half.run()
   assert.deepEqual(half.ran, [])
-  assert.match(half.asks[1]!.last, /send less at once/)
+  assert.match(half.asks[1]!.last, /cut off[^]*with less at once/)
 })
 
 test('a message while the model thinks: its actions do not run, it reads the message first', async () => {
@@ -249,12 +138,12 @@ test('the model is away: nothing is lost, and the job goes on later from the sam
 })
 
 test('circles: a hint first, then a stop with honest last words; the person can say go on', async () => {
-  const w = new World((a) => (a.key.startsWith('last') ? 'I read the same page four times. The date is not on it.' : a.n > 4 ? 'The date is 4 May.' : [['web.read', { id: 'same' }]]))
+  const w = new World((a) => (a.key.startsWith('last') ? 'I read the same page four times. The date is not on it.' : a.n > 4 ? 'The date is not there.' : [['web.read', { id: 'same' }]]))
   const r = await w.run()
   assert.deepEqual(r, { state: 'stopped', why: 'going-in-circles', answer: 'I read the same page four times. The date is not on it.', place: 10 })
   assert.match(w.asks[2]!.last, /already did exactly this 1 time and got the same/)
   w.say('Look at page 3.')
-  assert.equal(done(await w.run()), 'The date is 4 May.')
+  assert.equal(done(await w.run()), 'The date is not there.')
   assert.deepEqual(w.shown, ['I read the same page four times. The date is not on it.'])
   assert.match(w.asks.at(-1)!.all, /date is not on it\.\nLook at page 3/)
   // Last words that claim too much, or none at all: the record speaks.
@@ -286,7 +175,7 @@ test('the form of a read is put right; a send goes to the person exactly as the 
 })
 
 test('finish: with other calls it waits, without words it asks for them, stuck is told as stuck', async () => {
-  const both = new World((a) => (a.n === 1 ? { text: 'Done.', calls: [['web.read', { id: '1' }], FIN] } : 'The page says 4 May.'))
+  const both = new World((a) => (a.n === 1 ? { text: 'Done.', calls: [['web.read', { id: '1' }], FIN] } : 'The page says 4 May.'), () => ({ ok: true, text: '4 May' }))
   assert.equal(done(await both.run()), 'The page says 4 May.')
   const mute = new World((a) => (a.n === 1 ? [FIN] : { text: 'Here it is.', calls: [FIN] }))
   assert.equal(done(await mute.run()), 'Here it is.')
@@ -297,12 +186,12 @@ test('finish: with other calls it waits, without words it asks for them, stuck i
 
 test('the reminder: what was asked and the limits, word for word, after every result and through a fold; the last word stays the last word', async () => {
   const pages = 30
-  const w = new World((a) => (a.key.startsWith('f') ? 'x' : a.n <= pages ? { text: 'what I noticed on it '.repeat(60), calls: [['files.read', { id: String(a.n) }]] } : 'The date is 5 May.'), (_n, a) => ({ text: big(Number(a.id)) }), { goal: 'Read these pages for me. Do not tell the client our own estimate.', contextTokens: 24_000 })
-  assert.equal(done(await w.run()), 'The date is 5 May.')
+  const w = new World((a) => (a.key.startsWith('f') ? 'x' : a.n <= pages ? { text: 'what I noticed on it '.repeat(60), calls: [['files.read', { id: String(a.n) }]] } : 'The date is on the last page.'), (_n, a) => ({ text: big(Number(a.id)) }), { goal: 'Read these pages for me. Do not tell the client our own estimate.', contextTokens: 24_000 })
+  assert.equal(done(await w.run()), 'The date is on the last page.')
   assert.ok(w.asks.some((a) => a.key.startsWith('f')), 'it folded')
   const turns = w.asks.filter((a) => a.key.startsWith('t'))
   assert.equal(turns[0]!.note, '', 'nothing to remind of yet')
-  for (const a of turns.slice(1, pages + 1)) assert.match(a.note, /^Keep in mind\. What the person asked, in their words:\nRead these pages for me[^]*Limits the person set, word for word:\n- Do not tell the client our own estimate\.$/)
+  for (const a of turns.slice(1, pages + 1)) assert.match(a.note, /^Keep in mind\. What the person asked, in their words:\nRead these pages for me[^]*Limits the person set, word for word:\n- Do not tell the client our own estimate\.(?:\n\n\d+ of 60 steps are used\.)?$/)
   // The last look asks for it once more; Forge's own message then stays the last one.
   const look = turns.at(-1)!
   assert.match(look.last, /Limits the person set\. Is each one kept, in your answer and in all you did\?\n- Do not tell the client our own estimate\./)
@@ -457,7 +346,7 @@ const five = (name: string, args: Record<string, unknown>): Cover | undefined =>
 const reads = (...n: number[]): Array<[string, unknown]> => n.map((i) => ['files.read', { id: `f${i}` }])
 
 test('"I read all five" is checked: the coworker is told what it left out, reads it, and the count stands under the answer', async () => {
-  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : /What was not read/.test(a.last) ? reads(4, 5) : 'I read all five files. The road is 9 m wide.'), undefined, { goal: 'Read all the files and tell me the road width.' })
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : /What was not read/.test(a.last) ? reads(4, 5) : 'I read all five files. The road is 9 m wide.'), () => ({ ok: true, text: '9 m' }), { goal: 'Read all the files and tell me the road width.' })
   w.covers = five
   const r = await w.run()
   assert.equal(r.state, 'done')
@@ -468,7 +357,7 @@ test('"I read all five" is checked: the coworker is told what it left out, reads
 
 test('it may be right to leave files out: it is told once, and the person sees which ones', async () => {
   let told = 0
-  const w = new World((a) => { if (/What was not read/.test(a.last)) { told++; return 'The width is on plan 1: 9 m. I left 4 and 5 out, they are old.' } return a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : 'The road is 9 m wide.' }, undefined, { goal: 'Read every file. How wide is the road?' })
+  const w = new World((a) => { if (/What was not read/.test(a.last)) { told++; return 'The width is on plan 1: 9 m. I left 4 and 5 out, they are old.' } return a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1, 2, 3) : 'The road is 9 m wide.' }, () => ({ ok: true, text: '9 m' }), { goal: 'Read every file. How wide is the road?' })
   w.covers = five
   const r = await w.run()
   assert.equal(told, 1)
@@ -476,14 +365,14 @@ test('it may be right to leave files out: it is told once, and the person sees w
 })
 
 test('nobody asked for all of them: no count. A file the person attached is another matter, unless it was used', async () => {
-  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1) : '9 m.'), undefined, { goal: 'How wide is the road?' })
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'list' }]] : a.n === 2 ? reads(1) : '9 m.'), () => ({ ok: true, text: '9 m' }), { goal: 'How wide is the road?' })
   w.covers = five
   assert.equal(((await w.run()) as { answer: string }).answer, '9 m.')
   const attached = { goal: 'How wide is the road?', files: [{ id: 'f1', name: 'plan 1.pdf' }, { id: 'f2', name: 'letterhead.docx' }] }
-  const w2 = new World((a) => (a.n === 1 ? [['files.make', { id: 'x', files: ['f2'] }]] : '9 m.'), undefined, attached)
+  const w2 = new World((a) => (a.n === 1 ? [['files.make', { id: 'x', files: ['f2'] }]] : 'Made.'), undefined, attached)
   w2.covers = five
-  assert.equal(((await w2.run()) as { answer: string }).answer, "9 m.\n\nForge's count: read 1 of 2 files in full. Not opened: plan 1.pdf.")
-  const w3 = new World((a) => (a.n === 1 ? reads(1, 2) : '9 m.'), undefined, attached)
+  assert.equal(((await w2.run()) as { answer: string }).answer, "Made.\n\nForge's count: read 1 of 2 files in full. Not opened: plan 1.pdf.")
+  const w3 = new World((a) => (a.n === 1 ? reads(1, 2) : '9 m.'), () => ({ ok: true, text: '9 m' }), attached)
   w3.covers = five
   assert.equal(((await w3.run()) as { answer: string }).answer, '9 m.')
 })
@@ -491,12 +380,16 @@ test('nobody asked for all of them: no count. A file the person attached is anot
 test('what was cut off at the end was not read, until the coworker reads on', async () => {
   const long = 'x'.repeat(20_000)
   const cut = (go: boolean) => {
-    const w = new World((a) => (a.n === 1 ? reads(1) : go && /What was not read/.test(a.last) ? [['results.read', { step: 't1c0', from: 12_000 }]] : 'Fine.'), (name) => (name === 'results.read' ? { step: 't1c0', from: 12_000, next: null, size: 20_000, text: long.slice(12_000) } : name === 'files.read' ? long : { ok: true }), { goal: 'Check this.', files: [{ id: 'f1', name: 'plan 1.pdf' }] })
+    const w = new World((a) => (a.n === 1 ? reads(1) : go && /What was not read/.test(a.last) ? [['results.read', { step: 't1c0', from: 9_600 }]] : 'Fine.'), (name) => (name === 'results.read' ? { step: 't1c0', from: 9_600, next: null, size: 20_000, text: long.slice(12_000) } : name === 'files.read' ? long : { ok: true }), { goal: 'Check this.', files: [{ id: 'f1', name: 'plan 1.pdf' }] })
     w.covers = (name) => (name === 'files.read' ? { opened: [{ id: 'f1', name: 'plan 1.pdf', span: { from: 0, to: 20_000, of: 20_000 } }] } : undefined)
     return w.run()
   }
   assert.match(((await cut(false)) as { answer: string }).answer, /read 0 of 1 file in full\. Only in part: plan 1\.pdf/)
   assert.equal(((await cut(true)) as { answer: string }).answer, 'Fine.')
+  // Reading only the last piece leaves the middle unread.
+  const w = new World((a) => (a.n === 1 ? reads(1) : /What was not read/.test(a.last) ? [['results.read', { step: 't1c0', from: 18_000 }]] : 'Fine.'), (name) => (name === 'results.read' ? { step: 't1c0', from: 18_000, next: null, size: 20_000, text: long.slice(18_000) } : name === 'files.read' ? long : { ok: true }), { goal: 'Check this.', files: [{ id: 'f1', name: 'plan 1.pdf' }] })
+  w.covers = (name) => (name === 'files.read' ? { opened: [{ id: 'f1', name: 'plan 1.pdf', span: { from: 0, to: 20_000, of: 20_000 } }] } : undefined)
+  assert.match(((await w.run()) as { answer: string }).answer, /Only in part: plan 1\.pdf/)
 })
 
 // --- a stronger model, what is missing, and the plan in short -----------------------------------------------------------

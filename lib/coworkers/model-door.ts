@@ -8,7 +8,8 @@ import { z } from 'zod'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
-import { JOB_FAMILY, lockJob, type JobRow } from './gate'
+import { lockJob, type JobRow } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { LABELS, modelMayRead } from './labels'
 import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
@@ -88,11 +89,15 @@ export interface DoorConfig {
   queueFor?: (model: ModelRow) => FairQueue | null
   now?: () => number
   timeoutMs?: number
+  waitMs?: number
   /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. */
   onDrift?: (jobId: string, requestKey: string) => void
 }
 
-const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
+/** Counted from when the machine takes the question. A long answer from a machine of ours needs minutes; a dead line is noticed much earlier. */
+const DEFAULT_TIMEOUT_MS = 12 * 60 * 1000
+/** How long a question may stand in the waiting line. Leaving it early would only put the job at the end again. */
+const MOST_WAIT_MS = 2 * 60 * 60 * 1000
 const ACTIVE = ['planning', 'working']
 const WARN_AT = { part: BigInt(8), of: BigInt(10) }
 
@@ -105,6 +110,18 @@ const MESSAGES: Partial<Record<string, string>> = {
   'model-away': 'The model is not answering now.',
 }
 const no = (why: DoorRefusal | 'model-failed' | 'model-away'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? 'The model could not be used.' })
+
+/**
+ * The signs a model's own language uses for "here a new speaker begins" and the like. Some machines read them as real also
+ * when they stand in a web page or a PDF, and then a stranger's text could speak as Forge or as the person. So in all text
+ * their first bracket is changed, here at the one way out. What is stored stays as it was.
+ */
+const TURN_MARKS = /<(?=\s*(?:\||｜)|\s*\/?\s*(?:think(?:ing)?|tool_(?:call|response|calls|result)|tools?|start_of_turn|end_of_turn)\s*>|<\/?SYS>>)|\[(?=\/?INST\])/gi
+export const plainMarks = (text: string): string => text.replace(TURN_MARKS, (b) => (b === '<' ? '‹' : '⁅'))
+export function withPlainMarks(m: ModelMessage): ModelMessage {
+  const text = plainMarks(m.text)
+  return m.role === 'assistant' && m.toolCalls ? { ...m, text, toolCalls: m.toolCalls.map((c) => ({ ...c, args: plainMarks(c.args) })) } : { ...m, text }
+}
 
 /** One token is at least one byte in every model we offer, so bytes are a safe upper limit for cost. */
 /** A picture counts as this many: more than any model we offer uses for one of the size the page sends. */
@@ -252,17 +269,17 @@ export class ModelDoor {
   }
 
   private async run(a: Admitted, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer> {
-    const limit = AbortSignal.timeout(this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-    const signal = outer ? AbortSignal.any([limit, outer]) : limit
+    const within = (ms: number): AbortSignal => (outer ? AbortSignal.any([AbortSignal.timeout(ms), outer]) : AbortSignal.timeout(ms))
     const queue = this.cfg.queueFor?.(a.model) ?? null
     let sent = false
     const work = (): Promise<ModelReply> => {
       sent = true
-      return Promise.race([this.cfg.call(a.model, { ...ask, maxOutput: a.maxOutput }, signal), aborted(signal)])
+      const signal = within(this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      return Promise.race([this.cfg.call(a.model, { ...ask, messages: ask.messages.map(withPlainMarks), maxOutput: a.maxOutput }, signal), aborted(signal)])
     }
     let reply: ModelReply
     try {
-      reply = queue ? await queue.run({ kind, orgId: a.job.organizationId, userId: a.job.userId }, signal, work) : await work()
+      reply = queue ? await queue.run({ kind, orgId: a.job.organizationId, userId: a.job.userId }, within(this.cfg.waitMs ?? MOST_WAIT_MS), work) : await work()
     } catch (e) {
       if (outer?.aborted) {
         await this.settle(a, 'failed', sent ? null : BigInt(0), null, 'stopped')
@@ -297,7 +314,7 @@ export class ModelDoor {
 
   /** Closes calls left "running" by a crash. Their full reserved amount stays counted. */
   async sweep(orgId: string): Promise<number> {
-    const cutoff = new Date(this.now() - 2 * (this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)).toISOString()
+    const cutoff = new Date(this.now() - (this.cfg.waitMs ?? MOST_WAIT_MS) - 2 * (this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS)).toISOString()
     const rows = await this.cfg.db.tx((q) =>
       q(`UPDATE "CoworkerModelCall" SET "status" = 'failed', "reason" = 'interrupted' WHERE "organizationId" = $1 AND "status" = 'running' AND "createdAt" < $2::timestamptz RETURNING "id"`, orgId, cutoff),
     )

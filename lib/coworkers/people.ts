@@ -54,7 +54,7 @@ export const mayUse = (coworkerId: string, tool: string, action: string): boolea
 export const mayAsk = (from: string, to: string): boolean => findCoworker(from)?.asks.includes(to) ?? false
 
 /** Has it a tool the other one lacks? */
-export const hasMore = (to: string, from: string): boolean => (findCoworker(to)?.tools ?? []).some((t) => !WORKING.some((w) => w === t) && !(findCoworker(from)?.tools ?? []).some((p) => fits(p, t) || p === t))
+export const hasMore = (to: string, from: string): boolean => (findCoworker(to)?.tools ?? []).some((t) => !(findCoworker(from)?.tools ?? []).some((p) => fits(p, t) || p === t))
 
 /** The coworker as the engine needs it: only tools that exist here. Collecting a helper's result and passing on an answer are not the model's to call. */
 export function defFor(id: string, registry: ToolRegistry): CoworkerDef | null {
