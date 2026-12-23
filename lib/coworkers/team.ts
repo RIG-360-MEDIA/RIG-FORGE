@@ -19,10 +19,12 @@ import { LABELS } from './labels'
 import { limitsIn, withMore } from './limits'
 import { copiedRun } from './quotes'
 import { appendRecord } from './record'
+import { STOPPED_BY_PERSON } from './stop'
+import { assumedBy, talkActions } from './team-talk'
 import { all, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 import { FINISHED } from './wake'
-import { asData, DEFAULT_ROOM, partEnd, readable, shownFor } from './words'
+import { asData, DEFAULT_ROOM, partEnd, readable, REASONS, shownFor } from './words'
 
 const MAX_HELPERS_PER_JOB = 10
 const MAX_DEPTH = 2
@@ -55,6 +57,7 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
     id: 'team',
     name: 'Coworkers',
     actions: {
+      ...talkActions(db, now, nameOf),
       ask: defineAction({
         returns: all({ jobId: T }),
         risk: 'D', args: askArgs, longText: true,
@@ -109,6 +112,8 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
   // The same brief again gives the same work back, instead of doing and paying for it twice.
   const [same] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "coworkerId" = $3 AND "goal" = $4 AND NOT "status" IN ('stopped','failed') LIMIT 1`, ctx.orgId, parent.id, a.coworker, goal)
   if (same) return same.id
+  const [no] = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "coworkerId" = $3 AND "goal" = $4 AND "statusReason" = $5 LIMIT 1`, ctx.orgId, parent.id, a.coworker, goal, REASONS['not-mine'])
+  if (no) throw new NotDoneError('that coworker said this is not its kind of work. Ask another one, or do it yourself')
   const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2`, ctx.orgId, parent.id)
   if (Number(n?.n ?? 0) >= MAX_HELPERS_PER_JOB) throw new NotDoneError('too many helpers')
   const id = randomUUID()
@@ -144,7 +149,6 @@ async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked-again', jobId: child.id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: a.change }, at)
   return child.id
 }
-export const STOPPED_BY_PERSON = 'You stopped it.'
 
 /** A helper's steps come out of the job's own, so helpers never add to what a job may do. */
 async function takeSteps(q: Query, parent: FullJob, most: number): Promise<number> {
@@ -228,13 +232,15 @@ async function openedBy(q: Query, child: FullJob): Promise<Cover> {
 /** What the helper did, from the record: not only what it says it did. */
 async function account(q: Query, child: FullJob, nameOf: (id: string) => string): Promise<Record<string, unknown>> {
   const steps = await q<{ tool: string; action: string; risk: string; status: string; summary: string; reason: string | null }>(
-    `SELECT "tool","action","risk","status","summary","reason" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("risk" <> 'R' OR "status" <> 'done') AND NOT "tool" IN ('plan','person','results') ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
+    `SELECT "tool","action","risk","status","summary","reason" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("risk" <> 'R' OR "status" <> 'done') AND NOT "tool" IN ('plan','person','results','team') ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
   const files = await q<{ id: string; no: number; name: string }>(
     `SELECT f."id", f."no", f."name" FROM "CoworkerFile" f JOIN "CoworkerAction" a ON a."organizationId" = f."organizationId" AND a."id" = f."actionId" WHERE f."organizationId" = $1 AND a."jobId" = $2 ORDER BY f."no" LIMIT 50`, child.organizationId, child.id)
+  const assumed = await assumedBy(q, child.organizationId, child.id)
   return {
     coworker: child.coworkerId, name: nameOf(child.coworkerId), finished: child.status === 'done',
     ...(child.status !== 'done' ? { whyNot: child.statusReason === STOPPED_BY_PERSON ? 'The person stopped it. Do not ask for the same again.' : child.statusReason ?? 'unknown' } : {}),
     ...(child.fields ? { values: child.fields } : {}),
+    ...(assumed.length > 0 ? { assumed } : {}),
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),
     ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: s.summary.slice(0, 160), why: s.reason })) } : {}),
     answer: child.answer ?? 'No answer.',

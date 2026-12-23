@@ -184,7 +184,9 @@ test('payments: shown in rupees to admins of the firm only', { skip }, async () 
 
 test('chats: read only your own; a message goes once, after a yes, to the person on the card', { skip }, async () => {
   const to = { kind: 'person', ...RAVI }
+  const chatBegan = new Date()
   assert.equal((await yes('asha', 'chats.send', { to, text: 'Please send the drawings.' })).status, 'done')
+  assert.equal(await lookedUp('asha', 'chats.send', { to, text: 'Please send the plans.' }, {}, chatBegan), 'no', 'other words were sent, not these')
   assert.equal(await count('ChatMessage', `"content" = 'Please send the drawings.'`), 1)
   const [c] = await read<Array<{ id: string; name: string }>>('ravi', 'chats.list', {})
   assert.equal(c!.name, 'asha')
@@ -199,4 +201,17 @@ test('chats: read only your own; a message goes once, after a yes, to the person
 
 test('a coworker without the tool is refused, whoever asks', { skip }, async () => {
   for (const what of ['proposals.list', 'payments.view', 'chats.list']) assert.equal((await act('asha', what, what === 'payments.view' ? { project: 'p-a' } : {}, { coworkerId: 'w03' })).status, 'refused')
+})
+
+test('looking back is not fooled by something alike: another person’s task, an older ticket, other words in the same talk', { skip }, async () => {
+  const began = new Date()
+  const task = { project: LAKE, title: 'Same title', description: '', person: RAVI, due: null, priority: 'LOW' }
+  assert.equal((await yes('ravi', 'tasks.create', task)).status, 'done')
+  assert.equal(await lookedUp('ravi', 'tasks.create', task, {}, began), 'yes')
+  assert.equal(await lookedUp('ravi', 'tasks.create', { ...task, person: null }, {}, began), 'no')
+  assert.equal(await lookedUp('ravi', 'tasks.create', { ...task, due: '2027-02-01' }, {}, began), 'no')
+  const ticket = { project: LAKE, title: 'Same ticket', description: 'The same words, long enough to be a ticket.' }
+  assert.equal((await yes('ravi', 'tickets.create', ticket)).status, 'done')
+  await t.q(`UPDATE "Ticket" SET "createdAt" = "createdAt" - interval '1 day' WHERE "title" = 'Same ticket'`)
+  assert.equal(await lookedUp('ravi', 'tickets.create', ticket, {}, began), 'no', 'the one from yesterday is not this one')
 })

@@ -3,6 +3,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 
 import { workOut } from '../../../lib/coworkers/tools-math'
+import { Worker, type WorkerConfig } from '../../../lib/coworkers/worker'
 import { readSettings } from '../../../lib/coworkers/worker-settings'
 
 test('sums: the usual order, Indian and Western commas, percent, and nothing that is not a sum', () => {
@@ -39,4 +40,27 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   }
   const none = readSettings({})
   assert.equal(none.ok === false && none.problems.length, 5)
+})
+
+test('the worker’s round: lost answers are looked up before anything else is closed, once in half a minute, and one part that breaks stops no other', async () => {
+  const did: string[] = []
+  const part = (name: string, breaks = false) => async (): Promise<never[]> => { did.push(name); if (breaks) throw new Error('x'); return [] }
+  const cfg = {
+    db: { tx: async (fn: (q: unknown) => Promise<unknown>) => fn(async (sql: string) => (/DISTINCT/.test(sql) ? [{ o: 'firm-a' }, { o: 'firm-b' }] : [])) },
+    gate: { lookAgain: part('look', true), sweep: part('gate') }, door: { sweep: part('door') },
+    runner: { runOne: async () => null, wakeLost: part('wake') }, schedules: { startDue: part('due', true) }, lookAtNew: part('new'), tidy: part('tidy'),
+  } as unknown as WorkerConfig
+  let now = 10_000_000
+  const broken: string[] = []
+  const w = new Worker({ ...cfg, onError: (p) => broken.push(p) }, () => now)
+  await w.tick()
+  assert.deepEqual(did, ['due', 'new', 'tidy', 'look', 'gate', 'door', 'wake', 'gate', 'door', 'wake'])
+  assert.deepEqual(broken, ['start due', 'look again'])
+  did.length = 0
+  now += 29_999
+  await w.tick()
+  assert.deepEqual(did, [])
+  now += 1
+  await w.tick()
+  assert.deepEqual(did, ['due', 'new', 'look', 'gate', 'door', 'wake', 'gate', 'door', 'wake'], 'tidying waits for its hour')
 })

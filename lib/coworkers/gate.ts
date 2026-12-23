@@ -64,6 +64,7 @@ export interface JobRow {
   organizationId: string
   userId: string
   projectId: string | null
+  parentJobId?: string | null
   coworkerId: string
   status: string
   label: number
@@ -219,10 +220,14 @@ export class Gate {
       summary: def.summary(args), status, reason: decision.why, now,
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
-      expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
+      expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
     })
     const event = decision.kind === 'allow' ? 'started' : decision.kind === 'ask' ? 'asked' : 'refused'
     await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${decision.why})`, contentHash: hash }, now)
+    if (def.leadAnswers && decision.kind === 'ask' && (await askedTheLead(q, job)) > MOST_QUESTIONS) {
+      await setStatus(q, action, 'done', 'asked-enough', now, NO_ANSWER)
+      return { answer: answerOf({ ...action, status: 'done', result: NO_ANSWER, finishedAt: now }) }
+    }
     return decision.kind === 'allow' ? { action, job } : { answer: answerOf(action) }
   }
 
@@ -365,8 +370,10 @@ export class Gate {
         const overdue = (a.status === 'waiting' || a.status === 'approved') && a.expiresAt !== null && now >= a.expiresAt
         const lost = a.status === 'running' && a.startedAt !== null && a.startedAt.toISOString() <= cutoff
         if (!overdue && !lost) return
+        const guess = overdue && this.cfg.tools.find(a.tool, a.action)?.leadAnswers
         const to = overdue ? 'expired' : hasEffect(a.risk) ? 'unsure' : 'failed'
-        await setStatus(q, a, to, overdue ? 'expired' : 'interrupted', now)
+        // Nobody answered the helper: it goes on with its own guess.
+        await setStatus(q, a, guess ? 'done' : to, guess ? 'no-answer' : overdue ? 'expired' : 'interrupted', now, guess ? NO_ANSWER : null)
         if (to === 'unsure') await this.planLook(q, a, now)
         await appendRecord(q, { orgId, event: to, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: a.summary, contentHash: a.hash }, now)
         count[to] += 1
@@ -491,9 +498,17 @@ export class Gate {
 /** Questions to the person stay open longer than a yes: nothing gets old by waiting for an answer. */
 const QUESTION_TTL_MS = 3 * 24 * 60 * 60 * 1000
 
+/** A helper's question to the coworker that leads: after this it goes on with its own guess. */
+const LEAD_ANSWER_MS = 10 * 60 * 1000
+const MOST_QUESTIONS = 2
+const NO_ANSWER = { answer: null }
+const askedTheLead = async (q: Query, job: JobRow): Promise<number> =>
+  Number((await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'team' AND "action" = 'question'`, job.organizationId, job.id))[0]!.n)
+
 /** A question always goes to the person. While they wait to see the plan, only reading runs until they agree to it. */
 async function planOrQuestion(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<PolicyDecision | null> {
   const ask = (why: 'question' | 'plan'): PolicyDecision => ({ kind: 'ask', why, needsStepUp: false, seniorUserId: null })
+  if (def.leadAnswers && !job.parentJobId) return { kind: 'refuse', why: 'only-for-helpers' }
   if (def.waitsForAnswer) return ask('question')
   if (job.planFirst === 'asked') return def.planFirst === 'the-plan' ? ask('plan') : def.risk === 'R' || def.planFirst === 'open' ? null : { kind: 'refuse', why: 'plan-first' }
   if (job.planFirst !== 'agreed' || def.planFirst !== 'the-plan' || !def.newSince) return null

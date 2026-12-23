@@ -49,9 +49,11 @@ export const FINISH_TOOL = {
 }
 
 /** When another coworker asked for certain values, they come back one by one, so nothing has to be searched out of the text. */
-export const finishTool = (give: readonly string[]): typeof FINISH_TOOL => (give.length === 0 ? FINISH_TOOL : {
-  ...FINISH_TOOL,
-  parameters: { ...FINISH_TOOL.parameters, required: ['state', 'values'], properties: { ...FINISH_TOOL.parameters.properties, values: { type: 'object', additionalProperties: false, required: [...give], properties: Object.fromEntries(give.map((n) => [n, { type: 'string', maxLength: 2000 }])), description: 'The values you were asked for. Write "not found" for one you could not find' } } as never },
+export const finishTool = (give: readonly string[], helper = false): typeof FINISH_TOOL => withValues(give, helper ? FOR_HELPERS : FINISH_TOOL)
+const FOR_HELPERS: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, state: { enum: ['done', 'stuck', 'not-mine'], description: 'stuck: you cannot go on. not-mine: this is not your kind of work; say in notDone what kind it is' } } } }
+const withValues = (give: readonly string[], base: typeof FINISH_TOOL): typeof FINISH_TOOL => (give.length === 0 ? base : {
+  ...base,
+  parameters: { ...base.parameters, required: ['state', 'values'], properties: { ...base.parameters.properties, values: { type: 'object', additionalProperties: false, required: [...give], properties: Object.fromEntries(give.map((n) => [n, { type: 'string', maxLength: 2000 }])), description: 'The values you were asked for. Write "not found" for one you could not find' } } as never },
 })
 
 export const REASONS: Readonly<Record<string, string>> = {
@@ -61,6 +63,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   'job-out-of-steps': 'It used all the steps this job may take, so it was stopped.',
   'empty-answers': 'The model gave no usable answer.',
   stuck: 'It could not finish this by itself.',
+  'not-mine': 'It said this is not its kind of work.',
 }
 
 const OFFSET = 330 * 60_000
@@ -124,7 +127,7 @@ const toolSaid = (said: string | undefined): string => (said ? `\nThe tool said:
 
 export function describe(a: GateAnswer, o: About): string {
   switch (a.status) {
-    case 'done': return o.gateName.startsWith('person.') ? answered(a.result) : `Done (step ${o.step}).\n${asData(a.result, o)}`
+    case 'done': return o.gateName.startsWith('person.') ? answered(a.result) : o.gateName === 'team.question' ? leadAnswered(a.result) : `Done (step ${o.step}).\n${asData(a.result, o)}`
     case 'failed': return `It did not work (${a.why}). Nothing was changed. ${nextMove(a.why)}${toolSaid(a.said)}`
     case 'unsure': return `Forge cannot tell whether this happened. Do not do it again. If Forge finds out later, you will hear it. If you finish before that, tell the person to check.${toolSaid(a.said)}`
     case 'waiting': return 'Waiting for a yes.'
@@ -153,7 +156,19 @@ function answered(result: unknown): string {
   return `The person answered:\n${given.map((x) => `- ${String(x.question)} → ${String(x.answer)}`).join('\n')}\nAn answer is not a yes to send, change or delete anything.`
 }
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null }): string {
+const leadAnswered = (result: unknown): string => (isRecord(result) && typeof result.answer === 'string'
+  ? `The coworker that leads this job answers. Use it for your task:\n${asData(result.answer)}`
+  : 'No answer. Go on with your own guess, and say in your answer that you assumed it.')
+
+/** Asked in passing, without tools, from all the leading coworker knows. */
+export const helperAsks = (name: string, question: string, guess: string): string => `${name}, whom you asked for help, stopped to ask you something:
+${asData({ question, itWouldGuess: guess })}
+Answer in at most 5 short lines, only with what stands above: what the person wrote, and what you found. If its guess is right, say so. If you cannot know the answer from that, write only: I do not know. It then goes on with its guess. Do not call a tool and do not promise to look.`
+export const youAnswered = (name: string, question: string, guess: string, answer: string | null): string => `${name} asked you while it worked:\n${asData({ question, itWouldGuess: guess })}\n${answer ? `You answered: ${answer}` : 'You did not know. It goes on with its own guess. If you find the answer, tell it with team__again when it has finished.'}`
+/** The person wrote while helpers work: the one that leads goes on without waiting for them. */
+export const stillWorking = (helpers: readonly string[]): string => `The person wrote something new while these coworkers still work for you. They have read it too:\n${helpers.map((h) => `- ${h}`).join('\n')}\nIf one of them is no longer needed, stop it with team__stop. To answer the person now, just write. After that you get the coworkers' results.`
+
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -161,6 +176,8 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('What really ran:', o.ran)}${
     list('What did not work:', o.trouble)}${
     list('Values you were asked for and have not given (use `values` in job__finish):', o.missing ?? [])}${
+    list('You were also told this while you worked. Is each one done?', (o.later ?? []).map((l) => cut(l, 400)))}${
+    list('Your coworkers assumed this, because nobody could answer them. Check it if you can, or tell the person:', o.assumed ?? [])}${
     list('Your answer says this, but the record does not show it:', o.false)}${
     o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
     list('Limits the person set. Is each one kept, in your answer and in all you did?', o.limits ?? [])}

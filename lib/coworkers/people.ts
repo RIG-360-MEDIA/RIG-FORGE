@@ -16,8 +16,10 @@ export interface Coworker {
 
 /** Memory and company knowledge, for everyone. */
 const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'pictures.*'] as const
-/** How every coworker works: its plan, reading long results again, and reaching the person. */
-export const WORKING = ['plan.*', 'results.*', 'person.*'] as const
+/** How every coworker works: its plan, reading long results again, reaching the person, and asking back when another coworker gave the task. */
+export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question'] as const
+/** Done by the engine itself, never the model's to call. */
+const INSIDE = ['team.collect', 'team.answer']
 
 const HEAD: Coworker = {
   id: 'w01', name: 'Head', does: 'Plans the work, shares it out and checks it',
@@ -47,14 +49,14 @@ export const nameOf = (id: string): string => findCoworker(id)?.name ?? 'Coworke
 export const mayUse = (coworkerId: string, tool: string, action: string): boolean => findCoworker(coworkerId)?.tools.some((p) => fits(p, `${tool}.${action}`)) ?? false
 export const mayAsk = (from: string, to: string): boolean => findCoworker(from)?.asks.includes(to) ?? false
 
-/** The coworker as the engine needs it: only tools that exist here. Collecting a helper's result is not the model's to call. */
+/** The coworker as the engine needs it: only tools that exist here. Collecting a helper's result and passing on an answer are not the model's to call. */
 export function defFor(id: string, registry: ToolRegistry): CoworkerDef | null {
   const c = findCoworker(id)
   return c && defOf(c, registry)
 }
 export const allows = (c: Coworker, tool: string, action: string): boolean => c.tools.some((p) => fits(p, `${tool}.${action}`))
 export function defOf(c: Coworker, registry: ToolRegistry): CoworkerDef {
-  const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`)).filter((n) => n !== 'team.collect' && c.tools.some((p) => fits(p, n)))
+  const names = registry.list().flatMap((t) => Object.keys(t.actions).map((a) => `${t.id}.${a}`)).filter((n) => !INSIDE.includes(n) && c.tools.some((p) => fits(p, n)))
   const team = c.asks.map((a) => findCoworker(a)).filter((a) => a !== null).map((a) => `${a.id}: ${a.name}. ${a.does}.`)
   return { id: c.id, instructions: team.length > 0 ? `${c.instructions}\nCoworkers you may ask:\n${team.join('\n')}` : c.instructions, tools: toolsForModel(registry, names) }
 }

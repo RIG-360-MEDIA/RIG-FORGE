@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { z } from 'zod'
 
+import { say } from '../../../lib/coworkers/chat'
 import { Desk } from '../../../lib/coworkers/desk'
 import { appeared } from '../../../lib/coworkers/look-back'
 import { defineAction, type LookContext, type ToolDef } from '../../../lib/coworkers/tools'
@@ -30,7 +31,7 @@ function box(sees: number, blind = false) {
   } }
   return { tool, seen, posted: () => posted }
 }
-const world = (script: Script, b: ReturnType<typeof box>, o: WorldOptions = {}) => makeWorld(t, script, { ...o, more: () => [b.tool], lookAfterMs: LOOKS })
+const world = (script: Script, b: ReturnType<typeof box>, o: WorldOptions = {}) => makeWorld(t, script, { more: () => [b.tool], lookAfterMs: LOOKS, ...o })
 const action = async (jobId: string) => (await t.q<{ status: string; reason: string; told: boolean; looks: number; lookAt: Date | null; clearedAt: Date | null }>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'box'`, jobId))[0]!
 const news = (jobId: string) => t.q<{ role: string; text: string; turn: number | null }>(`SELECT * FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'news' ORDER BY "seq"`, jobId)
 
@@ -166,4 +167,66 @@ test('a helper had it, and the helper is finished: the one that leads hears it, 
   assert.deepEqual((await news(jobId)).map((m) => m.text), ['Forge looked again: "Post "hi"" did not happen.'])
   const [helper] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "parentJobId" = $1`, jobId)
   assert.equal((await news(helper!.id)).length, 0)
+})
+
+test('after the news it waits for a yes: running again, it is still told "not sure" where it was told so; the later check knows better', { skip }, async () => {
+  const b = box(2)
+  const w = await world(async (h) => {
+    if (h.turn === 1) return [['box.post', { text: 'hi' }]]
+    if (h.turn === 2) { w.s.clock.ms += 61_000; assert.equal(await w.gate.lookAgain(), 1); return [['odd.look', {}]] }
+    if (h.turn === 3) return [['files.move', { folder: '/in', name: 'a.pdf' }]]
+    return /^Before this goes to the person/.test(h.last) ? `final ${/box\.post[^\n]*: done/.test(h.last)} ${/box\.post[^\n]*unsure/.test(h.last)}` : 'I posted it and moved the file.'
+  }, b)
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain(); await w.sayYes(); await w.drain()
+  assert.equal((await w.row(jobId)).answer, 'final true false')
+  assert.deepEqual(w.drifted, [])
+})
+
+test('switched off since then: nothing is looked up in that tool', { skip }, async () => {
+  const b = box(99)
+  const w = await world((h) => (h.turn === 1 ? [['box.post', { text: 'hi' }]] : 'end'), b)
+  await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  assert.equal(b.seen.length, 1)
+  await t.q(`INSERT INTO "CoworkerSwitch" VALUES ('firm-a','tool','box','admin',now())`)
+  w.s.clock.ms += 60_001
+  await w.gate.lookAgain()
+  assert.equal(b.seen.length, 1)
+  await t.q(`DELETE FROM "CoworkerSwitch"`)
+  w.s.clock.ms += 600_001
+  await w.gate.lookAgain()
+  assert.equal(b.seen.length, 2, 'and once it is on again the next look is made')
+})
+
+test('cut off while the job itself was doing it: looked up too', { skip }, async () => {
+  const b = box(1)
+  const w = await world((h) => (h.turn === 1 ? [['box.post', { text: 'hi' }]] : 'end'), b)
+  const { jobId } = await w.job()
+  // As a crash leaves it: written down as running, and nobody is working on it any more.
+  await t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","createdAt","startedAt") VALUES ('cut-'||$1,'firm-a',$1,'t1c0','box','post','C','{"text":"hi"}'::jsonb,repeat('0',64),'Post','running','r',now(),to_timestamp($2::float8 / 1000))`, jobId, w.s.clock.ms)
+  await w.drain()
+  assert.equal((await action(jobId)).status, 'unsure')
+  w.s.clock.ms += 10
+  assert.equal(await w.gate.lookAgain(), 1)
+  assert.deepEqual([(await action(jobId)).status, b.posted()], ['done', 0])
+})
+
+test('news is not the person speaking: when the talk is shortened, only the person’s words are kept word for word', { skip }, async () => {
+  const b = box(2)
+  let n = 0
+  const w = await world(async (h) => {
+    if (h.coworker === 'aside') return 'x'
+    // Counted here: a shortened talk has fewer turns in it.
+    n += 1
+    if (n === 1) return [['box.post', { text: 'hi' }]]
+    if (n === 2) { w.s.clock.ms += 61_000; assert.equal(await w.gate.lookAgain(), 1); assert.ok((await say(t.db, asha, jobId, 'Use the blue paper.', new Date(w.s.clock.ms))).ok); return [['odd.look', {}]] }
+    return n < 20 && !/was folded to save room/.test(h.all) ? [['long.text', { n }]] : 'end'
+  }, b, { contextTokens: 14_000, more: () => [b.tool, { id: 'long', name: 'Long', actions: { text: defineAction({ risk: 'R', args: z.strictObject({ n: z.number() }), summary: () => 'long', run: async (a: { n: number }) => ({ result: { text: `word${a.n} `.repeat(1800) }, label: 'public', outsideText: false }) }) } }] })
+  const { jobId } = await w.job()
+  await w.drain(); await w.sayYes(); await w.drain()
+  assert.deepEqual([(await w.row(jobId)).status, (await w.row(jobId)).statusReason], ['done', null])
+  const folded = w.heard.map((h) => /What the person wrote, word for word, newest last:[^]*/.exec(h.all)?.[0] ?? '').find((x) => x.includes('blue paper'))
+  assert.ok(folded, 'the talk was shortened')
+  assert.doesNotMatch(folded.split('\n\nCarry on from here.')[0]!, /Forge looked again/)
 })

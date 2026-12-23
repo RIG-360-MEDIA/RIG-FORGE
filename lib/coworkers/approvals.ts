@@ -102,7 +102,8 @@ export class Approvals {
       const found = await loadForDecision(q, orgId, [actionId])
       if (!found.ok) return found
       const [a] = found.actions
-      if (!a || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
+      // What coworkers ask each other is not a card for the person.
+      if (!a || a.tool === 'team' || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
       await setStatus(q, a, 'rejected', 'rejected', now)
       const said = words?.trim().slice(0, MAX_WORDS)
@@ -135,7 +136,7 @@ export class Approvals {
   }
 
   private problem(a: ActionRow, job: JobRow, userId: string, shownHash: string | undefined, checked: boolean, now: Date): ApprovalFailure | null {
-    if (!mayDecide(a, job, userId) || a.tool === 'person') return 'not-your-decision'
+    if (!mayDecide(a, job, userId) || a.tool === 'person' || a.tool === 'team') return 'not-your-decision'
     if (a.status === 'expired' || (a.status === 'waiting' && a.expiresAt !== null && now >= a.expiresAt)) return 'expired'
     if (a.status !== 'waiting') return 'already-answered'
     if (a.hash !== shownHash) return 'content-changed'

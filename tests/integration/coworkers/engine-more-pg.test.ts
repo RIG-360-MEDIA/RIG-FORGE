@@ -383,6 +383,8 @@ test('a limit taken back while a helper works is gone for that helper as well', 
   }
   await w.drain()
   assert.equal((await w.row(jobId)).status, 'done')
+  const [helperJob] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "parentJobId" = $1`, jobId)
+  assert.deepEqual((await t.q<{ drops: string[] }>(`SELECT "drops" FROM "CoworkerMessage" WHERE "jobId" = $1 AND "role" = 'person'`, helperJob!.id)).map((m) => m.drops), [['Do not phone the seller.']], 'it is taken from the helper too, not only told')
   const note = w.heard.find((h) => h.coworker === 'w04' && h.turn === 3)!.note
   assert.match(note, /- Never pay in advance\./)
   assert.doesNotMatch(note, /- Do not phone the seller/)

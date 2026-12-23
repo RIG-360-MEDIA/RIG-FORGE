@@ -13,7 +13,7 @@ import { labelOfTyped, labelRank } from './labels'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
-import { FINISHED, wake } from './wake'
+import { FINISHED, wake, wakeLead } from './wake'
 
 export const MAX_MESSAGE = 8000
 const MAX_MESSAGES = 200
@@ -54,13 +54,14 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
     await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
     const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
     await closeQuestions(q, who, [jobId, ...team], now)
+    if (team.length > 0) await wakeLead(q, who.orgId, jobId, now)
     return { ok: true, reopened }
   }).catch((e: unknown) => { if (e instanceof NoFiles) return { ok: false, why: 'files-not-found' as const }; throw e })
 }
 
 /**
- * While the head waits for its helpers it cannot read anything, so what the person writes goes to everyone who is still
- * working. They all see the same words, marked as sent to the whole team.
+ * What the person writes goes to everyone who is still working, not only to the one that leads. They all see the same
+ * words, marked as sent to the whole team.
  */
 async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: string, text: string, now: Date, drops: readonly string[]): Promise<string[]> {
   const helpers = await q<{ id: string }>(

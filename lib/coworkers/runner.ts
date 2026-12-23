@@ -14,9 +14,12 @@ import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
 import { appendRecord } from './record'
-import { FINISHED, helpersDone, openHelpers, nothingWaits, wake } from './wake'
+import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
+import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { asData, DEFAULT_ROOM, REASONS } from './words'
+
+export { stopJob }
 
 export interface CoworkerDef {
   id: string
@@ -153,7 +156,7 @@ export class Runner {
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const input: EngineInput = {
-      instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools,
+      instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'),
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined,
       more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
@@ -163,7 +166,9 @@ export class Runner {
       act: (requestKey, tool, action, args, onlyAsk) => this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args, onlyAsk, signal }),
       hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
       keepLimits: (limits) => this.cfg.db.tx(async (q) => keepLimits(q, job.organizationId, (await rootJob(q, job.organizationId, job.id)) ?? job.id, limits, new Date(this.now()))),
-      openHelpers: (asked) => this.cfg.db.tx((q) => openHelpers(q, job.organizationId, job.id, asked)),
+      helpers: (place, asked) => this.cfg.db.tx((q) => helperState(q, job.organizationId, job.id, place, asked)),
+      questions: (turn, place, asked) => this.cfg.db.tx((q) => helperQuestions(q, job.organizationId, job.id, turn, place, asked)),
+      tell: (place, text) => this.cfg.db.tx(async (q) => { await addMessage(q, job.organizationId, job.id, 'coworker', text, place, new Date(this.now())) }),
     })
   }
 
@@ -215,12 +220,14 @@ export class Runner {
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, r.answer)
       }
       if (r.state === 'blocked') return this.end(q, mine, 'failed', r.message, null)
-      const ready = r.state === 'waiting' ? await nothingWaits(q, mine.organizationId, mine.id) : await helpersDone(q, mine.organizationId, r.jobIds)
+      const asksLead = r.state === 'waiting' && r.lead === true
+      const ready = r.state === 'waiting' ? await nothingWaits(q, mine.organizationId, mine.id) : await leadCanGoOn(q, mine.organizationId, mine.id, r.jobIds)
       // The yes, or the helper's result, may have arrived while the engine was stopping.
       await q(
         `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $5::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
-        mine.organizationId, mine.id, ready ? 'queued' : 'waiting', r.state === 'waiting' ? 'needs-a-yes' : 'waiting-for-helper', new Date(this.now()).toISOString(),
+        mine.organizationId, mine.id, ready ? 'queued' : 'waiting', asksLead ? 'needs-answer' : r.state === 'waiting' ? 'needs-a-yes' : 'waiting-for-helper', new Date(this.now()).toISOString(),
       )
+      if (!ready && asksLead && mine.parentJobId) return wakeLead(q, mine.organizationId, mine.parentJobId, new Date(this.now()))
       if (!ready && r.state === 'waiting') await this.cfg.notify?.(q, await rootOf(q, mine), 'needs-a-yes', new Date(this.now()))
     })
   }
@@ -246,7 +253,10 @@ export class Runner {
       `UPDATE "CoworkerJob" SET "status" = $3, "statusReason" = $4, "answer" = $5, "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $6::timestamptz WHERE "organizationId" = $1 AND "id" = $2`,
       job.organizationId, job.id, status, reason, answer, now.toISOString(),
     )
-    if (!job.parentJobId) await wipePictures(q, job.organizationId, job.id)
+    // It can end while helpers are still at work, when the person wrote in between: they end with it.
+    for (const c of await q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND NOT "status" = ANY($3::text[])`, job.organizationId, job.id, FINISHED)) await stopTree(q, job.organizationId, c.id, { reason: LEAD_ENDED, by: job.coworkerId, now })
+    if (job.parentJobId) await giveBack(q, job.organizationId, job.id)
+    else await wipePictures(q, job.organizationId, job.id)
     if (reason) await addMessage(q, job.organizationId, job.id, 'note', reason, null, now)
     await appendRecord(q, { orgId: job.organizationId, event: `job-${status}`, jobId: job.id, actorId: job.coworkerId, summary: reason ?? 'finished' }, now)
     if (job.parentJobId) await wake(q, job.organizationId, job.parentJobId, 'waiting-for-helper', now)
@@ -267,8 +277,10 @@ export class Runner {
     return this.cfg.db.tx(async (q) => {
       const rows = await q(
         `UPDATE "CoworkerJob" j SET "status" = 'queued' WHERE j."organizationId" = $1 AND j."status" = 'waiting' AND (
-           (j."statusReason" = 'needs-a-yes' AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."status" IN ('waiting','approved','running')))
-           OR (j."statusReason" = 'waiting-for-helper' AND NOT EXISTS (SELECT 1 FROM "CoworkerJob" c WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND NOT c."status" = ANY($2::text[]))))
+           (j."statusReason" IN ('needs-a-yes','needs-answer') AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND a."status" IN ('waiting','approved','running')))
+           OR (j."statusReason" = 'waiting-for-helper' AND (NOT EXISTS (SELECT 1 FROM "CoworkerJob" c WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND NOT c."status" = ANY($2::text[]))
+             OR EXISTS (SELECT 1 FROM "CoworkerJob" c JOIN "CoworkerAction" x ON x."organizationId" = $1 AND x."jobId" = c."id" AND x."tool" = 'team' AND x."action" = 'question' AND x."status" = 'waiting' WHERE c."organizationId" = $1 AND c."parentJobId" = j."id" AND c."status" = 'waiting')
+             OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'person' AND m."turn" IS NULL))))
          RETURNING j."id"`,
         orgId, FINISHED,
       )
@@ -282,37 +294,6 @@ export async function wakeAfterAnswer(db: CoworkerDb, orgId: string, actionId: s
   await db.tx(async (q) => {
     const [a] = await q<{ jobId: string }>(`SELECT "jobId" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId)
     if (a) await wake(q, orgId, a.jobId, 'needs-a-yes', now)
-  })
-}
-
-/** The person's Stop (B04). Helpers stop too. Nothing new starts; what already went out is in the record. */
-export async function stopJob(db: CoworkerDb, orgId: string, userId: string, jobId: string, now = new Date()): Promise<boolean> {
-  return db.tx(async (q) => {
-    const tree = `WITH RECURSIVE tree AS (
-         SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
-         UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)`
-    // A helper may be on its way in while we wait for a job's lock. Look again until nobody new turns up.
-    for (let known = -1; ; ) {
-      const held = await q(`${tree} SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) ORDER BY "createdAt", "id" FOR UPDATE`, orgId, jobId, userId)
-      if (held.length === known) break
-      known = held.length
-    }
-    const rows = await q<Job>(
-      `${tree} UPDATE "CoworkerJob" SET "status" = 'stopped', "statusReason" = 'You stopped it.', "leaseBy" = NULL, "leaseUntil" = NULL, "updatedAt" = $4::timestamptz
-       WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM tree) AND "status" NOT IN ('done','stopped','failed') RETURNING *`,
-      orgId, jobId, userId, now.toISOString(),
-    )
-    // Nothing may be left asking for a yes, or waiting to be carried out.
-    const dropped = await q<{ id: string; jobId: string; summary: string; hash: string }>(
-      `UPDATE "CoworkerAction" SET "status" = 'cancelled', "reason" = 'job-stopped', "finishedAt" = $3::timestamptz
-       WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "status" IN ('waiting','approved') RETURNING "id","jobId","summary","hash"`,
-      orgId, rows.map((j) => j.id), now.toISOString(),
-    )
-    await wipePictures(q, orgId, jobId)
-    for (const a of dropped) await appendRecord(q, { orgId, event: 'cancelled', jobId: a.jobId, actionId: a.id, actorId: userId, summary: a.summary, contentHash: a.hash }, now)
-    if (rows.some((j) => j.id === jobId)) await addMessage(q, orgId, jobId, 'note', 'You stopped it.', null, now)
-    for (const j of rows) await appendRecord(q, { orgId, event: 'job-stopped', jobId: j.id, actorId: userId, summary: 'stopped by the person' }, now)
-    return rows.some((j) => j.id === jobId)
   })
 }
 

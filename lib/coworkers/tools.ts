@@ -72,6 +72,8 @@ export interface ActionDef<A = unknown> {
   newSince?: (agreed: unknown, next: A) => boolean
   /** A question to the person: it waits for their answer, which becomes the result. */
   waitsForAnswer?: boolean
+  /** The answer comes from the coworker that leads the job, not from the person. Only a helper has this. */
+  leadAnswers?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
   /** Looks again just before an approved action runs. 'changed' asks the person afresh. */

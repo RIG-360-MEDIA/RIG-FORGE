@@ -90,7 +90,7 @@ export class Desk {
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
       const steps = await q<ActionRow & { createdAt: Date; coworkerId: string }>(
-        `${TREE} SELECT a.*, t."coworkerId" FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" = 'collect') ORDER BY a."createdAt", a."id" LIMIT 500`,
+        `${TREE} SELECT a.*, t."coworkerId" FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
         who.orgId, id, who.userId,
       )
       const waiting = await waitingRows(q, who, id)
@@ -115,7 +115,7 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
   return q<WaitingDb>(
     `${TREE} SELECT a.*, (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal" UNION SELECT p."id", p."parentJobId", p."goal" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1)
          SELECT "goal" FROM up WHERE "parentJobId" IS NULL) AS "goal", CASE WHEN j."parentJobId" IS NULL THEN NULL ELSE j."goal" END AS "task", j."coworkerId", j."userId" AS "jobUserId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
-     WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND ($2::text IS NULL OR a."jobId" IN (SELECT "id" FROM tree))
+     WHERE a."organizationId" = $1 AND a."status" = 'waiting' AND a."tool" <> 'team' AND ($2::text IS NULL OR a."jobId" IN (SELECT "id" FROM tree))
        AND ((a."seniorUserId" IS NULL AND j."userId" = $3) OR (a."seniorUserId" = $3 AND j."userId" <> $3)) ORDER BY a."createdAt" LIMIT 100`,
     who.orgId, jobId, who.userId,
   )

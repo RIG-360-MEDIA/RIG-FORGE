@@ -16,7 +16,7 @@ export const FROM_LEAD_TASK = 'This task comes from the coworker who leads this 
 export type Say = string | Array<[string, unknown]>
 export type Script = (h: Heard) => Say | Promise<Say>
 
-const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'odd.order', 'odd.look']
+const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'team.question', 'team.stop', 'odd.order', 'odd.look']
 
 export interface WorldOptions {
   /** When the gate looks again after a lost answer. The first wait is real time. */
@@ -27,6 +27,8 @@ export interface WorldOptions {
   /** Instead of the script: what the model service itself does. */
   service?: (n: number, signal: AbortSignal) => Promise<void>
   contextTokens?: number; watchMs?: number
+  /** What the bell of the person rings for. */
+  notify?: (what: string) => void
   /** Changes the words of a tool, as an update of Forge would. */
   words?: () => string
 }
@@ -58,7 +60,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
       calls += 1
       await o.service?.(calls, signal)
       const texts = ask.messages.map((m) => m.text)
-      const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)![1]!, goal: texts[1]!.replace(FROM_LEAD_TASK, '').split('\n\n')[0]!, brief: texts[1]!, note: texts.filter(isNote).at(-1) ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.filter((x) => !isNote(x)).at(-1)!, all: texts.slice(2).join('\n') }
+      const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)?.[1] ?? 'aside', goal: texts[1]!.replace(FROM_LEAD_TASK, '').split('\n\n')[0]!, brief: texts[1]!, note: texts.filter(isNote).at(-1) ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.filter((x) => !isNote(x)).at(-1)!, all: texts.slice(2).join('\n') }
       heard.push(h)
       return say(h)
     },
@@ -69,7 +71,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const extra = more.flatMap((d) => Object.keys(d.actions).map((a) => `${d.id}.${a}`))
   const real = toolsForModel(registry, [...TOOLS, ...extra])
   const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real })
-  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name })
+  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
   const main = runner()
   const job = async (goal = 'do it', over: Parameters<typeof s.job>[0] = {}) => {
     const j = await s.job({ status: 'queued', ...over })
