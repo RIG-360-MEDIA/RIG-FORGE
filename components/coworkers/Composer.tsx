@@ -69,7 +69,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); void add([...e.dataTransfer.files]) }}>
       {files.length > 0 && (
-        <div className="flex w-full flex-wrap gap-2 pb-1 pt-1" aria-live="polite">
+        <div className={cn(css.added, 'flex w-full flex-wrap gap-2 pb-1 pt-1')} aria-live="polite">
           {files.map((f) => <Waiting key={f.key} name={f.name} size={f.size} note={f.problem ?? (f.id ? undefined : 'Adding')} onRemove={() => setFiles((all) => all.filter((x) => x.key !== f.key))} />)}
         </div>
       )}

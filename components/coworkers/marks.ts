@@ -1,7 +1,7 @@
 /** Numbered marks on a file: where, and what is wrong there. All of them go to the coworker as one message. */
 export const MOST_MARKS = 24
 /** 24 of these and their places fit in one message. */
-export const MOST_NOTE = 230
+export const MOST_NOTE = 200
 
 export type Place = { kind: 'line'; line: number; begins: string } | { kind: 'cell'; sheet: string; x: number; y: number; now: string } | { kind: 'spot'; x: number; y: number } | { kind: 'whole' }
 export interface Mark { id: number; at: Place; note: string }

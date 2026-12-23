@@ -59,6 +59,8 @@ details[open] > .fold svg { transform: rotate(90deg); }
 .box textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .over { border-color: var(--ink); }
 .box:focus-within { border-color: var(--ring); }
+/* On a phone the words of a new job get a row of their own, above the choices. */
+@media (max-width: 640px) { .box:has(select) { padding-left: 8px; } .box:has(select) textarea { order: -1; flex: 1 0 100%; padding: 8px 10px 4px; } .added { order: -2; } }
 .box textarea { flex: 1; min-width: 0; resize: none; background: transparent; padding: 7px 0; max-height: 14rem; color: var(--ink); outline: none; }
 .box textarea::placeholder { color: var(--faint); }
 .send { margin-left: auto; display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); transition: opacity 0.15s, transform 0.15s; }
