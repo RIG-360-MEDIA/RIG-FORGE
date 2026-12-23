@@ -1,4 +1,3 @@
-import { ALSO } from '@/lib/coworkers/approvals'
 import { noticesOf } from '@/lib/coworkers/notices'
 import { Mates } from '@/lib/coworkers/mates'
 import { Notes } from '@/lib/coworkers/notes'
@@ -13,7 +12,6 @@ export const GET = route(async (c) => ({
   projects: await c.desk.projects(c.who),
   isAdmin: await new Notes({ db: c.db }).isAdmin(c.who),
   canHear: c.speech !== null,
-  canSayDone: ALSO.includes('done-by-person'),
   me: c.who.userId,
   notices: await c.db.tx((q) => noticesOf(q, c.who.orgId, c.who.userId)),
   devices: await c.passkeys.list(c.who),

@@ -175,20 +175,19 @@ test('a question answered in own words, help with something, a message taken bac
   assert.deepEqual(app.problems, [])
 })
 
-test('what the engine does not know yet is only offered when it does; the second model is sent only when picked', { skip, timeout: 300_000 }, async () => {
+test('"I did it myself" ends a card without doing it; the second model is sent only when picked', { skip, timeout: 300_000 }, async () => {
   app.look = { fit: 'fits', why: '' }
-  app.play = ({ turn }) => (turn === 0 ? { use: [['mail.send', LETTER]] } : 'Done.')
+  app.play = ({ turn, all }) => (turn === 0 ? { use: [['mail.send', LETTER]] } : /The person did this themselves/.test(all) ? 'Good, then it is done.' : 'Not heard.')
   const { page } = await app.signIn('asha')
   await app.begin(page, 'Write to sales@doors.example about the door.', 'Email and calendar')
   const card = page.getByRole('region', { name: 'Needs your OK' })
   await card.waitFor()
-  assert.equal(await card.getByRole('button', { name: 'I did it myself' }).count(), 0)
-  await page.route('**/api/coworkers/choices', async (r) => { const res = await r.fetch(); const body = await res.json(); await r.fulfill({ response: res, json: { ...body, data: { ...body.data, canSayDone: true } } }) })
-  await page.reload()
-  await page.getByRole('navigation', { name: 'Jobs' }).getByText('Write to sales@doors.example').click()
-  const [said] = await Promise.all([page.waitForRequest('**/api/coworkers/no'), card.getByRole('button', { name: 'I did it myself' }).click()])
-  assert.equal((said.postDataJSON() as { outcome: string }).outcome, 'done-by-person')
-  await card.getByText('This answer cannot be used here yet.').waitFor()
+  const before = app.sent.length
+  await card.getByRole('button', { name: 'I did it myself' }).click()
+  await page.getByLabel('Conversation').getByText('Good, then it is done.').waitFor()
+  assert.equal(await card.count(), 0)
+  assert.equal(app.sent.length, before, 'nothing went out')
+  await page.getByText('You did it yourself').first().waitFor()
 
   const sent: Array<Record<string, unknown>> = []
   await page.route('**/api/coworkers/jobs', async (r) => { if (r.request().method() !== 'POST') return r.continue(); sent.push(r.request().postDataJSON() as Record<string, unknown>); await r.fulfill({ status: 409, json: { data: null, error: 'no-such-model' } }) })

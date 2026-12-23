@@ -42,8 +42,6 @@ const STEP_UP_TTL_MS = 2 * 60 * 1000
 const MAX_PER_CARD = 20
 const MAX_WORDS = 2000
 const ACTIVE = ['planning', 'working', 'waiting']
-/** What a person can say to a card besides yes and no. The page offers a word only when it stands here: `done-by-person` goes in together with the engine's side of it. */
-export const ALSO: readonly string[] = []
 
 export function actionSetHash(shown: readonly ShownAction[]): string {
   const items = shown.map((s) => ({ id: s.id, hash: s.hash })).sort((a, b) => (a.id < b.id ? -1 : 1))
@@ -99,8 +97,7 @@ export class Approvals {
 
   /** `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
   /** `shownHash`: what the page showed. A no or an answer meant for another card must not land on this one. */
-  async reject(orgId: string, userId: string, actionId: string, words?: string, shownHash?: string, outcome: 'rejected' | 'done-by-person' = 'rejected'): Promise<ApprovalResult> {
-    if (outcome !== 'rejected' && !ALSO.includes(outcome)) return { ok: false, why: 'not-known-yet' }
+  async reject(orgId: string, userId: string, actionId: string, words?: string, did = false, shownHash?: string): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -110,13 +107,13 @@ export class Approvals {
       if (!a || a.tool === 'team' || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
       if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
-      await setStatus(q, a, 'rejected', 'rejected', now)
+      await setStatus(q, a, 'rejected', did ? 'done-by-person' : 'rejected', now)
       const said = words?.trim().slice(0, MAX_WORDS)
       if (said) {
         await q(`UPDATE "CoworkerAction" SET "words" = $3 WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id, said)
         await typed(q, found.job, said)
       }
-      await appendRecord(q, { orgId, event: 'rejected', jobId: a.jobId, actionId: a.id, actorId: userId, summary: said ? `${a.summary} (they wrote: ${said})` : a.summary, contentHash: a.hash }, now)
+      await appendRecord(q, { orgId, event: did ? 'done-by-person' : 'rejected', jobId: a.jobId, actionId: a.id, actorId: userId, summary: said ? `${a.summary} (they wrote: ${said})` : a.summary, contentHash: a.hash }, now)
       return { ok: true, approved: [] }
     })
   }

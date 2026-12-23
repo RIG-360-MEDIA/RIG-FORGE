@@ -7,6 +7,7 @@ import { csvOf, sheetsOf } from '../../../lib/coworkers/file-view'
 import { busyMs } from '../../../lib/coworkers/desk-view'
 import { asksHowFar, howFar } from '../../../lib/coworkers/quick'
 import { outcomeOf, safeCell, whyOf } from '../../../lib/coworkers/record-view'
+import { lastRun, nextTimes } from '../../../components/coworkers/lastRun'
 import { askLine, bellWords, lineFor, nextLine, standOf } from '../../../lib/coworkers/stand'
 import { inLines } from '../../../lib/coworkers/step-result'
 import { stepsLine } from '../../../lib/coworkers/steps-line'
@@ -110,4 +111,15 @@ test('the record: what was refused or is not known is never called done, and a c
   assert.equal(whyOf('failed', 'send'), 'It did not work.')
   assert.equal(whyOf('rejected', 'rejected'), 'The person said no.')
   assert.deepEqual(['=1+1', '+91', '-5', '@x', ' =x', 'plain', 'a,b', 'say "x"'].map(safeCell), ["'=1+1", "'+91", "'-5", "'@x", "' =x", 'plain', '"a,b"', '"say ""x"""'])
+})
+
+test('a repeating job says how its last run ended, and the next three times are the ones the server will use', () => {
+  assert.equal(lastRun(null), null)
+  assert.deepEqual(['worked', 'partly', 'stuck', 'failed', 'stopped', 'nothing-new'].map((outcome) => lastRun({ status: 'done', outcome })!.needs), [false, true, true, true, false, false])
+  assert.deepEqual(['done', 'failed', 'waiting', 'working'].map((status) => lastRun({ status })!), [{ text: 'Last time: done', needs: false }, { text: 'Last time: could not finish, needs a look', needs: true }, { text: 'Running now: waits for an answer', needs: true }, { text: 'Running now', needs: false }])
+  assert.equal(lastRun({ status: 'something new' })!.text, 'Running now')
+  const at = (r: Parameters<typeof nextTimes>[0]) => nextTimes(r, new Date('2026-12-23T04:00:00Z')).map((d) => d.toISOString())
+  assert.deepEqual(at({ every: 'week', days: [1, 3], time: '09:00' }), ['2026-12-28T03:30:00.000Z', '2026-12-30T03:30:00.000Z', '2027-01-04T03:30:00.000Z'])
+  assert.deepEqual(at({ every: 'once', on: '2026-12-24', time: '09:00' }), ['2026-12-24T03:30:00.000Z'])
+  assert.deepEqual([at({ every: 'week', days: [], time: '09:00' }), at({ every: 'once', on: '', time: '09:00' }), at({ every: 'day', time: '' })], [[], [], []])
 })

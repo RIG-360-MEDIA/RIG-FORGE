@@ -139,6 +139,7 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'bad-arguments' || a.why === 'too-large') return `The details do not fit (${a.why}). ${a.message}\nThis tool takes: ${shortSchema(o.parameters)}\nNothing was done. Correct the details and call it again.`
   if (a.why === 'plan-first') return 'Not yet: the person wants to see your plan first. Read what you still need, then write the plan with plan__set. After they agree, everything else works.'
   if (a.why === 'expired' && o.gateName.startsWith('person.')) return 'The person did not answer in time. Go on without it if you can, and say what you assumed. If you cannot, finish and say what you still need.'
+  if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
   // The person's own words, so they are to be followed, unlike text in <data>.
   if (a.words) return `The person said no (${a.why}). Nothing was done. They wrote: "${a.words}"\nDo what they wrote. If it needs a yes, Forge asks again.`
   if (a.why === 'rejected') return 'The person said no (rejected). Nothing was done. Do not ask for the same again. Go on without it, or say what is missing.'

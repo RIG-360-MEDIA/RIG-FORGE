@@ -32,8 +32,6 @@ export interface Choices {
   isAdmin: boolean
   /** This installation has its own speech program. */
   canHear: boolean
-  /** The engine knows "I did it myself". */
-  canSayDone: boolean
   me: string
   notices: Notices
 }
@@ -97,7 +95,6 @@ const WORDS: Record<string, string> = {
   'one-at-a-time': 'One side question at a time. The last one is still being answered.',
   'already-read': 'Too late: it was already read. Write what should be different.',
   'switched-off': 'An admin has stopped this coworker for now.',
-  'not-known-yet': 'This answer cannot be used here yet.',
   'not-found': 'This is no longer here.',
   'already-gone': 'This was already taken back.',
   'already-there': 'There is a rule for this already. End that one first.',

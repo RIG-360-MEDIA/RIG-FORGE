@@ -75,9 +75,9 @@ function Said({ part, job, open, onFile, onTakeBack }: { part: Extract<Part, { k
 
 const JUMP: Record<Waiting['kind'], string> = { yes: 'Needs your OK', question: 'Has a question', help: 'Needs you', plan: 'Shows you its plan' }
 
-interface TalkProps { job: Job; open: boolean; hasDevice: boolean; canSayDone: boolean; /** Words that go back into the box. */ onWords: (text: string) => void; nameOf: (id: string) => string; onChanged: () => void; onAddDevice: () => void; onSaveSkill: () => void; onFile: (f: JobFile) => void }
+interface TalkProps { job: Job; open: boolean; hasDevice: boolean; /** Words that go back into the box. */ onWords: (text: string) => void; nameOf: (id: string) => string; onChanged: () => void; onAddDevice: () => void; onSaveSkill: () => void; onFile: (f: JobFile) => void }
 
-export default function Talk({ job, open, hasDevice, canSayDone, onWords, nameOf, onChanged, onAddDevice, onSaveSkill, onFile }: TalkProps) {
+export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged, onAddDevice, onSaveSkill, onFile }: TalkProps) {
   const parts = partsOf(job)
   const { error, act } = useAct(onChanged)
   const at = `jobs/${encodeURIComponent(job.id)}`
@@ -117,7 +117,7 @@ export default function Talk({ job, open, hasDevice, canSayDone, onWords, nameOf
   return (
     <div className="mx-auto flex w-full max-w-[60rem] flex-col px-4 pb-5 md:px-5">
       {lines}
-      {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} canSayDone={canSayDone} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
+      {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
       {job.ended && <div className="mt-3"><Ended key={job.ended.why} job={job} onChanged={onChanged} /></div>}
       {error && <p role="alert" className="mt-3 pl-[15px] text-sm text-[color:var(--bad)]">{error}</p>}
       {open && <Now job={job} />}

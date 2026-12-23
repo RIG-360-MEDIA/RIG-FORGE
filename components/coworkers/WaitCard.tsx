@@ -12,7 +12,7 @@ import YesCard from './YesCard'
 
 const TITLE: Record<Waiting['kind'], string> = { yes: 'Needs your OK', question: 'Has a question', help: 'Needs you', plan: 'Wants you to see the plan' }
 
-interface WaitCardProps { card: Waiting; hasDevice: boolean; canSayDone: boolean; nameOf: (id: string) => string; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void; /** Shown away from its talk: then it says which job it is and leads there. */ onJob?: (id: string) => void }
+interface WaitCardProps { card: Waiting; hasDevice: boolean; nameOf: (id: string) => string; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void; /** Shown away from its talk: then it says which job it is and leads there. */ onJob?: (id: string) => void }
 
 /** Everything that waits for the person looks alike and says at once what kind it is, who asks, and until when. */
 export default function WaitCard({ card, onJob, nameOf, onDone, ...more }: WaitCardProps) {

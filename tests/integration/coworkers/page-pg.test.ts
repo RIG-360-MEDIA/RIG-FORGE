@@ -82,9 +82,9 @@ test('a no carries the person’s words and belongs to the card that was shown',
   const j = await w.job('write to c@example.com')
   await w.drain()
   const [card] = (await seen(w, j.jobId)).waiting
-  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', card!.id, 'No, because the fee is 10', 'another'), { ok: false, why: 'content-changed' })
-  assert.equal((await w.approvals.reject('firm-a', 'asha', card!.id, 'No, because the fee is 10', card!.hash)).ok, true)
-  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', card!.id, 'again', card!.hash), { ok: false, why: 'already-answered' })
+  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', card!.id, 'No, because the fee is 10', false, 'another'), { ok: false, why: 'content-changed' })
+  assert.equal((await w.approvals.reject('firm-a', 'asha', card!.id, 'No, because the fee is 10', false, card!.hash)).ok, true)
+  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', card!.id, 'again', false, card!.hash), { ok: false, why: 'already-answered' })
   await w.main.wakeAfterAnswer('firm-a', card!.id); await w.drain()
   const v = await seen(w, j.jobId)
   assert.deepEqual(v.steps.map((s) => [s.status, s.words]), [['rejected', 'No, because the fee is 10']])

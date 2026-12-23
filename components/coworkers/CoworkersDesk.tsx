@@ -130,7 +130,7 @@ export default function CoworkersDesk() {
   useDeskNote({ choices, jobs, forOthers, nameOf })
   const needs = waiting.length
   useEffect(() => { document.title = needs > 0 ? `(${needs}) Coworkers` : 'Coworkers' }, [needs])
-  const forCards = { hasDevice, canSayDone: choices?.canSayDone ?? false, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile: setLook }
+  const forCards = { hasDevice, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile: setLook }
   const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId, projectId: options.project || null, skillId: skill?.id ?? null, planFirst: options.planFirst, ...(options.strong ? { strongModelId: options.strong } : {}) })).id); setSkill(null); setOptions((o) => ({ ...o, planFirst: false, strong: '' })) })
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
@@ -147,7 +147,7 @@ export default function CoworkersDesk() {
         </header>
         <Stopped off={stopped} />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} canSayDone={forCards.canSayDone} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
+          {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}

@@ -72,6 +72,8 @@ before(async () => {
   speech = http.createServer((req, res) => { const p: Buffer[] = []; req.on('data', (d: Buffer) => p.push(d)).on('end', () => { const b = Buffer.concat(p); sounds.push({ key: req.headers.authorization ?? '', first: b.subarray(0, 4).toString('hex'), size: b.length }); res.statusCode = spoken.status; res.end(JSON.stringify({ text: spoken.text })) }) })
   await new Promise<void>((done) => speech.listen(0, '127.0.0.1', done))
   app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(PORT)], {
+    // A group of its own on Linux, so its helpers can be stopped with it.
+    detached: process.platform !== 'win32',
     env: {
       ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
       FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
@@ -107,7 +109,10 @@ after(async () => {
   await working
   await browser?.close()
   speech?.close()
-  if (app?.pid) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
+  if (app?.pid) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
+    else try { process.kill(-app.pid, 'SIGKILL') } catch { /* it has already ended */ }
+  }
   for (const [f, was] of touched) writeFileSync(f, was)
   await t?.close()
 })
@@ -169,9 +174,12 @@ test('from the page to a sent form: ask, see everything, add a device, say yes, 
   assert.ok((await card.innerText()).includes(VALUES.owner), 'shown whole, as text')
   assert.equal(await page.title().then((x) => x.includes('hacked')), false)
   assert.equal(effects.length, 0, 'nothing sent before the yes')
-  await page.getByText('2 steps done').click()
-  assert.equal(await page.getByText('Ask Browser:').isVisible(), true)
-  await page.getByText('2 steps done').click()
+  // The coworker that was asked, with its task, stands in the talk.
+  const team = page.getByRole('region', { name: 'The team' })
+  await team.getByRole('button', { name: /Browser/ }).click()
+  assert.equal(await team.getByText('Submit the permit form').isVisible(), true)
+  assert.equal(await team.getByRole('list', { name: 'What was done' }).or(team.getByText(/looked at/i)).first().isVisible(), true)
+  await team.getByRole('button', { name: /Browser/ }).click()
   assert.equal(await page.getByRole('complementary', { name: 'Forgie chat' }).count(), 0, 'only this chat on this page')
   await shot(page, '2-needs-yes')
   await page.setViewportSize({ width: 390, height: 800 })
@@ -233,12 +241,12 @@ test('other people, other firms, other websites and stale screens get nothing', 
   assert.ok(!JSON.stringify((await call(ravi, 'get', 'jobs')).body).includes('77'))
   assert.equal((await call(ravi, 'post', `jobs/${id}/stop`, {})).status, 409)
   assert.deepEqual((await call(ravi, 'post', 'yes', { shown })).body.error, 'not-your-decision')
-  assert.equal((await call(ravi, 'post', 'no', { id: shown[0]!.id })).status, 409)
+  assert.equal((await call(ravi, 'post', 'no', shown[0])).status, 409)
   for (const p of ['jobs', `jobs/${id}`, 'choices']) assert.equal((await call(zoya, 'get', p)).status, 404, 'a firm without the feature')
   assert.equal((await call(zoya, 'post', 'yes', { shown })).status, 404)
   assert.equal((await fetch(`${ORIGIN}/api/coworkers/jobs`)).status, 401)
-  for (const origin of ['https://evil.example', 'null', '', `${ORIGIN}.evil.example`]) assert.equal((await call(asha, 'post', 'no', { id: shown[0]!.id }, { origin })).status, 403, origin)
-  assert.equal((await asha.ctx.request.post(`${ORIGIN}/api/coworkers/no`, { data: JSON.stringify({ id: shown[0]!.id }), headers: { origin: ORIGIN, 'content-type': 'text/plain' } })).status(), 415)
+  for (const origin of ['https://evil.example', 'null', '', `${ORIGIN}.evil.example`]) assert.equal((await call(asha, 'post', 'no', shown[0], { origin })).status, 403, origin)
+  assert.equal((await asha.ctx.request.post(`${ORIGIN}/api/coworkers/no`, { data: JSON.stringify(shown[0]), headers: { origin: ORIGIN, 'content-type': 'text/plain' } })).status(), 415)
   assert.equal((await call(asha, 'post', 'yes', { shown })).body.error, 'check-needed', 'a login alone is not a yes')
   assert.equal((await call(asha, 'post', 'yes', { shown: [{ ...shown[0], hash: 'old' }] })).body.error, 'content-changed')
   for (const bad of [{}, { shown: [] }, { shown, approvedBy: 'asha' }, { shown: 'all' }]) assert.equal((await call(asha, 'post', 'yes', bad)).status, 400)
@@ -409,6 +417,8 @@ test('skills, showing how, own coworkers and added tools: each works from the pa
   await page.getByRole('button', { name: 'Make it' }).click()
   await page.getByText('Notice watcher').first().waitFor()
   const [mate] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerMate"`)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Notices', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Tools', exact: true }).count(), 0, 'staff do not add tools')
 
   const [ravi, zoya] = await Promise.all(['ravi', 'zoya'].map(async (id) => (await signIn(id)).ctx))
@@ -428,7 +438,8 @@ test('skills, showing how, own coworkers and added tools: each works from the pa
 
   const boss = await signIn('boss')
   await boss.page.goto(`${ORIGIN}/dashboard/coworkers`)
-  await boss.page.getByRole('button', { name: 'Tools', exact: true }).first().click()
+  await boss.page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await boss.page.getByRole('button', { name: 'Tools', exact: true }).click()
   await boss.page.getByRole('button', { name: 'Add a tool' }).click()
   await boss.page.getByLabel('Kind').selectOption('service')
   for (const [label, text] of [['Name', 'Material prices'], ['Address', 'https://prices.example'], ['What to call this action', 'find price'], ['What it does', 'Gives the price of a material'], ['Path', '/materials/{name}'], ['What it needs', 'name']] as const) await boss.page.getByRole('textbox', { name: label, exact: true }).fill(text)

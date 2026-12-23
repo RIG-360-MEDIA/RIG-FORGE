@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
+import type { Rule } from '@/lib/coworkers/when'
 
 import { api, type Choices, type Repeat } from './api'
 import css from './coworkers.module.css'
 import Face from './Face'
+import { lastRun, nextTimes } from './lastRun'
 
 const WHY: Record<string, string> = {
   'last-one-still-open': 'Skipped once: the last one is still open.', 'person-left': 'Paused.', 'failed-many-times': 'Paused: it could not finish five times in a row.', 'computer-was-off': 'Skipped once: your PC was off all day.',
@@ -15,6 +17,7 @@ const WHY: Record<string, string> = {
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const when = (d: string): string => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 type Every = 'day' | 'week' | 'month' | 'once'
+const ruleOf = (d: Draft): Rule => (d.every === 'once' ? { every: d.every, on: d.on, time: d.time } : d.every === 'week' ? { every: d.every, days: d.days, time: d.time } : d.every === 'month' ? { every: d.every, date: d.date, time: d.time } : { every: d.every, time: d.time })
 interface Draft { goal: string; coworkerId: string; every: Every; days: number[]; date: number; on: string; time: string; needsComputer: boolean; projectId: string; modelId: string }
 
 /** Jobs that start by themselves: what, who, when; pause, remove, and what happened last time. */
@@ -36,17 +39,20 @@ export default function Repeats({ choices, onJob }: { choices: Choices; onJob: (
   }
   const modelId = choices.models[0]?.id ?? ''
   const save = async (d: Draft) => {
-    const rule = d.every === 'once' ? { every: d.every, on: d.on, time: d.time } : d.every === 'week' ? { every: d.every, days: d.days, time: d.time } : d.every === 'month' ? { every: d.every, date: d.date, time: d.time } : { every: d.every, time: d.time }
-    if (await act(() => api('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId, projectId: d.projectId || null, rule, needsComputer: d.needsComputer }))) setDraft(null)
+    if (await act(() => api('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId, projectId: d.projectId || null, rule: ruleOf(d), needsComputer: d.needsComputer }))) setDraft(null)
   }
   const deadlines = list?.find((s) => s.kind === 'deadlines')
   const set = (more: Partial<Draft>) => setDraft((d) => d && { ...d, ...more })
-  const row = (s: Repeat) => (
+  const next = draft ? nextTimes(ruleOf(draft), new Date()) : []
+  const row = (s: Repeat) => {
+    const last = lastRun(s.lastJob)
+    return (
     <li key={s.id} className="flex items-start gap-3 border-b border-[color:var(--line)] py-4">
       <Face id={s.coworkerId} size={40} />
       <div className="min-w-0 flex-1">
         <h3 className="break-words font-semibold">{s.goal}</h3>
         <p className="text-sm text-[color:var(--soft)]">{s.when}{s.nextAt && ` · next ${when(s.nextAt)}`}{s.status === 'ended' && ' · finished'}</p>
+        {last && <p className={cn('text-[13px]', last.needs ? 'font-medium' : 'text-[color:var(--soft)]')}>{last.text}</p>}
         {s.reason && <p className="text-[13px] text-[color:var(--soft)]">{WHY[s.reason] ?? 'Paused.'}</p>}
         <span className="mt-1 flex gap-4 text-[13px]">
           {s.lastJob && <button type="button" className={css.text} onClick={() => onJob(s.lastJob!.id)}>See the last one</button>}
@@ -55,7 +61,8 @@ export default function Repeats({ choices, onJob }: { choices: Choices; onJob: (
       </div>
       {s.status !== 'ended' && <input type="checkbox" role="switch" aria-label={`Run: ${s.goal}`} className={css.switch} checked={s.status === 'on'} disabled={busy} onChange={(e) => void act(() => api('schedules/turn', { id: s.id, on: e.target.checked }))} />}
     </li>
-  )
+    )
+  }
   return (
     <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>
       <h2 className="text-[1.6rem] font-medium tracking-tight">Repeating jobs</h2>
@@ -80,6 +87,7 @@ export default function Repeats({ choices, onJob }: { choices: Choices; onJob: (
             </fieldset>
           )}
           <label className="flex items-center gap-3 text-sm"><input type="checkbox" role="switch" className={css.switch} checked={draft.needsComputer} onChange={(e) => set({ needsComputer: e.target.checked })} />Needs my PC: wait until it is on</label>
+          {next.length > 0 && <p aria-live="polite" className="text-[13px] text-[color:var(--soft)]">Next: {next.map((d) => when(d.toISOString())).join(' · ')}</p>}
           <span className="flex gap-2"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy || (draft.every === 'week' && draft.days.length === 0)}>Save</button><button type="button" className={css.pill} onClick={() => setDraft(null)}>Cancel</button></span>
         </form>
       )}

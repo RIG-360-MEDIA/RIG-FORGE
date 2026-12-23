@@ -8,7 +8,7 @@ import type { JobFile, Waiting } from './api'
 import css from './coworkers.module.css'
 import WaitCard from './WaitCard'
 
-interface NeedsProps { cards: Waiting[]; /** The bell leads to the cards of one job. */ first: string | null; onJob: (id: string) => void; hasDevice: boolean; canSayDone: boolean; nameOf: (id: string) => string; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void }
+interface NeedsProps { cards: Waiting[]; /** The bell leads to the cards of one job. */ first: string | null; onJob: (id: string) => void; hasDevice: boolean; nameOf: (id: string) => string; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void }
 
 /** Everything that waits for this person, from all their jobs, oldest first. */
 export default function NeedsYou({ cards, first, onJob, ...more }: NeedsProps) {

@@ -46,13 +46,13 @@ function Details({ value, inside = false }: { value: unknown; inside?: boolean }
   return <span className="whitespace-pre-wrap break-words text-sm"><Plain text={typeof value === 'string' ? value : JSON.stringify(value)} /></span>
 }
 
-interface YesProps { card: Waiting; hasDevice: boolean; /** Only once the engine knows what "I did it myself" means. */ canSayDone: boolean; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void }
+interface YesProps { card: Waiting; hasDevice: boolean; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void }
 /** Room for the words around it: a no carries 2,000 characters. */
 const MOST_TEXT = 1800
 const NEW_TEXT = 'Use exactly this text instead, and change nothing else:\n'
 
 /** A yes to one action: what to check first, then all of it, then the buttons. */
-export default function YesCard({ card, hasDevice, canSayDone, onDone, onAddDevice, onFile }: YesProps) {
+export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }: YesProps) {
   const { busy, error, act } = useAct(onDone)
   const ready = useReady()
   const [no, setNo] = useState<{ words: string; text: boolean } | null>(null)
@@ -77,7 +77,7 @@ export default function YesCard({ card, hasDevice, canSayDone, onDone, onAddDevi
               : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off}>{busy ? 'Checking' : VERB[card.risk] ?? 'Do it'}</button>}
             <button type="button" className={css.pill} onClick={() => refuse()} disabled={off}>Don&apos;t</button>
             <button type="button" className={css.pill} onClick={() => setNo({ words: '', text: false })} disabled={off}>No, because…</button>
-            {canSayDone && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => void act(() => api('no', { id: card.id, hash: card.hash, outcome: 'done-by-person' }))} disabled={off}>I did it myself</button>}
+            <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => void act(() => api('no', { id: card.id, hash: card.hash, did: true }))} disabled={off}>I did it myself</button>
           </div>
         </>
       ) : (

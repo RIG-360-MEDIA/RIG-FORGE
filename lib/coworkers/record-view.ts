@@ -36,7 +36,7 @@ const WHY: Record<string, string> = {
   read: 'Only looked something up, which needs no OK.', draft: 'Only made a draft, which needs no OK.', 'allow-rule': 'Your firm allows this one change without asking.',
   change: 'It changes something, so it needs an OK.', send: 'It leaves the firm, so it needs an OK each time.', delete: 'It deletes something, so it needs an OK each time.', senior: 'Your firm wants a senior to OK this.',
   'leaving-check': 'It would have used an address or details that nobody gave, after reading text from outside.', repeat: 'The same thing was already asked for in this job.', question: 'It asked a question.', plan: 'It showed its plan first.', 'plan-first': 'The plan was not agreed yet.',
-  'does-not-fit': 'A second look found that nobody asked for this.', rejected: 'The person said no.', expired: 'Nobody answered in time.', 'person-left': 'The person no longer works here.', 'job-stopped': 'The job was stopped.', 'switched-off': 'An admin had turned this off.',
+  'does-not-fit': 'A second look found that nobody asked for this.', rejected: 'The person said no.', 'done-by-person': 'The person did it themselves, so the coworker did not.', expired: 'Nobody answered in time.', 'person-left': 'The person no longer works here.', 'job-stopped': 'The job was stopped.', 'switched-off': 'An admin had turned this off.',
   'tool-changed': 'The tool changed after the OK, so it was not used.', 'changed-since-yes': 'Something changed after the OK, so it was not done.', interrupted: 'It was cut off halfway.', 'no-answer': 'No answer came back.', 'job-out-of-time': 'The job ran out of time.', 'job-out-of-steps': 'The job used all its steps.', 'tool-error': 'The tool did not work.',
   'unknown-risk': 'Forge did not know how risky this is, so it was not allowed.', 'only-for-helpers': 'Only a helper may do this.', 'asked-enough': 'It had asked often enough.', 'did-not-happen': 'It was checked later: it did not happen.', 'looked-again': 'It was checked later.', 'tool-said': 'The other side said so.',
 }
@@ -56,7 +56,7 @@ export const PAGE = 50
 interface Db { id: string; createdAt: Date; tool: string; action: string; summary: string; status: string; reason: string | null; userId: string; person: string | null; coworkerId: string; goal: string; project: string | null; scheduled: boolean; alone: boolean; rootId: string; lastEvent: string | null; approver: string | null }
 
 /** What the last word in the chained record says. When the two tell different stories, the line is not to be trusted. */
-const FITS: Record<string, readonly string[]> = { done: ['done', 'answered', 'asked', 'started'], refused: ['refused'], rejected: ['rejected'], failed: ['failed'], expired: ['expired'], cancelled: ['cancelled'], unsure: ['unsure'] }
+const FITS: Record<string, readonly string[]> = { done: ['done', 'answered', 'asked', 'started'], refused: ['refused'], rejected: ['rejected', 'done-by-person'], failed: ['failed'], expired: ['expired'], cancelled: ['cancelled'], unsure: ['unsure'] }
 const told = (r: Db): boolean => FITS[r.status] === undefined || (r.lastEvent !== null && FITS[r.status]!.includes(r.lastEvent))
 
 async function linesOf(q: Query, who: Person, ask: RecordAsk, limit: number): Promise<RecordLine[]> {
@@ -68,7 +68,7 @@ async function linesOf(q: Query, who: Person, ask: RecordAsk, limit: number): Pr
          (SELECT u."name" FROM "User" u WHERE u."id" = j."userId" AND u."organizationId" = $1) AS "person", (SELECT p."name" FROM "Project" p WHERE p."id" = j."projectId" AND p."organizationId" = $1) AS "project",
          (SELECT u."name" FROM "User" u WHERE u."id" = a."approvedBy" AND u."organizationId" = $1) AS "approver",
          (SELECT x."event" FROM "CoworkerRecord" x WHERE x."organizationId" = $1 AND x."jobId" = a."jobId" AND x."actionId" = a."id" ORDER BY x."seq" DESC LIMIT 1) AS "lastEvent",
-         (r."scheduleId" IS NOT NULL AND a."approvedBy" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerRecord" x JOIN "CoworkerJob" f ON f."organizationId" = $1 AND f."id" = x."jobId" WHERE x."organizationId" = $1 AND x."event" IN ('person-said','approved','rejected','answered') AND x."at" <= a."createdAt" AND (x."jobId" = r."id" OR f."parentJobId" = r."id"))) AS "alone"
+         (r."scheduleId" IS NOT NULL AND a."approvedBy" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerRecord" x JOIN "CoworkerJob" f ON f."organizationId" = $1 AND f."id" = x."jobId" WHERE x."organizationId" = $1 AND x."event" IN ('person-said','approved','rejected','done-by-person','answered') AND x."at" <= a."createdAt" AND (x."jobId" = r."id" OR f."parentJobId" = r."id"))) AS "alone"
        FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
        CROSS JOIN LATERAL (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."goal", j."scheduleId" UNION SELECT p."id", p."parentJobId", p."goal", p."scheduleId" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = $1) SELECT * FROM up WHERE "parentJobId" IS NULL LIMIT 1) r
        WHERE a."organizationId" = $1 AND ($3::boolean OR j."userId" = $2) AND a."tool" NOT IN ('plan','results','team','person') AND ($4::text[] IS NULL OR a."status" = ANY($4::text[]))

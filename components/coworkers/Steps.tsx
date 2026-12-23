@@ -33,7 +33,7 @@ function StepLine({ step }: { step: Step }) {
   const inside = (
     <>
       <Icon size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
-      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}</span>
+      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {step.reason === 'done-by-person' ? 'You did it yourself' : STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}</span>
     </>
   )
   if (!step.hasResult) return <li className={css.step}>{inside}</li>

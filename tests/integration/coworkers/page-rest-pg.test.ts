@@ -91,7 +91,7 @@ test('the record: one outcome for each line, own words only, and an admin sees n
   const no = await w.job('another letter')
   await w.drain()
   const [c] = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).job(ASHA, no.jobId))!.waiting
-  await w.approvals.reject('firm-a', 'asha', c!.id, 'not now', c!.hash)
+  await w.approvals.reject('firm-a', 'asha', c!.id, 'not now', false, c!.hash)
   await w.drain()
   const ask = (who: typeof ASHA, a: Partial<RecordAsk> = {}) => recordOf(t.db, who, { firm: false, ...a })
   const own = await ask(ASHA)

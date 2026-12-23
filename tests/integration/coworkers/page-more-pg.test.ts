@@ -11,6 +11,7 @@ import { Desk, type JobView } from '../../../lib/coworkers/desk'
 import { learnedIn, unlearn } from '../../../lib/coworkers/learned'
 import { ModelDoor, ModelFault } from '../../../lib/coworkers/model-door'
 import { setNotices } from '../../../lib/coworkers/notices'
+import { recordOf } from '../../../lib/coworkers/record-view'
 import { bell } from '../../../lib/coworkers/notify'
 import { planTool } from '../../../lib/coworkers/plan'
 import { STOPPED_BY_PERSON } from '../../../lib/coworkers/stop'
@@ -196,13 +197,23 @@ test('a choice may carry what follows from it; the answer is the choice itself, 
   assert.ok(texts(await seen(w, j.jobId), 'person').includes('South'))
 })
 
-test('"I did it myself" is refused until the engine knows that word, and changes nothing', { skip }, async () => {
-  const w = await world((h) => (h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : 'end'))
+test('"I did it myself": the coworker never does it, knows it is done, and the record says who did it', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'x' }]] : `heard: ${h.last}`))
   const j = await w.job('do it')
   await w.drain()
   const [c] = (await seen(w, j.jobId)).waiting
-  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', c!.id, undefined, c!.hash, 'done-by-person'), { ok: false, why: 'not-known-yet' })
-  assert.equal((await seen(w, j.jobId)).waiting.length, 1)
+  for (const who of STRANGERS) assert.equal((await w.approvals.reject(who.orgId, who.userId, c!.id, undefined, true, c!.hash)).ok, false)
+  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', c!.id, undefined, true, 'old'), { ok: false, why: 'content-changed' })
+  const both = await Promise.all([1, 2].map(() => w.approvals.reject('firm-a', 'asha', c!.id, 'by phone', true, c!.hash)))
+  assert.deepEqual(both.map((r) => r.ok).sort(), [false, true])
+  assert.equal((await w.s.yes('firm-a', 'asha', [c!.id])).ok, false, 'no yes any more')
+  await w.main.wakeAfterAnswer('firm-a', c!.id); await w.drain()
+  const v = await seen(w, j.jobId)
+  assert.match(texts(v, 'coworker').at(-1)!, /did this themselves.*"by phone"/)
+  assert.deepEqual([v.steps[0]!.status, v.steps[0]!.reason], ['rejected', 'done-by-person'])
+  assert.equal(w.s.world.effects.length, 0, 'nothing was sent')
+  const { lines } = await recordOf(t.db, ASHA, { firm: false })
+  assert.deepEqual(lines.filter((l) => l.goal === 'do it').map((l) => [l.outcome, l.why]), [['blocked', 'The person did it themselves, so the coworker did not.']])
 })
 
 test('the bell rings as often as the person chose, and a senior hears of a card in a colleague’s job without its words', { skip }, async () => {
