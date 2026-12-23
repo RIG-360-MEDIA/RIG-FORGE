@@ -57,6 +57,8 @@ test('the smaller number counts, is asked for once in a while, and a machine tha
 test('an answer on a cut text is noticed; an honest one never is', () => {
   // 100,000 bytes are at least 20,000 tokens: it cannot have read them.
   assert.equal(cutShort(100_000, { tokensIn: 8000 }, 8192, 256), true)
+  // The machine filled its whole room, so its own count looks fine; the text still cannot have fitted.
+  assert.equal(cutShort(45_000, { tokensIn: 8190 }, 8192, 256), true)
   // It might have fitted, and the machine counted far less than was sent.
   assert.equal(cutShort(36_000, { tokensIn: 2500 }, 8192, 256), true)
   // English at 4.4 bytes a token, Hindi at 2.6, a long table at 6: read whole.
