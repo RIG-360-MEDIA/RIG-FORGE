@@ -19,7 +19,7 @@ from ..read.ask import Model, NoAnswer
 from ..search.found import Hit
 from ..search.shelf import MOST_PAGES, Heading, Paper
 from .check import LINK, Part, _figures, check
-from .measures import facts_of, shorten_table, table_top, weight
+from .measures import facts_of, meant, shorten_table, table_top, weight
 from .place import Place
 from .proof import proven
 from .sums import KINDS, UNIT_NAMES, CannotSum, calculate
@@ -387,7 +387,7 @@ class _Run:
         names = self.found.found_for.setdefault(number, [])
         names += [looked_for] if looked_for and looked_for not in names else []
         top = f"\n  table: {_clean(table_top(part.source.body)[:QUOTE])}" if row else ""
-        return (f'{_head(number, part.source, names)}{top}\n  words: "{_clean((part.words if row else part.shown or part.words)[:QUOTE])}"\n  means: {_clean(part.text)}'
+        return (f'{_head(number, part.source, names)}{top}\n  words: "{_clean((meant(part.words, part.source.body) if row else part.shown or part.words)[:QUOTE])}"\n  means: {_clean(part.text)}'
                 + (" (hard to read in the scan)" if part.unclear else ""))
 
     def _papers(self, call: Mapping[str, Any]) -> str:
@@ -555,7 +555,7 @@ class Agent:
             hit, quotes = run.found.hits[number - 1], run.found.quotes.get(number, [])
             if quotes and number not in run.use:
                 top = table_top(hit.body) if any(part.words.strip().startswith("|") for part in quotes) else ""
-                body = _clean("\n".join(t for t in (hit.heading if hit.origin != "sum" else "", top, *(part.shown or part.words for part in quotes)) if t))
+                body = _clean("\n".join(t for t in (hit.heading if hit.origin != "sum" else "", top, *(meant(part.shown or part.words, hit.body) for part in quotes)) if t))
             else:
                 body = run._body(hit)
             text = f"{_head(number, hit, run.found.found_for.get(number, ()))}\n{body.strip()}"

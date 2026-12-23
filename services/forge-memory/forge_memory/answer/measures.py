@@ -115,6 +115,29 @@ def _columns(top: str) -> list[str]:
     return [" ".join(line[n] for line in lines if n < len(line)) for n in range(max((len(line) for line in lines), default=0))]
 
 
+_DITTO = re.compile(r"\W*(?:do|ditto|वही)\W*|[\"'”“〃]+", re.I)
+
+
+def filled_rows(body: str) -> list[tuple[str, list[str]]]:
+    """Every table row with its cells as they are meant: an empty cell at the start and a "-do-" stand for the cell above."""
+    out: list[tuple[str, list[str]]] = []
+    above: list[str] = []
+    for line in body.split("\n"):
+        if not line.startswith("|") or re.fullmatch(r"[|\s:-]+", line):
+            above = above if line.startswith("|") else []
+            continue
+        own = _cells(line)
+        above = [above[n] if n < len(above) and above[n] and (_DITTO.fullmatch(cell) or not any(own[:n + 1])) else cell for n, cell in enumerate(own)]
+        out.append((line, above))
+    return out
+
+
+def meant(row: str, body: str) -> str:
+    """The row as a reader understands it, with the names that stand only in a row above."""
+    cells = next((cells for line, cells in filled_rows(body) if line.strip() == row.strip()), None)
+    return row if cells is None or cells == _cells(row) else "| " + " | ".join(cells) + " |"
+
+
 TINY = 100  # no height and no open space of a building is below 100 mm: where a heading says so, metres are meant
 
 

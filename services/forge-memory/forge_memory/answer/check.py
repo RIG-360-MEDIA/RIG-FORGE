@@ -12,7 +12,7 @@ from rapidfuzz import fuzz
 
 from ..read.numbers import UNCLEAR, numbers
 from ..search.found import Hit
-from .measures import column_units, facts_of, misfit, table_top, units_of
+from .measures import column_units, facts_of, filled_rows, meant, misfit, table_top, units_of
 
 SAME = 90
 # "page 4" or "rule 5" in an answer is a pointer, not a figure that needs proof.
@@ -106,8 +106,23 @@ def pieces(words: str) -> list[str]:
     return [piece for piece in re.split(r"\s*(?:\.{3,}|…)\s*", words) if len(_plain(piece)) >= 4] or [words]
 
 
+def _row_of(words: str, body: str) -> str | None:
+    """The real row for a row that was copied with the cells of the row above filled in. Only when exactly one row fits."""
+    asked = [cell for cell in map(_plain, words.split("|")) if cell]
+    if len(asked) < 3 or "\n" in words.strip() or _found(words, body) is not None:
+        return None
+    fits = []
+    for line, cells in filled_rows(body):
+        there = [cell for cell in map(_plain, cells) if cell]
+        if any(there[n:n + len(asked)] == asked for n in range(len(there) - len(asked) + 1)):
+            fits.append(line)
+    return fits[0] if len(fits) == 1 else None
+
+
 def from_body(words: str, source: Hit) -> str:
-    """The quoted words without the heading: the heading is shown above a passage and often copied with it, but it is no part of its text."""
+    """The quoted words as they stand on the page. The heading is shown above a passage and often copied with it, but it is no part of its text;
+    and who reads a table fills an empty cell with the name in the row above."""
+    words = " ... ".join(_row_of(piece, source.body) or piece for piece in pieces(words)) if "|" in words else words
     heads = [_plain(line) for line in source.heading.split("\n") if line.strip()]
     kept = [line for line in words.split("\n") if _found(line, source.body) is not None or not any(_plain(line) and _plain(line) in head for head in heads)]
     return "\n".join(kept) if any(line.strip() for line in kept) else words
@@ -228,7 +243,7 @@ def check(raw: Sequence[dict[str, Any]], sources: Sequence[Hit], question: str) 
             wrong.append(f'"{text[:80]}": {problem}.')
             continue
         said, proof = _figures(POINTER.sub(" ", text)), _figures(words)
-        backed = proof | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
+        backed = proof | _figures(meant(words, source.body)) | _figures(question) | (_figures(table_top(source.body)) if source.kind == "table" else set()) | _year(source)
         missing = sorted(said - backed)
         if missing and source.kind == "sum":  # the model told the sum in its own words and got a figure wrong: the line that the code made is right
             text, said, missing = source.body, proof, []

@@ -149,3 +149,29 @@ def test_the_year_of_a_paper_needs_no_other_proof():
 def test_an_answer_never_speaks_of_source_numbers():
     good, wrong = gate("Source [1] says at least 3 m.", "front setback shall not be less than 3 m", 1)
     assert good == [] and "never speak of sources" in wrong[0]
+
+
+MERGED = ("| Sl no | Type | Plot size (in sqm) | F.A.R | Height (in m) |\n|---|---|---|---|---|\n| 1 | S t a n d a l o n e factory | 300 - 500 | 2.0 | 15 |\n"
+          "|  |  | 1001- above | 2.0 | 15 |\n| 2 | Flatted factory | 1001- above | 2.0 | 19 |\n|  |  | -do- | 2.5 | 21 |")
+
+
+@pytest.mark.parametrize("words, row", [
+    ("1 | S t a n d a l o n e factory | 1001- above | 2.0 | 15", "|  |  | 1001- above | 2.0 | 15 |"),
+    ("| 2 | Flatted factory | 1001- above | 2.5 | 21 |", "|  |  | -do- | 2.5 | 21 |"),
+])
+def test_a_row_read_with_the_name_from_the_row_above_is_found_on_the_page(words, row):
+    source = hit(1, MERGED, kind="table")
+    good, wrong = check([{"source": 1, "words": words, "text": f"The height is {words.strip('| ').split(' ')[-1]} m."}], [source], "a factory on 1500 sq m")
+    assert not wrong and good[0].words == row
+
+
+def test_a_figure_that_the_row_takes_from_the_row_above_is_proven():
+    source = hit(1, MERGED, kind="table")
+    good, wrong = check([{"source": 1, "words": "|  |  | -do- | 2.5 | 21 |", "text": "Above 1001 sq m the height is 21 m."}], [source], "a factory")
+    assert good and not wrong
+
+
+def test_a_row_filled_in_with_a_name_from_elsewhere_is_refused():
+    source = hit(1, MERGED, kind="table")
+    good, wrong = check([{"source": 1, "words": "1 | Flatted factory | 1001- above | 2.0 | 15", "text": "The height is 15 m."}], [source], "a factory on 1500 sq m")
+    assert not good and "do not stand" in wrong[0]
