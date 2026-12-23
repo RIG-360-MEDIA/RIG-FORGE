@@ -65,10 +65,11 @@ export function findAction(o: FindConfig): ActionDef<never> {
       const last = past.at(-1)
       const r = last?.finished ? { ...last, found: past.flatMap((p) => p.found) } : await oneRound(o, ctx, a.questions, past)
       const told = r.found.map((f) => ({ name: String(f.n), value: f.answer, by: f.page }))
-      const pages = new Set(r.found.map((f) => f.page))
+      // By address, because that is what the person may have typed.
+      const pages = (await Promise.all([...new Set(r.found.map((f) => f.page))].map((name) => o.kept.find(ctx, name)))).flatMap((p) => (p ? [p] : []))
       return {
         result: { ...r, differ: differences(told).map((d) => ({ n: Number(d.name), say: d.say.map((s) => `${s.value} [${s.by}]`) })), next: r.finished ? `This is all. Name what is in "open" as not found.${r.later.length > 0 ? ` ${r.later.length} pages that came up were not read: there was no time. Say that too.` : ''}` : 'Call web__find again with the same questions.' },
-        label: 'public', outsideText: true, known: r.seen, cover: { opened: [...pages].map((p) => ({ id: p, name: p, kind: 'page' as const })) },
+        label: 'public', outsideText: true, known: r.seen, cover: { opened: pages.map((p) => ({ id: p.asked, name: p.title || p.asked, kind: 'page' as const })) },
       }
     },
   })

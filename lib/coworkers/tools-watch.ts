@@ -36,7 +36,7 @@ export function watchTools(o: { watches: Watches; schedules: Schedules; eyes: Om
   const isThere = async (c: LookContext, what: Watch['what'], where: string): Promise<LookedBack> => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.watch?.what === what && s.watch.where === where), c)
   const thenOf = (a: Often): 'tell' | 'job' => (a.task?.trim() ? 'job' : 'tell')
   return [{
-    id: 'watch', name: 'Watching for something new', about: 'Tell the person, or start a job, when a web page changes, a file comes into a folder, or a sender writes.',
+    id: 'watch', name: 'Watching for something new', about: 'tell the person, or start a job, when a page, folder or mailbox has something new',
     actions: {
       page: defineAction({
         returns: made, risk: 'C',
@@ -65,7 +65,9 @@ export function watchTools(o: { watches: Watches; schedules: Schedules; eyes: Om
           const n = await o.watches.newsFor(c, (await o.db.tx((q) => rootJob(q, c.orgId, c.jobId))) ?? c.jobId)
           if (!n) throw new NotDoneError('no-watch-started-this-job')
           const { what, ...body } = n.body
-          return { result: { ...body, when: n.at.toISOString() }, label: what === 'page' ? 'public' : 'private', outsideText: true, known: what === 'page' ? [body.where, ...body.links.map((l) => l.address)] : [] }
+          return { result: { ...body, when: n.at.toISOString() }, label: what === 'page' ? 'public' : 'private', outsideText: true, known: what === 'page' ? [body.where, ...body.links.map((l) => l.address)] : [],
+            // The address stands in the task. The program looked at that page, so it is not a page that was left out.
+            ...(what === 'page' ? { cover: { used: [body.where] } } : {}) }
         },
       }),
     },

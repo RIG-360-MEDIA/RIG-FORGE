@@ -260,3 +260,14 @@ test('no page twice, no question twice, no words twice', { skip }, async () => {
   const more = await all(d, [questions[2]], await d.start(asha, 'y'))
   assert.deepEqual([new Set(tried).size, tried.length, reads.length, more.at(-1)!.finished], [3, 3, 1, true])
 })
+
+test('a page is counted under the address the person typed, also when it leads on to another one', { skip }, async () => {
+  build()
+  site.pages.set('/old', { to: site.at('/rules') })
+  const c = world({ found: () => [hit('/old')] })
+  const job = await c.start(asha, `See ${site.at('/old')}`)
+  const counted = async (what: string, args: object) => ((await c.act(asha, job, what, args)) as unknown as { cover?: { opened?: Array<{ id: string }> } }).cover?.opened?.map((o) => o.id)
+  assert.deepEqual(await counted('web.find', { questions: [questions[2]] }), [site.at('/old')])
+  assert.deepEqual(await counted('web.ask', { page: site.at('/old'), questions: [questions[2]] }), [site.at('/old')])
+  assert.deepEqual(await counted('web.ask', { page: 'P1', questions: [questions[2]] }), [site.at('/old')])
+})

@@ -43,7 +43,7 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
       const r = await readFor(o.ask, ctx, p.text, a.questions)
       return {
         result: { page: name, kind: p.kind, answers: r.answers, readAll: r.whole, notes: [...p.notes, ...notes(r)] }, label: 'public', outsideText: true, known: [p.address],
-        cover: { opened: [{ id: p.address, name: p.title || p.address, kind: 'page', ...(r.whole ? {} : { span: { from: 0, to: Math.min(r.shown, p.text.length - 1), of: p.text.length } }) }] },
+        cover: { opened: [{ id: had?.asked ?? a.page, name: p.title || p.address, kind: 'page', ...(r.whole ? {} : { span: { from: 0, to: Math.min(r.shown, p.text.length - 1), of: p.text.length } }) }] },
       }
     },
   })
