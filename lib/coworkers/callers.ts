@@ -8,13 +8,14 @@ import { begin, HELD_WORDS, type CallerRow, type CallRow, type Fit } from './cal
 import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import { coworkerFor } from './mates'
+import { mayName } from './model-choice'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { isAdmin } from './staff'
 import { MAX_GOAL, mayWorkOn } from './start'
 
-export interface CallerInput { name: string; goal: string; coworkerId: string; modelId: string; projectId: string | null; fits: Fit[]; thing: string | null; askMe: boolean }
+export interface CallerInput { name: string; goal: string; coworkerId: string; /** Empty: the usual one, looked up at each call. */ modelId?: string | null; projectId: string | null; fits: Fit[]; thing: string | null; askMe: boolean }
 export type CallerFailure = 'empty' | 'holds-a-secret' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'too-many' | 'no-lock' | 'not-found' | 'not-allowed' | 'too-many-jobs' | 'already-answered'
 export interface CallerView { id: string; name: string; goal: string; person: string; mine: boolean; coworkerId: string; project: string | null; fits: Fit[]; thing: string | null; askMe: boolean; status: CallerRow['status']; path: string; since: Date; today: number; held: number }
 export interface CallView { id: string; at: Date; state: CallRow['state']; words: string; about: string | null; jobId: string | null; /** Outside text. Null: kept no longer. */ sent: string | null }
@@ -65,14 +66,14 @@ export class Callers {
     return this.cfg.db.tx(async (q) => {
       await q(`SELECT pg_advisory_xact_lock(7234, hashtext($1))::text`, who.orgId)
       if (!(await coworkerFor(q, who, a.coworkerId))) return no('no-such-coworker')
-      if ((await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, who.orgId, a.modelId)).length === 0) return no('no-such-model')
+      if (!(await mayName(q, who, a.modelId))) return no('no-such-model')
       if (a.projectId && !(await mayWorkOn(q, who, a.projectId))) return no('no-such-project')
       const [n] = await q<{ mine: number; all: number }>(`SELECT (count(*) FILTER (WHERE "userId" = $2))::int AS "mine", count(*)::int AS "all" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "status" <> 'ended'`, who.orgId, who.userId)
       if (n!.mine >= MOST_OF_ONE || n!.all >= MOST_OF_FIRM) return no('too-many')
       const [id, status, at] = [randomUUID(), (await isAdmin(q, who)) ? 'on' as const : 'proposed' as const, this.now()]
       await q(
         `INSERT INTO "CoworkerCaller" ("id","organizationId","userId","name","goal","coworkerId","modelId","projectId","fits","thing","askMe","secret","status","acceptedBy","createdAt","changedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::boolean,$12,$13,$14,$15::timestamptz,$15::timestamptz)`,
-        id, who.orgId, who.userId, name, goal, a.coworkerId, a.modelId, a.projectId, JSON.stringify(fits), thing, a.askMe, secret, status, status === 'on' ? who.userId : null, at.toISOString())
+        id, who.orgId, who.userId, name, goal, a.coworkerId, a.modelId || null, a.projectId, JSON.stringify(fits), thing, a.askMe, secret, status, status === 'on' ? who.userId : null, at.toISOString())
       await appendRecord(q, { orgId: who.orgId, event: status === 'on' ? 'caller-on' : 'caller-proposed', jobId: null, actorId: who.userId, summary: name }, at)
       return { ok: true as const, id, key, path: `/api/coworkers/calls/${id}`, status }
     })

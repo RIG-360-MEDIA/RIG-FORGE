@@ -30,7 +30,7 @@ before(async () => {
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, name, org, role] of [['boss', 'Boss Rao', 'firm-a', 'ADMIN'], ['asha', 'Asha Patil', 'firm-a', 'EMPLOYEE'], ['ravi', 'Ravi Shah', 'firm-a', 'EMPLOYEE'], ['zoya', 'Zoya Khan', 'firm-b', 'ADMIN']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$5,$3,'x',$4::"Role",false,now())`, id, org, `${id}@forge.test`, role, name)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('lake','firm-a','Lake House','ACTIVE','MEDIUM','asha',now())`)
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,0,0,true)`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,0,0,'{tools}',true)`)
 })
 after(async () => { if (!skip) await t.close() })
 

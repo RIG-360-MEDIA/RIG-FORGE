@@ -235,7 +235,7 @@ export class Runner {
   private async remembered(job: Job): Promise<string> {
     const text = await this.cfg.db.tx(async (q) => {
       const [j] = await q<{ remembered: string | null; own: boolean | null }>(
-        `SELECT j."remembered", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
+        `SELECT j."remembered", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
       if (!j || j.remembered !== null) return j?.remembered ?? ''
       const found = j.own ? await startNotes(q, { orgId: job.organizationId, userId: job.userId, projectId: job.projectId }) : ''
       await q(`UPDATE "CoworkerJob" SET "remembered" = $3, "label" = GREATEST("label", $4::smallint) WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, found, found ? labelRank('private') : 0)

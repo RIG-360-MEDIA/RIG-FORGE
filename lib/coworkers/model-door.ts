@@ -10,8 +10,10 @@ import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { lockJob, type JobRow } from './gate'
 import { JOB_FAMILY } from './job-family'
-import { LABELS, modelMayRead } from './labels'
-import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
+import { LABELS } from './labels'
+import { findModel, type ListedModel, type ModelRow } from './model-list'
+import { needsOf, WHY_NOT, whyNotModel, type ModelNo } from './model-rule'
+import { THINK, thinkingRoom } from './model-settings'
 import { cutShort, type ModelSizes } from './model-size'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
 import { appendRecord } from './record'
@@ -37,24 +39,7 @@ export type ModelAsk = z.input<typeof askSchema>
 type Ask = z.output<typeof askSchema>
 export type ModelMessage = z.infer<typeof message>
 
-export interface ModelRow {
-  organizationId: string
-  id: string
-  name: string
-  remoteModel: string
-  address: string
-  keyRef: string | null
-  isPrivate: boolean
-  workAllowed: boolean
-  paidNoTraining: boolean
-  contextTokens: number
-  maxOutput: number
-  inMicros: bigint
-  outMicros: bigint
-  marks: string[]
-  backupId: string | null
-  settings: ModelSettings
-}
+export type { ModelRow } from './model-list'
 
 export interface ModelReply {
   text: string
@@ -71,8 +56,8 @@ export interface ModelReply {
 export type ModelCaller = (model: ModelRow, ask: Ask, signal: AbortSignal) => Promise<ModelReply>
 
 export type DoorRefusal =
-  | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'switched-off' | 'no-model-chosen' | 'model-not-available'
-  | 'not-tested-for-tools' | 'no-model-for-pictures' | 'identity-content' | 'private-content' | 'work-content-not-allowed' | 'too-long' | 'money-limit' | 'still-running'
+  | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'no-model-chosen'
+  | ModelNo | 'too-long' | 'money-limit' | 'still-running'
 export type DoorAnswer =
   | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean }
   /** `model-away`: it may answer later, so the job waits. `model-failed`: trying again would not help. */
@@ -119,7 +104,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   'too-long': 'This is more than the model can read at once.',
   'model-away': 'The model is not answering now.',
 }
-const no = (why: DoorRefusal | 'model-failed' | 'model-away'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? 'The model could not be used.' })
+const no = (why: DoorRefusal | 'model-failed' | 'model-away'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? (WHY_NOT as Partial<Record<string, string>>)[why] ?? 'The model could not be used.' })
 
 /**
  * The signs a model's own language uses for "here a new speaker begins" and the like. Some machines read them as real also
@@ -259,9 +244,9 @@ export class ModelDoor {
       const sees = ask.messages.some(hasPicture)
       const wanted = strong ? job.strongModelId : failed ? failed.backupId : sees ? await seeingModel(q, c.orgId, job.modelId ?? '') : job.modelId
       if (!wanted) return no(sees ? 'no-model-for-pictures' : 'no-model-chosen')
-      const listed = await findModel(q, c.orgId, wanted)
-      const model = listed && this.cfg.sizes ? { ...listed, contextTokens: this.cfg.sizes.room(listed) } : listed
-      if (!model) return no('model-not-available')
+      const listed = await findModel(q, c, wanted)
+      if (!listed?.enabled) return no('model-not-available')
+      const model = this.cfg.sizes ? { ...listed, contextTokens: this.cfg.sizes.room(listed) } : listed
       if (await isOff(q, job, model.id)) return no('switched-off')
       if (!strong && !failed && model.backupId && (this.resting.get(restKey(model)) ?? 0) > now.getTime()) return { rests: model }
 
@@ -343,8 +328,8 @@ export class ModelDoor {
 
   /** How much the model really reads. Asks its machine when that is not known yet. */
   async reads(orgId: string, modelId: string): Promise<number | null> {
-    const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, orgId, modelId)) : null
-    return m && this.cfg.sizes!.learn(m)
+    const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, { orgId, userId: '' }, modelId)) : null
+    return m?.enabled ? this.cfg.sizes!.learn(m) : null
   }
 
   /** Called when a runner takes up a job: its last run is over, so a call it left open is over too. The full amount stays counted. */
@@ -377,28 +362,12 @@ function aborted(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }))
 }
 
-function refusalFor(job: JobRow, m: ModelRow, ask: Ask, failed: ModelRow | null): DoorRefusal | null {
+function refusalFor(job: JobRow, m: ListedModel, ask: Ask, failed: ModelRow | null): DoorRefusal | null {
   // A backup outside our machines never stands in for a private model, whatever the content (M08).
   if (failed?.isPrivate && !m.isPrivate) return 'private-content'
-  const read = modelMayRead(LABELS[job.label] ?? 'identity', m)
-  if (!read.ok) return read.reason
-  // Pictures of a screen can show anything, so they never go outside, whatever the job holds.
-  if (ask.messages.some(hasPicture) && !m.isPrivate) return 'private-content'
-  if (ask.messages.some(hasPicture) && !m.marks.includes('pictures')) return 'no-model-for-pictures'
-  if (ask.tools.length > 0 && !m.marks.includes('tools')) return 'not-tested-for-tools'
-  if (likelyTokens(ask) + Math.min(ask.maxOutput, LEAST_ANSWER) > m.contextTokens) return 'too-long'
-  return null
-}
-
-/** The firm's own entry wins over RIG's shared one. */
-async function findModel(q: Query, orgId: string, id: string): Promise<ModelRow | null> {
-  const rows = await q<ModelRow & { enabled: boolean }>(
-    `SELECT * FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, orgId, id,
-  )
-  if (!rows[0]?.enabled) return null
-  // A model with settings nobody can read is not used: wrong ones make a good model answer badly, without a word.
-  const settings = modelSettings.safeParse(rows[0].settings)
-  return settings.success ? { ...rows[0], settings: settings.data } : null
+  const why = whyNotModel(m, { label: LABELS[job.label] ?? 'identity', needs: needsOf(ask.tools.map((t) => t.name)), picture: ask.messages.some(hasPicture) })
+  if (why) return why
+  return likelyTokens(ask) + Math.min(ask.maxOutput, LEAST_ANSWER) > m.contextTokens ? 'too-long' : null
 }
 
 /** The job's own model if it can see, else another one on our own machines that can. */

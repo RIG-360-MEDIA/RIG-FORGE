@@ -1,12 +1,15 @@
 /** Starting a job. The page and the schedules both come through here, so the same limits hold for both. */
 import { randomUUID } from 'node:crypto'
 
+import { addMessage } from './chat'
 import { typedAddresses } from './coverage'
 import type { Query } from './db'
 import { attach } from './files'
 import { rememberKnown } from './gate'
-import { labelOfTyped, labelRank } from './labels'
+import { labelOfTyped, LABELS, labelRank } from './labels'
 import { coworkerFor } from './mates'
+import { AUTO, chooseModel } from './model-choice'
+import { listModels } from './model-list'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { shownFor } from './shown'
@@ -23,7 +26,7 @@ export const OPEN = ['queued', 'planning', 'working', 'waiting', 'paused']
 
 export type StartFailure = 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'no-such-skill' | 'too-many-jobs' | 'empty' | 'files-not-found'
 export type StartResult = { ok: true; id: string } | { ok: false; why: StartFailure }
-export interface StartInput { goal: string; coworkerId: string; modelId: string; projectId?: string | null; skillId?: string | null; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; /** May be asked when the job is stuck. */ strongModelId?: string | null; turn?: { scheduleId: string; dueAt: Date } }
+export interface StartInput { goal: string; coworkerId: string; /** Empty: the usual one of the coworker, the person or the firm. 'auto': Forge chooses. */ modelId?: string | null; projectId?: string | null; skillId?: string | null; /** Something the person showed, to make a skill from. */ shownId?: string | null; files?: readonly string[]; /** Shows the plan and waits for a yes before anything but reading. */ planFirst?: boolean; /** May be asked when the job is stuck. */ strongModelId?: string | null; turn?: { scheduleId: string; dueAt: Date } }
 
 /** Forge's own rule for projects: its people, its lead, and the firm's admins. */
 export async function mayWorkOn(q: Query, who: Person, projectId: string): Promise<boolean> {
@@ -43,12 +46,17 @@ export function projectsOf(q: Query, who: Person, only: string | null = null): P
 export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' }, now: Date): Promise<StartResult> {
   const goal = input.goal.trim()
   if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
-  if (!(await coworkerFor(q, who, input.coworkerId))) return { ok: false, why: 'no-such-coworker' }
+  const coworker = await coworkerFor(q, who, input.coworkerId)
+  if (!coworker) return { ok: false, why: 'no-such-coworker' }
   const files = input.files ?? []
   await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
   const strong = input.strongModelId || null
-  const models = await q<{ id: string }>(`SELECT DISTINCT "id" FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = ANY($2::text[]) AND "enabled"`, who.orgId, [input.modelId, ...(strong ? [strong] : [])])
-  if (![input.modelId, ...(strong ? [strong] : [])].every((id) => models.some((m) => m.id === id))) return { ok: false, why: 'no-such-model' }
+  // The person is at the screen and can choose again. What was chosen earlier, for a job that starts by itself, falls to the next choice.
+  const named = [...(input.modelId && input.modelId !== AUTO && !input.turn && !input.by ? [input.modelId] : []), ...(strong ? [strong] : [])]
+  if (named.length > 0) {
+    const list = await listModels(q, who)
+    if (!named.every((id) => list.some((m) => m.id === id && m.enabled))) return { ok: false, why: 'no-such-model' }
+  }
   if (input.projectId && !(await mayWorkOn(q, who, input.projectId))) return { ok: false, why: 'no-such-project' }
   const skill = input.skillId ? await skillFor(q, who, input.skillId) : null
   if (input.skillId && !skill) return { ok: false, why: 'no-such-skill' }
@@ -56,13 +64,17 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
   if (input.shownId && !shown) return { ok: false, why: 'no-such-skill' }
   const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[])`, who.orgId, who.userId, OPEN)
   if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
+  const label = Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public'))
+  const model = await chooseModel(q, who, { coworkerId: coworker.id, tools: coworker.tools, label: LABELS[label] ?? 'identity', job: input.modelId })
+  if (!model.ok) return { ok: false, why: 'no-such-model' }
   const id = randomUUID()
   await q(
-    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText","planFirst","strongModelId","title","titleBy")
-     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean,$17,$18,$19,'words')`,
-    id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public')), JOB_STEPS,
-    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill ? `${skill.name}\n${skill.steps}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, skill?.fromOutside ?? shown !== null, input.planFirst ? 'asked' : null, strong, firstWords(goal),
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt","label","maxSteps","projectId","scheduleId","dueAt","skillId","method","sawOutsideText","planFirst","strongModelId","title","titleBy","modelBy","modelWhy")
+     VALUES ($1,$2,$3,$4,$5,'queued',$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,$9::smallint,$10::int,$11,$12,$13::timestamptz,$14,$15,$16::boolean,$17,$18,$19,'words',$20,$21)`,
+    id, who.orgId, who.userId, input.coworkerId, goal, model.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), label, JOB_STEPS,
+    input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill ? `${skill.name}\n${skill.steps}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, skill?.fromOutside ?? shown !== null, input.planFirst ? 'asked' : null, strong, firstWords(goal), model.by, model.why,
   )
+  for (const line of model.fell) await addMessage(q, who.orgId, id, 'note', `${line} ${model.name} does this job.`, null, now)
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
   await rememberKnown(q, who.orgId, id, typedAddresses(goal))
   await appendRecord(q, { orgId: who.orgId, event: input.by ? `job-started-by-${input.by}` : input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)

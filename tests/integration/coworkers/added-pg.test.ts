@@ -114,7 +114,7 @@ before(async () => {
   t = await freshDatabase({ withForge: true })
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, org, role] of [['boss', 'firm-a', 'ADMIN'], ['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x',$4::"Role",false,now())`, id, org, `${id}@forge.test`, role)
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,0,0,true)`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,0,0,'{tools}',true)`)
   const [plugins, mates] = [new Plugins({ db: t.db, now: clock }), new Mates({ db: t.db, now: clock })]
   registry = new ToolRegistry([
     ...ownTools({ notes: new Skills({ db: t.db, now: clock }).own, schedules: new Schedules({ db: t.db, now: clock }), skills: new Skills({ db: t.db, now: clock }), mates, db: t.db }),

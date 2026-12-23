@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import { coworkerFor, namesFor } from './mates'
+import { mayName } from './model-choice'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
@@ -22,12 +23,12 @@ const STEPS = [3, 1, 0]
 const MAX_DEADLINES = 15
 
 export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'too-many-schedules'
-export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: Rule; needsComputer: boolean }
+export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; /** Empty: the usual one, looked up each time it starts. */ modelId?: string | null; projectId: string | null; rule: Rule; needsComputer: boolean }
 export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines'; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
   nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string } | null
 }
-interface Row { id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null }
+interface Row { id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string | null; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null }
 
 export class Schedules {
   private readonly now: () => number
@@ -53,7 +54,7 @@ export class Schedules {
     return this.cfg.db.tx(async (q) => {
       if (!(await coworkerFor(q, who, a.coworkerId))) return { ok: false as const, why: 'no-such-coworker' as const }
       await q(`SELECT pg_advisory_xact_lock(7209, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
-      if ((await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, who.orgId, a.modelId)).length === 0) return { ok: false as const, why: 'no-such-model' as const }
+      if (!(await mayName(q, who, a.modelId))) return { ok: false as const, why: 'no-such-model' as const }
       if (a.projectId && !(await mayWorkOn(q, who, a.projectId))) return { ok: false as const, why: 'no-such-project' as const }
       const mine = await q<{ kind: string }>(`SELECT "kind" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "userId" = $2 AND "status" <> 'ended'`, who.orgId, who.userId)
       if (mine.length >= MAX_SCHEDULES || (a.kind === 'deadlines' && mine.some((m) => m.kind === 'deadlines'))) return { ok: false as const, why: 'too-many-schedules' as const }
@@ -61,7 +62,7 @@ export class Schedules {
       await q(
         `INSERT INTO "CoworkerSchedule" ("id","organizationId","userId","projectId","kind","coworkerId","modelId","goal","rule","needsComputer","status","nextAt","createdAt")
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::boolean,'on',$11::timestamptz,$12::timestamptz)`,
-        id, who.orgId, who.userId, a.projectId, a.kind, a.kind === 'deadlines' ? 'w06' : a.coworkerId, a.modelId, goal, JSON.stringify(a.rule), a.needsComputer, nextAt.toISOString(), now.toISOString(),
+        id, who.orgId, who.userId, a.projectId, a.kind, a.kind === 'deadlines' ? 'w06' : a.coworkerId, a.modelId || null, goal, JSON.stringify(a.rule), a.needsComputer, nextAt.toISOString(), now.toISOString(),
       )
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
       return { ok: true as const, id, nextAt }

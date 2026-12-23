@@ -44,6 +44,8 @@ before(async () => {
     q.on('data', (d) => { body += String(d) }).on('end', () => {
       s.setHeader('content-type', 'application/json')
       if (q.url!.startsWith('/search')) return s.end(JSON.stringify({ results: [{ url: 'https://fire-doors.example/', title: 'Fire doors', content: 'Doors' }] }))
+      // The worker asks how much the machine reads. This one does not say.
+      if (q.method === 'GET') { s.statusCode = 404; return s.end('{}') }
       modelCalls += 1
       if (hold) return
       const r = reply(JSON.parse(body) as Wire)

@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
 import { GROUPS, type Mates } from './mates'
+import { forTalk } from './model-choice'
 import type { Notes, NoteResult } from './notes'
 import type { Schedules } from './schedules'
 import { skillFor, type Skills } from './skills'
@@ -26,7 +27,7 @@ function kept(r: NoteResult | { ok: false; why: string }): ToolOutcome {
 }
 
 export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
-  const jobOf = async (c: ToolContext): Promise<{ modelId: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
+  const jobOf = async (c: ToolContext): Promise<{ modelId: string | null; modelBy?: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null; modelBy: string | null }>(`SELECT "modelId","modelBy" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
   return [
     {
       id: 'memory', name: 'Memory', about: 'what is remembered about this person and project',
@@ -118,9 +119,9 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           args: z.strictObject({ goal: z.string().min(1).max(4000).describe('The full task, as if said new each time'), rule: ruleSchema, coworker: z.strictObject({ id: z.string().max(60), name: z.string().max(40) }).nullable().optional().describe('One of the person’s own coworkers that should do it, or null for yourself'), needsComputer: z.boolean().describe('True only if it needs a program or folder on the person’s own PC') }),
           summary: (a) => `${ruleInWords(a.rule)}: ${a.goal.slice(0, 200)}`,
           run: async (a, c) => {
-            const { modelId } = await jobOf(c)
+            const modelId = forTalk(await jobOf(c))
             if (a.coworker && (await o.mates.list(c)).find((m) => m.id === a.coworker!.id)?.name !== a.coworker.name) throw new NotDoneError('no-such-coworker')
-            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId: modelId ?? '', projectId: c.projectId })
+            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId, projectId: c.projectId })
             if (!r.ok) throw new NotDoneError(r.why)
             return mine({ id: r.id, first: r.nextAt.toISOString() })
           },

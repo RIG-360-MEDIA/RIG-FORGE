@@ -14,7 +14,7 @@ import { cutText, appendRecord } from './record'
 import { OPEN, startJob } from './start'
 
 export interface Fit { field: string; is: 'same' | 'not' | 'has'; value: string }
-export interface CallerRow { id: string; organizationId: string; userId: string; name: string; goal: string; coworkerId: string; modelId: string; projectId: string | null; fits: Fit[]; thing: string | null; askMe: boolean; secret: string; status: 'proposed' | 'on' | 'paused' | 'ended'; acceptedBy: string | null; createdAt: Date; changedAt: Date }
+export interface CallerRow { id: string; organizationId: string; userId: string; name: string; goal: string; coworkerId: string; modelId: string | null; projectId: string | null; fits: Fit[]; thing: string | null; askMe: boolean; secret: string; status: 'proposed' | 'on' | 'paused' | 'ended'; acceptedBy: string | null; createdAt: Date; changedAt: Date }
 export interface CallRow { id: string; no: bigint; organizationId: string; userId: string; callerId: string; callId: string; body: string | null; thing: string | null; state: 'started' | 'waits' | 'held' | 'left-out' | 'dropped'; why: string | null; jobId: string | null; at: Date }
 /** `no`: not signed, not on, or not there. The sender is never told which. */
 export type Taken = 'no' | 'not-json' | 'later' | 'taken'
