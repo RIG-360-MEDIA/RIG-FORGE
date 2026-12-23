@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { ProgressWatch } from '@/lib/coworkers/watch'
+
+test('the same look now and then, with something new in between, is no circle; four in a row are', () => {
+  const w = new ProgressWatch()
+  for (let i = 0; i < 6; i++) {
+    w.note('files__read', '{"file":"rates"}', 'the rates', true)
+    assert.equal(w.verdict(), null, `look ${i + 1}`)
+    for (let k = 0; k < 5; k++) w.note('files__read', `{"file":"${i}-${k}"}`, `page ${i}-${k}`, true)
+  }
+  for (let i = 0; i < 3; i++) { w.note('files__read', '{"file":"rates"}', 'the rates', true); assert.equal(w.verdict(), null) }
+  w.note('files__read', '{"file":"rates"}', 'the rates', true)
+  assert.equal(w.verdict(), 'going-in-circles')
+})
+
+test('it is told each time that it had this already, also when that was long ago', () => {
+  const w = new ProgressWatch()
+  w.note('files__read', 'a', 'same', true)
+  for (let i = 0; i < 9; i++) w.note('files__read', `b${i}`, `other ${i}`, true)
+  assert.match(w.note('files__read', 'a', 'same', true)!, /already did exactly this 1 time /)
+})
+
+test('two that take turns and bring nothing new are a circle too', () => {
+  const w = new ProgressWatch()
+  for (let i = 0; i < 4; i++) for (const x of ['a', 'b']) w.note('files__read', x, x, true)
+  assert.equal(w.verdict(), 'going-in-circles')
+})
+
+test('finding is not getting on: only what is done with it counts for a longer stretch', () => {
+  const w = new ProgressWatch()
+  for (let i = 0; i < 9; i++) for (const t of ['web__search', 'files__find', 'chats__list']) assert.equal(w.note(t, `${i}`, `list ${t} ${i}`, true), null)
+  assert.deepEqual([w.gained, w.verdict()], [0, null])
+  w.note('web__read', 'page', 'its text', true)
+  w.note('web__read', 'page 2', 'its text', true)
+  w.note('web__read', 'page 3', 'broken', false)
+  assert.equal(w.gained, 1)
+})

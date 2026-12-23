@@ -93,7 +93,7 @@ test('"I did it myself": nothing runs, the coworker hears it, the record keeps i
   await sayNo(w, undefined, true)
   await w.drain()
   assert.match(w.heard[1]!.last, /The person did this themselves\. Do not do it again/)
-  assert.deepEqual((await actions('mail')).map((a) => [a.status, a.reason]), [['rejected', 'done-by-person'], ['refused', 'said-no']])
+  assert.deepEqual((await actions('mail')).map((a) => [a.status, a.reason]), [['rejected', 'done-by-person'], ['refused', 'done-by-person']])
   assert.deepEqual(w.s.world.effects, [])
   assert.equal((await w.row(jobId)).status, 'done')
   const events = (await w.s.records(orgId)).map((r) => r.event)

@@ -43,6 +43,14 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   assert.equal(none.ok === false && none.problems.length, 5)
 })
 
+test('told to stop, the worker lets go of its jobs at once, so another one can take them up', async () => {
+  let left = 0
+  const w = new Worker({ db: { tx: async () => [] }, gate: {}, door: {}, runner: { runOne: async () => null, leave: () => { left++ } } } as unknown as WorkerConfig, () => 1)
+  w.stop()
+  assert.equal(left, 1)
+  await w.keepGoing(1)
+})
+
 test('the worker’s round: lost answers are looked up before anything else is closed, once in half a minute, and one part that breaks stops no other', async () => {
   const did: string[] = []
   const part = (name: string, breaks = false) => async (): Promise<never[]> => { did.push(name); if (breaks) throw new Error('x'); return [] }
