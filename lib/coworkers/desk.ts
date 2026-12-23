@@ -38,6 +38,8 @@ export interface WaitingView {
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
+  /** The colleague whose job it is. Null when it is the person's own. */
+  colleague: string | null
 }
 /** `read` is false while the coworker has not reached the person's message yet. `beside`: written next to a step. `by`: a helper, when it was not the coworker of this job. */
 export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean; beside: boolean; by: { id: string; name: string } | null }
@@ -192,12 +194,13 @@ async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: 
   const out: WaitingView[] = []
   for (const a of rows) {
     const own = a.jobUserId !== who.userId ? [] : files ?? (await jobFiles(q, who.orgId, a.rootId))
-    out.push({ ...card(a, nameOf), facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null })
+    const [asker] = a.jobUserId === who.userId ? [] : await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, a.jobUserId)
+    out.push({ ...card(a, nameOf), colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null })
   }
   return out
 }
 
-const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts'> => ({
+const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts' | 'colleague'> => ({
   kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })

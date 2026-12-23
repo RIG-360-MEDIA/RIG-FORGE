@@ -11,6 +11,9 @@ import css from './coworkers.module.css'
 import Face from './Face'
 
 export const STATE: Record<string, string> = { queued: 'Starting', planning: 'Planning', working: 'Working', waiting: 'Waiting', paused: 'Paused', done: 'Finished', stopped: 'Stopped', failed: 'Could not finish', unsure: 'Please check' }
+const NEEDS: Record<string, string> = { yes: 'Needs your OK', question: 'Has a question', help: 'Needs you', plan: 'Shows you its plan' }
+const WHY: Record<string, string> = { away: 'The model is away', helper: 'The team is at work', other: 'Waits for a colleague' }
+const lineOf = (j: Line): string => (j.needs ? NEEDS[j.needs]! : j.why ? WHY[j.why]! : (!isOpen(j.status) && j.lastWords) || (STATE[j.status] ?? j.status))
 export const isOpen = (status: string): boolean => ['queued', 'planning', 'working', 'waiting', 'paused'].includes(status)
 
 interface SideBarProps { view: View | null; onView: (v: View) => void; choices: Choices | null; jobs: Line[]; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
@@ -50,7 +53,7 @@ export default function SideBar({ view, onView, choices, jobs, chosen, mate, her
                 <Face id={j.coworkerId} size={40} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{j.goal}</span>
-                  <span className={cn('block truncate text-[13px]', j.needsYes > 0 ? 'font-medium' : 'text-[color:var(--soft)]')}>{j.needsYes > 0 ? 'Needs your OK' : (!isOpen(j.status) && j.lastWords) || (STATE[j.status] ?? j.status)}</span>
+                  <span className={cn('block truncate text-[13px]', j.needsYes > 0 ? 'font-medium' : 'text-[color:var(--soft)]')}>{lineOf(j)}</span>
                 </span>
                 {j.needsYes > 0 && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-status-warning" />}
               </button>

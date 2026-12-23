@@ -24,6 +24,8 @@ const world = (script: Script, o: WorldOptions = {}) => makeWorld(t, script, { m
 type W = Awaited<ReturnType<typeof world>>
 const desk = (w: W): Desk => new Desk({ db: t.db, now: () => w.s.clock.ms })
 const seen = async (w: W, id: string): Promise<JobView> => { const j = await desk(w).job(ASHA, id); assert.ok(j); return j }
+/** Both were asked in the same moment, so either may stand first. */
+const byCoworker = (v: JobView): JobView['team'] => [...v.team].sort((a, b) => a.coworkerId.localeCompare(b.coworkerId))
 const PLAN = { steps: [{ what: 'Read the tender', check: 'the date is known' }, { what: 'Write to the client', who: 'w05' }], needsYes: ['the email'], why: null }
 
 test('a card says what kind it is: a yes, a question, help with something, or the plan', { skip }, async () => {
@@ -185,9 +187,9 @@ test('the team: who works on what, what each one asked and gave back; one can be
   const j = await w.job('do it')
   await w.drain()
   const v = await seen(w, j.jobId)
-  assert.deepEqual(v.team.map((h) => [h.coworkerId, h.parentId === j.jobId, h.task, h.state, h.open, h.answer, h.steps.length]), [['w04', true, 'write to the client', 'you', true, null, 0], ['w05', true, 'work out the area', 'done', false, 'The area is 40 m².', 1]])
+  assert.deepEqual(byCoworker(v).map((h) => [h.coworkerId, h.parentId === j.jobId, h.task, h.state, h.open, h.answer, h.steps.length]), [['w04', true, 'write to the client', 'you', true, null, 0], ['w05', true, 'work out the area', 'done', false, 'The area is 40 m².', 1]])
   assert.deepEqual([v.steps, v.still?.text], [[], 'Waiting for your OK'], 'the work of helpers stands with the helpers')
-  const [a, b] = v.team
+  const [a, b] = byCoworker(v)
   for (const who of STRANGERS) assert.equal(await stopHelper(t.db, who, j.jobId, a!.id), false)
   assert.equal(await stopHelper(t.db, ASHA, j.jobId, b!.id), false, 'it has finished')
   assert.equal(await stopHelper(t.db, ASHA, j.jobId, j.jobId), false, 'the job itself is stopped another way')
@@ -197,7 +199,7 @@ test('the team: who works on what, what each one asked and gave back; one can be
   assert.equal((await desk(w).waiting(ASHA)).length, 0, 'its open card goes with it')
   await w.drain()
   const end = await seen(w, j.jobId)
-  assert.deepEqual([end.status, end.answer, end.team[0]!.state, end.team[0]!.line], ['done', 'end true', 'stopped', 'Stopped by you'], 'the one that leads hears it and ends the job')
+  assert.deepEqual([end.status, end.answer, byCoworker(end)[0]!.state, byCoworker(end)[0]!.line], ['done', 'end true', 'stopped', 'Stopped by you'], 'the one that leads hears it and ends the job')
   assert.equal((await w.s.chain('firm-a')).ok, true)
 })
 
@@ -232,7 +234,9 @@ test('a card for a senior: the asker sees whom it waits for, the senior sees the
   const v = await seen(w, j.jobId)
   assert.deepEqual([v.still?.text, v.needsYes, v.needs, v.why, v.waiting.length], ['Waiting for Kavya to say yes', 0, null, 'other', 0])
   assert.deepEqual((await desk(w).jobs(ASHA)).map((l) => [l.needsYes, l.why]), [[0, 'other']])
-  assert.equal((await desk(w).waiting({ orgId: 'firm-a', userId: 'boss' }))[0]!.kind, 'yes')
+  await t.q(`INSERT INTO "User" ("id","organizationId","name","isActive") VALUES ('asha','firm-a','Asha R',true) ON CONFLICT DO NOTHING`)
+  const [c] = await desk(w).waiting({ orgId: 'firm-a', userId: 'boss' })
+  assert.deepEqual([c!.kind, c!.colleague], ['yes', 'Asha R'])
 })
 
 test('what a running step does, in our own words; a file is shown by its name, a page by its site', () => {

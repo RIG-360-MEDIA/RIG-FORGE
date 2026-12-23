@@ -3,17 +3,14 @@
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
-import { visible } from '@/lib/coworkers/visible'
 
-import { api, sayYes, type Waiting } from './api'
+import { api, sayYes, type JobFile, type Waiting } from './api'
+import { Plain, useAct, useReady } from './bits'
 import css from './coworkers.module.css'
+import FileCard from './FileCard'
+import Warnings from './Warnings'
 
 const VERB: Record<string, string> = { S: 'Send it', X: 'Delete it', C: 'Do it', D: 'Save it', R: 'Open it' }
-
-/** Hidden and direction-changing characters show as marks, and each value stands alone, so nothing reads as something else. */
-function Plain({ text }: { text: string }) {
-  return <bdi>{visible(text).map((p, i) => (p.mark ? <mark key={i} className="rounded bg-status-warning/30 px-1 text-xs text-[color:var(--ink)]">{p.text}</mark> : <span key={i}>{p.text}</span>))}</bdi>
-}
 
 /** A thing with only an id and a name reads as its name. */
 const named = (v: unknown): { id: string; name: string } | null => {
@@ -49,43 +46,51 @@ function Details({ value, inside = false }: { value: unknown; inside?: boolean }
   return <span className="whitespace-pre-wrap break-words text-sm"><Plain text={typeof value === 'string' ? value : JSON.stringify(value)} /></span>
 }
 
-interface YesCardProps { card: Waiting; hasDevice: boolean; onDone: () => void; onAddDevice: () => void; showGoal?: boolean }
+interface YesProps { card: Waiting; hasDevice: boolean; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void }
+/** Room for the words around it: a no carries 2,000 characters. */
+const MOST_TEXT = 1800
+const NEW_TEXT = 'Use exactly this text instead, and change nothing else:\n'
 
-export default function YesCard({ card, hasDevice, onDone, onAddDevice, showGoal = false }: YesCardProps) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const act = async (fn: () => Promise<unknown>) => {
-    setBusy(true)
-    setError(null)
-    try {
-      await fn()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Nothing was sent.')
-    } finally {
-      setBusy(false)
-      onDone()
-    }
-  }
+/** A yes to one action: what to check first, then all of it, then the buttons. */
+export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }: YesProps) {
+  const { busy, error, act } = useAct(onDone)
+  const ready = useReady()
+  const [no, setNo] = useState<{ words: string; text: boolean } | null>(null)
   const blocked = card.needsDevice && !hasDevice
+  const off = busy || !ready
+  const own = (card.details as { text?: unknown } | null)?.text
+  const canRewrite = typeof own === 'string' && own.length > 0 && own.length <= MOST_TEXT
+  const refuse = (words?: string) => void act(() => api('no', { id: card.id, hash: card.hash, ...(words ? { words } : {}) }))
   return (
-    <section aria-label="Needs your OK" className={cn(css.card, css.come)}>
-      <p className="flex flex-wrap justify-between gap-x-4 text-[13px] text-[color:var(--soft)]">
-        <span>Needs your OK · {card.coworker}</span>
-        {card.expiresAt && <span className="text-[color:var(--faint)]">Ends {new Date(card.expiresAt).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>}
-      </p>
-      <h2 className="mt-0.5 font-semibold">{card.what}</h2>
-      {showGoal && <p className="mt-1 text-[13px] text-[color:var(--soft)]">The job: <Plain text={card.goal} /></p>}
-      {card.task && card.task !== card.goal && <p className="mt-1 text-[13px] text-[color:var(--soft)]">What {card.coworker} was told: <Plain text={card.task} /></p>}
-      {card.repeat && <p role="alert" className="mt-3 text-sm font-semibold">This was already asked for, or may already have been done, in this job. Doing it again may do it twice.</p>}
+    <>
+      <h2 className="font-semibold">{card.what}</h2>
+      <Warnings card={card} />
       <div className="mt-2.5" aria-label="What will be done"><Details value={card.details} /></div>
+      {(card.facts?.files.length ?? 0) > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{card.facts!.files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
-      {blocked && <p className="mt-3 text-sm text-[color:var(--soft)]">This needs your fingerprint, face or PIN. Add this device first; it takes a moment.</p>}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        {blocked
-          ? <button type="button" className={cn(css.pill, css.solid)} onClick={onAddDevice} disabled={busy}>Add this device</button>
-          : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={busy}>{busy ? 'Checking' : VERB[card.risk] ?? 'Do it'}</button>}
-        <button type="button" className={css.pill} onClick={() => void act(() => api('no', { id: card.id }))} disabled={busy}>Don&apos;t</button>
-      </div>
-    </section>
+      {no === null ? (
+        <>
+          {blocked && <p className="mt-3 text-sm text-[color:var(--soft)]">This needs your fingerprint, face or PIN. Add this device first; it takes a moment.</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {blocked
+              ? <button type="button" className={cn(css.pill, css.solid)} onClick={onAddDevice} disabled={off}>Add this device</button>
+              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off}>{busy ? 'Checking' : VERB[card.risk] ?? 'Do it'}</button>}
+            <button type="button" className={css.pill} onClick={() => refuse()} disabled={off}>Don&apos;t</button>
+            <button type="button" className={css.pill} onClick={() => setNo({ words: '', text: false })} disabled={off}>No, because…</button>
+          </div>
+        </>
+      ) : (
+        <form className="mt-4" onSubmit={(e) => { e.preventDefault(); if (no.words.trim()) refuse(no.text ? `${NEW_TEXT}${no.words}` : no.words.trim()) }}>
+          <label className={css.label}>{no.text ? 'Your text. You get a new card with it.' : 'No, because…'}
+            <textarea key={String(no.text)} autoFocus rows={no.text ? 7 : 2} maxLength={MOST_TEXT} className={css.field} value={no.words} placeholder="the fee is 10 lakh, not 12" onChange={(e) => setNo({ ...no, words: e.target.value })} />
+          </label>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="submit" className={cn(css.pill, css.solid)} disabled={off || no.words.trim() === ''}>Tell them</button>
+            <button type="button" className={css.pill} onClick={() => setNo(null)} disabled={off}>Back</button>
+            {canRewrite && !no.text && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => setNo({ words: own, text: true })}>Change the text myself</button>}
+          </div>
+        </form>
+      )}
+    </>
   )
 }

@@ -1,24 +1,29 @@
 'use client'
 
-import { ChevronDown, Menu, Square, X } from 'lucide-react'
+import { ChevronDown, ListTodo, Menu, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type Line, type Waiting } from './api'
+import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Waiting } from './api'
 import Composer from './Composer'
 import css from './coworkers.module.css'
 import Face from './Face'
+import { linkTo } from './FileCard'
 import Knows from './Knows'
+import Limits from './Limits'
 import MateForm from './MateForm'
 import Repeats from './Repeats'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
 import Talk from './Talk'
 import Tools from './Tools'
-import YesCard from './YesCard'
+import WaitCard from './WaitCard'
 
 const REFRESH_MS = 2000
+/** Right after the person did something the page looks more often, so the answer is there at once. */
+const QUICK_MS = 600
+const QUICK_FOR_MS = 8000
 const MAX_TEXT = 8000
 /** Real first jobs for an office, one tap away. They fill the box; the person still sends them. */
 const IDEAS: Record<string, string[]> = {
@@ -51,7 +56,9 @@ export default function CoworkersDesk() {
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
+  const [planFirst, setPlanFirst] = useState(false)
   const latest = useRef(0)
+  const quickUntil = useRef(0)
 
   const refresh = useCallback(async () => {
     // Only the newest answer counts, or a slow one could put old text back on the screen.
@@ -77,13 +84,19 @@ export default function CoworkersDesk() {
   useEffect(() => { const id = new URLSearchParams(window.location.search).get('job'); if (id) setChosen(id) }, [])
   useEffect(() => {
     if (off) return
-    void refresh()
-    const timer = setInterval(() => { if (!document.hidden) void refresh() }, REFRESH_MS)
-    return () => clearInterval(timer)
+    let timer: ReturnType<typeof setTimeout>
+    let over = false
+    const again = async () => {
+      if (!document.hidden) await refresh()
+      if (!over) timer = setTimeout(() => void again(), Date.now() < quickUntil.current ? QUICK_MS : REFRESH_MS)
+    }
+    void again()
+    return () => { over = true; clearTimeout(timer) }
   }, [refresh, off])
 
   const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
     let failed: string | null = null
+    quickUntil.current = Date.now() + QUICK_FOR_MS
     await fn().catch((e: unknown) => { failed = e instanceof Error ? e.message : 'Something went wrong.' })
     await refresh()
     // After the refresh, which clears old errors: this one must stay readable.
@@ -96,7 +109,10 @@ export default function CoworkersDesk() {
   const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]
   const modelId = model || choices?.models[0]?.id || ''
   const open = job ? isOpen(job.status) : false
-  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId, projectId: project || null, skillId: skill?.id ?? null })).id); setSkill(null) })
+  const nameOf = (id: string): string => choices?.coworkers.find((c) => c.id === id)?.name ?? 'A coworker'
+  const onFile = (f: JobFile) => { window.location.assign(linkTo(f.id)) }
+  const forCards = { hasDevice, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile }
+  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId, projectId: project || null, skillId: skill?.id ?? null, planFirst })).id); setSkill(null); setPlanFirst(false) })
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
@@ -111,7 +127,7 @@ export default function CoworkersDesk() {
           </span>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} onChanged={() => void refresh()} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
+          {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} nameOf={nameOf} onFile={onFile} onChanged={forCards.onDone} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
@@ -120,7 +136,7 @@ export default function CoworkersDesk() {
           {view === 'repeats' && choices && <Repeats choices={choices} onJob={show} />}
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
-              {forOthers.map((w) => <YesCard key={w.id} card={w} showGoal hasDevice={hasDevice} onDone={() => void refresh()} onAddDevice={newDevice} />)}
+              {forOthers.map((w) => <WaitCard key={w.id} card={w} onJob={show} {...forCards} />)}
               {who && (
                 <div className={cn('flex flex-col items-center gap-3 text-center', css.come)} key={who.id}>
                   <Face id={who.id} size={88} />
@@ -137,11 +153,13 @@ export default function CoworkersDesk() {
         </div>
         <footer className="mx-auto w-full max-w-[60rem] px-4 pb-3 pt-1 md:px-5">
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
+          {job && open && <Limits job={job} onChanged={forCards.onDone} />}
           {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} onSend={(text, files) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files }))} />}
           {!chosen && !view && (
             <>
               {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}
               <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} disabled={!modelId} onSend={start} start={idea}>
+                <button type="button" className={css.toggle} aria-pressed={planFirst} aria-label="Show me the plan first" title="Show me the plan first" onClick={() => setPlanFirst(!planFirst)}><ListTodo size={16} aria-hidden="true" /><span className="hidden sm:inline">Plan first</span></button>
                 {choices && choices.projects.length > 0 && (
                   <span className="relative flex shrink-0">
                     <select aria-label="Project" className={css.model} value={project} onChange={(e) => setProject(e.target.value)}>

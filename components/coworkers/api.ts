@@ -6,7 +6,7 @@ import type { ShownView } from '@/lib/coworkers/shown'
 import type { ScheduleView } from '@/lib/coworkers/schedules'
 
 /** Dates arrive as text. */
-export type Sent<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] extends Array<infer U> ? Array<Sent<U>> : T[K] }
+export type Sent<T> = T extends Date ? string : T extends Array<infer U> ? Array<Sent<U>> : T extends object ? { [K in keyof T]: Sent<T[K]> } : T
 export type Job = Sent<JobView>
 export type Line = Sent<JobLine>
 export type Note = Sent<NoteView>
@@ -18,6 +18,9 @@ export type ShownRow = Sent<ShownView>
 export interface ChosenSkill { id: string; name: string; coworker: string | null }
 export type Repeat = Omit<Sent<ScheduleView>, 'rule'>
 export type Waiting = Sent<WaitingView>
+export type Step = Job['steps'][number]
+export type Helper = Job['team'][number]
+export type JobFile = Job['files'][number]
 export interface Choices {
   coworkers: Array<{ id: string; name: string; does: string }>
   models: Array<{ id: string; name: string; private: boolean }>
@@ -74,6 +77,9 @@ const WORDS: Record<string, string> = {
   'has-macros': 'Has macros inside. Save it without them.',
   'too-many-files': 'Too many files.',
   'files-not-found': 'A file is no longer here. Remove it and add it again.',
+  'answer-missing': 'Answer every question first.',
+  'not-running': 'This has already ended.',
+  'no-such-job': 'This is no longer here.',
   'content-changed': 'This changed after you opened it. Read it again before you decide.',
   'already-answered': 'This was already answered.',
   expired: 'This waited too long and has ended. Nothing was sent.',
