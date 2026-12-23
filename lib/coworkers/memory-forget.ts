@@ -28,7 +28,7 @@ export interface NotePlaces {
   record: number
 }
 export interface ForgottenDb { id: string; scope: string; userId: string; values: string[]; rare: string[]; words: string[]; need: number }
-interface Read { marks: ReturnType<typeof marksOf>; rare: string[]; raw: string[]; linked: string[]; others: string[] }
+interface Read { marks: ReturnType<typeof marksOf>; rare: string[]; raw: string[]; linked: string[]; others: string[]; /** Found in what the other parts keep. */ stored: string[] }
 
 export async function secretOf(q: Query, orgId: string): Promise<Sum> {
   await q(`INSERT INTO "CoworkerMemoryKey" ("organizationId","secret") VALUES ($1,$2) ON CONFLICT DO NOTHING`, orgId, randomBytes(32).toString('base64'))
@@ -43,10 +43,11 @@ const FAMILY = `WITH RECURSIVE up AS (SELECT "id","parentJobId" FROM "CoworkerJo
 export const allEnded = (j: string, done: string): string => `NOT EXISTS (WITH RECURSIVE up AS (SELECT ${j}."id", ${j}."parentJobId" UNION SELECT p."id", p."parentJobId" FROM "CoworkerJob" p JOIN up ON up."parentJobId" = p."id" WHERE p."organizationId" = ${j}."organizationId"),
   tree AS (SELECT "id" FROM up WHERE "parentJobId" IS NULL UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = ${j}."organizationId") SELECT 1 FROM "CoworkerJob" x WHERE x."id" IN (SELECT "id" FROM tree) AND NOT x."status" = ANY(${done}::text[])
   UNION ALL SELECT 1 FROM "CoworkerAction" o WHERE o."organizationId" = ${j}."organizationId" AND o."jobId" IN (SELECT "id" FROM tree) AND o."undoes" IS NOT NULL AND o."status" IN ('waiting','approved','running'))`
-const ANY_WORD = (text: string): string => `EXISTS (SELECT 1 FROM unnest($3::text[]) w WHERE strpos(lower(${text}), w) > 0)`
+/** The text is made small once, not once for each word: a page can be a million letters. */
+const ANY_WORD = (text: string): string => `EXISTS (SELECT 1 FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
 
-/** What the note says and which jobs hold it. Reads only. */
-async function look(q: Query, n: NoteDb, versions: readonly NoteDb[]): Promise<Read> {
+/** What the note says and which jobs hold it. Reads only. `had`: what was found a moment ago in the same step. The pages somebody read are many, and are not searched twice for the same words. */
+async function look(q: Query, n: NoteDb, versions: readonly NoteDb[], had: Read | null = null): Promise<Read> {
   const texts = [...versions.map((v) => v.text), ...versions.flatMap((v) => (v.quote ? [v.quote] : []))]
   const names = await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 UNION SELECT "name" FROM "Project" WHERE "organizationId" = $1`, n.organizationId)
   const known = new Set(names.flatMap((x) => wordsOf(x.name ?? '')).map(wordMark))
@@ -76,9 +77,9 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[]): Promise<R
   const seen: Trace = { values: new Set(values), rare: new Set(rare.map(wordMark)), words: new Set(marks.words), need: marks.need, linked: false }
   // Also a part of a number: people write one with spaces in it.
   const tells = (w: string): boolean => values.includes(wordMark(w)) || values.some((v) => !v.startsWith('w:') && (v.slice(2) === w || (/^\d{4,}$/.test(w) && v.includes(w))))
-  const stored = n.scope !== 'me' || raw.length === 0 ? [] : await storedIn(q, { orgId: n.organizationId, userId: n.userId }, { raw, telling: raw.filter(tells), need: marks.need })
+  const stored = had && same(had.raw, raw) ? had.stored : n.scope !== 'me' || raw.length === 0 ? [] : await storedIn(q, { orgId: n.organizationId, userId: n.userId }, { raw, telling: raw.filter(tells), need: marks.need })
   const setUp = n.scope !== 'me' || raw.length === 0 ? [] : await jobsSetUpWith(q, { orgId: n.organizationId, userId: n.userId }, raw, (text) => wipeText(text, [seen], (m) => m) !== text)
-  return { marks: { ...marks, values }, rare: rare.map(wordMark), raw, linked, others: [...new Set([...others, ...[...stored, ...setUp].filter((id) => !linked.includes(id))])] }
+  return { marks: { ...marks, values }, rare: rare.map(wordMark), raw, linked, stored, others: [...new Set([...others, ...[...stored, ...setUp].filter((id) => !linked.includes(id))])] }
 }
 
 const VERSIONS = `SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "kind" = 'fact' AND ("id" = $2 OR ("status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6)))
@@ -88,16 +89,17 @@ const VERSIONS = `SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "
  * Before the note itself is locked. A job is always locked before what belongs to it: one that is just starting holds
  * itself and wants the note, and the other way round the two would wait for each other. Older ones first: a lead before its helpers.
  */
-export async function lockJobsOf(q: Query, n: NoteDb): Promise<void> {
+export async function lockJobsOf(q: Query, n: NoteDb): Promise<Read> {
   const versions = await q<NoteDb>(VERSIONS, n.organizationId, n.id, n.scope, n.topic, n.projectId, n.userId)
   const r = await look(q, n, versions)
   await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) ORDER BY "createdAt", "parentJobId" IS NOT NULL, "id" FOR KEY SHARE`, n.organizationId, [...r.linked, ...r.others])
+  return r
 }
 
-/** Inside the caller's transaction, with the note locked and the person's right checked. `byJob`: the job in which it was asked for. */
-export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string | null): Promise<void> {
+/** Inside the caller's transaction, with the note locked and the person's right checked. `byJob`: the job in which it was asked for. `had`: what `lockJobsOf` found. */
+export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string | null, had: Read | null): Promise<void> {
   const versions = await q<NoteDb>(`${VERSIONS} FOR UPDATE`, n.organizationId, n.id, n.scope, n.topic, n.projectId, n.userId)
-  const r = await look(q, n, versions)
+  const r = await look(q, n, versions, had)
   const sum = await secretOf(q, n.organizationId)
   const trace: Trace = { values: new Set(r.marks.values.map(sum)), rare: new Set(r.rare.map(sum)), words: new Set(r.marks.words.map(sum)), need: r.marks.need, linked: true }
   const linked = [...new Set([...r.linked, ...(byJob ? [byJob] : [])])]
@@ -155,7 +157,7 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
   const others = await q<{ id: string; topic: string; text: string }>(`SELECT "id","topic","text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old' AND "id" <> $4 AND ${ANY_WORD(`concat_ws(' ', "topic", "text")`)} LIMIT 200`, ...mine, n.id)
   const mates = await q<{ name: string; text: string }>(`SELECT "name", concat_ws(E'\n', "name", "does", "instructions", "firstTask") AS text FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL AND ${ANY_WORD(`concat_ws(' ', "name", "does", "instructions", "firstTask")`)} LIMIT 50`, ...mine)
   const pages = await q<{ address: string; text: string }>(`SELECT "address", concat_ws(E'\n', "now"::text, "before"::text) AS text FROM "CoworkerPage" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "now"::text, "before"::text)`)} LIMIT 50`, ...mine)
-  const reminders = await q<{ say: string; text: string }>(`SELECT "say", concat_ws(' ', "say", "phrases"::text) AS text FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "say", "phrases"::text)`)} LIMIT 100`, ...mine)
+  const reminders = await q<{ say: string; text: string }>(`SELECT "say", concat_ws(' ', "say", "phrases"::text) AS text FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "say", "phrases"::text)`)} LIMIT 100`, ...mine)
   return {
     ...counted, kept: await stillKept(q, { orgId: n.organizationId, userId: n.userId }, r.raw, holdsAny), reminders: reminders.filter((x) => holds(x.text)).map((x) => x.say), files: [...new Set(files.filter((f) => holds(`${f.name}\n${f.text ?? ''}`)).map((f) => f.name))], repeats: repeats.filter((s) => holdsAny(wordsOfRepeat(s))).map(({ id, goal }) => ({ id, goal })), otherNotes: others.filter((o) => holds(`${o.topic}: ${o.text}`)).map((o) => ({ id: o.id, topic: o.topic })),
     coworkers: mates.filter((m) => holds(m.text)).map((m) => m.name), pages: pages.filter((p) => holds(p.text)).map((p) => p.address),

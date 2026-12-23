@@ -24,7 +24,7 @@ export class Reminders {
   constructor(private readonly cfg: { db: CoworkerDb; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
   async list(who: Person): Promise<Reminder[]> {
-    const rows = await this.cfg.db.tx((q) => q<ReminderDb>(`SELECT * FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2 ORDER BY ("status" = 'proposed') DESC, "createdAt" DESC, "id"`, who.orgId, who.userId))
+    const rows = await this.cfg.db.tx((q) => q<ReminderDb>(`SELECT * FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2 ORDER BY ("status" = 'proposed') DESC, "createdAt" DESC, "id"`, who.orgId, who.userId))
     return rows.map((r) => ({ id: r.id, projectId: r.projectId, phrases: r.phrases, say: r.say, until: r.until && dayOf(r.until), left: r.left, status: r.status, fromOutside: r.fromOutside, told: r.told, lastAt: r.lastAt }))
   }
 
@@ -49,25 +49,25 @@ export class Reminders {
     if (a.until && (!/^\d{4}-\d\d-\d\d$/.test(a.until) || Number.isNaN(Date.parse(a.until)) || a.until < dayOf(new Date(this.now())))) return { ok: false, why: 'already-over' }
     if (a.projectId && (await q(`SELECT 1 AS x FROM "Project" WHERE "id" = $1 AND "organizationId" = $2`, a.projectId, who.orgId)).length === 0) return { ok: false, why: 'not-found' }
     await q(`SELECT pg_advisory_xact_lock(7209, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
-    const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
+    const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
     if (Number(n!.n) >= MOST) return { ok: false, why: 'too-many-notes' }
     const id = randomUUID()
     await q(
-      `INSERT INTO "CoworkerReminder" ("id","organizationId","userId","projectId","phrases","say","until","left","status","fromOutside","jobId","createdAt") VALUES ($1,$2,$3,$4,$5::text[],$6,$7::date,$8::int,$9,$10::boolean,$11,$12::timestamptz)`,
+      `INSERT INTO "CoworkerCue" ("id","organizationId","userId","projectId","phrases","say","until","left","status","fromOutside","jobId","createdAt") VALUES ($1,$2,$3,$4,$5::text[],$6,$7::date,$8::int,$9,$10::boolean,$11,$12::timestamptz)`,
       id, who.orgId, who.userId, a.projectId ?? null, phrases, say, a.until ?? null, a.times ? Math.min(Math.max(Math.trunc(a.times), 1), 1000) : null, o.status, o.fromOutside, o.jobId, new Date(this.now()).toISOString())
     return { ok: true, id, status: o.status }
   }
 
   /** Yes or no to one a coworker suggested, as the person saw it. */
   answer(who: Person, id: string, yes: boolean, seen: string): Promise<boolean> {
-    return this.change(yes ? `UPDATE "CoworkerReminder" SET "status" = 'on' WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "status" = 'proposed' AND "say" = $4 RETURNING "id"`
-      : `DELETE FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "status" = 'proposed' AND $4::text IS NOT NULL RETURNING "id"`, who, id, seen)
+    return this.change(yes ? `UPDATE "CoworkerCue" SET "status" = 'on' WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "status" = 'proposed' AND "say" = $4 RETURNING "id"`
+      : `DELETE FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "status" = 'proposed' AND $4::text IS NOT NULL RETURNING "id"`, who, id, seen)
   }
   pause(who: Person, id: string, paused: boolean): Promise<boolean> {
-    return this.change(`UPDATE "CoworkerReminder" SET "status" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "status" <> 'proposed' RETURNING "id"`, who, id, paused ? 'paused' : 'on')
+    return this.change(`UPDATE "CoworkerCue" SET "status" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "status" <> 'proposed' RETURNING "id"`, who, id, paused ? 'paused' : 'on')
   }
   remove(who: Person, id: string): Promise<boolean> {
-    return this.change(`DELETE FROM "CoworkerReminder" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND $4::text IS NOT NULL RETURNING "id"`, who, id, '')
+    return this.change(`DELETE FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND $4::text IS NOT NULL RETURNING "id"`, who, id, '')
   }
   private async change(sql: string, who: Person, id: string, value: string): Promise<boolean> { return (await this.cfg.db.tx((q) => q(sql, who.orgId, who.userId, id, value))).length === 1 }
 }
@@ -75,12 +75,12 @@ export class Reminders {
 /** What the person asked to be told when this comes up. Counts each one down, once in a job. */
 export async function remindersFor(q: Query, who: Person, job: { id: string; projectId: string | null }, text: string, now: Date): Promise<{ lines: string[]; outside: boolean }> {
   const rows = await q<ReminderDb>(
-    `SELECT r.* FROM "CoworkerReminder" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."status" = 'on' AND (r."until" IS NULL OR r."until" >= $3::date) AND (r."left" IS NULL OR r."left" > 0) AND (r."projectId" IS NULL OR r."projectId" = $4)
-       AND NOT EXISTS (SELECT 1 FROM "CoworkerReminderTold" t WHERE t."reminderId" = r."id" AND t."jobId" = $5) ORDER BY r."createdAt", r."id" FOR UPDATE OF r`, who.orgId, who.userId, dayOf(now), job.projectId, job.id)
+    `SELECT r.* FROM "CoworkerCue" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."status" = 'on' AND (r."until" IS NULL OR r."until" >= $3::date) AND (r."left" IS NULL OR r."left" > 0) AND (r."projectId" IS NULL OR r."projectId" = $4)
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerCueTold" t WHERE t."reminderId" = r."id" AND t."jobId" = $5) ORDER BY r."createdAt", r."id" FOR UPDATE OF r`, who.orgId, who.userId, dayOf(now), job.projectId, job.id)
   const due = rows.filter((r) => heard(r.phrases, text) !== null).slice(0, MOST_AT_ONCE)
   for (const r of due) {
-    await q(`INSERT INTO "CoworkerReminderTold" ("organizationId","reminderId","jobId","at") VALUES ($1,$2,$3,$4::timestamptz) ON CONFLICT DO NOTHING`, who.orgId, r.id, job.id, now.toISOString())
-    await q(`UPDATE "CoworkerReminder" SET "told" = "told" + 1, "left" = "left" - 1, "lastAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, now.toISOString())
+    await q(`INSERT INTO "CoworkerCueTold" ("organizationId","reminderId","jobId","at") VALUES ($1,$2,$3,$4::timestamptz) ON CONFLICT DO NOTHING`, who.orgId, r.id, job.id, now.toISOString())
+    await q(`UPDATE "CoworkerCue" SET "told" = "told" + 1, "left" = "left" - 1, "lastAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, now.toISOString())
   }
   return { lines: due.map((r) => `- ${r.say}`), outside: due.some((r) => r.fromOutside) }
 }

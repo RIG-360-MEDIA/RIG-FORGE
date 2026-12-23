@@ -36,7 +36,7 @@ export const OWN: Readonly<Record<string, { ends: boolean; columns: readonly str
   CoworkerNote: { ends: false, columns: ['topic', 'text'] },
   CoworkerFile: { ends: false, columns: ['name', 'text'] },
   CoworkerPage: { ends: false, columns: ['now', 'before'] },
-  CoworkerReminder: { ends: false, columns: ['say', 'phrases'] },
+  CoworkerCue: { ends: false, columns: ['say', 'phrases'] },
   CoworkerWord: { ends: false, columns: ['word'] },
   CoworkerSound: { ends: false, columns: ['name', 'text'] },
 }
@@ -82,7 +82,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
       CoworkerJob: ['status', 'leaseBy', 'planFirst', 'titleBy', 'without', 'goalParts'], CoworkerMessage: ['role', 'news', 'parts'], CoworkerModelCall: ['requestKey', 'status'], CoworkerRefused: ['requestKey', 'why'],
       CoworkerAction: ['requestKey', 'tool', 'action', 'risk', 'status', 'approvedBy', 'fit', 'undoes'], CoworkerCall: ['state', 'why'], CoworkerNews: ['held'], CoworkerLookOver: ['kind', 'target', 'status'], CoworkerReport: ['status'],
       CoworkerTable: ['file'], CoworkerNote: ['scope', 'kind', 'status', 'acceptedBy', 'writtenBy', 'area', 'endedBy', 'fromApps', 'onlyFor', 'saidIn'], CoworkerNoteUse: ['place', 'why'], CoworkerFile: ['source', 'type', 'sha256'],
-      CoworkerReminder: ['status'], CoworkerSchedule: ['kind', 'rule', 'status', 'statusReason'], CoworkerMate: ['tools'], CoworkerOwnRule: ['thing', 'acts', 'placeKind'], CoworkerOpened: ['key', 'said'], CoworkerForgotten: ['scope'], CoworkerSaidNo: ['scope'],
+      CoworkerCue: ['status'], CoworkerSchedule: ['kind', 'rule', 'status', 'statusReason'], CoworkerMate: ['tools'], CoworkerOwnRule: ['thing', 'acts', 'placeKind'], CoworkerOpened: ['key', 'said'], CoworkerForgotten: ['scope'], CoworkerSaidNo: ['scope'],
       CoworkerHabit: ['kind', 'place', 'status', 'drafts'], CoworkerEndedSeen: ['what'], CoworkerMemoryAsk: ['kind', 'notes', 'answer'], CoworkerDraftMark: ['place', 'how'], CoworkerBudget: ['scope', 'target'], CoworkerSwitch: ['scope', 'target', 'offBy'], CoworkerDeadlineSeen: ['step'], CoworkerSound: ['status', 'why', 'lease'],
     },
   },

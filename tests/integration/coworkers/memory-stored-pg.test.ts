@@ -5,9 +5,10 @@ import { after, before, beforeEach, test } from 'node:test'
 
 import { makeCards, whereWeAre } from '../../../lib/coworkers/memory-card'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
+import { forgetNote, lockJobsOf } from '../../../lib/coworkers/memory-forget'
 import { learnOnce } from '../../../lib/coworkers/memory-learn'
 import { wipeJobs, wipeWhatEnded } from '../../../lib/coworkers/memory-wipe'
-import { Notes } from '../../../lib/coworkers/notes'
+import { Notes, type NoteDb } from '../../../lib/coworkers/notes'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { COMING, NO_WORDS, OWN, WIPED } from './word-columns'
@@ -23,12 +24,20 @@ const iso = (ms = clock): string => new Date(ms).toISOString()
 
 interface Col { c: string; type: string; needs: boolean }
 let columns = new Map<string, Col[]>()
+/** Tables that come with the files, PC and voice part, as that part makes them. They can go from here once it is merged. */
+const FROM_FILES = [
+  `CREATE TABLE IF NOT EXISTS "CoworkerTable" ("id" text NOT NULL PRIMARY KEY, "organizationId" text NOT NULL, "jobId" text NOT NULL REFERENCES "CoworkerJob" ("id") ON DELETE CASCADE, "no" integer NOT NULL CHECK ("no" >= 1), "actionId" text NOT NULL, "part" integer NOT NULL CHECK ("part" >= 0), "name" text NOT NULL, "file" text NOT NULL DEFAULT '', "columns" jsonb NOT NULL CHECK (jsonb_typeof("columns") = 'array'), "rows" jsonb NOT NULL CHECK (jsonb_typeof("rows") = 'array'), "notes" text[] NOT NULL DEFAULT '{}', "createdAt" timestamptz NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS "CoworkerSound" ("id" text NOT NULL PRIMARY KEY, "organizationId" text NOT NULL, "userId" text NOT NULL, "name" text NOT NULL, "status" text NOT NULL DEFAULT 'open', "why" text, "text" text NOT NULL DEFAULT '', "lease" text, "fileId" text, "createdAt" timestamptz NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS "CoworkerWord" ("id" text NOT NULL PRIMARY KEY, "organizationId" text NOT NULL, "userId" text NOT NULL DEFAULT '', "word" text NOT NULL CHECK (length("word") BETWEEN 2 AND 60), "createdAt" timestamptz NOT NULL)`,
+  `ALTER TABLE "CoworkerMessage" ADD COLUMN IF NOT EXISTS "aloud" text`,
+]
 const hasTable = (table: string): boolean => columns.has(table)
 const hasColumn = (table: string, c: string): boolean => columns.get(table)?.some((x) => x.c === c) ?? false
 
 before(async () => {
   if (skip) return
   t = await freshDatabase({ withForge: true })
+  for (const sql of FROM_FILES) await t.q(sql)
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now())`)
   for (const id of ['asha', 'ravi']) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,'firm-a',$1,$2,'x','EMPLOYEE'::"Role",false,now())`, id, `${id}@forge.test`)
   await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lake house','ACTIVE','MEDIUM','asha',now())`)
@@ -129,13 +138,13 @@ test('forgetting finds and wipes each place a job can hold words in, one job for
   for (const n of ['asked', 'address']) assert.deepEqual([(await page(n)).no, (await page(n)).asked, (await page(n)).address, (await page(n)).askedHash], [1, 'https://example.invalid/forgotten', 'https://example.invalid/forgotten', 'gone-1'], 'the row keeps its number')
   assert.deepEqual((await page('links')).links, [{ text: 'Doors', address: 'https://shop.example/2' }])
   assert.deepEqual((await t.q<{ thing: string | null }>(`SELECT "thing" FROM "CoworkerCall" WHERE "id" = 'CoworkerCall.thing'`)), [{ thing: null }])
-  if (hasTable('CoworkerTable')) assert.deepEqual((await t.q<{ rows: unknown }>(`SELECT "rows" FROM "CoworkerTable" WHERE "id" = 'CoworkerTable.rows'`))[0]!.rows, [[1, '[forgotten]', 12], [2, 'Lime', 9]])
+  assert.deepEqual((await t.q<{ rows: unknown }>(`SELECT "rows" FROM "CoworkerTable" WHERE "id" = 'CoworkerTable.rows'`))[0]!.rows, [[1, '[forgotten]', 12], [2, 'Lime', 9]])
 })
 
 test('what the person made stays and is shown to them; once they have ended it, its words go too', { skip }, async () => {
   const FIT: Record<string, Record<string, unknown>> = {
     CoworkerMate: { tools: [] }, CoworkerSchedule: { kind: 'page', status: 'on', rule: {} }, CoworkerCaller: { secret: 'v1:x', status: 'on' }, CoworkerOwnRule: { acts: ['mail.send'], placeKind: 'folder', place: 'C:\\' },
-    CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerReminder: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' },
+    CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' },
   }
   const places = Object.entries(OWN).filter(([table]) => hasTable(table)).flatMap(([table, x]) => x.columns.map((c) => ({ table, c, ends: x.ends })))
   await job('made-it')
@@ -154,7 +163,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   const id = await note()
   const p = (await notes().places(asha, id))!
   const count = (table: string): number => places.filter((x) => x.table === table).length
-  assert.deepEqual([p.coworkers.length, p.repeats.length, p.otherNotes.length, p.files.length, p.pages.length, p.reminders.length], [count('CoworkerMate'), count('CoworkerSchedule'), count('CoworkerNote'), count('CoworkerFile'), count('CoworkerPage'), count('CoworkerReminder')])
+  assert.deepEqual([p.coworkers.length, p.repeats.length, p.otherNotes.length, p.files.length, p.pages.length, p.reminders.length], [count('CoworkerMate'), count('CoworkerSchedule'), count('CoworkerNote'), count('CoworkerFile'), count('CoworkerPage'), count('CoworkerCue')])
   const kinds = (k: string): string[] => p.kept.filter((x) => x.kind === k).map((x) => x.id).sort()
   assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound')])
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
@@ -283,6 +292,7 @@ test('the checker’s own small jobs are no work of the person: no card, no line
   const learn = (): Promise<unknown> => learnOnce({ db: t.db, notes: notes(), ask: ask as never, now })
   await learn()
   assert.equal(read.length, 0, 'neither was typed in this talk')
+  assert.deepEqual(await t.q(`SELECT "jobId" FROM "CoworkerLearn"`), [], 'nor were they taken up at all')
   await job('talk', { ...old, goal: 'Remember that I like short mails' })
   await learn()
   assert.ok(read.length > 0 && read.every((x) => x.includes('short mails')))
@@ -301,4 +311,50 @@ test('a very long page, two hundred pages, and the same job twice', { skip }, as
   assert.equal(p!.text.length, words.length + ' [forgotten] '.length + 1000)
   assert.equal((await t.q(`SELECT 1 FROM "CoworkerKeptPage" WHERE "text" LIKE '%The hall is wide.'`)).length, 199)
   assert.equal(await wipeJobs(t.db, now), 0)
+})
+
+test('a number is taken out of the cells of a table, and the number of the row stays', { skip }, async () => {
+  await job('sheet', { goal: 'Put the quotes in one table' })
+  await rowOf('CoworkerTable', 'sheet', { columns: ['Item', 'Amount'], rows: [[4417, 'Doors', 4417], [4418, 'Gate 4417', null], [4419, 'Locks', 12]], notes: ['4417 is the sum'] })
+  assert.ok((await notes().write(asha, { scope: 'me', projectId: null, topic: 'Gate code', text: 'The gate code is 4417' })).ok)
+  clock += 1
+  const id = (await notes().list(asha)).find((n) => n.topic === 'Gate code')!.id
+  assert.equal(await notes().remove(asha, id), true)
+  await wipeJobs(t.db, now)
+  const [s] = await t.q<{ columns: unknown; rows: unknown; notes: string[] }>(`SELECT "columns","rows","notes" FROM "CoworkerTable" WHERE "jobId" = 'sheet'`)
+  assert.deepEqual(s, { columns: ['Item', 'Amount'], rows: [[4417, 'Doors', null], [4418, '[forgotten]', null], [4419, 'Locks', 12]], notes: ['[forgotten]'] })
+})
+
+test('somebody who read three months of web pages can still have a thing forgotten, far inside the time one step may take', { skip }, async () => {
+  // 100 jobs with 40 pages of 25,000 letters: 100 million letters. No two pages are alike, or the database would pack them to nothing.
+  await job('first', { goal: 'Read about halls' })
+  await t.q(`INSERT INTO "CoworkerJob" SELECT (jsonb_populate_record(j, jsonb_build_object('id', 'read-' || i))).* FROM "CoworkerJob" j, generate_series(1, 100) i WHERE j."id" = 'first'`)
+  await rowOf('CoworkerKeptPage', 'first', { text: 'The hall is wide.' })
+  await t.q(`INSERT INTO "CoworkerKeptPage" SELECT (jsonb_populate_record(p, jsonb_build_object('jobId', 'read-' || i, 'no', n, 'askedHash', i || '-' || n, 'text', (SELECT string_agg(md5(i || '-' || n || '-' || k) || ' ', '') FROM generate_series(1, 760) k)))).* FROM "CoworkerKeptPage" p, generate_series(1, 100) i, generate_series(1, 40) n WHERE p."jobId" = 'first'`)
+  await t.q(`UPDATE "CoworkerKeptPage" SET "text" = "text" || ' It is Zorvex.' WHERE "jobId" = 'read-77' AND "no" = 5`)
+  const id = await note({ text: 'Allergic to Zorvex paint, also to lime plaster and to the glue under wooden floors, since the summer of the lake house' })
+  let began = Date.now()
+  assert.equal((await notes().places(asha, id))!.talks, 1)
+  const shown = Date.now() - began
+  began = Date.now()
+  assert.equal(await notes().remove(asha, id), true)
+  const took = Date.now() - began
+  console.info(`# forgetting beside 100 million letters: ${shown} ms to show, ${took} ms to forget`)
+  assert.ok(shown < 10_000 && took < 10_000, `${shown} ms, ${took} ms`)
+  assert.deepEqual(await stands(), [])
+})
+
+test('a note that was changed while it was being forgotten is searched for by its new words', { skip }, async () => {
+  await job('new', {})
+  await rowOf('CoworkerKeptPage', 'new', { text: LINE })
+  const id = await note()
+  assert.ok((await notes().write(asha, { scope: 'me', projectId: null, topic: 'Tea', text: 'Green tea at four' })).ok)
+  const rows = await t.q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE "userId" = 'asha'`)
+  const [n, tea] = [rows.find((r) => r.id === id), rows.find((r) => r.id !== id)]
+  await t.db.tx(async (q) => {
+    const before = await lockJobsOf(q, tea!)
+    await forgetNote(q, n!, new Date(clock), null, before)
+  })
+  await wipeJobs(t.db, now)
+  assert.deepEqual(await stands(), [])
 })

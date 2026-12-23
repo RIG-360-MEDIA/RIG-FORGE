@@ -8,6 +8,7 @@ import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { learnOnce } from '../../../lib/coworkers/memory-learn'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Desk } from '../../../lib/coworkers/desk'
+import { startJob } from '../../../lib/coworkers/start'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Script } from './world'
@@ -243,4 +244,22 @@ test('what the person had to say a second time is counted and goes first, once f
   const j = await x.talk('Make a list')
   const told = (await t.q<{ r: string }>(`SELECT "remembered" AS r FROM "CoworkerJob" WHERE "id" = $1`, j.jobId))[0]!.r
   assert.ok(told.indexOf('Letter language') > 0 && told.indexOf('Letter language') < told.indexOf('Tone'), told)
+})
+
+test('the first words of a repeating job or of a call are not taken for words the person typed', { skip }, async () => {
+  const x = await world(() => [])
+  const paint = { scope: 'me' as const, projectId: null, topic: 'Paint', text: 'Never use Zorvex paint' }
+  await x.notes.write(asha, paint)
+  await x.notes.remove(asha, (await x.notes.list(asha))[0]!.id)
+  x.later(1000)
+  const goal = 'Remember to never use Zorvex paint. Look at the site.'
+  const start = async (how: Partial<Parameters<typeof startJob>[2]>): Promise<string> => {
+    const r = await t.db.tx((q) => startJob(q, asha, { goal, coworkerId: 'w01', modelId: 'qwen', projectId: null, ...how }, new Date(x.w.s.clock.ms)))
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.id
+  }
+  const writes = async (jobId: string): Promise<string> => { const r = await x.notes.fromCoworker({ ...asha, jobId }, { ...paint, source: null }); return r.ok ? 'kept' : r.why }
+  assert.equal(await writes(await start({ turn: { scheduleId: 's1', dueAt: new Date(x.w.s.clock.ms) } })), 'was-forgotten')
+  assert.equal(await writes(await start({ by: 'call' })), 'was-forgotten')
+  assert.equal(await writes(await start({})), 'kept', 'typed on the page: they want it back')
 })

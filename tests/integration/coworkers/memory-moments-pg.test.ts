@@ -33,7 +33,7 @@ after(async () => { if (!skip) await t.close() })
 
 const own = (n: () => number): ToolDef[] => [planTool(t.db), ...ownTools({ db: t.db, notes: new Notes({ db: t.db, now: n }), reminders: new Reminders({ db: t.db, now: n }), schedules: new Schedules({ db: t.db, now: n, stillHere: async () => true }), skills: new Skills({ db: t.db, now: n }), mates: new Mates({ db: t.db, now: n }) })]
 const world = async (script: Script) => {
-  for (const table of ['CoworkerNote', 'CoworkerReminder', 'CoworkerForgotten']) await t.q(`DELETE FROM "${table}"`)
+  for (const table of ['CoworkerNote', 'CoworkerCue', 'CoworkerForgotten']) await t.q(`DELETE FROM "${table}"`)
   return makeWorld(t, script, { more: own })
 }
 type World = Awaited<ReturnType<typeof makeWorld>>
@@ -82,7 +82,7 @@ test('"carry on with the hospital tender": the next job knows what was made and 
   let file = ''
   const w = await world((h) => {
     if (h.goal.startsWith('Make')) return h.turn === 1 ? [['plan.set', { steps: [{ what: 'Make the cost table', state: 'done' }, { what: 'Write the cover letter' }] }]] : 'Table made.'
-    if (h.goal.startsWith('Carry')) { brief = h.brief; heard = h.last; return h.turn === 1 ? [['memory.file', { file }]] : 'Letter written.' }
+    if (h.goal.startsWith('Carry')) { brief = h.brief; heard = h.last; return h.turn === 1 ? [['memory.file', { file }]] : 'The costs are open. Shall I write the letter?' }
     return 'Fine.'
   })
   const first = await w.job('Make the cost table for the hospital tender', { projectId: 'p1' })

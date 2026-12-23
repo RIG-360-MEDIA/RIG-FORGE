@@ -277,10 +277,10 @@ export class Notes {
       }
       const seen = await find('')
       if (!seen) return false
-      if (this.kind === 'fact') await lockJobsOf(q, seen)
+      const found = this.kind === 'fact' ? await lockJobsOf(q, seen) : null
       const n = await find('FOR UPDATE')
       if (!n) return false
-      if (this.kind === 'fact') await forgetNote(q, n, new Date(this.now()), who.jobId ?? null)
+      if (this.kind === 'fact') await forgetNote(q, n, new Date(this.now()), who.jobId ?? null, found)
       else await q(
         `DELETE FROM "CoworkerNote" WHERE "id" = $2 OR ("organizationId" = $1 AND "kind" = '${this.kind}' AND "status" = 'old' AND "scope" = $3 AND lower("topic") = lower($4) AND "projectId" IS NOT DISTINCT FROM $5 AND ($3 <> 'me' OR "userId" = $6))`,
         who.orgId, id, n.scope, n.topic, n.projectId, n.userId,

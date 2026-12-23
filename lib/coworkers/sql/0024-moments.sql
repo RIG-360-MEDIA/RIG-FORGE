@@ -6,7 +6,7 @@ ALTER TABLE "CoworkerNote" ADD COLUMN IF NOT EXISTS "phrases" text[] NOT NULL DE
 -- so a second run reads the same.
 ALTER TABLE "CoworkerMessage" ADD COLUMN IF NOT EXISTS "extra" text;
 
-CREATE TABLE IF NOT EXISTS "CoworkerReminder" (
+CREATE TABLE IF NOT EXISTS "CoworkerCue" (
   "id"             text        NOT NULL PRIMARY KEY,
   "organizationId" text        NOT NULL,
   "userId"         text        NOT NULL,
@@ -24,11 +24,11 @@ CREATE TABLE IF NOT EXISTS "CoworkerReminder" (
   "lastAt"         timestamptz,
   "told"           integer     NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS "CoworkerReminder_of" ON "CoworkerReminder" ("organizationId", "userId", "status");
+CREATE INDEX IF NOT EXISTS "CoworkerCue_of" ON "CoworkerCue" ("organizationId", "userId", "status");
 -- Once in each job, not at every message.
-CREATE TABLE IF NOT EXISTS "CoworkerReminderTold" (
+CREATE TABLE IF NOT EXISTS "CoworkerCueTold" (
   "organizationId" text        NOT NULL,
-  "reminderId"     text        NOT NULL REFERENCES "CoworkerReminder" ("id") ON DELETE CASCADE,
+  "reminderId"     text        NOT NULL REFERENCES "CoworkerCue" ("id") ON DELETE CASCADE,
   "jobId"          text        NOT NULL REFERENCES "CoworkerJob" ("id") ON DELETE CASCADE,
   "at"             timestamptz NOT NULL,
   PRIMARY KEY ("reminderId", "jobId")

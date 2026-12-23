@@ -35,8 +35,9 @@ export async function wipeStored(q: Query, orgId: string, jobId: string, m: Mark
     const next = [text(l.name, m.own), form(l.result, m.own, 'stored')] as const
     if (!same(next, [l.name, l.result])) await q(`UPDATE "CoworkerLookOver" SET "name" = $2, "result" = $3::jsonb WHERE "id" = $1`, l.id, next[0], json(next[1]))
   }
-  if (await made(q, 'CoworkerTable')) for (const t of await q<{ id: string; name: string; columns: unknown; rows: unknown; notes: string[] }>(`SELECT "id","name","columns","rows","notes" FROM "CoworkerTable" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
-    const next = { name: text(t.name, m.read), columns: form(t.columns, m.read, 'stored'), rows: form(t.rows, m.read, 'loose'), notes: form(t.notes, m.read, 'stored') as string[] }
+  // A row starts with its number in the file. That is a place, not something that was said, and it is read again as one.
+  if (await made(q, 'CoworkerTable')) for (const t of await q<{ id: string; name: string; columns: unknown; rows: unknown[][]; notes: string[] }>(`SELECT "id","name","columns","rows","notes" FROM "CoworkerTable" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
+    const next = { name: text(t.name, m.read), columns: form(t.columns, m.read, 'stored'), rows: t.rows.map(([at, ...cells]) => [at, ...(form(cells, m.read, 'loose') as unknown[])]), notes: form(t.notes, m.read, 'stored') as string[] }
     if (!same(next, { name: t.name, columns: t.columns, rows: t.rows, notes: t.notes })) await q(`UPDATE "CoworkerTable" SET "name" = $2, "columns" = $3::jsonb, "rows" = $4::jsonb, "notes" = $5::text[] WHERE "id" = $1`, t.id, next.name, json(next.columns), json(next.rows), next.notes)
   }
   // Read as a whole row: this column comes with the voice part.
@@ -86,7 +87,8 @@ export async function alsoWipeLooks(q: Query, orgId: string, jobId: string): Pro
 export interface Letters { /** As they were typed. */ raw: readonly string[]; /** Names and numbers among them: one is enough. */ telling: readonly string[]; /** Of the others, so many must stand there: a web page says "paint" for many reasons. */ need: number }
 /** Which of the person's jobs may hold it beside what they typed and got as an answer. Each is then judged by its sentences. */
 export async function storedIn(q: Query, who: Who, l: Letters): Promise<string[]> {
-  const has = (text: string): string => `((SELECT count(*) FROM unnest($3::text[]) w WHERE strpos(lower(${text}), w) > 0) >= $5::int OR EXISTS (SELECT 1 FROM unnest($4::text[]) w WHERE strpos(lower(${text}), w) > 0))`
+  // The text is made small once, not once for each word: a page can be a million letters.
+  const has = (text: string): string => `(SELECT count(*) >= $5::int OR COALESCE(bool_or(w = ANY($4::text[])), false) FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
   const tables = (await made(q, 'CoworkerTable')) ? `UNION SELECT t."jobId" FROM "CoworkerTable" t JOIN "CoworkerJob" j ON j."id" = t."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE t."organizationId" = $1 AND ${has(`concat_ws(' ', t."name", t."columns"::text, t."rows"::text, t."notes"::text)`)}` : ''
   return (await q<{ id: string }>(
     `SELECT p."jobId" AS id FROM "CoworkerKeptPage" p WHERE p."organizationId" = $1 AND p."userId" = $2 AND ${has(`concat_ws(' ', p."asked", p."address", p."title", p."text", p."links"::text, p."notes"::text)`)}

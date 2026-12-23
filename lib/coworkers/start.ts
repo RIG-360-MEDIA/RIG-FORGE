@@ -64,7 +64,9 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
     id, who.orgId, who.userId, input.coworkerId, goal, input.modelId, now.toISOString(), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public')), JOB_STEPS,
     input.projectId ?? null, input.turn?.scheduleId ?? null, input.turn?.dueAt.toISOString() ?? null, skill?.id ?? (shown && `shown:${shown.id}`), skill ? `${skill.name}\n${skill.steps}` : shown && `In ${shown.place}:\n${shown.steps.map((s, i) => `${i + 1}. ${stepWords(s)}`).join('\n')}`, skill?.fromOutside ?? shown !== null, input.planFirst ? 'asked' : null, strong, firstWords(goal),
   )
-  if (input.parts !== undefined) await q(`UPDATE "CoworkerJob" SET "goalParts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, JSON.stringify(partsOf(input.goal, input.parts)))
+  // Only what comes from the page was typed by the person now. The first words of a repeating job, a watch or a call were put together by Forge.
+  const parts = input.by || input.turn ? partsOf(goal, [{ from: 0, to: goal.length, how: 'link' }]) : input.parts === undefined ? undefined : partsOf(input.goal, input.parts)
+  if (parts !== undefined) await q(`UPDATE "CoworkerJob" SET "goalParts" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, JSON.stringify(parts))
   if (!(await attach(q, who, id, null, files))) return { ok: false, why: 'files-not-found' }
   await rememberKnown(q, who.orgId, id, typedAddresses(goal))
   await appendRecord(q, { orgId: who.orgId, event: input.by ? `job-started-by-${input.by}` : input.turn ? 'job-started-by-schedule' : 'job-started', jobId: id, actorId: who.userId, summary: goal }, now)
