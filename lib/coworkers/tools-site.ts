@@ -5,7 +5,7 @@
  */
 import { z } from 'zod'
 
-import { FILE_PART, PAGE_GIVES, seen, SiteAnswers } from './browser-answers'
+import { FILE_PART, PAGE_GIVES, seen, SiteAnswers, wholeText } from './browser-answers'
 import { inside, named, PAGE, whereOf, type BrowserHands } from './browser-hands'
 import { keptRecipes } from './browser-recipes'
 import { siteOf } from './browser-steps'
@@ -58,7 +58,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         },
       }),
       look: defineAction({
-        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, from: z.number().int().min(0).max(1_000_000).optional().describe('Read on from here: the number "next"') }),
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, from: z.number().int().min(0).max(1_000_000).optional().describe('Read on from here: the number "next", or the number before a heading') }),
         describe: 'Look at the open page again, or read its next part. After the person used the browser, always look first.',
         summary: (a) => `Look at the page${a.from ? ` from ${a.from}` : ' again'}`,
         run: async (a, ctx) => see.go(ctx, whereOf(a.page), 'site.look', { ...(a.from ? { page: inside(a.page), from: a.from } : {}), ...(await see.back(ctx)) }),
@@ -82,7 +82,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
             r.sendsWhileTyping ? 'The page tried to save while you typed. That was stopped.' : null,
             r.changed ? 'The page changed after typing: use the new numbers.' : null,
           ].filter((x) => x !== null)
-          return { result: { page: named(where, r.page), typed: r.typed, wrong: r.wrong, notes, ...(r.changed ? { text: r.text ?? '', next: r.next ?? null } : {}) }, label: where === 'own' && !personal ? 'work' : 'private', outsideText: true }
+          return { result: { page: named(where, r.page), typed: r.typed, wrong: r.wrong, notes, ...(r.changed ? { text: wholeText({ text: r.text ?? '', next: r.next ?? null, end: r.end, headings: r.headings, more: r.more }), next: r.next ?? null } : {}) }, label: where === 'own' && !personal ? 'work' : 'private', outsideText: true }
         },
       }),
       search: defineAction({

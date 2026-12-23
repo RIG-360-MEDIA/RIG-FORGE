@@ -172,10 +172,10 @@ export function readSite(first, maxText, maxItems) {
   }
   if (document.body) walk(document.body)
   f.tables = tables
-  const text = out.join('').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, maxText)
+  const text = out.join('').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   const hiddenFields = [...document.querySelectorAll('input[type=hidden]')].map((e) => e.name || e.id || '?')
   return {
-    address: location.href, title: clean(document.title, 200), text, items, links, tables: tables.length, rows, hiddenText, tooMany, hiddenFields,
+    address: location.href, title: clean(document.title, 200), text: text.slice(0, maxText), tooLong: text.length > maxText || out.length > 60_000, items, links, tables: tables.length, rows, hiddenText, tooMany, hiddenFields,
     password: items.some((i) => i.kind === 'field' && i.secret && f.items.get(i.n).type === 'password'),
     code: items.some((i) => i.kind === 'field' && i.secret && f.items.get(i.n).type !== 'password'),
     robot: !!document.querySelector('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,.cf-turnstile'),

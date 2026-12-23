@@ -110,6 +110,10 @@ export async function startPortal(address: string): Promise<Portal> {
       if (u.pathname === '/toobig') return void res.writeHead(200, { 'content-type': 'application/zip' }).end(Buffer.alloc(22 * 1024 * 1024))
       if (u.pathname === '/slow') return void setTimeout(() => page(shell(user, 'Slow', '<p>Slow words</p>')), 4_000)
       if (u.pathname === '/never') return
+      if (u.pathname === '/fault') {
+        const rich = u.searchParams.has('rich') ? `<p>${'Read this page about our work. '.repeat(40)}</p><a href="/tenders">All tenders</a>` : u.searchParams.has('robot') ? '<div class="g-recaptcha">I am not a robot</div>' : ''
+        return void res.writeHead(Number(u.searchParams.get('code'))).end(`<!doctype html><title>Fault</title><h1>Fault ${u.searchParams.get('code')}</h1><p>We are sorry.</p>${rich}`)
+      }
       if (u.pathname === '/hop') return go(u.searchParams.get('to') ?? '/')
       if (u.pathname === '/login') return page(shell(user, 'Sign in', '<form method=post action="/login"><label>User name <input name=user></label><label>Password <input type=password name=password></label><button>Sign in</button></form>'))
       if (u.pathname === '/otp') return page(shell(user, 'Code', '<form method=post action="/otp"><label>One time code from your phone <input name=otp autocomplete=one-time-code></label><button>Check</button></form>'))

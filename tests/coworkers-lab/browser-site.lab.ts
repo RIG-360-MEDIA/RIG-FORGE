@@ -335,6 +335,35 @@ test('a slow page, a page that never answers, a huge one and one that never rest
   assert.match((await w.open('/tenders')).text, /T-100/, 'and it goes on afterwards')
 })
 
+test('a fault of the site is never read as the page: bare ones fail, useful ones are shown, and after a press there is a way back', { timeout: 240_000 }, async () => {
+  const w = worker()
+  const why = async (path: string): Promise<string> => { const r = await w.raw('open', { address: path.startsWith('http') ? path : `http://tender.localhost:${portal.port}${path}` }); return r.status === 'done' ? 'done' : (r.result as { why: string }).why }
+  for (const [path, want] of [['/fault?code=503', 'answered-503'], ['/fault?code=404', 'page-not-there'], ['/fault?code=403', 'page-refused-us'], [`http://nobody.localhost:${portal.port}/`, 'no-such-site'], ['http://tender.localhost:65001/', 'page-not-reached'], ['/never', 'page-too-slow'], ['/tenders', 'done']] as const) assert.equal(await why(path), want, path)
+  // What came late from the slow page did not take the place of the next one.
+  assert.match((await w.go('look')).text, /Road repair 1/)
+  const rich = await w.open('/fault?code=404&rich') as Page & { fault?: string }
+  assert.deepEqual([rich.fault, /All tenders/.test(rich.text)], ['page-not-there', true])
+  const robot = await w.open('/fault?code=403&robot') as Page & { fault?: string }
+  assert.deepEqual([robot.robot, /not a robot/.test(robot.text)], [true, true])
+  portal.setPage('/links', '<h1>Links</h1><a href="/fault?code=502">Broken one</a> <a href="http://nobody.localhost/x">Gone one</a>')
+  for (const [name, fault, text] of [['Broken one', 'answered-502', /Fault 502/], ['Gone one', 'no-such-site', /^$/]] as const) {
+    await w.open('/links')
+    const p = await w.press(name) as Page & { fault?: string }
+    assert.equal(p.fault, fault)
+    assert.match(p.text, text)
+    assert.match((await w.go('back')).text, /# Links/)
+  }
+  // A person's yes, and then a fault: sent all the same, never "nothing was done".
+  portal.setPage('/f', '<form method=post action="/fault?code=500"><label>Name <input name=name></label><button>Send</button></form>')
+  await w.open('/f')
+  await w.type({ Name: 'Asha' })
+  assert.equal((await w.press('Send')).page.length > 0, true)
+  portal.changes.length = 0
+  const sent = await w.send(await w.ready('Send')) as Page & { sent?: boolean }
+  assert.equal(sent.sent, true)
+  assert.equal(portal.changes.length, 1)
+})
+
 test('every odd page can be opened and read without the site hearing anything but reading', { timeout: 300_000 }, async () => {
   const w = worker('ravi')
   portal.changes.length = 0

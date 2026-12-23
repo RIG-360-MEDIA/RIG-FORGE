@@ -5,6 +5,7 @@
  */
 import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
 import * as guard from './guard.js'
+import { partOf } from './excerpt.js'
 import { readSite, readTable, restOf } from './page-code.js'
 
 const MAX_TEXT = 200_000
@@ -69,7 +70,7 @@ const pageName = () => `p${[...crypto.getRandomValues(new Uint8Array(4))].map((b
 async function readAll(s) {
   const frames = (await guard.framesOf(s.tab)).filter((f, i) => i === 0 || /^https?:|^about:srcdoc/.test(f.url))
   const items = new Map(), parts = [], links = []
-  const sum = { rows: 0, tables: 0, password: false, code: false, robot: false, hiddenText: false, tooMany: false }
+  const sum = { rows: 0, tables: 0, password: false, code: false, robot: false, hiddenText: false, tooMany: false, tooLong: false }
   let head = null
   s.tableFrames = []
   const hiddenFields = []
@@ -85,16 +86,15 @@ async function readAll(s) {
     links.push(...r.links)
     hiddenFields.push(...r.hiddenFields)
     sum.rows += r.rows; sum.tables += r.tables
-    for (const k of ['password', 'code', 'robot', 'hiddenText', 'tooMany']) sum[k] ||= r[k]
+    for (const k of ['password', 'code', 'robot', 'hiddenText', 'tooMany', 'tooLong']) sum[k] ||= r[k]
   }
+  if (parts.join('\n').length > MAX_TEXT) sum.tooLong = true
   Object.assign(s, { items, text: parts.join('\n').slice(0, MAX_TEXT), address: head.address, title: head.title, sum, links: [...new Set(links)].slice(0, 400), hiddenFields })
 }
 
 /** What the coworker gets: the page as text with numbers, from one place on. */
 function show(s, from = 0, most = 12_000) {
-  let end = Math.min(s.text.length, from + most)
-  if (end < s.text.length) { const cut = s.text.lastIndexOf('\n', end); if (cut > from + most / 2) end = cut + 1 }
-  return { page: s.page, address: s.address, title: s.title, text: s.text.slice(from, end), next: end < s.text.length ? end : null, size: s.text.length, links: s.links, ...s.sum }
+  return { page: s.page, address: s.address, title: s.title, ...partOf(s.text, from, most), size: s.text.length, links: s.links, ...s.sum }
 }
 
 /** Takes a cookie box out of the way. What "reject" tries to send is stopped by the guard, like everything else. */
@@ -121,7 +121,21 @@ async function look(s, most, extra = {}) {
   await readAll(s)
   s.page = pageName()
   s.stopped = null
-  return { ...show(s, 0, most), ...news(s), ...box, ...extra }
+  return { ...show(s, 0, most), ...news(s), ...box, ...faultOf(s), ...extra }
+}
+
+/**
+ * The site had a fault, refused us or did not answer. `bare`: nothing on the page is of use. A robot check, a sign-in or a
+ * page with real content is shown all the same.
+ */
+function faultOf(s) {
+  const a = guard.answerOf(s.tab)
+  if (!a) return {}
+  // Chrome's own page about the fault is not the site's.
+  if (a.why) return { fault: a.why, bare: true, ...(a.why === 'page-too-slow' ? {} : { text: '', next: null, end: undefined }) }
+  if (a.status < 400) return {}
+  const fault = a.status === 404 || a.status === 410 ? 'page-not-there' : [401, 403, 429].includes(a.status) ? 'page-refused-us' : a.status >= 500 ? `answered-${a.status}` : 'page-broken'
+  return { fault, bare: s.text.length < 600 && !s.sum.robot && ![...s.items.values()].some((i) => i.kind === 'field') }
 }
 
 /** Files, messages and windows that came by. File bytes stay here until they are fetched part by part. */
@@ -161,7 +175,12 @@ export async function openSite({ job, address, most, done }) {
     s = { tab: await guard.openNew(address, true), files: new Map(), used: Date.now(), held: 0 }
     jobs.set(job, s)
   }
-  return look(s, most)
+  const out = await look(s, most)
+  if (out.fault && out.bare && out.files.length === 0) {
+    if (out.fault === 'page-too-slow') await guard.stopLoading(s.tab).catch(() => {})
+    throw stop(out.fault)
+  }
+  return out
 }
 
 export async function lookSite({ job, page, from = 0, most, done }) {
@@ -240,7 +259,7 @@ async function after(s, item, tries, most) {
   const more = next ? news(s) : { files: [], said: [], opened: [] }
   const kept = keepFiles(s, n.files)
   const all = [...tries, ...n.blocked].filter((t, i, l) => l.indexOf(t) === i)
-  const out = { ...show(s, 0, most), ...box, files: [...kept, ...more.files], said: [...n.said, ...more.said], opened: next ? [next] : [], moved: s.address !== before.address || s.text !== before.text }
+  const out = { ...show(s, 0, most), ...box, files: [...kept, ...more.files], said: [...n.said, ...more.said], opened: next ? [next] : [], moved: s.address !== before.address || s.text !== before.text, ...faultOf(s) }
   const wanted = status.state === 'sealed' ? all : all.filter(changes)
   if (wanted.length === 0 || s.address !== before.address) return { ...out, quietly: wanted.length }
   const { one, many } = mainTry(wanted, s.address)

@@ -20,7 +20,8 @@ export async function seenBefore(q: Query, of: Of, address: string): Promise<{ s
 /** `same`, the lines that are new, or null when there is no short way to say it. Numbers in front of buttons do not count as new. */
 export function compare(before: string, now: string): 'same' | string[] | null {
   if (before === now) return 'same'
-  const plain = (l: string): string => l.replace(/\[\d+( button)?\]/g, '[]').replace(/\s+/g, ' ').trim()
+  // Neither do the places of headings: one new line at the top moves them all.
+  const plain = (l: string): string => l.replace(/^- from \d+: /, '- from : ').replace(/^\[… \d+ characters/, '[… characters').replace(/\[\d+( button)?\]/g, '[]').replace(/\s+/g, ' ').trim()
   const had = new Map<string, number>()
   for (const l of before.split('\n')) had.set(plain(l), (had.get(plain(l)) ?? 0) + 1)
   const lines = now.split('\n').filter((l) => plain(l) !== '')

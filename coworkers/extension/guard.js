@@ -9,6 +9,7 @@
  */
 import { isNever } from './never.js'
 import { keeper } from './page-code.js'
+import { answered, answerIn, attempt, changedFields, fileName, preflightYes } from './requests.js'
 import { baseRules, DEAD_END, handsRule, ids, releaseRule, restoreSlot, sealRules, slotOf, workerRules } from './rules.js'
 import { POSTAL, SECRET_AUTOCOMPLETE, SECRET_WORDS } from './secret.js'
 
@@ -118,6 +119,8 @@ async function attach(tabId, host) {
   await send(tabId, 'Runtime.enable')
   await earlyConnections(false)
   await watch(tabId)
+  // It keeps this name on every page. While a page load waits for us nobody could be asked for it.
+  tabs.get(tabId).mainFrame = (await send(tabId, 'Page.getFrameTree')).frameTree.frame.id
 }
 
 /** Hands the tab back to the person: rules off. Refused while unapproved text is on the page. */
@@ -356,10 +359,17 @@ export async function open(tabId, url, forPerson = false) {
   t.hosts = [host]
   await rules({ removeRuleIds: ids.all(tabId), addRules: baseRules(tabId, [host]) })
   await save()
+  t.answer = null
   const loaded = nextLoad(tabId)
-  await send(tabId, 'Page.navigate', { url })
-  await loaded
+  // This call itself waits for the site, so it may not hold us up longer than the load may take.
+  const went = send(tabId, 'Page.navigate', { url }).then((r) => { if (r.errorText) t.answer = answered(r.errorText, t.answer) }, () => {})
+  await Promise.race([went.then(() => loaded), loaded])
 }
+
+/** What the site answered when this page was asked for: { status } or { why } when no page came. Null: not known. */
+export const answerOf = (tabId) => tabs.get(tabId)?.answer ?? null
+/** A page that comes too late would take the place of the one the coworker works on. */
+export const stopLoading = (tabId) => send(tabId, 'Page.stopLoading')
 
 export function status(tabId) {
   const t = tabs.get(tabId)
@@ -388,6 +398,7 @@ export async function back(tabId) {
   const to = entries.slice(0, currentIndex).reverse().find((e) => /^https?:/.test(e.url) && e.url !== entries[currentIndex].url)
   if (!to) return false
   if (isNever(to.url)) throw stopWith('page-not-allowed')
+  t.answer = null
   const loaded = nextLoad(tabId, 8_000)
   await send(tabId, 'Page.navigateToHistoryEntry', { entryId: to.id })
   await loaded
@@ -396,50 +407,15 @@ export async function back(tabId) {
 
 // ---- requests ----
 
-/** The request's content as text. Attached files appear by name only: Chrome does not hand over their bytes. */
-function bodyOf(request) {
-  const entries = request.postDataEntries
-  if (!entries) return request.postData ?? ''
-  return entries.map((e) => (e.bytes ? new TextDecoder().decode(Uint8Array.from(atob(e.bytes), (c) => c.charCodeAt(0))) : '[file]')).join('')
-}
-
-/**
- * [name, value] for every field in order, repeats included. Null when any part cannot be read with certainty:
- * then only exactly the same content may go out.
- */
-function fieldsOf(body) {
-  const boundary = /^--([^\r\n]+)\r?\n/.exec(body)?.[1]
-  if (boundary) {
-    const parts = body.split(`--${boundary}`)
-    if (parts[0] !== '' || !/^--\s*$/.test(parts.at(-1))) return null
-    const out = parts.slice(1, -1).map((part) => /^\r?\nContent-Disposition: form-data; name="([^"\r\n]*)"([\s\S]*)$/i.exec(part)?.slice(1, 3))
-    return out.every(Boolean) ? out : null
-  }
-  if (/^[^=&\s{}]+=[^&]*(&[^=&]+=[^&]*)*$/.test(body)) return [...new URLSearchParams(body)]
-  return null
-}
-
-function changedFields(before, after) {
-  if (before === after) return []
-  // A form with files gets a new random divider each time, which is not a change.
-  const a = fieldsOf(before)
-  const b = fieldsOf(after)
-  if (!a || !b || a.length !== b.length) return ['(content)']
-  return a.flatMap(([name, value], i) => (b[i][0] !== name ? ['(content)'] : b[i][1] !== value ? [name] : []))
-}
-
-/** The attempt as the page made it, even when Chrome already turned it to the dead end. */
-function attempt(p) {
-  const { method, url, urlFragment = '' } = p.request
-  const turned = url.startsWith(DEAD_END)
-  return { method, url: turned ? urlFragment.slice(1) : url, turned, type: p.resourceType, body: bodyOf(p.request) }
-}
-
 async function onPaused(at, p) {
   const { tabId } = at
   const t = tabs.get(tabId)
+  const main = t && !at.sessionId && p.resourceType === 'Document' && !p.request.url.startsWith(DEAD_END) && p.frameId === t.mainFrame
+  if (main && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer)
+  // From here until the site answers, no new page has come.
+  const go = () => { if (main) t.answer = { why: 'page-too-slow' }; return send(at, 'Fetch.continueRequest', { requestId: p.requestId }) }
   if (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined) { await onAnswer(at, p, t); return }
-  if (t?.state === 'hands') { await send(at, 'Fetch.continueRequest', { requestId: p.requestId }); return }
+  if (t?.state === 'hands') { await go(); return }
   const a = attempt(p)
   const r = t?.release
   if (r && !r.used && !a.turned && a.method === r.method && a.url === r.url) {
@@ -453,7 +429,7 @@ async function onPaused(at, p) {
     }
     // The way out closes before the request goes; the page may load its answer, so the full stop ends too.
     await rules({ removeRuleIds: ids.release(tabId).concat(ids.seal(tabId)) })
-    await send(at, 'Fetch.continueRequest', { requestId: p.requestId })
+    await go()
     r.resolve({ sent: true, method: a.method, url: a.url })
     return
   }
@@ -467,12 +443,12 @@ async function onPaused(at, p) {
   if (t && t.state === 'free' && !a.turned && !changes) {
     // A site shown in a frame may start its own background helper: shut that before its first script runs.
     if (p.resourceType === 'Document') await noteHost(tabId, a.url)
-    await send(at, 'Fetch.continueRequest', { requestId: p.requestId })
+    await go()
     return
   }
   // Just after a yes the answer page may load, before `release` has finished; the full stop is already off.
   if (r?.used && !a.turned && !changes) {
-    await send(at, 'Fetch.continueRequest', { requestId: p.requestId })
+    await go()
     return
   }
   if (t) t.blocked.push({ method: a.method, url: a.url, type: a.type, body: a.body })
@@ -507,15 +483,6 @@ async function onAnswer(at, p, t) {
   await send(at, 'Fetch.failRequest', { requestId: p.requestId, errorReason: 'Aborted' })
 }
 
-function fileName(disposition, url) {
-  const star = /filename\*\s*=\s*(?:utf-8|iso-8859-1)?''([^;]+)/i.exec(disposition)?.[1]
-  const named = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition)
-  let name = named?.[1] ?? named?.[2]?.trim() ?? ''
-  try { name = star ? decodeURIComponent(star) : new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(name, (c) => c.charCodeAt(0))) } catch { /* keep it as it is */ }
-  if (!name) { try { name = decodeURIComponent(new URL(url).pathname.split('/').pop()) } catch { name = '' } }
-  return (name || 'file').slice(0, 200)
-}
-
 /** Every site shown in the tab gets the always-on rules for background helpers too. */
 async function noteHost(tabId, url) {
   const t = tabs.get(tabId)
@@ -526,14 +493,6 @@ async function noteHost(tabId, url) {
   t.hosts = [...hosts]
   await rules({ removeRuleIds: ids.workers(tabId), addRules: workerRules(tabId, t.hosts) })
   await save()
-}
-
-function preflightYes(headers) {
-  const asked = (name) => Object.entries(headers).find(([n]) => n.toLowerCase() === name)?.[1] ?? ''
-  return [
-    ['access-control-allow-origin', asked('origin') || 'null'], ['access-control-allow-credentials', 'true'],
-    ['access-control-allow-methods', asked('access-control-request-method')], ['access-control-allow-headers', asked('access-control-request-headers')],
-  ].filter(([, value]) => value !== '').map(([name, value]) => ({ name, value }))
 }
 
 async function stop(at, p) {

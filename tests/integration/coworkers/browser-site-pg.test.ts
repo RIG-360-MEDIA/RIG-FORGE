@@ -173,6 +173,22 @@ test('without an own browser it says so, and nothing is guessed', { skip, timeou
   assert.equal(whyOf(await w.ask('open', { address: at('/') })), 'own-browser-not-set-up')
 })
 
+test('a site that fails: the coworker is told what kind of fault it was, in the words every tool uses', { skip, timeout: 240_000 }, async () => {
+  const w = await worker()
+  const why = async (path: string): Promise<string> => { const a = await w.ask('open', { address: path.startsWith('http') ? path : at(path) }); return a.status === 'done' ? 'done' : whyOf(a) }
+  assert.equal(await why('/fault?code=503'), 'answered-503')
+  assert.equal(await why('/fault?code=500'), 'answered-500')
+  assert.equal(await why('/fault?code=404'), 'page-not-there')
+  assert.equal(await why('/fault?code=403'), 'page-refused-us')
+  assert.equal(await why('/fault?code=429'), 'page-refused-us')
+  assert.equal(await why('/fault?code=418'), 'page-broken')
+  assert.equal(await why(`http://nobody.localhost:${portal.port}/`), 'no-such-site')
+  assert.equal(await why('http://tender.localhost:65001/'), 'page-not-reached')
+  assert.equal(await why('/never'), 'page-too-slow')
+  // It works again afterwards, and what came was the page itself.
+  assert.match((await w.open('/tenders')).text, /Road repair 1/)
+})
+
 test('the same page again is one line, and a page that changed a little begins with what is new', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
   const list = (extra: string): string => `<h1>Tenders of the week</h1>${Array.from({ length: 30 }, (_, i) => `<p><a href="/tender/T-${100 + i}">Work number ${i}</a></p>`).join('')}${extra}`
@@ -189,12 +205,17 @@ test('the same page again is one line, and a page that changed a little begins w
   assert.deepEqual(more.newSince, { step: 't1c0', lines: ['New today: Bridge over the canal'] })
   assert.match(more.text, /Work number 29[^]*Bridge over the canal/)
   assert.ok(JSON.stringify(more).indexOf('newSince') < JSON.stringify(more).indexOf('"text"'), 'what is new comes first')
-  // A long page of which only the first part was shown: nothing is claimed about the rest.
-  const long = (end: string): string => `<h1>Long</h1>${'<p>The same words in every line of this long page.</p>'.repeat(1_200)}<p>${end}</p>`
-  portal.setPage('/long', long('old end'))
-  await w.open('/long')
-  portal.setPage('/long', long('new end'))
+  // A long page of which the middle was not shown: nothing is claimed about the middle, and a new end is seen.
+  const long = (middle: string, end: string): string => { const same = '<p>The same words in every line of this long page.</p>'.repeat(600); return `<h1>Long</h1>${same}<h2>Rates</h2><p>${middle}</p>${same}<p>${end}</p>` }
+  portal.setPage('/long', long('old rate', 'old end'))
+  const whole = await w.open('/long')
+  const rates = /- from (\d+): Rates\n/.exec(whole.text)!
+  assert.match(whole.text, /old end$/)
+  assert.match((await w.good('look', { page: whole.page, from: Number(rates[1]) })).text, /^## Rates\nold rate/)
+  portal.setPage('/long', long('new rate', 'old end'))
   assert.match((await w.open('/long')).text, /the rest was not compared/)
+  portal.setPage('/long', long('new rate', 'new end'))
+  assert.deepEqual((await w.open('/long')).newSince!.lines, ['new end'])
   portal.setPage('/week', '<h1>Something else</h1><p>All new words here</p>')
   const other = await w.open('/week')
   assert.deepEqual([other.newSince, other.sameAs], [undefined, undefined])

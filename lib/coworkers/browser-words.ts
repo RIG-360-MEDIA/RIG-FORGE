@@ -1,3 +1,12 @@
+/** The page came with a fault, or did not come. After a send this is the most important line of all. */
+export function faultNote(fault: string, sent: boolean): string {
+  if (sent) return `It was sent, but the site answered with a fault (${fault}). It may not have taken it. Look on the site whether it is there before you say so, and do not send it again.`
+  if (fault === 'page-too-slow') return 'The next page has not come. Look again with site__look, or go back with site__back.'
+  if (fault === 'page-not-there') return 'The site says that this page is not there. Go back with site__back, or look for it another way.'
+  if (fault === 'page-refused-us') return 'The site did not let this browser in. Do not try it again and again. Go back with site__back, or ask the person.'
+  return `This is not the page you wanted: the site did not answer properly (${fault}). Go back with site__back, or try later.`
+}
+
 /** What a coworker does next when something on a website did not work. Pure words, used by words.ts. */
 export const SITE_NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^(?:look-again|page-moved|another-name|no-such-number|no-such-field)/, 'The page is not as you last saw it, or the name is not exact. Look with site__look, then use the new page name, number and field name.'],
@@ -18,5 +27,6 @@ export const SITE_NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^use-attach/, 'Use site__attach for a file field.'],
   [/^no-such-choice/, 'Use one of the choices exactly as it is written there.'],
   [/^own-browser-not-set-up/, 'Forge has no browser of its own here. Open the page with browser "person".'],
+  [/^own-browser-used-too-much/, 'This browser has loaded more than it may. Open only what you need, and say what you could not see.'],
   [/^(?:own-browser|browsers-busy|took-too-long)/, 'The browser did not answer in time. Try once more, or go on without it and say so.'],
 ]
