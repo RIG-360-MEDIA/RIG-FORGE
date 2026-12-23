@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.agent import _amounts, Agent, Limits  # noqa: E402
+from forge_memory.answer.agent import _amounts, _asked_for, Agent, Limits  # noqa: E402
 from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place, Turn  # noqa: E402
 from forge_memory.read.ask import NoAnswer  # noqa: E402
@@ -763,3 +763,12 @@ def test_a_breakdown_is_never_told_as_not_found():
 
     got = chat(Script([[rules("North", "South")], [DONE]], BOTH, reads=dead))
     assert got.status == "no_model" and not got.parts and "not find" not in got.text.lower()
+
+
+FEE_ROWS = "Fees for towers\n| Work | Fee | When shared |\n|---|---|---|\n| Tower | 75,000 | 30,000 for each company |"
+
+
+def test_amounts_of_a_fee_table_count_without_a_sign():
+    page = hit(22, FEE_ROWS, paper="North Rules", of_place="North", file="fn", kind="table")
+    assert _asked_for("The fee is 75,000 and 30,000 for sharing", page) == {75000.0, 30000.0}
+    assert _asked_for("A plot of 75,000", hit(23, "Size of plots", paper="North Rules", of_place="North", file="fn")) == set()

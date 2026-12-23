@@ -21,10 +21,10 @@ from ..read.ask import Model, NoAnswer
 from ..search.found import Hit
 from ..search.shelf import MOST_PAGES, Heading, Paper
 from .check import LINK, Part, _figures, check
-from .measures import facts_of, meant, shorten_table, table_top, units_of, weight
+from .measures import bare_amounts, facts_of, meant, shorten_table, table_top, units_of, weight
 from .place import Place
 from .proof import proven
-from .sums import KINDS, UNIT_NAMES, CannotSum, calculate
+from .sums import KINDS, MONEY, UNIT_NAMES, CannotSum, calculate
 
 log = logging.getLogger("forge.agent")
 QUOTE, OPENED, STEP_WINDOW, FINAL_WINDOW = 420, 1800, 26000, 24000  # letters shown to the model
@@ -135,6 +135,11 @@ def _amounts(text: str) -> set[float]:
     """Sums of money that stand for themselves; a rate for every square metre is none."""
     found = {(m[1] or m[2]).replace(",", "").rstrip(".") for m in _AMOUNT.finditer(text)}
     return {float(figure) for figure in found if figure}
+
+
+def _asked_for(text: str, page: Hit) -> set[float]:
+    """Amounts of money in these words. In a table of fees they stand without a sign: there the table must speak of money."""
+    return _amounts(text) | (bare_amounts(text) if MONEY.search(f"{page.heading}\n{page.body}") else set())
 
 
 def _text(longest: int = 300) -> dict[str, Any]:
@@ -433,7 +438,7 @@ class _Run:
             return []
         summed = set().union(*(_amounts(hit.body) for hit in self.found.hits if hit.origin == "sum"))
         lacking = {amount: _clean(quote.text)[:160] for number, quotes in self.found.quotes.items() if self.found.hits[number - 1].origin != "sum"
-                   for quote in quotes for amount in _amounts(quote.words) & _amounts(quote.text) if amount not in self.total | summed}
+                   for quote in quotes for amount in _asked_for(quote.words, quote.source) & _asked_for(quote.text, quote.source) if amount not in self.total | summed}
         if not lacking:
             return []
         return ["done: not yet. The total leaves out these proven amounts: " + "; ".join(f"{amount:,.0f} ({words})" for amount, words in list(lacking.items())[:4])
@@ -616,7 +621,7 @@ class _Run:
         if call["kind"] == "total" and call.get("unit") == "rs":
             self.total = _amounts(" ".join(f"rs {given['value']}" for given in call["inputs"])) | _amounts(done.line)
         self.fed |= {f"[{given['source']}]" for given in call["inputs"] if given["source"]}
-        self.put_in |= {f"{float(given['value'].replace(',', '')):g}" for given in call["inputs"] if not given["source"] and re.fullmatch(r"[\d.,]+", given["value"])}
+        self.put_in |= {f"{float(given['value'].replace(',', '')):g}" for given in call["inputs"] if not given["source"] and re.fullmatch(r"\d[\d,]*(?:\.\d+)?", given["value"])}
         self.found.based_on[number] = self.found.pages_of(done.sources)
         self.trail.append(done.line)
         return f"RESULT sum:\n[{number}] {done.line}"

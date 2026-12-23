@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge chat</title>
+<style>
+  :root { --ink:#1d1f1c; --soft:#686c64; --line:#dcdcd4; --paper:#f6f5f0; --card:#fff; --mark:#b4491f; --mark-soft:#fbeee6; }
+  * { box-sizing:border-box }
+  body { margin:0; height:100vh; display:grid; grid-template-columns:minmax(0,1fr) 0; background:var(--paper); color:var(--ink);
+         font:16px/1.55 "Segoe UI", "Nirmala UI", system-ui, sans-serif; transition:grid-template-columns .2s }
+  body.open { grid-template-columns:minmax(0,1fr) minmax(0,46vw) }
+  main { display:flex; flex-direction:column; height:100vh; min-width:0 }
+  header { display:flex; gap:14px; align-items:center; padding:12px 24px; border-bottom:1px solid var(--line); flex-wrap:wrap }
+  header b { font-size:17px } header label { margin-left:auto; color:var(--soft); font-size:14px }
+  select, textarea, button { font:inherit; color:inherit }
+  select { padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); max-width:240px }
+  #talk { flex:1; overflow:auto; padding:24px }
+  .turn { max-width:820px; margin:0 auto 30px }
+  .asked { background:#e9e8df; border-radius:10px; padding:10px 14px; margin-left:auto; width:fit-content; max-width:85%; white-space:pre-wrap }
+  .answer { margin-top:14px; white-space:pre-wrap; overflow-wrap:anywhere }
+  .steps { margin-top:12px; color:var(--soft); font-size:14px } .steps div { padding:2px 0 }
+  .proof { margin-top:14px; display:grid; gap:8px }
+  .proof button { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; cursor:pointer }
+  .proof button:hover, .proof button:focus-visible { border-color:var(--mark); outline:none }
+  .proof small { display:block; color:var(--mark); font-weight:600 } .proof q { color:var(--soft); font-size:14px; quotes:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+  .note { margin-top:12px; font-size:13.5px; color:var(--soft) } .warn { margin-top:12px; font-size:14px; background:var(--mark-soft); border-radius:8px; padding:8px 12px }
+  form { border-top:1px solid var(--line); padding:14px 24px 18px; background:var(--paper) }
+  form > div { max-width:820px; margin:0 auto; display:flex; gap:10px; align-items:flex-end }
+  textarea { flex:1; resize:none; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--card); max-height:180px }
+  form button { padding:10px 18px; border:0; border-radius:10px; background:var(--ink); color:#fff; cursor:pointer } form button:disabled { opacity:.4; cursor:default }
+  aside { overflow:auto; background:#e4e3da; height:100vh; min-width:0 } body:not(.open) aside { visibility:hidden }
+  aside header { position:sticky; top:0; background:#e4e3da; z-index:1; font-size:14px } aside header button { margin-left:auto; border:1px solid var(--line); background:var(--card); border-radius:6px; padding:4px 10px; cursor:pointer }
+  #sheet { position:relative; margin:16px } #sheet img { width:100%; display:block; background:#fff }
+  .spot { position:absolute; background:rgba(255,196,0,.28); outline:2px solid rgba(180,73,31,.7); pointer-events:none }
+  @media (max-width:900px) { body.open { grid-template-columns:0 100vw } body.open main { visibility:hidden } }
+</style>
+</head>
+<body>
+<main>
+  <header><b>Forge chat</b><span style="color:var(--soft);font-size:14px">test version</span>
+    <label>I work in <select id="place"><option value="">not said</option></select></label></header>
+  <div id="talk" aria-live="polite"></div>
+  <form><div><textarea id="q" rows="1" placeholder="Ask in English, Hindi or Hinglish" aria-label="Your question"></textarea><button>Ask</button></div></form>
+</main>
+<aside aria-label="The page behind the answer"><header><span id="which"></span><button type="button" id="shut">Close</button></header><div id="sheet"></div></aside>
+<script>
+const $ = (id) => document.getElementById(id), talk = $('talk'), before = []
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+const states = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal']
+states.forEach((s) => $('place').append(new Option(s, s)))
+const send = async (path, body) => { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); if (!r.ok) throw new Error(r.status === 429 ? 'Too many questions right now. Please try again in a moment.' : 'Something is not working right now. Please try again.'); return r.json() }
+
+function show(source) {
+  document.body.classList.add('open'); $('which').textContent = `${source.paper}, page ${source.page}`
+  const sheet = $('sheet'), img = new Image(); sheet.replaceChildren(el('div', 'note', 'Opening the page …'))
+  img.alt = $('which').textContent; img.onerror = () => sheet.replaceChildren(el('div', 'note', 'This page could not be opened.'))
+  img.onload = () => {
+    sheet.replaceChildren(img); const w = img.naturalWidth, h = img.naturalHeight
+    if (Math.max(w, h) >= 2400) return  // drawn smaller than usual: the size of the page is not known here
+    const point = 72 / 150
+    for (const s of source.spots || []) {
+      if (s.page !== source.page || !s.box) continue
+      const [l, a, r, b] = s.box.map(Number), low = Math.min(a, b), high = Math.max(a, b), box = el('div', 'spot')
+      Object.assign(box.style, { left: `${l / (w * point) * 100}%`, width: `${(r - l) / (w * point) * 100}%`, top: `${(1 - high / (h * point)) * 100}%`, height: `${(high - low) / (h * point) * 100}%` })
+      sheet.append(box)
+    }
+    sheet.querySelector('.spot')?.scrollIntoView({ block: 'center' })
+  }
+  img.src = `page/${source.origin}/${source.piece}/${source.page}`
+}
+
+function answer(turn, reply) {
+  turn.append(el('div', 'answer', reply.text)); const seen = new Set(), proof = el('div', 'proof')
+  for (const part of reply.parts) for (const source of part.source.origin === 'sum' ? part.based_on : [part.source]) {
+    const key = `${source.piece}|${part.source.origin === 'sum' ? '' : part.words}`; if (seen.has(key) || !source.page) continue; seen.add(key)
+    const card = el('button'); card.type = 'button'; card.append(el('small', '', `${source.paper}, page ${source.page}${source.dated ? `, dated ${source.dated}` : ''}`))
+    if (part.source.origin !== 'sum') card.append(el('q', '', part.words))
+    card.onclick = () => show(source); proof.append(card)
+  }
+  if (proof.children.length) turn.append(proof)
+  for (const w of reply.warnings || []) turn.append(el('div', 'warn', w))
+  if (reply.note) turn.append(el('div', 'note', reply.note))
+}
+
+document.querySelector('form').onsubmit = async (event) => {
+  event.preventDefault(); const q = $('q').value.trim(), button = document.querySelector('form button'); if (!q || button.disabled) return
+  $('q').value = ''; button.disabled = true
+  const turn = el('div', 'turn'), steps = el('div', 'steps'), began = Date.now(); turn.append(el('div', 'asked', q), steps); talk.append(turn); talk.scrollTop = talk.scrollHeight
+  try {
+    const { ticket } = await send('ask', { question: q, place: $('place').value, before: before.slice(-4) })
+    for (let state; ;) {
+      state = await send(`look/${ticket}`)
+      if (state.state === 'done') { steps.remove(); answer(turn, state.reply); before.push({ question: q, answer: state.reply.text.slice(0, 8000) }); break }
+      if (state.state === 'failed') throw new Error('Something is not working right now. Please try again.')
+      steps.replaceChildren(...(state.steps || []).map((s) => el('div', '', s)), el('div', '', `${state.state === 'waiting' ? 'Waiting in line' : 'Looking in the papers'} … ${Math.round((Date.now() - began) / 1000)} s`))
+      await new Promise((r) => setTimeout(r, 1200))
+    }
+  } catch (problem) { steps.replaceChildren(el('div', 'warn', problem.message)) }
+  button.disabled = false; $('q').focus(); turn.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.querySelector('form').requestSubmit() } })
+$('q').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px` })
+$('shut').onclick = () => document.body.classList.remove('open')
+</script>
+</body>
+</html>

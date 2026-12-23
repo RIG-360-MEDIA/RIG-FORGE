@@ -499,8 +499,8 @@ class Answerer:
 
 
 def _name(paper: Hit | Draft) -> str:
-    title = paper.paper if isinstance(paper, Hit) else paper.title
-    return f"{title} ({paper.dated})" if paper.dated else title
+    title = (paper.paper if isinstance(paper, Hit) else paper.title).replace(": change of None", ": a change, day not known")
+    return f"{title} ({paper.dated})" if paper.dated and str(paper.dated) not in title else title
 
 
 def _with_places(parts: Sequence[Part]) -> list[Part]:

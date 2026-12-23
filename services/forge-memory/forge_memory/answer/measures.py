@@ -39,7 +39,17 @@ _ABOVE = re.compile(r"above|exceed|more\s+than|over|beyond|greater|से\s*(?:�
 
 
 def _value(text: str) -> float:
-    return float(re.sub(r",(?=\d{2,3}(?:\D|$))", "", text).replace(",", ".")) if text.count(".") < 2 else -1.0
+    """-1 for what is no single figure, as "1.2.3" or two figures with only a comma between them ("2.3,4.7")."""
+    try:
+        return float(re.sub(r",(?=\d{2,3}(?:\D|$))", "", text).replace(",", "."))
+    except ValueError:
+        return -1.0
+
+
+def bare_amounts(text: str) -> set[float]:
+    """Figures written like money (1,000 and more, with a comma) that stand without any unit, as in a table of fees."""
+    plain = text.translate(PLAIN)
+    return {value for start, end, value, unit in _measures(text) if not unit and value >= 1000 and "," in plain[start:end]}
 
 
 def _measures(text: str) -> list[tuple[int, int, float, str]]:

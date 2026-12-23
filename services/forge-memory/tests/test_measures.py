@@ -80,3 +80,18 @@ def test_a_long_table_keeps_the_rows_that_speak_of_the_thing_asked_for():
     ("plot on a 9 m road, building 12 m high", None)])
 def test_the_size_of_a_plot_from_its_sides(said, size):
     assert plot_from_sides(said) == size
+
+
+def test_no_way_of_writing_a_figure_breaks_the_reading():
+    import random
+
+    from forge_memory.answer.check import _figures
+    from forge_memory.answer.measures import bare_amounts, parse_range, shorten_table, units_of
+
+    dice = random.Random(7)
+    signs = ["2", "3", "7", "0", "10", "1,200", ",", ".", ", ", " m", " sq m", "-", " to ", "/", "Rs ", "%", "०", "५", " above ", "'", "x"]
+    texts = ["2.3,4.7", "1.2.3", "1.,2", ",.", "2,3,4.5.6 m", *("".join(dice.choices(signs, k=dice.randint(1, 9))) for _ in range(4000))]
+    for text in texts:
+        units_of(text), parse_range(text), bare_amounts(text), _figures(text)
+    table = "| Plot (sq m) | Gap |\n|---|---|\n" + "\n".join(f"| {text.replace('|', '')} | 2 |" for text in texts[:300])
+    shorten_table(table, 200, {"plot": 200.0}, "front gap")
