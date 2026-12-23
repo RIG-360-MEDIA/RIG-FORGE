@@ -37,7 +37,7 @@ export interface WalkResult { lines: LineResult[]; /** In the code of the page, 
 const ONE_IS_ENOUGH: ReadonlyArray<[RegExp, string]> = [
   [/css\.idea/, 'ideas for a first message: each only puts its words into the box'],
   [/css\.day/, 'the seven days of the week'],
-  [/onMate\(c\.id\)/, 'the coworkers at the left: each opens a new job with that one'],
+  [/title=\{c\.does\}/, 'the coworkers at the left: each opens a new job with that one'],
 ]
 /** In the page, but cannot come on the screen before the core gives it. */
 const NOT_YET: ReadonlyArray<[RegExp, string]> = [[/value=\{d\.endsOn\}/, LAST_DAY]]

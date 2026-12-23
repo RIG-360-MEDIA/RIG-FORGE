@@ -56,7 +56,7 @@ export const WORK: Scene = {
       return 'The list of doors is ready.'
     } },
     { key: 'Rowan Hall', answer: (a) => (a.did('plan.set') === 0 ? { use: [['plan.set', { steps: [{ what: 'Add up the doors' }], finishedWhen: ['The doors are added up'] }]] }
-      : /Which floor is it\?/.test(a.last) ? 'The ground floor.'
+      : /Which floor is it\?/.test(a.all) ? 'The ground floor.'
       : a.did('math.sum') === 0 ? { use: [['math.sum', { sums: ['4 + 5'] }]] } : a.did('plan.tick') === 0 ? { use: [['plan.tick', { step: 1, state: 'done' }]] }
       : { text: 'There are 9 doors.', use: [['job.finish', { state: 'done', proof: [{ line: 1, step: a.step('math.sum') }], ...(a.takes('job.finish', 'replies') ? { replies: ['Which floor is it?', 'Yes, send it'] } : {}) }]] }) },
     { key: 'Beech Yard', answer: async (a) => {
