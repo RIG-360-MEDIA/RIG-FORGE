@@ -11,7 +11,9 @@ import type { CoworkerDb, Query } from './db'
 import { lockJob, type JobRow } from './gate'
 import { JOB_FAMILY } from './job-family'
 import { LABELS, modelMayRead } from './labels'
+import { opensAt, type Hours } from './model-hours'
 import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
+import { cutShort, type ModelSizes } from './model-size'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
 import { appendRecord } from './record'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
@@ -79,7 +81,8 @@ export type DoorAnswer =
 
 /** Thrown by a caller that knows what kind of fault it was. Anything else is judged by its looks. */
 export class ModelFault extends Error {
-  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string) {
+  /** `soon`: worth asking again within seconds. Not after a long silence: that was waited for already. */
+  constructor(readonly kind: 'away' | 'failed' | 'too-long', message: string, readonly soon = false) {
     super(message)
   }
 }
@@ -93,6 +96,8 @@ export interface DoorConfig {
   now?: () => number
   timeoutMs?: number
   waitMs?: number
+  /** What our own machines say they read at once. The smaller number of theirs and the list's counts. */
+  sizes?: ModelSizes
   /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. */
   onDrift?: (jobId: string, requestKey: string) => void
 }
@@ -133,9 +138,9 @@ export function withPlainMarks(m: ModelMessage): ModelMessage {
 /** One token is at least one byte in every model we offer, so bytes are a safe upper limit for cost. */
 /** A picture counts as this many: more than any model we offer uses for one of the size the page sends. */
 const PICTURE_TOKENS = 10_000
+const wordBytes = (ask: Ask): number => Buffer.byteLength(JSON.stringify([ask.messages.map((m) => (m.role === 'user' && m.image ? { ...m, image: undefined } : m)), ask.tools]), 'utf8')
 export function mostTokens(ask: Ask): number {
-  const words = ask.messages.map((m) => (m.role === 'user' && m.image ? { ...m, image: undefined } : m))
-  return Buffer.byteLength(JSON.stringify([words, ask.tools]), 'utf8') + ask.messages.filter(hasPicture).length * PICTURE_TOKENS
+  return wordBytes(ask) + ask.messages.filter(hasPicture).length * PICTURE_TOKENS
 }
 /** Closer guess, used only to refuse text that clearly cannot fit. English is about 4 bytes a token, Hindi about 3. */
 const likelyTokens = (ask: Ask): number => Math.ceil(mostTokens(ask) / 5)
@@ -256,7 +261,8 @@ export class ModelDoor {
       const sees = ask.messages.some(hasPicture)
       const wanted = strong ? job.strongModelId : failed ? failed.backupId : sees ? await seeingModel(q, c.orgId, job.modelId ?? '') : job.modelId
       if (!wanted) return no(sees ? 'no-model-for-pictures' : 'no-model-chosen')
-      const model = await findModel(q, c.orgId, wanted)
+      const listed = await findModel(q, c.orgId, wanted)
+      const model = listed && this.cfg.sizes ? { ...listed, contextTokens: this.cfg.sizes.room(listed) } : listed
       if (!model) return no('model-not-available')
       if (await isOff(q, job, model.id)) return no('switched-off')
       if (!strong && !failed && model.backupId && (this.resting.get(restKey(model)) ?? 0) > now.getTime()) return { rests: model }
@@ -317,6 +323,12 @@ export class ModelDoor {
       await this.settle(a, 'failed', sent && kindOf !== 'too-long' ? null : BigInt(0), null, kindOf === 'too-long' ? (a.strong ? 'stronger-too-long' : 'too-long') : e instanceof Error ? e.name : 'error')
       return no(kindOf === 'too-long' ? 'too-long' : kindOf === 'away' ? 'model-away' : 'model-failed')
     }
+    // Asked after the answer too: some machines only know once the model is loaded.
+    const reads = (await this.cfg.sizes?.learn(a.model)) ?? null
+    if (reads !== null && cutShort(wordBytes(ask), reply, reads, LEAST_ANSWER)) {
+      await this.settle(a, 'failed', costOf(a.model, reply.tokensIn, reply.tokensOut), null, a.strong ? 'stronger-too-long' : 'too-long')
+      return no('too-long')
+    }
     await this.settle(a, 'done', costOf(a.model, reply.tokensIn, reply.tokensOut), reply, null)
     return { ok: true, reply, modelId: a.model.id, nearLimit: a.nearLimit }
   }
@@ -329,6 +341,19 @@ export class ModelDoor {
         a.job.organizationId, a.callId, status, cost, reply?.tokensIn ?? null, reply?.tokensOut ?? null, reply ? JSON.stringify(reply) : null, reason, new Date(this.now()).toISOString(),
       ),
     )
+  }
+
+  /** How much the model really reads. Asks its machine when that is not known yet. */
+  async reads(orgId: string, modelId: string): Promise<number | null> {
+    const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, orgId, modelId)) : null
+    return m && this.cfg.sizes!.learn(m)
+  }
+
+  /** Is its machine off at this time of day? Then the name of the model, its hours, and when it comes on. */
+  async off(orgId: string, modelId: string): Promise<{ name: string; hours: Hours; opens: Date } | null> {
+    const m = await this.cfg.db.tx((q) => findModel(q, orgId, modelId))
+    const opens = m?.settings.hours ? opensAt(m.settings.hours, new Date(this.now())) : null
+    return m && opens ? { name: m.name, hours: m.settings.hours!, opens } : null
   }
 
   /** Called when a runner takes up a job: its last run is over, so a call it left open is over too. The full amount stays counted. */

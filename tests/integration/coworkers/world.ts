@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { Gate } from '../../../lib/coworkers/gate'
 import { ModelDoor, type ModelAsk, type ModelReply } from '../../../lib/coworkers/model-door'
+import { ModelSizes } from '../../../lib/coworkers/model-size'
 import { Runner, type CoworkerDef } from '../../../lib/coworkers/runner'
 import { LOOK_RULES } from '../../../lib/coworkers/second-look'
 import { teamTool } from '../../../lib/coworkers/team'
@@ -12,7 +13,7 @@ import { defineAction, ToolRegistry, toolsForModel, type ToolDef } from '../../.
 import { oddResult, fakeTools, keys, setup, type TestDb } from './harness'
 
 /** `goal` is the first part of `brief`: what was asked, without what Forge adds. */
-export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string; tools?: string[] }
+export interface Heard { goal: string; brief: string; coworker: string; turn: number; last: string; all: string; /** What is repeated after a result: the request, the limits, the plan. */ note: string; tools?: string[]; /** Its standing instructions. */ rules?: string }
 const isNote = (t: string): boolean => t.startsWith('Keep in mind.') && !t.includes('Your plan now')
 export const FROM_LEAD_TASK = 'This task comes from the coworker who leads this job, not from the person.\n\n'
 export type Say = string | Array<[string, unknown]> | { text: string; calls: Array<[string, unknown]> }
@@ -35,6 +36,8 @@ export interface WorldOptions {
   notify?: (what: string) => void
   /** The separate look before a card is made: only a warning, or it also sends the action back. The script hears it as coworker `look`. */
   secondLook?: 'warn' | 'strict'
+  /** What the model's machine says it reads at once. */
+  reads?: () => number | null
   /** Shows only these at the start; the rest is opened. The script gets what it sees as `tools`. */
   first?: readonly string[]
   hasMore?: (to: string, from: string) => boolean
@@ -68,6 +71,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const secondLook = o.secondLook && { strict: o.secondLook === 'strict', ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, now()), key, ask, 'coworker', signal) }
   const gate: Gate = new Gate({ secondLook, oddResult, db: t.db, tools: registry, keys, now, lookAfterMs: o.lookAfterMs, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
   const door = new ModelDoor({
+    ...(o.reads ? { sizes: new ModelSizes({ now, read: async () => o.reads!() }) } : {}),
     db: t.db, keys, now, onDrift: (_job, key) => { drifted.push(key) },
     call: async (m, ask, signal) => {
       calls += 1
@@ -76,6 +80,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
       const texts = ask.messages.map((m) => m.text)
       const h: Heard = { coworker: /I am (\S+)/.exec(texts[0]!)?.[1] ?? (texts[0] === LOOK_RULES ? 'look' : 'aside'), goal: texts[1]!.replace(FROM_LEAD_TASK, '').split('\n\n')[0]!, brief: texts[1]!, note: texts.filter(isNote).at(-1) ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length + 1, last: texts.filter((x) => !isNote(x)).at(-1)!, all: texts.slice(2).join('\n') }
       h.tools = (ask.tools ?? []).map((x) => x.name)
+      h.rules = texts[0]
       heard.push(h)
       return say(h)
     },

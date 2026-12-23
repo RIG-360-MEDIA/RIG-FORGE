@@ -90,3 +90,15 @@ export class FairQueue {
     if (this.lastTurn.size > 10_000) this.lastTurn.clear()
   }
 }
+
+/** The line of each machine of our own. Two models on one machine share it. Outside services have none: they keep their own. */
+export function machineLines(places: number): (m: { isPrivate: boolean; address: string; settings: { atOnce?: number } }) => FairQueue | null {
+  const lines = new Map<string, FairQueue>()
+  return (m) => {
+    if (!m.isPrivate) return null
+    const machine = new URL(m.address).host
+    const line = lines.get(machine) ?? new FairQueue(m.settings.atOnce ?? places)
+    lines.set(machine, line)
+    return line
+  }
+}

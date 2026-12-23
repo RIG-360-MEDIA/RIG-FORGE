@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { actionHash } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY } from './job-family'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import type { ToolOutcome, ToolRegistry } from './tools'
@@ -24,7 +25,7 @@ const PROOF_CHARS = 200
 
 /** One plain line, for the person: a number the service gave, or when it took it. */
 export function proofLine(v: unknown): string | null {
-  const s = typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim() : ''
+  const s = typeof v === 'string' ? noHidden(v, ' ').replace(/\s+/g, ' ').trim() : ''
   return s === '' ? null : s.length > PROOF_CHARS ? `${s.slice(0, PROOF_CHARS - 1)}…` : s
 }
 

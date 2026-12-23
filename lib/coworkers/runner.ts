@@ -10,8 +10,10 @@ import type { CoworkerDb, Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
+import { offNow } from './model-hours'
 import { startNotes } from './notes'
 import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
@@ -20,6 +22,7 @@ import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { firstWords, needsTitle, readTitle, titleAsk, TITLE_KEY } from './title'
+import { tellPerson } from './undo'
 import { asData, DEFAULT_ROOM, REASONS } from './words'
 
 export { stopJob }
@@ -37,7 +40,7 @@ export interface RunnerConfig {
   gate: Gate
   door: ModelDoor
   keys: TicketKeys
-  coworker: (orgId: string, id: string, userId: string) => Promise<CoworkerDef | null>
+  coworker: (orgId: string, id: string, userId: string, jobId: string) => Promise<CoworkerDef | null>
   now?: () => number
   leaseMs?: number
   /** Jobs one person may have running at once (B02), so nobody fills every place. */
@@ -63,6 +66,8 @@ const WATCH_MS = 2_000
 /** When the model is away: after half a minute, then a little later each time, for one day. */
 const AWAY_STEPS_MS = [30_000, 60_000, 120_000, 300_000, 600_000]
 const AWAY_FOR_MS = 24 * 60 * 60_000
+/** By its hours it is off. It may still come on early, so it is looked for now and then. */
+const OFF_LOOK_MS = 30 * 60_000
 
 const PLAN_FIRST = '\n\nThe person wants to see your plan before you begin. Read what you need, then write it with plan__set. Nothing else runs before they agree.'
 
@@ -165,7 +170,7 @@ export class Runner {
   }
 
   private async engine(job: Job, signal: AbortSignal): Promise<EngineResult> {
-    const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId)
+    const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId, job.id)
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     // The run stands in every ticket: a run that lost the job, and does not know it yet, starts nothing more.
@@ -218,9 +223,10 @@ export class Runner {
   /** How much the job's model reads at once. Fixed at the first run: a second run must shorten the talk at the same places. */
   private async room(job: Job): Promise<number> {
     if (job.room !== null) return job.room
+    const reads = job.modelId ? await this.cfg.door.reads(job.organizationId, job.modelId) : null
     // With it, once: how many tools this model can choose from well. A model without a number gets the careful one.
     return this.cfg.db.tx(async (q) => {
-      const [m] = await q<{ n: number; tools: number | null }>(`SELECT ("settings"->>'tools')::int AS tools, GREATEST("contextTokens" - COALESCE(("settings"->'thinking'->>'room')::int, 0), "contextTokens" / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '')
+      const [m] = await q<{ n: number; tools: number | null }>(`SELECT ("settings"->>'tools')::int AS tools, GREATEST(LEAST("contextTokens", $3::int) - COALESCE(("settings"->'thinking'->>'room')::int, 0), LEAST("contextTokens", $3::int) / 2) AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? '', reads)
       const [j] = await q<{ room: number; toolsAtOnce: number }>(`UPDATE "CoworkerJob" SET "room" = COALESCE("room", $3::int), "toolsAtOnce" = COALESCE("toolsAtOnce", $4::int) WHERE "organizationId" = $1 AND "id" = $2 RETURNING "room","toolsAtOnce"`, job.organizationId, job.id, m?.n ?? DEFAULT_ROOM, m?.tools ?? SHOWN_AT_START)
       job.toolsAtOnce = j?.toolsAtOnce ?? SHOWN_AT_START
       return j?.room ?? DEFAULT_ROOM
@@ -284,13 +290,21 @@ export class Runner {
     const [last] = await q<{ at: Date | null }>(`SELECT max("finishedAt") AS at FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done'`, job.organizationId, job.id)
     const again = job.awaySince !== null && !(last?.at && last.at > job.awaySince)
     const since = again ? job.awaySince! : now
-    if (now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
+    const off = job.modelId ? await this.cfg.door.off(job.organizationId, job.modelId) : null
+    if (off) await this.tellOff(q, job, offNow(off.name, off.hours), now)
+    if (!off && now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
     const tries = again ? job.awayTries : 0
     await q(
       `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = 'waiting-for-model', "leaseBy" = NULL, "leaseUntil" = NULL, "awaySince" = $3::timestamptz, "awayTries" = $4::int, "idleRuns" = GREATEST(0, "idleRuns" - 1), "notBefore" = $5::timestamptz, "updatedAt" = $6::timestamptz
        WHERE "organizationId" = $1 AND "id" = $2`,
-      job.organizationId, job.id, since.toISOString(), tries + 1, new Date(now.getTime() + AWAY_STEPS_MS[Math.min(tries, AWAY_STEPS_MS.length - 1)]!).toISOString(), now.toISOString(),
+      job.organizationId, job.id, since.toISOString(), tries + 1, new Date(off ? Math.min(off.opens.getTime(), now.getTime() + OFF_LOOK_MS) : now.getTime() + AWAY_STEPS_MS[Math.min(tries, AWAY_STEPS_MS.length - 1)]!).toISOString(), now.toISOString(),
     )
+  }
+
+  /** Once for each time it is off, however many helpers wait for it. */
+  private async tellOff(q: Query, job: Job, text: string, now: Date): Promise<void> {
+    const [told] = await q(`${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = (SELECT "id" FROM root) AND "role" = 'note' AND "text" = $3 AND "createdAt" > $4::timestamptz LIMIT 1`, job.organizationId, job.id, text, new Date(now.getTime() - 12 * 60 * 60_000).toISOString())
+    if (!told) await tellPerson(q, job, text, now)
   }
 
   private async end(q: Query, job: Job, status: 'done' | 'stopped' | 'failed', reason: string | null, answer: string | null): Promise<void> {

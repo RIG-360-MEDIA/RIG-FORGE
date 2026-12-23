@@ -9,6 +9,9 @@ import { noHidden } from '../../../lib/coworkers/letters'
 import { pageText } from '../../../lib/coworkers/page-text'
 import { visible } from '../../../lib/coworkers/visible'
 import { asData } from '../../../lib/coworkers/words'
+import type { DoorAnswer } from '../../../lib/coworkers/model-door'
+import { readTitle } from '../../../lib/coworkers/title'
+import { proofLine } from '../../../lib/coworkers/undo'
 
 const [ZWNJ, ZWJ] = ['\u200C', '\u200D']
 const RIGHT = [`क्${ZWJ}ष`, `राजकीय श्${ZWNJ}रम`, `र्${ZWJ}या`, `ক্${ZWNJ}ষ`, `ന്${ZWJ}`, `می${ZWNJ}خواهم`, `క్${ZWNJ}ష`, `👩${ZWJ}💻`, '❤\uFE0F', '1\uFE0F\u20E3', 'नमस्ते, कैसे हैं?', 'Tabs\tand\nlines stay']
@@ -41,6 +44,12 @@ test('file names, web pages and all that a model is shown keep Hindi right and h
 
 test('what is left never needs a mark on the yes card', () => {
   for (const s of RIGHT.slice(0, 7)) assert.ok(visible(noHidden(s)).every((p) => !p.mark), s)
+})
+
+test('a title and a proof keep the joiners of Hindi letters, and nothing else that is hidden', () => {
+  const said = (text: string) => ({ ok: true as const, reply: { text } }) as unknown as DoorAnswer
+  assert.equal(readTitle(said('\u200bशक्\u200dति भवन का नक्शा\u202e')), 'शक्\u200dति भवन का नक्शा')
+  assert.equal(proofLine('शक्\u200dति\u2060\n\t 18f3c\u{e0041}'), 'शक्\u200dति 18f3c')
 })
 
 test('no file here cleans hidden letters in a way of its own', () => {

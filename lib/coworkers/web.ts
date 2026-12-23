@@ -2,7 +2,7 @@
  * The Coworkers page's way in: checks who is asking, then hands over to the desk and the approvals. Off unless
  * this installation turns it on for the person's firm, so merging this code changes nothing by itself.
  */
-import type { NextRequest, NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import type { z } from 'zod'
 
 import { errorResponse, successResponse } from '@/lib/api-helpers'
@@ -16,7 +16,9 @@ import { Desk } from './desk'
 import { Link, type SignedRequest } from './link'
 import { Passkeys, type Person } from './passkeys'
 import { speechFrom, type SpeechPlace } from './speech'
+import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
+import type { StillHere, Taken } from './calls'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
@@ -90,6 +92,15 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
   }
 }
 
+/** For other services, without a login. Only for a place that is Forge's own, and only while this installation has coworkers on. */
+export function aboutForge(request: NextRequest, make: (origin: string) => Record<string, unknown>): NextResponse {
+  const { orgs, origins } = settings()
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
+  const own = origins.find((o) => URL.canParse(o) && new URL(o).host === host)
+  // Plain, not in Forge's usual envelope: the form of this document is fixed by the standard.
+  return orgs.length > 0 && own ? NextResponse.json(make(own), { headers: { 'cache-control': 'public, max-age=3600' } }) : errorResponse('Not found', 404)
+}
+
 /**
  * The add-on's way in. It has no login: each request is signed with the computer's own key instead. No cookies are
  * read here, so nothing on a web page can use the person's sign-in to get in.
@@ -118,6 +129,30 @@ export function linkRoute<B>(schema: z.ZodType<B>, handler: (link: Link, signed:
     } catch (error) {
       console.error('[coworkers] link failed:', error instanceof Error ? error.name : 'unknown')
       return errorResponse('Something went wrong.', 500)
+    }
+  }
+}
+
+/**
+ * Another program that starts a job. It has no login and no cookie is read, so a page in somebody's browser gains nothing
+ * here: only the signature counts. "Not there", "not on" and "not signed" get the same answer.
+ */
+export function callRoute(take: (o: { db: CoworkerDb; stillHere: StillHere }, id: string, head: CallHead, body: Uint8Array) => Promise<Taken>) {
+  return async (request: NextRequest, ctx?: { params?: Record<string, string> }): Promise<NextResponse> => {
+    const { orgs } = settings()
+    if (orgs.length === 0) return errorResponse('Not found', 404)
+    const h = (n: string): string => (request.headers.get(`webhook-${n}`) ?? '').slice(0, 1000)
+    try {
+      const body = await bodyUpTo(request, MAX_BODY)
+      if (!body) return errorResponse('That is too long.', 413)
+      const out = await take({ db: prismaCoworkerDb(prisma as never), stillHere: staffOf(orgs) }, ctx?.params?.id ?? '', { id: h('id'), time: h('timestamp'), signature: h('signature') }, body)
+      const res = out === 'taken' ? NextResponse.json({ ok: true }, { status: 202 }) : out === 'later' ? errorResponse('Too many calls. Try again later.', 429) : out === 'not-json' ? errorResponse('Send JSON.', 400) : errorResponse('Not found', 404)
+      if (out === 'later') res.headers.set('retry-after', '900')
+      res.headers.set('cache-control', 'no-store')
+      return res
+    } catch (error) {
+      console.error('[coworkers] call failed:', error instanceof Error ? error.name : 'unknown')
+      return errorResponse('Something went wrong. Please send it again.', 500)
     }
   }
 }

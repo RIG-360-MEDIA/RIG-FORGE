@@ -91,7 +91,7 @@ export class Desk {
         `SELECT j.*, (WITH RECURSIVE t AS (SELECT j."id" UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
                      SELECT count(*) FROM "CoworkerAction" a JOIN t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND a."status" = 'waiting') AS n,
                 (SELECT left(m."text", 160) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
-         FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
+         FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL AND j."checkId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
         who.orgId, who.userId,
       )
       return rows.map((j) => line(j, nameOf))
