@@ -11,7 +11,7 @@ const MOST_FAILURES = 3
 /** The site itself did not answer or did not let us in. A page that is not there says nothing about the site. */
 const SITE_FAULT = /^(timeout|no-such-site|page-too-slow|page-not-reached|page-broken|page-refused-us|not-answering|answered-5)/
 
-const hostOf = (address: string): string | null => (/^https?:\/\//i.test(address) && URL.canParse(address) ? new URL(address).hostname.toLowerCase() : null)
+export const hostOf = (address: string): string | null => (/^https?:\/\//i.test(address) && URL.canParse(address) ? new URL(address).hostname.toLowerCase().replace(/^www\./, '') : null)
 
 /** The site that rests now, or null. */
 export async function restingSite(q: Query, job: { organizationId: string; id: string }, def: ActionDef<unknown>, args: unknown): Promise<string | null> {

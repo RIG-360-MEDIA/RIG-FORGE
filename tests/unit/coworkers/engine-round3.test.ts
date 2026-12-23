@@ -238,8 +238,10 @@ const HEADS = ['What was asked', 'Done so far', 'Decided', 'Facts to keep', 'Not
 const account = (lines: Partial<Record<string, string[]>> = {}): string => HEADS.map((h) => `## ${h}\n${(lines[h] ?? ['none']).map((l) => `- ${l}`).join('\n')}`).join('\n')
 /** Reads page after page, so the talk has to be made short more than once. */
 const reader = (fold: (a: Ask, times: number) => Out, pages = 60): World => {
-  let times = 0
-  return new World((a) => (a.key.startsWith('f') ? fold(a, a.key.endsWith('r') ? times : ++times) : a.n <= pages ? { text: 'what I noticed on it '.repeat(80), calls: [['files.read', { id: String(a.n) }]] } : 'ok'), (_n, a) => ({ text: `Sheet ${String(a.id)}. ${'the wall and the door of the plan '.repeat(90)} Cost ${1000 + Number(a.id)}.` }), { contextTokens: 16_000, maxTurns: 200, tools: [...TOOLS, T('results.find', 'R')] })
+  // By key: a request that is made again after a kill is the same one, not a further one.
+  const folds: string[] = []
+  const nth = (key: string): number => { if (!folds.includes(key)) folds.push(key); return folds.indexOf(key) + 1 }
+  return new World((a) => (a.key.startsWith('f') ? fold(a, nth(a.key.replace(/r$/, ''))) : a.n <= pages ? { text: 'what I noticed on it '.repeat(80), calls: [['files.read', { id: String(a.n) }]] } : 'ok'), (_n, a) => ({ text: `Sheet ${String(a.id)}. ${'the wall and the door of the plan '.repeat(90)} Cost ${1000 + Number(a.id)}.` }), { contextTokens: 16_000, maxTurns: 200, tools: [...TOOLS, T('results.find', 'R')] })
 }
 
 test('an account with a missing part or a made-up figure is written once more, with the fault named; then it counts', async () => {
@@ -354,7 +356,8 @@ test('what was put away since is shown again in full: "it stands above" is only 
   await w.run()
   assert.ok(again > 2, 'the first page was put away')
   const after = w.asks.find((a) => a.n === again + 1)!
-  assert.ok(after.last.includes('Page first: the lobby is 40 sqm.') && !after.last.includes('That stands above'), after.last.slice(0, 300))
+  const got = after.ask.messages.filter((m) => m.role === 'tool').at(-1)!.text
+  assert.ok(got.includes('Page first: the lobby is 40 sqm.') && !got.includes('That stands above'), got.slice(0, 300))
 })
 
 test('a figure nobody wrote and nothing holds goes back once; if it stays, the program says so under the answer', async () => {

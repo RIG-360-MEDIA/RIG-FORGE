@@ -33,6 +33,19 @@ test('no coworker begins with more tools than a small model can choose from, and
   }
 })
 
+test('whom to ask for help is a fixed choice, not a name to guess', () => {
+  let n = 0
+  for (const c of COWORKERS) {
+    const ask = defOf(c, registry).tools.find((t) => t.gateName === 'team.ask')
+    if (!ask || c.asks.length === 0) continue
+    n += 1
+    const field = (ask.parameters as { properties: Record<string, { enum?: string[]; type?: string }> }).properties.coworker!
+    assert.deepEqual(field.enum, c.asks, c.name)
+    assert.equal(field.type, 'string')
+  }
+  assert.ok(n > 0)
+})
+
 test('with any group open the list stays short, and every tool says what it is for', () => {
   for (const c of COWORKERS) {
     const d = defOf(c, registry)

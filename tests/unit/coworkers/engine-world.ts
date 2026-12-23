@@ -8,7 +8,7 @@ import type { GateAnswer } from '@/lib/coworkers/gate'
 import type { ModelAsk, ModelReply } from '@/lib/coworkers/model-door'
 import { tokensOf } from '@/lib/coworkers/fold'
 
-export type Out = string | Array<[string, unknown]> | { text?: string; calls?: Array<[string, unknown]>; finish?: ModelReply['finish'] } | 'away!'
+export type Out = string | Array<[string, unknown]> | { text?: string; calls?: Array<[string, unknown]>; finish?: ModelReply['finish']; circles?: true } | 'away!'
 export interface Ask { key: string; n: number; last: string; note: string; all: string; system: string; ask: ModelAsk }
 export const T = (gateName: string, risk: EngineTool['risk'], sideBySide = false): EngineTool => ({ gateName, description: gateName, parameters: { type: 'object', properties: { id: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, step: { type: 'integer' } } }, risk, sideBySide })
 export const TOOLS = [T('web.read', 'R', true), T('files.read', 'R', true), T('files.make', 'D'), T('tasks.move', 'C'), T('mail.send', 'S'), T('pc.remove', 'X'), T('plan.set', 'D'), T('plan.tick', 'D'), T('results.read', 'R', true), T('skills.read', 'R'), T('team.ask', 'D'), T('person.ask', 'R')]
@@ -57,7 +57,7 @@ export class World {
         if (out === 'away!') return { ok: false, why: 'model-away' as never, message: 'away' }
         this.asks.push(a)
         const o = typeof out === 'string' ? { text: out } : Array.isArray(out) ? { calls: out } : out
-        const reply: ModelReply = { text: o.text ?? '', toolCalls: (o.calls ?? []).map(([name, args], i) => ({ id: `x${i}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })), finish: o.finish ?? (o.calls ? 'tool-calls' : 'stop'), tokensIn: this.count(size), tokensOut: 1 }
+        const reply: ModelReply = { text: o.text ?? '', toolCalls: (o.calls ?? []).map(([name, args], i) => ({ id: `x${i}`, name: name.replace('.', '__'), args: typeof args === 'string' ? args : JSON.stringify(args) })), ...('circles' in o && o.circles ? { circles: true as const } : {}), finish: o.finish ?? (o.calls ? 'tool-calls' : 'stop'), tokensIn: this.count(size), tokensOut: 1 }
         this.tick()
         this.models.set(key, { hash, reply })
         return { ok: true, reply, modelId: 'm', nearLimit: false }
@@ -81,7 +81,7 @@ export class World {
           for (const m of fresh) m.place = place
           if (fresh.length > 0 && answer) this.shown.push(answer)
         }
-        return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at, ...(m.from ? { from: m.from } : {}), ...(m.drops ? { drops: m.drops } : {}), ...(m.more ? { more: m.more } : {}) }))
+        return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at, ...(m.from ? { from: m.from } : {}), ...(m.drops ? { drops: m.drops } : {}), ...(m.more ? { more: m.more } : {}), ...(m.news ? { news: m.news } : {}) }))
       },
       tell: async (place, text) => { this.tick(); if (!this.told.some((x) => x.place === place)) this.told.push({ place, text }) },
       keepLimits: async (l) => { this.tick(); this.limits = [...new Set([...this.limits, ...l])] },

@@ -21,13 +21,15 @@ const claimsSchema = z
     projectId: id.nullable(),
     coworkerId: id,
     jobId: id,
+    /** The claim of the job it was made for. Missing in tickets that are not made by a runner. */
+    run: z.number().int().min(0).optional(),
     iat: z.number().int(),
     exp: z.number().int(),
   })
   .strict()
 export type TicketClaims = z.infer<typeof claimsSchema>
 export type TicketAudience = TicketClaims['aud']
-export type TicketSubject = Pick<TicketClaims, 'orgId' | 'userId' | 'projectId' | 'coworkerId' | 'jobId'>
+export type TicketSubject = Pick<TicketClaims, 'orgId' | 'userId' | 'projectId' | 'coworkerId' | 'jobId'> & { run?: number }
 
 export interface TicketKey {
   kid: string
@@ -56,9 +58,9 @@ export function issueTicket(
   ttlMs = TICKET_TTL_MS,
 ): string {
   if (ttlMs <= 0 || ttlMs > TICKET_TTL_MS) throw new Error('ticket lifetime out of range')
-  const { orgId, userId, projectId, coworkerId, jobId } = subject
+  const { orgId, userId, projectId, coworkerId, jobId, run } = subject
   const claims = claimsSchema.parse({
-    v: 1, aud, jti: randomUUID(), orgId, userId, projectId, coworkerId, jobId, iat: now, exp: now + ttlMs,
+    v: 1, aud, jti: randomUUID(), orgId, userId, projectId, coworkerId, jobId, ...(run === undefined ? {} : { run }), iat: now, exp: now + ttlMs,
   })
   const body = `${keys.current.kid}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`
   return `${body}.${mac(keys.current.secret, body).toString('base64url')}`

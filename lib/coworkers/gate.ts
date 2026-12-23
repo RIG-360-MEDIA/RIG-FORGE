@@ -9,7 +9,8 @@ import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY } from './job-family'
 import { restingSite } from './site-rest'
-import { proofLine, tellUndone, wayBackOf } from './undo'
+import { askedHash, sameHash, whomHashes } from './same'
+import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -56,13 +57,14 @@ export interface GateRequest {
 
 export type GateAnswer =
   // `at` is when it ended, as stored, so the engine may tell the time and still read the same on a second run.
-  | { status: 'done'; actionId: string; result: unknown; cover?: Cover; at?: string }
+  // `left`: how many more steps the job had after this one, as stored with it.
+  | { status: 'done'; actionId: string; result: unknown; cover?: Cover; at?: string; left?: number }
   | { status: 'waiting'; actionId: string; why: string }
   /** `words`: what the person wrote with their no. */
-  | { status: 'refused'; actionId: string | null; why: string; message: string; words?: string; at?: string }
+  | { status: 'refused'; actionId: string | null; why: string; message: string; words?: string; at?: string; left?: number }
   /** `said`: the tool's own words about it. Outside text, so only ever shown as data. */
-  | { status: 'failed'; actionId: string; why: string; said?: string; at?: string }
-  | { status: 'unsure'; actionId: string; said?: string; at?: string }
+  | { status: 'failed'; actionId: string; why: string; said?: string; at?: string; left?: number }
+  | { status: 'unsure'; actionId: string; said?: string; at?: string; left?: number }
 
 export interface JobRow {
   /** What its model reads at once, in tokens. Set at the first run. */
@@ -81,9 +83,13 @@ export interface JobRow {
   deadlineAt: Date
   planFirst?: 'asked' | 'agreed' | null
   leaseUntil?: Date | null
+  /** Which claim of the job this is. A run that lost its claim may start nothing more. */
+  runs?: number
 }
 
 export interface ActionRow {
+  asked?: string | null
+  stepsLeft?: number | null
   cover?: Cover | null
   undoes?: string | null
   told?: boolean
@@ -167,6 +173,8 @@ export class Gate {
     if (typeof req.requestKey !== 'string' || !/^[\w.:-]{1,200}$/.test(req.requestKey)) {
       return refusal(null, 'bad-request-key', 'The step has no valid id.')
     }
+    const told = await this.toldBefore(t.claims, req)
+    if (told) return told
     const def = this.cfg.tools.find(String(req.tool), String(req.action))
     if (!def) return this.refuseUnstored(t.claims, req, 'unknown-action', 'That tool or action does not exist.')
     if (this.cfg.mayUse && !(await this.cfg.mayUse(t.claims.coworkerId, req.tool, req.action, { orgId: t.claims.orgId, userId: t.claims.userId }))) {
@@ -191,6 +199,24 @@ export class Gate {
     const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, parsed.data, looked, nowhere))
     if ('answer' in step) return step.answer
     return this.run(step.action, step.job, def, false, req.signal)
+  }
+
+  /**
+   * What this step was told the first time, before anything else is looked at. Since then the tool may have been taken
+   * away, or an update of Forge may read its details in another way; but what was sent stays sent.
+   */
+  private async toldBefore(c: TicketClaims, req: GateRequest): Promise<GateAnswer | null> {
+    return this.cfg.db.tx(async (q) => {
+      const mine = `JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" AND j."userId" = $4 AND j."coworkerId" = $5 AND j."projectId" IS NOT DISTINCT FROM $6
+         WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."requestKey" = $3`
+      const who = [c.orgId, c.jobId, req.requestKey, c.userId, c.coworkerId, c.projectId] as const
+      const [a] = await q<ActionRow>(`SELECT a.* FROM "CoworkerAction" a ${mine}`, ...who)
+      if (a && !hasEffect(a.risk)) return answerOf(a)
+      // An older row without it is compared further on, by its checked details.
+      if (a) return !a.asked ? null : a.asked === askedHash(req.tool, req.action, req.args) ? answerOf(a) : refusal(a.id, 'request-key-reused', 'That step id was already used for something else.')
+      const [r] = await q<{ why: string; message: string }>(`SELECT a."why", a."message" FROM "CoworkerRefused" a ${mine}`, ...who)
+      return r ? refusal(null, r.why, r.message) : null
+    })
   }
 
   /** The second look, outside any lock: a model takes its time. Nothing for what will not be asked, or was asked already. */
@@ -228,6 +254,7 @@ export class Gate {
       await appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: c.jobId, actorId: c.coworkerId, summary: `ticket does not match the job: ${req.tool}.${req.action}` }, now)
       return { answer: refusal(null, 'ticket-does-not-match-job', 'This job is not signed in to Forge.') }
     }
+    if (c.run !== undefined && job.runs !== c.run) return { answer: refusal(null, 'job-taken-over', 'Another worker has taken this job over.') }
     const hash = actionHash({ ...c, tool: req.tool, action: req.action, args })
     const [seen] = await q<ActionRow>(
       `SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3`, c.orgId, c.jobId, req.requestKey,
@@ -243,7 +270,9 @@ export class Gate {
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (misfit && this.cfg.secondLook?.strict ? { kind: 'refuse' as const, why: 'does-not-fit' as const } : null) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
+    const toWhom = whomHashes(def, args)
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (misfit && this.cfg.secondLook?.strict ? { kind: 'refuse' as const, why: 'does-not-fit' as const } : null) ?? ((await noHolds(q, job, req.tool, req.action, args, sameAs)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -253,7 +282,8 @@ export class Gate {
       unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
       // A standing yes is for what the person asked for, nothing else.
       allowRule: rules.allow && (looked === null || looked.fit === 'fits'),
-      repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args)),
+      repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args, sameAs, def.passingAfterNo ?? [])),
+      samePerson: toWhom.length > 0 && (await wroteBefore(q, job, req.tool, req.action, toWhom)),
       seniorUserId: rules.senior,
     })
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
@@ -261,7 +291,8 @@ export class Gate {
     const status = decision.kind === 'allow' ? 'running' : decision.kind === 'ask' ? 'waiting' : 'refused'
     const action = await insertAction(q, {
       orgId: c.orgId, jobId: job.id, requestKey: req.requestKey, tool: req.tool, action: req.action, risk: def.risk, args, hash,
-      summary: def.summary(args), status, reason: decision.why, now, looked, nowhere,
+      summary: def.summary(args), status, reason: decision.why, now, looked, nowhere, sameAs, toWhom,
+      asked: askedHash(req.tool, req.action, req.args), stepsLeft: Math.max(0, job.maxSteps - job.steps - 1),
       needsStepUp: decision.kind === 'ask' && decision.needsStepUp,
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
@@ -279,7 +310,7 @@ export class Gate {
 
   /** Runs one action a person said yes to. Only one caller can win; everyone else gets the stored answer. */
   async executeApproved(orgId: string, actionId: string): Promise<GateAnswer> {
-    const claim = await this.cfg.db.tx(async (q): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow; def: ActionDef<unknown> }> => {
+    const claim = await this.cfg.db.tx(async (q): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow; def: ActionDef<unknown>; still: unknown }> => {
       const now = new Date(this.now())
       const [ref] = await q<{ jobId: string }>(`SELECT "jobId" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId)
       const job = ref ? await lockJob(q, orgId, ref.jobId) : null
@@ -291,21 +322,26 @@ export class Gate {
       const blocked = await this.blockedState(q, job, action.tool, now, action.undoes ? null : EXECUTE_STATES)
       const late = action.expiresAt !== null && now >= action.expiresAt
       const left = action.approvedBy !== null && !(await this.cfg.stillHere(q, orgId, action.approvedBy))
-      if (!def || def.risk !== action.risk || blocked || late || left) {
-        const why = late ? 'expired' : blocked?.why ?? (left ? 'person-left' : 'tool-changed')
+      // A firm may have made a rule while the card was up: then the yes of the wrong person is no yes.
+      const senior = def ? (await matchRules(q, orgId, job.userId, action.tool, action.action, null, now)).senior : null
+      const newRule = senior !== null && senior !== action.approvedBy
+      if (!def || def.risk !== action.risk || blocked || late || left || newRule) {
+        const why = late ? 'expired' : blocked?.why ?? (left ? 'person-left' : newRule ? 'rule-changed' : 'tool-changed')
         await setStatus(q, action, late ? 'expired' : 'cancelled', why, now)
         await appendRecord(q, { orgId, event: late ? 'expired' : 'cancelled', jobId: job.id, actionId, actorId: 'gate', summary: `${action.summary} (${why})`, contentHash: action.hash }, now)
         return { answer: refusal(actionId, why, 'Nothing was done. It needs a new yes.') }
       }
       await q(`UPDATE "CoworkerAction" SET "status" = 'running', "startedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, orgId, actionId, now.toISOString())
       await appendRecord(q, { orgId, event: 'started', jobId: job.id, actionId, actorId: job.coworkerId, summary: action.summary, contentHash: action.hash }, now)
-      return { action, job, def }
+      const [undone] = action.undoes ? await q<{ still: unknown }>(`SELECT "wayBack"->'still' AS still FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.undoes) : []
+      return { action, job, def, still: undone?.still ?? null }
     })
     if ('answer' in claim) return claim.answer
-    return this.run(claim.action, claim.job, claim.def, true)
+    return this.run(claim.action, claim.job, claim.def, true, undefined, claim.still)
   }
 
-  private async run(action: ActionRow, job: JobRow, def: ActionDef<unknown>, recheck = false, outer?: AbortSignal): Promise<GateAnswer> {
+  /** `still`: for an undo, how the coworker left the thing. If somebody changed it since, their change is not wiped. */
+  private async run(action: ActionRow, job: JobRow, def: ActionDef<unknown>, recheck = false, outer?: AbortSignal, still: unknown = null): Promise<GateAnswer> {
     const abort = new AbortController()
     const stop = (): void => abort.abort()
     if (!hasEffect(def.risk)) { if (outer?.aborted) stop(); else outer?.addEventListener('abort', stop, { once: true }) }
@@ -315,8 +351,11 @@ export class Gate {
     }
     let outcome: ToolOutcome
     let begun = false
+    let since: string | null = null
     try {
       outcome = await withTimeout(this.toolTimeoutMs, abort, async () => {
+        since = still !== null && def.changedSince ? await def.changedSince(still, action.args, ctx) : null
+        if (since !== null) throw new NotDoneError('changed-since')
         if (recheck && def.recheck && (await def.recheck(action.args, ctx)) !== 'same') throw new NotDoneError('changed-since-yes')
         if (abort.signal.aborted) throw new NotDoneError('timeout')
         begun = true
@@ -326,7 +365,7 @@ export class Gate {
       const said = err instanceof ToolSaid ? err : null
       const notDone = err instanceof NotDoneError || said?.happened === 'no' || !begun || !hasEffect(def.risk)
       const why = err instanceof NotDoneError ? err.message : err instanceof ToolTimeout ? 'timeout' : said ? (said.keep ? 'tool-asks' : 'tool-said') : 'tool-error'
-      const ended = await this.finish(action, job, notDone ? 'failed' : 'unsure', why, said ? { result: { said: said.said.slice(0, MAX_SAID), keep: said.keep }, label: 'private', outsideText: true } : null)
+      const ended = await this.finish(action, job, notDone ? 'failed' : 'unsure', why, said ? { result: { said: said.said.slice(0, MAX_SAID), keep: said.keep }, label: 'private', outsideText: true } : since !== null ? { result: { said: `Nothing was taken back, because it was changed since: ${since}`.slice(0, MAX_SAID) }, label: 'private', outsideText: true } : null)
       if (ended.status !== 'unsure' || !def.check) return ended
       // The first look is soon enough to wait for: then most coworkers never hear "not sure" at all.
       await pause(this.lookAfter[0] ?? 0, outer)
@@ -337,6 +376,7 @@ export class Gate {
     const odd = def.returns?.safeParse(outcome.result).error
     // Only the shape is told. The words themselves may be private and never go to a log.
     if (odd) this.cfg.oddResult?.(`${action.tool}.${action.action}`, odd.issues.slice(0, 5).map((i) => `${i.path.map(String).join('.') || 'all of it'}: ${i.code}`).join('; '))
+    if (outcome.undo && !guarded(this.cfg.tools, outcome.undo)) this.cfg.oddResult?.(`${action.tool}.${action.action}`, 'its undo does not look at what others changed since, so none is offered')
     const label = parseLabel(outcome.label)
     if (label === 'identity') return this.finish(action, job, 'refused', 'N07', null)
     let size: number
@@ -378,6 +418,7 @@ export class Gate {
       await setStatus(q, action, status, why, now, result)
       if (status === 'unsure') await this.planLook(q, action, now)
       if (status === 'done' && action.undoes) await tellUndone(q, job, action.undoes, now)
+      if (status === 'failed' && action.undoes) await tellPerson(q, job, why === 'changed-since' && isRecord(result) && typeof result.said === 'string' ? result.said : NOT_UNDONE, now)
       await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
       return answerOf({ ...action, status, reason: why, result, cover: outcome?.cover ?? null, finishedAt: now })
     })
@@ -392,9 +433,12 @@ export class Gate {
   }
 
   private async refuseUnstored(c: TicketClaims, req: GateRequest, why: string, message: string): Promise<GateAnswer> {
-    await this.cfg.db.tx((q) =>
-      appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: c.jobId, actorId: c.coworkerId, summary: `${why}: ${String(req.tool).slice(0, 80)}.${String(req.action).slice(0, 80)}` }, new Date(this.now())),
-    )
+    const now = new Date(this.now())
+    await this.cfg.db.tx(async (q) => {
+      // This touches the job, and the job always comes before the record: the other way round, two at once can block each other.
+      await q(`INSERT INTO "CoworkerRefused" ("organizationId","jobId","requestKey","why","message","createdAt") SELECT "organizationId","id",$4,$5,$6,$7::timestamptz FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 ON CONFLICT DO NOTHING`, c.orgId, c.jobId, c.userId, req.requestKey, why, message, now.toISOString())
+      await appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: c.jobId, actorId: c.coworkerId, summary: `${why}: ${String(req.tool).slice(0, 80)}.${String(req.action).slice(0, 80)}` }, now)
+    })
     return refusal(null, why, message)
   }
 
@@ -508,14 +552,17 @@ export class Gate {
       const a = (await lockAction(q, orgId, seen.id))!
       if (a.status !== 'unsure') return answerOf(a)
       const [status, reason] = happened === 'no' ? (['failed', 'did-not-happen'] as const) : (['done', 'looked-again'] as const)
+      // Nobody saw how it was before, so Forge has no way back to offer. The person is told, instead of missing the button.
+      const noWayBack = happened !== 'no' && a.risk === 'C' && !a.undoes ? ' It cannot be undone from here: Forge did not see how it was before.' : ''
       const text = newsText(a.requestKey, a.summary, happened, said)
       // It ended when it ended: only what is known about it is new.
       await setStatus(q, a, status, reason, a.finishedAt ?? now, a.told ? a.result : happened === 'no' ? null : { note: text })
       await q(`UPDATE "CoworkerAction" SET "clearedAt" = $3::timestamptz, "lookAt" = NULL WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id, now.toISOString())
       await appendRecord(q, { orgId, event: status, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: text, contentHash: a.hash }, now)
       // Whoever was told "not sure" hears it. After a Stop nobody was told, but the person will want to know.
-      if (a.undoes) { if (status === 'done') await tellUndone(q, job, a.undoes, now) }
-      else if (a.told || ENDED.includes(job.status)) await this.news(q, job, a, status, newsText(null, a.summary, happened, said), text, now)
+      if (a.undoes) await (status === 'done' ? tellUndone(q, job, a.undoes, now) : tellPerson(q, job, NOT_UNDONE, now))
+      else if (a.told || ENDED.includes(job.status)) await this.news(q, job, a, status, newsText(null, a.summary, happened, said) + noWayBack, text, now)
+      else if (noWayBack) await tellPerson(q, job, `${newsText(null, a.summary, happened, said)}${noWayBack}`, now)
       return answerOf({ ...a, status, reason, result: a.told ? a.result : happened === 'no' ? null : { note: text }, clearedAt: now })
     })
   }
@@ -632,12 +679,12 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
 
 const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
 
-function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt' | 'fitWhy'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null }): GateAnswer {
+function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt' | 'fitWhy'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null; stepsLeft?: number | null }): GateAnswer {
   // What the coworker was told once stays so in its talk.
   if (a.told && a.clearedAt) return answerOf({ ...a, status: 'unsure', clearedAt: null })
   const why = a.reason ?? a.status
   const ended = a.finishedAt ?? a.createdAt
-  const at = ended ? { at: ended.toISOString() } : {}
+  const at = { ...(ended ? { at: ended.toISOString() } : {}), ...(typeof a.stepsLeft === 'number' ? { left: a.stepsLeft } : {}) }
   switch (a.status) {
     case 'done':
       return { status: 'done', actionId: a.id, result: a.result, ...(a.cover ? { cover: a.cover } : {}), ...at }
@@ -679,14 +726,15 @@ export async function setStatus(q: Query, a: Pick<ActionRow, 'organizationId' | 
 interface NewAction {
   orgId: string; jobId: string; requestKey: string; tool: string; action: string; risk: Risk; args: unknown; hash: string
   summary: string; status: string; reason: string; needsStepUp: boolean; seniorUserId: string | null; expiresAt: Date | null; now: Date; looked: Looked | null; nowhere: readonly string[]
+  asked: string | null; sameAs: string; toWhom: readonly string[]; stepsLeft: number
 }
 
 async function insertAction(q: Query, a: NewAction): Promise<ActionRow> {
   const [row] = await q<ActionRow>(
-    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy","nowhere")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19,$20::text[]) RETURNING *`,
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","startedAt","fit","fitWhy","nowhere","asked","sameAs","toWhom","stepsLeft")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13::boolean,$14,$15::timestamptz,$16::timestamptz,$17::timestamptz,$18,$19,$20::text[],$21,$22,$23::text[],$24::int) RETURNING *`,
     randomUUID(), a.orgId, a.jobId, a.requestKey, a.tool, a.action, a.risk, JSON.stringify(a.args), a.hash, cutText(a.summary, 2000), a.status, a.reason,
-    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null, a.nowhere,
+    a.needsStepUp, a.seniorUserId, a.expiresAt?.toISOString() ?? null, a.now.toISOString(), a.status === 'running' ? a.now.toISOString() : null, a.looked?.fit ?? null, a.looked?.why ?? null, a.nowhere, a.asked, a.sameAs, a.toWhom, a.stepsLeft,
   )
   if (!row) throw new Error('action was not stored')
   return row
@@ -711,24 +759,34 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
  * a no with words ("first put the date in the file") once something was made or changed after it: then it is asked again,
  * marked as a repeat.
  */
-async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
+async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string): Promise<boolean> {
   const rows = await q(
-    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND a."args" = $5::jsonb
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)
        AND a."status" = 'rejected' AND a."undoes" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
        AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) LIMIT 1`,
-    job.organizationId, job.id, tool, action, JSON.stringify(args),
+    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs,
   )
   return rows.length > 0
 }
 
-/** Same tool, action and details anywhere in this job or its helpers, unless it certainly did not happen. */
-async function askedBefore(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
+/** Same tool, action and details anywhere in this job or its helpers, also when the card ran out, unless it certainly did not happen. */
+async function askedBefore(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string, movesOn: readonly string[]): Promise<boolean> {
   const rows = await q(
-    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND "args" = $5::jsonb
-       AND "status" IN ('waiting','approved','running','done','unsure','rejected') LIMIT 1`,
-    job.organizationId, job.id, tool, action, JSON.stringify(args),
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND ("sameAs" = $6 OR "args" = $5::jsonb)
+       AND "undoes" IS NULL AND "status" IN ('waiting','approved','running','done','unsure','rejected','expired')
+       AND NOT ("status" = 'done' AND EXISTS (SELECT 1 FROM unnest($7::text[]) f WHERE "args"->f IS DISTINCT FROM $5::jsonb->f)) LIMIT 1`,
+    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs, [...movesOn],
   )
   return rows.length > 0
+}
+
+/** Something was already sent to one of these people in this job, may have been, or the person said no to it: the card says so. */
+async function wroteBefore(q: Query, job: JobRow, tool: string, action: string, toWhom: readonly string[]): Promise<boolean> {
+  return (await q(
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND "toWhom" && $5::text[]
+       AND "status" IN ('waiting','approved','running','done','unsure','rejected') LIMIT 1`,
+    job.organizationId, job.id, tool, action, [...toWhom],
+  )).length > 0
 }
 
 async function countUnknown(q: Query, job: JobRow, values: readonly string[]): Promise<number> {
