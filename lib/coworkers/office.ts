@@ -14,7 +14,9 @@ export type Block =
   | { kind: 'table'; rows: string[][] }
   | { kind: 'page-break' }
 export type OfficeWork =
-  | { do: 'read'; type: FileType; bytes: Uint8Array }
+  /** `layout`: for a PDF, also what runs off a page or lies on top of other text. */
+  | { do: 'read'; type: FileType; bytes: Uint8Array; layout?: true }
+  | { do: 'tables'; type: 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt'; bytes: Uint8Array }
   | { do: 'make'; type: 'word' | 'excel' | 'slides' | 'pdf'; spec: unknown }
   | { do: 'pdf'; what: 'merge' | 'pages' | 'rotate' | 'mark' | 'fill'; files: Uint8Array[]; options: unknown }
   | { do: 'fields'; bytes: Uint8Array }

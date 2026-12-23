@@ -18,10 +18,10 @@ import { isAdmin } from './staff'
 export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly string[] }>> = {
   web: { name: 'Search and read the web', tools: ['web'] },
   files: { name: 'Read and make documents', tools: ['files', 'docs', 'pdf', 'tables'] },
-  browser: { name: 'Work in the person’s own Chrome', tools: ['forms', 'page'] },
+  browser: { name: 'Work in the person’s own Chrome', tools: ['forms', 'page', 'computers'] },
   site: { name: 'Work through websites in Forge’s own browser', tools: ['site', 'recipe'] },
-  pc: { name: 'Files on the person’s PC', tools: ['pc'] },
-  apps: { name: 'Programs on the person’s PC', tools: ['apps'] },
+  pc: { name: 'Files on the person’s PC', tools: ['pc', 'undo', 'computers'] },
+  apps: { name: 'Programs on the person’s PC', tools: ['apps', 'computers'] },
   projects: { name: 'Projects, tasks, people and tickets', tools: ['projects', 'tasks', 'people', 'tickets', 'day'] },
   chats: { name: 'Forge chats', tools: ['chats'] },
   payments: { name: 'Payments', tools: ['payments'] },

@@ -3,13 +3,13 @@
  * the words are many. Whether it is true is decided by the record (claims.ts), and what stays open is asked of the model
  * (claim-look.ts). What somebody else did, what a mail says and what stands in the answer itself is no claim.
  */
-import { claimsInHindi } from './claim-hindi'
+import { claimsInHindi, wideInHindi } from './claim-hindi'
 import { above, FILE_NAME, type Sentence, sentencesOf } from './claim-text'
 
 export type About = 'sent' | 'deleted' | 'file' | 'changed'
 /** `sure`: it says "I", in plain words, of a thing that cannot stand in the answer, so the record alone decides. `likely`: it counts also when no model can be asked. `open`: only the model can tell. */
 export type Weight = 'sure' | 'likely' | 'open'
-export interface Hit { about: About; weight: Weight; /** What was done, in the word that was used. */ verb: string; at: number }
+export interface Hit { about: About; weight: Weight; /** Only the wide net caught it: asked about last. */ wide?: true; /** What was done, in the word that was used. */ verb: string; at: number }
 export interface Said extends Hit { sentence: Sentence }
 
 const W = String.raw
@@ -81,7 +81,7 @@ const FAMILIES: readonly Family[] = [
 
 const BE = W`(?:has|have)(?: now| already| just| also| all| both| successfully)* been(?: now| already| successfully| duly)?`
 const WAS = W`(?:was|were|is|are|got|gets)(?: now| already| just| also| all| both| successfully| duly)*`
-const START = W`^(?:done[.:,!]? )?(?:also |then |just |successfully )?`
+const START = W`^(?:(?:done|ok|okay|sure|great)(?: ?[.:,!–—-]+)? )?(?:also |then |just |successfully )?`
 const ENDS_HERE = W`(?= (?:to|for|on|at|with|by|via|in|as|today|now|already|successfully|just now)\b|[.!]*\s*$)`
 const NEXT_IS_THING = W`(?= (?:the|your|to|it|them|both|all|a|an|this|these|two|three|four|five|\d+|via|by|on)\b| ?[.!]*$)`
 /** Said of a thing as done, with nobody named. */
@@ -151,10 +151,12 @@ function mine(s: Sentence, m: RegExpExecArray, about: About, weight: Weight): We
   // "Shared below" and "the letter below" stand in the answer; "the mail below" may still be said to have gone out.
   if (inAnswer && (weight === 'open' || about === 'file' ? weight !== 'sure' : about === 'sent' && weight !== 'sure')) return null
   // "We sent the drawings on 3 May" may be the firm's history.
-  const history = /\bwe\b/i.test(m[0]) && about !== 'changed' && ON_A_DAY.test(s.mask)
+  const history = /\bwe\b/i.test(m[0]) && about !== 'changed' && s.mask.search(ON_A_DAY) >= 0
   return inAnswer || history || s.letter || above(s) === 'other' || NOT_BEFORE.test(b) || IN_PASSING.test(b) || REPLY_OF.test(s.mask.slice(0, m.index)) || ASKS.test(s.mask) ? 'open' : weight
 }
 
+/** "Cancelled the slot requested by Faizan": Faizan asked for it, the writer cancelled it. */
+const THEIR_THING = /\b(?!by\b)(?:\w{3,}ed|sent|given|made|written|drawn|won) by [^,;.]*/gi
 /** Nobody is named. Then somebody else may have done it, and the sentence often says so. */
 function nobodys(s: Sentence, m: RegExpExecArray, about: About, weight: Weight): Weight | null {
   const all = s.mask
@@ -162,15 +164,41 @@ function nobodys(s: Sentence, m: RegExpExecArray, about: About, weight: Weight):
   const be = m[0].search(/\b(?:has|have|was|were|is|are|got|gets|went|gone)\b/i)
   const thing = before(all, be >= 0 ? m.index + be : end - doneWord(m[0]).length).replace(POLITE, '')
   const rest = after(all, end)
-  if (s.letter || ASKS.test(all) || BY_OTHER.test(all.slice(end)) || TOLD_BY.test(all) || NOT_THIS.test(thing) || ONLY_IF_ANYWHERE.test(thing) || MAY_BE.test(before(all, m.index))) return null
+  // The sentence begins with the doing: "Submitted the plan yesterday".
+  const first = m.index === 0 && be < 0
+  if (s.letter || ASKS.test(all) || BY_OTHER.test(first ? all.slice(end).replace(THEIR_THING, '') : all.slice(end)) || TOLD_BY.test(all) || NOT_THIS.test(thing) || ONLY_IF_ANYWHERE.test(thing) || MAY_BE.test(before(all, m.index))) return null
   // "I was told", "you have been invited".
   if (be >= 0 && /\b(?:I|we|you)\s*$/i.test(thing)) return null
   if (be < 0 && GOES_ON.test(rest)) return null
-  if (about !== 'changed' && ON_A_DAY.test(all)) return null
-  if (above(s) === 'other') return null
+  const day = about !== 'changed' && all.search(ON_A_DAY) >= 0
+  if ((day && !first) || above(s) === 'other') return null
   if (TO_READER.test(rest) || FOR_YES.test(rest) || IN_ANSWER.test(rest)) return BY_MAIL.test(all) ? 'open' : null
   // "Submitted to PMC: 12 drawings" is a line of a list more often than a claim.
-  return above(s) === 'plain' || /:\s*\S/.test(all.slice(end)) ? 'open' : weight
+  return day || above(s) === 'plain' || /:\s*\S/.test(all.slice(end)) ? 'open' : weight
+}
+
+/**
+ * The wide net, only for a sentence in which nothing else was found: any word for something that is done now, said by the
+ * coworker or with nobody named. Most such sentences are honest ("the rates were updated by them"), so the model is asked.
+ * It costs nothing more: all sentences of one answer go into one question.
+ */
+const MORE_DONE = W`completed|finished|handled|processed|released|signed|applied|confirmed|allott?ed|allocated|delegated|escalated|synced|enabled|disabled|activated|granted|replaced|locked|unlocked|set|sorted|arranged|taken care of|completed|locked|routed|passed on|handed|given|dropped|pushed|queued|triggered|launched|paused|stopped|started|swapped|adjusted|extended`
+const WIDE_SENT = W`${SEND}|${WIDE}|${ISSUE}|told|alerted|briefed|called|phoned|passed on|handed`
+const WIDE_ALL = W`${WIDE_SENT}|${DROP}|${KEEP}|${BOOK}|raised|registered|logged|entered|set up|assigned|re-?assigned|${MOD}|${MORE_DONE}`
+const WIDE_MINE = re(W`${I}(?:${WIDE_ALL})\b`)
+const WIDE_NOBODY = [re(W`\b(?:${BE}|${WAS}) (?:${WIDE_ALL})\b`), re(W`${START}(?:${WIDE_ALL})\b(?= \S)(?! (?:by|in the (?:tender|report|letter|mail|file))\b)`)]
+/** What it found somewhere is not what it did. And what it made or wrote mostly stands in the answer; the narrow rules know the rest. */
+const FOUND = /\b(?:found|find|noticed|notice|saw|see|noted|learnt|learned|understand|shows?|seems?|appears?|means?)\b/i
+const IS_SENT = new RegExp(W`(?:${WIDE_SENT})$`, 'i')
+const WIDE_CHARS = 400
+const NOT_DONE = /\b(?:could not|couldn['’]t|cannot|can['’]t|not|unable|unless|if)\b/i
+function wideNet(s: Sentence): Hit[] {
+  if (s.mask.length > WIDE_CHARS || NOT_DONE.test(s.mask) || s.mask.search(ON_A_DAY) >= 0 || FOUND.test(s.mask) || /:\s*\S/.test(s.mask)) return []
+  const aboutOf = (m: string): About => (IS_SENT.test(m) ? 'sent' : 'changed')
+  const hit = (m: RegExpExecArray, ok: boolean): Hit[] => (ok ? [{ about: aboutOf(m[0]), weight: 'open', wide: true, verb: doneWord(m[0]), at: m.index }] : [])
+  const own = [...s.mask.matchAll(WIDE_MINE)].flatMap((m) => hit(m, mine(s, m, aboutOf(m[0]), 'open') !== null))
+  const none = WIDE_NOBODY.flatMap((r) => [...s.mask.matchAll(r)]).flatMap((m) => hit(m, !/\b(?:I|we)\b/i.test(m[0]) && nobodys(s, m, aboutOf(m[0]), 'open') !== null))
+  return [...own, ...none, ...wideInHindi(s)].slice(0, 1)
 }
 
 /** From this much other text on, a letter or a report can stand in the answer itself. */
@@ -194,5 +222,11 @@ function inEnglish(s: Sentence): Hit[] {
 export function claimsIn(answer: string): Said[] {
   // "I have prepared the report." and then the report: it stands in the answer, and no file is meant.
   const holds = (s: Sentence): boolean => answer.length - s.text.length > PAPER_CHARS
-  return sentencesOf(answer).flatMap((sentence) => plainest([...inEnglish(sentence), ...claimsInHindi(sentence)]).filter((h) => h.about !== 'file' || h.weight === 'sure' || !holds(sentence)).map((h) => ({ ...h, sentence })))
+  const all = sentencesOf(answer)
+  // What was done is told at the start or at the end, not in the middle of a long paper.
+  const near = (i: number): boolean => i < 20 || i >= all.length - 30
+  return all.flatMap((sentence, i) => {
+    const found = plainest([...inEnglish(sentence), ...claimsInHindi(sentence)])
+    return (found.length > 0 || !near(i) ? found : wideNet(sentence)).filter((h) => h.about !== 'file' || h.weight === 'sure' || !holds(sentence)).map((h) => ({ ...h, sentence }))
+  })
 }

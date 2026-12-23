@@ -54,7 +54,7 @@ export function watchTools(o: { watches: Watches; schedules: Schedules; eyes: Om
       ...(o.eyes.folder ? { folder: defineAction({
         returns: made, risk: 'C', describe: 'Tell the person, or start a job, when a new file comes into one folder on their PC. It looks while the PC is on.',
         args: z.strictObject({ folder: z.string().min(3).max(240).describe('Full path, as pc.list shows it'), ...often }),
-        summary: (a) => saying(`the folder ${a.folder}`, a), run: (a, c) => start(c, { what: 'folder', folder: a.folder, then: thenOf(a) }, a), check: (a, c) => isThere(c, 'folder', a.folder),
+        summary: (a) => saying(`the folder ${a.folder}`, a), run: async (a, c) => start(c, { what: 'folder', folder: a.folder, ...(o.eyes.computer ? { computer: await o.eyes.computer(c) } : {}), then: thenOf(a) }, a), check: (a, c) => isThere(c, 'folder', a.folder),
       }) } : {}),
       ...(o.eyes.mail ? { mail: defineAction({
         returns: made, risk: 'C', describe: 'Tell the person, or start a job, when an email comes from one exact address.',

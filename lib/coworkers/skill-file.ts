@@ -1,7 +1,8 @@
+import { noHidden } from './letters'
 import { MAX_SKILL, MAX_TOPIC, MAX_WHEN } from './sizes'
 
 const TOP = /^---\n([\s\S]*?)\n---\n?/
-const tidy = (file: string): string => file.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+const tidy = (file: string): string => noHidden(file).replace(/\r\n?/g, '\n')
 /** The method alone, without what stands on top, and not cut. */
 export const bodyOf = (file: string): string => { const text = tidy(file); const top = TOP.exec(text); return (top ? text.slice(top[0].length) : text).trim() }
 

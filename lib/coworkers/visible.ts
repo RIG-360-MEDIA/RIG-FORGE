@@ -2,6 +2,8 @@
  * Text as a person can trust it. A yes covers exact characters, so anything that would hide, reorder or push
  * characters out of sight is shown as a mark instead. Only the screen uses this; what is carried out is unchanged.
  */
+import { JOINER_OK } from './letters'
+
 export interface Piece { text: string; mark: boolean }
 
 const NAMES: Record<string, string> = { '\u00A0': 'special space', '\u200B': 'invisible space', '\u200E': 'direction mark', '\u200F': 'direction mark', '\uFEFF': 'invisible space', '\u00AD': 'hidden hyphen' }
@@ -10,8 +12,6 @@ const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00A0\u1680\u2000-\u200
 const LONG_GAP = /(?:[ \t]*\n){3,}|[ \t]{12,}/
 /** One word that mixes Latin with letters that look the same in another alphabet. */
 const LOOKALIKE = /(?=[^\s]*\p{Script=Latin})(?=[^\s]*[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\uFF01-\uFF5E])[^\s]+/u
-/** Joiners are part of normal Hindi, Telugu, Tamil, Kannada, ... spelling and of joined emoji, but only between such characters. */
-const JOINER_OK = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Arabic}\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]/u
 
 const ALL = new RegExp(`${LONG_GAP.source}|${HIDDEN.source}`, 'gu')
 
@@ -65,7 +65,7 @@ const ACTIONS: Record<string, string> = {
   'schedules.create': 'Start a job by itself, again and again', 'schedules.pause': 'Pause a repeating job', 'schedules.resume': 'Switch a repeating job on again', 'watch.page': 'Look at a web page again and again', 'watch.folder': 'Look for new files in a folder', 'watch.mail': 'Look for new mail from somebody', 'memory.forget': 'Forget something', 'library.learn': 'Learn a document',
   'coworkers.create': 'Make a new coworker', 'added.read': 'Send details to an added tool', 'added.change': 'Change something with an added tool', 'added.send': 'Send something with an added tool', 'added.remove': 'Delete something with an added tool',
   'social.publish': 'Publish for everyone to see', 'social.reply': 'Answer a comment publicly', 'social.delete': 'Delete a post',
-  'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program',
+  'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program', 'apps.see': 'Take a picture of a window', 'apps.pressat': 'Press at a place in a picture', 'pc.replace': 'Write over a file on your PC', 'undo.back': 'Put things back on your PC', 'computers.use': 'Work on another computer',
   'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`

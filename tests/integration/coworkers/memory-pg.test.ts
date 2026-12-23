@@ -215,7 +215,7 @@ test('a job that needs the person’s PC waits for it, up to a day', { skip }, a
   assert.equal(await s.startDue(), 0)
   assert.equal((await only(asha, made.id)).reason, 'waiting-for-computer')
   now += 3 * 3_600_000
-  await t.q(`INSERT INTO "CoworkerComputer" SELECT * FROM jsonb_populate_record(null::"CoworkerComputer", $1::jsonb)`, JSON.stringify({ id: 'pc', organizationId: 'firm-a', userId: 'asha', kind: 'windows', name: 'PC', publicKey: 'x', counter: 0, session: 's', seenAt: new Date(now - 1000).toISOString(), createdAt: new Date(now).toISOString() }))
+  await t.q(`INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","counter","session","seenAt","createdAt") SELECT "id","organizationId","userId","kind","name","publicKey","counter","session","seenAt","createdAt" FROM jsonb_populate_record(null::"CoworkerComputer", $1::jsonb)`, JSON.stringify({ id: 'pc', organizationId: 'firm-a', userId: 'asha', kind: 'windows', name: 'PC', publicKey: 'x', counter: 0, session: 's', seenAt: new Date(now - 1000).toISOString(), createdAt: new Date(now).toISOString() }))
   assert.equal(await s.startDue(), 1, 'the PC came on')
   assert.equal((await jobsOf(made.id))[0]!.dueAt.getTime(), made.nextAt.getTime(), 'it is still that morning’s turn')
   await finishAll()

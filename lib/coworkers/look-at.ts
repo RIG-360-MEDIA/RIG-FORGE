@@ -17,7 +17,9 @@ export interface MailHead { id: string; from: string; subject: string; date: str
 export interface Eyes {
   opener: PageOpener
   manners: Pick<SiteManners, 'comeIn' | 'allowed'>
-  folder?: (who: Person, folder: string, signal: AbortSignal) => Promise<{ files: LookedFile[]; more: boolean }>
+  folder?: (who: Person, folder: string, signal: AbortSignal, computer?: string) => Promise<{ files: LookedFile[]; more: boolean }>
+  /** The computer a job works on. A watch made there keeps to it. */
+  computer?: (who: Person & { jobId: string }) => Promise<string>
   mail?: (who: Person, from: string) => Promise<MailHead[]>
   now: () => number
 }
@@ -59,7 +61,7 @@ const nameOfFile = (p: string): string => p.slice(p.lastIndexOf('\\') + 1)
 
 async function inFolder(e: Eyes, who: Person, w: Extract<Watch, { what: 'folder' }>, state: FolderState | null, signal: AbortSignal): Promise<Look> {
   if (!e.folder) throw new NotDoneError('computer-not-connected')
-  const r = await e.folder(who, w.folder, signal)
+  const r = await e.folder(who, w.folder, signal, w.computer)
   // With only a part of the list in hand, "nothing new" would be a guess.
   if (r.more || r.files.length > MOST_FILES) throw new NotDoneError('folder-too-full')
   const here = r.files.filter((f) => !UNFINISHED.test(f.path))
@@ -67,7 +69,7 @@ async function inFolder(e: Eyes, who: Person, w: Extract<Watch, { what: 'folder'
   const fresh = state ? here.filter((f) => !known.has(f.path.toLowerCase())) : []
   if (fresh.length === 0) return { state: { files: here.map((f) => f.path) }, found: null }
   // Still growing: it is left for the next look.
-  const later = new Map((await e.folder(who, w.folder, signal)).files.map((f) => [f.path, f.seen]))
+  const later = new Map((await e.folder(who, w.folder, signal, w.computer)).files.map((f) => [f.path, f.seen]))
   const ready = fresh.filter((f) => later.get(f.path) === f.seen)
   const waiting = new Set(fresh.filter((f) => !ready.includes(f)).map((f) => f.path))
   const next: FolderState = { files: here.map((f) => f.path).filter((f) => !waiting.has(f)) }
