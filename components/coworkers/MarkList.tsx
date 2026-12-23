@@ -14,7 +14,7 @@ export default function MarkList({ marks, busy, onNote, onRemove, onWhole, onSen
           {marks.map((m, i) => (
             <li key={m.id} className="flex items-center gap-2.5">
               <span className={css.number} aria-hidden="true">{i + 1}</span>
-              <label className="min-w-0 flex-1 text-[13px] text-[color:var(--soft)]"><span className="block truncate">{placeWords(m.at)}</span>
+              <label className="min-w-0 flex-1 text-[13px] text-[color:var(--soft)]"><span className="mb-1.5 block truncate">{placeWords(m.at)}</span>
                 <input autoFocus maxLength={MOST_NOTE} value={m.note} placeholder="What should it be?" className={css.field} onChange={(e) => onNote(m.id, e.target.value)} />
               </label>
               <button type="button" className={css.round} aria-label={`Remove note ${i + 1}`} onClick={() => onRemove(m.id)}><X size={15} aria-hidden="true" /></button>
