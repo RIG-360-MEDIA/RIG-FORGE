@@ -117,6 +117,46 @@ test('two workers at once take two recordings, never the same', { skip }, async 
   assert.deepEqual((await t.q<{ d: number }>(`SELECT "doneTo" AS d FROM "CoworkerSound"`)).map((x) => x.d), [118.4, 118.4])
 })
 
+test('a worker that was away too long writes nothing any more: the part of the next one counts, once', { skip }, async () => {
+  const id = await add()
+  const gates: Array<() => void> = []
+  answer = (a) => ({ ...five(a), hold: new Promise<void>((r) => { gates.push(r) }) })
+  const until = async (n: number): Promise<void> => { for (let i = 0; gates.length < n; i++) { assert.ok(i < 500, `asked ${gates.length} times`); await new Promise((r) => setTimeout(r, 10)) } }
+  const slow = hearNext(t.db, place, now)
+  await until(1)
+  clock += 13 * 60_000
+  const next = hearNext(t.db, place, now)
+  await until(2)
+  gates[0]!()
+  await slow
+  assert.equal((await mine(id))!.doneTo, 0, 'the first one lost it')
+  gates[1]!()
+  await next
+  assert.equal((await mine(id))!.doneTo, 118.4)
+})
+
+test('a part that went well wipes the failures before it', { skip }, async () => {
+  const id = await add()
+  const fail = async (times: number): Promise<void> => { answer = () => ({ status: 500 }); for (let i = 0; i < times; i++) { assert.equal(await hearNext(t.db, place, now), true); clock += 11 * 60_000 } }
+  await fail(6)
+  answer = five
+  assert.equal(await hearNext(t.db, place, now), true)
+  await fail(6)
+  assert.deepEqual([(await mine(id))!.status, (await mine(id))!.doneTo], ['open', 118.4])
+})
+
+test('the count of open recordings is taken one at a time', { skip }, async () => {
+  let done = false
+  let later: Promise<unknown> = Promise.resolve()
+  await t.db.tx(async (q) => {
+    await q(`SELECT pg_advisory_xact_lock(7206, hashtext($1))::text`, 'firm-a\nsound\nasha')
+    later = add().then(() => { done = true })
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(done, false, 'it waits its turn')
+  })
+  await later
+})
+
 test('busy is no failure; a program that is away is asked again, slower and slower, and at the end it is said', { skip }, async () => {
   const id = await add()
   answer = () => ({ status: 503 })
