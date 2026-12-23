@@ -129,7 +129,8 @@ test('a message form to somebody who already got one in this job: the card says 
 
 test('a figure the coworker made up is named on the card, although it stands on the page after typing; one it read is not', { skip, timeout: 120_000 }, async () => {
   const w = await worker()
-  const form = '<p>Fee Rs 48,500 for this work</p><form method=post action="/save?via=form"><label>Fee <input name=fee></label><label>Turnover <input name=t></label><button>Hand in</button></form>'
+  // The number in the form's own address is the site's, not the coworker's.
+  const form = '<p>Fee Rs 48,500 for this work</p><form method=post action="/save?via=form&batch=9,08,172"><label>Fee <input name=fee></label><label>Turnover <input name=t></label><button>Hand in</button></form>'
   portal.setPage('/form', form)
   await w.open('/form')
   await w.type({ Fee: '48500', Turnover: '7,31,260' })

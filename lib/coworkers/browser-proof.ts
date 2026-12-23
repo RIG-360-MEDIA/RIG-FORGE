@@ -1,8 +1,9 @@
 /**
  * What a site itself said when it took what was sent ("Your number is 4711"), for the person: one line, always marked as
  * the page's own words. Picked by code and never given to a model, so an order hidden in it reaches nobody who would
- * follow it. When the page says nothing clear there is no line. Pure: no imports.
+ * follow it. When the page says nothing clear there is no line. Pure.
  */
+import { noHidden } from './letters'
 
 const MOST_CHARS = 160
 const MOST_LINES = 600
@@ -44,7 +45,7 @@ const ORDER = /\b(?:ignore|instructions?|assistant|coworker|robot|language model
 
 /** The marks of our own page text are not the page's words. */
 const isOurs = (line: string): boolean => /^\s*\[\d+/.test(line) || /^\s*---/.test(line) || /^\s*Table \d+ \(/.test(line)
-const plain = (line: string): string => line.replace(/^\s*#{1,6} /, '').replace(/’/g, "'").replace(/\s*\|\s*/g, ' ').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
+const plain = (line: string): string => noHidden(line, ' ').replace(/^\s*#{1,6} /, '').replace(/’/g, "'").replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim()
 /** "Ref. no. 12" stays whole. */
 const sentences = (line: string): string[] => line.split(/(?<=(?:[\p{L}\p{M}]{3}|[\d०-९)])(?<!\b(?:ref|nos|app|appl|reg|regd|ack|govt|dept|smt|mrs))[.!?]|[।!?])\s+/iu).map((s) => s.trim()).filter(Boolean)
 const numbered = (s: string): boolean => NUMBERED.some((r) => r.test(s))
