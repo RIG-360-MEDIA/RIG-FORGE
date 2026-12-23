@@ -23,7 +23,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
-  'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
+  'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'model-hours.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
   'to-open.ts': ['zod'],
   // A person's own rules. The path tools only compare folder names; nothing is opened.

@@ -5,6 +5,7 @@
  */
 import type { CoworkerDb, Query } from './db'
 import type { Label } from './labels'
+import { clockWords, opensAt } from './model-hours'
 import { listModels, type ListedModel } from './model-list'
 import { needsOf, WHY_NOT, whyNotModel, type ModelNo, type Need } from './model-rule'
 import { coworkerFor } from './mates'
@@ -17,7 +18,7 @@ const STAY = 'stay-inside'
 export type Level = 'job' | 'talk' | 'coworker' | 'person' | 'firm' | 'auto' | 'change'
 export interface Chosen { ok: true; modelId: string; name: string; inside: boolean; by: Level; why: string; /** What was chosen but may not be used, one line each. */ fell: string[] }
 export type Choice = Chosen | { ok: false; why: ModelNo | 'no-such-model' }
-export interface ChoiceAsk { coworkerId: string; /** Names of all its tools. */ tools: readonly string[]; label: Label; job?: string | null; talk?: string | null }
+export interface ChoiceAsk { coworkerId: string; /** Names of all its tools. */ tools: readonly string[]; label: Label; job?: string | null; talk?: string | null; now: Date }
 
 const FROM: Readonly<Record<Exclude<Level, 'auto' | 'change'>, { why: string; was: string }>> = {
   job: { why: 'It was chosen for this job.', was: 'was chosen for this job' },
@@ -43,9 +44,11 @@ export async function chooseModel(q: Query, who: Person, ask: ChoiceAsk): Promis
     if (m?.isPrivate) inside = true
     fell.push(`${m?.name ?? 'A model that is gone'} ${FROM[level].was}, but it is not used. ${no === STAY ? 'It is outside our office, and this job was meant to stay inside.' : WHY_NOT[no]}`)
   }
-  const best = cheapest(all.filter((m) => whyNotModel(m, wanted) === null && (!inside || m.isPrivate)))
+  const may = all.filter((m) => whyNotModel(m, wanted) === null && (!inside || m.isPrivate))
+  // One whose machine is off at this time of day is only taken when nothing else may do it.
+  const best = cheapest(may.filter((m) => offUntil(m, ask.now) === null)) ?? cheapest(may)
   if (!best) return { ok: false, why: all.map((m) => whyNotModel(m, wanted)).find((w) => w !== null && w !== 'model-not-available') ?? 'no-such-model' }
-  return { ok: true, modelId: best.id, name: best.name, inside: best.isPrivate, by: 'auto', why: autoWhy(best, wanted), fell }
+  return { ok: true, modelId: best.id, name: best.name, inside: best.isPrivate, by: 'auto', why: autoWhy(best, wanted, ask.now), fell }
 }
 
 /** For a job that will start by itself: no name, or one that is on now. */
@@ -69,7 +72,16 @@ export function cheapest<M extends ListedModel>(models: readonly M[]): M | null 
   return [...models].sort((a, b) => Number(stepPrice(a) - stepPrice(b)) || Number(b.isPrivate) - Number(a.isPrivate) || b.contextTokens - a.contextTokens || (a.id < b.id ? -1 : 1))[0] ?? null
 }
 const TESTED: Readonly<Record<Need, string>> = { tools: 'working with tools', browser: 'working in a browser', desktop: 'working in programs' }
-function autoWhy(m: ListedModel, wanted: { label: Label; needs: readonly Need[] }): string {
+/** "On from 6:07 pm to 8:55 am" when it is off now, else null. */
+export function offUntil(m: Pick<ListedModel, 'settings'>, now: Date): string | null {
+  const h = m.settings.hours
+  return h && opensAt(h, now) ? `on from ${clockWords(h.from)} to ${clockWords(h.to)}` : null
+}
+function autoWhy(m: ListedModel, wanted: { label: Label; needs: readonly Need[] }, now: Date): string {
+  const off = offUntil(m, now)
+  return `${autoReason(m, wanted)}${off ? ` It is off now (${off}), and nothing else may do this, so the job waits for it.` : ''}`
+}
+function autoReason(m: ListedModel, wanted: { label: Label; needs: readonly Need[] }): string {
   if (wanted.label === 'private') return 'Chosen by Forge: this job holds private content, so it stays on our own machines.'
   const act = wanted.needs.filter((n) => m.marks.includes(n)).map((n) => TESTED[n])
   return `Chosen by Forge: the cheapest one you may use${act.length > 0 ? ` that is tested for ${act.join(' and ')}` : ''}.`

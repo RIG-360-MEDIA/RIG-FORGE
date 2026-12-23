@@ -5,7 +5,7 @@ import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
-import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
+import { ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
 import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
 import { CallStarter } from './calls'
@@ -22,7 +22,7 @@ import { Mates } from './mates'
 import { allows, defOf, hasMore, mayAsk, nameOf } from './people'
 import { describePlugin } from './plugin-client'
 import { Plugins } from './plugins'
-import { FairQueue } from './queue'
+import { machineLines } from './queue'
 import { Runner } from './runner'
 import { Schedules } from './schedules'
 import { socialDoor } from './social'
@@ -98,14 +98,7 @@ export function assemble(p: WorkerParts): Crew {
   ])
   const secondLook = { ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal), strict: p.strictLook ?? false }
   const gate = new Gate({ db, tools: registry, keys, stillHere, secondLook, oddResult: (tool, trouble) => p.onError(`tool ${tool}`, new Error(`gave another form than it says: ${trouble}`)), mayUse: async (id, tool, action, who) => { if (id === CHECKER || tool === CHECK_TOOL) return id === CHECKER && tool === CHECK_TOOL; if (tool === 'calls') return true; const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
-  const lines = new Map<string, FairQueue>()
-  /** Two models on one machine share its line. */
-  const queueFor = (m: ModelRow): FairQueue | null => {
-    if (!m.isPrivate) return null
-    const machine = new URL(m.address).host
-    if (!lines.has(machine)) lines.set(machine, new FairQueue(p.modelPlaces))
-    return lines.get(machine)!
-  }
+  const queueFor = machineLines(p.modelPlaces)
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({

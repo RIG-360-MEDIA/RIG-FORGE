@@ -134,7 +134,7 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
   if (Number(busy?.asked ?? 0) >= HELPERS_PER_REQUEST) throw new NotDoneError('too many helpers')
   const id = randomUUID()
   const at = new Date(now())
-  const model = await modelFor(q, parent, a.coworker)
+  const model = await modelFor(q, parent, a.coworker, at)
   const steps = await takeSteps(q, parent, MAX_HELPER_STEPS)
   await q(
     `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","strongModelId","createdAt","updatedAt","deadlineAt","give","brought","modelBy","modelWhy")
@@ -149,11 +149,11 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
 }
 
 /** The model of the talk, when the person chose it for this talk; else the usual one of this coworker. */
-async function modelFor(q: Query, parent: FullJob, coworkerId: string): Promise<{ id: string | null; by: string | null; why: string | null; fell: string[] }> {
+async function modelFor(q: Query, parent: FullJob, coworkerId: string, now: Date): Promise<{ id: string | null; by: string | null; why: string | null; fell: string[] }> {
   const who = { orgId: parent.organizationId, userId: parent.userId }
   const c = await coworkerFor(q, who, coworkerId)
   if (!c) return { id: parent.modelId, by: 'talk', why: null, fell: [] }
-  const m = await chooseModel(q, who, { coworkerId: c.id, tools: c.tools, label: LABELS[parent.label] ?? 'identity', talk: forTalk(parent) })
+  const m = await chooseModel(q, who, { coworkerId: c.id, tools: c.tools, label: LABELS[parent.label] ?? 'identity', talk: forTalk(parent), now })
   if (!m.ok) throw new NotDoneError('no AI model may do this part. Tell the person that an admin has to allow one')
   return { id: m.modelId, by: m.by, why: m.why, fell: m.fell.map((l) => `${l} ${m.name} does the part of ${c.name}.`) }
 }

@@ -126,6 +126,23 @@ test('auto: the cheapest one that is tested for what the coworker does', { skip 
   assert.deepEqual(await chosen(await start(asha)), ['swift', 'auto'])
 })
 
+test('auto: a machine that is off at this time of day is only taken when nothing else may do it', { skip }, async () => {
+  // It is noon in India in these tests.
+  await addModel(t, 'night', { inside: true, name: 'Night Owl', settings: { hours: { from: '18:07', to: '08:55' } } })
+  await t.q(`UPDATE "CoworkerModel" SET "inMicros" = 5, "outMicros" = 5 WHERE "id" = 'qwen'`)
+  await t.q(`UPDATE "CoworkerModel" SET "enabled" = false WHERE "id" IN ('swift','atlas')`)
+  assert.deepEqual(await chosen(await start(asha)), ['qwen', 'auto'])
+  const evening = await new Desk({ db: t.db, now: () => now() + 8 * 3600_000 }).start(asha, { goal: 'Add up the sums', coworkerId: 'w03' })
+  assert.deepEqual(await chosen(must(evening).id), ['night', 'auto'])
+  await t.q(`UPDATE "CoworkerModel" SET "enabled" = false WHERE "id" <> 'night'`)
+  const id = await start(asha)
+  assert.deepEqual(await chosen(id), ['night', 'auto'])
+  assert.match((await jobRow(t, id)).modelWhy!, /off now \(on from 6:07 pm to 8:55 am\)/)
+  // Chosen on purpose, it is kept: the job waits for it, and nothing goes to another service by itself.
+  await t.q(`UPDATE "CoworkerModel" SET "enabled" = true`)
+  assert.deepEqual(await chosen(await start(asha, { modelId: 'night' })), ['night', 'job'])
+})
+
 test('a model that is for other people is not used, by nobody’s choice', { skip }, async () => {
   await t.q(`INSERT INTO "CoworkerModelUse" ("organizationId","modelId","roles","people","setBy","setAt") VALUES ('firm-a','swift','{ADMIN}','{ravi}','boss',now())`)
   assert.deepEqual(await chosen(await start(asha)), ['qwen', 'auto'])

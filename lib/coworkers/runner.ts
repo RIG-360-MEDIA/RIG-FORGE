@@ -10,8 +10,10 @@ import type { CoworkerDb, Query } from './db'
 import { runEngine, type Brought, type EngineInput, type EngineResult, type EngineTool } from './engine'
 import { filesNote, givenFiles, rootJob, wipePictures } from './files'
 import type { Gate, JobRow } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
+import { offNow } from './model-hours'
 import { startNotes } from './notes'
 import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
@@ -20,6 +22,7 @@ import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { firstWords, needsTitle, readTitle, titleAsk, TITLE_KEY } from './title'
+import { tellPerson } from './undo'
 import { asData, DEFAULT_ROOM, REASONS } from './words'
 
 export { stopJob }
@@ -63,6 +66,8 @@ const WATCH_MS = 2_000
 /** When the model is away: after half a minute, then a little later each time, for one day. */
 const AWAY_STEPS_MS = [30_000, 60_000, 120_000, 300_000, 600_000]
 const AWAY_FOR_MS = 24 * 60 * 60_000
+/** By its hours it is off. It may still come on early, so it is looked for now and then. */
+const OFF_LOOK_MS = 30 * 60_000
 
 const PLAN_FIRST = '\n\nThe person wants to see your plan before you begin. Read what you need, then write it with plan__set. Nothing else runs before they agree.'
 
@@ -285,13 +290,21 @@ export class Runner {
     const [last] = await q<{ at: Date | null }>(`SELECT max("finishedAt") AS at FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done'`, job.organizationId, job.id)
     const again = job.awaySince !== null && !(last?.at && last.at > job.awaySince)
     const since = again ? job.awaySince! : now
-    if (now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
+    const off = job.modelId ? await this.cfg.door.off(job.organizationId, job.modelId) : null
+    if (off) await this.tellOff(q, job, offNow(off.name, off.hours), now)
+    if (!off && now.getTime() - since.getTime() >= AWAY_FOR_MS) return this.end(q, job, 'failed', 'The model did not answer for a whole day. Choose another model, or write here to try again.', null)
     const tries = again ? job.awayTries : 0
     await q(
       `UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = 'waiting-for-model', "leaseBy" = NULL, "leaseUntil" = NULL, "awaySince" = $3::timestamptz, "awayTries" = $4::int, "idleRuns" = GREATEST(0, "idleRuns" - 1), "notBefore" = $5::timestamptz, "updatedAt" = $6::timestamptz
        WHERE "organizationId" = $1 AND "id" = $2`,
-      job.organizationId, job.id, since.toISOString(), tries + 1, new Date(now.getTime() + AWAY_STEPS_MS[Math.min(tries, AWAY_STEPS_MS.length - 1)]!).toISOString(), now.toISOString(),
+      job.organizationId, job.id, since.toISOString(), tries + 1, new Date(off ? Math.min(off.opens.getTime(), now.getTime() + OFF_LOOK_MS) : now.getTime() + AWAY_STEPS_MS[Math.min(tries, AWAY_STEPS_MS.length - 1)]!).toISOString(), now.toISOString(),
     )
+  }
+
+  /** Once for each time it is off, however many helpers wait for it. */
+  private async tellOff(q: Query, job: Job, text: string, now: Date): Promise<void> {
+    const [told] = await q(`${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = (SELECT "id" FROM root) AND "role" = 'note' AND "text" = $3 AND "createdAt" > $4::timestamptz LIMIT 1`, job.organizationId, job.id, text, new Date(now.getTime() - 12 * 60 * 60_000).toISOString())
+    if (!told) await tellPerson(q, job, text, now)
   }
 
   private async end(q: Query, job: Job, status: 'done' | 'stopped' | 'failed', reason: string | null, answer: string | null): Promise<void> {

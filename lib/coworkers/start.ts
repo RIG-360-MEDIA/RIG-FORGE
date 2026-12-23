@@ -65,7 +65,7 @@ export async function startJob(q: Query, who: Person, input: StartInput & { /** 
   const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[])`, who.orgId, who.userId, OPEN)
   if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
   const label = Math.max(labelRank(files.length > 0 ? 'private' : labelOfTyped(goal)), labelRank(skill?.label ?? 'public'))
-  const model = await chooseModel(q, who, { coworkerId: coworker.id, tools: coworker.tools, label: LABELS[label] ?? 'identity', job: input.modelId })
+  const model = await chooseModel(q, who, { coworkerId: coworker.id, tools: coworker.tools, label: LABELS[label] ?? 'identity', job: input.modelId, now })
   if (!model.ok) return { ok: false, why: 'no-such-model' }
   const id = randomUUID()
   await q(
