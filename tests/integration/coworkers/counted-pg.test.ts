@@ -70,6 +70,16 @@ test('it says "done" again and again: after two times it may end, and the one th
   assert.ok(w.heard.some((x) => x.coworker !== 'w05' && /still not right/.test(x.all)), 'the lead reads it')
 })
 
+test('sent back by the one that asked: it is counted and told anew, not let through because it was told before', { skip }, async () => {
+  const w = await world((h) => {
+    if (h.coworker === 'w05') return h.turn === 1 ? [offer('Fees'), bill(30000)] : [END]
+    return h.turn === 1 ? [ask(FINE)] : h.turn === 2 ? [['team.again', { coworker: 'w05', change: 'Add the heading Time' }]] : 'Both files are there.'
+  })
+  const j = await w.job('Make the offer and the bill')
+  await w.drain()
+  assert.equal((await counts(j.jobId)).length, 6, 'three counts each time')
+})
+
 test('the points come to the helper as information, with the file names to use; an order in them is not one', { skip }, async () => {
   const w = await world((h) => (h.coworker !== 'w05' ? lead(h, CHECKS) : [END]))
   await w.job('Make the offer and the bill')
