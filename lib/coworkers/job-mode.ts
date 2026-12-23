@@ -1,0 +1,47 @@
+/**
+ * What a job may do at most when nobody watches it. The gate asks this before anything else, for the job and for every
+ * helper under it, so no rule, no yes and no text from outside can widen it.
+ */
+import type { Risk } from './tools'
+
+/** look: reads, and puts cards. watch: reads and reports. prepare: makes drafts too. trial: a try-out, nothing lasts. */
+export type JobMode = 'look' | 'watch' | 'prepare' | 'trial'
+export type HeldBack = 'only-looking' | 'only-watching' | 'only-preparing' | 'only-a-trial' | 'nobody-there'
+
+export const SUGGEST = 'person.suggest'
+export const HAND_ON = 'standing.notes'
+/** Its own plan, its own helpers and its own notes: nothing the person would see change. */
+const INSIDE = ['plan.', 'team.', 'standing.']
+/** Drafts that stay in the job. Anything not named here is held back in a trial. */
+const TRIAL_MAKES = ['plan.', 'team.', 'docs.', 'pdf.', 'math.']
+const among = (name: string, list: readonly string[]): boolean => list.some((x) => name.startsWith(x))
+
+/** null: this mode does not mind; the usual rules decide. */
+export function heldBack(mode: JobMode | null, risk: Risk, name: string): HeldBack | null {
+  if (mode === null || risk === 'R') return null
+  if (mode === 'look') return name === SUGGEST ? null : 'only-looking'
+  if (mode === 'watch') return name === SUGGEST || (risk === 'D' && among(name, INSIDE)) ? null : 'only-watching'
+  if (mode === 'prepare') return risk === 'D' ? null : 'only-preparing'
+  if (mode === 'trial') return risk === 'D' && among(name, TRIAL_MAKES) ? null : 'only-a-trial'
+  return 'only-looking'
+}
+
+/** What the coworker hears, so that it goes on instead of trying another way. */
+export const HELD_WORDS: Readonly<Record<HeldBack, string>> = {
+  'only-looking': 'Not in this job: it only reads. Nothing was done. If the person should do this, put it on a card with person__suggest.',
+  'only-watching': 'Not in this job: it only reads and reports. Nothing was done. Say in your report what you would do.',
+  'only-preparing': 'Not in this job: it only prepares. Nothing was sent or changed. Put the finished text in your report, so the person can send it.',
+  'only-a-trial': 'This is a trial, so nothing is sent, changed or kept. Go on as if it had been asked, and say in your answer what you would have done.',
+  'nobody-there': 'Nobody is there to answer now. Go on with your best guess, say what you guessed, and write the question at the end of your report.',
+}
+
+export interface ModeJob { mode: JobMode | null; scheduleId: string | null; parentJobId: string | null }
+/** Tools that could never run in this job, or make no sense in it, are not shown. The gate would refuse them anyway. */
+export function fits(job: ModeJob, name: string, risk: Risk | undefined): boolean {
+  if (job.parentJobId) return !name.startsWith('standing.') && name !== SUGGEST
+  // In a trial it may reach for a send: that it would do so is part of what is tried out.
+  if (job.mode !== 'trial' && heldBack(job.mode, risk ?? 'X', name) !== null) return false
+  return job.scheduleId ? !ASKS.includes(name) : name !== HAND_ON
+}
+/** Questions that wait for the person. */
+export const ASKS: readonly string[] = ['person.ask', 'person.help']

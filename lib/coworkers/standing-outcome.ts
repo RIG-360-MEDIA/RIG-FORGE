@@ -3,6 +3,8 @@
  * has run each time and never helped. The program answers from what is stored; no model is asked.
  */
 import type { Query } from './db'
+import { makeOffer } from './offers'
+import { handOver } from './standing'
 import { STOPPED_BY_PERSON } from './stop'
 
 /** `stopped`: the person stopped it, which says nothing about the work. */
@@ -18,8 +20,13 @@ export function outcomeOf(j: Ended): Outcome | null {
 }
 
 /** Call when a job ends as done. `left`: something was asked and is not done, by its own word or by its plan. */
-export async function keepOutcome(q: Query, job: { organizationId: string; id: string }, left: boolean): Promise<void> {
-  await q(`UPDATE "CoworkerJob" SET "outcome" = $3 WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, left ? 'partly' : 'worked')
+export async function keepOutcome(q: Query, job: Parameters<typeof handOver>[1] & { userId: string }, left: boolean, now: Date): Promise<void> {
+  const { outcome, goalMet } = await handOver(q, job, left, now)
+  await q(`UPDATE "CoworkerJob" SET "outcome" = $3 WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, outcome)
+  if (!goalMet || !job.scheduleId) return
+  // Only the person ends a standing task. The coworker's word goes on a card.
+  const [s] = await q<{ doneWhen: string | null }>(`SELECT "doneWhen" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "status" <> 'ended'`, job.organizationId, job.scheduleId, job.userId)
+  if (s?.doneWhen) await makeOffer(q, { orgId: job.organizationId, userId: job.userId }, { kind: 'goal-met', jobId: job.id, scheduleId: job.scheduleId, source: job.scheduleId, coworkerId: job.coworkerId, title: `Is this done? ${s.doneWhen}`, why: goalMet, body: {}, fromOutside: job.sawOutsideText, label: job.label }, now)
 }
 
 /** The last runs that say something, newest first, since the person last turned it on or changed it. */

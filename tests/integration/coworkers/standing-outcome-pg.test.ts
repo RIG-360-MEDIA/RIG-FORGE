@@ -38,7 +38,7 @@ const DAY = 86_400_000
 async function day(id: string, end: { status: string; statusReason?: string; outcome?: string }): Promise<boolean> {
   now += DAY
   await s().startDue()
-  const rows = await t.q(`UPDATE "CoworkerJob" SET "status" = $2, "statusReason" = $3, "outcome" = $4 WHERE "scheduleId" = $1 AND "status" = 'queued' RETURNING "id"`, id, end.status, end.statusReason ?? null, end.outcome ?? null)
+  const rows = await t.q(`UPDATE "CoworkerJob" SET "status" = $2, "statusReason" = $3, "outcome" = $4, "seenAt" = now() WHERE "scheduleId" = $1 AND "status" = 'queued' RETURNING "id"`, id, end.status, end.statusReason ?? null, end.outcome ?? null)
   return rows.length === 1
 }
 const state = async (id: string) => { const [r] = await t.q<{ status: string; statusReason: string | null }>(`SELECT "status","statusReason" FROM "CoworkerSchedule" WHERE "id" = $1`, id); return [r!.status, r!.statusReason] }
@@ -49,7 +49,7 @@ test('five mornings stuck, partly done or failed: paused, and told once', { skip
   const other = await make(zoya, 'Other firm')
   for (const e of [{ status: 'stopped', statusReason: 'It could not finish this by itself.' }, { status: 'done', outcome: 'partly' }, { status: 'failed' }, { status: 'stopped', statusReason: 'It kept repeating the same step, so it was stopped.' }, { status: 'stopped', statusReason: 'x' }]) {
     assert.equal(await day(id, e), true)
-    await t.q(`UPDATE "CoworkerJob" SET "status" = 'done', "outcome" = 'worked' WHERE "scheduleId" = $1`, other)
+    await t.q(`UPDATE "CoworkerJob" SET "status" = 'done', "outcome" = 'worked', "seenAt" = now() WHERE "scheduleId" = $1`, other)
   }
   assert.equal(await day(id, { status: 'done' }), false, 'the sixth does not start')
   assert.deepEqual(await state(id), ['paused', 'stuck-many-times'])

@@ -1,5 +1,6 @@
 /** What the engine tells the model: rules, results, what to do after a fault, the time, and the last check. Plain text only. */
 import type { GateAnswer } from './gate'
+import { HELD_WORDS, type HeldBack } from './job-mode'
 import { shortSchema } from './repair'
 import { NAMES } from './when'
 
@@ -140,6 +141,7 @@ export function describe(a: GateAnswer, o: About): string {
 
 function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'bad-arguments' || a.why === 'too-large') return `The details do not fit (${a.why}). ${a.message}\nThis tool takes: ${shortSchema(o.parameters)}\nNothing was done. Correct the details and call it again.`
+  if (a.why in HELD_WORDS) return HELD_WORDS[a.why as HeldBack]
   if (a.why === 'plan-first') return 'Not yet: the person wants to see your plan first. Read what you still need, then write the plan with plan__set. After they agree, everything else works.'
   if (a.why === 'expired' && o.gateName.startsWith('person.')) return 'The person did not answer in time. Go on without it if you can, and say what you assumed. If you cannot, finish and say what you still need.'
   // The person's own words, so they are to be followed, unlike text in <data>.

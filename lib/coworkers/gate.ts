@@ -8,6 +8,7 @@ import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
+import { ASKS, heldBack, type JobMode } from './job-mode'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import { appendRecord, cutText } from './record'
@@ -68,6 +69,9 @@ export interface JobRow {
   userId: string
   projectId: string | null
   parentJobId?: string | null
+  scheduleId?: string | null
+  /** What it may do at most, when nobody watches it. */
+  mode?: JobMode | null
   coworkerId: string
   status: string
   label: number
@@ -224,7 +228,7 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? decide({
+    const decision = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -534,6 +538,14 @@ const MOST_QUESTIONS = 2
 const NO_ANSWER = { answer: null }
 const askedTheLead = async (q: Query, job: JobRow): Promise<number> =>
   Number((await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'team' AND "action" = 'question'`, job.organizationId, job.id))[0]!.n)
+
+/** Before every other rule: what a job that runs by itself may do at most, its helpers too, and that nobody is there to answer it. */
+async function nobodyWatches(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>): Promise<PolicyDecision | null> {
+  const [top] = job.parentJobId ? await q<Pick<JobRow, 'mode' | 'scheduleId'>>(`${JOB_FAMILY} SELECT "mode","scheduleId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM root)`, job.organizationId, job.id) : [job]
+  const name = `${req.tool}.${req.action}`
+  const why = heldBack(top?.mode ?? null, def.risk, name) ?? (top?.scheduleId && ASKS.includes(name) ? 'nobody-there' as const : null)
+  return why ? { kind: 'refuse', why } : null
+}
 
 /** A question always goes to the person. While they wait to see the plan, only reading runs until they agree to it. */
 async function planOrQuestion(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<PolicyDecision | null> {

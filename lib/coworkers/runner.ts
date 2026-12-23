@@ -14,6 +14,8 @@ import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { startNotes } from './notes'
 import { offerSkills } from './skill-offer'
+import { fits, type JobMode } from './job-mode'
+import { standingNote } from './standing'
 import { keepOutcome } from './standing-outcome'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
@@ -51,7 +53,7 @@ export interface RunnerConfig {
   watchMs?: number
 }
 
-type Job = JobRow & { goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; awayRuns: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 const MAX_RUNS = 200
@@ -161,10 +163,10 @@ export class Runner {
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const input: EngineInput = {
-      instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'),
+      instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)),
       shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null,
-      more: methodNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
+      more: methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
@@ -224,7 +226,7 @@ export class Runner {
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
         await addMessage(q, mine.organizationId, mine.id, 'coworker', r.answer, r.place, new Date(this.now()))
-        if (r.state === 'done') await keepOutcome(q, mine, r.left === true)
+        if (r.state === 'done') await keepOutcome(q, mine, r.left === true, new Date(this.now()))
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, r.answer)
       }

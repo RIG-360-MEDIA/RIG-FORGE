@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { assemble } from '../../../lib/coworkers/assemble'
 import type { ModelAsk } from '../../../lib/coworkers/model-door'
 import { runEngine, type EngineInput, type EngineTool } from '../../../lib/coworkers/engine'
+import { fits } from '../../../lib/coworkers/job-mode'
 import { COWORKERS, defOf, hasMore, type Coworker } from '../../../lib/coworkers/people'
 import { LATER, SHOWN_AT_START, ToolShelf } from '../../../lib/coworkers/tool-shelf'
 import { toModelName } from '../../../lib/coworkers/words'
@@ -34,10 +35,12 @@ test('no coworker begins with more tools than a small model can choose from, and
 })
 
 test('with any group open the list stays short, and every tool says what it is for', () => {
-  for (const c of COWORKERS) {
+  // A repeating job has notes for its next run and nobody to ask; an ordinary one the other way round.
+  for (const scheduleId of [null, 'a repeating job']) for (const c of COWORKERS) {
     const d = defOf(c, registry)
-    for (const g of new ToolShelf(d.tools, d.shelf).groups.keys()) {
-      const s = new ToolShelf(d.tools, d.shelf)
+    const tools = d.tools.filter((t) => fits({ mode: null, scheduleId, parentJobId: null }, t.gateName, t.risk))
+    for (const g of new ToolShelf(tools, d.shelf).groups.keys()) {
+      const s = new ToolShelf(tools, d.shelf)
       s.need(...LATER)
       s.openGroup(g)
       // The rarest case: a plan, a helper, a cut result and the largest group, all at the same time.

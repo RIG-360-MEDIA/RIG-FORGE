@@ -10,9 +10,11 @@ import { coworkerFor, namesFor } from './mates'
 import { tell } from './notify'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
+import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { notWorking, outcomeOf, type Outcome } from './standing-outcome'
+import { extrasOf, keepExtras, neverRead, NO_EXTRAS, type Extras } from './standing-set'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
-import { indiaDate, nextTime, ruleInWords, ruleSchema, type Rule } from './when'
+import { indiaDate, ruleInWords, ruleSchema, type Rule } from './when'
 
 const MAX_SCHEDULES = 20
 const WAIT_FOR_COMPUTER_MS = 24 * 3_600_000
@@ -26,12 +28,12 @@ const STEPS = [3, 1, 0]
 const MAX_DEADLINES = 15
 
 export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'too-many-schedules'
-export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: Rule; needsComputer: boolean }
+export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; modelId: string; projectId: string | null; rule: Rule; needsComputer: boolean; /** How far it may go, until when, quiet hours. */ extras?: Extras }
 export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines'; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
-  nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string; outcome: Outcome | null; why: string | null } | null
+  extras: Extras; nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string; outcome: Outcome | null; why: string | null } | null
 }
-interface Row { id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
+interface Row extends StandingRow { onlyIf: Extras['onlyIf']; freshFrom: Date | null; id: string; organizationId: string; userId: string; projectId: string | null; kind: 'job' | 'deadlines'; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
 
 /** The row itself is unreadable. Trying again cannot help. */
 class Unreadable extends Error {}
@@ -48,7 +50,7 @@ export class Schedules {
        WHERE s."organizationId" = $1 AND s."userId" = $2 ORDER BY s."createdAt" DESC`, who.orgId, who.userId) }))
     return rows.map((s) => {
       const rule = ruleSchema.safeParse(s.rule).data ?? null // one broken row must not hide the others
-      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? ruleInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null }
+      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? ruleInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, extras: extrasOf(s), nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null }
     })
   }
 
@@ -56,7 +58,7 @@ export class Schedules {
     const goal = a.kind === 'deadlines' ? 'Prepare reminders before my deadlines' : a.goal.trim()
     if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
     const now = new Date(this.now())
-    const nextAt = nextTime(a.rule, now)
+    const nextAt = nextWithin(a.rule, a.extras?.endsOn ?? null, now)
     if (!nextAt) return { ok: false, why: 'never-comes' }
     return this.cfg.db.tx(async (q) => {
       if (!(await coworkerFor(q, who, a.coworkerId))) return { ok: false as const, why: 'no-such-coworker' as const }
@@ -71,6 +73,7 @@ export class Schedules {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::boolean,'on',$11::timestamptz,$12::timestamptz)`,
         id, who.orgId, who.userId, a.projectId, a.kind, a.kind === 'deadlines' ? 'w06' : a.coworkerId, a.modelId, goal, JSON.stringify(a.rule), a.needsComputer, nextAt.toISOString(), now.toISOString(),
       )
+      await keepExtras(q, who.orgId, id, a.extras ?? NO_EXTRAS)
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
       return { ok: true as const, id, nextAt }
     })
@@ -82,7 +85,7 @@ export class Schedules {
       const [s] = await q<Row>(`SELECT * FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" <> 'ended' FOR UPDATE`, id, who.orgId, who.userId)
       if (!s) return false
       const rule = ruleSchema.safeParse(s.rule).data
-      const next = on && rule ? nextTime(rule, new Date(this.now())) : null
+      const next = on && rule ? nextWithin(rule, s.endsOn, new Date(this.now())) : null
       if (on && !next) return false
       await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "freshFrom" = CASE WHEN $2 = 'on' THEN $5::timestamptz ELSE "freshFrom" END WHERE "id" = $1`, id, on ? 'on' : 'paused', reason, next?.toISOString() ?? null, new Date(this.now()).toISOString())
       return true
@@ -139,10 +142,11 @@ export class Schedules {
     const pause = (why: string) => q(`UPDATE "CoworkerSchedule" SET "status" = 'paused', "statusReason" = $2, "nextAt" = NULL, "dueAt" = NULL WHERE "id" = $1`, s.id, why)
     /** Everything missed until now counts as this one turn. */
     const onward = async (reason: string | null, ran: boolean): Promise<void> => {
-      const next = nextTime(ruleOf(s), now)
-      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "lastAt" = CASE WHEN $5::boolean THEN $6::timestamptz ELSE "lastAt" END WHERE "id" = $1`, s.id, next ? 'on' : 'ended', reason, next?.toISOString() ?? null, ran, now.toISOString())
+      const next = nextWithin(ruleOf(s), s.endsOn, now)
+      await q(`UPDATE "CoworkerSchedule" SET "status" = $2, "statusReason" = $3, "nextAt" = $4::timestamptz, "dueAt" = NULL, "faults" = 0, "lastAt" = CASE WHEN $5::boolean THEN $6::timestamptz ELSE "lastAt" END WHERE "id" = $1`, s.id, next ? 'on' : 'ended', next || !s.endsOn ? reason : 'its-last-day', next?.toISOString() ?? null, ran, now.toISOString())
     }
-    const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz, "faults" = 0 WHERE "id" = $1`, s.id, reason, new Date(now.getTime() + TRY_AGAIN_MS).toISOString(), due.toISOString())
+    const quiet = quietUntil(s, now)
+    const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz, "faults" = 0 WHERE "id" = $1`, s.id, reason, (quiet ?? new Date(now.getTime() + TRY_AGAIN_MS)).toISOString(), due.toISOString())
     if (this.cfg.stillHere && !(await this.cfg.stillHere(q, s.organizationId, s.userId))) { await pause('person-left'); return false }
 
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
@@ -153,6 +157,12 @@ export class Schedules {
       await tell(q, who, { title: 'A repeating job was paused', body: `"${cutText(s.goal.replace(/\s+/g, ' '), 140)}" ${useless === 'failed-many-times' ? 'could not finish' : 'did not get its work done'} five times in a row. Look at the last one, then turn it on again or change it.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}`, bad: true }, now)
       return false
     }
+    if (await neverRead(q, s)) {
+      await pause('results-not-read')
+      await tell(q, who, { title: 'Shall this repeating job go on?', body: `Nobody has read the last five results of "${cutText(s.goal.replace(/\s+/g, ' '), 140)}". It is paused. Turn it on again if you still want it.`, link: `/dashboard/coworkers?repeat=${encodeURIComponent(s.id)}` }, now)
+      return false
+    }
+    if (quiet) { await later('quiet-hours'); return false }
     if (s.needsComputer) {
       const on = await q(`SELECT 1 AS x FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL AND "session" IS NOT NULL AND "seenAt" > $3::timestamptz LIMIT 1`, s.organizationId, s.userId, new Date(now.getTime() - ONLINE_MS).toISOString())
       if (on.length === 0) {
@@ -164,7 +174,7 @@ export class Schedules {
     const goal = s.kind === 'deadlines' ? await deadlineGoal(q, who, s.projectId, now) : s.goal
     if (goal === null) { await onward('nothing-due', false); return false }
     const r = await startJob(q, who, { goal, coworkerId: s.coworkerId, modelId: s.modelId, projectId: s.projectId, turn: { scheduleId: s.id, dueAt: due } }, now)
-    if (r.ok) { await onward(null, true); return true }
+    if (r.ok) { await begin(q, s, r.id, due, now); await onward(null, true); return true }
     if (r.why === 'too-many-jobs') await later('too-many-jobs')
     else await pause(r.why)
     return false

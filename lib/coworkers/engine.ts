@@ -652,7 +652,7 @@ async function together<T>(work: ReadonlyArray<Promise<T>>): Promise<T[]> {
   return all.map((x) => { if (x.status === 'rejected') throw x.reason; return x.value })
 }
 
-const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team)\./.test(s.gateName)
+const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team|standing)\./.test(s.gateName)
 const oneLine = (s: Step): string => `${s.gateName} ${s.about}: ${s.state}${s.why && s.state !== 'done' ? ` (${s.why})` : ''}`
 
 /** What stays undone, or was claimed without being so, is said by the program, whatever the model wrote. */

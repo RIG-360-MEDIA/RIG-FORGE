@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { Query } from './db'
 import { cutText } from './record'
 import { namesFor } from './mates'
+import { nothingNew } from './standing'
 
 /** A job the person just started is on their screen; one that has run a while, or started by itself, is not. */
 const LONG_MS = 2 * 60_000
@@ -13,6 +14,7 @@ const KIND = { done: 'TASK_DONE', failed: 'TASK_OVERDUE', 'needs-a-yes': 'ADMIN_
 
 export async function bell(q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string; goal: string; scheduleId: string | null; createdAt: Date }, what: keyof typeof TITLE, now: Date): Promise<void> {
   if (!job.scheduleId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
+  if (what === 'done' && job.scheduleId && (await nothingNew(q, job.organizationId, job.id))) return
   const link = `/dashboard/coworkers?job=${encodeURIComponent(job.id)}`
   await note(q, { orgId: job.organizationId, userId: job.userId }, KIND[what], `${(await namesFor(q, job.organizationId))(job.coworkerId)} ${TITLE[what]}`, cutText(job.goal.replace(/\s+/g, ' '), 140), link, now)
 }
