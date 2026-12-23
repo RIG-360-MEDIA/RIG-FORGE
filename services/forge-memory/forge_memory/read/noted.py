@@ -33,6 +33,10 @@ OF_ACTS = re.compile(r"^(?:section|धारा|कलम)", re.I)
 ACT = re.compile(r"\b(?:act|ordinance|adhiniyam|regulation)\b", re.I)
 
 
+def _day(text: str | None) -> date | None:
+    return date.fromisoformat(text) if text else None
+
+
 def state_name(said: str) -> str:
     name = SAID_AS.get(said, said)
     if name != COUNTRY and name not in STATES:
@@ -82,11 +86,12 @@ def card_of(row: Mapping[str, Any], texts: Mapping[int, str], *, newer: str = ""
     place, last = row["place"].strip(), max(texts, default=1)
     kind_of_area = bool(KIND_OF_AREA.search(place)) and not ONE_AREA.search(place)
     notes = [{"kind": "replaced", "words": row["replaced_by"]}] if row["replaced_by"] else [{"kind": "maybe_replaced", "words": newer}] if newer else []
-    told = [*warnings, *([f"This rule is made for: {place}."] if kind_of_area else []),
+    no_day = row["role"] == "consolidated" and not (row["dated"] or row.get("text_upto"))
+    told = [*warnings, *(["This full text does not say up to which day later changes are worked in."] if no_day else []), *([f"This rule is made for: {place}."] if kind_of_area else []),
             *([f"This paper also holds: {'; '.join(row['also_holds'])}."] if row.get("also_holds") else [])]
     title = row["law"] if row["role"] in ("main", "consolidated") else f"{row['law']}: {row['role']}" + (f" of {row['dated']}" if row["dated"] else "")
     return Card(1, last, KIND[row["role"]], row["stage"], title, row["law"], "" if kind_of_area else place, row.get("number") or None,
-                date.fromisoformat(row["dated"]) if row["dated"] else None, None, None,
+                _day(row["dated"]), None, _day(row.get("text_upto")),
                 ({"field": "note", "page": 1, "words": (row.get("note") or row.get("why") or "sorted from the title")[:400]},),
                 tuple({"name": name, "page": 1, "words": f"the note says that it replaces {name}"} for name in row["replaces"]),
                 clauses_in(texts, row["law"]) if row["role"] == "change" else (), (), bool(row["sure"]), (),

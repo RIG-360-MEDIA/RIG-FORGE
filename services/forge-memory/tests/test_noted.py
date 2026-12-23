@@ -21,6 +21,13 @@ def test_a_line_becomes_a_card_that_says_where_it_comes_from():
     assert card.proof[0]["field"] == "note" and card.notes == ()
 
 
+def test_a_full_text_with_changes_says_up_to_which_day():
+    card = card_of({**ROW, "role": "consolidated", "dated": None, "text_upto": "2024-09-01"}, {1: ""})
+    assert card.kind == "whole_text_with_changes" and card.dated is None and card.text_date == date(2024, 9, 1) and card.notes == ()
+    unknown = card_of({**ROW, "role": "consolidated", "dated": None}, {1: ""})
+    assert [note["kind"] for note in unknown.notes] == ["warning"] and "up to which day" in unknown.notes[0]["words"]
+
+
 def test_an_older_edition_is_put_away_even_when_only_a_change_of_the_new_one_is_here():
     old, new = {**ROW, "id": "old", "law": "Sample Building Rules, 2011"}, {**ROW, "id": "new", "role": "change"}
     assert older_editions([old, new]) == {"old": "Sample Building Rules, 2019"}

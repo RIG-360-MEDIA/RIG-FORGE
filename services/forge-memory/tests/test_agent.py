@@ -669,3 +669,27 @@ def test_a_total_can_not_be_given_up_while_its_parts_are_there():
     model = Script(steps, BOTH, needs=["more_places"])
     chat(model)
     assert not any("Still open on your list: total of both" in seen for seen in model.seen)
+
+
+ROW = "| Standalone factory | above 1000 | 15 | 2.0 | 1.5 |"
+TABLE = hit(11, f"| Type | Plot (sq m) | Height (m) | Front (m) | Side (m) |\n|---|---|---|---|---|\n{ROW}", paper="North Rules", of_place="North", file="fn", kind="table")
+
+
+def one_row(asked):
+    said = {"height": "The height is at most 15 m.", "front": "The front gap is at least 2.0 m.", "side": "The side gap is at least 1.5 m."}
+    text = next((words for thing, words in said.items() if f"{thing} of a factory" in asked), "")
+    return {"verdict": "answer", "detail": "", "parts": [{"source": 1, "words": ROW, "text": text}]} if text else {"verdict": "not_there", "detail": "", "parts": []}
+
+
+def test_several_facts_from_one_table_row_are_all_kept_and_none_is_forgotten():
+    class Finder(PlaceFinder):
+        def find(self, seal, ask):
+            self.asked.append(ask)
+            return Found([TABLE])
+    asks = [rules("North", question=f"{thing} of a factory") for thing in ("height", "front", "side")]
+    steps = [{"asked": [line("height"), line("front gap"), line("side gap")], "calls": asks},
+             {"asked": [line("height", "found", 1), line("front gap", "found", 1), line("side gap", "found", 1)], "calls": [DONE]}, [DONE]]
+    model = Script(steps, {"short": "", "open": [], "parts": [{"source": 1, "words": ROW, "text": "The height is at most 15 m."}]}, reads=one_row, places=[{"name": "North", "state": ""}])
+    got = chat(model, finder=Finder(), question="Factory in North: height, front, side?")
+    assert any("left these out" in seen and "front gap [1]" in seen and "side gap [1]" in seen for seen in model.seen)
+    assert "15 m" in got.text and "2.0 m" in got.text and "1.5 m" in got.text

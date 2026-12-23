@@ -15,6 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
+from rapidfuzz import fuzz
+
 from ..read.ask import Model, NoAnswer
 from ..search.found import Hit
 from ..search.shelf import MOST_PAGES, Heading, Paper
@@ -108,7 +110,7 @@ class Evidence:
         if not number:
             self.hits.append(hit)
             number = len(self.hits)
-        if quote is not None and quote.words not in [part.words for part in self.quotes.setdefault(number, [])]:
+        if quote is not None and (quote.words, _figures(quote.text)) not in [(part.words, _figures(part.text)) for part in self.quotes.setdefault(number, [])]:  # one table row can prove several things
             self.quotes[number].append(quote)
         return number
 
@@ -379,14 +381,20 @@ class _Run:
     def list_words(self) -> str:
         return "\n".join(f"{n}. {_clean(line['thing'])}: {line['state']}{' ' + ' '.join(f'[{s}]' for s in line['sources']) if line['sources'] else ''}" for n, line in enumerate(self.list, 1))
 
-    def left_out(self, parts: Sequence[Part]) -> list[tuple[str, int]]:
-        """Lines of the list that are proven and that the written answer says nothing about, with their source."""
-        told = {(page.origin, page.piece) for part in parts for page in (part.source, *part.based_on)}
+    def _told(self, quote: Part, parts: Sequence[Part]) -> bool:
+        """Is this proven point in the answer? The same page is not enough: one row can hold the height and the gaps."""
+        key = quote.source.origin, quote.source.piece
+        same = [part for part in parts if any((page.origin, page.piece) == key for page in (part.source, *part.based_on))]
+        return bool(same) and _figures(quote.text) - _figures(self.task.said) <= set().union(*(_figures(part.text) for part in same))
+
+    def left_out(self, parts: Sequence[Part]) -> list[tuple[str, int, Part]]:
+        """Lines of the list that are proven and that the written answer says nothing about, with their source and the point itself."""
         out = []
         for line in self.list:
             behind = [n for n in line["sources"] if n in self.found.quotes]
-            if line["state"] in ("found", "worked_out") and behind and not any((self.found.hits[n - 1].origin, self.found.hits[n - 1].piece) in told for n in behind):
-                out.append((line["thing"], behind[0]))
+            points = [(n, max(self.found.quotes[n], key=lambda quote: fuzz.token_set_ratio(line["thing"].lower(), quote.text.lower()))) for n in behind]
+            if line["state"] in ("found", "worked_out") and points and not any(self._told(quote, parts) for _, quote in points):
+                out.append((line["thing"], *points[0]))
         return out
 
     def _unchecked(self) -> list[str]:
@@ -639,7 +647,7 @@ class Agent:
 
     def _final(self, run: _Run, away: bool) -> Work:
         task, hits = run.task, run.found.hits
-        safe = [replace(part, based_on=run.found.based_on.get(n, ())) for n, quotes in run.found.quotes.items() for part in quotes[:1]]
+        safe = [replace(part, based_on=run.found.based_on.get(n, ())) for n, quotes in run.found.quotes.items() for part in quotes[:3]]
         if not hits:
             return Work(trail=run.trail, model_away=away)
         wanted = f"What was asked, line by line:\n{run.list_words()}\n" if run.list else ""
@@ -650,7 +658,7 @@ class Agent:
             lacks = run.left_out(parts)
             if wrong or lacks:  # one repair, with the reasons; what was right stays
                 why = ("\n\nThese parts were refused:\n" + "\n".join(wrong[:5]) if wrong else "")
-                why += "\n\nYour answer left these out, write it again with all of them:\n" + "\n".join(f"{_clean(thing)} [{n}]" for thing, n in lacks) if lacks else ""
+                why += "\n\nYour answer left these out, write it again with all of them:\n" + "\n".join(f"{_clean(thing)} [{n}]" for thing, n, _ in lacks) if lacks else ""
                 again = self.model.ask(FINAL, asked + why, FINAL_FORM, longest=2500)
                 better, still = check(again["parts"], hits, task.said)
                 if len(run.left_out(better)) <= len(lacks) and (len(better) > len(parts) or (len(better) == len(parts) and len(still) < len(wrong))):
@@ -663,7 +671,8 @@ class Agent:
         held = proven(self.model, parts, task.question)
         parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in [*held, *self._still_true(run, parts, held)]]
         parts = [self._with_working(part) for part in self._once(parts)] + self._untold(run, parts)
-        parts += [replace(run.found.quotes[n][0], based_on=run.found.based_on.get(n, ())) for n in dict.fromkeys(n for _, n in run.left_out(parts))][:4]
+        lacking = {(quote.words, quote.text): replace(quote, based_on=run.found.based_on.get(n, ())) for _, n, quote in run.left_out(parts)}
+        parts += list(lacking.values())[:6]
         still_open = [line.strip() for line in raw["open"] if line.strip() and _figures(line) <= _figures(task.said) and not LINK.search(line)]
         return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away and not parts)
 
@@ -710,7 +719,8 @@ class Agent:
             hit, quotes = run.found.hits[number - 1], run.found.quotes.get(number, [])
             if quotes and number not in run.use:
                 top = table_top(hit.body) if any(part.words.strip().startswith("|") for part in quotes) else ""
-                body = _clean("\n".join(t for t in (hit.heading if hit.origin != "sum" else "", top, *(meant(part.shown or part.words, hit.body) for part in quotes)) if t))
+                body = _clean("\n".join(t for t in (hit.heading if hit.origin != "sum" else "", top, *dict.fromkeys(meant(part.shown or part.words, hit.body) for part in quotes),
+                                          *(f"means: {part.text}" for part in quotes if hit.origin != "sum")) if t))
             else:
                 body = run._body(hit)
             text = f"{_head(number, hit, run.found.found_for.get(number, ()))}\n{body.strip()}"
