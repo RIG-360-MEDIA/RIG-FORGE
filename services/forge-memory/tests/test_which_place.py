@@ -41,7 +41,7 @@ def test_an_unknown_town_never_falls_back_to_the_town_we_talked_about():
 def test_a_town_of_another_state_is_found_and_the_reader_is_told():
     got = PLACES.finder(EAST)("Farport")
     assert (got.id, got.state) == (7, "Westland")
-    model = StandModel(says("At least 3 m.", RULE), named_place="Farport")
+    model = StandModel(says("At least 3 m.", RULE), places=[{"name": "Farport", "state": ""}])
     reply = Answerer(StandFinder([hit()]), model, PLACES.finder(EAST)).answer("seal", "front setback in Farport?", EAST)
     assert any("Farport" in line and "Westland" in line for line in reply.warnings)
 
@@ -50,3 +50,28 @@ def test_a_talk_about_a_town_we_do_not_hold_stays_careful():
     finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE))
     reply = Answerer(finder, model, PLACES.finder(EAST)).answer("seal", "and at the rear?", Place(2, "Eastland", "Newtown"))
     assert finder.asked[0].strict and any("Newtown" in line for line in reply.warnings) and reply.place.not_held == "Newtown"
+
+
+def test_the_state_of_an_unknown_town_comes_from_the_question_when_it_is_not_the_one_we_work_in():
+    finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[{"name": "Newtown", "state": "Westland"}])
+    reply = Answerer(finder, model, PLACES.finder(None)).answer("seal", "front setback in Newtown?", None)
+    assert finder.asked[0].place == 3 and finder.asked[0].strict and reply.place.not_held == "Newtown"
+    model = StandModel(says("At least 3 m.", RULE), places=[{"name": "Twintown", "state": "Westland"}])
+    assert Answerer(StandFinder([hit()]), model, PLACES.finder(EAST)).answer("seal", "front setback in Twintown?", EAST).place.id == 4, "a town we know here comes first"
+
+
+def test_rules_made_for_towns_are_never_given_for_a_village():
+    model = StandModel(says("At least 3 m.", RULE), places=[{"name": "Hillock", "state": "Eastland"}])
+    town = hit(paper="Eastland Urban Areas Rules")
+    reply = Answerer(StandFinder([town]), model, PLACES.finder(EAST)).answer("seal", "Front setback for a house in Hillock village?", EAST)
+    assert reply.status == "not_found" and "3 m" not in reply.text and "Hillock is a village" in reply.text and not reply.parts
+    rural = hit(paper="Eastland Gram Panchayat Building Rules")
+    assert Answerer(StandFinder([town, rural]), model, PLACES.finder(EAST)).answer("seal", "Front setback in Hillock village?", EAST).status == "answered"
+    urban = hit(paper="Eastland Nagar Panchayat Rules")
+    assert Answerer(StandFinder([urban]), model, PLACES.finder(EAST)).answer("seal", "Hillock gaon me aage kitna?", EAST).status == "not_found"
+
+
+def test_the_state_beside_its_own_town_is_not_a_second_place():
+    model = StandModel(says("At least 3 m.", RULE), places=[{"name": "Eastland", "state": "Eastland"}, {"name": "Lakecity", "state": "Eastland"}])
+    reply = Answerer(StandFinder([hit()]), model, PLACES.finder(None)).answer("seal", "Front setback in Lakecity, Eastland?", None)
+    assert reply.place.name == "Lakecity" and reply.status == "answered"

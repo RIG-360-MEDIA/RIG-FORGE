@@ -87,3 +87,11 @@ def test_the_headings_of_a_paper_come_with_their_pages(shelf, lib):
     lib.sort(paper, part(place, "heading rules", "main", "2021-01-01", 4))
     known = shelf.ask("list_papers(%s, %s)", place)[0][0]
     assert shelf.ask("paper_contents(%s, %s)", known) == [(1, "Open spaces", "1"), (3, "Parking", "3")]
+
+
+def test_the_passage_that_follows_another_one_is_found_only_with_rights(shelf):
+    part = shelf.part("look rules 2024-01-01")
+    pages = [row[0] for row in shelf.ask("pieces_on(%s, %s, 1, 5)", part)]
+    assert shelf.ask("pieces_after(%s, %s)", pages[:2]) == [(pages[0], pages[1]), (pages[1], pages[2])]
+    assert shelf.ask("pieces_after(%s, %s)", pages[-1:]) == []
+    assert shelf.ask("pieces_after(%s, %s)", pages[:2], names=("user:stranger",)) == []

@@ -129,6 +129,13 @@ SAID = {
         "hi": "{name} के अपने नियम हमारे पास नहीं हैं। यह {place} के काग़ज़ों से है; जाँचें कि वे वहाँ लागू हैं।",
         "hinglish": "{name} ke apne rules hamare paas nahi hain. Yeh {place} ke papers se hai; check karein ki woh wahan lagu hain.",
     },
+    "village": {
+        "en": "{name} is a village. The papers we hold for {place} are made for towns, so I give none of their figures. If the plot lies in the planning area of a "
+              "town, tell me which town.",
+        "hi": "{name} एक गाँव है। {place} के जो काग़ज़ हमारे पास हैं वे शहरों के लिए हैं, इसलिए उनका कोई आँकड़ा नहीं देता। अगर प्लॉट किसी शहर के प्लानिंग क्षेत्र में है, तो शहर का नाम बताइए।",
+        "hinglish": "{name} ek gaon hai. {place} ke jo papers hamare paas hain woh sheheron ke liye hain, isliye unka koi figure nahi deta. Agar plot kisi "
+                    "sheher ke planning area me hai, to sheher ka naam bataiye.",
+    },
     "moved": {
         "en": "These are the rules for {name} in {state}.",
         "hi": "ये {state} के {name} के नियम हैं।",

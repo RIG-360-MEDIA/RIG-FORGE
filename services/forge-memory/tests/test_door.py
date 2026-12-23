@@ -31,7 +31,7 @@ class QuotingModel:
     def ask(self, system, question, form, *, longest=1500):
         if "language" in form["properties"]:
             rule = "rule" in question.lower()
-            return {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", "asks_rule": rule, "full": question}
+            return {"language": "en", "english": "", "other_words": [], "places": [], "asked_day": "", "asks_rule": rule, "needs": ["one_rule"], "full": question}
         if "looks" in form["properties"]:
             return {"looks": []}
         parts, kinds = [], set()

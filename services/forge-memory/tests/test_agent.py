@@ -59,7 +59,7 @@ class Script:
     def __init__(self, steps, final, *, reads=None, follows=True, several=True, **understood):
         self.steps, self.final, self.follows = list(steps), final if isinstance(final, list) else [final], follows
         self.reads = reads or (lambda asked: read(asked))
-        self.understood = {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", "asks_rule": True, "several": several, "same_case": True, **understood}
+        self.understood = {"language": "en", "english": "", "other_words": [], "places": [], "asked_day": "", "asks_rule": True, "needs": ["more_rules"] if several else ["one_rule"], "same_case": True, **understood}
         self.seen, self.forms = [], []
 
     def ask(self, system, question, form, *, longest=1500):
@@ -132,7 +132,8 @@ def test_a_sum_is_made_by_code_and_shows_the_page_of_its_figures():
         {"name": "plot", "value": "200", "unit": "sqm", "source": 0, "words": ""}, {"name": "ratio", "value": "1.5", "unit": "", "source": 2, "words": "floor area ratio shall be 1.5"}]}
     final = {"short": "You may build 300 sqm.", "open": [], "parts": [{"source": 3, "words": "= 300 sqm", "text": "200 × 1.5 = 300 sqm"}]}
     shelf = StandShelf(pages=[FAR])
-    got = chat(Script([[{"tool": "open_pages", "paper": 5, "first": 9, "last": 9}], [total], [DONE]], final), shelf=shelf, question="Floor area on 200 sq m?")
+    got = chat(Script([[rules("North")], [{"tool": "open_pages", "paper": 5, "first": 9, "last": 9}], [total], [DONE]], final), shelf=shelf,
+               question="Floor area on 200 sq m?")
     assert got.status == "answered" and "300" in got.text
     assert got.parts[0].source.origin == "sum" and [h.page for h in got.parts[0].based_on] == [9]
 
@@ -180,7 +181,7 @@ def test_too_many_calls_and_too_much_time_end_the_search():
 
 
 def test_a_draft_is_named_but_opens_nothing():
-    model = Script([[{"tool": "papers", "place": "North"}, {"tool": "open_pages", "paper": 6, "first": 1, "last": 2}], [DONE]], {"short": "", "open": ["it"], "parts": []},
+    model = Script([[rules("North")], [{"tool": "papers", "place": "North"}, {"tool": "open_pages", "paper": 6, "first": 1, "last": 2}], [DONE]], {"short": "", "open": ["it"], "parts": []},
                    reads=lambda asked: read(""))
     shelf = StandShelf()
     got = chat(model, shelf=shelf)
@@ -195,7 +196,7 @@ def test_a_paper_number_it_was_never_shown_opens_nothing():
 
 
 def test_the_agent_may_ask_for_one_missing_detail():
-    got = chat(Script([[{"tool": "ask_person", "detail": "road_width"}]], BOTH))
+    got = chat(Script([[{"tool": "ask_person", "detail": "road_width"}]], BOTH, reads=lambda asked: read("")))
     assert got.status == "ask" and "width of the road" in got.text and got.parts == []
 
 
@@ -203,7 +204,7 @@ def test_office_files_are_searched_with_the_rights_of_the_asker_only():
     seen = []
     note = hit(50, "We kept a front setback of 4.5 m.", origin="office", code="office", paper="Villa notes", of_place="")
     final = {"short": "", "open": [], "parts": [{"source": 2, "words": "We kept a front setback of 4.5 m", "text": "You kept 4.5 m."}]}
-    got = chat(Script([[{"tool": "office", "question": "front setback kept"}], [DONE]], final), office=lambda q, also: seen.append(q) or [note])
+    got = chat(Script([[rules("North"), {"tool": "office", "question": "front setback kept"}], [DONE]], final), office=lambda q, also: seen.append(q) or [note])
     assert got.parts[0].source.origin == "office" and "front setback kept" in seen
 
 
@@ -255,13 +256,13 @@ def test_a_sum_carries_the_warnings_of_its_pages():
     total = {"tool": "sum", "kind": "floor_area", "what": "Floor area", "formula": "", "unit": "sqm", "inputs": [
         {"name": "plot", "value": "200", "unit": "sqm", "source": 0, "words": ""}, {"name": "ratio", "value": "1.5", "unit": "", "source": 2, "words": "floor area ratio shall be 1.5"}]}
     final = {"short": "", "open": [], "parts": [{"source": 4, "words": "= 300 sqm", "text": "300 sqm"}]}
-    got = chat(Script([[{"tool": "open_pages", "paper": 5, "first": 9, "last": 9}], [total], [DONE]], final), shelf=StandShelf(pages=[old, later]),
+    got = chat(Script([[rules("North")], [{"tool": "open_pages", "paper": 5, "first": 9, "last": 9}], [total], [DONE]], final), shelf=StandShelf(pages=[old, later]),
                question="Floor area on 200 sq m?")
     assert any("later paper changes this" in line for line in got.warnings)
 
 
 def test_places_left_out_are_named_and_looked_at_when_asked_again():
-    model = Script([[rules("South", "North")], [DONE]], {**BOTH, "short": "", "parts": [{"source": 2, "words": "minimum 4.5 m", "text": "at least 4.5 m"}]})
+    model = Script([[rules("South", "North")], [DONE]], {**BOTH, "short": "", "parts": [{"source": 1, "words": "minimum 4.5 m", "text": "at least 4.5 m"}]})
     got = chat(model, limits=Limits(places=1))
     assert any("NOT LOOKED AT" in seen and "North" in seen for seen in model.seen) and any("Not looked at yet: North" in line for line in got.warnings)
     model = Script([[rules("South", "North")], [rules("North")], [DONE]], BOTH)
@@ -276,7 +277,7 @@ def test_all_places_means_every_place_we_hold():
 
 def test_the_place_of_every_point_is_written_by_the_code():
     final = {"short": "", "open": [], "parts": [{**BOTH["parts"][0], "text": "at least 3 m"}, {**BOTH["parts"][1], "text": "at least 4.5 m"}]}
-    got = chat(Script([[rules("South")], [DONE]], final))
+    got = chat(Script([[rules("North", "South")], [DONE]], final))
     assert got.text == "North: at least 3 m\nSouth: at least 4.5 m"
 
 
@@ -290,15 +291,15 @@ def test_checking_a_design_says_which_rules_were_not_checked():
     check = {"tool": "sum", "kind": "is_enough", "what": "Front open space", "formula": "", "unit": "", "inputs": [
         {"name": "kept", "value": "2.5", "unit": "m", "source": 0, "words": ""}, {"name": "least", "value": "3", "unit": "m", "source": 1, "words": "shall not be less than 3 m"}]}
     final = {"short": "", "open": [], "parts": [{"source": 2, "words": "2.5 m", "text": "Your 2.5 m in front is not enough, 3 m is needed."}]}
-    got = chat(Script([[check], [DONE]], final), question="I kept 2.5 m in front. Is that fine?")
+    got = chat(Script([[rules("North")], [check], [DONE]], final), question="I kept 2.5 m in front. Is that fine?")
     assert got.parts[0].source.body.endswith(": no") and any("Only these limits were checked" in line for line in got.warnings)
 
 
 def test_only_the_allowed_tools_are_offered():
     model = Script([[rules("South")], [DONE]], BOTH)
     chat(model, limits=Limits(rounds=1, tools=("rules", "sum")))
-    first = next(form for form in model.forms if "calls" in form["properties"])
-    assert {one["properties"]["tool"]["const"] for one in first["properties"]["calls"]["items"]["anyOf"]} == {"rules", "sum", "done"}
+    offered = [{one["properties"]["tool"]["const"] for one in form["properties"]["calls"]["items"]["anyOf"]} for form in model.forms if "calls" in form["properties"]]
+    assert offered == [{"rules"}, {"sum", "done"}]
 
 
 def test_a_plot_size_of_another_house_is_not_taken_along():
@@ -309,3 +310,51 @@ def test_a_plot_size_of_another_house_is_not_taken_along():
     model = Script([[DONE]], BOTH, several=False, same_case=True, full="Rear setback for a plot of 200 sq m")
     got = chat(model, question="And behind?", before=before)
     assert any("I used from before: 200 sq m (plot)" in line for line in got.warnings)
+
+
+HILL = Place(1, "North", not_held="Hilltown")
+
+
+def test_the_first_step_only_looks_up_and_only_in_the_places_the_question_names():
+    model = Script([[rules("North", "South")], [DONE]], BOTH, places=[{"name": "North", "state": ""}, {"name": "South", "state": ""}])
+    assert chat(model).status == "answered"
+    first, second = [form["properties"]["calls"]["items"]["anyOf"] for form in model.forms if "calls" in form["properties"]]
+    assert [one["properties"]["tool"]["const"] for one in first] == ["rules"] and first[0]["properties"]["places"]["items"] == {"enum": ["North", "South"]}
+    assert {"papers", "open_pages", "sum", "done"} <= {one["properties"]["tool"]["const"] for one in second}
+
+
+def test_a_town_without_a_paper_of_its_own_gets_the_rules_of_its_state():
+    finder = PlaceFinder()
+    model = Script([[rules("Hilltown", "Lakeside", "South")], [DONE]], BOTH, places=[{"name": n, "state": "North"} for n in ("Hilltown", "Lakeside", "South")])
+    places = {"south": SOUTH, "hilltown": HILL, "lakeside": Place(1, "North", not_held="Lakeside")}
+    agent = Agent(model, StandShelf(), lambda name: places.get(name.lower()), held=("North", "South"))
+    got = Answerer(finder, model, lambda name: places.get(name.lower()), None, agent).answer("seal", "Front in Hilltown, Lakeside and South?", None)
+    assert sorted((ask.place, ask.strict) for ask in finder.asked) == [(1, True), (2, False)]  # one look-up serves both towns; rules of other towns stay out
+    assert any("looked up for Hilltown and Lakeside" in seen for seen in model.seen)
+    assert got.status == "answered" and sum("no rules of its own" in line for line in got.warnings) == 2
+
+
+def test_what_is_proven_is_shown_together_with_what_is_still_needed():
+    model = Script([[rules("North", "South")], [{"tool": "ask_person", "detail": "use"}]], BOTH)
+    got = chat(model)
+    assert got.status == "ask" and len(got.parts) == 2 and "what the building is used for" in got.text and "at least 3 m" in got.text
+
+
+def test_the_agent_never_asks_for_what_was_already_said():
+    model = Script([[rules("North")], [{"tool": "ask_person", "detail": "plot_size"}], [DONE]], BOTH)
+    got = chat(model, question="Front and rear on a plot of 200 sq m in North?")
+    assert got.status == "answered" and any("already said this" in seen for seen in model.seen)
+
+
+def test_all_look_ups_of_one_step_are_made_side_by_side():
+    import threading
+
+    meet = threading.Barrier(2, timeout=5)  # both readings must be under way at the same time
+
+    def reads(asked):
+        if "Question: front" in asked or "Question: side" in asked:
+            meet.wait()
+        return read(asked)
+
+    got = chat(Script([[rules("North", question="front"), rules("South", question="side")], [DONE]], BOTH, reads=reads))
+    assert got.status == "answered"

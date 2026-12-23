@@ -67,3 +67,7 @@ def test_a_long_table_keeps_the_rows_that_speak_of_the_thing_asked_for():
             for letter, size in zip("abcdefgh", range(100, 900, 100), strict=True)]
     short = shorten_table("\n".join(["| Items | As per regulations |", "|---|---|", *rows]), 900, {"plot": 250.0}, "gap at the back of the house minimum rear setback")
     assert "| Rear set back | a) Plot" in short and "Front" not in short and "rows are left out" in short
+    chatty = "| Front set back | i) Where the plots on both sides have built up to the side, the back of the house keeps the set back of its neighbours |"
+    short = shorten_table("\n".join(["| Items | As per regulations |", "|---|---|", chatty, *rows]), 900, {"plot": 250.0},
+                          "How much gap at the back of the house? minimum rear setback, side and back yard distance")
+    assert "| Rear set back | b) Plot" in short and "neighbours" not in short

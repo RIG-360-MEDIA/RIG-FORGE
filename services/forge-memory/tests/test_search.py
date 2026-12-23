@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -260,3 +261,24 @@ def test_an_unclear_row_is_never_the_copy_of_another_row():
     scan = hit(1, row.replace("3.0", "3.0 or 30 (unclear)"), file="scan", dated=date(2017, 11, 10))
     assert len(once([scan, hit(2, other, file="typed", dated=date(2017, 11, 10))])) == 2
     assert len(once([scan, hit(3, row, file="typed", dated=date(2017, 11, 10))])) == 1
+
+
+def test_a_passage_that_ends_with_as_under_brings_the_table_below_it(world):
+    from forge_memory.search.find import leads_on
+
+    assert leads_on("(1) Buildings shall be regulated as under:") and leads_on("| 7 | Supervisor | competent as given below: |") and leads_on("shall follow, namely: -")
+    assert not leads_on("Buildings shall be regulated.") and not leads_on("as under: 3 m in front and 2 m at the rear, whichever is more")
+    file = world.lib.paper(2)
+    with world.lib.login("worker") as con, con.transaction():
+        first, second = (r[0] for r in con.execute("SELECT p.id FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s ORDER BY p.seq", (file,)).fetchall())
+        con.execute("INSERT INTO view (piece_id, kind, body, body_hash, recipe_id) VALUES (%s, 'text', 'zebra crossings are regulated as under', %s, %s)",
+                    (first, hashlib.sha256(file.encode()).hexdigest(), world.lib.recipe()))
+    world.lib.sort(file, part(world.state, "zebra rules", "main", "2021-01-01", 2))
+    Worker(world.con, world.store, WordEmbedder(), world.build).run_until_quiet()
+    seal, finder = world.seal(), Finder(world.chat, world.store, WordEmbedder())
+    alone = [hit.piece for hit in finder.find(seal, Ask("zebra crossings", place=world.state)).hits]
+    assert first in alone and second not in alone
+    opened = finder.open
+    finder.open = lambda *more: {n: replace(hit, body=hit.body + " as under:") if n == first else hit for n, hit in opened(*more).items()}
+    both = [hit.piece for hit in finder.find(seal, Ask("zebra crossings", place=world.state)).hits]
+    assert both[both.index(first) + 1] == second

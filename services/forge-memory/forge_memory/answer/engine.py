@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -20,6 +21,8 @@ from .proof import proven
 from .words import say
 
 HINDI = re.compile(r"[\u0900-\u097f]")
+VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
+FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
 PER_SOURCE, ALL_SOURCES = 4500, 38000  # letters of one passage, and of all together, that our model reads at once
 KEEP_TURNS, TURN_LENGTH = 3, 600  # how much of the talk is read again with a new question
@@ -59,13 +62,16 @@ class Reply:
     looked: list[str] = field(default_factory=list)  # the steps of a question that needed several
 
 
+SEVERAL = ("more_rules", "more_places", "sum", "check", "list")  # what the second gear is for
 UNDERSTAND_FORM: dict[str, Any] = {
-    "type": "object", "additionalProperties": False, "required": ["language", "english", "other_words", "named_place", "asked_day", "asks_rule", "several"],
+    "type": "object", "additionalProperties": False, "required": ["language", "english", "other_words", "places", "asked_day", "asks_rule", "needs"],
     "properties": {
         "language": {"enum": ["en", "hi", "hinglish"]}, "english": {"type": "string", "maxLength": 400},
         "other_words": {"type": "array", "maxItems": 2, "items": {"type": "string", "maxLength": 200}},
-        "named_place": {"type": "string", "maxLength": 80}, "asked_day": {"type": "string", "maxLength": 10},
-        "asks_rule": {"type": "boolean"}, "several": {"type": "boolean"}},
+        "places": {"type": "array", "maxItems": 8, "items": {"type": "object", "additionalProperties": False, "required": ["name", "state"], "properties": {
+            "name": {"type": "string", "maxLength": 60}, "state": {"type": "string", "maxLength": 40}}}},
+        "asked_day": {"type": "string", "maxLength": 10}, "asks_rule": {"type": "boolean"},
+        "needs": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"enum": ["one_rule", *SEVERAL]}}},
 }
 ANSWER_FORM: dict[str, Any] = {
     "type": "object", "additionalProperties": False, "required": ["where", "parts", "detail", "verdict"],
@@ -82,12 +88,14 @@ UNDERSTAND = (
     "english: the full question in English, in the words a building rule would use (setback / open space, floor area ratio, ground coverage, "
     "means of access, parking ...). Keep every figure.\n"
     "other_words: up to two short searches with other words a rule might use for the same thing.\n"
-    "named_place: a town, city, authority or state if the question names one, spelled in English; else empty.\n"
+    "places: every town, city, village, authority or state that the question names, spelled in English; empty if it names none. state: the Indian state it "
+    "lies in; if two places have this name, the one in the state where the person works. Do not list a state by itself when a town in it is named.\n"
     "asked_day: only if the question asks about the rule at an earlier time: that day as yyyy-mm-dd; else empty.\n"
     "asks_rule: true if it asks what a law, bylaw, code or authority demands or allows; false if it asks only about the office's own files, "
     "projects or people.\n"
-    "several: true if a full answer needs more than one rule or more than one place, a calculation or a difference, a check of a design against "
-    "limits, or a list of everything that applies; false if one rule in one place answers it.")
+    "needs: what a full answer needs. one_rule: one rule in one place, and nothing else. more_rules: two or more different things are asked, such as the "
+    "gaps and the height. more_places: two or more places. sum: a figure must be worked out from a rate, a share or a ratio, such as a fee in rupees, a number "
+    "of cars or the floor area for this plot. check: a design or plan is held against the rules. list: everything that applies.")
 FOLLOW_UP = (
     "\nThe question may go on from the talk before it. full: the question made complete with what the person said before (place, plot, road, "
     "height, use, subject), in the language of the question. If it stands alone, or starts something new, full is the question itself, unchanged. "
@@ -137,7 +145,8 @@ def _all_sources(hits: Sequence[Hit], facts: dict[str, float], about: str = "") 
     """Every passage keeps its number. When all together are too long, the later ones are shown shorter."""
     texts, room = [], ALL_SOURCES
     for n, hit in enumerate(hits, 1):
-        share = min(PER_SOURCE, max(300, room // max(1, len(hits) - n + 1)))
+        fair = room // max(1, len(hits) - n + 1)
+        share = min(PER_SOURCE, max(300, fair * 2 if n <= 4 else fair))  # the best ones are shown at greater length
         text = _source_text(n, hit, facts, share if weight(hit.body[:PER_SOURCE]) > share else PER_SOURCE, about)
         room -= weight(text)
         texts.append(text)
@@ -158,6 +167,8 @@ class _Asked:
     also: tuple[str, ...]
     rule: bool
     several: bool
+    places: tuple[tuple[str, Place | None], ...] = ()  # the places the question names, as it names them
+    village: bool = False  # a village we hold no paper for: rules made for towns do not count there
 
 
 class Answerer:
@@ -172,29 +183,33 @@ class Answerer:
 
     def answer(self, seal: str, question: str, here: Place | None, *, day: str | None = None, before: Sequence[Turn] = ()) -> Reply:
         started, talk = time.monotonic(), before[-KEEP_TURNS:]
-        understood = self._understand(question, talk)
+        understood = self._understand(question, talk, here)
         seconds, language, full = {"understood": round(time.monotonic() - started, 1)}, understood["language"], understood["full"]
-        place, warnings = self._where(understood, question, here, language)
+        place, named, warnings = self._where(understood, question, here, language)
         also = tuple(dict.fromkeys(t.strip() for t in (understood["english"], *understood["other_words"]) if t.strip() and t.strip() != full))
         said = " ".join([question, *(turn.question for turn in talk if understood["same_case"])])
         asked = _Asked(seal, question, full, said, language, place,
-                       day or understood["asked_day"] or None, also, understood["asks_rule"], understood["several"])
+                       day or understood["asked_day"] or None, also, understood["asks_rule"], any(need in SEVERAL for need in understood["needs"]), named,
+                       bool(place and place.not_held and VILLAGE.search(f"{question} {full}")))
         if place is None and asked.rule and not (asked.several and self.agent):
             return Reply("ask", language, say("which_place", language), missing="place", seconds=seconds)
         carried = _carried(question, full)
         warnings += [say("from_before", language, things=carried)] if carried else []
+        if asked.several and self.agent and not asked.village:  # the quick look at the whole question goes on beside the first step of the agent
+            with ThreadPoolExecutor(1) as beside:
+                return self._deep(asked, beside.submit(self._fast, asked, warnings, seconds, started).result, warnings, started)
         reply, seen = self._fast(asked, warnings, seconds, started)
         if self.agent is None or reply.status == "no_model":
             return reply
-        if asked.several or (self.agent.limits.second_look and asked.rule and reply.status == "not_found"):
-            return self._deep(asked, reply, seen, warnings, started)
+        if self.agent.limits.second_look and asked.rule and reply.status == "not_found" and not asked.village:
+            return self._deep(asked, lambda: (reply, seen), warnings, started)
         return reply
 
     def _fast(self, asked: _Asked, warnings: list[str], seconds: dict[str, float], started: float) -> tuple[Reply, Sequence[Hit]]:
         """One search, one reading, one wider try. Right for most questions, and the first step of all others."""
         place, language, full = asked.place, asked.language, asked.full
         ask = Ask(full, place.id, asked.day, asked.also, FIRST, bool(place.not_held)) if place else None
-        ask, found = self._rules(asked.seal, ask)
+        ask, found = self._rules(asked.seal, ask, asked.village)
         files, away = self._files(full, asked.also)
         warnings = warnings + ([say("office_away", language)] if away else [])
         seconds = {**seconds, "found": round(time.monotonic() - started, 1)}
@@ -207,6 +222,8 @@ class Answerer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
                          closest=[*found.hits[:4], *files[:4]], seconds=seconds, place=place), []
         seconds["answered"] = round(time.monotonic() - started, 1)
+        if not parts and asked.village and place:
+            return Reply("not_found", language, say("village", language, name=place.not_held, place=place.name), note=_note(place, files, language), seconds=seconds, place=place), used
         if not parts:
             return Reply("not_found", language, _not_found(place, self.office is not None and not away, language), warnings=warnings + drafts,
                          note=_note(place, files, language), closest=[*found.hits[:3], *files[:3]], seconds=seconds, place=place), used
@@ -220,16 +237,14 @@ class Answerer:
 
     def _wider(self, asked: _Asked, ask: Ask, seen: Sequence[Hit], language: str = "") -> tuple[str, list[Part], str, Sequence[Hit]] | None:
         known = {hit.piece for hit in seen}
-        with self._finding:
-            wider = [hit for hit in self.finder.find(asked.seal, replace(ask, how_many=MORE)).hits if hit.piece not in known]
+        wider = [hit for hit in self._rules(asked.seal, replace(ask, how_many=MORE), asked.village)[1].hits if hit.piece not in known]
         return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also) if wider else None
 
     def _look_up(self, asked: _Asked, drafts: list[Draft]) -> Callable[[Place, str], Looked]:
         """One rule in one place, for the agent: the fast lane again, in English and without office files."""
         def look(place: Place, question: str) -> Looked:
-            ask = Ask(question, place.id, asked.day, (), FIRST, False)
-            with self._finding:
-                found = self._rules(asked.seal, ask)[1]
+            ask = Ask(question, place.id, asked.day, (), FIRST, bool(place.not_held))
+            found = self._rules(asked.seal, ask)[1]
             drafts.extend(found.drafts[:1])
             if not found.hits:
                 return Looked([])
@@ -239,19 +254,27 @@ class Answerer:
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits)
         return look
 
-    def _deep(self, asked: _Asked, first: Reply, seen: Sequence[Hit], warnings: list[str], started: float) -> Reply:
+    def _deep(self, asked: _Asked, quick: Callable[[], tuple[Reply, Sequence[Hit]]], warnings: list[str], started: float) -> Reply:
         """Several steps. If they prove nothing, what the fast lane proved is still the answer."""
         assert self.agent is not None
         language, drafts = asked.language, []
-        here = replace(asked.place, not_held="") if asked.place else None
-        task = Task(asked.seal, asked.full, asked.said, TONGUE[language], here, asked.day, self._look_up(asked, drafts), self._office_quietly if self.office else None)
+        task = Task(asked.seal, asked.full, asked.said, TONGUE[language], asked.place, asked.day, self._look_up(asked, drafts),
+                    self._office_quietly if self.office else None, asked.places)
+
+        def looked() -> Looked:
+            reply = quick()[0]
+            return Looked(reply.parts, reply.missing, reply.closest)
+
         try:
-            work = self.agent.work(task, Looked(first.parts, first.missing, first.closest))
+            work = self.agent.work(task, looked, opening=asked.several)
         except Exception:
             log.exception("the agent failed")
+            return quick()[0]
+        first, seen = quick()
+        if first.status == "no_model" and not work.parts:
             return first
         seconds = {**first.seconds, "steps": round(time.monotonic() - started, 1)}
-        if work.ask:
+        if work.ask and not work.parts:
             return Reply("ask", language, say(f"need_{work.ask}", language), missing=DETAILS[work.ask], warnings=warnings, note=first.note, seconds=seconds,
                          place=asked.place, looked=work.trail)
         if not work.parts:
@@ -263,54 +286,78 @@ class Answerer:
             lines.append(say("only_office", language))
         lines += [say("not_looked_at", language, things=", ".join(work.skipped))] if work.skipped else []
         lines += [say("not_all_rules", language)] if work.checked else []
-        text = "\n\n".join(t for t in (work.short, _grouped(work.parts, language), _still_open(work.open, language)) if t)
-        return Reply("answered", language, text, work.parts, "", list(dict.fromkeys(lines)), say("note", language), seconds=seconds, place=asked.place,
-                     open=work.open, looked=work.trail)
+        need = say(f"need_{work.ask}", language) if work.ask else ""  # what is proven is shown together with what is still needed
+        text = "\n\n".join(t for t in (work.short, _grouped(work.parts, language), _still_open(work.open, language), need) if t)
+        return Reply("ask" if need else "answered", language, text, work.parts, DETAILS[work.ask] if need else "", list(dict.fromkeys(lines)),
+                     say("note", language), seconds=seconds, place=asked.place, open=work.open, looked=work.trail)
 
     def _office_quietly(self, question: str, also: tuple[str, ...]) -> list[Hit]:
-        with self._finding:
-            return self._files(question, also)[0]
+        return self._files(question, also)[0]
 
-    def _where(self, understood: dict[str, Any], question: str, here: Place | None, language: str) -> tuple[Place | None, list[str]]:
-        named, place = understood["named_place"].strip(), here
-        if named and self._really_named(named, question, understood["english"]):
-            same = here is not None and (named.lower() in here.name.lower() or here.name.lower() in named.lower())
-            place = self.known_place(named) or (here if here is None or same else replace(here, not_held=named))
+    def _where(self, understood: dict[str, Any], question: str, here: Place | None,
+               language: str) -> tuple[Place | None, tuple[tuple[str, Place | None], ...], list[str]]:
+        """The one place to look in first, and every place the question names. With several named places there is no first one."""
+        named = {one["name"].strip(): self._place(one["name"].strip(), one["state"].strip()) for one in understood["places"]
+                 if one["name"].strip() and self._really_named(one["name"], question, understood["english"])}
+        above = {place.name if place.not_held else place.state for place in named.values() if place}
+        named = {name: place for name, place in named.items() if len(named) == 1 or place is None or place.not_held or place.name not in above}
+        if len(named) > 1 and self.agent:
+            return None, tuple(named.items()), [say("other_place", language, name=p.not_held, place=p.name) for p in named.values() if p and p.not_held]
+        name, place = next(iter(named.items()), ("", None))
+        if name:
+            same = here is not None and (name.lower() in here.name.lower() or here.name.lower() in name.lower())
+            place = place or (here if here is None or same else replace(here, not_held=name))
+        else:
+            place = here
         if place is None:
-            return None, []
+            return None, (), []
         if place.not_held:
-            return place, [say("other_place", language, name=place.not_held, place=place.name)]
+            return place, ((place.not_held, place),), [say("other_place", language, name=place.not_held, place=place.name)]
         moved = here is not None and place != here and place.state and place.state not in (here.name, here.state)
-        return place, [say("moved", language, name=place.name, state=place.state)] if moved else []
+        return place, ((place.name, place),), [say("moved", language, name=place.name, state=place.state)] if moved else []
 
-    def _rules(self, seal: str, ask: Ask | None) -> tuple[Ask | None, Found]:
+    def _place(self, name: str, state: str) -> Place | None:
+        """First as a place in the state where the person works, then in the state the question means."""
+        place = self.known_place(name)
+        if (place is None or place.not_held) and state and state.lower() != name.lower():
+            return self.known_place(f"{name}, {state}") or place
+        return place
+
+    def _rules(self, seal: str, ask: Ask | None, village: bool = False) -> tuple[Ask | None, Found]:
         if ask is None:
             return None, Found()
-        try:
-            return ask, self.finder.find(seal, ask)
-        except ValueError:  # a day that can not be read is no reason to fail: today is asked
-            ask = replace(ask, day=None)
-            return ask, self.finder.find(seal, ask)
+        with self._finding:
+            try:
+                found = self.finder.find(seal, ask)
+            except ValueError:  # a day that can not be read is no reason to fail: today is asked
+                ask = replace(ask, day=None)
+                found = self.finder.find(seal, ask)
+        if village:
+            found = replace(found, hits=[hit for hit in found.hits if FOR_VILLAGES.search(f"{hit.paper} {hit.heading} {hit.only_in}")])
+        return ask, found
 
     def _files(self, question: str, also: tuple[str, ...]) -> tuple[list[Hit], bool]:
         """Office files are searched with every question. When that fails the rules still answer, and the reader is told."""
         if self.office is None:
             return [], False
         try:
-            return list(self.office(question, also)), False
+            with self._finding:
+                return list(self.office(question, also)), False
         except Exception:
             log.exception("office search failed")
             return [], True
 
-    def _understand(self, question: str, before: Sequence[Turn]) -> dict[str, Any]:
+    def _understand(self, question: str, before: Sequence[Turn], here: Place | None) -> dict[str, Any]:
         language = "hi" if HINDI.search(question) else "en"
-        empty = {"language": language, "english": "", "other_words": [], "named_place": "", "asked_day": "", "asks_rule": False, "several": False, "full": question, "same_case": False}
-        form, asked, system = UNDERSTAND_FORM, question, UNDERSTAND
+        empty = {"language": language, "english": "", "other_words": [], "places": [], "asked_day": "", "asks_rule": False, "needs": ["one_rule"], "full": question,
+                 "same_case": False}
+        home = f"The person works in: {', '.join(n for n in (here.name, here.state) if n)}\n" if here else ""
+        form, asked, system = UNDERSTAND_FORM, f"{home}Question: {question}", UNDERSTAND
         if before:
             talk = "\n".join(f"Person: {turn.question}\nAnswer: {turn.answer[:TURN_LENGTH]}" for turn in before)
             form = {**form, "required": [*form["required"], "full", "same_case"],
                     "properties": {**form["properties"], "full": {"type": "string", "maxLength": 600}, "same_case": {"type": "boolean"}}}
-            asked, system = f"The talk so far:\n{talk}\n====\nQuestion: {question}", UNDERSTAND + FOLLOW_UP
+            asked, system = f"{home}The talk so far:\n{talk}\n====\nQuestion: {question}", UNDERSTAND + FOLLOW_UP
         try:
             understood = {**empty, **self.model.ask(system, asked, form, longest=700)}
         except NoAnswer:

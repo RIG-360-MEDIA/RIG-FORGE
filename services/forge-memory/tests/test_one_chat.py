@@ -79,7 +79,7 @@ def test_a_question_about_the_office_needs_no_place():
 
 
 def test_a_named_place_is_kept_for_the_next_question():
-    first, _ = chat(StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), named_place="Oldtown", asks_rule=True), here=None,
+    first, _ = chat(StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=[{"name": "Oldtown", "state": ""}], asks_rule=True), here=None,
                     known={"Oldtown": Place(9, "Oldtown")}, question="front setback in Oldtown?")
     assert first.place == Place(9, "Oldtown")
 

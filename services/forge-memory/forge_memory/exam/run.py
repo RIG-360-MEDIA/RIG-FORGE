@@ -83,10 +83,7 @@ def _here(desk: Desk, question: dict[str, Any]) -> Place | None:
     name = question["here"] if is_hard(question) else question["state"]
     if not name.strip():
         return None
-    here = desk.places.named(name.partition(",")[0]) or desk.places.finder(None)(name)
-    if here is None:
-        raise SystemExit(f"the library does not know {name}")
-    return here
+    return desk.places.named(name.partition(",")[0]) or desk.places.finder(None)(name)  # a town the library does not know: only the question can say where it is
 
 
 def main() -> int:

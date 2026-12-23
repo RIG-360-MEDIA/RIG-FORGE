@@ -20,6 +20,7 @@ from .found import Ask, Draft, Found, Hit
 USABLE = ("latest", "change")
 POOL = 60  # entries each single search may bring
 OPEN_AT_MOST = 80
+LEADS_ON = re.compile(r"(?::|\b(?:as under|as follows|given below|shown below|namely|the following)|निम्न\w*|इस प्रकार|नीचे)[\s\-–—|.:]*$", re.I)
 SAME_TEXT = 90  # out of 100
 MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
@@ -40,6 +41,10 @@ def join_lists(first: Sequence[int], second: Sequence[int], *, keep_first: int, 
     sure = [i for i in kept[:keep_first] if i not in both]
     rest = [i for pair in zip(kept[keep_first:] + [None] * len(other), other) for i in pair if i is not None]
     return list(dict.fromkeys([*both, *sure, *rest, *other, *kept]))[:max(at_most, len(set(both) | set(sure)))]
+
+
+def leads_on(body: str) -> bool:
+    return bool(LEADS_ON.search(body[-120:]))
 
 
 def _same_figures(one: str, two: str) -> bool:
@@ -103,7 +108,23 @@ class Finder:
         chosen = self._choose(ask, pool)
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
-        return Found(self.with_changes(seal, chosen, ask, day), self._drafts(seal, ask.place))
+        return Found(self.with_changes(seal, self._with_next(seal, chosen, ask, day), ask, day), self._drafts(seal, ask.place))
+
+    def _with_next(self, seal: str, hits: list[Hit], ask: Ask, day: date) -> list[Hit]:
+        """A passage that ends with "as under:" brings the one below it, right behind it."""
+        have = {hit.piece for hit in hits}
+        leads = [hit.piece for hit in hits[:ask.how_many] if leads_on(hit.body)]
+        if not leads:
+            return hits
+        after = {first: then for first, then in self.con.execute("SELECT for_piece, piece_id FROM pieces_after(%s, %s)", (seal, leads)) if then not in have}
+        opened = self.open(seal, sorted(set(after.values())), ask, day) if after else {}
+        out: list[Hit] = []
+        for hit in hits:
+            out.append(hit)
+            follower = opened.pop(after.get(hit.piece, 0), None)
+            if follower is not None and follower.file == hit.file:
+                out.append(follower)
+        return out
 
     def _more_of(self, level: int, seal: str, ask: Ask, chosen: list[Hit], pool: list[Hit], limits: m.Filter, day: date) -> list[Hit]:
         """The best passages of one level, until it has its seats."""

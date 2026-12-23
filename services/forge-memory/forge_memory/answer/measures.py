@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 
 from ..read.numbers import NUMBER, PLAIN
@@ -161,8 +163,7 @@ def shorten_table(body: str, room: int, facts: Mapping[str, float], about: str =
     if ruler is None:
         return body[:room]
     head, rows, top = lines[:ruler + 1], lines[ruler + 1:], table_top(body)
-    asked = _words(about)
-    shared = [len(asked & _words(row)) for row in rows]
+    shared = _speaks_of(about, rows)
     fitting = {n for n, row in enumerate(rows) if any(_row_facts(row, top, facts)) and not misfit(row, top, facts)}
     fits = sorted((n for n in range(len(rows)) if shared[n] or n in fitting), key=lambda n: (-shared[n] - 2 * (n in fitting), n))
     kept: set[int] = set()
@@ -176,8 +177,17 @@ def shorten_table(body: str, room: int, facts: Mapping[str, float], about: str =
     return "\n".join([*head, *(rows[n] for n in sorted(kept)), *([f"({out} rows are left out here)"] if out else [])])
 
 
+def _speaks_of(about: str, rows: Sequence[str]) -> list[float]:
+    """How much each row speaks of the thing asked for. A word that stands in nearly every row says nothing, a label at the start says most."""
+    asked, words = _words(about), [_words(row) for row in rows]
+    often = Counter(word for row in words for word in row & asked)
+    labels = [_words(" ".join(cell for cell in _cells(row)[:3] if len(cell) <= 60)) for row in rows]
+    return [round(sum(min(1.5, math.log(len(rows) / often[word])) * (5 if word in label else 1) for word in row & asked), 3) for row, label in zip(words, labels, strict=True)]
+
+
 def _words(text: str) -> set[str]:
-    return {word for word in re.findall(r"[^\W\d_]{4,}", text.lower()) if word not in COMMON}
+    text = re.sub(r"\bset[\s-]+backs?\b", "setback", text.lower())
+    return {word for word in re.findall(r"[^\W\d_]{4,}", text) if word not in COMMON}
 
 
 def weight(text: str) -> int:

@@ -36,7 +36,7 @@ class StandModel:
 
     def __init__(self, *answers, **understood):
         self.answers = list(answers)
-        self.understood = {"language": "en", "english": "", "other_words": [], "named_place": "", "asked_day": "", "same_case": True, **understood}
+        self.understood = {"language": "en", "english": "", "other_words": [], "places": [], "asked_day": "", "same_case": True, **understood}
         self.seen, self.holds = [], []
 
     def ask(self, system, question, form, *, longest=1500):
@@ -142,20 +142,20 @@ def test_a_known_draft_is_named_but_not_used():
 
 def test_a_named_place_that_is_known_moves_the_search_there():
     finder = StandFinder([hit()])
-    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), named_place="Oldtown")
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), places=[{"name": "Oldtown", "state": ""}])
     Answerer(finder, model, lambda name: Place(9, "Oldtown") if name == "Oldtown" else None).answer("seal", "setback in Oldtown?", HERE)
     assert finder.asked[0].place == 9
 
 
 def test_a_named_place_that_is_not_known_is_said_openly():
-    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), named_place="Newtown")
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), places=[{"name": "Newtown", "state": ""}])
     got = reply(StandFinder([hit()]), model, question="setback in Newtown?")
     assert any("Newtown" in line for line in got.warnings)
 
 
 def test_a_place_the_model_invented_is_ignored():
     finder = StandFinder([hit()])
-    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), named_place="Oldtown")
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), places=[{"name": "Oldtown", "state": ""}])
     got = Answerer(finder, model, lambda name: Place(9, "Oldtown")).answer("seal", "how much setback?", HERE)
     assert finder.asked[0].place == 7 and got.warnings == []
 
@@ -189,10 +189,10 @@ def test_naming_the_rule_and_the_page_is_fine():
 
 def test_a_town_we_hold_no_paper_for_never_gets_the_rule_of_another_town():
     finder = StandFinder([hit()])
-    got = reply(finder, StandModel(says("The front setback is at least 3 m.", "front setback shall not be less than 3 m"), named_place="Sampletown"),
+    got = reply(finder, StandModel(says("The front setback is at least 3 m.", "front setback shall not be less than 3 m"), places=[{"name": "Sampletown", "state": ""}]),
                 "How much front setback in Sampletown?")
     assert finder.asked[0].strict and finder.asked[0].place == HERE.id and "Sampletown" in " ".join(got.warnings)
-    reply(finder, StandModel(says("x", "y"), named_place="Sample State"), "How much front setback in Sample State?")
+    reply(finder, StandModel(says("x", "y"), places=[{"name": "Sample State", "state": ""}]), "How much front setback in Sample State?")
     assert not finder.asked[-1].strict, "the state itself is not an unknown town"
 
 
