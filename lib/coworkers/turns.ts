@@ -78,10 +78,10 @@ export async function withOpenParts(q: Query, job: { id: string; organizationId:
   const rows = await q<{ address: string; status: string; reason: string | null; kind: string | null }>(
     `${JOB_FAMILY} SELECT "args"->>'address' AS address, "status", "reason", "result"->>'kind' AS kind FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = 'web' AND "action" = 'read' AND "status" IN ('done','failed') ORDER BY "createdAt", "id"`,
     job.organizationId, job.id)
-  const good = (r: (typeof rows)[number]): boolean => r.status === 'done' && wasSeen((r.kind ?? 'normal') as PageKind)
+  const good = (r: (typeof rows)[number]): boolean => r.status === 'done' && wasSeen((r.kind ?? 'page') as PageKind)
   const parts = partsAfter(partsOf(s.openParts), {
     read: [...new Set(rows.filter(good).map((r) => r.address))], typed: typedAddresses(job.goal),
-    failed: rows.filter((r) => !good(r)).map((r) => ({ address: r.address, why: r.status === 'done' ? `page-says-${r.kind!.replace(/ /g, '-')}` : r.reason ?? 'failed' })),
+    failed: rows.filter((r) => !good(r)).map((r) => ({ address: r.address, why: r.status === 'done' ? `page-says-${r.kind}` : r.reason ?? 'failed' })),
   }, now)
   await q(`UPDATE "CoworkerSchedule" SET "openParts" = $2::jsonb WHERE "id" = $1`, job.scheduleId, JSON.stringify(parts))
   return [answer, partsLine(parts.open)].filter(Boolean).join('\n\n')

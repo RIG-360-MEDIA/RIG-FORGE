@@ -1,6 +1,6 @@
 /** Opens one public page as text: web pages, plain text and PDFs. No sign-ins and nothing is run. Every way to open a page goes through here. */
 import { OutboundError, type OutboundRequest, type OutboundResponse } from './outbound'
-import { kindNote, kindOf, type PageKind } from './page-kind'
+import { kindNote, pageKind, type PageKind } from './page-kind'
 import { pageText } from './page-text'
 import { NotDoneError } from './tools'
 
@@ -31,7 +31,7 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
     if (o.readPdf && (/^application\/pdf/.test(type) || res.body.subarray(0, 5).toString('latin1') === '%PDF-')) {
       const r = await o.readPdf(res.body, signal)
       if (!r.ok) throw new NotDoneError(r.why)
-      return { address: res.url, title: lastPart(res.url), text: r.text, links: [], notes: r.notes, kind: 'normal' }
+      return { address: res.url, title: lastPart(res.url), text: r.text, links: [], notes: r.notes, kind: 'page' }
     }
     if (!/^(text\/|application\/(xhtml\+xml|json|xml))/.test(type)) throw new NotDoneError('not-a-text-page')
     if (res.body.length > MAX_PAGE) throw new NotDoneError('page-too-large')
@@ -39,10 +39,10 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
     // It may say it is a text page and be a program or a picture.
     if ((body.slice(0, 2000).match(/[\u0000-\u0008\u000e-\u001f\ufffd]/g) ?? []).length > 40) throw new NotDoneError('not-a-text-page')
     const p = /html/.test(type) ? readable(body, res.url, o.calm) : { title: '', text: body, links: [], hiddenText: false }
-    const kind = kindOf(p.title, p.text)
+    const kind = pageKind({ title: p.title, text: p.text })
     return {
       kind, address: res.url, title: p.title, text: p.text, links: p.links.map((l, i) => ({ n: i + 1, ...l })).filter((l) => o.usable(l.address)),
-      notes: [p.hiddenText ? 'This page also holds text that visitors cannot see. It was left out.' : '', p.text.length < 200 ? 'Very little text: the page may need a real browser.' : '', kindNote(kind) ?? ''].filter(Boolean),
+      notes: [p.hiddenText ? 'This page also holds text that visitors cannot see. It was left out.' : '', p.text.length < 200 && kind !== 'blank' ? 'Very little text: the page may need a real browser.' : '', kindNote(kind) ?? ''].filter(Boolean),
     }
   }
 }

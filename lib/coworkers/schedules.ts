@@ -36,7 +36,7 @@ export interface ScheduleView {
   /** Since when it does not work, and why. */
   brokenSince: Date | null; lastFault: string | null
 }
-interface Row { badRuns: number; openParts: unknown; id: string; organizationId: string; userId: string; projectId: string | null; watch: unknown; brokenSince: Date | null; lastFault: string | null; kind: 'job' | 'deadlines' | Watch['what']; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
+interface Row { badRuns: number; retries: number; openParts: unknown; id: string; organizationId: string; userId: string; projectId: string | null; watch: unknown; brokenSince: Date | null; lastFault: string | null; kind: 'job' | 'deadlines' | Watch['what']; coworkerId: string; modelId: string; goal: string; rule: unknown; needsComputer: boolean; status: ScheduleView['status']; statusReason: string | null; nextAt: Date | null; dueAt: Date | null; lastAt: Date | null; faults: number }
 
 /** The row itself is unreadable. Trying again cannot help. */
 class Unreadable extends Error {}
@@ -51,7 +51,7 @@ export class Schedules {
   constructor(private readonly cfg: { db: CoworkerDb; stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, error: unknown) => void }) { this.now = cfg.now ?? Date.now }
 
   async list(who: Person): Promise<ScheduleView[]> {
-    const { rows, nameOf } = await this.cfg.db.tx(async (q) => ({ nameOf: await namesFor(q, who.orgId), rows: await q<Omit<Row, 'faults' | 'dueAt' | 'badRuns' | 'openParts'> & { jobId: string | null; jobStatus: string | null; news: Array<{ at: string; line: string; jobId: string | null }> | null }>(
+    const { rows, nameOf } = await this.cfg.db.tx(async (q) => ({ nameOf: await namesFor(q, who.orgId), rows: await q<Omit<Row, 'faults' | 'dueAt' | 'badRuns' | 'retries' | 'openParts'> & { jobId: string | null; jobStatus: string | null; news: Array<{ at: string; line: string; jobId: string | null }> | null }>(
       `SELECT s."id", s."kind", s."goal", s."coworkerId", s."rule", s."status", s."statusReason", s."needsComputer", s."nextAt", s."lastAt", s."watch", s."brokenSince", COALESCE(s."lastFault", s."runFault") AS "lastFault", j."id" AS "jobId", j."status" AS "jobStatus",
          (SELECT jsonb_agg(jsonb_build_object('at', n."at", 'line', n."line", 'jobId', n."jobId") ORDER BY n."at" DESC) FROM (SELECT * FROM "CoworkerNews" WHERE "scheduleId" = s."id" ORDER BY "at" DESC LIMIT 5) n) AS "news"
        FROM "CoworkerSchedule" s
@@ -161,7 +161,8 @@ export class Schedules {
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
     if (last && OPEN.includes(last.status)) { await onward('last-one-still-open', false); return false }
     if (s.badRuns >= STOP_AFTER) { await pause('failed-many-times'); await stopped(q, s, now); return false }
-    if (last?.status === 'failed') {
+    // Runs that ended before this was counted, only. A quick new try after a passing fault is not another bad day.
+    if (last?.status === 'failed' && s.badRuns === 0 && s.retries === 0) {
       const bad = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT ${STOP_AFTER}`, s.organizationId, s.id)
       if (bad.length === STOP_AFTER && bad.every((b) => b.status === 'failed')) { await pause('failed-many-times'); return false }
     }

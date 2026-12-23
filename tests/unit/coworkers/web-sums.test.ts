@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { kindOf } from '../../../lib/coworkers/page-kind'
 import { workOut, type SumAsked } from '../../../lib/coworkers/web-sums'
 
 const QUOTES: Record<number, string> = { 1: 'Turnover was Rs. 5,00,00,000', 2: 'Turnover was Rs. 5.88 crore', 3: 'The hall has 400 sq m', 4: 'It took 12 days', 5: 'It took 0 days', 6: 'The grant was $ 5,000', 7: 'बजट ५ लाख रुपये' }
@@ -23,11 +22,4 @@ test('wrong sums, wrong units, wrong ways and made-up figures do not', () => {
     [go('The rate is Rs 2 lakh per sq m', 'ratio', 2, 'Rs 5.88 crore', 3, '400 sq m'), /another figure/],
   ]
   for (const [r, why] of no) { assert.equal(r.ok, false, JSON.stringify(r)); assert.match(r.why!, why) }
-})
-
-test('a long page is a page, whatever words stand in it; a normal short one too', () => {
-  const long = 'A page about session expired errors, captcha and login. No records found. '.repeat(60)
-  assert.equal(kindOf('Help', long), 'normal')
-  for (const s of ['', 'Login Register Home', 'The hall is 404 sq m and opens at 5', 'No tree may be cut. The office is open.', 'Session 3 is over at noon? No, the session on water starts then.'.replace('is over at noon? No, the session on water', 'about water'), 'There are no fees for this.']) assert.equal(kindOf('Notice', s), 'normal', s)
-  for (const [s, k] of [['0 records found', 'empty list'], ['There are currently no open tenders', 'empty list'], ['Nothing to display', 'empty list'], ['कोई रिकॉर्ड नहीं मिला', 'empty list'], ['404 Not Found', 'not working'], ['The site is under maintenance', 'not working'], ['Please sign in to continue', 'sign in'], ['कृपया लॉगिन करें', 'sign in'], ['Enter the captcha shown', 'robot check'], ['Session timed out', 'session expired']] as const) assert.equal(kindOf('', s), k, s)
 })

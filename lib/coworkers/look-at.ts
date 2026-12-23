@@ -33,7 +33,7 @@ async function atPage(e: Eyes, w: Extract<Watch, { what: 'page' }>, state: PageS
     await e.manners.comeIn(w.address, signal)
     const p = await e.opener(w.address, signal)
     if (new URL(p.address).origin !== new URL(w.address).origin && !(await e.manners.allowed(p.address, signal))) throw new NotDoneError('site-does-not-allow-it')
-    if (!wasSeen(p.kind)) throw new NotDoneError(`page-says-${p.kind.replace(/ /g, '-')}`)
+    if (!wasSeen(p.kind)) throw new NotDoneError(`page-says-${p.kind}`)
     return p
   }
   const today = indiaDate(e.now())

@@ -183,19 +183,19 @@ test('a site that did not show its page: only a truly empty list may be called e
   const c = world()
   const job = await c.start(asha, 'any tenders?')
   const pages: Array<[string, string, string]> = [
-    ['/full', html('Tenders', `<h1>Tenders</h1><a href="/login">Login</a>${Array.from({ length: 4 }, (_, i) => `<p>Tender ${i}: school hall, last date ${i + 10} January 2027</p>`).join('')}`), 'normal'],
-    ['/empty', html('Tenders', '<h1>Tenders</h1><a href="/login">Login</a> <a href="/new">Register</a><p>No active tenders found.</p>'), 'empty list'],
-    ['/over', html('Tenders', '<p>Your session has expired. Please log in again. No records.</p>'), 'session expired'],
-    ['/robot', html('Just a moment...', '<p>Verify you are human</p>'), 'robot check'],
-    ['/sign', html('Portal', '<p>Login</p><p>User name</p><p>Password</p>'), 'sign in'],
-    ['/hindi', html('निविदाएं', '<p>इस समय कोई निविदा उपलब्ध नहीं है।</p>'), 'empty list'],
-    ['/hindi-over', html('पोर्टल', '<p>आपका सत्र समाप्त हो गया है।</p>'), 'session expired'],
+    ['/full', html('Tenders', `<h1>Tenders</h1><a href="/login">Login</a>${Array.from({ length: 4 }, (_, i) => `<p>Tender ${i}: school hall, last date ${i + 10} January 2027</p>`).join('')}`), 'page'],
+    ['/empty', html('Tenders', '<h1>Tenders</h1><a href="/login">Login</a> <a href="/new">Register</a><p>No active tenders found.</p>'), 'no-records'],
+    ['/over', html('Tenders', '<p>Your session has expired. Please log in again. No records.</p>'), 'session-expired'],
+    ['/robot', html('Just a moment...', '<p>Verify you are human</p>'), 'robot-check'],
+    ['/sign', html('Portal', '<p>Login</p><p>User name</p><p>Password</p>'), 'sign-in'],
+    ['/hindi', html('निविदाएं', '<p>इस समय कोई निविदा उपलब्ध नहीं है।</p>'), 'no-records'],
+    ['/hindi-over', html('पोर्टल', '<p>आपका सत्र समाप्त हो गया है।</p>'), 'session-expired'],
   ]
   for (const [path, body, kind] of pages) {
     site.pages.set(path, body)
     const p = ok<Page & { kind: string }>(await c.act(asha, job, 'web.read', { address: site.at(path) }))
-    const seen = kind === 'normal' || kind === 'empty list'
-    assert.deepEqual([p.kind, p.page !== null, p.notes.some((n) => /Never say that there is nothing/.test(n))], [kind, seen, !seen], path)
+    const seen = kind === 'page' || kind === 'no-records'
+    assert.deepEqual([p.kind, p.page !== null, p.notes.some((n) => /Nothing was read|was not read|not an empty list/.test(n))], [kind, seen, !seen], path)
   }
   const r = ok<Checked>(await c.act(asha, job, 'web.check', { facts: [fact('tenders', 'There are no tenders', 'No active tenders found.', 'P2'), fact('tenders', 'There are no tenders', 'Your session has expired', site.at('/over'))] }))
   assert.deepEqual([r.good, r.bad.map((b) => b.n)], [[1], [2]], 'a page that was not seen proves nothing')

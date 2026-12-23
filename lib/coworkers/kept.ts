@@ -7,7 +7,7 @@ import type { CoworkerDb, Query } from './db'
 import { typedAddresses } from './coverage'
 import { rootJob } from './files'
 import type { Opened } from './open-page'
-import { kindOf, wasSeen } from './page-kind'
+import { pageKind, wasSeen } from './page-kind'
 import { dayInWords } from './when'
 
 export interface KeptPage extends Opened { page: string; asked: string; readAt: Date; goneAt: Date | null }
@@ -20,7 +20,7 @@ const MAX_TEXT = 1_000_000
 /** Two ways to write one address are one page. */
 const addressHash = (a: string): string => { const u = new URL(a); return sha256Hex(`${u.host.replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`) }
 export const factKey = (f: { fact: string; quote: string }): string => `${f.fact.trim()}\n${f.quote.trim()}`
-const view = (r: Row): KeptPage => ({ page: `P${r.no}`, asked: r.asked, address: r.address, title: r.title, text: r.text, links: r.links, notes: r.notes, readAt: r.readAt, goneAt: r.goneAt, kind: kindOf(r.title, r.text) })
+const view = (r: Row): KeptPage => ({ page: `P${r.no}`, asked: r.asked, address: r.address, title: r.title, text: r.text, links: r.links, notes: r.notes, readAt: r.readAt, goneAt: r.goneAt, kind: pageKind({ title: r.title, text: r.text }) })
 const COLUMNS = '"no","asked","address","textHash","title","text","links","notes","readAt","goneAt"'
 
 export class KeptPages {

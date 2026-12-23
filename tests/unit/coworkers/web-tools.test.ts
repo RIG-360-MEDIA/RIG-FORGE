@@ -98,7 +98,7 @@ test('search: cleaned, no repeats, no forbidden pages, at most ten; the addresse
 
 test('read: text, links, parts, moved pages, and a plain reason when it cannot', async () => {
   const p = await run('read', { address: `${at}/moved` })
-  assert.deepEqual(p.result, { address: `${at}/page`, title: 'P', kind: 'normal', text: 'Hello\nNext [1]Forge [2]', links: [{ n: 1, text: 'Next', address: `${at}/next` }], next: null, notes: ['This page also holds text that visitors cannot see. It was left out.', 'Very little text: the page may need a real browser.'] })
+  assert.deepEqual(p.result, { address: `${at}/page`, title: 'P', kind: 'page', text: 'Hello\nNext [1]Forge [2]', links: [{ n: 1, text: 'Next', address: `${at}/next` }], next: null, notes: ['This page also holds text that visitors cannot see. It was left out.', 'Very little text: the page may need a real browser.'] })
   assert.deepEqual([p.label, p.known], ['public', [`${at}/page`, `${at}/next`]])
   let whole = ''
   for (let from: number | null = 0; from !== null;) {

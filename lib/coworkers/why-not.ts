@@ -4,7 +4,7 @@ import { dayInWords, NAMES, weekdayOf } from './when'
 const WHY: Record<string, string> = {
   'site-does-not-allow-it': 'the site does not allow programs to read this page', 'page-not-allowed': 'Forge may not open the page it leads to', 'inside-address': 'Forge may not open the page it leads to',
   'page-not-there': 'the page is no longer there', 'no-such-site': 'the site is no longer there', 'page-not-reached': 'the site did not answer', 'page-too-slow': 'the site was too slow', 'page-refused-us': 'the site did not let Forge in',
-  'page-broken': 'the site has a fault', 'page-too-large': 'the page has become too large', 'not-a-text-page': 'it is no longer a page with text', 'page-is-empty': 'the page came without any text', 'page-looks-different': 'the page looks quite different from before',
+  'page-broken': 'the site has a fault', 'page-too-large': 'the page has become too large', 'not-a-text-page': 'it is no longer a page with text', 'page-says-blank': 'the page came almost without words', 'page-is-empty': 'the page came without any text', 'page-looks-different': 'the page looks quite different from before',
   'page-says-session-expired': 'the site says that the session is over', 'page-says-sign-in': 'the site asks to sign in', 'page-says-robot-check': 'the site asks whether a person is there', 'page-says-not-working': 'the site says that it is not working',
   'folder-too-full': 'there are too many files in the folder', 'google-mail-not-connected': 'your Google mail is not connected', 'google-connect-again': 'your Google mail must be connected again',
 }

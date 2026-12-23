@@ -91,7 +91,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         },
       }),
       read: defineAction({
-        returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('normal, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), notes: z.array(T) }),
+        returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('page, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), notes: z.array(T) }),
         risk: 'R', describe: 'Read a public web page as text. Long pages come in parts: ask again with "from". Links are numbered.',
         args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0) }),
         summary: (a) => `Read ${a.address}`,
