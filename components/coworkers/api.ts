@@ -6,6 +6,7 @@ import type { ShownView } from '@/lib/coworkers/shown'
 import type { Notices } from '@/lib/coworkers/notices'
 import type { SwitchView } from '@/lib/coworkers/switches'
 import type { ScheduleView } from '@/lib/coworkers/schedules'
+import type { Rule } from '@/lib/coworkers/when'
 
 /** Dates arrive as text. */
 export type Sent<T> = T extends Date ? string : T extends Array<infer U> ? Array<Sent<U>> : T extends object ? { [K in keyof T]: Sent<T[K]> } : T
@@ -18,8 +19,10 @@ export type Mate = Omit<MateView, 'tools'> & { tools: string[] }
 export interface Mates { mine: Mate[]; groups: Array<{ id: string; name: string }> }
 export type ShownRow = Sent<ShownView>
 export interface ChosenSkill { id: string; name: string; coworker: string | null }
-export type Repeat = Omit<Sent<ScheduleView>, 'rule'>
-export type Waiting = Sent<WaitingView>
+/** `extras` and the last job's `outcome` come with the skills part. Without them the page leaves those lines out. */
+export type Repeat = Omit<Sent<ScheduleView>, 'rule'> & { rule: Rule | null; extras?: { endsOn: string | null }; lastJob: { id: string; status: string; outcome?: string | null } | null }
+/** `nowhere`: figures in the text that stand in nothing that was read or that the person wrote. It comes with the engine part. */
+export type Waiting = Sent<WaitingView> & { nowhere?: string[] | null }
 export type Switch = Sent<SwitchView>
 export type Step = Job['steps'][number]
 export type Helper = Job['team'][number]

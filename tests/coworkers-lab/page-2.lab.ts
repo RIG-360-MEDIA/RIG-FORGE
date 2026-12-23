@@ -5,6 +5,8 @@ import './plain-ok'
 import assert from 'node:assert/strict'
 import { after, afterEach, before, test } from 'node:test'
 
+import type { Page } from '@playwright/test'
+
 import { skip } from '../integration/coworkers/harness'
 import { PageApp } from './page-app'
 
@@ -182,6 +184,18 @@ test('"I did it myself" ends a card without doing it; the second model is sent o
   await app.begin(page, 'Write to sales@doors.example about the door.', 'Email and calendar')
   const card = page.getByRole('region', { name: 'Needs your OK' })
   await card.waitFor()
+  // The engine will name figures it finds nowhere. Until then there is no line; the page is shown one here.
+  assert.equal(await card.getByText('Not found in anything read').count(), 0)
+  await page.route(/coworkers\/jobs\/[^/]+$/, async (r) => {
+    const res = await r.fetch()
+    const body = (await res.json()) as { data: { waiting: object[] } }
+    await r.fulfill({ response: res, json: { ...body, data: { ...body.data, waiting: body.data.waiting.map((w) => ({ ...w, nowhere: ['12 lakh', '900 x 2100'] })) } } })
+  })
+  await page.reload()
+  await page.getByRole('navigation', { name: 'Jobs' }).getByText('Write to sales@doors.example').click()
+  await card.getByText('Not found in anything read for this job: 12 lakh, 900 x 2100. Check them.').waitFor()
+  await app.shot(page, '12-figures-from-nowhere', { at: card })
+  await page.unroute(/coworkers\/jobs\/[^/]+$/)
   const before = app.sent.length
   await card.getByRole('button', { name: 'I did it myself' }).click()
   await page.getByLabel('Conversation').getByText('Good, then it is done.').waitFor()
@@ -326,6 +340,76 @@ test('settings: notices, usage, the record, a rule tried first; an admin stops e
   assert.deepEqual(app.problems, [])
 })
 
+test('a repeating job is moved from 9 to 8 and one word is changed; the next three times are shown, and how its last run ended', { skip, timeout: 300_000 }, async () => {
+  app.play = () => 'Three tasks are late.'
+  const { page } = await app.signIn('asha')
+  await page.goto(`${app.origin}/dashboard/coworkers`, { timeout: 120_000 })
+  await page.getByRole('button', { name: 'Repeating jobs' }).click()
+  await page.getByRole('button', { name: 'New repeating job' }).click()
+  await page.getByLabel('What should get done?').fill('List late tasks')
+  await page.getByLabel('How often').selectOption('day')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByText('Every day at 9 am').waitFor()
+  const [made] = await app.t.q<{ id: string }>(`SELECT "id" FROM "CoworkerSchedule" WHERE "userId" = 'asha'`)
+  // Its last run got stuck.
+  await app.t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","modelId","goal","status","statusReason","scheduleId","deadlineAt","createdAt","updatedAt") SELECT 'late-1',"organizationId","userId","coworkerId","modelId","goal",'failed','stuck',"id",now(),now(),now() FROM "CoworkerSchedule" WHERE "id" = $1`, made!.id)
+  await page.reload()
+  await page.getByRole('button', { name: 'Repeating jobs' }).click()
+  await page.getByText('Last time: could not finish, needs a look').waitFor()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByLabel('Time', { exact: true }).fill('08:00')
+  await page.getByLabel('What should get done?').fill('List overdue tasks')
+  const next = page.getByText(/^Next: /)
+  assert.match(await next.innerText(), /^Next: ([^·]*8:00 am[^·]*·?){3}$/i)
+  await app.shot(page, '29-change-repeat')
+  const [sent] = await Promise.all([page.waitForRequest('**/schedules/change'), page.getByRole('button', { name: 'Save' }).click()])
+  assert.deepEqual(sent.postDataJSON(), { id: made!.id, change: { goal: 'List overdue tasks', rule: { every: 'day', time: '08:00' } } }, 'only what was changed is sent')
+  await page.getByText('Every day at 8 am').waitFor()
+  await page.getByRole('heading', { name: 'List overdue tasks' }).waitFor()
+  await app.shot(page, '30-repeats')
+  await app.t.q(`DELETE FROM "CoworkerJob" WHERE "id" = 'late-1'`)
+  await app.t.q(`DELETE FROM "CoworkerSchedule"`)
+})
+
+/** Goes there with the Tab key only, and looks at each stop whether a person could see where they are. */
+async function tabTo(page: Page, name: RegExp, most = 80): Promise<void> {
+  const unseen: string[] = []
+  for (let i = 0; i < most; i++) {
+    await page.keyboard.press('Tab')
+    const at = (await page.evaluate(`(() => { const e = document.activeElement; const seen = (x) => { const s = getComputedStyle(x); return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== 'none' }; let around = false; for (let x = e; x && x !== document.body; x = x.parentElement) if (x.matches(':focus-within') && parseFloat(getComputedStyle(x).borderTopWidth) > 0) { around = true; break } return { name: (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.textContent || e.title || '').trim(), seen: seen(e) || around, mine: !!e.closest('main') } })()`)) as { name: string; seen: boolean; mine: boolean }
+    if (at.mine && !at.seen) unseen.push(at.name.slice(0, 60))
+    if (name.test(at.name)) { assert.deepEqual(unseen, [], 'each stop can be seen'); return }
+  }
+  assert.fail(`the Tab key never came to ${name}`)
+}
+
+test('with the keyboard alone: start a job, answer its question, refuse a card with a reason, open and close the settings', { skip, timeout: 300_000 }, async () => {
+  app.look = { fit: 'fits', why: '' }
+  app.play = ({ turn, all }) => (turn === 0 ? { use: [['person.ask', { questions: [{ question: 'Which door?', choices: ['The front door', 'The back door'] }] }]] } : turn === 1 ? { use: [['mail.send', LETTER]] } : /the size is wrong/.test(all) ? 'I will ask for the size first.' : 'Not heard.')
+  const { page } = await app.signIn('asha')
+  await app.open(page)
+  await tabTo(page, /^Email and calendar/)
+  await page.keyboard.press('Enter')
+  await page.getByLabel('What should get done?').focus()
+  await page.keyboard.type('Ask for the price of a door')
+  await page.keyboard.press('Enter')
+  await page.getByRole('region', { name: 'Has a question' }).getByText('Which door?').waitFor()
+  await tabTo(page, /^The back door/)
+  await page.keyboard.press('Enter')
+  await page.getByRole('region', { name: 'Needs your OK' }).waitFor()
+  await tabTo(page, /^No, because/)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('the size is wrong')
+  await tabTo(page, /^Tell them/)
+  await page.keyboard.press('Space')
+  await page.getByLabel('Conversation').getByText('I will ask for the size first.').waitFor()
+  await tabTo(page, /^Settings/)
+  await page.keyboard.press('Enter')
+  await tabTo(page, /^Usage/)
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading', { name: /^You, in / }).waitFor()
+})
+
 test('every new way in checks the person, the firm and where the request comes from', { skip, timeout: 300_000 }, async () => {
   const [asha, ravi, boss, omar] = [await app.signIn('asha'), await app.signIn('ravi'), await app.signIn('boss'), await app.signIn('omar')]
   const out = { ctx: await app.browser.newContext() }
@@ -336,7 +420,7 @@ test('every new way in checks the person, the firm and where the request comes f
   const ways: Array<['get' | 'post', string, unknown?]> = [
     ['get', `files/${file!.id}/view`], ['get', 'usage'], ['get', 'record'], ['get', 'record/check'], ['post', 'record/file', {}], ['get', 'switches'], ['post', 'switches', { on: false, scope: 'all', target: 'all' }], ['post', 'stop-all', {}],
     ['get', 'rules'], ['post', 'rules/try', rule], ['post', 'rules', { rule, check }], ['post', 'rules/end', { id: 'x', hash: 'x' }], ['get', 'notices'], ['post', 'notices', { notices: 'all' }],
-    ['post', `jobs/${job!.id}/forget`, { note: 'x' }], ['post', `jobs/${job!.id}/take-back`, { message: 'x' }], ['post', `jobs/${job!.id}/put-away`, {}],
+    ['post', `jobs/${job!.id}/forget`, { note: 'x' }], ['post', `jobs/${job!.id}/take-back`, { message: 'x' }], ['post', `jobs/${job!.id}/put-away`, {}], ['post', 'schedules/change', { id: 'x', change: { goal: 'x' } }],
   ]
   for (const [m, at, data] of ways) {
     assert.equal((await app.call(out, m, at, data)).status, 401, `${at}: nobody signed in`)
@@ -353,4 +437,8 @@ test('every new way in checks the person, the firm and where the request comes f
   assert.doesNotMatch(JSON.stringify((await app.call(asha, 'get', 'record?firm=yes&reads=yes')).data), /Ravi|Boss/)
   for (const bad of ['record?before=1', 'record?outcome=x', "record?before=2026-01-01T00:00:00.000Z|' OR 1=1", 'record?user=ravi']) assert.equal((await app.call(asha, 'get', bad)).status, 400, bad)
   assert.equal((await app.t.q(`SELECT 1 AS x FROM "CoworkerSwitch"`)).length, 0)
+})
+
+test('every word in every picture can be read, in the light and in the dark', { skip }, () => {
+  assert.deepEqual([...new Set(app.faint)], [])
 })

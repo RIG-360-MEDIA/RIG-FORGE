@@ -118,7 +118,9 @@ test('a repeating job says how its last run ended, and the next three times are 
   assert.deepEqual(['worked', 'partly', 'stuck', 'failed', 'stopped', 'nothing-new'].map((outcome) => lastRun({ status: 'done', outcome })!.needs), [false, true, true, true, false, false])
   assert.deepEqual(['done', 'failed', 'waiting', 'working'].map((status) => lastRun({ status })!), [{ text: 'Last time: done', needs: false }, { text: 'Last time: could not finish, needs a look', needs: true }, { text: 'Running now: waits for an answer', needs: true }, { text: 'Running now', needs: false }])
   assert.equal(lastRun({ status: 'something new' })!.text, 'Running now')
-  const at = (r: Parameters<typeof nextTimes>[0]) => nextTimes(r, new Date('2026-12-23T04:00:00Z')).map((d) => d.toISOString())
+  const at = (r: Parameters<typeof nextTimes>[0], lastDay?: string) => nextTimes(r, new Date('2026-12-23T04:00:00Z'), lastDay).map((d) => d.toISOString())
+  // Half past midnight in India is still the day before in London: the last day counts in India.
+  assert.deepEqual(at({ every: 'day', time: '00:30' }, '2026-12-25'), ['2026-12-23T19:00:00.000Z', '2026-12-24T19:00:00.000Z'])
   assert.deepEqual(at({ every: 'week', days: [1, 3], time: '09:00' }), ['2026-12-28T03:30:00.000Z', '2026-12-30T03:30:00.000Z', '2027-01-04T03:30:00.000Z'])
   assert.deepEqual(at({ every: 'once', on: '2026-12-24', time: '09:00' }), ['2026-12-24T03:30:00.000Z'])
   assert.deepEqual([at({ every: 'week', days: [], time: '09:00' }), at({ every: 'once', on: '', time: '09:00' }), at({ every: 'day', time: '' })], [[], [], []])

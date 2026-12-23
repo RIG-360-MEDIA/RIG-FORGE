@@ -30,6 +30,7 @@ import { fileTools } from '../../lib/coworkers/tools-files'
 import { personTool } from '../../lib/coworkers/tools-person'
 import { Worker } from '../../lib/coworkers/worker'
 import { freshDatabase, keys, oddResult, type TestDb } from '../integration/coworkers/harness'
+import { hardToRead } from './readable'
 
 /** What the pretend model is asked: `who` it is, the goal, how often it has spoken, and what it was told last. */
 export interface Asked { who: string; goal: string; turn: number; last: string; all: string }
@@ -179,6 +180,8 @@ export class PageApp {
     await page.getByRole('button', { name: 'Send message' }).click()
   }
 
+  /** Words that are too faint, from every moment a picture was taken of. */
+  readonly faint: string[] = []
   /** The same moment four times: wide and phone, light and dark. */
   async shot(page: Page, name: string, o: { phone?: boolean; /** Brought into sight first. */ at?: Locator } = {}): Promise<void> {
     if (!this.shots) return
@@ -189,6 +192,7 @@ export class PageApp {
         await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark})`)
         await o.at?.scrollIntoViewIfNeeded()
         await page.waitForTimeout(400)
+        this.faint.push(...(await hardToRead(page)).map((f) => `${name} ${dark ? 'dark' : 'light'}: ${f}`))
         await page.screenshot({ path: path.join(this.shots, `${name}-${phone ? 'phone' : 'wide'}-${dark ? 'dark' : 'light'}.png`) })
       }
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)

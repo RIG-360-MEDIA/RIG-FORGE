@@ -28,6 +28,7 @@ export default function Warnings({ card }: { card: Waiting }) {
     else if (t.like) loud.push(<><b className="font-semibold"><Plain text={t.address} /></b> looks almost like <b className="font-semibold"><Plain text={t.like} /></b>. Check every letter.</>)
     else if (t.isNew && !SAFE.includes(t.from)) loud.push(<>First time to <b className="font-semibold"><Plain text={t.address} /></b>. {FROM(t, own)}</>)
   }
+  if ((card.nowhere ?? []).length > 0) loud.push(<>Not found in anything read for this job: <b className="font-semibold"><Plain text={card.nowhere!.join(', ')} /></b>. Check them.</>)
   if (f?.secret) loud.push(<>This seems to hold a password, code, card or ID number.</>)
   const quiet = (f?.to ?? []).filter((t) => t.isNew && !t.like && SAFE.includes(t.from))
   return (

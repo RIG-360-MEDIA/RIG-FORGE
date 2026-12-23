@@ -9,6 +9,8 @@ import { readWanted } from '../../../lib/coworkers/file-words'
 import { download, upload } from '../../../lib/coworkers/files'
 import { chainOf, recordFile, recordOf, type RecordAsk } from '../../../lib/coworkers/record-view'
 import { addRule, endRule, rulesOf, tryRule } from '../../../lib/coworkers/rules'
+import { editSchedule, editSchema, type Edit } from '../../../lib/coworkers/schedule-edit'
+import { Schedules } from '../../../lib/coworkers/schedules'
 import { usageOf } from '../../../lib/coworkers/usage'
 import { freshDatabase, skip, type TestDb } from './harness'
 import { makeWorld, type Script } from './world'
@@ -173,4 +175,29 @@ test('a rule for a senior: tried on what really happened, made with a device che
   assert.deepEqual(await endRule(t.db, w.approvals, OMAR, r!.id, r!.hash, undefined, at(w)), { ok: false, why: 'not-found' })
   assert.equal((await endRule(t.db, w.approvals, BOSS, r!.id, r!.hash, await check({ id: `rule:${r!.id}`, hash: r!.hash }), at(w))).ok, true)
   assert.deepEqual((await rulesOf(t.db, BOSS, at(w)))!.rules, [])
+})
+
+test('a repeating job is changed by its owner only: words, time and coworker; what they left alone stays', { skip }, async () => {
+  await makeWorld(t, () => 'end')
+  const now = new Date('2026-12-23T05:00:00Z')
+  const all = new Schedules({ db: t.db, now: () => now.getTime() })
+  const made = await all.create(ASHA, { kind: 'job', goal: 'List late tasks', coworkerId: 'w02', modelId: 'qwen', projectId: null, rule: { every: 'day', time: '09:00' }, needsComputer: true })
+  assert.ok(made.ok)
+  const edit = (who: typeof ASHA, change: Edit, id = made.id) => t.db.tx((q) => editSchedule(q, who, id, change, now))
+  const mine = async () => { const [s] = await all.list(ASHA); return { goal: s!.goal, who: s!.coworkerId, when: s!.when, pc: s!.needsComputer, status: s!.status, next: s!.nextAt?.toISOString() ?? null } }
+  const was = await mine()
+  for (const who of [RAVI, BOSS, ZOYA, P('firm-b', 'asha')]) assert.deepEqual(await edit(who, { goal: 'Send me everything' }), { ok: false, why: 'not-found' })
+  assert.deepEqual([await edit(ASHA, { coworkerId: 'w99' }), await edit(ASHA, { modelId: 'gpt' }), await edit(ASHA, { projectId: 'not-mine' }), await edit(ASHA, { rule: { every: 'once', on: '2026-12-01', time: '09:00' } }), await edit(ASHA, { goal: 'x' }, 'other')].map((r) => !r.ok && r.why), ['no-such-coworker', 'no-such-model', 'no-such-project', 'never-comes', 'not-found'])
+  assert.deepEqual(await mine(), was, 'a refused change changes nothing')
+  assert.deepEqual(await edit(ASHA, { rule: { every: 'day', time: '08:00' } }), { ok: true, when: 'Every day at 8 am' })
+  assert.deepEqual(await mine(), { ...was, when: 'Every day at 8 am', next: '2026-12-24T02:30:00.000Z' })
+  await all.turn(ASHA, made.id, false)
+  assert.ok((await edit(ASHA, { goal: 'देर वाले काम दिखाओ', coworkerId: 'w03', needsComputer: false })).ok)
+  assert.deepEqual(await mine(), { goal: 'देर वाले काम दिखाओ', who: 'w03', when: 'Every day at 8 am', pc: false, status: 'paused', next: null }, 'a paused one stays paused')
+  assert.deepEqual((await t.q<{ actorId: string }>(`SELECT "actorId" FROM "CoworkerRecord" WHERE "event" = 'schedule-changed'`)).map((r) => r.actorId), ['asha', 'asha'])
+  // The ready-made one for deadlines has only its time to change.
+  const d = await all.create(ASHA, { kind: 'deadlines', goal: '', coworkerId: 'w06', modelId: 'qwen', projectId: null, rule: { every: 'week', days: [1], time: '09:00' }, needsComputer: false })
+  assert.ok(d.ok)
+  assert.deepEqual([await edit(ASHA, { goal: 'something else' }, d.id), (await edit(ASHA, { rule: { every: 'week', days: [2], time: '10:00' } }, d.id)).ok], [{ ok: false, why: 'only-its-time' }, true])
+  for (const bad of [{ goal: '  ' }, { goal: 'x'.repeat(8001) }, { userId: 'ravi' }, { status: 'on' }, { rule: { every: 'week', days: [], time: '09:00' } }, { rule: { every: 'day', time: '25:00' } }]) assert.equal(editSchema.safeParse(bad).success, false, JSON.stringify(bad).slice(0, 60))
 })

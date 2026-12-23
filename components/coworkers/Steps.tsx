@@ -11,6 +11,8 @@ import { Plain } from './bits'
 import css from './coworkers.module.css'
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
+/** Reasons that say more than the status does. */
+const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this' }
 const short = (t: string): string => (t.length > 240 ? `${t.slice(0, 240)}…` : t)
 
 function CameBack({ id }: { id: string }) {
@@ -33,7 +35,7 @@ function StepLine({ step }: { step: Step }) {
   const inside = (
     <>
       <Icon size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
-      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {step.reason === 'done-by-person' ? 'You did it yourself' : STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}</span>
+      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}</span>
     </>
   )
   if (!step.hasResult) return <li className={css.step}>{inside}</li>
