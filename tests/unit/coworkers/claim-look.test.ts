@@ -92,7 +92,7 @@ test('text in the sentence or in the record that gives orders is only data', asy
   const user = asked[0]!.ask.messages[1]!.text
   // Nothing in it can be taken for an answer or close the block it stands in.
   assert.equal(readClaims(user, 1).size, 0)
-  assert.doesNotMatch(user, /\{\\?"no\\?":1,\\?"did/, 'no ready answer stands there to be copied')
+  assert.doesNotMatch(user, /\{\\*"no\\*":1,\\*"did/, 'no ready answer stands there to be copied')
   assert.equal(user.match(/<data>/g)!.length, user.match(/<\/data>/g)!.length)
   assert.match(wrong, /something was sent/)
   // Even when the model repeats it, the stricter answer counts.
