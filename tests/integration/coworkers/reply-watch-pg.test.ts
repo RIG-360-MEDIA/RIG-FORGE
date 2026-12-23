@@ -206,7 +206,7 @@ test('an answer that holds nothing but the older email says nothing: a yes in th
 test('Forge could not look when the day passed: the person hears that, never "no answer"; a later answer still counts', { skip }, async () => {
   const round = (): Promise<number> => new MailLook({ db: t.db, parts: [new ReplyWatch({ db: t.db, mail, now: () => now })], stillHere: async () => true, now: () => now }).look()
   await wait()
-  gmail.fail = Array.from({ length: 3 }, () => ({ path: /GET \/messages/, status: 403, reason: 'insufficientPermissions' }))
+  gmail.fail = Array.from({ length: 4 }, () => ({ path: /GET \/messages/, status: 403, reason: 'insufficientPermissions' }))
   now += 60_000; await round()
   assert.deepEqual(await bells(), [], 'not before the day')
   now += 3 * DAY; await round()
@@ -214,7 +214,7 @@ test('Forge could not look when the day passed: the person hears that, never "no
   assert.deepEqual(await bells(), ['Did Ravi answer? Forge could not look | You wanted it by Thursday 14 January 2027: Q-184. Forge could not look because Google does not allow Forge to see your mail. Please look yourself.'])
   await t.q(`DELETE FROM "Notification"`)
   now += 3_600_001; await round()
-  assert.deepEqual(await bells(), [], 'said once')
+  assert.deepEqual([await bells(), gmail.fail.length], [[], 0], 'said once, though Google said no again')
   gmail.fail = []; gmail.now = now
   comes('Re: Q-184', 'Approved.')
   now += 3_600_001; await round()
