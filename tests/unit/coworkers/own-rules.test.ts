@@ -78,4 +78,8 @@ test('everything on the form is a real step that could go on without a question,
   const acts = Object.values(THINGS).flatMap((t) => t.acts)
   assert.equal(new Set(acts).size, acts.length)
   for (const a of acts) { const d = registry.find(...(a.split('.') as [string, string])); assert.ok(d && ['R', 'D', 'C'].includes(d.risk), a) }
+  // Every way into the mail is on the form, or "always ask me before looking in my mail" would have a hole.
+  const mail = registry.list().filter((t) => ['mail', 'mailbox', 'mailwatch', 'day'].includes(t.id)).flatMap((t) => Object.entries(t.actions).filter(([, d]) => ['R', 'D', 'C'].includes(d.risk)).map(([a]) => `${t.id}.${a}`))
+  assert.deepEqual(mail.filter((a) => !acts.includes(a)), ['mailwatch.list'])
+  assert.ok(mail.length >= 14, String(mail.length))
 })

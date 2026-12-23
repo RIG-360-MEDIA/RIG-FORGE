@@ -22,9 +22,9 @@ async function main(): Promise<void> {
   const s = read.settings
   // Forge's proposal page is written for Next's builder, which adds React by itself.
   Object.assign(globalThis, { React })
-  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { googleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }] = await Promise.all([
+  const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { makeGoogleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { NotDoneError }, { speechFrom }] = await Promise.all([
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
-    import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'),
+    import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'), import('../../lib/coworkers/speech'),
   ])
   const version = programVersion()
   // The keys in the settings are RIG's. A model that a firm added by itself never gets one of them, whatever name it gives.
@@ -35,8 +35,8 @@ async function main(): Promise<void> {
     call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),
     // Our own search service may sit on an inside address; pages may not.
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
-    fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: googleDoor,
-    office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) },
+    fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }),
+    office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })

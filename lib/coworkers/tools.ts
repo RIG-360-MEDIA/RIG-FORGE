@@ -58,6 +58,12 @@ export interface OutgoingValue {
   value: string
 }
 
+/** One line on the card, worked out by code before the person is asked. */
+export interface CardNote { kind: 'warn' | 'info'; text: string }
+/** `stop`: a certain mistake. Then no card is made, and the coworker hears why. */
+export interface Noted { stop?: string; notes: CardNote[] }
+export type BeforeContext = Omit<ToolContext, 'actionId' | 'idempotencyKey'> & { now: Date }
+
 export interface ActionDef<A = unknown> {
   risk: Risk
   /** What the model is told about this action. */
@@ -82,8 +88,12 @@ export interface ActionDef<A = unknown> {
   waitsForAnswer?: boolean
   /** The answer comes from the coworker that leads the job, not from the person. Only a helper has this. */
   leadAnswers?: boolean
+  /** It asks a model, which may have a line in front of it, so it gets five times as long. Only counts for risk R: nothing is changed while it waits. */
+  asksModel?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
+  /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
+  before?: (args: A, ctx: BeforeContext) => Promise<Noted>
   /** Details that only say where something stood at that moment, such as the number of a window. Two requests that differ only there are the same. */
   passing?: readonly string[]
   /** Like `passing`, but only after a no: what the window looked like. Once it was done, another look means that it moved on. */
@@ -98,6 +108,8 @@ export interface ActionDef<A = unknown> {
   /** Did it happen after all? Asked when the answer got lost. It only reads. Every C, S and X action has this, or says why not. */
   check?: (args: A, ctx: LookContext) => Promise<LookedBack>
   cannotCheck?: string
+  /** The PC went on after its first answer: makes the outcome out of what it said at the end. It may throw. */
+  late?: (args: A, said: unknown) => ToolOutcome
 }
 
 export interface ToolDef {
@@ -113,6 +125,11 @@ export interface ToolDef {
 /** Thrown by a tool when it is certain the action did NOT happen. Any other error leaves a change or send "not sure". */
 export class NotDoneError extends Error {
   override readonly name = 'NotDoneError'
+}
+
+/** The person's PC goes on with it. The step stays open and the job sleeps; its end is taken up when it comes (`finishLate` in gate.ts). */
+export class StillGoing extends Error {
+  override readonly name = 'StillGoing'
 }
 
 export function defineAction<A>(def: ActionDef<A>): ActionDef<never> {
