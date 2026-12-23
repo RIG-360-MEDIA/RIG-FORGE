@@ -11,8 +11,8 @@ const TITLE = { done: 'finished', failed: 'could not finish', 'needs-a-yes': 'ne
 /** Forge has no kind of its own for this yet, and an unknown one would not show. */
 const KIND = { done: 'TASK_DONE', failed: 'TASK_OVERDUE', 'needs-a-yes': 'ADMIN_MESSAGE' } as const
 
-export async function bell(q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string; goal: string; scheduleId: string | null; createdAt: Date }, what: keyof typeof TITLE, now: Date, first = ''): Promise<void> {
-  if (!job.scheduleId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
+export async function bell(q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string; goal: string; scheduleId: string | null; mailStartId?: string | null; createdAt: Date }, what: keyof typeof TITLE, now: Date, first = ''): Promise<void> {
+  if (!job.scheduleId && !job.mailStartId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
   const link = `/dashboard/coworkers?job=${encodeURIComponent(job.id)}`
   await note(q, { orgId: job.organizationId, userId: job.userId }, KIND[what], `${(await namesFor(q, job.organizationId))(job.coworkerId)} ${TITLE[what]}`, first + cutText(job.goal.replace(/\s+/g, ' '), 140), link, now)
 }
