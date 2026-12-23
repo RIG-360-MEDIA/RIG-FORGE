@@ -2,7 +2,7 @@
  * The Coworkers page's way in: checks who is asking, then hands over to the desk and the approvals. Off unless
  * this installation turns it on for the person's firm, so merging this code changes nothing by itself.
  */
-import type { NextRequest, NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import type { z } from 'zod'
 
 import { errorResponse, successResponse } from '@/lib/api-helpers'
@@ -91,6 +91,15 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
       return errorResponse('Something went wrong. Nothing was approved or sent.', 500)
     }
   }
+}
+
+/** For other services, without a login. Only for a place that is Forge's own, and only while this installation has coworkers on. */
+export function aboutForge(request: NextRequest, make: (origin: string) => Record<string, unknown>): NextResponse {
+  const { orgs, origins } = settings()
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
+  const own = origins.find((o) => URL.canParse(o) && new URL(o).host === host)
+  // Plain, not in Forge's usual envelope: the form of this document is fixed by the standard.
+  return orgs.length > 0 && own ? NextResponse.json(make(own), { headers: { 'cache-control': 'public, max-age=3600' } }) : errorResponse('Not found', 404)
 }
 
 /**

@@ -181,6 +181,23 @@ test('a key refused in real work is told to the admin, and a good answer there c
   assert.equal((await w.view(id)).health.words, 'The key was refused. Enter a new one.')
 })
 
+test('a new key on a tool people work with: nobody uses it until the new key was tried, and news about the old key says nothing about it', { skip }, async () => {
+  const { id, s, accept } = await server(GOOD_KEY)
+  must(await accept(TEST))
+  await w.check()
+  assert.equal((await w.view(id)).status, 'on')
+  const old = (await w.plugins.usable('firm-a'))[0]!
+  s.key = 'the-new-one-1234567890'
+  must(await w.plugins.newKey(boss, id, { secret: 'the-new-one-1234567890' }))
+  assert.deepEqual([(await w.view(id)).status, (await w.plugins.usable('firm-a')).length], ['off', 0])
+  // A call that began with the old key ends only now.
+  await w.plugins.went(old, 'key-refused')
+  await w.plugins.went(old, null, true)
+  assert.deepEqual([(await w.view(id)).status, (await w.view(id)).health.faultAt, (await w.view(id)).health.goodAt], ['off', null, null])
+  await w.check()
+  assert.deepEqual([(await w.view(id)).status, (await w.view(id)).health.state], ['on', 'ready'])
+})
+
 test('only an admin of the firm asks for a test, changes a key or sees what came of it', { skip }, async () => {
   const { id, accept } = await server(GOOD_KEY)
   must(await accept(TEST))

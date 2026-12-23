@@ -36,7 +36,7 @@ export interface Health { state: 'not-tried' | 'trying' | 'ready' | 'failed'; wo
 
 const FAULTS: Readonly<Record<string, string>> = {
   'key-refused': 'The key was refused. Enter a new one.', 'key-cannot-be-opened': 'Forge cannot open the stored key. Enter it again.', 'account-needs-connecting-again': 'The account must be connected again.', 'account-not-set': 'The account number is missing.',
-  'sign-in-again': 'The sign-in has ended. Please sign in again.', 'not-signed-in': 'Nobody has signed in yet.',
+  'connect-again': 'The sign-in has ended. Please sign in again.', 'sign-in-more': 'The sign-in does not cover this action. Sign in again: the service then asks for more rights.', 'key-for-another': 'It gave a key that is meant for another service. Forge did not use it. Sign in again.',
   'not-found': 'This address does not exist.', 'bad-address': 'This address is not right.', 'not-secure': 'This address is not secure (https).', 'inside-address': 'This address points inside a private network, so it is not used.',
   timeout: 'It did not answer in time.', interrupted: 'The test was cut off. Try again.', 'tool-not-answering': 'It did not answer in a way Forge understands.', 'tool-error': 'It did not answer in a way Forge understands.', 'tool-speaks-another-version': 'It speaks a version Forge does not know yet.',
   'tool-changed': 'What it offers has changed. Read it again before anyone uses it.', 'tool-asks': 'It asks something before it answers. Choose another action for the test.', 'tool-said': 'It said no. See its own words.', 'no-such-tool': 'This tool is not here any more.', 'no-such-action': 'The action of the test is not there any more. Choose another one.',

@@ -8,13 +8,15 @@ import { all, T } from './gives'
 import { callPlugin, type PluginFetcher } from './plugin-client'
 import { argsOf, changedActions, type Plugins } from './plugins'
 import type { SocialDoor } from './social'
+import type { WithKey } from './sign-in-run'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 /** The name a check's own job runs under. It is no coworker: nobody can choose it. */
 export const CHECKER = 'forge-check'
 export const CHECK_TOOL = 'connections'
 
-export function checkTools(o: { plugins: Plugins; fetcher: PluginFetcher; social: SocialDoor }): ToolDef[] {
+export function checkTools(o: { plugins: Plugins; fetcher: PluginFetcher; social: SocialDoor; withKey?: WithKey }): ToolDef[] {
+  const withKey: WithKey = o.withKey ?? ((p, call) => call(p))
   return [{
     id: CHECK_TOOL, name: 'Test of a connection', about: 'tests for the admin',
     actions: {
@@ -29,7 +31,7 @@ export function checkTools(o: { plugins: Plugins; fetcher: PluginFetcher; social
           const action = p.actions.find((x) => x.name === a.action && x.on && x.risk === 'R')
           if (!action) throw new NotDoneError('no-such-action')
           if (!argsOf(action.schema)!.safeParse(a.details).success) throw new NotDoneError('wrong details')
-          const text = await callPlugin(p, action, a.details, {
+          const text = await withKey(p, (key) => callPlugin(key, action, a.details, {
             fetcher: o.fetcher, signal: c.signal, idempotencyKey: c.idempotencyKey,
             check: async (now) => {
               const changed = changedActions(p.actions, now.actions)
@@ -37,7 +39,7 @@ export function checkTools(o: { plugins: Plugins; fetcher: PluginFetcher; social
               await o.plugins.looked(p, now.actions, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed', now.notes)
               throw new NotDoneError('tool-changed')
             },
-          })
+          }))
           return { result: { answer: text }, label: 'private', outsideText: true }
         },
       }),

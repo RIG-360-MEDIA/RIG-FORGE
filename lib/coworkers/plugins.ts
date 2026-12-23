@@ -15,10 +15,11 @@ import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
+import { endSignIns } from './sign-in'
 import { RISKS, type Risk } from './tools'
 
 export type PluginKind = 'mcp' | 'service' | 'social'
-export interface PluginAction { name: string; describe: string; schema: Record<string, unknown>; /** What comes back, in short. */ gives?: string; risk: Risk; on: boolean; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path?: string }
+export interface PluginAction { name: string; describe: string; schema: Record<string, unknown>; /** What comes back, in short. */ gives?: string; risk: Risk; on: boolean; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path?: string; /** Only these parts of the answer, like "user.login". */ keep?: string[]; /** The form of answer to ask for. */ accept?: string }
 export interface Plugin {
   id: string; organizationId: string; kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>
   actions: PluginAction[]; seen: PluginAction[] | null; /** What was taken out of its texts, or left out. */ notes: TextNote[]; status: 'checking' | 'review' | 'on' | 'off' | 'changed'; statusReason: string | null; version: number; older: Array<{ version: number; actions: PluginAction[] }>
@@ -50,7 +51,7 @@ export function argsOf(schema: Record<string, unknown>): z.ZodType<Record<string
   }
 }
 
-const same = (a: PluginAction): unknown => ({ name: a.name, describe: a.describe, schema: a.schema, gives: a.gives ?? null, method: a.method ?? null, path: a.path ?? null })
+const same = (a: PluginAction): unknown => ({ name: a.name, describe: a.describe, schema: a.schema, gives: a.gives ?? null, method: a.method ?? null, path: a.path ?? null, ...(a.keep ? { keep: a.keep } : {}), ...(a.accept ? { accept: a.accept } : {}) })
 export const fingerprint = (actions: readonly PluginAction[]): string => createHash('sha256').update(canonicalJson(actions.map(same))).digest('hex')
 /** The accepted actions that are gone or read differently now. New ones do not matter: nobody accepted them. */
 export function changedActions(accepted: readonly PluginAction[], now: readonly PluginAction[]): string[] {
@@ -60,12 +61,13 @@ export function changedActions(accepted: readonly PluginAction[], now: readonly 
 const actionShape = z.object({
   name: z.string().regex(ACTION_NAME), describe: z.string().min(1).max(1000), schema: z.record(z.string(), z.unknown()), gives: z.string().max(300).optional(), risk: z.enum(RISKS), on: z.boolean(),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(), path: z.string().regex(/^\/[^\s?#\\]{0,300}$/).refine((p) => !p.split('/').includes('..')).optional(),
+  keep: z.array(z.string().regex(/^\w{1,60}(\.\w{1,60}){0,4}$/)).min(1).max(40).optional(), accept: z.string().regex(/^[a-z]+\/[\w.+-]{1,80}$/).optional(),
 }).strict()
 /** Null when anything in the list cannot be used safely. */
 export function checkActions(kind: PluginKind, raw: unknown): PluginAction[] | null {
   const r = z.array(actionShape).max(MAX_ACTIONS).safeParse(raw)
   if (!r.success || new Set(r.data.map((a) => a.name)).size !== r.data.length) return null
-  if (r.data.some((a) => argsOf(a.schema) === null || (kind === 'service') !== (a.method !== undefined && a.path !== undefined))) return null
+  if (r.data.some((a) => argsOf(a.schema) === null || (kind === 'service') !== (a.method !== undefined && a.path !== undefined) || (kind !== 'service' && (a.keep || a.accept)))) return null
   // A request that only fetches can still be called a change; one that writes can never be called a look.
   if (r.data.some((a) => a.risk === 'R' && a.method !== undefined && a.method !== 'GET')) return null
   return r.data
@@ -80,7 +82,7 @@ function cleanOwn(read: PluginAction[] | null): { actions: PluginAction[]; notes
 const admin = async (q: Query, who: Person): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $1 AND "organizationId" = $2 AND "isActive" AND "role"::text IN ('ADMIN','SUPER_ADMIN')`, who.userId, who.orgId)).length === 1
 
 /** With a test it stays off until that gave a good answer. */
-export interface PluginInput { kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>; actions: unknown; test?: PluginTest | null }
+export interface PluginInput { kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>; actions: unknown; test?: PluginTest | null; /** Tried, but still off after a good answer, until an admin switches it on. */ staysOff?: boolean }
 /** Reading the newest post: the one thing every social account can be tried with. */
 export const SOCIAL_TEST: PluginTest = { action: 'posts', details: {} }
 
@@ -130,8 +132,8 @@ export class Plugins {
       const now = new Date(this.now()).toISOString()
       await q(
         `INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","secret","secretHeader","settings","actions","status","version","createdBy","createdAt","changedAt","notes","test","onWhenGood")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::int,$12,$13::timestamptz,$13::timestamptz,$14::jsonb,$15::jsonb,$15::jsonb IS NOT NULL)`,
-        id, who.orgId, a.kind, name, url.href, secret, a.secretHeader.toLowerCase(), JSON.stringify(a.settings), JSON.stringify(own.actions), a.kind === 'mcp' ? 'checking' : a.test ? 'off' : 'on', a.kind === 'mcp' ? 0 : 1, who.userId, now, JSON.stringify(own.notes), a.test ? JSON.stringify(a.test) : null,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::int,$12,$13::timestamptz,$13::timestamptz,$14::jsonb,$15::jsonb,$16::boolean)`,
+        id, who.orgId, a.kind, name, url.href, secret, a.secretHeader.toLowerCase(), JSON.stringify(a.settings), JSON.stringify(own.actions), a.kind === 'mcp' ? 'checking' : a.test || a.staysOff ? 'off' : 'on', a.kind === 'mcp' ? 0 : 1, who.userId, now, JSON.stringify(own.notes), a.test ? JSON.stringify(a.test) : null, Boolean(a.test) && !a.staysOff,
       )
       if (a.test) await askCheck(q, who, 'tool', id, new Date(this.now()))
       await this.note(q, who, 'tool-added', `${name} (${url.host})`)
@@ -221,14 +223,19 @@ export class Plugins {
       if (a.secret === '' || (a.secretHeader && !HEADER.test(a.secretHeader))) return { ok: false, why: 'bad-tool' }
       const secret = encryptSecret(a.secret)
       if (!secret) return { ok: false, why: 'no-lock' }
-      const t = p.test ?? (p.kind === 'social' ? SOCIAL_TEST : null)
-      const wait = t !== null && (p.status === 'on' || p.onWhenGood)
-      const status = p.kind === 'mcp' && ['review', 'changed', 'checking'].includes(p.status) ? 'checking' : wait ? 'off' : p.status
-      await q(`UPDATE "CoworkerPlugin" SET "secret" = $2, "secretHeader" = $3, "status" = $4, "statusReason" = NULL, "goodAt" = NULL, "faultAt" = NULL, "fault" = NULL, "changedAt" = $5::timestamptz WHERE "id" = $1`, id, secret, (a.secretHeader ?? p.secretHeader).toLowerCase(), status, new Date(this.now()).toISOString())
-      if (t && status !== 'checking') await this.wishTest(q, who, id, t, wait)
+      await endSignIns(q, who.orgId, id, new Date(this.now()))
+      await this.useKey(q, who, p, secret, a.secretHeader ?? p.secretHeader)
       await this.note(q, who, 'tool-key-changed', p.name)
       return { ok: true, id }
     })
+  }
+
+  private async useKey(q: Query, who: Person, p: Plugin, secret: string, header: string): Promise<void> {
+    const t = p.test ?? (p.kind === 'social' ? SOCIAL_TEST : null)
+    const wait = t !== null && (p.status === 'on' || p.onWhenGood)
+    const status = p.kind === 'mcp' && ['review', 'changed', 'checking'].includes(p.status) ? 'checking' : wait ? 'off' : p.status
+    await q(`UPDATE "CoworkerPlugin" SET "secret" = $2, "secretHeader" = $3, "status" = $4, "statusReason" = NULL, "goodAt" = NULL, "faultAt" = NULL, "fault" = NULL, "changedAt" = $5::timestamptz WHERE "id" = $1`, p.id, secret, header.toLowerCase(), status, new Date(this.now()).toISOString())
+    if (t && status !== 'checking') await this.wishTest(q, who, p.id, t, wait)
   }
 
   private async wishTest(q: Query, who: Person, id: string, t: PluginTest, thenOn: boolean): Promise<void> {
@@ -246,6 +253,7 @@ export class Plugins {
 
   remove(who: Person, id: string): Promise<PluginResult> {
     return this.asAdmin(who, async (q): Promise<PluginResult> => {
+      if (await lock(q, who.orgId, id)) await endSignIns(q, who.orgId, id, new Date(this.now()))
       const [p] = await q<{ name: string }>(`DELETE FROM "CoworkerPlugin" WHERE "id" = $1 AND "organizationId" = $2 RETURNING "name"`, id, who.orgId)
       if (!p) return { ok: false, why: 'not-found' }
       await this.note(q, who, 'tool-removed', p.name)
@@ -262,12 +270,19 @@ export class Plugins {
 
   // The rest is for the worker only.
 
+  /** A sign-in gave this key (locked already). It is used like one an admin typed in. */
+  async signedIn(q: Query, s: { organizationId: string; pluginId: string; userId: string }, secret: string): Promise<void> {
+    const p = await lock(q, s.organizationId, s.pluginId)
+    if (p) await this.useKey(q, { orgId: s.organizationId, userId: s.userId }, p, secret, 'authorization')
+  }
+
   /** What this very call was asked for the last time it was made in this job. */
-  async askedBefore(orgId: string, jobId: string, call: { tool: unknown; action: string; details: unknown }): Promise<unknown> {
-    const rows = await this.cfg.db.tx((q) => q<{ args: { tool?: unknown; action?: unknown; details?: unknown }; result: { keep?: unknown } }>(
-      `SELECT "args","result" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'added' AND "status" = 'failed' AND "reason" = 'tool-asks' ORDER BY "createdAt" DESC, "id" DESC LIMIT 20`, orgId, jobId))
+  async askedBefore(orgId: string, jobId: string, call: { tool: unknown; action: string; details: unknown }): Promise<{ id: string; keep: unknown } | null> {
+    const rows = await this.cfg.db.tx((q) => q<{ id: string; args: { tool?: unknown; action?: unknown; details?: unknown }; result: { keep?: unknown } }>(
+      `SELECT "id","args","result" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'added' AND "status" = 'failed' AND "reason" = 'tool-asks' ORDER BY "createdAt" DESC, "id" DESC LIMIT 20`, orgId, jobId))
     const want = canonicalJson(call)
-    return rows.find((r) => canonicalJson({ tool: r.args.tool, action: r.args.action, details: r.args.details }) === want)?.result.keep ?? null
+    const last = rows.find((r) => canonicalJson({ tool: r.args.tool, action: r.args.action, details: r.args.details }) === want)
+    return last ? { id: last.id, keep: last.result.keep } : null
   }
 
   usable(orgId: string): Promise<Plugin[]> {

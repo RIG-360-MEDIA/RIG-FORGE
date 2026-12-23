@@ -1,11 +1,14 @@
 /** The one door to all added tools (T35). Coworkers search for what they need, so 200 added tools cost no more room than one. */
 import { z } from 'zod'
 
+import type { CoworkerDb } from './db'
 import { callPlugin, type Offered, type PluginFetcher } from './plugin-client'
 import type { Given } from './mcp'
 import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
 import { all, ANY, list, T } from './gives'
-import { defineAction, NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
+import type { WithKey } from './sign-in-run'
+import { openedFor } from './to-open'
+import { defineAction, NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
 
 const VERB: Record<'R' | 'C' | 'S' | 'X', string> = { R: 'read', C: 'change', S: 'send', X: 'remove' }
 const verbOf = (r: Risk): string => VERB[r === 'D' ? 'C' : r]
@@ -15,19 +18,24 @@ type Use = z.infer<typeof args>
 
 const leaves = (v: unknown): string[] => (typeof v === 'string' ? [v] : typeof v === 'number' ? [String(v)] : v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [])
 
-const askedShape = z.object({ asks: z.record(z.string(), z.object({ message: z.string(), schema: z.record(z.string(), z.unknown()) })), state: z.string().nullable() })
-/** The answers must fit the forms the server sent, and nothing else may go along. */
-function answersFor(kept: unknown, answers: Record<string, Record<string, unknown>>): Given {
+const askedShape = z.object({ asks: z.record(z.string(), z.object({ message: z.string(), schema: z.record(z.string(), z.unknown()), url: z.string().optional() })), state: z.string().nullable() })
+/** The answers must fit the forms the server sent, and nothing else may go along. `opened`: what the person themselves said to an address. */
+function answersFor(kept: unknown, answers: Record<string, Record<string, unknown>>, opened: ReadonlyMap<string, 'opened' | 'no'>): Given {
   const asked = askedShape.safeParse(kept)
   if (!asked.success) throw new NotDoneError('nothing-asked')
   for (const [k, v] of Object.entries(answers)) {
     const form = asked.data.asks[k]
     if (!form) throw new NotDoneError(`wrong answers: it did not ask "${k.slice(0, 60)}"`)
+    if (form.url) continue
     const checked = (argsOf(form.schema) ?? z.never()).safeParse(v)
     const extra = Object.keys(v).find((x) => !(x in ((form.schema.properties ?? {}) as object)))
     if (!checked.success || extra) throw new NotDoneError(`wrong answers for ${k.slice(0, 60)}: ${extra ? `${extra.slice(0, 60)} was not asked` : checked.error!.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'all'}: ${i.message}`).join('; ')}`.slice(0, 300))
   }
-  return { asked: asked.data, answers }
+  // Whether an address was opened is the person's to say, never the coworker's.
+  const places = Object.entries(asked.data.asks).filter(([, x]) => x.url).map(([k]) => k)
+  if (places.some((k) => !opened.has(k))) throw new ToolSaid('no', 'The person has not said yet that they opened the address. Forge shows it to them. Ask them first, then call the same again.')
+  const forms = Object.entries(answers).filter(([k]) => !places.includes(k))
+  return { asked: asked.data, answers: Object.fromEntries([...forms, ...places.filter((k) => opened.get(k) === 'opened').map((k): [string, Record<string, unknown>] => [k, {}])]) }
 }
 
 /** A good answer is written down, and so is a refused key: the admin who can repair it is not the person who meets it. */
@@ -45,7 +53,8 @@ async function telling<R>(plugins: Plugins, p: Plugin, call: () => Promise<R>): 
 }
 const KEY_FAULTS: readonly string[] = ['key-refused', 'key-cannot-be-opened', 'account-needs-connecting-again']
 
-export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): ToolDef[] {
+export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: PluginFetcher; withKey?: WithKey }): ToolDef[] {
+  const withKey: WithKey = o.withKey ?? ((p, call) => call(p))
   const pick = async (a: Use, c: ToolContext, risk: 'R' | 'C' | 'S' | 'X'): Promise<{ p: Plugin; action: PluginAction }> => {
     const p = (await o.plugins.usable(c.orgId)).find((x) => x.id === a.tool.id && x.kind !== 'social')
     if (!p) throw new NotDoneError('no-such-tool')
@@ -64,8 +73,9 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
       const { p, action } = await pick(a, c, risk)
       const checked = argsOf(action.schema)!.safeParse(a.details)
       if (!checked.success) throw new NotDoneError(`wrong details: ${checked.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'all'}: ${i.message}`).join('; ')}`.slice(0, 300))
-      const given = a.answers ? answersFor(await o.plugins.askedBefore(c.orgId, c.jobId, { tool: a.tool, action: a.action, details: a.details }), a.answers) : undefined
-      const text = await telling(o.plugins, p, () => callPlugin(p, action, a.details, {
+      const before = a.answers ? await o.plugins.askedBefore(c.orgId, c.jobId, { tool: a.tool, action: a.action, details: a.details }) : null
+      const given = a.answers ? answersFor(before?.keep, a.answers, before ? await openedFor(o.db, c, before.id) : new Map()) : undefined
+      const text = await withKey(p, (now) => telling(o.plugins, now, () => callPlugin(now, action, a.details, {
         given, fetcher: o.fetcher, signal: c.signal, idempotencyKey: c.idempotencyKey,
         check: async (now) => {
           const changed = changedActions(p.actions, now.actions)
@@ -73,7 +83,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
           await o.plugins.looked(p, now.actions, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed', now.notes)
           throw new NotDoneError('tool-changed')
         },
-      }))
+      })))
       return { result: { answer: text }, label: 'private', outsideText: true }
     },
   })
@@ -107,7 +117,9 @@ export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promi
       const { actions: found, notes } = await describe(p)
       await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review', notes)
     } catch (e) {
-      await plugins.looked(p, null, e instanceof NotDoneError ? e.message.slice(0, 100) : 'tool-not-answering', 'review')
+      // Turned away without a key: it may want somebody to sign in.
+      const why = e instanceof NotDoneError ? e.message.slice(0, 100) : 'tool-not-answering'
+      await plugins.looked(p, null, why === 'key-refused' && p.secret === null ? 'sign-in-needed' : why, 'review')
     }
   }
 }

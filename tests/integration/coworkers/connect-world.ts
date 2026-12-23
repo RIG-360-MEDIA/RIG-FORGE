@@ -7,10 +7,12 @@ process.env.FIELD_ENCRYPTION_KEY ??= randomBytes(24).toString('hex')
 
 import { CheckRunner } from '../../../lib/coworkers/check-run'
 import { toolTest } from '../../../lib/coworkers/check-tool'
-import { Gate } from '../../../lib/coworkers/gate'
+import { Gate, rememberKnown } from '../../../lib/coworkers/gate'
 import type { OutboundRequest, OutboundResponse } from '../../../lib/coworkers/outbound'
 import { describePlugin } from '../../../lib/coworkers/plugin-client'
 import { Plugins, type PluginAction, type PluginInput } from '../../../lib/coworkers/plugins'
+import { SignInRunner } from '../../../lib/coworkers/sign-in-run'
+import { SignIns } from '../../../lib/coworkers/sign-in'
 import { socialDoor } from '../../../lib/coworkers/social'
 
 import { issueTicket } from '../../../lib/coworkers/ticket'
@@ -72,11 +74,13 @@ export async function connectWorld() {
   const now = (): number => clock.ms
   const out = new Outside()
   const plugins = new Plugins({ db: t.db, now })
-  const registry = new ToolRegistry([...fakeTools(newWorld()), ...addedTools({ plugins, fetcher: out.fetch }), ...checkTools({ plugins, fetcher: out.fetch, social: socialDoor(out.fetch) })])
+  const signIns = new SignIns({ db: t.db, now })
+  const signInRun = new SignInRunner({ db: t.db, fetcher: out.fetch, plugins, now, pauseMs: 20 })
+  const registry = new ToolRegistry([...fakeTools(newWorld()), ...addedTools({ db: t.db, plugins, fetcher: out.fetch, withKey: signInRun.withKey }), ...checkTools({ plugins, fetcher: out.fetch, social: socialDoor(out.fetch), withKey: signInRun.withKey })])
   const stillHere = async (q: TestDb['q'], orgId: string, userId: string): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $2 AND "organizationId" = $1 AND "isActive"`, orgId, userId)).length === 1
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, stillHere, mayUse: async (id, tool) => (tool === CHECK_TOOL) === (id === CHECKER) })
   const checks = new CheckRunner({ db: t.db, stillHere, now, does: { tool: toolTest({ db: t.db, gate, keys, plugins, now }) } })
-  const look = (): Promise<void> => lookAtNew(plugins, (p) => describePlugin(p, out.fetch))
+  const look = (): Promise<void> => lookAtNew(plugins, (p) => signInRun.withKey(p, (key) => describePlugin(key, out.fetch)))
   const view = async (id: string, who = boss) => (await plugins.list(who)).find((p) => p.id === id)!
   /** Adds the tool server and accepts these actions. */
   const accepted = async (risks: Record<string, 'R' | 'C' | 'S' | 'X'> = { get_rate: 'R', place_order: 'S' }, input: PluginInput = MCP): Promise<{ id: string; name: string }> => {
@@ -86,15 +90,17 @@ export async function connectWorld() {
     return { id, name: input.name }
   }
   /** A running job of this person, with its way to the gate. */
-  const job = async (who = asha, coworkerId = 'forgie') => {
+  const job = async (who = asha, coworkerId = 'forgie', given: string[] = []) => {
     const jobId = randomUUID()
     const at = new Date(now()).toISOString()
     await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","modelId","createdAt","updatedAt","deadlineAt") VALUES ($1,$2,$3,$4,'Find the price of cement','working','qwen',$5::timestamptz,$5::timestamptz,$6::timestamptz)`, jobId, who.orgId, who.userId, coworkerId, at, new Date(now() + 7 * 86_400_000).toISOString())
+    // What the person named themselves may go out again.
+    await rememberKnown(t.q, who.orgId, jobId, given)
     return { jobId, act: (tool: string, action: string, args: unknown, requestKey: string = randomUUID()) => gate.request({ ticket: issueTicket({ ...who, projectId: null, jobId, coworkerId }, 'gate', keys, now()), tool, action, args, requestKey }) }
   }
   /** Everything the admin asked for, as the worker does it. */
   const check = async (): Promise<number> => { let n = 0; while (await checks.runOne('tool')) n++; return n }
-  const clean = async (): Promise<void> => { await t.q(`DELETE FROM "CoworkerPlugin"`); await t.q(`DELETE FROM "CoworkerCheck"`); await t.q(`DELETE FROM "CoworkerSwitch"`); out.hosts.clear(); out.seen.length = 0 }
-  return { t, q: t.q, db: t.db, clock, now, out, plugins, registry, gate, checks, check, look, view, accepted, job, clean, close: t.close }
+  const clean = async (): Promise<void> => { await t.q(`DELETE FROM "CoworkerPlugin"`); await t.q(`DELETE FROM "CoworkerCheck"`); await t.q(`DELETE FROM "CoworkerSwitch"`); await t.q(`DELETE FROM "CoworkerSignIn"`); await t.q(`DELETE FROM "CoworkerSignInClient"`); out.hosts.clear(); out.seen.length = 0 }
+  return { t, q: t.q, db: t.db, clock, now, out, plugins, signIns, signInRun, registry, gate, checks, check, look, view, accepted, job, clean, close: t.close }
 }
 export type ConnectWorld = Awaited<ReturnType<typeof connectWorld>>

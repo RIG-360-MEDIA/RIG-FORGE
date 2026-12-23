@@ -18,12 +18,15 @@ const ALLOWED: Record<string, readonly string[]> = {
   'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // What an admin asked to be checked: the wish, the worker's side of it, and the one tool that tries a connection.
   'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
+  // Signing in to a tool server: the rules, the page's side, and the worker's side that goes out by the checked way. Keys are locked with Forge's own lock.
+  'oauth.ts': ['zod'], 'sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'sign-in-run.ts': ['node:crypto', '@/lib/secret-box'],
   // Starts one program only: the locked-down document box.
   'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
   'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
-  'web.ts': ['@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
+  'to-open.ts': ['zod'],
+  'web.ts': ['next/server', '@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
   // The only file that may open a connection: the model door and web tools go through its address checks.
   'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
 }
@@ -95,7 +98,7 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   assert.ok(all.length >= 12)
   for (const r of all) {
     const k = read(r)
-    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
+    for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'tools-forge', 'tools-google', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'sign-in-run', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
 })

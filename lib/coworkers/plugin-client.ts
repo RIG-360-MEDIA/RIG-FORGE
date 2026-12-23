@@ -3,6 +3,7 @@ import { cleanActions, type TextNote } from './added-text'
 import { openServer, type Given, type McpTalk, type Way } from './mcp'
 import { OutboundError, type OutboundRequest, type OutboundResponse } from './outbound'
 import { ACTION_NAME, argsOf, keyOf, MAX_ACTIONS, type Plugin, type PluginAction } from './plugins'
+import { onlyThese } from './ready-made'
 import { shortSchema } from './repair'
 import { NotDoneError, ToolSaid } from './tools'
 
@@ -73,8 +74,8 @@ export async function callPlugin(p: Plugin, a: PluginAction, args: Record<string
   const u = new URL(address)
   const read = a.method === 'GET' || a.method === 'DELETE'
   if (read) for (const [k, v] of Object.entries(left)) u.searchParams.set(k, typeof v === 'string' ? v : JSON.stringify(v))
-  const res = await send(o.fetcher, u.href, { method: a.method, signal: o.signal, headers: { accept: 'application/json, text/*', 'idempotency-key': o.idempotencyKey, ...(read ? {} : { 'content-type': 'application/json' }), ...headersFor(p) }, body: read ? undefined : JSON.stringify(left) })
-  if (res.status >= 200 && res.status < 300) return hide(p, res.body.toString('utf8'))
+  const res = await send(o.fetcher, u.href, { method: a.method, signal: o.signal, headers: { accept: a.accept ?? 'application/json, text/*', 'idempotency-key': o.idempotencyKey, ...(read ? {} : { 'content-type': 'application/json' }), ...headersFor(p) }, body: read ? undefined : JSON.stringify(left) })
+  if (res.status >= 200 && res.status < 300) return hide(p, a.keep ? onlyThese(res.body.toString('utf8'), a.keep) : res.body.toString('utf8'))
   if (res.status === 401 || res.status === 403) throw new NotDoneError('key-refused')
   const said = hide(p, res.body.toString('utf8')).trim()
   // An error page made for people says nothing useful to a coworker.

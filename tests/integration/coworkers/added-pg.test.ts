@@ -113,7 +113,7 @@ before(async () => {
   const [plugins, mates] = [new Plugins({ db: t.db, now: clock }), new Mates({ db: t.db, now: clock })]
   registry = new ToolRegistry([
     ...ownTools({ notes: new Skills({ db: t.db, now: clock }).own, schedules: new Schedules({ db: t.db, now: clock }), skills: new Skills({ db: t.db, now: clock }), mates, db: t.db }),
-    ...fakeTools(newWorld()).filter((x) => x.id !== 'files'), ...addedTools({ plugins, fetcher: outside }), ...socialTools({ plugins, social: socialDoor(outside), db: t.db }),
+    ...fakeTools(newWorld()).filter((x) => x.id !== 'files'), ...addedTools({ db: t.db, plugins, fetcher: outside }), ...socialTools({ plugins, social: socialDoor(outside), db: t.db }),
   ])
   gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now: clock, stillHere: async () => true, mayUse: async (id, tool, action, who) => { const c = await mates.find(who, id); return c !== null && allows(c, tool, action) } })
 })
