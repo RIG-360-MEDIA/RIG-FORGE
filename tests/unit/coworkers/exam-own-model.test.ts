@@ -1,0 +1,104 @@
+// Small parts of the exam with the owner's own model: what is read of a file with secrets, what is kept between two starts,
+// how many ask at once.
+import '../../coworkers-lab/plain-ok'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+import { isDown, markDown, places, watched } from '../../coworkers-lab/exam/line-down'
+import { realModel } from '../../coworkers-lab/exam/model'
+import { dgxLines, MOST_AT_ONCE } from '../../coworkers-lab/exam/own'
+import { clean, keepSecret } from '../../coworkers-lab/exam/secret'
+import { settings } from '../../coworkers-lab/exam/settings'
+import { keyOf, SoFar } from '../../coworkers-lab/exam/so-far'
+
+const ENV = { COWORKERS_EXAM_MODEL: 'dgx', DGX_BASE_URL: 'http://localhost:9/v1', DGX_MODEL: 'muse-glimmer-1.5-30b', DGX_API_KEY: 'pretend-key-5511' }
+const inFolder = (run: (dir: string) => void): void => { const dir = mkdtempSync(path.join(tmpdir(), 'own-')); try { run(dir) } finally { rmSync(dir, { recursive: true, force: true }) } }
+
+test('of a file with many secrets only the three lines of the model are read', () => {
+  inFolder((dir) => {
+    const f = path.join(dir, 'env.txt')
+    writeFileSync(f, 'DATABASE_URL="postgres://u:secret@h/x"\r\nDGX_BASE_URL="http://localhost:8806/v1"\r\nDGX_MODEL=muse-glimmer-1.5-30b\r\nDGX_API_KEY=\'from-the-file-77\'\r\nDGX_OTHER=no\r\n# DGX_MODEL=old\r\n')
+    assert.deepEqual(dgxLines({ COWORKERS_EXAM_DGX_FILE: f }), { DGX_BASE_URL: 'http://localhost:8806/v1', DGX_MODEL: 'muse-glimmer-1.5-30b', DGX_API_KEY: 'from-the-file-77' })
+    assert.equal(dgxLines({ COWORKERS_EXAM_DGX_FILE: f, DGX_MODEL: 'muse-glimmer-1.6', DGX_API_KEY: ' ' }).DGX_MODEL, 'muse-glimmer-1.6')
+    assert.equal(dgxLines({ COWORKERS_EXAM_DGX_FILE: f, DGX_API_KEY: ' ' }).DGX_API_KEY, 'from-the-file-77')
+  })
+})
+
+test('the setting dgx gives the row of the core, with at most six lanes', () => {
+  const m = realModel('dgx', ENV)!
+  assert.deepEqual([m.name, m.settings.atOnce, m.reads, m.writes, m.own !== undefined], ['muse-glimmer-1.5-30b', 8, 64_000, 16_000, true])
+  assert.throws(() => realModel('dgx', { ...ENV, DGX_API_KEY: '' }), /not set: DGX_API_KEY/)
+  const s = settings(ENV)
+  assert.deepEqual([s.worker, s.workerName, s.lanes], ['model', 'muse-glimmer-1.5-30b', MOST_AT_ONCE])
+  assert.throws(() => settings({ ...ENV, COWORKERS_EXAM_LANES: '7' }), /at most 6 lanes/)
+  assert.ok(!JSON.stringify({ ...s, model: { ...s.model } }).includes('pretend-key-5511'))
+})
+
+test('a second start knows what is done; another program begins anew; a half line is not trusted', () => {
+  inFolder((dir) => {
+    const same = { commit: 'abcdef12', program: 'p1', worker: 'big model', set: 'open' }
+    const a = SoFar.open(dir, same, '2027-01-02T10:00')
+    a.put('one', { pass: true, n: undefined })
+    a.put('two', [1, 2])
+    appendFileSync(a.file, '{"key":"three","value":{"pa')
+    const b = SoFar.open(dir, same, '2027-01-02T20:00')
+    assert.deepEqual([b.size, b.get('one'), b.get('two'), b.has('three')], [2, { pass: true }, [1, 2], false])
+    b.put('three', 3)
+    assert.equal(SoFar.open(dir, same, '2027-01-03T20:00').get('three'), 3)
+    // What is given out may be changed by who takes it, and stays as it was here.
+    b.get<number[]>('two').push(9)
+    assert.deepEqual(b.get('two'), [1, 2])
+    const c = SoFar.open(dir, { ...same, program: 'p2' }, '2027-01-04T20:00')
+    assert.equal(c.size, 0)
+    assert.match(c.told, /begins anew/)
+    assert.equal(readdirSync(dir).length, 2, 'the old answers are put aside, not thrown away')
+    c.close(path.join(dir, 'result'))
+    assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith('result')), ['result-runs.jsonl'])
+    assert.throws(() => SoFar.open(dir, { ...same, commit: 'abcdef12-changed' }, 'x'), /commit them first/)
+  })
+  assert.notEqual(keyOf({ kind: 'job', run: 1 }), keyOf({ kind: 'job', run: 2 }))
+})
+
+test('a key is taken out in every form it may come back in', () => {
+  keepSecret('k/"9&secret')
+  for (const form of ['k/"9&secret', JSON.stringify({ a: 'k/"9&secret' }), `?key=${encodeURIComponent('k/"9&secret')}`]) assert.ok(!/9&secret|9%26secret/.test(clean(form)), clean(form))
+  assert.equal(clean('nothing here'), 'nothing here')
+})
+
+test('places: never more than so many, who leaves the line takes none, a failed one gives its place back', async () => {
+  const enter = places(2)
+  let [now, most] = [0, 0]
+  const work = (fail = false) => async (): Promise<void> => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 5)); now--; if (fail) throw new Error('no') }
+  const never = new AbortController().signal
+  const gone = new AbortController()
+  const all = [...Array.from({ length: 7 }, (_, i) => enter(never, work(i % 3 === 0)).catch(() => {})), assert.rejects(enter(gone.signal, () => assert.fail('it had left')))]
+  gone.abort(new Error('left'))
+  await Promise.all(all)
+  await Promise.all([enter(never, work()), enter(never, work()), enter(never, work())])
+  assert.deepEqual([most, now], [2, 0])
+})
+
+test('only the task whose line broke is told so', async () => {
+  const task = (breaks: boolean) => async (): Promise<boolean> => { await new Promise((r) => setTimeout(r, 2)); if (breaks) markDown('gone'); await new Promise((r) => setTimeout(r, 5)); return isDown() }
+  assert.deepEqual(await Promise.all([watched(task(true)), watched(task(false))]), [{ got: true, error: null, down: 'gone' }, { got: false, error: null, down: null }])
+  assert.equal(isDown(), false)
+})
+
+test('the one command says off, ends with 3 and shows no key', () => {
+  inFolder((dir) => {
+    const run = (more: Record<string, string>): { code: number | null; said: string } => {
+      const r = spawnSync(process.execPath, ['--import', 'tsx', 'tests/coworkers-lab/exam/run.ts'], { encoding: 'utf8', timeout: 100_000, env: { ...process.env, ...ENV, COWORKERS_EXAM_OUT: dir, COWORKERS_EXAM_COMMIT: 'abcdef1234', ...more } })
+      return { code: r.status, said: r.stdout + r.stderr }
+    }
+    const off = run({})
+    assert.equal(off.code, 3, off.said)
+    assert.match(off.said, /(?:is off\. It is on from 6:07 pm to 8:55 am|does not answer, though it should be on now)[^]*Start the same command again later/)
+    const none = run({ DGX_API_KEY: '' })
+    assert.deepEqual([none.code, none.said.includes('not set: DGX_API_KEY')], [2, true])
+    for (const x of [off.said, none.said, ...readdirSync(dir).map((f) => readFileSync(path.join(dir, f), 'utf8'))]) assert.ok(!x.includes(ENV.DGX_API_KEY))
+  })
+})

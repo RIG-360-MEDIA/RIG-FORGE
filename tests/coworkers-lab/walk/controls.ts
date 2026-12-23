@@ -9,6 +9,9 @@ export const PAGE_CODE = 'components/coworkers'
 /** Stands among the files when the menu of Forge leads to the page. */
 export const MENU = 'the menu of Forge'
 const MENU_CODE = 'components/shared'
+/** The page can show it, but only when the core gives it. */
+export const LAST_DAY = 'the last day of a repeating job, from the core'
+const CORE = 'lib/coworkers'
 /** What a person does with it. */
 export type Way = 'press' | 'fill' | 'submit' | 'drop' | 'paste' | 'enter' | 'draw' | 'escape'
 export interface Control { file: string; line: number; column: number; tag: string; ways: Way[]; /** The code itself, to find it. */ text: string }
@@ -55,7 +58,8 @@ export function pageCode(root = '.'): PageCode {
   const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).sort()
   const code = files.map((f) => [f, readFileSync(path.join(dir, f), 'utf8')] as const)
   const menu = readdirSync(path.resolve(root, MENU_CODE)).filter((f) => f.endsWith('.tsx')).some((f) => readFileSync(path.resolve(root, MENU_CODE, f), 'utf8').includes('/dashboard/coworkers'))
-  return { files: new Set([...files, ...(menu ? [MENU] : [])]), controls: code.filter(([f]) => f.endsWith('.tsx')).flatMap(([f, c]) => controlsIn(f, c)), words: new Set(code.flatMap(([, c]) => wordsIn(c))) }
+  const lastDay = readdirSync(path.resolve(root, CORE)).filter((f) => f.endsWith('.ts')).some((f) => /\bendsOn\b/.test(readFileSync(path.resolve(root, CORE, f), 'utf8')))
+  return { files: new Set([...files, ...(menu ? [MENU] : []), ...(lastDay ? [LAST_DAY] : [])]), controls: code.filter(([f]) => f.endsWith('.tsx')).flatMap(([f, c]) => controlsIn(f, c)), words: new Set(code.flatMap(([, c]) => wordsIn(c))) }
 }
 
 /** What the browser says about one element: `CoworkersDesk.tsx:140:12`, and its tag. */

@@ -21,6 +21,8 @@ export interface Asked {
   did: (tool: string) => number
   /** The id of the last step it made with this tool, as it would name it for a proof. */
   step: (tool: string) => string
+  /** May this detail be given to the tool? Not every branch has the same ones. */
+  takes: (tool: string, detail: string) => boolean
   /** Waits until the walk lets it go on, so a moment can be looked at. */
   held: (name: string) => Promise<void>
 }
@@ -103,7 +105,11 @@ export class ModelPlace {
       return say(play?.toHelper ?? 'I do not know.')
     }
     const tools = new Map(ask.tools.map((t) => [t.function.name, JSON.stringify(t.function.parameters ?? {})]))
-    if (last.startsWith('Before this goes to the person, check it once') && tools.has('job__finish')) return use([['job__finish', { state: 'done' }]])
+    if (last.startsWith('Before this goes to the person, check it once') && tools.has('job__finish')) {
+      // It stays with what it said when it ended the first time.
+      const ended = ask.messages.flatMap((m) => m.tool_calls ?? []).findLast((c) => c.function.name === 'job__finish')
+      return use([['job__finish', ended ? JSON.parse(ended.function.arguments) as unknown : { state: 'done' }]])
+    }
     // A script that asks for something in the wrong shape would only make a line fail far away from here.
     const wrong = ask.messages.findLast((m) => m.role === 'tool' && /The details do not fit \(/.test(wordsOf(m)))
     if (wrong && play && !this.told.has(play.key)) { this.told.add(play.key); this.troubles.push(`${play.key}: ${wordsOf(wrong).slice(0, 300)}`) }
@@ -113,7 +119,8 @@ export class ModelPlace {
     const calls = ask.messages.flatMap((m) => m.tool_calls ?? []).filter((c) => !aside.has(c.id))
     const r = await play.answer({
       who: COWORKERS.find((c) => system.includes(c.instructions.slice(0, 80)))?.id ?? 'own', rules: system, last, all: ask.messages.slice(1).map(wordsOf).join('\n'),
-      did: (tool) => calls.filter((c) => c.function.name === toModel(tool)).length, step: (tool) => calls.findLast((c) => c.function.name === toModel(tool))?.id ?? '', held: (name) => this.gate(name).done,
+      did: (tool) => calls.filter((c) => c.function.name === toModel(tool)).length, step: (tool) => calls.findLast((c) => c.function.name === toModel(tool))?.id ?? '',
+      takes: (tool, detail) => (tools.get(toModel(tool)) ?? '').includes(`"${detail}":`), held: (name) => this.gate(name).done,
     })
     if (typeof r === 'string') return say(r)
     const next = r.use.map(([n, args]): [string, unknown] => [toModel(n), n === 'team.ask' && (tools.get('team__ask') ?? '').includes('its-own-tools') ? { why: 'same-time', ...(args as object) } : args])

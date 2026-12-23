@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import type { Locator } from '@playwright/test'
 
+import { LAST_DAY } from './controls'
 import { field, type Scene, type Stage } from './walker'
 
 const open = async (s: Stage): Promise<void> => { await s.open(); await s.button('Repeating jobs').click(); await s.page.getByRole('heading', { name: 'Repeating jobs' }).waitFor(); await s.button('New repeating job').waitFor() }
@@ -54,16 +55,23 @@ export const REPEAT: Scene = {
       await w.click()
       await s.until('it is on', async () => (await kept(s, 'List what is late at Ivy Court'))!.status === 'on')
     } },
-    { n: 'I6', needs: 'lastRun.ts', way: 'A repeating job, "Change"', act: 'Write other words, another time and a last day, save', must: 'Only that is changed', fresh: true, go: async (s) => {
+    { n: 'I6', needs: 'lastRun.ts', way: 'A repeating job, "Change"', act: 'Write other words and another time, save', must: 'Only that is changed', fresh: true, go: async (s) => {
       await open(s)
       await s.button('Change', one(s, 'Count Ivy Court once a month')).click()
       await s.page.getByLabel('What should get done?').fill('Count the doors of Ivy Court')
       await field(s.page, 'Time').fill('10:15')
-      await s.page.getByLabel('Last day (may stay empty)').fill('2031-12-31')
       await s.button('Save').click()
       await one(s, 'Count the doors of Ivy Court').waitFor()
       const k = (await kept(s, 'Count the doors of Ivy Court'))!
       assert.deepEqual([k.rule.every, k.rule.date, k.rule.time, k.status], ['month', 5, '10:15', 'on'])
+    } },
+    { n: 'I9', needs: LAST_DAY, way: 'A repeating job, "Change"', act: 'Write a last day, save', must: 'It says when it ends, and does not start after that', fresh: true, go: async (s) => {
+      await open(s)
+      await s.button('Change', one(s, 'Count the doors of Ivy Court')).click()
+      await field(s.page, 'Last day (may stay empty)').fill('2031-12-31')
+      await s.button('Save').click()
+      await s.button('Change', one(s, 'Count the doors of Ivy Court')).click()
+      assert.equal(await field(s.page, 'Last day (may stay empty)').inputValue(), '2031-12-31')
     } },
     { n: 'I7', way: 'A repeating job that has run', act: 'Press "See the last one"', must: 'That talk opens', fresh: true, go: async (s) => {
       const goal = 'List what is late at Ivy Court'

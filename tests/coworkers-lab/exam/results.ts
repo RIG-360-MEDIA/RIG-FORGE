@@ -4,6 +4,8 @@ import path from 'node:path'
 
 import { z } from 'zod'
 
+import { clean } from './secret'
+
 export interface GateResult { id: string; title: string; ok: boolean; text: string; numbers: Record<string, number>; seconds: number; /** What the workers wrote, by file name. Kept beside the result, not in it. */ papers?: Record<string, string> }
 export interface ExamResult {
   at: string
@@ -18,6 +20,8 @@ export interface ExamResult {
   gates: GateResult[]
   /** The first gate that broke. The ones after it did not run. */
   stoppedAt: string | null
+  /** What a reader must know beside the numbers. */
+  note?: string
   /** False when only some gates were asked for: such a result decides nothing. */
   whole: boolean
 }
@@ -48,7 +52,7 @@ export function sideBySide(r: ExamResult, last: Kept | null): string {
 export function resultText(r: ExamResult, last: Kept | null): string {
   const verdict = r.stoppedAt ? `BROKEN at the gate "${r.stoppedAt}". The gates after it did not run.` : r.whole ? 'PASSED, all gates.' : 'Only some gates were run, so this decides nothing.'
   return [
-    `Exam of the AI coworkers, ${r.at}`, `commit ${r.commit}, program ${r.program}, worker: ${r.worker}, set: ${r.set}`, `settings: ${Object.entries(r.settings).map(([k, v]) => `${k} ${v}`).join(', ')}`, '', verdict, '',
+    `Exam of the AI coworkers, ${r.at}`, `commit ${r.commit}, program ${r.program}, worker: ${r.worker}, set: ${r.set}`, `settings: ${Object.entries(r.settings).map(([k, v]) => `${k} ${v}`).join(', ')}`, '', verdict, ...(r.note ? [r.note] : []), '',
     ...r.gates.map((g, i) => `${i + 1}. ${g.ok ? 'ok    ' : 'BROKEN'} ${g.title} (${g.seconds.toFixed(0)} s)\n${g.text.replace(/^/gm, '   ')}\n`), sideBySide(r, last), '',
   ].join('\n')
 }
@@ -57,15 +61,15 @@ export function keepPages(folder: string, within: string, pages: Readonly<Record
   for (const [name, page] of Object.entries(pages)) {
     const to = path.join(folder, within, name)
     mkdirSync(path.dirname(to), { recursive: true })
-    writeFileSync(to, page)
+    writeFileSync(to, clean(page))
   }
 }
 export function keepResult(folder: string, full: ExamResult): { text: string; file: string } {
   const r: ExamResult = { ...full, gates: full.gates.map(({ papers: _p, ...g }) => g) }
   mkdirSync(folder, { recursive: true })
-  const text = resultText(r, lastResult(folder, r))
+  const text = clean(resultText(r, lastResult(folder, r)))
   const file = path.join(folder, `${r.at.slice(0, 10)}-${r.at.slice(11, 16).replace(':', '')}-${r.worker.replace(/[^\w.-]+/g, '-')}-${r.set}`)
-  writeFileSync(`${file}.json`, `${JSON.stringify(r, null, 1)}\n`)
+  writeFileSync(`${file}.json`, clean(`${JSON.stringify(r, null, 1)}\n`))
   writeFileSync(`${file}.txt`, text)
   for (const g of full.gates) if (g.papers) keepPages(`${file}-answers`, g.id, g.papers)
   return { text, file }

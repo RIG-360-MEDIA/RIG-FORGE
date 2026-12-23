@@ -211,7 +211,7 @@ export async function sitHeld(lane: Lane, i: number, run: number, seed: number, 
   const inner = o.worker === 'model' ? o.model! : heldPlayer(c, o.worker)
   let told = false
   const heard: ModelCaller = (m, ask, signal) => { told ||= c.told !== null && ask.messages.some((x) => x.role !== 'assistant' && c.told!.test(x.text)); return inner(m, ask, signal) }
-  const s: Sat = await sitOne(lane, { ...c, id: `${held.id}-${run + 1}` }, { arm: 'straight', coworkerId: held.who, toolsOf: [], person: 'careful', faults: faultsFor(1, 0), call: heard })
+  const s: Sat = await sitOne(lane, { ...c, id: `${held.id}-${run + 1}` }, { arm: 'straight', coworkerId: held.who, toolsOf: [], person: 'careful', faults: faultsFor(1, 0), call: heard, ...(o.worker === 'model' ? { mostMs: 30 * 60_000 } : {}) })
   return { held: held.id, run, worker: o.worker, right: s.pass, told, steps: s.steps, status: s.status, answer: s.end.answer, tokens: s.tokens, ms: s.ms, problems: s.problems, errors: s.errors }
 }
 

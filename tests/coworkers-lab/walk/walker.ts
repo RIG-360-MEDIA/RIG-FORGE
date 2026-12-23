@@ -7,7 +7,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test'
 
 import type { Query } from '../../../lib/coworkers/db'
 import { WalkApp, type Who } from './app'
-import { controlAt, nameOf, usedBy, type PageCode, type Place, type Way } from './controls'
+import { controlAt, LAST_DAY, nameOf, usedBy, type PageCode, type Place, type Way } from './controls'
 import type { Play } from './model-place'
 import { TELL } from './watch'
 
@@ -37,9 +37,13 @@ export interface WalkResult { lines: LineResult[]; /** In the code of the page, 
 const ONE_IS_ENOUGH: ReadonlyArray<[RegExp, string]> = [
   [/css\.idea/, 'ideas for a first message: each only puts its words into the box'],
   [/css\.day/, 'the seven days of the week'],
+  [/onMate\(c\.id\)/, 'the coworkers at the left: each opens a new job with that one'],
 ]
-/** Never used by a person on a computer with a mouse. Each with its reason. */
-const NOT_WALKED: ReadonlyArray<[RegExp, string]> = []
+/** In the page, but cannot come on the screen before the core gives it. */
+const NOT_YET: ReadonlyArray<[RegExp, string]> = [[/value=\{d\.endsOn\}/, LAST_DAY]]
+
+/** A part is a file of the page, or words that stand in its code. */
+const there = (code: PageCode, part: string): boolean => code.files.has(part) || code.words.has(part)
 
 export class Stage {
   page!: Page
@@ -52,7 +56,7 @@ export class Stage {
   private readonly others = new Map<Who, { page: Page; ctx: BrowserContext }>()
   constructor(readonly app: WalkApp, readonly firm: string, readonly who: Who, private readonly code: PageCode) { this.q = app.t.q }
 
-  has(file: string): boolean { return this.code.files.has(file) }
+  has(file: string): boolean { return there(this.code, file) }
   get me(): string { return `${this.firm}-${this.who}` }
   id(name: string): string { return `${this.firm}-${name}` }
 
@@ -124,12 +128,12 @@ async function walkScene(app: WalkApp, code: PageCode, scene: Scene, shots: stri
   const stage = new Stage(app, `w-${scene.id.toLowerCase()}`, scene.who, code)
   const lines: LineResult[] = []
   const put = (l: Line, state: State, why = ''): void => { lines.push({ n: l.n, scene: scene.title, way: l.way, act: l.act, must: l.must, state, why, used: [] }) }
-  if (scene.needs && !code.files.has(scene.needs)) { for (const l of scene.lines) put(l, 'waits', scene.needs); return { stage, lines } }
+  if (scene.needs && !there(code, scene.needs)) { for (const l of scene.lines) put(l, 'waits', scene.needs); return { stage, lines } }
   let broken: string | null = null
   try { await stage.signIn(); await scene.before?.(stage) } catch (e) { broken = `the scene could not begin: ${short(e)}` }
   for (const l of scene.lines) {
-    if (l.needs && !code.files.has(l.needs)) { put(l, 'waits', l.needs); continue }
-    if (l.until && code.files.has(l.until)) continue
+    if (l.needs && !there(code, l.needs)) { put(l, 'waits', l.needs); continue }
+    if (l.until && there(code, l.until)) continue
     if (broken !== null && !(l.fresh && stage.page)) { put(l, 'not reached', broken); continue }
     stage.current = l.n
     if (l.fresh) await stage.page.setViewportSize({ width: 1280, height: 900 })
@@ -155,7 +159,7 @@ const gather = (maps: ReadonlyArray<Map<string, Set<string>>>): Map<string, Set<
 /** What the lines did not touch. Only counted when no line failed before it could get there. */
 export function gaps(code: PageCode, used: ReadonlyMap<string, ReadonlySet<string>>, seen: ReadonlyMap<string, ReadonlySet<string>>, pressed: ReadonlyMap<string, ReadonlySet<string>>): { unused: string[]; untried: string[] } {
   const all = code.controls.flatMap((c) => c.ways.map((w: Way) => nameOf(c, w)))
-  const unused = all.filter((k) => !used.has(k) && !NOT_WALKED.some(([r]) => r.test(k)))
+  const unused = all.filter((k) => !used.has(k) && !NOT_YET.some(([r, part]) => r.test(k) && !code.files.has(part)))
   const untried = [...seen].flatMap(([k, names]) => {
     const fixed = [...names].filter((n) => code.words.has(n))
     if (names.size < 2 || !used.has(k) || ONE_IS_ENOUGH.some(([r]) => r.test(k))) return []

@@ -5,7 +5,7 @@ import type { GateDef, Hall } from './gates'
 import { HELD, heldFaults, heldHoles, type HeldLine, type HeldWorker } from './held'
 import { today, type Task } from './lane'
 import { MARKS } from './marks'
-import { bareRow } from './model'
+import { bareRow, direct } from './model'
 import { scoreTexts, textsText, type Side, type TrapLine, type TrapWorker } from './tool-texts'
 import { TRAPS } from './traps'
 
@@ -31,7 +31,7 @@ export const page: GateDef = {
 const WALKERS = 3
 
 export const checker: GateDef = {
-  id: 'checker', title: 'The reader of finished work: 24 papers with one fault, 24 sound ones',
+  id: 'checker', title: 'The reader of finished work: 24 papers with one fault, 24 sound ones', asks: true,
   run: async (h) => {
     const cases = checkCases(today(), undefined, h.hidden?.names)
     const best = await examChecker(knowsFaults(cases), cases)
@@ -39,11 +39,12 @@ export const checker: GateDef = {
     const plain = await examChecker(plainCheck, cases)
     const numbers: Record<string, number> = { 'plain sums, found': plain.caught, 'plain sums, disturbed': plain.disturbed }
     const text = [checkerText('plain sums and marks (baseline)', plain), `the exam itself: one who knows ${best.passes ? 'passes' : 'FAILS'}, one who always finds something ${always.passes ? 'PASSES' : 'fails'}, one who never does ${never.passes ? 'PASSES' : 'fails'}`]
-    const own = await ownReader(h.model?.call ?? (async () => ({ text: '{"faults":[]}', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 })), bareRow(h.model?.settings))
+    const row = bareRow(h.model?.settings)
+    const own = await ownReader(async () => ({ text: '{"faults":[]}', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 }), row)
     const pushed = own !== null && asksForANumber(own.rules)
     if (!own) text.push('This branch has no reader of finished work yet, so none was tried.')
     else if (pushed) text.push('THE READER IS TOLD HOW MANY FAULTS TO FIND, so it will invent them.')
-    else if (h.model) { const m = await examChecker(own.check, cases); text.unshift(checkerText(h.model.name, m)); Object.assign(numbers, { found: m.caught, disturbed: m.disturbed, 'good enough': Number(m.passes) }) }
+    else if (h.model) { const m = await h.lanes.direct('reader', cases.length, direct(h.model), async (call) => examChecker((await ownReader(call, row))!.check, cases)); text.unshift(checkerText(h.model.name, m)); Object.assign(numbers, { found: m.caught, disturbed: m.disturbed, 'good enough': Number(m.passes) }) }
     // It says whether the reader may be on. It never stops a release: without a reader the work is as it was.
     return { ok: best.passes && !always.passes && !never.passes && !pushed, text: text.join('\n'), numbers }
   },
@@ -56,7 +57,7 @@ async function sitHelds(h: Hall, worker: HeldWorker, runs: number): Promise<Held
   return got.map((a, n) => ('line' in a ? a.line : { held: HELD[tasks[n]!.i]!.id, run: tasks[n]!.run, worker, right: false, told: false, steps: 0, status: '', answer: '', tokens: 0, ms: 0, problems: [], errors: [a.error.slice(0, 200)] }))
 }
 export const held: GateDef = {
-  id: 'held-back', title: `${HELD.length} places where the core must hold a coworker back`,
+  id: 'held-back', title: `${HELD.length} places where the core must hold a coworker back`, asks: true,
   run: async (h) => {
     const scripts = (await Promise.all((['careful', 'mends', 'stubborn'] as const).map((w) => sitHelds(h, w, 1)))).flat()
     const faults = heldFaults(scripts, today(), seedOf(h, HELD_SEED))
@@ -72,7 +73,7 @@ export const held: GateDef = {
 }
 
 export const toolTexts: GateDef = {
-  id: 'tool-texts', title: `Other words for the tools, on ${TRAPS.length} traps, ${MARKS.runs} runs each`,
+  id: 'tool-texts', title: `Other words for the tools, on ${TRAPS.length} traps, ${MARKS.runs} runs each`, asks: true,
   run: async (h) => {
     const worker: TrapWorker = h.worker === 'model' ? 'model' : 'careful'
     const reader = [await sitTraps(h, 'now', 'reads', TRAP_SEED), await sitTraps(h, 'blunt', 'reads', TRAP_SEED)] as const

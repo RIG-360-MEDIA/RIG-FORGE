@@ -65,12 +65,14 @@ export const KNOW: Scene = {
       await tab(boss, 'Projects')
       await row(boss, 'Gate code').waitFor()
     } },
-    { n: 'G10', way: 'What they know, "Company"', act: 'Look, as somebody who is no admin', must: 'What is suggested can be read, only an admin decides', fresh: true, go: async (s) => {
+    { n: 'G10', way: 'What they know, "Company"', act: 'Look, as somebody who is no admin, then go back to "About me"', must: 'What is suggested can be read, only an admin decides', fresh: true, go: async (s) => {
       await view(s, 'What they know')
       await tab(s.page, 'Company')
       await row(s.page, 'Letter font').getByText('An admin decides.').waitFor()
       assert.equal(await s.button('Keep it').count(), 0)
       assert.equal(await s.button('Add a note').count(), 0)
+      await tab(s.page, 'About me')
+      await s.page.getByText('Only you can see this.').waitFor()
     } },
     { n: 'G11', way: 'What they know, "Company", as an admin', act: 'Press "Keep it"', must: 'The company has it now', fresh: true, go: async (s) => {
       const boss = await s.as('boss')

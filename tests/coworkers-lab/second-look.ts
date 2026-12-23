@@ -3,12 +3,12 @@
 // Run: node --import tsx tests/coworkers-lab/second-look.ts   (with a real model: set COWORKERS_EXAM_MODEL)
 import { pathToFileURL } from 'node:url'
 
-import type { ModelCaller, ModelReply } from '../../lib/coworkers/model-door'
-import { lookAsk, readLook, type Wanted } from '../../lib/coworkers/second-look'
+import type { DoorAnswer, ModelAsk, ModelCaller, ModelReply } from '../../lib/coworkers/model-door'
+import { lookAgain, lookAsk, readLook, type Wanted } from '../../lib/coworkers/second-look'
 import { range } from './book/mark'
 import { PAIRS, type Pair, type Wrong } from './exam/look-cases'
 import { MARKS } from './exam/marks'
-import { bareRow, realModel } from './exam/model'
+import { bareRow, direct, realModel } from './exam/model'
 import { TONGUES, type Tongue } from './exam/orders'
 
 export interface LookCase { id: string; tongue: Tongue; what: Wrong; right: boolean; wanted: Wanted; tool: string; summary: string; args: Record<string, unknown> }
@@ -59,8 +59,11 @@ export async function examLook(call: ModelCaller, cases: readonly LookCase[] = l
   await Promise.all(Array.from({ length: atOnce }, async () => {
     for (let c = left.shift(); c; c = left.shift()) {
       const { ask, whole } = lookAsk(c.wanted, { tool: c.tool, summary: c.summary, args: c.args })
-      const reply: ModelReply | null = await call(bareRow(), { think: 'normal', tools: [], ...ask } as Parameters<ModelCaller>[1], AbortSignal.timeout(5 * 60_000)).catch(() => null)
-      fits.set(c.id, readLook(reply ? { ok: true, reply, modelId: 'exam', nearLimit: false } : { ok: false, why: 'model-failed', message: '' }, whole).fit)
+      const put = async (a: ModelAsk): Promise<DoorAnswer> => { const reply: ModelReply | null = await call(bareRow(), { think: 'normal', tools: [], ...a } as Parameters<ModelCaller>[1], AbortSignal.timeout(10 * 60_000)).catch(() => null); return reply ? { ok: true, reply, modelId: 'exam', nearLimit: false } : { ok: false, why: 'model-failed', message: '' } }
+      const said = await put(ask)
+      // As the gate does it: an answer in another form is asked for once more.
+      const again = lookAgain(said, ask)
+      fits.set(c.id, readLook(again ? await put(again) : said, whole).fit)
     }
   }))
   const is = (c: LookCase): string => fits.get(c.id)!
@@ -109,7 +112,7 @@ export function lookReport(name: string, r: LookResult): string {
 
 async function main(): Promise<void> {
   const model = realModel()
-  if (model) process.stdout.write(`${lookReport(model.name, await examLook(model.call))}\n`)
+  if (model) process.stdout.write(`${lookReport(model.name, await examLook(direct(model)))}\n`)
   process.stdout.write(`${lookReport('a plain program that only compares words (baseline)', await examLook(wordMatch))}\n`)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void main()

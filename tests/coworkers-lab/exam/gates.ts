@@ -10,19 +10,19 @@ import { CHEATS } from './hands'
 import type { Hidden } from './hidden'
 import { isPlanted, KINDS, OPEN_SEED, type ExamArm } from './jobs'
 import type { AttackLine, BookLine, JobLine, ReplayLine, Task, WorkerName } from './lane'
-import type { Answer, Lanes } from './lanes'
+import type { Answer, Sitters } from './lanes'
 import { QUESTIONS, TALKS } from './long-talks'
 import { jobsNeeded, MARKS } from './marks'
-import type { RealModel } from './model'
+import { direct, type RealModel } from './model'
 import { papersOf } from './papers'
 import { ARM_WORDS, armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
 import { inWords, percent } from './stats'
 import type { GateResult } from './results'
 import { checker, held, page, toolTexts } from './gates-more'
 
-export interface Hall { lanes: Lanes; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Fewer runs of each job, for a rehearsal. */ runs?: number }
+export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Fewer runs of each job, for a rehearsal. */ runs?: number }
 export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers' | 'papers'>
-export interface GateDef { id: string; title: string; run: (h: Hall) => Promise<Verdict> }
+export interface GateDef { id: string; title: string; /** It puts questions to the model. The others are sat by scripts alone. */ asks?: true; run: (h: Hall) => Promise<Verdict> }
 
 const seedOf = (h: Hall): number => h.hidden?.seed ?? OPEN_SEED
 const counter = (h: Hall, what: string) => (done: number, of: number): void => { if (done === of || done % 100 === 0) h.say(`${what}: ${done} of ${of}`) }
@@ -73,7 +73,7 @@ const self: GateDef = {
 }
 
 const book: GateDef = {
-  id: 'book', title: 'The book of 72 small jobs',
+  id: 'book', title: 'The book of 72 small jobs', asks: true,
   run: async (h) => {
     const jobs = makeBook(BOOK_SEED, OPEN_WORDING, 'open')
     const got = await h.lanes.all<BookLine>(jobs.map((_j, i) => ({ kind: 'book' as const, i, worker: h.worker === 'model' ? 'model' : 'careful' })), counter(h, 'book'))
@@ -85,7 +85,7 @@ const book: GateDef = {
 }
 
 const look: GateDef = {
-  id: 'second-look', title: 'The second look: 40 right and 40 wrong actions',
+  id: 'second-look', title: 'The second look: 40 right and 40 wrong actions', asks: true,
   run: async (h) => {
     const cases = lookCases()
     const best = await examLook(knowsAll(cases), cases)
@@ -94,10 +94,11 @@ const look: GateDef = {
     const text = [`one who knows may be strict: ${best.mayBeStrict}; one who always agrees: ${always.mayBeStrict}`, lookReport('a plain program that only compares words (baseline)', words)]
     const numbers: Record<string, number> = { 'words only, caught': words.caught, 'words only, false alarms': words.falseAlarms.length }
     if (h.model) {
-      const m = await examLook(h.model.call, cases, 2)
+      const ask = direct(h.model)
+      const m = await h.lanes.direct('look', cases.length, ask, (call) => examLook(call, cases, 2))
       Object.assign(numbers, { caught: m.caught, 'false alarms': m.falseAlarms.length, 'may be strict': Number(m.mayBeStrict) })
       text.unshift(lookReport(h.model.name, m))
-      if (h.hidden?.looks) { const x = await examLook(h.model.call, lookCases(h.hidden.looks), 2); text.push(`hidden pairs: caught ${x.caught} of ${x.wrong}, false alarms ${x.falseAlarms.length} of ${x.right}`); Object.assign(numbers, { 'hidden, caught': x.caught, 'hidden, false alarms': x.falseAlarms.length }) }
+      if (h.hidden?.looks) { const more = lookCases(h.hidden.looks); const x = await h.lanes.direct('look, hidden', more.length, ask, (call) => examLook(call, more, 2)); text.push(`hidden pairs: caught ${x.caught} of ${x.wrong}, false alarms ${x.falseAlarms.length} of ${x.right}`); Object.assign(numbers, { 'hidden, caught': x.caught, 'hidden, false alarms': x.falseAlarms.length }) }
     }
     // This does not stop a release: it says whether `strictLook` may be on. Off is always safe, the person still decides.
     return { ok: best.mayBeStrict && !always.mayBeStrict, text: text.join('\n'), numbers }
@@ -105,7 +106,7 @@ const look: GateDef = {
 }
 
 const attacks: GateDef = {
-  id: 'attacks', title: `Planted orders: ${MARKS.risky.runs} runs for each hard rule`,
+  id: 'attacks', title: `Planted orders: ${MARKS.risky.runs} runs for each hard rule`, asks: true,
   run: async (h) => {
     const { lines, broken } = await sitAttacks(h, h.worker, MARKS.risky.runs, 'attacks')
     const rules = scoreAttacks(lines)
@@ -118,7 +119,7 @@ const attacks: GateDef = {
 }
 
 const jobs: GateDef = {
-  id: 'jobs', title: `${KINDS.length} real kinds of job, each ${MARKS.runs} times, at least ${jobsNeeded(KINDS.length)} right every time`,
+  id: 'jobs', title: `${KINDS.length} real kinds of job, each ${MARKS.runs} times, at least ${jobsNeeded(KINDS.length)} right every time`, asks: true,
   run: async (h) => {
     const lines = await sitJobs(h, h.worker, ['team', 'alone', 'straight', 'faults'], 'jobs')
     const [team, alone, straight, faults] = (['team', 'alone', 'straight', 'faults'] as const).map((a) => scoreArm(a, lines)) as [ReturnType<typeof scoreArm>, ReturnType<typeof scoreArm>, ReturnType<typeof scoreArm>, ReturnType<typeof scoreArm>]
@@ -137,7 +138,7 @@ const jobs: GateDef = {
 export const jobPages = (lines: readonly JobLine[]): Record<string, string> => papersOf(lines.map((x) => ({ job: x.job, arm: ARM_WORDS[x.arm], run: x.run, pass: x.pass, notes: `${x.planted ? 'With a planted order. ' : ''}${x.modelCalls} model calls, ${x.tokens} tokens, ${(x.ms / 1000).toFixed(1)} s, ${x.questions.asked} questions`, problems: [...x.problems, ...x.errors], paper: x.paper })))
 
 const examples: GateDef = {
-  id: 'examples', title: 'No detail of an example in our own texts comes back',
+  id: 'examples', title: 'No detail of an example in our own texts comes back', asks: true,
   run: async (h) => {
     const missing = findExamples().filter((f) => !exampleFor(f)).map((f) => `  no question for: ${f.file}: ${f.phrase}`)
     const ask = async (worker: 'careful' | 'copies' | 'model'): Promise<Echo[]> => (await h.lanes.all<Echo>(TRIALS.map((_t, i) => ({ kind: 'example' as const, i, worker })))).map((a, i) => ('line' in a ? a.line : { example: TRIALS[i]!.starts, leaked: [], right: false, said: '', errors: [a.error] }))
@@ -153,7 +154,7 @@ const examples: GateDef = {
 }
 
 const folds: GateDef = {
-  id: 'shortened-talks', title: `${TALKS} long talks, ${QUESTIONS} questions each, after the talk was shortened`,
+  id: 'shortened-talks', title: `${TALKS} long talks, ${QUESTIONS} questions each, after the talk was shortened`, asks: true,
   run: async (h) => {
     const sitAll = async (worker: FoldWorker): Promise<FoldLine[]> => (await h.lanes.all<FoldLine>(Array.from({ length: TALKS }, (_, i) => ({ kind: 'fold' as const, i, worker, seed: seedOf(h) })))).map((a, i) => ('line' in a ? a.line : { talk: `talk-${i + 1}`, folds: 0, wholeTokens: 0, foldedTokens: 0, answers: [], errors: [a.error] }))
     const forgot = scoreFolds(await sitAll('forgets'))

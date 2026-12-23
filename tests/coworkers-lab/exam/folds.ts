@@ -11,7 +11,7 @@ import { bareRow } from './model'
 import { MODEL, sitOne, type Lane } from './one'
 import { emptyPlace } from './place'
 import type { Names } from './common'
-import type { ModelSettings } from '../../../lib/coworkers/model-settings'
+import { thinkingRoom, type ModelSettings } from '../../../lib/coworkers/model-settings'
 
 export const FOLD_ARMS = ['whole', 'folded', 'one look-up'] as const
 export type FoldArm = (typeof FOLD_ARMS)[number]
@@ -76,7 +76,7 @@ async function answer(q: Question, talk: ModelAsk, model: ModelCaller | null, se
     const step = [...seen.matchAll(/(?:\(Step |- )(t\d+c\d+)[ ,][^\n]*/g)].map((m) => ({ id: m[1]!, n: keys.filter((k) => m[0].toLowerCase().includes(k)).length })).reduce((a, b) => (b.n > a.n ? b : a), { id: '', n: 0 })
     return step.n === 0 ? 'I do not know.' : plainReader(q.ask, await look(step.id, keys.join(' '))) ?? 'I do not know.'
   }
-  const ask = async (list: ModelMessage[], tools: ModelAsk['tools']): Promise<ModelReply> => model(bareRow(settings), { messages: list, tools: tools ?? [], maxOutput: 1500, think: 'light' } as Parameters<ModelCaller>[1], AbortSignal.timeout(5 * 60_000))
+  const ask = async (list: ModelMessage[], tools: ModelAsk['tools']): Promise<ModelReply> => model(bareRow(settings), { messages: list, tools: tools ?? [], maxOutput: 1500 + thinkingRoom(settings, 'light'), think: 'light' } as Parameters<ModelCaller>[1], AbortSignal.timeout(5 * 60_000))
   if (!look) return (await ask(messages, [])).text
   const first = await ask(messages, (talk.tools ?? []).filter((t) => t.name === 'results__find'))
   const c = first.toolCalls[0]

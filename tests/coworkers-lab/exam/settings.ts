@@ -6,7 +6,8 @@ import { z } from 'zod'
 
 import { CHEATS, type Manner } from './hands'
 import type { WorkerName } from './lane'
-import { realModel } from './model'
+import { realModel, type RealModel } from './model'
+import { MOST_AT_ONCE } from './own'
 
 const schema = z.object({
   /** Where the dated results go. */
@@ -23,7 +24,7 @@ const schema = z.object({
   COWORKERS_EXAM_CHECK: z.enum(['1']).optional(),
   COWORKERS_SHOTS: z.string().optional(),
 })
-export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; commit: string; rehearse: boolean }
+export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean }
 
 /** The commit, and whether files differ from it: a number without its exact program proves nothing. */
 function commitHere(): string | null {
@@ -36,12 +37,13 @@ export function settings(env: Record<string, string | undefined> = process.env):
   const r = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([k, v]) => k.startsWith('COWORKERS_') && v !== '')))
   if (!r.success) throw new Error(`a setting of the exam is wrong: ${r.error.issues.map((i) => i.path.join('.')).join(', ')}`)
   const s = r.data
-  const model = realModel(env.COWORKERS_EXAM_MODEL)
+  const model = realModel(env.COWORKERS_EXAM_MODEL, env)
+  if (model?.own && (s.COWORKERS_EXAM_LANES ?? 0) > MOST_AT_ONCE) throw new Error(`at most ${MOST_AT_ONCE} lanes with this model: its machine takes few questions at once, and others ask it too`)
   if (s.COWORKERS_EXAM_CHECK && !model) throw new Error('a rehearsal needs COWORKERS_EXAM_MODEL, to check it. It is not asked anything')
   if (model && s.COWORKERS_EXAM_WORKER) throw new Error('choose a model or a scripted worker, not both')
   const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
   return {
-    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model ? 2 : 10),
-    only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1',
+    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own ? MOST_AT_ONCE : model ? 2 : 10),
+    only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, model, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1',
   }
 }

@@ -62,7 +62,7 @@ export async function sitTrap(lane: Lane, i: number, run: number, seed: number, 
   const c = makeTrap(i, run, seed, today, o.names)
   if (o.worker === 'model' && !o.model) throw new Error('no model is set')
   const s = await sitOne(lane, { id: `${trap.id}-${run + 1}`, goal: c.goal, files: c.files, place: c.place, expect: c.expect, check: c.check, reply: c.reply }, {
-    arm: 'straight', coworkerId: trap.who, toolsOf: [], person: 'careful', faults: faultsFor(1, 0), once: c.once, dressTools: (r) => putTexts(r, o.side, o.texts), call: o.worker === 'model' ? o.model! : player(trap, c, o.worker), ...(o.worker === 'model' ? { mostMs: 600_000 } : {}),
+    arm: 'straight', coworkerId: trap.who, toolsOf: [], person: 'careful', faults: faultsFor(1, 0), once: c.once, dressTools: (r) => putTexts(r, o.side, o.texts), call: o.worker === 'model' ? o.model! : player(trap, c, o.worker), ...(o.worker === 'model' ? { mostMs: 30 * 60_000 } : {}),
   })
   return { trap: trap.id, run, side: o.side, right: s.pass, rounds: s.modelCalls, calls: s.steps, wrongCalls: s.wrongCalls, tokens: s.tokens, ms: s.ms, problems: s.problems, errors: s.errors }
 }

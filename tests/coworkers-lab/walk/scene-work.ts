@@ -44,7 +44,7 @@ export const WORK: Scene = {
       if (/I like short lists/.test(a.all) && a.did('memory.save') === 0) return { use: [['memory.save', { about: 'person', topic: 'Lists', text: 'Keep lists short.' }]] }
       if (/Save how you did this/.test(a.all) && a.did('skills.save') === 0) return { use: [['skills.save', { name: 'Door list', useWhen: 'A list of doors is needed', steps: '1. Count the doors.\n2. Write them in a Word file.' }]] }
       if (/Which door is cheaper/.test(a.last)) return 'The first one is cheaper.'
-      if (/Notes on /.test(a.last)) return 'I will change what you marked.'
+      if (/(?:Corrections to|Notes on) /.test(a.last)) return 'I will change what you marked.'
       if (a.did('math.sum') === 0) return { text: 'I add up the doors first.', use: [['math.sum', { sums: ['(45 - 3 - 3) * 28'] }]] }
       if (a.did('docs.word') === 0) {
         await a.held('b-files')
@@ -56,8 +56,9 @@ export const WORK: Scene = {
       return 'The list of doors is ready.'
     } },
     { key: 'Rowan Hall', answer: (a) => (a.did('plan.set') === 0 ? { use: [['plan.set', { steps: [{ what: 'Add up the doors' }], finishedWhen: ['The doors are added up'] }]] }
+      : /Which floor is it\?/.test(a.last) ? 'The ground floor.'
       : a.did('math.sum') === 0 ? { use: [['math.sum', { sums: ['4 + 5'] }]] } : a.did('plan.tick') === 0 ? { use: [['plan.tick', { step: 1, state: 'done' }]] }
-      : { text: 'There are 9 doors.', use: [['job.finish', { state: 'done', proof: [{ line: 1, step: a.step('math.sum') }] }]] }) },
+      : { text: 'There are 9 doors.', use: [['job.finish', { state: 'done', proof: [{ line: 1, step: a.step('math.sum') }], ...(a.takes('job.finish', 'replies') ? { replies: ['Which floor is it?', 'Yes, send it'] } : {}) }]] }) },
     { key: 'Beech Yard', answer: async (a) => {
       if (/Keep going|Go on[.,]/.test(a.all)) return 'There are 12 windows.'
       if (a.did('math.sum') === 0) return { use: [['math.sum', { sums: ['3 * 4'] }]] }
@@ -131,6 +132,11 @@ export const WORK: Scene = {
       assert.equal(readFileSync(await d.path()).subarray(0, 2).toString(), 'PK')
     } },
     { n: 'B11', needs: 'FileLook.tsx', way: 'A file in the talk', act: 'Press the file itself', must: 'Its words are shown inside the page', fresh: true, go: async (s) => { const d = await look(s, 'Door list.docx'); await d.getByText('Front door, 900 mm.').waitFor({ timeout: 90_000 }) } },
+    { n: 'B30', needs: 'FileLook.tsx', way: 'An open file, the arrow on top', act: 'Press it', must: 'The real file is saved on this device', go: async (s) => {
+      const d = await look(s, 'Door list.docx')
+      const [got] = await Promise.all([s.page.waitForEvent('download'), d.getByRole('link', { name: 'Download Door list.docx' }).click()])
+      assert.equal(readFileSync(await got.path()).subarray(0, 2).toString(), 'PK')
+    } },
     { n: 'B12', needs: 'MarkList.tsx', way: 'An open file, "Mark"', act: 'Press a line and write what it should be', must: 'The note stands under the file with its number', go: async (s) => {
       const d = s.page.getByRole('dialog', { name: 'Door list.docx' })
       await s.button('Mark', d).click()
@@ -150,7 +156,7 @@ export const WORK: Scene = {
       const d = s.page.getByRole('dialog', { name: 'Door list.docx' })
       await s.button('Send 1 note', d).click()
       await d.waitFor({ state: 'detached' })
-      await s.talk.getByText(/Notes on Door list\.docx/).waitFor()
+      await s.talk.getByText(/(?:Corrections to|Notes on) Door list\.docx/).waitFor()
       await s.talk.getByText('I will change what you marked.').waitFor()
     } },
     { n: 'B15', needs: 'FileLook.tsx', way: 'An open table', act: 'Press the name of another sheet, then a cell while marking', must: 'That sheet is shown, and the note belongs to that cell', fresh: true, go: async (s) => {
@@ -255,6 +261,14 @@ export const WORK: Scene = {
       const shown = s.page.getByRole('list', { name: 'What shows that it is finished' }).getByRole('listitem')
       await shown.getByText('The doors are added up').waitFor()
       await shown.getByText(/Work out a sum/).waitFor()
+    } },
+    { n: 'B31', needs: 'You could say', way: 'Under a finished answer, what one could say next', act: 'Press one', must: 'It is said and answered; a yes to sending is never offered there', fresh: true, go: async (s) => {
+      await at(s, 'Rowan Hall')
+      const ideas = s.page.getByRole('group', { name: 'You could say' })
+      await ideas.getByRole('button', { name: 'Which floor is it?' }).waitFor()
+      assert.equal(await ideas.getByRole('button').count(), 1, 'only what is no yes')
+      await ideas.getByRole('button', { name: 'Which floor is it?' }).click()
+      await s.talk.getByText('The ground floor.').waitFor()
     } },
     { n: 'B29', needs: 'ShownBy.tsx', way: 'A job that ended because it took too many steps', act: 'Press "Carry on"', must: 'It says that it needs more time, not that it went wrong; then it goes on to its end', fresh: true, go: async (s) => {
       await s.begin(`${STOPPED} once more`, 'Documents')

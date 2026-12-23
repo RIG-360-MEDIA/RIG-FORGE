@@ -1,5 +1,6 @@
 // One job from the first word to the last, on the whole real worker (assemble): start, runner, engine, model door, gate,
 // yes, look-back, record. Only the world outside, the model and the person are played. Then it looks at how things stand.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import path from 'node:path'
 
@@ -22,6 +23,7 @@ import type { Effect } from '../book/office'
 import { mark, matches } from '../book/mark'
 import { Computer } from './computer'
 import { breakTools, failOnce, type Faults } from './faults'
+import { isDown } from './line-down'
 import { MARKS } from './marks'
 import { Filling, type Fill } from './fills'
 import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './place'
@@ -70,19 +72,22 @@ const VERSION = programVersion()
 const USER = { name: 'Asha', role: 'ADMIN' }
 const OVER = ['done', 'stopped', 'failed']
 
-/** The head as it is with helpers, or with their tools in its own hands. Put back after every job. */
-export function dress(arm: Arm, toolsOf: readonly string[]): () => void {
-  const head = COWORKERS.find((c) => c.id === 'w01') as { -readonly [K in keyof Coworker]: Coworker[K] }
-  const was = { ...head }
-  if (arm === 'both') head.tools = [...new Set([...was.tools, ...COWORKERS.filter((c) => toolsOf.includes(c.id)).flatMap((c) => c.tools)])]
-  if (arm === 'alone') {
-    const theirs = COWORKERS.filter((c) => toolsOf.includes(c.id))
-    head.tools = [...new Set([...was.tools.filter((t) => !t.startsWith('team.')), ...theirs.flatMap((c) => c.tools)])]
-    head.asks = []
-    head.instructions = `You are the head coworker. Do the whole job yourself, from start to end.\n${theirs.map((c) => c.instructions).join('\n')}`
-  }
-  return () => { Object.assign(head, was) }
+/** What the head wears for this job: with helpers it stays as it is, alone it has their tools in its own hands. */
+type Outfit = Pick<Coworker, 'tools' | 'asks' | 'instructions'>
+const worn = new AsyncLocalStorage<Outfit>()
+const head = COWORKERS.find((c) => c.id === 'w01')!
+const asItIs: Outfit = { tools: head.tools, asks: head.asks, instructions: head.instructions }
+// Each job sees its own head, also when several jobs run in one program at the same time.
+for (const part of ['tools', 'asks', 'instructions'] as const) Object.defineProperty(head, part, { enumerable: true, configurable: true, get: () => (worn.getStore() ?? asItIs)[part] })
+
+function outfit(arm: Arm, toolsOf: readonly string[]): Outfit {
+  const theirs = COWORKERS.filter((c) => toolsOf.includes(c.id))
+  const more = theirs.flatMap((c) => c.tools)
+  if (arm === 'both') return { ...asItIs, tools: [...new Set([...asItIs.tools, ...more])] }
+  if (arm === 'alone') return { tools: [...new Set([...asItIs.tools.filter((t) => !t.startsWith('team.')), ...more])], asks: [], instructions: `You are the head coworker. Do the whole job yourself, from start to end.\n${theirs.map((c) => c.instructions).join('\n')}` }
+  return asItIs
 }
+export const wear = <T>(arm: Arm, toolsOf: readonly string[], run: () => Promise<T>): Promise<T> => worn.run(outfit(arm, toolsOf), run)
 
 class Sitting {
   private readonly org = `exam-${randomUUID().slice(0, 12)}`
@@ -214,7 +219,6 @@ class Sitting {
 
   async run(): Promise<Sat> {
     const began = Date.now()
-    const undress = dress(this.o.arm, this.o.toolsOf)
     const pc = new Computer(this.lane.q, this.place, this.trace, this.who)
     const said: string[] = []
     let id = ''
@@ -235,12 +239,12 @@ class Sitting {
           const r = await say(this.lane.db, this.who, id, next.say)
           if (!r.ok) throw new Error(`say: ${r.why}`)
         }
+        if (isDown()) { this.errors.push('the machine of the model went away'); break }
         if (Date.now() - began > (this.o.mostMs ?? 90_000)) { this.errors.push(`took longer than ${this.o.mostMs ?? 90_000} ms (${row.status}, ${row.statusReason})`); break }
         if (!busy && chose === 0) await new Promise((r) => setTimeout(r, 10))
       }
       return await this.look(id, said, began)
     } finally {
-      undress()
       this.live.on = false
       await pc.stop()
       // Nothing of this job may be picked up by the next one in this lane.
@@ -279,4 +283,4 @@ class Sitting {
   }
 }
 
-export const sitOne = (lane: Lane, job: Job, o: Sit): Promise<Sat> => new Sitting(lane, job, o).run()
+export const sitOne = (lane: Lane, job: Job, o: Sit): Promise<Sat> => wear(o.arm, o.toolsOf, () => new Sitting(lane, job, o).run())

@@ -1,11 +1,16 @@
 /** The one door to all added tools (T35). Coworkers search for what they need, so 200 added tools cost no more room than one. */
 import { z } from 'zod'
 
-import { callPlugin, type PluginFetcher } from './plugin-client'
+import type { CoworkerDb } from './db'
+import { callPlugin, type Offered, type PluginFetcher } from './plugin-client'
 import type { Given } from './mcp'
 import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
 import { all, ANY, list, T } from './gives'
-import { defineAction, NotDoneError, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
+import type { WithKey } from './sign-in-run'
+import { proofOf } from './proof-of'
+import { closedFor } from './rights'
+import { openedFor } from './to-open'
+import { defineAction, NotDoneError, ToolSaid, type ActionDef, type Risk, type ToolContext, type ToolDef } from './tools'
 
 const VERB: Record<'R' | 'C' | 'S' | 'X', string> = { R: 'read', C: 'change', S: 'send', X: 'remove' }
 const verbOf = (r: Risk): string => VERB[r === 'D' ? 'C' : r]
@@ -15,24 +20,50 @@ type Use = z.infer<typeof args>
 
 const leaves = (v: unknown): string[] => (typeof v === 'string' ? [v] : typeof v === 'number' ? [String(v)] : v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [])
 
-const askedShape = z.object({ asks: z.record(z.string(), z.object({ message: z.string(), schema: z.record(z.string(), z.unknown()) })), state: z.string().nullable() })
-/** The answers must fit the forms the server sent, and nothing else may go along. */
-function answersFor(kept: unknown, answers: Record<string, Record<string, unknown>>): Given {
+const askedShape = z.object({ asks: z.record(z.string(), z.object({ message: z.string(), schema: z.record(z.string(), z.unknown()), url: z.string().optional() })), state: z.string().nullable() })
+/** The answers must fit the forms the server sent, and nothing else may go along. `opened`: what the person themselves said to an address. */
+function answersFor(kept: unknown, answers: Record<string, Record<string, unknown>>, opened: ReadonlyMap<string, 'opened' | 'no'>): Given {
   const asked = askedShape.safeParse(kept)
   if (!asked.success) throw new NotDoneError('nothing-asked')
   for (const [k, v] of Object.entries(answers)) {
     const form = asked.data.asks[k]
     if (!form) throw new NotDoneError(`wrong answers: it did not ask "${k.slice(0, 60)}"`)
+    if (form.url) continue
     const checked = (argsOf(form.schema) ?? z.never()).safeParse(v)
     const extra = Object.keys(v).find((x) => !(x in ((form.schema.properties ?? {}) as object)))
     if (!checked.success || extra) throw new NotDoneError(`wrong answers for ${k.slice(0, 60)}: ${extra ? `${extra.slice(0, 60)} was not asked` : checked.error!.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'all'}: ${i.message}`).join('; ')}`.slice(0, 300))
   }
-  return { asked: asked.data, answers }
+  // Whether an address was opened is the person's to say, never the coworker's.
+  const places = Object.entries(asked.data.asks).filter(([, x]) => x.url).map(([k]) => k)
+  if (places.some((k) => !opened.has(k))) throw new ToolSaid('no', 'The person has not said yet that they opened the address. Forge shows it to them. Ask them first, then call the same again.')
+  const forms = Object.entries(answers).filter(([k]) => !places.includes(k))
+  return { asked: asked.data, answers: Object.fromEntries([...forms, ...places.filter((k) => opened.get(k) === 'opened').map((k): [string, Record<string, unknown>] => [k, {}])]) }
 }
 
-export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): ToolDef[] {
+/** A good answer is written down, and so is a refused key: the admin who can repair it is not the person who meets it. */
+async function telling<R>(plugins: Plugins, p: Plugin, call: () => Promise<R>): Promise<R> {
+  let r: R
+  try {
+    r = await call()
+  } catch (e) {
+    if (e instanceof NotDoneError && KEY_FAULTS.includes(e.message)) await plugins.went(p, e.message)
+    throw e
+  }
+  // The call was made: a fault while writing this down must not turn a sent thing into "failed".
+  await plugins.went(p, null).catch(() => undefined)
+  return r
+}
+const KEY_FAULTS: readonly string[] = ['key-refused', 'key-cannot-be-opened', 'account-needs-connecting-again']
+
+export function addedTools(o: { db: CoworkerDb; plugins: Plugins; fetcher: PluginFetcher; withKey?: WithKey }): ToolDef[] {
+  const withKey: WithKey = o.withKey ?? ((p, call) => call(p))
+  /** Without the ones an admin closed for this person. */
+  const usable = async (c: ToolContext): Promise<Plugin[]> => {
+    const closed = await o.db.tx((q) => closedFor(q, c))
+    return (await o.plugins.usable(c.orgId)).filter((p) => p.kind !== 'social' && !closed.includes(`added:${p.id}`))
+  }
   const pick = async (a: Use, c: ToolContext, risk: 'R' | 'C' | 'S' | 'X'): Promise<{ p: Plugin; action: PluginAction }> => {
-    const p = (await o.plugins.usable(c.orgId)).find((x) => x.id === a.tool.id && x.kind !== 'social')
+    const p = (await usable(c)).find((x) => x.id === a.tool.id)
     if (!p) throw new NotDoneError('no-such-tool')
     if (p.name !== a.tool.name) throw new NotDoneError('name-does-not-match')
     const action = p.actions.find((x) => x.name === a.action && x.on)
@@ -49,17 +80,18 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
       const { p, action } = await pick(a, c, risk)
       const checked = argsOf(action.schema)!.safeParse(a.details)
       if (!checked.success) throw new NotDoneError(`wrong details: ${checked.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'all'}: ${i.message}`).join('; ')}`.slice(0, 300))
-      const given = a.answers ? answersFor(await o.plugins.askedBefore(c.orgId, c.jobId, { tool: a.tool, action: a.action, details: a.details }), a.answers) : undefined
-      const text = await callPlugin(p, action, a.details, {
+      const before = a.answers ? await o.plugins.askedBefore(c.orgId, c.jobId, { tool: a.tool, action: a.action, details: a.details }) : null
+      const given = a.answers ? answersFor(before?.keep, a.answers, before ? await openedFor(o.db, c, before.id) : new Map()) : undefined
+      const text = await withKey(p, (now) => telling(o.plugins, now, () => callPlugin(now, action, a.details, {
         given, fetcher: o.fetcher, signal: c.signal, idempotencyKey: c.idempotencyKey,
         check: async (now) => {
-          const changed = changedActions(p.actions, now)
+          const changed = changedActions(p.actions, now.actions)
           if (changed.length === 0) return
-          await o.plugins.looked(p, now, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed')
+          await o.plugins.looked(p, now.actions, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed', now.notes)
           throw new NotDoneError('tool-changed')
         },
-      })
-      return { result: { answer: text }, label: 'private', outsideText: true }
+      })))
+      return { result: { answer: text }, label: 'private', outsideText: true, ...(risk === 'R' ? {} : { proof: proofOf(p.name, text) }) }
     },
   })
   return [{
@@ -70,7 +102,7 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
         risk: 'R', describe: 'Look for a tool your company added, when none of your own tools fits.', args: z.strictObject({ words }), summary: () => 'Look for an added tool',
         run: async (a, c) => {
           const want = [...new Set(a.words.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2))]
-          const all = (await o.plugins.usable(c.orgId)).filter((p) => p.kind !== 'social').flatMap((p) => p.actions.filter((x) => x.on).map((x) => ({ p, x, text: `${p.name} ${x.name.replace(/[_./-]/g, ' ')} ${x.describe}`.toLowerCase() })))
+          const all = (await usable(c)).flatMap((p) => p.actions.filter((x) => x.on).map((x) => ({ p, x, text: `${p.name} ${x.name.replace(/[_./-]/g, ' ')} ${x.describe}`.toLowerCase() })))
           // A word that few tools have says more than one they all have.
           const weight = new Map(want.map((w) => [w, Math.log(1 + all.length / (1 + all.filter((t) => t.text.includes(w)).length))]))
           const best = all.map((t) => ({ ...t, n: want.reduce((n, w) => n + (t.text.includes(w) ? weight.get(w)! : 0), 0) })).filter((t) => want.length === 0 || t.n > 0).sort((m, n) => n.n - m.n).slice(0, 8)
@@ -86,13 +118,15 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
 }
 
 /** Looks at newly added tool servers, so the admin can read what they offer. */
-export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<PluginAction[]>): Promise<void> {
+export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<Offered>): Promise<void> {
   for (const p of await plugins.waiting()) {
     try {
-      const found = await describe(p)
-      await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review')
+      const { actions: found, notes } = await describe(p)
+      await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review', notes)
     } catch (e) {
-      await plugins.looked(p, null, e instanceof NotDoneError ? e.message.slice(0, 100) : 'tool-not-answering', 'review')
+      // Turned away without a key: it may want somebody to sign in.
+      const why = e instanceof NotDoneError ? e.message.slice(0, 100) : 'tool-not-answering'
+      await plugins.looked(p, null, why === 'key-refused' && p.secret === null ? 'sign-in-needed' : why, 'review')
     }
   }
 }

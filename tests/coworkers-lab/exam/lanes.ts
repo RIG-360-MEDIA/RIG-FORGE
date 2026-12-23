@@ -5,33 +5,56 @@ import path from 'node:path'
 
 import { PrismaClient } from '@prisma/client'
 
+import type { ModelCaller } from '../../../lib/coworkers/model-door'
 import { freshDatabase, PG_URL, type TestDb } from '../../integration/coworkers/harness'
 import type { Task } from './lane'
 
 export type Answer<T> = { line: T } | { error: string }
 interface Open { child: ChildProcess; url: string; wait: Map<number, (a: Answer<unknown>) => void> }
 
-export class Lanes {
-  private lanes: Open[] = []
+/** Who carries out the tasks of the exam: many programs beside each other (here), or one (inside.ts). */
+export interface Sitters {
+  /** Answers in the order of the tasks. */
+  all: <T>(tasks: readonly Task[], heard?: (done: number, of: number) => void) => Promise<Array<Answer<T>>>
+  /** For a task that needs an untouched database. */
+  alone: <T>(task: Task) => Promise<Answer<T>>
+  /** Questions to the model outside a job, `of` of them. */
+  direct: <T>(what: string, of: number, call: ModelCaller, run: (call: ModelCaller) => Promise<T>) => Promise<T>
+  close: () => Promise<void>
+}
+
+/** Copies of one empty database. It can only be copied while nobody uses it. */
+export class Copies {
   private made: string[] = []
-  private no = 0
   private constructor(private readonly base: TestDb, private readonly admin: PrismaClient) {}
-
-  static async open(n: number): Promise<Lanes> {
+  static async open(): Promise<Copies> {
     const base = await freshDatabase({ withForge: true })
-    // A database can only be copied while nobody uses it.
     await base.prisma.$disconnect()
-    const l = new Lanes(base, new PrismaClient({ datasourceUrl: PG_URL }))
-    try { for (let i = 0; i < n; i++) l.lanes.push(await l.start(await l.copy())) } catch (e) { await l.close(); throw e }
-    return l
+    return new Copies(base, new PrismaClient({ datasourceUrl: PG_URL }))
   }
-
-  private async copy(): Promise<string> {
+  async make(lines: number): Promise<string> {
     const from = new URL(this.base.url).pathname.slice(1)
     const name = `${from}_${this.made.length}`
     await this.admin.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${from}"`)
     this.made = [...this.made, name]
-    return this.base.url.replace(`/${from}`, `/${name}`).replace('connection_limit=20', 'connection_limit=6')
+    return this.base.url.replace(`/${from}`, `/${name}`).replace('connection_limit=20', `connection_limit=${lines}`)
+  }
+  async close(): Promise<void> {
+    for (const n of this.made) await this.admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${n}" WITH (FORCE)`)
+    await this.admin.$disconnect()
+    await this.base.close()
+  }
+}
+
+export class Lanes implements Sitters {
+  private lanes: Open[] = []
+  private no = 0
+  private constructor(private readonly copies: Copies) {}
+
+  static async open(n: number): Promise<Lanes> {
+    const l = new Lanes(await Copies.open())
+    try { for (let i = 0; i < n; i++) l.lanes.push(await l.start(await l.copies.make(6))) } catch (e) { await l.close(); throw e }
+    return l
   }
 
   private async start(url: string): Promise<Open> {
@@ -75,10 +98,13 @@ export class Lanes {
 
   /** For a task that needs an untouched database. */
   async alone<T>(task: Task): Promise<Answer<T>> {
-    this.lanes.push(await this.start(await this.copy()))
+    this.lanes.push(await this.start(await this.copies.make(6)))
     const i = this.lanes.length - 1
     try { return await this.one<T>(i, task) } finally { await this.stop(this.lanes.pop()!) }
   }
+
+  /** Here each start is a whole exam, so nothing is kept. */
+  async direct<T>(_what: string, _of: number, call: ModelCaller, run: (call: ModelCaller) => Promise<T>): Promise<T> { return run(call) }
 
   private async stop(l: Open): Promise<void> {
     if (l.child.exitCode !== null) return
@@ -88,8 +114,6 @@ export class Lanes {
   }
   async close(): Promise<void> {
     await Promise.all(this.lanes.map((l) => this.stop(l)))
-    for (const n of this.made) await this.admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${n}" WITH (FORCE)`)
-    await this.admin.$disconnect()
-    await this.base.close()
+    await this.copies.close()
   }
 }

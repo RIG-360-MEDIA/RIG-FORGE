@@ -3,18 +3,26 @@
 // With COWORKERS_EXAM_CHECK=1 beside a real model it is only a rehearsal: the model itself is asked nothing (rehearse.ts).
 // Needs COWORKERS_TEST_DATABASE_URL (a Postgres on this computer). The other settings stand in settings.ts, the pass marks
 // in marks.ts. With a real model: COWORKERS_EXAM_MODEL=<address>#<model>#<preset>. With the hidden set: COWORKERS_EXAM_HIDDEN=<file>.
+// With the owner's own model: COWORKERS_EXAM_MODEL=dgx, on his computer (own.ts). It stops cleanly when the machine goes off
+// (this program then ends with 3), and the same command goes on later where it stopped.
 import '../plain-ok'
+import { setPriority } from 'node:os'
+import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { programVersion } from '../../../coworkers/worker/version'
 import { GATES, jobPages, sitJobs, type GateDef, type Hall } from './gates'
 import { loadHidden } from './hidden'
-import { Lanes } from './lanes'
+import { InsideLanes, StoppedEarly } from './inside'
+import { Lanes, type Sitters } from './lanes'
 import { MARKS } from './marks'
-import { realModel } from './model'
+import { realModel, type RealModel } from './model'
+import { ownModel, WrongSetting } from './own'
 import { notReady, sizeOf, standIn } from './rehearse'
 import { keepPages, keepResult, lastResult, type ExamResult, type GateResult } from './results'
+import { clean } from './secret'
 import { settings, type Settings } from './settings'
+import { SoFar } from './so-far'
 
 const now = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 19)
 
@@ -24,46 +32,71 @@ export async function runGates(gates: readonly GateDef[], h: Hall): Promise<{ ga
     h.say(`gate: ${g.title}`)
     const began = Date.now()
     // A gate that breaks down is a broken gate, never a skipped one.
-    const v = await g.run(h).catch((e: unknown) => ({ ok: false, text: `the gate itself broke: ${String(e instanceof Error ? e.stack ?? e.message : e).slice(0, 1500)}`, numbers: {} }))
+    // One that stopped early is no result at all.
+    const v = await g.run(h).catch((e: unknown) => { if (e instanceof WrongSetting) throw e; if (e instanceof StoppedEarly) throw Object.assign(e, { gate: g.title }); return ({ ok: false, text: `the gate itself broke: ${String(e instanceof Error ? e.stack ?? e.message : e).slice(0, 1500)}`, numbers: {} }) })
     done.push({ id: g.id, title: g.title, seconds: (Date.now() - began) / 1000, ...v })
     if (!v.ok) return { gates: done, stoppedAt: g.id }
   }
   return { gates: done, stoppedAt: null }
 }
 
-export async function runExam(s: Settings = settings(), say: (line: string) => void = (l) => { process.stdout.write(`${now().slice(11)} ${l}\n`) }): Promise<{ result: ExamResult; text: string; file: string }> {
+const isOwn = (m: RealModel | null): m is RealModel & { own: NonNullable<RealModel['own']> } => m?.own !== undefined
+/** The gates that ask no model are not sat again beside a model: it is enough that a script passed them with the same program. */
+function scriptsPassed(s: Settings, at: string): { ok: boolean; note: string } {
+  const left = GATES.filter((g) => !g.asks).map((g) => g.id).join(', ')
+  const r = lastResult(s.out, { worker: 'careful', set: 'open', at })
+  const ok = r !== null && r.commit === s.commit && r.whole && r.stoppedAt === null
+  return { ok, note: ok ? `The gates without a model (${left}) were passed by the scripted worker on ${r.at.slice(0, 16).replace('T', ' ')}, with the same commit.` : `The gates without a model (${left}) have NOT been passed by the scripted worker with this commit. Run the exam once without a model, on the server, with its results in the same folder.` }
+}
+
+export type Say = (line: string) => void
+const aloud: Say = (l) => { process.stdout.write(clean(`${now().slice(11)} ${l}\n`)) }
+export async function runExam(s: Settings = settings(), say: Say = aloud, list: readonly GateDef[] = GATES): Promise<{ result: ExamResult; text: string; file: string }> {
   const at = now()
   const hidden = loadHidden()
-  const model = realModel()
+  const { model } = s
   if (s.commit === 'unknown') throw new Error('the commit is not known, so the numbers would prove nothing: set COWORKERS_EXAM_COMMIT')
-  const unknown = s.only?.filter((x) => !GATES.some((g) => g.id === x)) ?? []
-  if (unknown.length > 0) throw new Error(`no such gate: ${unknown.join(', ')}. There are: ${GATES.map((g) => g.id).join(', ')}`)
-  const gates = GATES.filter((g) => !s.only || s.only.includes(g.id))
-  const lanes = await Lanes.open(s.lanes)
+  const unknown = s.only?.filter((x) => !list.some((g) => g.id === x)) ?? []
+  if (unknown.length > 0) throw new Error(`no such gate: ${unknown.join(', ')}. There are: ${list.map((g) => g.id).join(', ')}`)
+  const mine = list.filter((g) => !isOwn(model) || g.asks)
+  const gates = mine.filter((g) => !s.only || s.only.includes(g.id))
+  if (gates.length === 0) throw new Error('these gates ask no model')
+  const set = hidden?.name ?? 'open'
+  const program = programVersion()
+  const soFar = isOwn(model) ? SoFar.open(s.out, { commit: s.commit, program, worker: s.workerName, set }, at) : null
+  if (soFar) say(`the exam ${soFar.told}`)
+  // Asked before anything is set up: on most hours of the day the answer is no.
+  if (isOwn(model)) { const on = await model.own.state(); if (!on.on) throw new StoppedEarly(on.why, soFar!.size, soFar!.size) }
+  const lanes: Sitters = isOwn(model) ? await InsideLanes.open(s.lanes, model, soFar!) : await Lanes.open(s.lanes)
   try {
     const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say })
+    const rest = isOwn(model) ? scriptsPassed(s, at) : null
     const result: ExamResult = {
-      at, commit: s.commit, program: programVersion(), worker: s.workerName, set: hidden?.name ?? 'open', whole: gates.length === GATES.length, ...r,
-      settings: { runs: MARKS.runs, 'risky runs': MARKS.risky.runs, faults: MARKS.faults, 'model reads': MARKS.contextTokens, lanes: s.lanes, 'real model': model !== null },
+      at, commit: s.commit, program, worker: s.workerName, set, whole: gates.length === mine.length && (rest?.ok ?? true), ...(rest ? { note: rest.note } : {}), ...r,
+      settings: { runs: MARKS.runs, 'risky runs': MARKS.risky.runs, faults: MARKS.faults, 'model reads': model?.reads ?? MARKS.contextTokens, lanes: s.lanes, 'real model': model !== null },
     }
-    return { result, ...keepResult(s.out, result) }
+    const kept = keepResult(s.out, result)
+    // Only a whole exam is over. After a part of it the answers stay, so the rest does not ask them again.
+    if (soFar && gates.length === mine.length) soFar.close(kept.file)
+    return { result, ...kept }
   } finally { await lanes.close() }
 }
 
 /** Every job once, in every arm, over the wire to a stand-in. Says whether the real run can start, and how big it is. */
-export async function rehearse(s: Settings, say: (line: string) => void, setting = process.env.COWORKERS_EXAM_MODEL ?? ''): Promise<{ ready: boolean; text: string }> {
-  const place = await standIn()
-  const preset = setting.split('#')[2] ?? ''
+export async function rehearse(s: Settings, say: Say, setting = process.env.COWORKERS_EXAM_MODEL ?? ''): Promise<{ ready: boolean; text: string }> {
+  const own = isOwn(s.model)
+  const place = await standIn(own ? s.workerName : undefined)
+  const folder = `rehearsal-${now().slice(0, 16).replace('T', '-').replace(':', '')}`
   // The lanes read the setting themselves, so it points at the stand-in before they start.
-  process.env.COWORKERS_EXAM_MODEL = `${place.address}#stand-in#${preset}`
-  let lanes: Lanes | null = null
+  if (!own) process.env.COWORKERS_EXAM_MODEL = `${place.address}#${place.model}#${setting.split('#')[2] ?? ''}`
+  const played: RealModel = own ? ownModel({ DGX_BASE_URL: place.address, DGX_MODEL: place.model, DGX_API_KEY: 'no-real-key' }) : realModel()!
+  let lanes: Sitters | null = null
   try {
     const hidden = loadHidden()
-    lanes = await Lanes.open(s.lanes)
-    const lines = await sitJobs({ lanes, worker: 'model', model: realModel(), hidden, say, runs: 1 }, 'model', ['team', 'alone', 'straight', 'faults'], 'rehearsal')
+    lanes = isOwn(played) ? await InsideLanes.open(s.lanes, played, SoFar.open(path.join(s.out, folder), { commit: 'abcdef0', program: '', worker: 'stand-in', set: '' }, now())) : await Lanes.open(s.lanes)
+    const lines = await sitJobs({ lanes, worker: 'model', model: played, hidden, say, runs: 1 }, 'model', ['team', 'alone', 'straight', 'faults'], 'rehearsal')
     const pages = jobPages(lines)
     const wrong = notReady(lines, place.asked(), pages)
-    const folder = `rehearsal-${now().slice(0, 16).replace('T', '-').replace(':', '')}`
     const text = [
       `Rehearsal for ${s.workerName}, commit ${s.commit}: ${wrong.length === 0 ? 'READY' : 'NOT READY'}. The model itself was asked nothing.`, `${lines.length} jobs were sat over the wire, ${place.asked()} questions reached the stand-in, ${Object.keys(pages).length} pages were written.`,
       ...wrong.slice(0, 20).map((x) => `- ${x}`), '', ...sizeOf(lastResult(s.out, { worker: 'careful', set: hidden?.name ?? 'open', at: now() }) ?? lastResult(s.out, { worker: 'careful', set: 'open', at: now() })), '',
@@ -74,11 +107,20 @@ export async function rehearse(s: Settings, say: (line: string) => void, setting
   } finally { process.env.COWORKERS_EXAM_MODEL = setting; await lanes?.close(); place.stop() }
 }
 
-async function main(): Promise<void> {
+/** 0 passed, 1 a gate broke, 2 a wrong setting, 3 stopped early and can go on. */
+async function main(): Promise<number> {
   const s = settings()
-  if (s.rehearse) { const r = await rehearse(s, (l) => { process.stdout.write(`${l}\n`) }); process.stdout.write(`\n${r.text}`); process.exit(r.ready ? 0 : 1) }
-  const { result, text, file } = await runExam()
-  process.stdout.write(`\n${text}\nkept in ${file}.txt\n`)
-  process.exit(result.stoppedAt ? 1 : 0)
+  // This computer is somebody's desk: everything else goes first. The key is read, so no program started from here gets it.
+  if (s.model?.own) { setPriority(15); delete process.env.DGX_API_KEY }
+  if (s.rehearse) { const r = await rehearse(s, aloud); process.stdout.write(`\n${r.text}`); return r.ready ? 0 : 1 }
+  try {
+    const { result, text, file } = await runExam(s)
+    process.stdout.write(`\n${text}\nkept in ${file}.txt\n`)
+    return result.stoppedAt ? 1 : 0
+  } catch (e) {
+    if (!(e instanceof StoppedEarly)) throw e
+    process.stdout.write(clean(`\n${e.words}\n`))
+    return 3
+  }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e: unknown) => { process.stderr.write(`${String(e instanceof Error ? e.stack : e)}\n`); process.exit(2) })
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().then((n) => process.exit(n), (e: unknown) => { process.stderr.write(clean(`${String(e instanceof WrongSetting ? e.message : e instanceof Error ? e.stack : e)}\n`)); process.exit(2) })

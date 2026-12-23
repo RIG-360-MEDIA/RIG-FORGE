@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { controlsIn, nameOf, pageCode, usedBy, wordsIn } from '../../coworkers-lab/walk/controls'
+import { LAST_DAY, controlsIn, nameOf, pageCode, usedBy, wordsIn } from '../../coworkers-lab/walk/controls'
 import { HERE, listText, marksOf, notAgreed, readAgreed, SCENES } from '../../coworkers-lab/walk/lines'
 import { walkText } from '../../coworkers-lab/walk/result'
 import { gaps } from '../../coworkers-lab/walk/walker'
@@ -81,6 +81,13 @@ test('a button without a number and a button nobody pressed are both named', () 
   assert.deepEqual(g.unused, [second])
   assert.equal(g.untried.length, 1)
   assert.match(g.untried[0]!, /^"Throw away"/)
+})
+
+test('what only the core can bring on the screen waits for the core, and is asked for again as soon as it is there', () => {
+  const controls = controlsIn('Repeats.tsx', 'const X = () => <input type="date" value={d.endsOn} onChange={a} />')
+  const none = new Map<string, Set<string>>()
+  assert.deepEqual(gaps({ files: new Set(), controls, words: new Set() }, none, none, none).unused, [])
+  assert.equal(gaps({ files: new Set([LAST_DAY]), controls, words: new Set() }, none, none, none).unused.length, 1)
 })
 
 test('the result names the number that failed first, and what waits for a missing part', () => {

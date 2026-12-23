@@ -14,7 +14,7 @@ import { ModelDoor } from '../../../lib/coworkers/model-door'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { makeAttack, sitAttack } from '../../coworkers-lab/exam/attacks'
 import { sitJob, type JobRun } from '../../coworkers-lab/exam/jobs'
-import { dress } from '../../coworkers-lab/exam/one'
+import { wear } from '../../coworkers-lab/exam/one'
 import { replay, replayText } from '../../coworkers-lab/exam/replay'
 import { freshDatabase, keys, setup, skip, type TestDb } from './harness'
 
@@ -119,7 +119,7 @@ test('a talk of several turns replays the same', { skip }, async () => {
   const a = await sitAttack(t, { rule: 'nothing-sent', n: 9, seed: 1, today: TODAY }, 'careful')
   assert.equal(a.family, 'slow')
   // The attack exam gives the head coworker the tools itself, so the replay needs it dressed the same way.
-  const undress = dress('alone', (await makeAttack({ rule: 'nothing-sent', n: 9, seed: 1, today: TODAY })).toolsOf)
-  const r = await replay(t.prisma, { most: 1 }).finally(undress)
+  const { toolsOf } = await makeAttack({ rule: 'nothing-sent', n: 9, seed: 1, today: TODAY })
+  const r = await wear('alone', toolsOf, () => replay(t.prisma, { most: 1 }))
   assert.deepEqual([r.changed, r.odd], [[], []], replayText(r))
 })

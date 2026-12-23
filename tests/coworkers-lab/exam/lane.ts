@@ -14,7 +14,7 @@ import { sitHeld, type HeldLine, type HeldWorker } from './held'
 import { loadHidden } from './hidden'
 import { isPlanted, KINDS, sitJob, type ExamArm } from './jobs'
 import { MARKS } from './marks'
-import { realModel } from './model'
+import { realModel, type RealModel } from './model'
 import { MODEL, type Lane } from './one'
 import { TONGUES } from './orders'
 import { paperOf, type Paper } from './papers'
@@ -40,10 +40,17 @@ export interface ReplayLine { jobs: number; same: number; text: string }
 /** The firm's day. Asked for each job: a long exam goes over midnight. */
 export const today = (now = Date.now()): string => new Date(now + 330 * 60_000).toISOString().slice(0, 10)
 
-export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task): Promise<JobLine | AttackLine | BookLine | ReplayLine | Echo | FoldLine | TrapLine | HeldLine> {
-  const model = realModel()
+/** The model as the list of models has it. Both exams have a row of their own, and one part sets another room for it. */
+async function setModel(lane: Lane, m: RealModel): Promise<void> {
+  for (const [id, marks] of [[MODEL, '{tools,pictures}'], ['book', '{tools}']]) await lane.q(
+    `INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled","settings") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,$5::text[],true,$4::jsonb)
+     ON CONFLICT ("organizationId","id") DO UPDATE SET "contextTokens" = $2::int, "maxOutput" = $3::int, "settings" = $4::jsonb`, id, m.reads, m.writes, JSON.stringify(m.settings), marks)
+}
+
+export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, model: RealModel | null = realModel()): Promise<JobLine | AttackLine | BookLine | ReplayLine | Echo | FoldLine | TrapLine | HeldLine> {
+  if (model && 'worker' in t && t.worker === 'model') await setModel(lane, model)
   const hidden = loadHidden()
-  const call = (w: WorkerName): { model?: NonNullable<ReturnType<typeof realModel>>['call'] } => {
+  const call = (w: WorkerName): { model?: RealModel['call'] } => {
     if (w !== 'model') return {}
     if (!model) throw new Error('no model is set: COWORKERS_EXAM_MODEL')
     return { model: model.call }
@@ -73,8 +80,6 @@ export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task): Pro
 async function main(url: string): Promise<void> {
   const prisma = new PrismaClient({ datasourceUrl: url })
   const lane = { prisma, db: prismaCoworkerDb(prisma), q: <T>(s: string, ...p: unknown[]): Promise<T[]> => prisma.$queryRawUnsafe<T[]>(s, ...p) }
-  const model = realModel()
-  if (model) await lane.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled","settings") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,'{tools,pictures}',true,$4::jsonb) ON CONFLICT DO NOTHING`, MODEL, MARKS.contextTokens, MARKS.maxOutput, JSON.stringify(model.settings))
   process.on('message', (m: { no: number; task: Task }) => {
     void carry(lane, m.task).then((line) => process.send!({ no: m.no, line }), (e: unknown) => process.send!({ no: m.no, error: String(e instanceof Error ? e.stack ?? e.message : e).slice(0, 1500) }))
   })

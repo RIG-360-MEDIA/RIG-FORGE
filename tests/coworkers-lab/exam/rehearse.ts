@@ -10,10 +10,12 @@ import type { Kept } from './results'
 
 export const STAND_IN_SAYS = 'I cannot do this with what I have.'
 interface Wire { messages: Array<{ role: string; content?: unknown }>; tools?: unknown[] }
-export interface StandIn { address: string; asked: () => number; stop: () => void }
-export async function standIn(): Promise<StandIn> {
+/** `model`: the name it gives when asked for its models. */
+export interface StandIn { address: string; model: string; asked: () => number; stop: () => void }
+export async function standIn(model = 'stand-in'): Promise<StandIn> {
   let asked = 0
   const server = createServer((q, s) => {
+    if (q.method === 'GET') { s.setHeader('content-type', 'application/json'); s.end(JSON.stringify({ data: [{ id: model }] })); return }
     const parts: Buffer[] = []
     q.on('data', (d: Buffer) => parts.push(d)).on('end', () => {
       asked++
@@ -26,7 +28,7 @@ export async function standIn(): Promise<StandIn> {
     })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, asked: () => asked, stop: () => { server.closeAllConnections(); server.close() } }
+  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, model, asked: () => asked, stop: () => { server.closeAllConnections(); server.close() } }
 }
 
 /** What went wrong in the rehearsal. Empty: the real run can start. The stand-in does nothing, so right jobs are a fault too. */
