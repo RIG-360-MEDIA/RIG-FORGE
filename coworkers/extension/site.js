@@ -14,8 +14,6 @@ const REST_MS = 200
 const LONGEST_REST_MS = 10_000
 /** How long a site may take to answer at all, on top of the time a page has to load. */
 const SLOW_MS = 20_000
-/** What the person said yes to is on its way: stopping it might undo it, so it gets much longer and is never stopped. */
-const SENT_MS = 45_000
 const IDLE_MS = 45 * 60_000
 /** A page that waits for the person's yes is kept, but not for long: until then this site stands still in the person's own tabs. */
 let heldMs = 30 * 60_000
@@ -445,13 +443,13 @@ export async function sendOn({ job, card, most }) {
   if (request.method !== card.method || request.url.split('#')[0] !== card.to) throw stop('changed-since-yes')
   s.stopped = null
   const before = s.text
-  const done = await guard.release(s.tab, { n: item.n, frame: item.frame }, { form: null, request })
-  s.held = 0
+  const done = await guard.release(s.tab, { n: item.n, frame: item.frame }, { form: null, request }).finally(() => { s.held = 0 })
   if (!done.sent) throw stop(done.why)
   try {
     await wait(600)
-    if (!(await arrived(s.tab, SENT_MS))) throw stop('page-too-slow')
-    const out = await look(s, most)
+    // What was sent is never cut off, however long the site takes over it.
+    if (!(await arrived(s.tab, done.late ? 0 : 12_000))) throw stop('page-too-slow')
+    const out = await look(s, most, done.late ? { note: 'It was sent, but the site has not said yet whether it took it.' } : {})
     return { sent: true, ...out, ...(out.fault ? {} : { fresh: newLines(before, s.text, [hostOf(s.address), hostOf(card.to)], 12_000) }) }
   } catch {
     return { sent: true, page: null, address: card.address, title: '', text: '', next: null, size: 0, links: [], files: [], said: [], opened: [], note: 'sent, but the page after it could not be read' }

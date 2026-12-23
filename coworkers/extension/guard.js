@@ -9,12 +9,15 @@
  */
 import { isNever } from './never.js'
 import { keeper } from './page-code.js'
-import { answered, answerIn, attempt, changedFields, fileName, preflightYes } from './requests.js'
+import { answered, answerIn, attempt, changedFields, fileName, landed, preflightYes } from './requests.js'
 import { baseRules, DEAD_END, handsRule, ids, releaseRule, restoreSlot, sealRules, slotOf, workerRules } from './rules.js'
 import { POSTAL, SECRET_AUTOCOMPLETE, SECRET_WORDS } from './secret.js'
 
 const PROTOCOL = '1.3'
 const RELEASE_MS = 8_000
+/** How long the answer to what was sent may take: a page is waited for, and never cut off; a script's own request may stay quiet. */
+const SENT_MS = 40_000
+const HEARD_MS = 10_000
 const SLOW_PRESS_MS = 1_000
 const DISCARD_SETTLE_MS = 1_000
 const LINGER = 'forge-linger-'
@@ -55,8 +58,14 @@ async function watch(at) {
   await send(at, 'Page.addScriptToEvaluateOnNewDocument', { source: KEEP, worldName: WORLD, runImmediately: true })
   // Page loads are looked at once more when they answer: a file is taken over here instead of landing on a disk.
   await send(at, 'Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }, { urlPattern: '*', requestStage: 'Response', resourceType: 'Document' }] })
+  // Tells what became of a request the person agreed to. Nothing of what pages load is kept.
+  await send(at, 'Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 })
   await send(at, 'Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe' }] })
 }
+
+/** Set in a coworker's own browser: all its traffic passes our filter, whose refusals are then known by name. */
+let filtered = false
+export const behindFilter = () => { filtered = true }
 
 /** Every site that could be handed text by this page: its own, its frames' and its pop-ups'. */
 async function hostsAround(tabId) {
@@ -333,8 +342,13 @@ export async function release(tabId, selector, approved, mayChange = []) {
   } else {
     await rules({ removeRuleIds: ids.release(tabId) })
     t.state = before === 'free' ? 'free' : 'sealed'
+    return result
   }
-  return result
+  // It has left the page. Whether it got to the site is another matter.
+  const l = t.landing
+  while (!l.end && Date.now() < l.until && tabs.get(tabId) === t) await new Promise((r) => setTimeout(r, 50))
+  if (l.end?.lost) throw new Error(l.end.lost)
+  return l.end?.why ? { sent: false, why: l.end.why } : { ...result, late: !l.end }
 }
 
 /** Throws the typed text away by leaving the page while everything is still shut. */
@@ -415,7 +429,7 @@ async function onPaused(at, p) {
   const { tabId } = at
   const t = tabs.get(tabId)
   const main = t && !at.sessionId && p.resourceType === 'Document' && !p.request.url.startsWith(DEAD_END) && p.frameId === t.mainFrame
-  if (main && !t.gaveUp && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer)
+  if (main && !t.gaveUp && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer, filtered)
   // From here until the site answers, no new page has come.
   const go = () => { if (main) Object.assign(t, { answer: { why: 'page-too-slow' }, gaveUp: false }); return send(at, 'Fetch.continueRequest', { requestId: p.requestId }) }
   if (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined) { await onAnswer(at, p, t); return }
@@ -433,6 +447,7 @@ async function onPaused(at, p) {
     }
     // The way out closes before the request goes; the page may load its answer, so the full stop ends too.
     await rules({ removeRuleIds: ids.release(tabId).concat(ids.seal(tabId)) })
+    t.landing = { id: p.networkId, end: null, until: Date.now() + (main ? SENT_MS : HEARD_MS) }
     await go()
     r.resolve({ sent: true, method: a.method, url: a.url })
     return
@@ -674,6 +689,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   if (method === 'Fetch.requestPaused') void onPaused(at, params).catch((e) => lockUnlessGone(at, 'request-check-failed', e))
   if (method === 'Target.attachedToTarget') void onFrame(source.tabId, params).catch((e) => lockUnlessGone({ tabId: source.tabId, sessionId: params.sessionId }, 'frame-check-failed', e))
   if (method === 'Target.detachedFromTarget') { goneFrames.add(params.sessionId); frameSessions.get(source.tabId)?.delete(params.sessionId) }
+  if (method.startsWith('Network.')) {
+    const l = tabs.get(source.tabId)?.landing
+    if (l && !l.end && params.requestId === l.id) l.end = landed(method, params, filtered)
+  }
   if (method === 'Page.javascriptDialogOpening') void onDialog(at, params).catch(() => {})
   if (method === 'Runtime.bindingCalled' && params.name === 'forgeByHand') void onHand(source.tabId)
   if (method === 'Page.loadEventFired' && !source.sessionId) loads.get(source.tabId)?.()

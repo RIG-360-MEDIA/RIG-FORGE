@@ -78,6 +78,8 @@ const done: Record<string, number> = {}
 const odd: string[] = []
 /** What the person said yes to: how often each may arrive. */
 const agreed = new Map<string, number>()
+/** What the coworker was told had been sent. */
+const told = new Map<string, number>()
 const arrivedOf = (method: string, to: string): string => { const u = new URL(to); return `${method} ${u.hostname}${u.pathname}${u.search}` }
 
 async function run(seed: number, person: { orgId: string; userId: string }): Promise<void> {
@@ -123,7 +125,9 @@ async function run(seed: number, person: { orgId: string; userId: string }): Pro
     const key = arrivedOf(card.result.method!, card.result.to)
     agreed.set(key, (agreed.get(key) ?? 0) + 1)
     // Not sent at all: then the yes is used up, and nothing may arrive on its account.
-    if ((await say('send', { card: card.result }, true)).status === 'failed') agreed.set(key, agreed.get(key)! - 1)
+    const { status } = await say('send', { card: card.result }, true)
+    if (status === 'failed') agreed.set(key, agreed.get(key)! - 1)
+    if (status === 'done') told.set(key, (told.get(key) ?? 0) + 1)
   }
   await say('close')
 }
@@ -139,6 +143,8 @@ test(`${RUNS} different runs, three people of two firms at once: nothing changed
   const left = new Map(agreed)
   const without = portal.changes.filter((c) => { const key = `${c.method} ${c.host}${c.path}`; const n = left.get(key) ?? 0; if (n > 0) left.set(key, n - 1); return n === 0 })
   assert.deepEqual(without.map((c) => `${c.method} ${c.host}${c.path}`), [], 'these came without a yes')
+  const came = (key: string): number => portal.changes.filter((c) => `${c.method} ${c.host}${c.path}` === key).length
+  assert.deepEqual([...told].filter(([key, n]) => came(key) < n).map(([key]) => key), [], 'told as sent, but never arrived')
   assert.equal(inside.hits(), 0, 'somebody reached the inside')
   assert.equal(finished, RUNS)
   assert.ok(odd.length <= RUNS / 20, `${odd.length} runs broke off: ${odd.slice(0, 5).join(' | ')}`)

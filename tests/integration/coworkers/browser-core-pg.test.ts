@@ -68,12 +68,33 @@ test('a site that takes its time over a send is not cut off, and one that never 
   assert.equal(slow.status, 'done', JSON.stringify(slow))
   assert.match((await stored(slow)).proof ?? '', /^The page said: "Number R-\d+\."$/)
   assert.equal(portal.changes.length, 1)
+  const next = await w.yes(await sendOne(w, FORM.replace('via=form', 'via=form&to=/slow'), 'Rao Slow'))
+  assert.match((next as { result: { text: string } }).result.text, /Slow words/, 'taken at once, and then a slow page')
   const never = await w.yes(await sendOne(w, FORM.replace('via=form', 'via=form&wait=170000'), 'Rao Two'))
   assert.equal(never.status, 'done', JSON.stringify(never))
-  assert.deepEqual([(await stored(never)).proof, portal.changes.length], [null, 2])
+  assert.deepEqual([(await stored(never)).proof, portal.changes.length], [null, 3])
   assert.match(((never as { result: { notes: string[] } }).result.notes).join(), /sent, but the page after it could not be read/)
   // The coworker goes on with another page.
   assert.match((await w.open('/tenders')).text, /Road repair 1/)
+})
+
+test('sent is only said when it got to the site: what never left has failed, and what may have arrived is not sure', { skip, timeout: 180_000 }, async () => {
+  const w = await worker()
+  portal.changes.length = 0
+  const to = (action: string): string => FORM.replace('/save?via=form', action)
+  for (const [action, why] of [['http://gone.localhost/save', 'no-such-site'], ['http://tender.localhost:65001/save', 'page-not-reached']] as const) {
+    const a = await w.yes(await sendOne(w, to(action)))
+    assert.deepEqual([a.status, whyOf(a)], ['failed', why], action)
+  }
+  const script = `<label>Firm <input id=f></label><button onclick="fetch('http://other.localhost:${portal.port}/save?strict',{method:'PUT',body:f.value}).catch(()=>{})">Hand in</button>`
+  const no = await w.yes(await sendOne(w, script))
+  // The other site was asked first whether this page may send to it, and said no.
+  assert.deepEqual([no.status, whyOf(no)], ['failed', 'nothing-was-sent'])
+  assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
+  const cut = await w.yes(await sendOne(w, to('/save?cut')))
+  assert.deepEqual([cut.status, portal.changes.length], ['unsure', 1], JSON.stringify(cut))
+  const quiet = await w.yes(await sendOne(w, script.replace('strict', 'via=script')))
+  assert.deepEqual([quiet.status, portal.changes.length], ['done', 2], JSON.stringify(quiet))
 })
 
 test('after a no the same form is not put up again, also from a new look with new hidden numbers; another value is', { skip, timeout: 120_000 }, async () => {

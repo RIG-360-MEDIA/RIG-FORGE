@@ -1,6 +1,6 @@
 // Starts the guard inside a coworker's own browser. Only the browser program can reach this, through Chromium's own pipe:
 // nothing on a page can. The rules here hold for the whole browser, also for a tab nobody opened on purpose.
-import { closeWindowsAfter } from './guard.js'
+import { behindFilter, closeWindowsAfter } from './guard.js'
 import { DOERS } from './doers.js'
 import { ownRules } from './rules.js'
 import { forget, holdFor } from './site.js'
@@ -8,6 +8,7 @@ import * as wheel from './wheel.js'
 
 const LONGEST_MS = 75_000
 closeWindowsAfter(1_000)
+behindFilter()
 holdFor(2 * 60 * 60_000)
 const started = Promise.all([
   chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ownRules().map((r) => r.id), addRules: ownRules() }),

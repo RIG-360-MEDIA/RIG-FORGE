@@ -66,10 +66,30 @@ export function answered(error, before) {
   return { why: /TIMED_OUT|^TimedOut/.test(error) ? 'page-too-slow' : 'page-not-reached' }
 }
 /** What our own filter says when it lets nothing through. */
-const FILTER_SAYS = { 'not-found': 'no-such-site', 'connection-failed': 'page-not-reached', 'too-much-data': 'own-browser-used-too-much', 'too-many-connections': 'own-browser-used-too-much' }
+const FILTER_SAYS = { 'not-found': 'no-such-site', 'connection-failed': 'page-not-reached', 'not-connected': 'page-not-reached', 'too-much-data': 'own-browser-used-too-much', 'too-many-connections': 'own-browser-used-too-much' }
+/** The filter can only write into an open line. In a locked one, or without a filter, such a word is the site's own. */
+const ours = (url) => !/^https:/i.test(url ?? '')
 /** The answer to a page load, as far as a coworker needs it: { status }, or { why } when no page came. */
-export function answerIn(p, before) {
-  const filter = p.responseHeaders?.find((h) => h.name.toLowerCase() === 'x-forge-filter')?.value
+export function answerIn(p, before, filtered) {
+  const filter = filtered && ours(p.request?.url) && p.responseHeaders?.find((h) => h.name.toLowerCase() === 'x-forge-filter')?.value
   if (p.responseErrorReason !== undefined) return answered(p.responseErrorReason, before)
   return filter ? { why: FILTER_SAYS[filter] ?? 'page-not-allowed' } : { status: p.responseStatusCode }
+}
+
+/** Faults that can only come before anything has left. */
+const NEVER_LEFT = /NAME_NOT_RESOLVED|CONNECTION_REFUSED|CONNECTION_TIMED_OUT|ADDRESS_|INTERNET_DISCONNECTED|PROXY_CONNECTION_FAILED|TUNNEL_CONNECTION_FAILED|NETWORK_ACCESS_DENIED|BLOCKED_BY_(?:CLIENT|ADMINISTRATOR|CSP)|UNSAFE_PORT|CERT_|SSL_VERSION/
+/**
+ * What became of the one request the person agreed to: { arrived } the site answered it, { why } it never left, { lost }
+ * nobody can say. Null: this news does not tell. Only then may a coworker say that something was sent.
+ */
+export function landed(method, p, filtered) {
+  if (method === 'Network.responseReceived' || method === 'Network.responseReceivedExtraInfo') {
+    const headers = Object.entries(p.response?.headers ?? p.headers ?? {})
+    const filter = filtered && ours(p.response?.url ?? p.url) && headers.find(([k]) => k.toLowerCase() === 'x-forge-filter')?.[1]
+    if (!filter) return { arrived: true }
+    return filter === 'connection-failed' ? { lost: 'page-not-reached' } : { why: FILTER_SAYS[filter] ?? 'page-not-allowed' }
+  }
+  if (method !== 'Network.loadingFailed') return null
+  const said = answered(p.errorText ?? '', null)?.why ?? 'page-not-reached'
+  return NEVER_LEFT.test(p.errorText ?? '') ? { why: said } : { lost: said }
 }

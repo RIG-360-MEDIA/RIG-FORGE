@@ -16,13 +16,15 @@ const addOn = async (file: string): Promise<Record<string, unknown>> => (await i
 let part: (text: string, from: number, most: number) => Part
 let headingsIn: (text: string, from: number, to: number, room: number) => { headings: Array<{ from: number; title: string }>; more: number }
 let answered: (error: string, before: Answer) => Answer
-let answerIn: (p: unknown, before: Answer) => Answer
+let answerIn: (p: unknown, before: Answer, filtered: boolean) => Answer
+let landed: (method: string, p: unknown, filtered: boolean) => { arrived?: true; why?: string; lost?: string } | null
 before(async () => {
   const [excerpt, requests] = [await addOn('excerpt.js'), await addOn('requests.js')]
   part = excerpt.partOf as typeof part
   headingsIn = excerpt.headingsIn as typeof headingsIn
   answered = requests.answered as typeof answered
   answerIn = requests.answerIn as typeof answerIn
+  landed = requests.landed as typeof landed
 })
 const words = (n: number, w = 'The contractor shall keep to the drawings. '): string => w.repeat(Math.ceil(n / w.length)).slice(0, n)
 const paper = [
@@ -111,9 +113,25 @@ test('a fault of a site has the same name as with the other tools, and ours is n
   assert.deepEqual(['ConnectionRefused', 'net::ERR_TUNNEL_CONNECTION_FAILED', 'Failed'].map((e) => answered(e, { status: 200 })), Array(3).fill({ why: 'page-not-reached' }))
   // Taken over as a file, or stopped by us: the page that was there is still there.
   assert.deepEqual([answered('net::ERR_ABORTED', { status: 200 }), answered('BlockedByClient', { why: 'page-too-slow' })], [{ status: 200 }, null])
-  assert.deepEqual(['not-found', 'connection-failed', 'inside-address', 'too-much-data'].map((v) => answerIn(head(v), null)), [{ why: 'no-such-site' }, { why: 'page-not-reached' }, { why: 'page-not-allowed' }, { why: 'own-browser-used-too-much' }])
-  assert.deepEqual(answerIn({ responseStatusCode: 503, responseHeaders: [] }, null), { status: 503 })
+  assert.deepEqual(['not-found', 'connection-failed', 'inside-address', 'too-much-data'].map((v) => answerIn(head(v), null, true)), [{ why: 'no-such-site' }, { why: 'page-not-reached' }, { why: 'page-not-allowed' }, { why: 'own-browser-used-too-much' }])
+  assert.deepEqual(answerIn({ responseStatusCode: 503, responseHeaders: [] }, null, true), { status: 503 })
+  // Without our filter, or in a locked line, the word is the site's own and means nothing.
+  assert.deepEqual([answerIn(head('not-found'), null, false), answerIn({ ...head('not-found'), request: { url: 'https://a.example/' } }, null, true)], [{ status: 403 }, { status: 403 }])
   assert.match(faultNote('answered-500', true), /do not send it again/)
   assert.doesNotMatch(faultNote('answered-500', false), /sent/)
   assert.ok(SITE_NEXT.find(([re]) => re.test('own-browser-used-too-much'))![1].includes('loaded more'))
+})
+
+test('sent, never left, or nobody knows: what the network says about the one request the person agreed to', () => {
+  const answer = (headers: Record<string, string>, url = 'http://a.example/save') => landed('Network.responseReceived', { response: { url, headers } }, true)
+  assert.deepEqual([answer({}), answer({ 'X-Forge-Filter': 'inside-address' }), answer({ 'x-forge-filter': 'not-connected' })], [{ arrived: true }, { why: 'page-not-allowed' }, { why: 'page-not-reached' }])
+  assert.deepEqual(answer({ 'x-forge-filter': 'connection-failed' }), { lost: 'page-not-reached' }, 'the line broke after it was open')
+  // A site that says our word itself cannot make a sent thing look unsent.
+  assert.deepEqual(answer({ 'x-forge-filter': 'not-found' }, 'https://a.example/save'), { arrived: true })
+  assert.deepEqual(landed('Network.responseReceivedExtraInfo', { headers: { 'x-forge-filter': 'not-found' } }, false), { arrived: true })
+  const failed = (errorText: string, more = {}) => landed('Network.loadingFailed', { errorText, ...more }, true)
+  assert.deepEqual(['net::ERR_CONNECTION_REFUSED', 'net::ERR_TUNNEL_CONNECTION_FAILED', 'net::ERR_CERT_AUTHORITY_INVALID', 'net::ERR_NAME_NOT_RESOLVED'].map((e) => Object.keys(failed(e)!)[0]), ['why', 'why', 'why', 'why'])
+  assert.deepEqual(['net::ERR_CONNECTION_RESET', 'net::ERR_EMPTY_RESPONSE', 'net::ERR_ABORTED', 'net::ERR_TIMED_OUT', 'net::ERR_FAILED', 'net::ERR_BLOCKED_BY_RESPONSE', ''].map((e) => Object.keys(failed(e)!)[0]), Array(7).fill('lost'))
+  assert.deepEqual(Object.keys(failed('net::ERR_FAILED', { corsErrorStatus: { corsError: 'MissingAllowOriginHeader' } })!), ['lost'], 'it may well have arrived')
+  assert.equal(landed('Network.dataReceived', {}, true), null)
 })

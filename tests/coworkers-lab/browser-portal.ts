@@ -74,6 +74,7 @@ export async function startPortal(address: string): Promise<Portal> {
       const go = (to: string, headers: Record<string, string> = {}): void => void res.writeHead(303, { location: to, ...headers }).end()
       const port = (server.address() as AddressInfo).port
       if (!['GET', 'HEAD'].includes(req.method ?? '')) {
+        if (req.method === 'OPTIONS' && u.searchParams.has('strict')) return void res.writeHead(403).end()
         if (req.method === 'OPTIONS') return void res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }).end()
         changes.push({ method: req.method ?? '', path: u.pathname + u.search, body, user, host: (req.headers.host ?? '').split(':')[0]! })
         const f = new URLSearchParams(body)
@@ -85,13 +86,15 @@ export async function startPortal(address: string): Promise<Portal> {
           if (f.get('otp') === code && waiting.has(sid)) { users.set(sid, waiting.get(sid)!); return go('/') }
           return page(shell(null, 'Code', '<p>Wrong code</p>'))
         }
+        // It took it, and then the line broke.
+        if (u.searchParams.has('cut')) return void req.socket.destroy()
         if (u.searchParams.has('to')) return go(u.searchParams.get('to')!)
         if (u.pathname === '/apply/1') return go('/apply/2')
         if (u.pathname === '/apply/2') return go('/apply/3')
         if (u.pathname === '/apply/3') return page(shell(user, 'Received', `<p>Your bid number is BID-${++count}.</p>`))
         if (u.pathname === '/api/save') return void res.writeHead(200, { 'content-type': 'application/json' }).end(`{"no":"S-${++count}"}`)
         const thanks = `<p>Received. Number R-${++count}.</p>`
-        if (u.searchParams.has('wait')) return void setTimeout(() => page(shell(user, 'Thank you', thanks)), Number(u.searchParams.get('wait')))
+        if (u.searchParams.has('wait')) return void setTimeout(() => page(shell(user, 'Thank you', thanks)), Number(u.searchParams.get('wait'))).unref()
         return page(shell(user, 'Thank you', thanks))
       }
       reads.push(u.pathname + u.search)

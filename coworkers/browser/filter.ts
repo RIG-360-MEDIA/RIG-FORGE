@@ -27,7 +27,7 @@ class Stop extends Error {
 
 const REMEMBER = 200
 /** What one connection says about itself is only for that connection. */
-const HOP = new Set(['connection', 'proxy-connection', 'keep-alive', 'proxy-authorization', 'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
+const HOP = new Set(['x-forge-filter', 'connection', 'proxy-connection', 'keep-alive', 'proxy-authorization', 'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 
 /** The web's own ports and the free ones. Not mail, files or remote control. */
 const portAllowed = (port: number): boolean => port === 80 || port === 443 || (port >= 1024 && port <= 65535)
@@ -85,8 +85,11 @@ export async function startFilter(o: { forgeHosts: readonly string[]; limits: Fi
   const server = http.createServer({ maxHeaderSize: 64 * 1024 }, (req, res) => void plain(req, res))
   async function plain(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const target = req.url ?? ''
+    let connected = false
     const fail = (e: unknown): void => {
-      const why = note(target, e)
+      const noted = note(target, e)
+      // Never connected: then nothing of it can have arrived.
+      const why = noted === 'connection-failed' && !connected ? 'not-connected' : noted
       if (res.headersSent) { res.destroy(); return }
       res.writeHead(403, { 'content-type': 'text/plain', 'x-forge-filter': why, connection: 'close' }).end(why)
     }
@@ -104,7 +107,7 @@ export async function startFilter(o: { forgeHosts: readonly string[]; limits: Fi
         back.pipe(res)
         back.on('error', () => res.destroy())
       })
-      out.on('socket', track)
+      out.on('socket', (s) => { track(s); s.once('connect', () => { connected = true }) })
       out.on('timeout', () => out.destroy(new Error('idle')))
       out.on('error', fail)
       res.on('close', () => out.destroy())
