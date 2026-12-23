@@ -102,17 +102,37 @@ function typedCalls(text: string, names: ReadonlySet<string>, given: readonly st
   return { text: cutOut(rest, /<tool_response>/gi, /<\/tool_response>/gi, true, () => undefined).trim(), calls }
 }
 
+/** Valid JSON in which one object holds the same name twice. A reader keeps the last one in silence. */
+function namesTwice(json: string): boolean {
+  const open: Array<Set<string> | null> = []
+  for (const m of json.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?|[{}[\]]/g)) {
+    if (m[0] === '{') open.push(new Set())
+    else if (m[0] === '[') open.push(null)
+    else if (m[0] === '}' || m[0] === ']') open.pop()
+    else if (m[2] !== undefined) {
+      const name = String(parsed(`"${m[1]!}"`))
+      const names = open.at(-1)
+      if (names?.has(name)) return true
+      names?.add(name)
+    }
+  }
+  return false
+}
+
 function asCall(body: string): { name: string; args: string } | null {
   const xml = /^\s*<?function=([\w.-]+)>([\s\S]*)$/i.exec(body)
   if (xml) {
-    const args = Object.fromEntries([...xml[2]!.matchAll(/<parameter=([\w.-]+)>\s*([\s\S]*?)\s*<\/parameter>/gi)].map((m) => [m[1]!, loose(m[2]!)]))
+    const pairs = [...xml[2]!.matchAll(/<parameter=([\w.-]+)>\s*([\s\S]*?)\s*<\/parameter>/gi)].map((m) => [m[1]!, loose(m[2]!)] as const)
+    const args = Object.fromEntries(pairs)
+    // One detail named twice: which one was meant is a guess, and nothing runs on a guess.
+    if (Object.keys(args).length < pairs.length) return null
     return { name: xml[1]!, args: JSON.stringify(args) }
   }
   const v = parsed(unfenced(body))
-  if (!isRecord(v)) return null
+  if (!isRecord(v) || namesTwice(unfenced(body))) return null
   const inner = isRecord(v.function) ? v.function : v
   const args = inner.arguments ?? inner.parameters ?? inner.args
-  if (typeof inner.name !== 'string' || args === undefined) return null
+  if (typeof inner.name !== 'string' || args === undefined || (typeof args === 'string' && namesTwice(args))) return null
   return { name: inner.name, args: typeof args === 'string' ? args : JSON.stringify(args) }
 }
 

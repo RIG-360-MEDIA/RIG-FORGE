@@ -11,6 +11,7 @@ import { staffOf } from '../../../lib/coworkers/staff'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { ToolRegistry } from '../../../lib/coworkers/tools'
 import { forgeTools } from '../../../lib/coworkers/tools-forge'
+import { askUndo } from '../../../lib/coworkers/undo'
 import { oddResult, fakeVerify, freshDatabase, keys, skip, type TestDb } from './harness'
 
 let t: TestDb
@@ -214,4 +215,56 @@ test('looking back is not fooled by something alike: another person’s task, an
   assert.equal((await yes('ravi', 'tickets.create', ticket)).status, 'done')
   await t.q(`UPDATE "Ticket" SET "createdAt" = "createdAt" - interval '1 day' WHERE "title" = 'Same ticket'`)
   assert.equal(await lookedUp('ravi', 'tickets.create', ticket, {}, began), 'no', 'the one from yesterday is not this one')
+})
+
+/** Presses Undo on the step, says yes to the card, and gives what then happened. null: it has no way back. */
+async function undo(u: string, a: GateAnswer): Promise<GateAnswer | null> {
+  const asked = await askUndo(t.db, { orgId: ORG[u]!, userId: u }, (a as { actionId: string }).actionId)
+  if (!asked.ok) { assert.equal(asked.why, 'nothing-to-undo'); return null }
+  const [row] = await t.q<{ hash: string }>(`SELECT "hash" FROM "CoworkerAction" WHERE "id" = $1`, asked.id)
+  const items = [{ id: asked.id, hash: row!.hash }]
+  const s = await approvals.beginStepUp(ORG[u]!, u, items)
+  assert.equal((await approvals.approve(ORG[u]!, u, items, { stepUpId: s.stepUpId, assertion: `signed:${u}:${s.challenge}` })).ok, true)
+  return gate.executeApproved(ORG[u]!, asked.id)
+}
+
+test('undo in Forge puts back exactly what the change touched, and nothing else', { skip }, async () => {
+  await t.q(`INSERT INTO "Project" ("id","organizationId","name","description","status","priority","leadId","deadline","updatedAt") VALUES ('p-u','firm-a','Hill School','Old words','ACTIVE','HIGH','ravi','2027-05-01',now()),('p-n','firm-a','No Date',NULL,'ACTIVE','LOW',NULL,NULL,now())`)
+  await t.q(`INSERT INTO "Task" ("id","organizationId","title","status","priority","assigneeId","projectId","updatedAt") VALUES ('t-u','firm-a','Door list','IN_PROGRESS','LOW','ravi','p-u',now())`)
+  const project = async (id: string) => (await t.q<Record<string, unknown>>(`SELECT "name","description","status"::text,"priority"::text,"leadId","deadline"::date::text AS deadline,"isActive" FROM "Project" WHERE "id" = $1`, id))[0]!
+  const was = await project('p-u')
+
+  const status = await yes('ravi', 'tasks.status', { task: { id: 't-u', name: 'Door list' }, status: 'DONE' })
+  assert.equal((await undo('ravi', status))!.status, 'done')
+  assert.equal(await count('Task', `"id" = 't-u' AND "status" = 'IN_PROGRESS'`), 1)
+
+  const changed = await yes('asha', 'projects.update', { project: { id: 'p-u', name: 'Hill School' }, change: { name: 'Hill School 2', description: 'New words', status: 'ON_HOLD', deadline: '2028-01-01', lead: { id: 'asha', name: 'asha' } } })
+  assert.equal(changed.status, 'done')
+  await t.q(`UPDATE "Project" SET "priority" = 'CRITICAL' WHERE "id" = 'p-u'`)
+  assert.equal((await undo('asha', changed))!.status, 'done')
+  assert.deepEqual(await project('p-u'), { ...was, priority: 'CRITICAL' }, 'what somebody else changed in between stays')
+
+  // An empty date cannot be put back here, so no half way back is offered.
+  assert.equal(await undo('asha', await yes('asha', 'projects.update', { project: { id: 'p-n', name: 'No Date' }, change: { deadline: '2028-01-01', priority: 'HIGH' } })), null)
+  assert.equal((await undo('asha', await yes('asha', 'projects.update', { project: { id: 'p-n', name: 'No Date' }, change: { description: 'x' } })))!.status, 'done')
+  assert.equal((await project('p-n')).description ?? '', '')
+
+  const made = await yes('asha', 'projects.create', { name: 'Wrong One', description: '', lead: RAVI, members: [], priority: 'LOW', deadline: null })
+  assert.equal((await undo('asha', made))!.status, 'done')
+  assert.equal(await count('Project', `"name" = 'Wrong One' AND "isActive"`), 0)
+  assert.equal(await undo('ravi', await yes('ravi', 'tickets.create', { project: { id: 'p-a', name: 'Lake House' }, title: 'Water at gate three', description: 'There is standing water next to gate three.' })), null)
+})
+
+test('undo of a proposal edit brings the old words back, but never over somebody’s later edit', { skip }, async () => {
+  const first = (await yes('asha', 'proposals.create', { ...NEW, projectType: 'Hostel', client: { ...NEW.client, name: 'Undo Client' } }) as { result: Prop }).result
+  const ref = { id: first.id, refNo: first.refNo }
+  const edited = await yes('asha', 'proposals.edit', { proposal: ref, seen: first.seen, change: { subject: 'Other subject', client: { salutation: 'Ms.', name: 'Else', city: 'Pune' } } })
+  assert.equal(edited.status, 'done')
+  assert.equal((await undo('asha', edited))!.status, 'done')
+  const now = await read<Prop>('asha', 'proposals.read', { proposal: first.id })
+  assert.deepEqual([now.content.subject, now.content.client], [first.content.subject, first.content.client])
+  const again = await yes('asha', 'proposals.edit', { proposal: ref, seen: now.seen, change: { subject: 'Second try' } })
+  await yes('asha', 'proposals.edit', { proposal: ref, seen: (again as { result: Prop }).result.seen, change: { subject: 'By hand' } })
+  await said(undo('asha', again) as Promise<GateAnswer>, /changed-meanwhile/)
+  assert.equal((await read<Prop>('asha', 'proposals.read', { proposal: first.id })).content.subject, 'By hand')
 })

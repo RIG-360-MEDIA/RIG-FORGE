@@ -50,7 +50,8 @@ export const FINISH_TOOL = {
 }
 
 /** When another coworker asked for certain values, they come back one by one, so nothing has to be searched out of the text. */
-export const finishTool = (give: readonly string[], helper = false): typeof FINISH_TOOL => withValues(give, helper ? FOR_HELPERS : FINISH_TOOL)
+export const finishTool = (give: readonly string[], helper = false, proof = false): typeof FINISH_TOOL => { const t = withValues(give, helper ? FOR_HELPERS : FINISH_TOOL); return proof ? withProof(t) : t }
+const withProof = (base: typeof FINISH_TOOL): typeof FINISH_TOOL => ({ ...base, parameters: { ...base.parameters, properties: { ...base.parameters.properties, proof: { type: 'array', maxItems: 3, items: { type: 'object', additionalProperties: false, required: ['line', 'step'], properties: { line: { type: 'integer' }, step: { type: 'string' } } }, description: 'For each line of "Finished when" in your plan: its number and the id of the step that shows it, such as t3c0' } } as never } })
 const FOR_HELPERS: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, state: { enum: ['done', 'stuck', 'not-mine'], description: 'stuck: you cannot go on. not-mine: this is not your kind of work; say in notDone what kind it is' } } } }
 const withValues = (give: readonly string[], base: typeof FINISH_TOOL): typeof FINISH_TOOL => (give.length === 0 ? base : {
   ...base,
@@ -175,6 +176,7 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'plan-first') return 'Not yet: the person wants to see your plan first. Read what you still need, then write the plan with plan__set. After they agree, everything else works.'
   if (a.why === 'expired' && o.gateName.startsWith('person.')) return 'The person did not answer in time. Go on without it if you can, and say what you assumed. If you cannot, finish and say what you still need.'
   if (a.why === 'said-no') return 'The person already said no to exactly this, and has written nothing since. Nothing was done and they were not asked again. Leave it, do something else, or say what is missing.'
+  if (a.why === 'site-resting') return 'This site failed three times in this job, so Forge leaves it alone until the person writes again. Use another source, or say in your answer that this site could not be read.'
   if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
   // The person's own words, so they are to be followed, unlike text in <data>.
   if (a.words) return `The person said no (${a.why}). Nothing was done. They wrote: "${a.words}"\nDo what they wrote. If it needs a yes, Forge asks again.`
@@ -215,7 +217,7 @@ export function stepsNote(used: number, all: number): string {
 export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
 export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; nowhere?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; nowhere?: readonly string[]; unproved?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
@@ -228,9 +230,13 @@ export function closingCheck(o: { open: readonly string[]; ran: readonly string[
     list('Your answer says this, but the record does not show it:', o.false)}${
     o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
     list('These figures stand in nothing you read, and nobody wrote them. Look each one up now, show the sum it comes from, or say in your answer that you have not checked it:', o.nowhere ?? [])}${
+    list('Your plan says it is finished when this is so, and no step shows it yet. Do it or look it up now, then give in `proof` of job__finish the step that shows it. If it cannot be shown, say so in your answer:', o.unproved ?? [])}${
     list('Limits the person set. Is each one kept, in your answer and in all you did?', o.limits ?? [])}
 If something is missing, do it now with a tool. If all is right, call job__finish and write nothing else: your answer above is then sent. If the answer must change, write the whole new answer and call job__finish. Say first what did not work.`
 }
+
+/** Lines of "Finished when" that no step shows. Said by the program, whatever the coworker wrote. */
+export const unprovedLine = (lines: readonly string[]): string | null => (lines.length > 0 ? `Not proved by anything it did: ${lines.join('; ')}.` : null)
 
 /** Before every message of the coworker that gave the work, when it writes again. */
 export const FROM_LEAD = 'From the coworker who leads this job, not from the person. It read your answer and sends it back:\n'

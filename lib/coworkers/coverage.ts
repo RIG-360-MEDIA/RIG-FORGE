@@ -11,7 +11,7 @@ export interface Thing {
   span?: { from: number; to: number; of: number }
 }
 /** A tool says with its result what it opened or listed. `same`: a file that got a second name, such as its place on the PC and its number in the job. */
-export interface Cover { opened?: readonly Thing[]; listed?: readonly Thing[]; same?: ReadonlyArray<readonly [string, string]>; /** The list was longer than what is shown. */ more?: boolean; /** Used without being read, by a helper. */ used?: readonly string[]; /** Files that were made, and out of which others. */ made?: ReadonlyArray<{ id: string; name: string; outOf?: readonly string[] }>; /** Made files that were gone through by code, point by point. */ checked?: readonly string[] }
+export interface Cover { opened?: readonly Thing[]; listed?: readonly Thing[]; same?: ReadonlyArray<readonly [string, string]>; /** The list was longer than what is shown. */ more?: boolean; /** Used without being read, by a helper. */ used?: readonly string[]; /** Files that were made, and out of which others. */ made?: ReadonlyArray<{ id: string; name: string; outOf?: readonly string[] }>; /** Made files that were gone through by code, point by point. */ checked?: readonly string[]; /** Read again from earlier: all of it, or which of the places, came from reading and not from what a coworker wrote itself. */ again?: 'all' | readonly number[] }
 
 /** How much of one list is kept. */
 export const MOST_THINGS = 1000
