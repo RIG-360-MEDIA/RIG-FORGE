@@ -120,6 +120,9 @@ test('many long results of one turn get less room each than one alone, and all g
   assert.ok(together.length >= 4)
   for (const n of together) assert.ok(n < alone! * 0.75, `${n} of ${alone}`)
   assert.ok(Math.max(...together) - Math.min(...together) < 200)
+  // Shared out before they go into the talk. Left to the emergency cut, four would fill it and eight would each lose nearly all.
+  for (const n of await sizes(4)) assert.ok(n < alone! * 0.8, `${n} of ${alone}`)
+  for (const n of together) assert.ok(n > alone! * 0.3, `${n} of ${alone}`)
 })
 
 test('a long result shows its end too, where totals and dates stand; the gap counts as not read', async () => {
@@ -338,6 +341,20 @@ test('the same read brings the same: it stands in the talk once, a changed one i
   const small = new World((a) => (a.n <= 2 ? [['files.read', { id: 'plan' }]] : 'ok'), () => ({ text: 'short' }))
   await small.run()
   assert.ok(small.asks[2]!.last.includes('short'), 'a short one is simply shown')
+})
+
+test('what was put away since is shown again in full: "it stands above" is only said when it does', async () => {
+  const page = (id: string): string => `Page ${id}: the lobby is 40 sqm. ${`wall ${id} and door `.repeat(120)}`
+  let again = 0
+  const w = new World((a) => {
+    if (again > 0) return 'Fine.'
+    if (a.all.includes('put away to save room') && !/Page first: the lobby/.test(a.all)) { again = a.n; return [['files.read', { id: 'first' }]] }
+    return a.n > 40 ? 'Fine.' : [['files.read', { id: a.n === 1 ? 'first' : `p${a.n}` }]]
+  }, (_n, a) => ({ text: page(String(a.id)) }), { tools: shelfTools, shelf: SHELF, contextTokens: 16_000 })
+  await w.run()
+  assert.ok(again > 2, 'the first page was put away')
+  const after = w.asks.find((a) => a.n === again + 1)!
+  assert.ok(after.last.includes('Page first: the lobby is 40 sqm.') && !after.last.includes('That stands above'), after.last.slice(0, 300))
 })
 
 test('a figure nobody wrote and nothing holds goes back once; if it stays, the program says so under the answer', async () => {

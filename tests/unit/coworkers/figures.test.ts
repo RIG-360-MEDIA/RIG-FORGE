@@ -27,6 +27,8 @@ test('a sum from known figures is fine: two of the line, a column of a table, th
   assert.deepEqual(values('| Room | Area | Cost |\n|---|---|---|\n| Lobby | 450 sqm | 810000 |\n| Hall | 250.5 sqm | 450900 |\n| Total | 700.5 sqm | 1260900 |', read('Lobby 450 sqm 810000', 'Hall 250.5 sqm 450900')), [])
   assert.deepEqual(values('With 18% GST on 1800 it is 2124.', r), [])
   assert.deepEqual(values('Lobby 450 sqm.\nHall 250.5 sqm.\nTogether 780 sqm.', r), ['780 sqm'], 'a wrong sum is found')
+  assert.deepEqual(values('Lobby 450 sqm.\nThe wall is 450 m long.', r), ['450 m'], 'one figure alone is no sum')
+  assert.deepEqual(values('Lobby 450 sqm.\nHall 451.5 sqm.', r), ['451.5 sqm'], 'nor when it is nearly the same')
   assert.deepEqual(values('| Lobby | 450 sqm |\n| Hall | 250.5 sqm |\n| Total | 912 sqm |', r), ['912 sqm'])
 })
 
@@ -67,6 +69,7 @@ test('the line for the person names at most eight and says how many more', () =>
   const many = Array.from({ length: 11 }, (_, i) => ({ value: `${i + 2}.5 m`, line: '' }))
   assert.equal(nowhereLine([]), null)
   assert.equal(nowhereLine(many.slice(0, 2)), `${NOWHERE}2.5 m; 3.5 m.`)
+  assert.deepEqual(unsourced(`It is not known.\n\n${NOWHERE}4.5 m.`, new ReadFigures(), true), [], 'the line itself states nothing')
   assert.match(nowhereLine(many)!, /9\.5 m; and 3 more\.$/)
 })
 
