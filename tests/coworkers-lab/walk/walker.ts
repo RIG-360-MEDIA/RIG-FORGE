@@ -112,6 +112,12 @@ export class Stage {
   sure(page = this.page): void { page.once('dialog', (d) => void d.accept()) }
 }
 
+/**
+ * The box with these exact words in front of it. A label around a box also holds what is written in it, or all choices of
+ * a list, so asking for the label word for word would miss a box that is not empty.
+ */
+export const field = (inside: Page | Locator, name: string): Locator => inside.locator(`xpath=.//label[normalize-space(text()[1])="${name}"]//*[self::input or self::select or self::textarea]`).or(inside.getByLabel(name, { exact: true })).first()
+
 const short = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\u001b\[\d+m/g, '').split('\n').filter((l) => l.trim() !== '').slice(0, 6).join(' | ').slice(0, 700)
 
 async function walkScene(app: WalkApp, code: PageCode, scene: Scene, shots: string | null): Promise<{ stage: Stage; lines: LineResult[] }> {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import type { Page } from '@playwright/test'
 
 import { MENU } from './controls'
-import type { Scene, Stage } from './walker'
+import { field, type Scene, type Stage } from './walker'
 
 const file = (name: string, text: string | Buffer) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.isBuffer(text) ? text : Buffer.from(text) })
 /** Through the button, as a person does it. */
@@ -43,12 +43,15 @@ export const START: Scene = {
       assert.equal(await b.getAttribute('aria-pressed'), 'true')
     } },
     { n: 'A4', way: 'New job, under the greeting', act: 'Press an idea', must: 'Its words stand in the box, nothing is sent', go: async (s) => {
+      // On a first visit the three steps stand there instead; M4 looks at this button.
+      const first = s.part('Your first visit')
+      if (await first.count()) { await s.button('Not now', first).click(); await first.waitFor({ state: 'detached' }) }
       await s.page.getByRole('button', { name: /^Find the latest parking rules/ }).click()
       assert.match(await s.box.inputValue(), /^Find the latest parking rules/)
     } },
     { n: 'A5', way: 'New job, beside the box', act: 'Pick a project', must: 'The project is chosen', go: async (s) => { await s.page.getByLabel('Project').selectOption({ label: 'Lake House' }); assert.equal(await s.page.getByLabel('Project').inputValue(), s.id('lake')) } },
     { n: 'A6', way: 'New job, beside the box', act: 'Pick another AI model', must: 'It says where that model runs', go: async (s) => {
-      const box = s.page.getByLabel('AI model', { exact: true })
+      const box = field(s.page, 'AI model')
       await box.selectOption('second')
       assert.match(await box.locator('option:checked').innerText(), /Second model · stays inside RIG/)
     } },

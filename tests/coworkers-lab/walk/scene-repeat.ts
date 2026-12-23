@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 
 import type { Locator } from '@playwright/test'
 
-import type { Scene, Stage } from './walker'
+import { field, type Scene, type Stage } from './walker'
 
 const open = async (s: Stage): Promise<void> => { await s.open(); await s.button('Repeating jobs').click(); await s.page.getByRole('heading', { name: 'Repeating jobs' }).waitFor(); await s.button('New repeating job').waitFor() }
 const one = (s: Stage, goal: string): Locator => s.page.getByRole('listitem').filter({ has: s.page.getByRole('heading', { name: goal }) })
 interface Kept { status: string; rule: { every: string; days?: number[]; date?: number; on?: string; time: string }; needsComputer: boolean; coworkerId: string; modelId: string; projectId: string | null; id: string }
 const kept = async (s: Stage, goal: string): Promise<Kept | undefined> => (await s.q<Kept>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "goal" = $2`, s.firm, goal))[0]
-const set = (s: Stage, label: string, value: string): Promise<unknown> => s.page.getByLabel(label, { exact: true }).selectOption(value)
+const set = (s: Stage, label: string, value: string): Promise<unknown> => field(s.page, label).selectOption(value)
 
 export const REPEAT: Scene = {
   id: 'I', title: 'Repeating jobs', who: 'asha',
@@ -23,10 +23,10 @@ export const REPEAT: Scene = {
       await s.page.getByLabel('What should get done?').fill('List what is late at Ivy Court')
       await set(s, 'Who', 'w06')
       await set(s, 'AI model', 'second')
-      await s.page.getByLabel('Project', { exact: true }).selectOption({ label: 'Lake House' })
+      await field(s.page, 'Project').selectOption({ label: 'Lake House' })
       await set(s, 'How often', 'week')
       await s.button('Wed').click()
-      await s.page.getByLabel('Time', { exact: true }).fill('07:30')
+      await field(s.page, 'Time').fill('07:30')
       await s.page.getByRole('switch', { name: 'Needs my PC: wait until it is on' }).click()
       await s.button('Save').click()
       await one(s, 'List what is late at Ivy Court').getByText(/· next /).waitFor()
@@ -39,7 +39,7 @@ export const REPEAT: Scene = {
         await s.button('New repeating job').click()
         await s.page.getByLabel('What should get done?').fill(goal)
         await set(s, 'How often', every)
-        await s.page.getByLabel(label, { exact: true }).fill(value)
+        await field(s.page, label).fill(value)
         await s.button('Save').click()
         await one(s, goal).waitFor()
       }
@@ -58,7 +58,7 @@ export const REPEAT: Scene = {
       await open(s)
       await s.button('Change', one(s, 'Count Ivy Court once a month')).click()
       await s.page.getByLabel('What should get done?').fill('Count the doors of Ivy Court')
-      await s.page.getByLabel('Time', { exact: true }).fill('10:15')
+      await field(s.page, 'Time').fill('10:15')
       await s.page.getByLabel('Last day (may stay empty)').fill('2031-12-31')
       await s.button('Save').click()
       await one(s, 'Count the doors of Ivy Court').waitFor()
@@ -92,14 +92,14 @@ const change = async (s: Stage): Promise<void> => {
 }
 export const MATES: Scene = {
   id: 'J', title: 'A coworker of one’s own', who: 'asha',
-  plays: () => [{ key: 'Jasmine Street', answer: (a) => `I work as ${a.who === 'own' && /Always give the link/.test(a.all) ? 'you told me' : a.who}.` }],
+  plays: () => [{ key: 'Jasmine Street', answer: (a) => `I work ${a.who === 'own' && /Always give the link/.test(a.rules) ? 'as you told me' : `as ${a.who}`}.` }],
   lines: [
     { n: 'J1', way: 'The team at the left, "Make one"', act: 'Press "Cancel"', must: 'The page is as before', fresh: true, go: async (s) => { await s.open(); await s.button(/Make one$/).click(); await s.page.getByRole('heading', { name: 'New coworker' }).waitFor(); await s.button('Cancel').click(); await s.box.waitFor() } },
     { n: 'J2', way: 'The team at the left, "Make one"', act: 'Fill in its name, what it does, how it works and what it may use; press "Make it"', must: 'It stands in my team and in nobody else’s', fresh: true, go: async (s) => {
       await s.open()
       await s.button(/Make one$/).click()
-      await s.page.getByLabel('Name', { exact: true }).fill(NAME)
-      await s.page.getByLabel('What it does', { exact: true }).fill('Reads city notices')
+      await field(s.page, 'Name').fill(NAME)
+      await field(s.page, 'What it does').fill('Reads city notices')
       await s.page.getByLabel('How it should work').fill('Look at the notice page. Always give the link.')
       await s.page.getByRole('switch', { name: 'Bylaws' }).click()
       await s.button('Make it').click()
@@ -110,17 +110,17 @@ export const MATES: Scene = {
     } },
     { n: 'J3', way: 'My own coworker', act: 'Give it a job', must: 'It works by what I wrote', fresh: true, go: async (s) => {
       await s.begin('Is there a notice for Jasmine Street?', NAME)
-      await s.talk.getByText(/^I work as /).waitFor()
+      await s.talk.getByText('I work as you told me.').waitFor()
       const [m] = await s.q<{ n: number }>(`SELECT count(*)::int AS "n" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "coworkerId" LIKE 'own-%'`, s.firm)
       assert.equal(m!.n, 1)
     } },
-    { n: 'J4', way: 'My own coworker, "Change"', act: 'Write what it does anew, press "Save"', must: 'The new words stand under its name', fresh: true, go: async (s) => { await change(s); await s.page.getByLabel('What it does', { exact: true }).fill('Reads notices about fees'); await s.button('Save').click(); await s.page.getByText('Reads notices about fees').first().waitFor() } },
+    { n: 'J4', way: 'My own coworker, "Change"', act: 'Write what it does anew, press "Save"', must: 'The new words stand under its name', fresh: true, go: async (s) => { await change(s); await field(s.page, 'What it does').fill('Reads notices about fees'); await s.button('Save').click(); await s.page.getByText('Reads notices about fees').first().waitFor() } },
     { n: 'J5', needs: 'MateVersions.tsx', way: 'My own coworker, "Earlier versions"', act: 'Open an old one and press "Put this one back"', must: 'It is as it was before the change', fresh: true, go: async (s) => {
       await change(s)
       await s.page.locator('summary').filter({ hasText: 'Earlier versions' }).click()
       await s.page.locator('summary').filter({ hasText: 'the oldest one kept' }).click()
       await s.button('Put this one back').click()
-      await s.until('the old words are back', async () => (await s.page.getByLabel('What it does', { exact: true }).inputValue()) === 'Reads city notices')
+      await s.until('the old words are back', async () => (await field(s.page, 'What it does').inputValue()) === 'Reads city notices')
     } },
     { n: 'J6', way: 'My own coworker, "Change"', act: 'Press "Remove" and say yes', must: 'It has left the team, its jobs stay', fresh: true, go: async (s) => {
       await change(s)

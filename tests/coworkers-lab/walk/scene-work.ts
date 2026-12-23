@@ -61,7 +61,7 @@ export const WORK: Scene = {
     { key: 'Beech Yard', answer: async (a) => {
       if (/Keep going|Go on[.,]/.test(a.all)) return 'There are 12 windows.'
       if (a.did('math.sum') === 0) return { use: [['math.sum', { sums: ['3 * 4'] }]] }
-      await a.held('b-windows')
+      await a.held(/once more/.test(a.all) ? 'b-more' : /again/.test(a.all) ? 'b-again' : 'b-windows')
       return 'There are 12 windows.'
     } },
   ],
@@ -237,7 +237,9 @@ export const WORK: Scene = {
       await s.talk.locator('summary').first().waitFor()
       await s.button('Stop').click()
       await s.button('Keep going').click()
-      await s.talk.getByText('There are 12 windows.').waitFor()
+      // Stopped and sent on within a second: the same run goes on, so the model may answer now.
+      s.app.model.release('b-again')
+      await s.talk.getByText('There are 12 windows.').first().waitFor()
     } },
     { n: 'B27', needs: 'JobTitle.tsx', way: 'The title on top of a talk', act: 'Press it, write another, press Enter', must: 'The talk and the list at the left have the new title', fresh: true, go: async (s) => {
       await at(s, 'Birch Court')
@@ -264,7 +266,8 @@ export const WORK: Scene = {
       await s.open(s.page, `?job=${(await s.job('once more')).id}`)
       await s.part('It stopped').getByText('This needs more time').waitFor()
       await s.button('Carry on').click()
-      await s.talk.getByText('There are 12 windows.').waitFor()
+      s.app.model.release('b-more')
+      await s.talk.getByText('There are 12 windows.').first().waitFor()
     } },
     { n: 'B24', until: 'Ended.tsx', way: 'A job that stopped, the box', act: 'Write "Go on, please"', must: 'It goes on from there and comes to its end', go: async (s) => { await write(s, 'Go on, please'); await s.talk.getByText('There are 12 windows.').waitFor() } },
   ],

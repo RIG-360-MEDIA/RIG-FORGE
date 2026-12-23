@@ -15,7 +15,9 @@ export interface Asked {
   last: string
   /** Everything it was told, without the rules. */
   all: string
-  /** How often it has used a tool so far, by name: `chats.send`. */
+  /** The rules it works by. */
+  rules: string
+  /** How often it has used a tool so far, by name: `chats.send`. What was put aside because the person wrote first was not used. */
   did: (tool: string) => number
   /** The id of the last step it made with this tool, as it would name it for a proof. */
   step: (tool: string) => string
@@ -37,7 +39,7 @@ export interface Play {
 }
 
 interface Call { id: string; function: { name: string; arguments: string } }
-interface Message { role: string; content: string | null | Array<{ type: string; text?: string }>; tool_calls?: Call[] }
+interface Message { role: string; content: string | null | Array<{ type: string; text?: string }>; tool_calls?: Call[]; tool_call_id?: string }
 interface Wire { messages: Message[]; tools?: Array<{ function: { name: string; parameters?: unknown } }> }
 
 const wordsOf = (m: Message): string => (typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((p) => p.text ?? '').join('\n') : '')
@@ -53,6 +55,7 @@ export class ModelPlace {
   private readonly plays: Play[] = []
   private readonly gates = new Map<string, { done: Promise<void>; open: () => void }>()
   private calls = 0
+  private readonly told = new Set<string>()
   get url(): string { return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}` }
 
   add(plays: readonly Play[]): void {
@@ -95,16 +98,21 @@ export class ModelPlace {
       if (all.includes(LOOK_RULES.slice(0, 60))) return say(JSON.stringify(play?.look ?? { fit: 'fits', why: '' }))
       if (all.includes(LIMIT_RULES.slice(0, 60))) { const l = (play?.limits ?? []).filter((x) => all.includes(x)); return say(l.length > 0 ? l.map((x) => `- ${x}`).join('\n') : 'none') }
       if (all.includes(FOLD_RULES.slice(0, 60))) return say('What was asked:\nsee above\nDone so far:\nsee the record\nFacts to keep:\nsee the record\nStill open:\nthe rest')
+      if (all.startsWith('Write a title for a piece of work')) return say(play ? `Work at ${play.key}` : 'New work')
       if (/question beside a job/.test(all)) return say(play?.beside ?? 'I do not know yet.')
       return say(play?.toHelper ?? 'I do not know.')
     }
     const tools = new Map(ask.tools.map((t) => [t.function.name, JSON.stringify(t.function.parameters ?? {})]))
     if (last.startsWith('Before this goes to the person, check it once') && tools.has('job__finish')) return use([['job__finish', { state: 'done' }]])
+    // A script that asks for something in the wrong shape would only make a line fail far away from here.
+    const wrong = ask.messages.findLast((m) => m.role === 'tool' && /The details do not fit \(/.test(wordsOf(m)))
+    if (wrong && play && !this.told.has(play.key)) { this.told.add(play.key); this.troubles.push(`${play.key}: ${wordsOf(wrong).slice(0, 300)}`) }
     if (!play) { this.troubles.push(`no script for: ${all.slice(-300)}`); return say('I have no script for this.') }
     const system = wordsOf(ask.messages[0]!)
-    const calls = ask.messages.flatMap((m) => m.tool_calls ?? [])
+    const aside = new Set(ask.messages.filter((m) => m.role === 'tool' && wordsOf(m).startsWith('Not done: the person wrote something new first')).map((m) => m.tool_call_id))
+    const calls = ask.messages.flatMap((m) => m.tool_calls ?? []).filter((c) => !aside.has(c.id))
     const r = await play.answer({
-      who: COWORKERS.find((c) => system.includes(c.instructions.slice(0, 80)))?.id ?? 'own', last, all: ask.messages.slice(1).map(wordsOf).join('\n'),
+      who: COWORKERS.find((c) => system.includes(c.instructions.slice(0, 80)))?.id ?? 'own', rules: system, last, all: ask.messages.slice(1).map(wordsOf).join('\n'),
       did: (tool) => calls.filter((c) => c.function.name === toModel(tool)).length, step: (tool) => calls.findLast((c) => c.function.name === toModel(tool))?.id ?? '', held: (name) => this.gate(name).done,
     })
     if (typeof r === 'string') return say(r)

@@ -26,7 +26,7 @@ export const ASK: Scene = {
       if (a.did('plan.tick') === 0) return { use: [['plan.tick', { step: 1, state: 'done', note: '1.2 m' }], ['plan.tick', { step: 2, state: 'done' }]] }
       return 'The stairs are wide enough.'
     } },
-    { key: 'Dewberry', answer: (a) => (a.did('person.ask') === 0 ? { use: [['person.ask', { questions: [{ question: 'Is this the right side?', show: 'f1', choices: [{ choice: 'Yes, this one', show: 'f2:1-2' }, 'No'] }] }]] } : 'Then I know the side.') },
+    { key: 'Dewberry', answer: (a) => (a.did('files.read') === 0 ? { use: [['files.read', { file: 'f2', from: 0 }]] } : a.did('person.ask') === 0 ? { use: [['person.ask', { questions: [{ question: 'Is this the right side?', show: 'f1', choices: [{ choice: 'Yes, this one', show: 'f2:1-2' }, 'No'] }] }]] } : 'Then I know the side.') },
     { key: 'Dahlia', answer: (a) => (a.did('person.ask') === 0 ? { use: [['person.ask', { questions: [{ question: 'Which gate?', choices: ['North', 'South'] }] }]] } : 'Then I know the gate.') },
   ],
   lines: [

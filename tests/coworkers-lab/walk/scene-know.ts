@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import type { Locator, Page } from '@playwright/test'
 
 import { keepShown } from '../../../lib/coworkers/shown'
-import type { Scene, Stage } from './walker'
+import { field, type Scene, type Stage } from './walker'
 
 const row = (page: Page, name: string): Locator => page.locator('li,article').filter({ has: page.getByRole('heading', { name, exact: true }) }).last()
 const view = async (s: Stage, name: string, page = s.page): Promise<void> => { await s.open(page); await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click(); await page.getByRole('heading', { name, exact: true }).waitFor() }
@@ -26,18 +26,18 @@ export const KNOW: Scene = {
     { n: 'G3', way: 'What they know, a note a coworker suggests', act: 'Press "Throw away"', must: 'It is gone and no coworker ever reads it', go: async (s) => { await s.button('Throw away', row(s.page, 'Wrong guess')).click(); await row(s.page, 'Wrong guess').waitFor({ state: 'detached' }); assert.equal(await kept(s, 'Wrong guess'), null) } },
     { n: 'G4', way: 'What they know, "Add a note"', act: 'Press "Cancel" first, then write one and save it', must: 'Only the saved one is there', go: async (s) => {
       await s.button('Add a note').click()
-      await s.page.getByLabel('Name', { exact: true }).fill('Not this')
+      await field(s.page, 'Name').fill('Not this')
       await s.button('Cancel').click()
       await s.button('Add a note').click()
-      await s.page.getByLabel('Name', { exact: true }).fill('Letters')
-      await s.page.getByLabel('Note', { exact: true }).fill('Sign as A. Sharma')
+      await field(s.page, 'Name').fill('Letters')
+      await field(s.page, 'Note').fill('Sign as A. Sharma')
       await s.button('Save').click()
       await row(s.page, 'Letters').getByText('Sign as A. Sharma').waitFor()
       assert.deepEqual([await kept(s, 'Not this'), await kept(s, 'Letters')], [null, 'Sign as A. Sharma'])
     } },
     { n: 'G5', way: 'What they know, a note', act: 'Press "Change", write it anew, save', must: 'The new words stand there', go: async (s) => {
       await s.button('Change', row(s.page, 'Letters')).click()
-      await s.page.getByLabel('Note', { exact: true }).fill('Sign as Asha S.')
+      await field(s.page, 'Note').fill('Sign as Asha S.')
       await s.button('Save').click()
       await row(s.page, 'Letters').getByText('Sign as Asha S.').waitFor()
     } },
@@ -55,9 +55,9 @@ export const KNOW: Scene = {
       await view(s, 'What they know')
       await tab(s.page, 'Projects')
       await s.button('Add a note').click()
-      await s.page.getByLabel('Project', { exact: true }).selectOption({ label: 'Lake House' })
-      await s.page.getByLabel('Name', { exact: true }).fill('Gate code')
-      await s.page.getByLabel('Note', { exact: true }).fill('Ask at the east gate')
+      await field(s.page, 'Project').selectOption({ label: 'Lake House' })
+      await field(s.page, 'Name').fill('Gate code')
+      await field(s.page, 'Note').fill('Ask at the east gate')
       await s.button('Save').click()
       await row(s.page, 'Gate code').getByText(/Lake House/).waitFor()
       const boss = await s.as('boss')
@@ -114,9 +114,9 @@ export const SKILLS: Scene = {
       await s.button('Write a skill').click()
       await s.button('Cancel').click()
       await s.button('Write a skill').click()
-      await s.page.getByLabel('Name', { exact: true }).fill('Issue drawings')
+      await field(s.page, 'Name').fill('Issue drawings')
       await s.page.getByLabel('When to use it').fill('Drawings are ready to go to site')
-      await s.page.getByLabel('Steps', { exact: true }).fill('1. Check every revision.\n2. Ask me before sending.')
+      await field(s.page, 'Steps').fill('1. Check every revision.\n2. Ask me before sending.')
       await s.page.getByRole('switch', { name: /Share with my company/ }).click()
       await s.button('Save').click()
       await s.page.getByText('Sent to your admin.').waitFor()
@@ -132,7 +132,7 @@ export const SKILLS: Scene = {
       await view(s, 'Skills')
       const [pick] = await Promise.all([s.page.waitForEvent('filechooser'), s.button('Bring in a file').click()])
       await pick.setFiles({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from('---\nname: Weekly round\ndescription: The weekly round is due\n---\n1. Walk through all floors.\n') })
-      assert.match(await s.page.getByLabel('Steps', { exact: true }).inputValue(), /Walk through all floors/)
+      assert.match(await field(s.page, 'Steps').inputValue(), /Walk through all floors/)
       await s.button('Save').click()
       await s.until('it is mine', async () => (await s.q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "organizationId" = $1 AND "kind" = 'skill' AND "status" = 'kept' AND "text" LIKE '%Walk through all floors%'`, s.firm)).length === 1)
     } },
@@ -148,7 +148,7 @@ export const SKILLS: Scene = {
     { n: 'H8', way: 'Skills, one of mine', act: 'Press "Change", save it, then "Undo last change"', must: 'First the new steps, then the old ones again', fresh: true, go: async (s) => {
       await view(s, 'Skills')
       await s.button('Change', row(s.page, 'Site notes')).click()
-      await s.page.getByLabel('Steps', { exact: true }).fill('1. Only the date.')
+      await field(s.page, 'Steps').fill('1. Only the date.')
       await s.button('Save').click()
       await s.until('the new steps count', async () => (await kept(s, 'Site notes')) === '1. Only the date.')
       await s.button('Undo last change', row(s.page, 'Site notes')).click()

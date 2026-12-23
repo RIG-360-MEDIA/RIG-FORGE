@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 import type { Page } from '@playwright/test'
 
-import type { Scene, Stage } from './walker'
+import { field, type Scene, type Stage } from './walker'
 
 const open = async (s: Stage, name: string, page = s.page): Promise<void> => {
   await s.open(page)
@@ -19,7 +19,7 @@ export const SETTINGS: Scene = {
   plays: (key) => {
     const f = `w-${key.toLowerCase()}`
     return [
-      { key: 'Kauri One', answer: (a) => (a.did('math.sum') < 54 ? { use: sums(a.did('math.sum') / 6) } : a.did('tasks.create') === 0 ? { use: [['tasks.create', { project: { id: `${f}-lake`, name: 'Lake House' }, title: 'Count the Kauri doors', description: null, person: null, due: null, priority: null }]] } : 'All is counted.') },
+      { key: 'Kauri One', answer: (a) => (a.did('math.sum') < 54 ? { use: sums(a.did('math.sum') / 6) } : a.did('tasks.create') === 0 ? { use: [['tasks.create', { project: { id: `${f}-lake`, name: 'Lake House' }, title: 'Count the Kauri doors', description: '', person: null, due: null, priority: 'MEDIUM' }]] } : 'All is counted.') },
       { key: 'Kauri Two', answer: async (a) => { await a.held('k-note'); return 'Here is the note.' } },
       { key: 'Kauri Three', answer: async (a) => { await a.held('k-never'); return 'Too late.' } },
       { key: 'Kauri Four', answer: (a) => (a.did('chats.send') === 0 ? { use: [['chats.send', { to: { kind: 'person', id: `${f}-ravi`, name: 'Ravi' }, text: 'The Kauri gate is open.' }]] } : 'It went out.') },
@@ -119,7 +119,7 @@ export const SETTINGS: Scene = {
     { n: 'K13', way: 'Settings, "Rules"', act: 'Choose a thing, for whom and who must say yes; press "Use this rule"', must: 'It says first what this would have done before; then the rule stands there', fresh: true, go: async (s) => {
       await open(s, 'Rules')
       await s.page.getByLabel('When a coworker wants to').selectOption('chats.send')
-      await s.page.getByLabel('For', { exact: true }).selectOption({ label: 'Asha' })
+      await field(s.page, 'For').selectOption({ label: 'Asha' })
       await s.page.getByLabel('Who must say yes').selectOption({ label: 'Boss' })
       await s.page.getByText(/nothing to compare with|it would have asked/).waitFor()
       await s.button('Use this rule').click()
@@ -198,13 +198,13 @@ export const TOOLS: Scene = {
       await tools(s)
       await s.button('Add a tool').click()
       const p = s.page
-      await p.getByLabel('Kind', { exact: true }).selectOption('service')
-      await p.getByLabel('Name', { exact: true }).fill('Material prices')
-      await p.getByLabel('Address', { exact: true }).fill('https://prices.example')
+      await field(p, 'Kind').selectOption('service')
+      await field(p, 'Name').fill('Material prices')
+      await field(p, 'Address').fill('https://prices.example')
       await p.getByLabel('What to call this action').fill('order sample')
-      await p.getByLabel('What it does', { exact: true }).fill('Orders a sample of a material')
-      await p.getByLabel('Way', { exact: true }).selectOption('POST')
-      await p.getByLabel('Path', { exact: true }).fill('/samples')
+      await field(p, 'What it does').fill('Orders a sample of a material')
+      await field(p, 'Way').selectOption('POST')
+      await field(p, 'Path').fill('/samples')
       await p.getByLabel('What it needs').fill('name, city?')
       assert.equal(await p.getByLabel('How careful').inputValue(), 'S', 'something that writes is never "only looks"')
       await p.getByLabel('How careful').selectOption('X')
@@ -228,9 +228,9 @@ export const TOOLS: Scene = {
     { n: 'L4', way: 'Tools, "Add a tool", a tool server', act: 'Give a name and an address that does not answer, press "Add", then "Look again"', must: 'It says that it did not answer, and nothing is on', fresh: true, go: async (s) => {
       await tools(s)
       await s.button('Add a tool').click()
-      await s.page.getByLabel('Kind', { exact: true }).selectOption('mcp')
-      await s.page.getByLabel('Name', { exact: true }).fill('Price server')
-      await s.page.getByLabel('Address', { exact: true }).fill('https://prices.invalid/mcp')
+      await field(s.page, 'Kind').selectOption('mcp')
+      await field(s.page, 'Name').fill('Price server')
+      await field(s.page, 'Address').fill('https://prices.invalid/mcp')
       await s.button('Add').click()
       const t = tool(s, 'Price server')
       await t.getByText('It did not answer. Check the address.').waitFor({ timeout: 90_000 })
@@ -264,11 +264,11 @@ export const TOOLS: Scene = {
     { n: 'L7', way: 'Tools, "Add a tool", a social media account', act: 'Choose where, give the number and the key, press "Add"', must: 'It is added for that account', fresh: true, go: async (s) => {
       await tools(s)
       await s.button('Add a tool').click()
-      await s.page.getByLabel('Kind', { exact: true }).selectOption('social')
-      await s.page.getByLabel('Name', { exact: true }).fill('Our page')
-      await s.page.getByLabel('Where', { exact: true }).selectOption('instagram')
+      await field(s.page, 'Kind').selectOption('social')
+      await field(s.page, 'Name').fill('Our page')
+      await field(s.page, 'Where').selectOption('instagram')
       await s.page.getByLabel('Account number').fill('1234567')
-      await s.page.getByLabel('Key', { exact: true }).fill('pretend-key-7777')
+      await field(s.page, 'Key').fill('pretend-key-7777')
       await s.button('Add').click()
       await tool(s, 'Our page').waitFor()
       assert.match(JSON.stringify((await added(s, 'Our page'))!.settings), /instagram.*1234567|1234567.*instagram/)
