@@ -35,6 +35,8 @@ export function ownModel(env: Env = process.env, o: { againMs?: readonly number[
   const found = dgxModel(lines)
   if (!found.ok) throw new WrongSetting(`the model on the DGX cannot be asked, ${found.why}`)
   const m = found.model
+  // Its connector is always on this computer. Any other address would hand the key to somebody else.
+  if (!['127.0.0.1', '[::1]'].includes(new URL(m.address).hostname)) throw new WrongSetting('DGX_BASE_URL must be the connector on this computer, such as http://localhost:<port>/v1')
   const key = lines.DGX_API_KEY!.trim()
   keepSecret(key)
   const hours = m.settings.hours

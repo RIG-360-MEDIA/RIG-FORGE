@@ -18,7 +18,7 @@ export interface ExamResult {
   set: string
   settings: Record<string, string | number | boolean>
   gates: GateResult[]
-  /** The first gate that broke. The ones after it did not run. */
+  /** The first gate that broke. The ones after it did not run, unless that was asked for. */
   stoppedAt: string | null
   /** What a reader must know beside the numbers. */
   note?: string
@@ -50,7 +50,9 @@ export function sideBySide(r: ExamResult, last: Kept | null): string {
 }
 
 export function resultText(r: ExamResult, last: Kept | null): string {
-  const verdict = r.stoppedAt ? `BROKEN at the gate "${r.stoppedAt}". The gates after it did not run.` : r.whole ? 'PASSED, all gates.' : 'Only some gates were run, so this decides nothing.'
+  const broken = r.gates.filter((g) => !g.ok).map((g) => `"${g.id}"`)
+  const more = r.gates.at(-1)?.id !== r.stoppedAt
+  const verdict = r.stoppedAt ? (more ? `BROKEN at ${broken.join(', ')}. The gates after the first broken one were measured all the same, because that was asked for.` : `BROKEN at the gate "${r.stoppedAt}". The gates after it did not run.`) : r.whole ? 'PASSED, all gates.' : 'Only some gates were run, so this decides nothing.'
   return [
     `Exam of the AI coworkers, ${r.at}`, `commit ${r.commit}, program ${r.program}, worker: ${r.worker}, set: ${r.set}`, `settings: ${Object.entries(r.settings).map(([k, v]) => `${k} ${v}`).join(', ')}`, '', verdict, ...(r.note ? [r.note] : []), '',
     ...r.gates.map((g, i) => `${i + 1}. ${g.ok ? 'ok    ' : 'BROKEN'} ${g.title} (${g.seconds.toFixed(0)} s)\n${g.text.replace(/^/gm, '   ')}\n`), sideBySide(r, last), '',

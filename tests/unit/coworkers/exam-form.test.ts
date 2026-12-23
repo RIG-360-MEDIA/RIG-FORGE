@@ -82,6 +82,8 @@ test('the gates stop at the first that breaks, and one that breaks down counts a
   const hall = { say: () => {} } as unknown as Hall
   assert.deepEqual((await runGates([g('a', true), g('b', false), g('c', true)], hall)).stoppedAt, 'b')
   assert.deepEqual(ran, ['a', 'b'])
+  const all = await runGates([g('a', false), g('b', true), g('c', false)], hall, true)
+  assert.deepEqual([all.stoppedAt, all.gates.map((x) => x.id)], ['a', ['a', 'b', 'c']], 'measured all the same, and still broken')
   const r = await runGates([g('d', 'throws'), g('e', true)], hall)
   assert.deepEqual([r.stoppedAt, r.gates.length], ['d', 1])
   assert.equal((await runGates([g('f', true)], hall)).stoppedAt, null)

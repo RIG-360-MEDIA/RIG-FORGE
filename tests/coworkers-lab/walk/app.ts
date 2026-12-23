@@ -135,6 +135,10 @@ export class WalkApp {
     for (const at of ROUTES()) await page.context().request.get(`${this.origin}${at}`, { timeout: SLOW }).catch(() => null)
     this.took.clear()
     await page.goto(`${this.origin}/dashboard/coworkers`, { timeout: SLOW })
-    await page.getByRole('option', { name: /Main model/ }).first().waitFor({ state: 'attached', timeout: SLOW })
+    // A page that cannot be built never comes: say so at once, with the file.
+    const built = page.getByRole('option', { name: /Main model/ }).first().waitFor({ state: 'attached', timeout: SLOW })
+    let over = false
+    const broken = async (): Promise<void> => { while (!over) { const m = /⨯ (\.\/(?:components|app|lib)\/\S+)/.exec(this.log); if (m) throw new Error(`the page cannot be built, see ${m[1]!} in app-log.txt`); await new Promise((r) => { setTimeout(r, 1000).unref() }) } }
+    try { await Promise.race([built, broken()]) } finally { over = true }
   }
 }

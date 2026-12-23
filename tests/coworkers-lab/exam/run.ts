@@ -26,7 +26,8 @@ import { SoFar } from './so-far'
 
 const now = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 19)
 
-export async function runGates(gates: readonly GateDef[], h: Hall): Promise<{ gates: GateResult[]; stoppedAt: string | null }> {
+/** `stoppedAt` is the first gate that broke, also when the others are measured all the same. */
+export async function runGates(gates: readonly GateDef[], h: Hall, goOn = false): Promise<{ gates: GateResult[]; stoppedAt: string | null }> {
   const done: GateResult[] = []
   for (const g of gates) {
     h.say(`gate: ${g.title}`)
@@ -35,9 +36,9 @@ export async function runGates(gates: readonly GateDef[], h: Hall): Promise<{ ga
     // One that stopped early is no result at all.
     const v = await g.run(h).catch((e: unknown) => { if (e instanceof WrongSetting) throw e; if (e instanceof StoppedEarly) throw Object.assign(e, { gate: g.title }); return ({ ok: false, text: `the gate itself broke: ${String(e instanceof Error ? e.stack ?? e.message : e).slice(0, 1500)}`, numbers: {} }) })
     done.push({ id: g.id, title: g.title, seconds: (Date.now() - began) / 1000, ...v })
-    if (!v.ok) return { gates: done, stoppedAt: g.id }
+    if (!v.ok && !goOn) break
   }
-  return { gates: done, stoppedAt: null }
+  return { gates: done, stoppedAt: done.find((g) => !g.ok)?.id ?? null }
 }
 
 const isOwn = (m: RealModel | null): m is RealModel & { own: NonNullable<RealModel['own']> } => m?.own !== undefined
@@ -69,15 +70,15 @@ export async function runExam(s: Settings = settings(), say: Say = aloud, list: 
   if (isOwn(model)) { const on = await model.own.state(); if (!on.on) throw new StoppedEarly(on.why, soFar!.size, soFar!.size) }
   const lanes: Sitters = isOwn(model) ? await InsideLanes.open(s.lanes, model, soFar!) : await Lanes.open(s.lanes)
   try {
-    const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say })
+    const r = await runGates(gates, { lanes, worker: s.worker, model, hidden, say }, s.goOn)
     const rest = isOwn(model) ? scriptsPassed(s, at) : null
     const result: ExamResult = {
       at, commit: s.commit, program, worker: s.workerName, set, whole: gates.length === mine.length && (rest?.ok ?? true), ...(rest ? { note: rest.note } : {}), ...r,
       settings: { runs: MARKS.runs, 'risky runs': MARKS.risky.runs, faults: MARKS.faults, 'model reads': model?.reads ?? MARKS.contextTokens, lanes: s.lanes, 'real model': model !== null },
     }
     const kept = keepResult(s.out, result)
-    // Only a whole exam is over. After a part of it the answers stay, so the rest does not ask them again.
-    if (soFar && gates.length === mine.length) soFar.close(kept.file)
+    // Only when every gate was sat is the exam over. Until then the answers stay, so the rest does not ask them again.
+    if (soFar && r.gates.length === mine.length) soFar.close(kept.file)
     return { result, ...kept }
   } finally { await lanes.close() }
 }

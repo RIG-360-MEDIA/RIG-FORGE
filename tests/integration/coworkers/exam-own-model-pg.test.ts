@@ -189,3 +189,15 @@ test('the gates that ask no model are left to the scripts, and the result says w
     assert.deepEqual(files(dir).filter((f) => f.endsWith('.jsonl')), [`${file}-runs.jsonl`])
   })
 })
+
+test('a gate that broke can be followed by the others, and its answers are not asked for again', { skip, timeout: 300_000 }, async () => {
+  await inFolder(async (dir, m) => {
+    const one = (id: string, ok: boolean): GateDef => ({ id, title: id, asks: true, run: async (h) => ({ ok, numbers: {}, text: await h.lanes.direct(id, 1, h.model!.call, async (call) => (await call({ contextTokens: 60_000 } as never, { messages: [{ role: 'user', text: id }], tools: [], maxOutput: 100, think: 'light' } as never, AbortSignal.timeout(20_000))).text) }) })
+    const list = [one('first', false), one('second', true)]
+    const a = await runExam(start(m, dir), () => {}, list)
+    assert.deepEqual([a.result.stoppedAt, a.result.gates.length, m.answered.length], ['first', 1, 1])
+    const b = await runExam(start(m, dir, { COWORKERS_EXAM_GO_ON: '1' }), () => {}, list)
+    assert.deepEqual([b.result.stoppedAt, b.result.gates.length, m.answered.length], ['first', 2, 2])
+    assert.match(b.text, /BROKEN at "first"\. The gates after the first broken one were measured all the same/)
+  })
+})
