@@ -21,7 +21,7 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
     return { text: readable(row.result), rest: { label: LABELS[row.label] ?? 'private', outsideText: row.outside } }
   }
   return [{
-    id: 'results', name: 'Earlier results',
+    id: 'results', name: 'Earlier results', about: 'read an earlier long result again',
     actions: {
       read: defineAction({
         returns: all({ text: T, from: N, next: maybe(N), size: N }),

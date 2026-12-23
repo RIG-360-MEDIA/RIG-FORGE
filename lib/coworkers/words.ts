@@ -117,6 +117,8 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/not-a-|another-kind-of-file|a-picture-has-no-text|unreadable/, 'Use another tool for this kind of file, or say that it cannot be read.'],
   [/brackets?|the-sum|cannot-read-the-sum/, 'Write the sum again, with numbers and + - * / ( ) only.'],
   [/not-allowed|no-access|does-not-allow/, 'You have no access to this. Do not try another way in. Say so to the person.'],
+  [/^do-it-yourself/, 'Open the tools with tools__open and do it, or give another reason if there is one.'],
+  [/-at-work/, 'Wait for a result first. Then ask again, or do this part yourself.'],
   [/helpers?|not enough steps|this job has ended/, 'Do this part yourself, or leave it out and say so.'],
 ]
 export const nextMove = (why: string): string => NEXT.find(([w]) => w.test(why))?.[1] ?? 'Change something before you try again, or go on without it and say so.'

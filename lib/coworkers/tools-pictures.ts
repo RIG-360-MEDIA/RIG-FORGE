@@ -18,7 +18,7 @@ export interface PictureToolsConfig { db: CoworkerDb; look: (ctx: ToolContext, a
 
 export function pictureTools(cfg: PictureToolsConfig): ToolDef[] {
   return [{
-    id: 'pictures', name: 'Pictures',
+    id: 'pictures', name: 'Pictures', about: 'look at a picture or the screen',
     actions: {
       look: defineAction({
         returns: all({ seen: T }),

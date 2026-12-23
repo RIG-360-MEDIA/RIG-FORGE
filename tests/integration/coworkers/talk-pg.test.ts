@@ -267,7 +267,7 @@ test('Stop by the person takes a question with it', { skip }, async () => {
 })
 
 test('many helpers with questions and four workers at once: each gets its own answer, once', { skip }, async () => {
-  const names = ['w04', 'w05', 'w06', 'w07']
+  const names = ['w04', 'w05', 'w06']
   const w = await world(async (h) => {
     await new Promise((r) => setTimeout(r, Math.random() * 15))
     if (names.includes(h.coworker)) return h.turn <= 2 ? [['team.question', { question: `${h.coworker} asks ${h.turn}`, myGuess: 'g' }]] : `${h.coworker} got ${(h.all.match(new RegExp(`for ${h.coworker} asks [12]`, 'g')) ?? []).join(' and ')}`
@@ -279,8 +279,8 @@ test('many helpers with questions and four workers at once: each gets its own an
   for (let round = 0; round < 40 && (await job(jobId)).status !== 'done'; round++) { await Promise.all(rs.map((r) => w.drain(r))); await w.main.wakeLost('firm-a') }
   assert.equal((await job(jobId)).answer, 'end')
   for (const k of await kids(jobId)) assert.equal(k.answer, `${k.coworkerId} got for ${k.coworkerId} asks 1 and for ${k.coworkerId} asks 2`)
-  assert.equal((await questions()).length, 8)
-  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "action" = 'answer' AND "status" = 'done'`, jobId)).length, 8)
+  assert.equal((await questions()).length, 6)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "jobId" = $1 AND "action" = 'answer' AND "status" = 'done'`, jobId)).length, 6)
   assert.deepEqual(w.drifted, [])
 })
 
@@ -300,4 +300,41 @@ test('the look-ups behind the waiting: an open question lets the leader go on, a
   assert.deepEqual([await open(5), await open(4), await open(6)], [0, 0, 1], 'only at a place the talk has not passed')
   await t.q(`UPDATE "CoworkerAction" SET "status" = 'cancelled' WHERE "id" = $1`, (await questions())[0]!.id)
   assert.equal(await canGoOn(), false, 'a question that was taken back does not keep it awake')
+})
+
+test('helpers have limits: three at a time, four for one request, a new message gives four more, and never for tools the leader has', { skip }, async () => {
+  const ask = (n: number, why = 'much-reading'): [string, unknown] => ['team.ask', { coworker: 'w04', task: `part ${n}`, why }]
+  const w = await world((h) => {
+    if (h.coworker === 'w04') return `done ${h.goal}`
+    if (h.turn === 1) return [ask(1), ask(2), ask(3), ask(4)]
+    if (h.turn === 2) return [ask(4)]
+    if (h.turn === 3) return [ask(5)]
+    if (h.turn === 4) return [ask(6, 'its-own-tools')]
+    if (/one more thing/.test(h.last)) return [ask(7)]
+    return 'end'
+  }, { hasMore: () => false })
+  const { jobId } = await w.job()
+  await w.drain()
+  const said = (turn: number): string => w.heard.find((h) => h.coworker === 'w03' && h.turn === turn)!.last
+  assert.match(said(2), /It did not work \(3-at-work[^]*Wait for a result first/)
+  assert.match(said(3), /done part 4/)
+  assert.match(said(4), /too many helpers[^]*Do this part yourself/)
+  assert.match(said(5), /do-it-yourself: you can open every tool that coworker has[^]*tools__open/)
+  assert.deepEqual((await kids(jobId)).map((k) => k.answer), ['done part 1', 'done part 2', 'done part 3', 'done part 4'])
+  assert.equal((await say(t.db, asha, jobId, 'one more thing', new Date(w.s.clock.ms))).ok, true)
+  await w.drain()
+  assert.equal((await kids(jobId)).length, 5)
+})
+
+test('a big model may see more tools at once: the number stands in the model list, and a job sees only what it opened', { skip }, async () => {
+  const see = async (settings: string): Promise<number[]> => {
+    const w = await world((h) => (h.turn === 1 ? [['tools.open', { group: 'odd' }]] : 'end'), { first: ['web.search'] })
+    await t.q(`UPDATE "CoworkerModel" SET "settings" = $1::jsonb WHERE "id" = 'qwen'`, settings)
+    const { jobId } = await w.job()
+    await w.drain()
+    assert.equal((await job(jobId)).status, 'done')
+    return w.heard.map((h) => h.tools!.length)
+  }
+  assert.deepEqual(await see('{}'), [13, 13], 'thirteen tools fit, so nothing is put away')
+  assert.deepEqual(await see('{"tools":10}'), [3, 5])
 })

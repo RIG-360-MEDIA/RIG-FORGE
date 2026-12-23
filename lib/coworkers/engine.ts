@@ -14,6 +14,7 @@ import type { Think } from './model-settings'
 import { impossibleSteps, openSteps, planAfter, planNote, type Plan } from './plan'
 import { parseArgs, shapeArgs, tidyReply } from './repair'
 import { ASK_FROM, LIMIT_RULES, limitsIn, quotedLimits, tidy, withMore } from './limits'
+import { OPEN_TOOL, ToolShelf, type Shelf } from './tool-shelf'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
 import { askedNote, closingCheck, DEFAULT_ROOM, describe, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, HOUSE_RULES, HOW_TO_WORK, isPromise, isRecord, lastWordsAsk, ownLastWords, partEnd, personsWords, readable, REASONS, shownFor, sortedJson, stamp, toModelName, helperAsks, stillWorking, youAnswered } from './words'
@@ -45,6 +46,7 @@ export interface EngineInput {
   /** When the person asked. "Tomorrow" is counted from here. */
   askedAt?: Date
   tools: readonly EngineTool[]
+  shelf?: Shelf
   /** What the job's model can read at once. Fixed for the whole job. */
   contextTokens?: number
   maxTurns?: number
@@ -98,6 +100,9 @@ const LEAST_ROOM = 2_500
 /** The time is told again when this much has passed since it was last told. */
 const TELL_TIME_AFTER_MS = 60 * 60_000
 
+/** Opens a group of tools that is put away. It only changes what is shown, so it never goes to the gate. */
+const OPEN = toModelName(OPEN_TOOL)
+
 /** Two places in every turn where the person is heard: before the model is asked, and before its next actions run. */
 const before = (turn: number): number => turn * 2
 const between = (turn: number): number => turn * 2 + 1
@@ -113,11 +118,13 @@ export const runEngine = (input: EngineInput, doors: EngineDoors): Promise<Engin
 
 class Run {
   private readonly byName: ReadonlyMap<string, EngineTool>
-  private readonly tools: Array<{ name: string; description: string; parameters: Record<string, unknown> }>
+  private readonly shelf: ToolShelf<EngineTool>
+  private readonly opener: ReturnType<ToolShelf<EngineTool>['opener']>
+  private readonly finish: ReturnType<typeof finishTool>
+  /** Every name it may call, also of tools that are put away: a stored answer must be read the same way each time. */
   private readonly names: string[]
   private readonly head: Line[]
   private readonly most: number
-  private readonly fixed: number
   /** How far the model's own count is from our guess. Learned from its answers, which are stored, so a second run learns the same. */
   private scale = 1
   private readonly answerRoom: number
@@ -157,9 +164,10 @@ class Run {
 
   constructor(private readonly input: EngineInput, private readonly doors: EngineDoors) {
     this.byName = new Map(input.tools.map((t) => [toModelName(t.gateName), t]))
-    const own = [...this.byName].map(([name, t]) => ({ name, description: t.description, parameters: t.parameters }))
-    this.tools = own.length > 0 ? [...own, finishTool(input.give ?? [], input.from === 'coworker')] : []
-    this.names = this.tools.map((t) => t.name)
+    this.shelf = new ToolShelf(input.tools, input.shelf)
+    this.opener = this.shelf.opener(toModelName)
+    this.finish = finishTool(input.give ?? [], input.from === 'coworker')
+    this.names = input.tools.length > 0 ? [...this.byName.keys(), this.finish.name, OPEN] : []
     this.canRead = this.byName.has('results__read')
     this.left = input.maxTurns ?? MAX_TURNS
     this.told = input.askedAt?.getTime() ?? 0
@@ -169,7 +177,7 @@ class Run {
     this.limits = [...(input.brought?.limits ?? [])]
     this.cover.give([...(input.files ?? []), ...(input.brought?.files ?? []), ...pagesIn(input.goal)])
     this.head = [
-      { m: { role: 'system', text: [HOUSE_RULES, ...(own.length > 0 ? [HOW_TO_WORK] : []), input.instructions].join('\n\n') } },
+      { m: { role: 'system', text: [HOUSE_RULES, ...(input.tools.length > 0 ? [HOW_TO_WORK] : []), input.instructions].join('\n\n') } },
       { m: { role: 'user', text: goal } },
       ...(input.brought?.said.length ? [{ m: { role: 'user' as const, text: personsWords(input.brought.said) } }] : []),
     ]
@@ -177,9 +185,16 @@ class Run {
     this.answerRoom = Math.min(MAX_ANSWER, Math.floor(context / 5))
     this.shown = shownFor(context)
     this.most = roomFor(context, this.answerRoom)
-    this.fixed = talkSize(this.head) + tokensOf(JSON.stringify(this.tools))
     this.given = this.head.map((l) => l.m.text)
   }
+
+  /** What the model sees now. New ones come at the end. */
+  private get tools(): Array<{ name: string; description: string; parameters: Record<string, unknown> }> {
+    if (this.input.tools.length === 0) return []
+    const own = this.shelf.shown.map((t) => ({ name: toModelName(t.gateName), description: t.description, parameters: t.parameters }))
+    return [this.finish, ...(this.opener ? [this.opener] : []), ...own]
+  }
+  private get fixed(): number { return talkSize(this.head) + tokensOf(JSON.stringify(this.tools)) }
 
   private get room(): Room { return { most: Math.floor(this.most / this.scale), fixed: this.fixed + tokensOf(this.note()) } }
 
@@ -254,6 +269,7 @@ class Run {
   private push(...lines: Line[]): void {
     this.lines = [...this.lines, ...lines]
     for (const l of lines) if (l.m.role !== 'assistant') this.given.push(l.m.text)
+    if (lines.some((l) => l.m.role !== 'assistant' && l.m.text.includes('results__'))) this.shelf.need('results.read', 'results.find')
   }
   private forge = (text: string): void => this.push({ m: { role: 'user', text } })
   private own = (text: string, thought?: string): void => this.push({ m: { role: 'assistant', text: text || '(nothing)', ...(thought ? { thought } : {}) } })
@@ -461,7 +477,9 @@ class Run {
     const noted = (text: string): StepOut => ({ line: line(text), note: () => this.watch.note(call.name, call.args, text, false) })
     if (call.name === FINISH_TOOL.name) return { line: line('Not yet: read the results of your other calls first, then finish on its own.') }
     const tool = this.byName.get(call.name)
-    if (!tool) return noted(`There is no tool called "${call.name.slice(0, 80)}". Tools: ${this.names.join(', ')}`)
+    if (call.name === OPEN) return noted(this.openGroup(call))
+    if (!tool) return noted(`There is no tool called "${call.name.slice(0, 80)}". Tools: ${this.tools.map((t) => t.name).join(', ')}`)
+    this.shelf.use(tool)
     let args = parseArgs(call.args)
     if (args === undefined) return noted('The details were not valid JSON. Nothing was done. Try again with valid JSON.')
     const [toolId, action] = tool.gateName.split('.') as [string, string]
@@ -475,11 +493,23 @@ class Run {
     return this.outcome(call, tool, args, answer, notes)
   }
 
+  private openGroup(call: Call): string {
+    const args = parseArgs(call.args)
+    const id = isRecord(args) && typeof args.group === 'string' ? args.group.trim().replace(/[._].*$/, '') : ''
+    if (!this.opener) return 'You already see all your tools.'
+    const got = this.shelf.openGroup(id)
+    if (!got) return `There is no group "${id.slice(0, 40)}". Groups: ${[...this.shelf.groups.keys()].join(', ')}`
+    const names = got.now.map((t) => toModelName(t.gateName)).join(', ')
+    if (got.was) return `Already open: ${names}. Call the one you need.`
+    return `Open from your next step on: ${names}.${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}.` : ''}`
+  }
+
   private outcome(call: Call, tool: EngineTool, args: unknown, answer: GateAnswer, notes: readonly string[]): StepOut {
     const text = describe(answer, { step: call.id, gateName: tool.gateName, parameters: tool.parameters, canRead: this.canRead, shown: this.shown }) + (notes.length > 0 ? `\nNote: ${notes.join('; ')}.` : '')
     const about = sortedJson(args)
     const [toolId, action] = tool.gateName.split('.') as [string, string]
     const helper = HELP_TOOLS.includes(tool.gateName) && answer.status === 'done' ? String((answer.result as { jobId?: unknown }).jobId) : undefined
+    if (helper) this.shelf.need('team.again', 'team.stop')
     if (helper && isRecord(args)) this.helpers.set(helper, { coworker: String(args.coworker), task: middle(String(args.task ?? args.change), 160) })
     return {
       at: 'at' in answer ? answer.at : undefined,
@@ -488,7 +518,7 @@ class Run {
       note: () => {
         if (answer.status === 'done') this.count(tool, call.id, args, answer)
         this.steps.push({ step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: answer.status, about: middle(about, 160), why: 'why' in answer ? answer.why : null })
-        if (toolId === 'plan') { if (answer.status === 'done') this.plan = planAfter(this.plan, action, args); return null }
+        if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick') } return null }
         return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done')
       },
     }
@@ -573,7 +603,9 @@ class Run {
     const lines = putAway(this.lines, this.room, this.canRead)
     const some = lines.some((l, i) => l !== this.lines[i])
     this.lines = lines
+    if (some) this.shelf.need('results.read', 'results.find')
     if (!must && !mustFold(lines, this.room, some)) return null
+    this.shelf.need('results.read', 'results.find')
     const { older, keep } = split(this.lines, this.room, this.canRead)
     if (older.length === 0) { this.lines = keep; return null }
     const said = await this.doors.askModel(key, {

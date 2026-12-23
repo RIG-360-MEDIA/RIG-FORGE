@@ -21,7 +21,7 @@ const never = async (): Promise<never> => { throw new NotDoneError('only-the-per
 
 export function personTool(): ToolDef {
   return {
-    id: 'person', name: 'The person',
+    id: 'person', name: 'The person', about: 'ask the person',
     actions: {
       ask: defineAction({
         risk: 'D', waitsForAnswer: true, planFirst: 'open', args: askArgs,

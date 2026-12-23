@@ -54,7 +54,7 @@ export const newInPlan = (agreed: Plan | null, next: Plan): boolean => {
 
 export function planTool(db: CoworkerDb): ToolDef {
   return {
-    id: 'plan', name: 'Plan',
+    id: 'plan', name: 'Plan', about: 'the plan for this job',
     actions: {
       set: defineAction({
         returns: all({ noted: YES }),

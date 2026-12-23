@@ -16,6 +16,7 @@ import { startNotes } from './notes'
 import { appendRecord } from './record'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
+import type { Shelf } from './tool-shelf'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { asData, DEFAULT_ROOM, REASONS } from './words'
 
@@ -25,6 +26,8 @@ export interface CoworkerDef {
   id: string
   instructions: string
   tools: readonly EngineTool[]
+  /** What it sees at the start and what it can open. Without it, everything is shown. */
+  shelf?: Shelf
 }
 
 export interface RunnerConfig {
@@ -157,6 +160,7 @@ export class Runner {
     const who: TicketSubject = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, coworkerId: job.coworkerId, jobId: job.id }
     const input: EngineInput = {
       instructions: def.instructions, askedAt: job.createdAt, contextTokens: await this.room(job), tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'),
+      shelf: def.shelf && { ...def.shelf, start: await this.toolsAtOnce(job) },
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined,
       more: methodNote(job) + (await this.remembered(job)) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
@@ -170,6 +174,12 @@ export class Runner {
       questions: (turn, place, asked) => this.cfg.db.tx((q) => helperQuestions(q, job.organizationId, job.id, turn, place, asked)),
       tell: (place, text) => this.cfg.db.tx(async (q) => { await addMessage(q, job.organizationId, job.id, 'coworker', text, place, new Date(this.now())) }),
     })
+  }
+
+  /** How many tools its model can choose from well. A model without a number gets the careful one. */
+  private async toolsAtOnce(job: Job): Promise<number | undefined> {
+    const [m] = await this.cfg.db.tx((q) => q<{ n: number | null }>(`SELECT ("settings"->>'tools')::int AS n FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, job.organizationId, job.modelId ?? ''))
+    return m?.n ?? undefined
   }
 
   /** How much the job's model reads at once. Fixed at the first run: a second run must shorten the talk at the same places. */
