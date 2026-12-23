@@ -319,7 +319,8 @@ export class Notes {
       const use = this.kind === 'fact' && scopes.includes('me') && !(await memoryOn(q, who)) ? scopes.filter((s) => s !== 'me') : scopes
       const all = await q<NoteDb>(
         `SELECT n.* FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND ${which} AND n."scope" = ANY($3::text[]) AND (n."scope" <> 'project' OR n."projectId" = $4)
-         ORDER BY n."changedAt" DESC, n."id" LIMIT ${MOST_READ}`, who.orgId, who.userId, use, who.projectId)
+         AND (n."onlyFor" IS NULL OR $5::text IS NULL OR n."onlyFor" = (SELECT j."coworkerId" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $5))
+         ORDER BY n."changedAt" DESC, n."id" LIMIT ${MOST_READ}`, who.orgId, who.userId, use, who.projectId, who.jobId ?? null)
       const open = await withTheirApps(q, who, all)
       const rows = (await this.goesOut(q, who)) ? open.filter((n) => areaNow(n) !== 'personal') : open
       const byId = new Map(rows.map((n) => [n.id, n]))

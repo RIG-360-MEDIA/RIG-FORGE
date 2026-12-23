@@ -196,6 +196,10 @@ test('a rule for one coworker goes to that one only and stands beside the rule f
   assert.match(w02, /write short[^]*|full name/)
   assert.deepEqual([/write short/.test(w02), /full name/.test(w02), /letterhead/.test(w02)], [true, true, true])
   assert.deepEqual([/write short/.test(w03), /full name/.test(w03), /letterhead/.test(w03)], [true, false, false])
+  // Looked up by a coworker, it is only there for the one it is meant for. The person finds it always.
+  const [j02, j03] = [await x.run('Do it', { coworkerId: 'w02' }), await x.run('Do it', { coworkerId: 'w03' })]
+  const found = async (jobId?: string): Promise<number> => (await x.notes.search({ ...asha, projectId: null, jobId }, ['me'], 'sign full name')).filter((n) => /full name/.test(n.text)).length
+  assert.deepEqual([await found(j02), await found(j03), await found()], [1, 0, 1])
   const one = (await x.notes.list(asha)).find((n) => n.onlyFor === 'w02' && n.scope === 'me')!
   assert.match(one.topic, /^Tone \(only .+\)$/)
   await x.me(one.topic, 'Always sign with my short name', { always: true, onlyFor: 'w02' })

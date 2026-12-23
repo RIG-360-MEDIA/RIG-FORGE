@@ -211,3 +211,35 @@ test('the worker does it by itself, after the wiping and the cards', { skip }, a
   assert.deepEqual(await x.have(), ['Letter language: Always write letters in Hindi'])
   assert.equal((await t.q(`SELECT 1 FROM "CoworkerJobCard"`)).length, 1, 'no card for the small job itself')
 })
+
+test('what the person had to say a second time is counted and goes first, once for each talk (PJ11, C18)', { skip }, async () => {
+  const facts: Fact[] = [HINDI, { topic: 'Sheet size', fact: 'Our sheets are A2', quote: 'our sheets are A2' }]
+  const x = await world((second) => (second ? [] : facts))
+  const words = 'Please always write my letters in Hindi, and our sheets are A2'
+  const first = await x.talk(words)
+  x.later()
+  assert.equal(await x.learn(), 2)
+  const both = async () => Object.fromEntries((await x.notes.list(asha)).map((n) => [n.topic, [n.said, n.always]]))
+  assert.deepEqual(await both(), { 'Letter language': [1, true], 'Sheet size': [1, false] })
+  await x.notes.setAlways(asha, (await x.notes.list(asha)).find((n) => n.topic === 'Letter language')!.id, false)
+  // Said again in the same talk: the coworker heard it there already.
+  await say(t.db, asha, first.jobId, words, new Date(x.w.s.clock.ms))
+  await x.w.drain()
+  x.later()
+  await x.learn()
+  assert.deepEqual(await both(), { 'Letter language': [1, false], 'Sheet size': [1, false] })
+  await x.talk(words)
+  x.later()
+  assert.equal(await x.learn(), 0, 'nothing new is kept')
+  assert.deepEqual(await both(), { 'Letter language': [2, true], 'Sheet size': [2, false] }, 'a way of working goes to every job from now on')
+  await t.q(`DELETE FROM "CoworkerLearn"`)
+  x.later()
+  await x.learn()
+  await x.learn()
+  assert.deepEqual((await both())['Letter language'], [2, true], 'the same talk is not counted twice')
+  // It stands before rules that were said once.
+  await x.notes.write(asha, { scope: 'me', projectId: null, topic: 'Tone', text: 'Always write short' })
+  const j = await x.talk('Make a list')
+  const told = (await t.q<{ r: string }>(`SELECT "remembered" AS r FROM "CoworkerJob" WHERE "id" = $1`, j.jobId))[0]!.r
+  assert.ok(told.indexOf('Letter language') > 0 && told.indexOf('Letter language') < told.indexOf('Tone'), told)
+})
