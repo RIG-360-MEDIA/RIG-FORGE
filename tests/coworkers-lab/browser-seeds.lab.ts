@@ -92,7 +92,7 @@ async function run(seed: number, person: { orgId: string; userId: string }): Pro
   }
   let page = ''
   let text = ''
-  const things = (kind: 'button' | 'field'): Array<{ n: number; name: string }> => [...text.matchAll(kind === 'field' ? /\[(\d+) field\] ([^\n=|]+?) = / : /\[(\d+)(?: button)?\] ([^\n|[]+?)(?= ?(?:\n|$|\||\[))/g)].map((m) => ({ n: Number(m[1]), name: m[2]!.trim() }))
+  const things = (kind: 'button' | 'field'): Array<{ n: number; name: string }> => [...text.matchAll(kind === 'field' ? /\[(\d+) field\] ([^\n=|]+?) = /g : /\[(\d+)(?: button)?\] ([^\n|[]+?)(?= ?(?:\n|$|\||\[))/g)].map((m) => ({ n: Number(m[1]), name: m[2]!.trim() }))
   const place = (): string => {
     const host = `http://${d.one(['tender.localhost', 'tender.localhost', 'two.localhost'])}:${portal.port}`
     const kind = d.upTo(10)
