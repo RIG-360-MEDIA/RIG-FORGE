@@ -659,10 +659,17 @@ class Agent:
         parts = list({(id(p.source), p.words, frozenset(_figures(p.text)) or p.text): p for p in reversed(parts)}.values())[::-1]  # the same point twice is one
         held = proven(self.model, parts, task.question)
         parts = [replace(p, based_on=run.found.based_on.get(hits.index(p.source) + 1, ())) for p in [*held, *self._still_true(run, parts, held)]]
-        parts = self._once(parts) + self._untold(run, parts)
+        parts = [self._with_working(part) for part in self._once(parts)] + self._untold(run, parts)
         parts += [replace(run.found.quotes[n][0], based_on=run.found.based_on.get(n, ())) for n in dict.fromkeys(n for _, n in run.left_out(parts))][:4]
         still_open = [line.strip() for line in raw["open"] if line.strip() and _figures(line) <= _figures(task.said) and not LINK.search(line)]
         return Work(parts, self._short(raw["short"].strip(), parts, task), still_open, hits=hits, trail=run.trail, model_away=away and not parts)
+
+    @staticmethod
+    def _with_working(part: Part) -> Part:
+        """A worked-out figure shows how it came about, so that the reader can follow it without opening anything."""
+        if part.source.origin != "sum" or "=" not in part.source.body or _figures(part.source.body) <= _figures(part.text):
+            return part
+        return replace(part, text=f"{part.text.rstrip(' .।')} ({part.source.body.split(': ', 1)[-1].strip()}).")
 
     @staticmethod
     def _once(parts: Sequence[Part]) -> list[Part]:

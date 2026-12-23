@@ -651,3 +651,10 @@ def test_the_same_sentence_is_told_once_and_the_sum_is_its_proof():
     page, total = hit(33, "The ratio shall be 1.5.", paper="Rules"), hit(1, "200 × 1.5 = 300 sqm", paper="", origin="sum")
     told = [Part("You may build 300 sqm.", "1.5", page), Part("You may build 300 sqm", "= 300 sqm", total), Part("Other.", "x", page)]
     assert [(p.source.origin, p.text) for p in Agent._once(told)] == [("sum", "You may build 300 sqm"), ("law", "Other.")]
+
+
+def test_a_worked_out_figure_shows_how_it_came_about():
+    total = hit(1, "Largest floor: (10 - 0.9 - 0.9) * (14 - 1.5 - 0.9) = 95.12 sqm", paper="", origin="sum")
+    assert Agent._with_working(Part("One floor can have 95.12 sqm.", "95.12", total)).text == "One floor can have 95.12 sqm ((10 - 0.9 - 0.9) * (14 - 1.5 - 0.9) = 95.12 sqm)."
+    told = Part("10 - 0.9 - 0.9 by 14 - 1.5 - 0.9 makes 95.12 sqm.", "95.12", total)
+    assert Agent._with_working(told) is told
