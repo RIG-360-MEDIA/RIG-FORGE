@@ -288,11 +288,11 @@ const roomList: ToolDef = { id: 'rooms', name: 'Room list', actions: { write: de
 
 test('forgetting also takes the way back of a change, its proof and the title of a job; an open undo card waits for its answer', { skip }, async () => {
   for (const table of ['CoworkerNote', 'CoworkerForgotten']) await t.q(`DELETE FROM "${table}"`)
-  Object.assign(rooms, { Hall: 'No Zorvex here', Attic: 'Empty', Porch: 'No Zorvex here' })
-  const says: Record<string, { room: string; text: string }> = { 'Tidy the hall': { room: 'Hall', text: 'Swept' }, 'Tidy the attic': { room: 'Attic', text: 'Keep Zorvex out' }, 'Tidy the porch': { room: 'Porch', text: 'Swept' } }
+  Object.assign(rooms, { Hall: 'No Zorvex here', Attic: 'Empty', Porch: 'No Zorvex here', Loft: 'Empty' })
+  const says: Record<string, { room: string; text: string }> = { 'Tidy the hall': { room: 'Hall', text: 'Swept' }, 'Tidy the attic': { room: 'Attic', text: 'Keep Zorvex out' }, 'Tidy the porch': { room: 'Porch', text: 'Swept' }, 'Tidy the loft': { room: 'Loft', text: 'Swept' } }
   const w = await makeWorld(t, (h) => (h.coworker === 'aside' ? 'A title' : says[h.goal] && h.turn === 1 ? [['rooms.write', says[h.goal]]] : 'Done.'), { more: (n) => [...own(n), roomList] })
   const job = async (goal: string): Promise<string> => { const j = await w.job(goal); await w.drain(); await w.sayYes(); await w.drain(); assert.equal((await w.row(j.jobId)).status, 'done'); return j.jobId }
-  const [hall, attic, porch, plain] = [await job('Tidy the hall'), await job('Tidy the attic'), await job('Tidy the porch'), await job('Count the doors')]
+  const [hall, attic, porch, plain, loft] = [await job('Tidy the hall'), await job('Tidy the attic'), await job('Tidy the porch'), await job('Count the doors'), await job('Tidy the loft')]
   const step = async (id: string) => (await t.q<{ id: string; proof: string | null; wayBack: unknown; status: string }>(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'rooms' AND "undoes" IS NULL`, id))[0]!
   const title = async (id: string) => (await t.q<{ title: string | null }>(`SELECT "title" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!.title
   assert.equal(await rename(t.db, asha, plain, 'My Zorvex trouble', new Date(w.s.clock.ms)), true)
@@ -307,7 +307,8 @@ test('forgetting also takes the way back of a change, its proof and the title of
   assert.deepEqual((({ talks, atWork }) => ({ talks, atWork }))((await notesAt(w).places(asha, n!.id))!), { talks: 3, atWork: 1 }, 'found by those three places alone')
   assert.equal(await notesAt(w).remove(asha, n!.id), true)
   assert.deepEqual([(await step(hall)).wayBack, (await step(hall)).proof], [null, 'The list says: Swept'])
-  assert.deepEqual([(await step(attic)).proof, (await step(attic)).wayBack === null], [null, false], 'what does not hold it stays')
+  assert.deepEqual([(await step(attic)).proof, (await step(attic)).wayBack === null], [null, true], 'the way back also says how the change left it, so it goes whole')
+  assert.deepEqual([(await step(loft)).proof, (await step(loft)).wayBack === null], ['The list says: Swept', false], 'what does not hold it stays')
   assert.deepEqual([await title(plain), await title(attic)], ['Count the doors', 'The attic'])
   assert.deepEqual(await askUndo(t.db, asha, (await step(hall)).id, new Date(w.s.clock.ms)), { ok: false, why: 'nothing-to-undo' })
   const left = await standsIn(SECRET, ['CoworkerRecord'])

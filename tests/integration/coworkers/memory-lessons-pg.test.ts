@@ -30,6 +30,7 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   let brief = ''
   const w = await makeWorld(t, (h) => {
     brief = h.brief
+    if (h.goal === 'Note the tea' && h.turn === 1) return [['memory.save', { about: 'person', topic: 'Tea', text: 'Tea is at four' }]]
     if (h.goal.startsWith('Read the files') && h.turn === 1) return [['old.read', {}]]
     if (h.goal.startsWith('Read the files') && h.turn === 2) return [
       ['memory.save', { about: 'person', topic: 'Letter ending', text: 'Letters end with warm regards' }],
@@ -42,6 +43,8 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   const notes = new Notes({ db: t.db, now: () => w.s.clock.ms })
   for (const firm of [true, false]) assert.equal((await t.db.tx((q) => startJob(q, asha, { goal: lessonsGoal(firm), coworkerId: 'w03', modelId: 'qwen' }, new Date(w.s.clock.ms)))).ok, true, 'fits the start of a job')
   await t.q(`DELETE FROM "CoworkerJob"`)
+  await w.job('Note the tea')
+  await w.drain()
   const { jobId } = await w.job(lessonsGoal(true))
   await w.drain()
   assert.equal((await w.row(jobId)).status, 'done')
@@ -67,6 +70,7 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   assert.deepEqual(await seen(boss), ['firm Offer validity kept', 'firm Site photos proposed'])
   assert.deepEqual(await forgetLessons(t.db, notes, boss, jobId), { forgotten: 2, left: 0 })
   assert.deepEqual(await seen(boss), [])
+  assert.deepEqual((await notes.list(asha)).map((n) => n.topic), ['Tea'], 'what another job noted is no lesson, and stays')
   // What the old letter itself says is no memory of ours: it stays with the step that read it.
   const holds = async (table: string): Promise<string[]> => (await t.q<{ tool: string | null }>(`SELECT to_jsonb(x) ->> 'tool' AS tool FROM "${table}" x WHERE x::text ILIKE '%warm regards%' OR x::text ILIKE '%valid for 30 days%'`)).map((r) => r.tool ?? '')
   assert.deepEqual([await holds('CoworkerNote'), await holds('CoworkerModelCall'), await holds('CoworkerJob'), await holds('CoworkerAction')], [[], [], [], ['old']])

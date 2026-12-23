@@ -5,6 +5,7 @@ import { dropSetups } from './memory-setups'
 import { same, wipeAny, wipeText, type Form, type Trace } from './memory-trace'
 import { firstWords } from './title'
 import { FINISHED } from './wake'
+import { isRecord } from './words'
 
 /** Wipes the jobs that are ready for it. Each in its own step, so a crash in between loses nothing. Returns how many. */
 export async function wipeJobs(db: CoworkerDb, now: () => number, most = 200, orgId: string | null = null): Promise<number> {
@@ -55,8 +56,9 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
     const extra = text(m.extra, all)
     if (words !== m.text || extra !== m.extra || !same(drops, m.drops)) await q(`UPDATE "CoworkerMessage" SET "text" = $3, "drops" = $4::text[], "extra" = $5 WHERE "organizationId" = $1 AND "id" = $2`, orgId, m.id, words, drops, extra)
   }
-  for (const c of await q<{ id: string; answer: unknown }>(`SELECT "id","answer" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "answer" IS NOT NULL`, ...mine)) {
-    const answer = wipeAny(c.answer, all, sum, 'stored')
+  const refused = new Set((await q<{ k: string }>(`SELECT "requestKey" AS k FROM "CoworkerRefused" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)).map((r) => r.k))
+  for (const c of await q<{ id: string; requestKey: string; answer: unknown }>(`SELECT "id","requestKey","answer" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "answer" IS NOT NULL`, ...mine)) {
+    const answer = emptyRefused(wipeAny(c.answer, all, sum, 'stored'), c.requestKey, refused, (v) => !same(wipeAny(v, all, sum, 'loose'), v))
     if (!same(answer, c.answer)) await q(`UPDATE "CoworkerModelCall" SET "answer" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, c.id, JSON.stringify(answer))
   }
   for (const r of await q<{ requestKey: string; message: string }>(`SELECT "requestKey","message" FROM "CoworkerRefused" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
@@ -92,4 +94,11 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   if (bell?.there) for (const b of await q<{ id: string; body: string | null }>(`SELECT "id","body" FROM "Notification" WHERE "organizationId" = $1 AND "linkTo" = $2`, orgId, `/dashboard/coworkers?job=${encodeURIComponent(jobId)}`)) {
     if (b.body && wipeText(b.body, own, sum) !== b.body) await q(`UPDATE "Notification" SET "body" = $3 WHERE "organizationId" = $1 AND "id" = $2`, orgId, b.id, wipeText(b.body, own, sum))
   }
+}
+
+/** What the gate said no to was never done, so nothing has to add up any more: also the names of its fields may go. In a step that was done they stay, the database guards them. */
+function emptyRefused(answer: unknown, key: string, refused: ReadonlySet<string>, holds: (v: unknown) => boolean): unknown {
+  if (!isRecord(answer) || !Array.isArray(answer.toolCalls)) return answer
+  const turn = key.replace(/b$/, '')
+  return { ...answer, toolCalls: answer.toolCalls.map((c: unknown, i) => (isRecord(c) && refused.has(`${turn}c${i}`) && holds(c.args) ? { ...c, args: '{}' } : c)) }
 }

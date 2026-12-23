@@ -239,6 +239,7 @@ test('what the person had to say a second time is counted and goes first, once f
   assert.deepEqual((await both())['Letter language'], [2, true], 'the same talk is not counted twice')
   // It stands before rules that were said once.
   await x.notes.write(asha, { scope: 'me', projectId: null, topic: 'Tone', text: 'Always write short' })
+  await t.q(`UPDATE "CoworkerNote" SET "used" = 50 WHERE "topic" = 'Tone'`)
   const j = await x.talk('Make a list')
   const told = (await t.q<{ r: string }>(`SELECT "remembered" AS r FROM "CoworkerJob" WHERE "id" = $1`, j.jobId))[0]!.r
   assert.ok(told.indexOf('Letter language') > 0 && told.indexOf('Letter language') < told.indexOf('Tone'), told)

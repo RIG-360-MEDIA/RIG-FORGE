@@ -7,7 +7,9 @@ import { z } from 'zod'
 import { say } from '../../../lib/coworkers/chat'
 import { Mates } from '../../../lib/coworkers/mates'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
-import { FirmForm } from '../../../lib/coworkers/memory-firm'
+import { makeCards, type JobCard } from '../../../lib/coworkers/memory-card'
+import { FirmForm, neverIn } from '../../../lib/coworkers/memory-firm'
+import { saidNoTo, sayNo } from '../../../lib/coworkers/memory-no'
 import { firmDrafts, myDrafts } from '../../../lib/coworkers/memory-trust'
 import { askUndo } from '../../../lib/coworkers/undo'
 import { usedIn } from '../../../lib/coworkers/memory-used'
@@ -89,9 +91,13 @@ test('how many more notes are kept is said, with names only where notes are told
   assert.equal((await x.w.row(none)).label, 0, 'a count makes no job private')
   await x.me('Letterhead', 'The letterhead has the new logo on the left')
   await x.me('Colour', 'The frame is dark green')
+  await t.q(`UPDATE "CoworkerNote" SET "fromOutside" = true WHERE "id" = $1`, await x.me('Shade', 'The frame is light blue'))
+  const near = await x.run('Make a cover with our brochure, sheet and frame', { projectId: null })
+  assert.equal(await x.told(near), '[[more]]\n10 notes', 'no names where no note is told')
+  assert.equal((await x.w.row(near)).label, 0)
   const some = await x.told(await x.run('Make a cover with our letterhead logo, sheet and frame', { projectId: null }))
   assert.match(some, /- Letterhead: /)
-  assert.match(some, /\[\[more\]\]\n8 notes, among them: Colour$/)
+  assert.match(some, /\[\[more\]\]\n9 notes, among them: Colour$/, 'a name from outside text is not told')
   assert.doesNotMatch(some, /dark green/, 'only the name')
 })
 
@@ -144,6 +150,13 @@ test('a fact that is over is ended with its day, by the person or with their yes
   await x.notes.end(asha, c)
   await x.me('Contact at the trust', 'The contact at the trust is Dev Nair')
   assert.equal(await x.notes.back(asha, c), false, 'another one has its place')
+  // Everybody reads what the firm knows; only an admin ends it or brings it back.
+  const f = await x.notes.write(boss, { scope: 'firm', projectId: null, topic: 'Courier', text: 'Parcels go with Fast Post' })
+  assert.ok(f.ok)
+  assert.equal(await x.notes.end(asha, f.id), false)
+  assert.equal(await x.notes.end(boss, f.id), true)
+  assert.equal(await x.notes.back(asha, f.id), false)
+  assert.equal(await x.notes.back(boss, f.id), true)
 })
 
 test('what was said no to is not suggested again; other figures are something new; "remember" opens it (PJ9, R13)', { skip }, async () => {
@@ -170,6 +183,17 @@ test('what was said no to is not suggested again; other figures are something ne
   await t.q(`DELETE FROM "CoworkerNote"`)
   assert.equal((await x.notes.write(asha, { scope: 'project', projectId: 'p1', topic: 'Lift lobby', text: 'The lift lobby is 2100 wide in this project' })).ok, true)
   assert.equal((await t.q(`SELECT 1 FROM "CoworkerSaidNo"`)).length, 1)
+  // Said by one who does not decide for the project, it holds for them alone; said by one who does, for all of the firm. About a person: never for others.
+  await t.q(`DELETE FROM "CoworkerSaidNo"`)
+  const [lift, at] = [{ scope: 'project', projectId: 'p1' as string | null, topic: 'Lift lobby', text: 'The lobby is 2100 wide' }, new Date(x.w.s.clock.ms)]
+  const said = (who: typeof asha, a = lift): Promise<boolean> => t.db.tx((q) => saidNoTo(q, who, a, []))
+  await t.db.tx((q) => sayNo(q, asha, lift, false, at))
+  assert.deepEqual([await said(asha), await said(ravi)], [true, false])
+  await t.db.tx((q) => sayNo(q, boss, lift, true, at))
+  assert.deepEqual([await said(ravi), await said(zoya)], [true, false])
+  const mine = { ...lift, scope: 'me', projectId: null }
+  await t.db.tx((q) => sayNo(q, boss, mine, true, at))
+  assert.deepEqual([await said(boss, mine), await said(ravi, mine)], [true, false])
 })
 
 test('a yes counts only for the old text that stood beside it (R13)', { skip }, async () => {
@@ -239,6 +263,7 @@ test('the form about the firm gives work for outsiders its tone, and what is nev
   assert.doesNotMatch(inside, /Architecture for hospitals/)
   const card = async () => (await t.q<{ fit: string; fitWhy: string; status: string }>(`SELECT "fit","fitWhy","status" FROM "CoworkerAction" WHERE "tool" = 'mail' ORDER BY "createdAt" DESC, "id" LIMIT 1`))[0]!
   assert.deepEqual(await card(), { fit: 'no', fitWhy: 'It says "cheapest". The firm never writes that.', status: 'waiting' })
+  assert.deepEqual(neverIn('art, low cost', 'The party wants homes at LOW cost.'), ['low cost'], 'whole words only')
   letter.text = 'We are architects. No approval is guaranteed.'
   await x.run('Write one more letter to the client')
   assert.equal((await card()).fit, 'fits')
@@ -290,6 +315,18 @@ test('a note comes up when its name turns up in what is read, once, and a second
   assert.deepEqual(await x.extras(await x.run('Compare the offers')), [])
   paper.text = 'Offer from Shree Traders.'
   assert.deepEqual(await x.extras(await x.run('Ask Shree Traders for an offer')), [])
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = false WHERE "id" = 'qwen'`)
+  assert.deepEqual(await x.extras(await x.run('Compare the offers')), [], 'a model outside hears nothing of it')
+  await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = true WHERE "id" = 'qwen'`)
+  assert.equal((await x.extras(await x.run('Compare the offers'))).length, 1)
+  // Three in one job at most, however many names are read.
+  const firms = ['Alpha Cement', 'Bravo Glass', 'Carbon Steelworks', 'Delta Timber', 'Echo Lifts']
+  for (const f of firms) await x.me(f, `${f} is paid after thirty days`)
+  const z = await makeWorld(t, (h) => { paper.text = `Offers from ${(h.turn === 1 ? firms.slice(0, 2) : firms.slice(2)).join(', ')}.`; return h.turn <= 3 ? [['paper.read', { page: h.turn }]] : 'Done.' }, { more })
+  const many = await z.job('Compare the offers')
+  await z.drain()
+  assert.deepEqual((await x.extras(many.jobId)).map((e) => e.split('\n- ').length - 1), [2, 1])
+  paper.text = 'Offer from Shree Traders.'
   await x.notes.setMemory(asha, false)
   assert.deepEqual(await x.extras(await x.run('Compare the offers')), [])
   assert.deepEqual(await x.extras(await x.run('Compare the offers', { userId: 'zoya', orgId: 'firm-b', projectId: null })), [])
@@ -382,4 +419,22 @@ test('what the person took back is no longer told as done, also when that was af
   const then = await where()
   assert.match(then, /done: Set the doors to 900 wide/)
   assert.doesNotMatch(then, /took back|Take back/)
+})
+
+test('a step of a helper that is taken back after the job changes the card of the whole job, once (M8)', { skip }, async () => {
+  const x = await make((h) => (h.turn > 1 ? 'Done.' : h.goal === 'Get the doors done' ? [['team.ask', { coworker: 'w02', task: 'Set the doors' }]] : h.goal === 'Set the doors' ? [['doors.set', { size: '900 wide' }]] : 'Done.'))
+  const j = await x.w.job('Get the doors done')
+  await x.w.drain(); await x.w.sayYes(); await x.w.drain()
+  assert.equal((await x.w.row(j.jobId)).status, 'done')
+  assert.equal(await makeCards(t.db), 1)
+  const back = async (): Promise<string[] | undefined> => (await t.q<{ card: JobCard }>(`SELECT "card" FROM "CoworkerJobCard" WHERE "jobId" = $1`, j.jobId))[0]!.card.takenBack
+  const [a] = await t.q<{ id: string; jobId: string }>(`SELECT "id","jobId" FROM "CoworkerAction" WHERE "tool" = 'doors'`)
+  assert.notEqual(a!.jobId, j.jobId)
+  x.w.s.clock.ms += 60_000
+  assert.equal((await askUndo(t.db, asha, a!.id, new Date(x.w.s.clock.ms))).ok, true)
+  await x.w.sayYes()
+  assert.deepEqual(await back(), [])
+  assert.equal(await makeCards(t.db), 1)
+  assert.deepEqual(await back(), ['Set the doors to 900 wide'])
+  assert.equal(await makeCards(t.db), 0, 'written once for it, not at every round')
 })
