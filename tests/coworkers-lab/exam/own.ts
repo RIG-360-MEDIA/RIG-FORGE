@@ -64,11 +64,11 @@ export function ownModel(name: OwnName, env: Env = process.env, o: { againMs?: r
   const inLine = places(kind.most)
   /** By the clock alone. A machine that stays on at the end of our hours would never tell us to stop. */
   const closed = (): string | null => (o.anyTime || opensAt(kind.hours, new Date((o.now ?? Date.now)())) === null ? null : `${m.name} ${kind.off} from ${clockWords(kind.hours.from)} to ${clockWords(kind.hours.to)}.`)
-  const call: ModelCaller = (row, ask, signal) => inLine(signal, async () => {
+  const call: ModelCaller = (row, ask, signal, how) => inLine(signal, async () => {
     try {
       const why = closed()
       if (why) throw new ModelFault('away', why)
-      return await talk({ ...row, organizationId: '*', address: m.address, remoteModel: m.remoteModel, isPrivate: true, keyRef: m.keyRef, settings: m.settings }, ask, signal)
+      return await talk({ ...row, organizationId: '*', address: m.address, remoteModel: m.remoteModel, isPrivate: true, keyRef: m.keyRef, settings: m.settings }, ask, signal, how)
     } catch (e) {
       // A job that was stopped is no fault of the machine. A refused key or name says nothing about the model either.
       if (!signal.aborted && e instanceof ModelFault && (e.kind === 'away' || /answered (?:401|403|404)$/.test(e.message))) markDown(e.message)

@@ -10,5 +10,5 @@ export async function noOtherSettings(databaseUrl: string, env: Record<string, s
   await make(databaseUrl).$disconnect()
   const came = Object.keys(env).filter((k) => !mine.has(k))
   for (const k of came) delete env[k]
-  if (came.length > 0) throw new WrongSetting(`the database client loaded ${came.length} settings of the real program. Start the exam from a copy without them, with node --preserve-symlinks`)
+  if (came.length > 0) throw new WrongSetting(`the database client loaded ${came.length} settings of the real program. Start the exam from a copy without them, with packages whose client looks for none`)
 }
