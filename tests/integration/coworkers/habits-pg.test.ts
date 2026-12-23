@@ -193,6 +193,12 @@ test('a tool that fails the same way three times: the admins hear it once, in pl
   // The other firm neither sees it on its page nor hears of it.
   assert.deepEqual([await health(zoya), await health(asha)], [[], null])
   assert.deepEqual((await t.db.tx((q) => troubles(q, new Date(now)))).map((x) => [x.organizationId, x.userId]), [['firm-a', 'boss'], ['firm-a', 'boss']])
+  // Both firms have trouble at once: each admin hears of their own only.
+  const theirs = await job('Read the site list', now, { who: zoya })
+  await did(theirs, 3, { tool: 'files', action: 'read', status: 'failed', reason: 'timeout', who: zoya })
+  assert.deepEqual((await t.db.tx((q) => troubles(q, new Date(now)))).map((x) => `${x.organizationId} ${x.userId} ${x.about.split(':')[0]}`).sort(), ['firm-a boss mail.read', 'firm-a boss pc.look', 'firm-b zoya files.read'])
+  assert.deepEqual([(await health(zoya))!.map((x) => x.tool), (await health(boss))!.map((x) => x.tool)], [['files'], ['mail', 'pc']])
+  await t.q(`DELETE FROM "CoworkerAction" WHERE "jobId" = $1`, theirs)
   assert.equal(await watchOver(t.db, new Date(now)), 2)
   const notes = await t.q<{ userId: string; title: string; body: string }>(`SELECT "userId","title","body" FROM "Notification"`)
   assert.deepEqual(notes.map((n) => [n.userId, n.title]), [['boss', 'Something fails again and again']])

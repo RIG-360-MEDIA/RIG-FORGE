@@ -83,6 +83,8 @@ test('only what the person may see: their projects, their firm, and no words for
   await file(at, 'Lead.pdf', { seenBy: 'LEAD_ADMIN' })
   await file(at, 'Bridge.pdf', { talk: 'talk-bridge' })
   await file(at, 'Tower.pdf', { org: 'firm-b', talk: 'talk-tower' })
+  // A row that names two firms at once is nobody's news: neither the file nor the name of the project gets out.
+  await file(at, 'Mixed.pdf', { org: 'firm-a', talk: 'talk-tower' })
   const see = async (who: typeof asha, projectId: string | null = null): Promise<string[]> => (await t.db.tx((q) => newThings(q, who, { id: 'none', projectId, createdAt: new Date(w.s.clock.ms), freshFrom: null }, 'new-file'))).map((x) => /"(\w+)\.pdf"/.exec(x.line)![1]!).sort()
   assert.deepEqual(await see(asha), ['Lead', 'School'])
   assert.deepEqual(await see(mira), ['School'])

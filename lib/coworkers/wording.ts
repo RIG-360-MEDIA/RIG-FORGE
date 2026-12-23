@@ -73,9 +73,9 @@ export async function lookOver(db: CoworkerDb, now: Date, stillHere?: (q: Query,
   return started
 }
 
-/** Its last two runs ended badly, and it was not looked at since it last did well. */
+/** Its last two runs ended badly, and it was not looked at since it last did well. A quick new try is left out when its runs are read. */
 const FAILED = `SELECT s."id", s."organizationId" FROM "CoworkerSchedule" s WHERE s."status" = 'on' AND s."kind" = 'job' AND $1::timestamptz IS NOT NULL AND (s."mendedAt" IS NULL OR s."mendedAt" < GREATEST(s."lastGoodAt", s."freshFrom"))
-  AND (SELECT count(*) FROM (SELECT j."status" FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') AND j."outcome" IS DISTINCT FROM 'tried-again' ORDER BY j."createdAt" DESC, j."id" DESC LIMIT 2) x WHERE x."status" IN ('failed','stopped')) = 2 ORDER BY s."id" LIMIT 200`
+  AND (SELECT count(*) FROM (SELECT j."status" FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') ORDER BY j."createdAt" DESC, j."id" DESC LIMIT 2) x WHERE x."status" IN ('failed','stopped')) = 2 ORDER BY s."id" LIMIT 200`
 /** Not looked at in this wording yet; one for each person, and none for a person who had such a job within the day. */
 const SOME_RUNS = `SELECT DISTINCT ON (s."organizationId", s."userId") s."id", s."organizationId" FROM "CoworkerSchedule" s WHERE s."status" = 'on' AND s."kind" = 'job' AND (s."lookedAt" IS NULL OR s."lookedAt" < s."freshFrom")
   AND (SELECT count(*) FROM (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = s."organizationId" AND j."scheduleId" = s."id" AND j."parentJobId" IS NULL AND j."status" IN ('done','failed','stopped') AND j."outcome" IS DISTINCT FROM 'tried-again' AND j."createdAt" > COALESCE(s."freshFrom", '-infinity') LIMIT ${RUNS_FIRST}) x) = ${RUNS_FIRST}

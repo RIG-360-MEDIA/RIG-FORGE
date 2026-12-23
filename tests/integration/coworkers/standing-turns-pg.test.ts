@@ -105,6 +105,21 @@ test('two bad days are two, also with quick tries between them', { skip }, async
   assert.equal(await lookOver(t.db, new Date(now)), 1)
 })
 
+test('the look after five runs waits for five real ones', { skip }, async () => {
+  const id = await make('Look at the tender page')
+  const night = async (): Promise<Date | null> => {
+    await lookOver(t.db, new Date(Math.floor(now / DAY) * DAY + DAY - 3 * 3_600_000)) // half past two at night in India
+    return (await t.q<{ lookedAt: Date | null }>(`SELECT "lookedAt" FROM "CoworkerSchedule" WHERE "id" = $1`, id))[0]!.lookedAt
+  }
+  await due(id)
+  await end(id, 'failed')
+  for (let i = 0; i < 4; i++) { await due(id); await end(id, 'done', { began: true, outcome: 'worked' }) }
+  assert.deepEqual([(await jobs(id)).length, await night()], [5, null])
+  await due(id)
+  await end(id, 'done', { began: true, outcome: 'worked' })
+  assert.notEqual(await night(), null)
+})
+
 test('changed by the person: it gets five new tries, however it was counted', { skip }, async () => {
   const id = await make('Look at the tender page')
   await t.q(`UPDATE "CoworkerSchedule" SET "badRuns" = 5 WHERE "id" = $1`, id)
