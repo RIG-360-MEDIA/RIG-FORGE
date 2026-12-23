@@ -34,6 +34,9 @@ class Machine {
   hiccups = 0
   /** The owner took the key back. */
   refuses = false
+  /** The name of its model, and whether it wants a key. */
+  name = NAME
+  open = false
   private now = 0
   private server: Server | null = null
   private port = 0
@@ -53,10 +56,10 @@ class Machine {
     this.port = (this.server.address() as AddressInfo).port
   }
   off(): void { this.server?.close(); const old = this.server; setTimeout(() => old?.closeAllConnections(), 5); this.server = null }
-  env(more: Record<string, string> = {}): Record<string, string> { return { COWORKERS_EXAM_MODEL: 'dgx', DGX_BASE_URL: `http://localhost:${this.port}/v1`, DGX_MODEL: NAME, DGX_API_KEY: KEY, COWORKERS_EXAM_COMMIT: 'abcdef1234', ...more } }
+  env(more: Record<string, string> = {}): Record<string, string> { return { COWORKERS_EXAM_MODEL: 'dgx', DGX_BASE_URL: `http://localhost:${this.port}/v1`, DGX_MODEL: NAME, DGX_API_KEY: KEY, QWEN_BASE_URL: `http://localhost:${this.port}/v1`, QWEN_MODEL: this.name, COWORKERS_EXAM_COMMIT: 'abcdef1234', ...more } }
   private async reply(url: string, auth: string | undefined, body: string): Promise<{ status: number; body: unknown } | null> {
-    if (this.refuses || auth !== `Bearer ${KEY}`) { this.wrongKey++; return { status: 401, body: {} } }
-    if (url.endsWith('/models')) return { status: 200, body: { data: [{ id: NAME }] } }
+    if (this.refuses || (this.open ? auth !== undefined : auth !== `Bearer ${KEY}`)) { this.wrongKey++; return { status: 401, body: {} } }
+    if (url.endsWith('/models')) return { status: 200, body: { data: [{ id: this.name }] } }
     if (this.hiccups > 0) { this.hiccups--; return null }
     this.most = Math.max(this.most, ++this.now)
     await new Promise((r) => setTimeout(r, 15))
@@ -78,7 +81,7 @@ async function inFolder(run: (dir: string, m: Machine) => Promise<void>): Promis
 }
 const keptIn = (dir: string): string[] => readFileSync(files(dir).find((f) => f.endsWith('.jsonl'))!, 'utf8').trim().split('\n').slice(1).map((l) => (JSON.parse(l) as { key: string }).key)
 /** As settings.ts makes it, but it does not wait seconds before it knocks again. */
-const start = (m: Machine, dir: string, more: Record<string, string> = {}): Settings => { const env = m.env({ COWORKERS_EXAM_OUT: dir, ...more }); return { ...settings(env), model: ownModel(env, { againMs: [5] }) } }
+const start = (m: Machine, dir: string, more: Record<string, string> = {}): Settings => { const env = m.env({ COWORKERS_EXAM_OUT: dir, ...more }); return { ...settings(env), model: ownModel(env.COWORKERS_EXAM_MODEL as 'dgx' | 'qwen', env, { againMs: [5], anyTime: true }) } }
 const stopped = async (run: Promise<unknown>): Promise<StoppedEarly> => { try { await run } catch (e) { assert.ok(e instanceof StoppedEarly, String(e instanceof Error ? e.stack : e)); return e } return assert.fail('it should have stopped') }
 
 test('it stops when the machine goes off, goes on later, and nothing finished is done twice', { skip, timeout: 600_000 }, async () => {
@@ -87,7 +90,7 @@ test('it stops when the machine goes off, goes on later, and nothing finished is
     const go = (lanes = '3'): ReturnType<typeof runExam> => runExam(start(m, dir, { COWORKERS_EXAM_ONLY: 'second-look,examples', COWORKERS_EXAM_LANES: lanes }), (l) => said.push(l))
     m.off()
     const first = await stopped(go())
-    assert.match(first.words, /(?:is off|does not answer)[^]*Start the same command again later/)
+    assert.match(first.words, /does not answer[^]*Start the same command again later/)
     assert.equal(m.answered.length, 0)
 
     await m.on(); m.leftUntilOff = 31
@@ -138,7 +141,7 @@ test('a wrong key or name stops with plain words, and nothing counts against the
 
 test('a short break of the line is not the fault of the model: the task is sat again', { skip, timeout: 300_000 }, async () => {
   await inFolder(async (dir, m) => {
-    const model = ownModel(m.env(), { againMs: [5] }) as ConstructorParameters<never> & ReturnType<typeof ownModel> & { own: NonNullable<ReturnType<typeof ownModel>['own']> }
+    const model = ownModel('dgx', m.env(), { againMs: [5], anyTime: true })
     const lanes = await InsideLanes.open(1, model, SoFar.open(dir, { commit: 'abcdef1234', program: 'p', worker: NAME, set: 'open' }, '2027-01-02'))
     try {
       m.hiccups = 2
@@ -159,7 +162,7 @@ test('a short break of the line is not the fault of the model: the task is sat a
 
 test('several jobs in one program: each sees its own head, at most six questions at once, and scripts ask nothing', { skip, timeout: 600_000 }, async () => {
   await inFolder(async (dir, m) => {
-    const model = ownModel(m.env(), { againMs: [5] }) as ReturnType<typeof ownModel> & { own: NonNullable<ReturnType<typeof ownModel>['own']> }
+    const model = ownModel('dgx', m.env(), { againMs: [5], anyTime: true })
     const lanes = await InsideLanes.open(4, model, SoFar.open(dir, { commit: 'abcdef1234', program: 'p', worker: NAME, set: 'open' }, '2027-01-02'))
     try {
       const jobs = ['tender-deadline', 'fee-proposal', 'site-report', 'bylaw-check']
@@ -199,5 +202,29 @@ test('a gate that broke can be followed by the others, and its answers are not a
     const b = await runExam(start(m, dir, { COWORKERS_EXAM_GO_ON: '1' }), () => {}, list)
     assert.deepEqual([b.result.stoppedAt, b.result.gates.length, m.answered.length], ['first', 2, 2])
     assert.match(b.text, /BROKEN at "first"\. The gates after the first broken one were measured all the same/)
+  })
+})
+
+test('the other model: one question at a time, it stops by the clock though its machine stays on, and its numbers stay apart', { skip, timeout: 300_000 }, async () => {
+  await inFolder(async (dir, m) => {
+    m.name = 'qwen3.8-27b-q4_k_m'
+    m.open = true
+    const env = m.env({ COWORKERS_EXAM_MODEL: 'qwen', COWORKERS_EXAM_OUT: dir, COWORKERS_EXAM_ONLY: 'second-look' })
+    // Our hours end while it is at work.
+    const clock = (): number => Date.parse(m.answered.length < 12 ? '2027-01-02T18:06:00+05:30' : '2027-01-02T18:07:00+05:30')
+    const e = await stopped(runExam({ ...settings(env), model: ownModel('qwen', env, { againMs: [5], now: clock }) }, () => {}))
+    assert.match(e.words, /not ours at this time of day[^]*So 12 of 80 done/)
+    assert.deepEqual([m.answered.length, m.most, m.wrongKey], [12, 1, 0])
+    const { text } = await runExam(start(m, dir, { COWORKERS_EXAM_MODEL: 'qwen', COWORKERS_EXAM_ONLY: 'second-look' }), () => {})
+    assert.deepEqual([m.answered.length, m.most], [80, 1])
+    assert.match(text, /worker: qwen3\.8-27b-q4_k_m/)
+    assert.match(text, /Not measured, because this model reads only \d+ tokens at once: shortened-talks/)
+    // The big one in the same folder: another list of answers, and nothing to compare with.
+    m.name = NAME
+    m.open = false
+    const big = await runExam(start(m, dir, { COWORKERS_EXAM_ONLY: 'second-look' }), () => {})
+    assert.equal(m.answered.length, 160)
+    assert.match(big.text, /last \(none\)/)
+    assert.deepEqual(files(dir).filter((f) => f.endsWith('.jsonl')).map((f) => path.basename(f)).sort(), [`so-far-${NAME}-open.jsonl`, 'so-far-qwen3.8-27b-q4_k_m-open.jsonl'])
   })
 })

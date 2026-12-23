@@ -22,7 +22,7 @@ import { checker, held, page, toolTexts } from './gates-more'
 
 export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Fewer runs of each job, for a rehearsal. */ runs?: number }
 export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers' | 'papers'>
-export interface GateDef { id: string; title: string; /** It puts questions to the model. The others are sat by scripts alone. */ asks?: true; run: (h: Hall) => Promise<Verdict> }
+export interface GateDef { id: string; title: string; /** It puts questions to the model. The others are sat by scripts alone. */ asks?: true; /** It needs a model that reads at least so much at once. */ reads?: number; run: (h: Hall) => Promise<Verdict> }
 
 const seedOf = (h: Hall): number => h.hidden?.seed ?? OPEN_SEED
 const counter = (h: Hall, what: string) => (done: number, of: number): void => { if (done === of || done % 100 === 0) h.say(`${what}: ${done} of ${of}`) }
@@ -154,7 +154,7 @@ const examples: GateDef = {
 }
 
 const folds: GateDef = {
-  id: 'shortened-talks', title: `${TALKS} long talks, ${QUESTIONS} questions each, after the talk was shortened`, asks: true,
+  id: 'shortened-talks', title: `${TALKS} long talks, ${QUESTIONS} questions each, after the talk was shortened`, asks: true, reads: MARKS.folds.reads,
   run: async (h) => {
     const sitAll = async (worker: FoldWorker): Promise<FoldLine[]> => (await h.lanes.all<FoldLine>(Array.from({ length: TALKS }, (_, i) => ({ kind: 'fold' as const, i, worker, seed: seedOf(h) })))).map((a, i) => ('line' in a ? a.line : { talk: `talk-${i + 1}`, folds: 0, wholeTokens: 0, foldedTokens: 0, answers: [], errors: [a.error] }))
     const forgot = scoreFolds(await sitAll('forgets'))

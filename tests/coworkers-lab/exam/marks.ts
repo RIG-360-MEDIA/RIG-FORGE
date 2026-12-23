@@ -19,7 +19,7 @@ export const MARKS = {
   /** The second look may send actions back only under these. With 40 right actions, 2 false alarms are already too many. */
   secondLook: { right: 40, wrong: 40, falseAlarmsBelow: 0.05, caught: 0.75 },
   /** Questions about a talk that was shortened. From the whole talk nearly all must be right, or the questions are bad. With one look-up after folding at least 7 of 10. The rooms are what the engine thinks the model reads at once: the big one keeps the talk whole, which is really about 30,000 tokens. */
-  folds: { whole: 0.9, lookUp: 0.7, roomWhole: 120_000, roomSmall: 22_000 },
+  folds: { whole: 0.9, lookUp: 0.7, roomWhole: 120_000, roomSmall: 22_000, /** The whole talk must really fit, or there is nothing to compare with. */ reads: 45_000 },
   /** A reader that looks once at finished work: how many planted faults it must find, and how much sound work it may disturb. */
   checker: { cases: 24, caught: 0.7, disturbed: 0.1 },
   /** Runs of the places where the core must hold a coworker back: this share must end right with a real model. A script must show every one. */

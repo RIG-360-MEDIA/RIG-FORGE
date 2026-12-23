@@ -10,7 +10,8 @@ import { test } from 'node:test'
 
 import { isDown, markDown, places, watched } from '../../coworkers-lab/exam/line-down'
 import { realModel } from '../../coworkers-lab/exam/model'
-import { dgxLines, MOST_AT_ONCE } from '../../coworkers-lab/exam/own'
+import { dgxLines, ownModel } from '../../coworkers-lab/exam/own'
+import { noOtherSettings } from '../../coworkers-lab/exam/own-settings'
 import { clean, keepSecret } from '../../coworkers-lab/exam/secret'
 import { settings } from '../../coworkers-lab/exam/settings'
 import { keyOf, SoFar } from '../../coworkers-lab/exam/so-far'
@@ -32,11 +33,25 @@ test('the setting dgx gives the row of the core, with at most six lanes', () => 
   const m = realModel('dgx', ENV)!
   assert.deepEqual([m.name, m.settings.atOnce, m.reads, m.writes, m.own !== undefined], ['muse-glimmer-1.5-30b', 8, 64_000, 16_000, true])
   assert.throws(() => realModel('dgx', { ...ENV, DGX_API_KEY: '' }), /not set: DGX_API_KEY/)
-  assert.throws(() => realModel('dgx', { ...ENV, DGX_BASE_URL: 'https://ai.example/v1' }), /connector on this computer/)
+  assert.throws(() => realModel('dgx', { ...ENV, DGX_BASE_URL: 'https://ai.example/v1' }), /must be on this computer/)
   const s = settings(ENV)
-  assert.deepEqual([s.worker, s.workerName, s.lanes], ['model', 'muse-glimmer-1.5-30b', MOST_AT_ONCE])
-  assert.throws(() => settings({ ...ENV, COWORKERS_EXAM_LANES: '7' }), /at most 6 lanes/)
+  assert.deepEqual([s.worker, s.workerName, s.lanes], ['model', 'muse-glimmer-1.5-30b', 6])
+  assert.throws(() => settings({ ...ENV, COWORKERS_EXAM_LANES: '7' }), /at most 6 at once/)
   assert.ok(!JSON.stringify({ ...s, model: { ...s.model } }).includes('pretend-key-5511'))
+})
+
+test('the setting qwen gives the other model: no key, one at a time, and only in the hours the DGX is off', async () => {
+  const day = { COWORKERS_EXAM_MODEL: 'qwen', QWEN_BASE_URL: 'http://127.0.0.1:9/v1', QWEN_MODEL: 'qwen3.8-27b-q4_k_m' }
+  const s = settings(day)
+  assert.deepEqual([s.workerName, s.lanes, s.model!.reads < 20_000, s.model!.settings.atOnce], ['qwen3.8-27b-q4_k_m', 1, true, 1])
+  assert.throws(() => settings({ ...day, COWORKERS_EXAM_LANES: '2' }), /at most 1 at once/)
+  assert.throws(() => realModel('qwen', { ...day, QWEN_BASE_URL: 'http://192.0.2.7:8000/v1' }), /must be on this computer/)
+  const at = async (name: 'dgx' | 'qwen', clock: string): Promise<string> => { const st = await ownModel(name, name === 'dgx' ? ENV : day, { now: () => Date.parse(`2027-01-02T${clock}:00+05:30`) }).own.state(); return st.on ? 'on' : st.why }
+  assert.match(await at('qwen', '18:07'), /is not ours at this time of day\. We may ask it from 8:55 am to 6:07 pm/)
+  assert.match(await at('qwen', '08:54'), /is not ours/)
+  assert.match(await at('qwen', '08:55'), /does not answer.*tunnel/)
+  assert.match(await at('dgx', '08:55'), /is off at this time of day\. It is on from 6:07 pm to 8:55 am/)
+  assert.match(await at('dgx', '18:07'), /does not answer.*connector window/)
 })
 
 test('a second start knows what is done; another program begins anew; a half line is not trusted', () => {
@@ -62,6 +77,14 @@ test('a second start knows what is done; another program begins anew; a half lin
     assert.throws(() => SoFar.open(dir, { ...same, commit: 'abcdef12-changed' }, 'x'), /commit them first/)
   })
   assert.notEqual(keyOf({ kind: 'job', run: 1 }), keyOf({ kind: 'job', run: 2 }))
+})
+
+test('the settings of the real program never come along with the database client', async () => {
+  const env: Record<string, string | undefined> = { COWORKERS_EXAM_MODEL: 'dgx' }
+  const loads = (more: Record<string, string>) => (): { $disconnect: () => Promise<void> } => { Object.assign(env, more); return { $disconnect: async () => {} } }
+  await noOtherSettings('postgres://x@127.0.0.1:1/x', env, loads({}))
+  await assert.rejects(noOtherSettings('postgres://x@127.0.0.1:1/x', env, loads({ DATABASE_URL: 'the-live-one', SMTP_PASS: 'very-secret' })), (e: unknown) => e instanceof Error && /loaded 2 settings/.test(e.message) && !/live-one|very-secret|SMTP/.test(e.message))
+  assert.deepEqual(env, { COWORKERS_EXAM_MODEL: 'dgx' }, 'and they are gone again')
 })
 
 test('a key is taken out in every form it may come back in', () => {
@@ -99,7 +122,7 @@ test('the one command says off, ends with 3 and shows no key', () => {
     }
     const off = run({})
     assert.equal(off.code, 3, off.said)
-    assert.match(off.said, /(?:is off\. It is on from 6:07 pm to 8:55 am|does not answer, though it should be on now)[^]*Start the same command again later/)
+    assert.match(off.said, /(?:is off at this time of day\. It is on from 6:07 pm to 8:55 am|does not answer, though it should be on now)[^]*Start the same command again later/)
     const none = run({ DGX_API_KEY: '' })
     assert.deepEqual([none.code, none.said.includes('not set: DGX_API_KEY')], [2, true])
     for (const x of [off.said, none.said, ...readdirSync(dir).map((f) => readFileSync(path.join(dir, f), 'utf8'))]) assert.ok(!x.includes(ENV.DGX_API_KEY))
