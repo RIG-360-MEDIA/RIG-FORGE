@@ -18,7 +18,7 @@ test('a new tool of Forge must stand in a kind that can be closed, or on the lis
   const kinds = Object.values(TOOL_KINDS).flatMap((k) => k.tools)
   const known = new Set([...kinds, ...ALWAYS_OPEN, 'connections'])
   assert.deepEqual(registry.list().map((t) => t.id).filter((id) => !known.has(id)), [])
-  assert.equal(new Set(kinds).size, kinds.length, 'a tool stands in one kind only')
+  for (const k of Object.values(TOOL_KINDS)) assert.equal(new Set(k.tools).size, k.tools.length)
   assert.deepEqual(kinds.filter((k) => ALWAYS_OPEN.includes(k)), [])
 })
 

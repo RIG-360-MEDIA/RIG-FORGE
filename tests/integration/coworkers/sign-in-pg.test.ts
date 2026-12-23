@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
 import { sayOpened, toOpen } from '../../../lib/coworkers/to-open'
+import { encryptSecret } from '../../../lib/secret-box'
 import { answer, asha, boss, connectWorld, GOOD_KEY, MCP, must, RATE, zoya, type ConnectWorld } from './connect-world'
 import { skip } from './harness'
 import { FORGE, LOGIN, signInService, TOOLS, type SignInService } from './sign-in-world'
@@ -174,6 +175,27 @@ test('the key is renewed before it ends, once, also when many jobs meet it at th
   const got = await Promise.all(Array.from({ length: 6 }, () => rate(t)))
   assert.deepEqual(got.map((g) => g.status), Array(6).fill('done'))
   assert.deepEqual(s.l.asked.map((a) => [a.grant_type, a.resource]), [['refresh_token', TOOLS]])
+})
+
+test('a job that comes just while another one puts the new key in takes that one and renews nothing', { skip }, async () => {
+  const t = await signedIn()
+  s.l.asked.length = 0
+  const grant = [...s.l.access.values()][0]!
+  w.clock.ms += s.l.lastsMs - 30_000
+  s.l.access.clear()
+  s.l.access.set('at-new', { ...grant, until: w.now() + 3_600_000 })
+  let late!: ReturnType<typeof rate>
+  await w.db.tx(async (q) => {
+    await q(`UPDATE "CoworkerSignIn" SET "keyEndsAt" = $2::timestamptz, "busyUntil" = NULL WHERE "pluginId" = $1`, t.id, new Date(w.now() + 3_600_000).toISOString())
+    late = rate(t)
+    for (let i = 0; i < 80; i++) {
+      if ((await w.q(`SELECT 1 AS x FROM pg_stat_activity WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`)).length > 0) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    await q(`UPDATE "CoworkerPlugin" SET "secret" = $2 WHERE "id" = $1`, t.id, encryptSecret('at-new'))
+  })
+  assert.equal((await late).status, 'done')
+  assert.deepEqual(s.l.asked, [], 'many services take back everything when a renewal is asked for twice')
 })
 
 test('a key taken back early is renewed after the first "no", and the thing is done once', { skip }, async () => {

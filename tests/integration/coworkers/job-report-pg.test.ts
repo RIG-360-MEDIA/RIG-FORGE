@@ -182,6 +182,11 @@ test('the cost of a job counts its helpers and its readings; a call without a pr
   await t.q(`UPDATE "CoworkerJob" SET "parentJobId" = $2 WHERE "id" = $1`, h.jobId, j.jobId)
   await t.q(`INSERT INTO "CoworkerLookOver" ("id","organizationId","userId","jobId","kind","target","name","startedAt") VALUES ('look','firm-a','asha',$1,'word','f','Bid.docx',now())`, j.jobId)
   await t.q(`UPDATE "CoworkerJob" SET "checkId" = 'look' WHERE "id" = $1`, look.jobId)
+  // A reading of what another job made is no cost of this one.
+  const theirs = await begun({ userId: 'ravi' })
+  await t.q(`INSERT INTO "CoworkerLookOver" ("id","organizationId","userId","jobId","kind","target","name","startedAt") VALUES ('look2','firm-a','ravi',$1,'word','f2','Other.docx',now())`, other.jobId)
+  await t.q(`UPDATE "CoworkerJob" SET "checkId" = 'look2' WHERE "id" = $1`, theirs.jobId)
+  await call(theirs, 'big')
   await call(j, 'big'); await call(h, 'big', { status: 'failed', micros: null }); await call(look, 'qwen', { micros: 0 }); await call(j, 'odd', { micros: 0 }); await call(j, 'big', { status: 'running' }); await call(other, 'big')
   const c = await t.db.tx((q) => costOfJob(q, 'firm-a', j.jobId))
   assert.deepEqual(c.all, { calls: 4, failed: 1, tokensIn: 400, tokensOut: 40, rupees: 1.9, noPrice: 1 })

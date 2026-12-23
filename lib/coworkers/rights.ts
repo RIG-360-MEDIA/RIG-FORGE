@@ -11,28 +11,32 @@ import { COWORKERS, findCoworker, type Coworker } from './people'
 import { appendRecord } from './record'
 import { isAdmin } from './staff'
 
-/** Kinds of tools as an admin thinks of them. A tool that stands in none of these is needed by every coworker to work at all. */
+/**
+ * Kinds of tools as an admin thinks of them. A tool that stands in none of these is needed by every coworker to work at all.
+ * One that reads several things stands in each: the morning brief shows emails, so it goes with the emails.
+ */
 export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly string[] }>> = {
   web: { name: 'Search and read the web', tools: ['web'] },
-  files: { name: 'Read and make documents', tools: ['files', 'docs', 'pdf'] },
+  files: { name: 'Read and make documents', tools: ['files', 'docs', 'pdf', 'tables'] },
   browser: { name: 'Work in the person’s own Chrome', tools: ['forms', 'page'] },
+  site: { name: 'Work through websites in Forge’s own browser', tools: ['site', 'recipe'] },
   pc: { name: 'Files on the person’s PC', tools: ['pc'] },
   apps: { name: 'Programs on the person’s PC', tools: ['apps'] },
-  projects: { name: 'Projects, tasks, people and tickets', tools: ['projects', 'tasks', 'people', 'tickets'] },
+  projects: { name: 'Projects, tasks, people and tickets', tools: ['projects', 'tasks', 'people', 'tickets', 'day'] },
   chats: { name: 'Forge chats', tools: ['chats'] },
   payments: { name: 'Payments', tools: ['payments'] },
   proposals: { name: 'Fee proposals', tools: ['proposals'] },
   bylaws: { name: 'Bylaws', tools: ['bylaws'] },
-  mail: { name: 'Email', tools: ['mail'] },
-  calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts'] },
+  mail: { name: 'Email', tools: ['mail', 'mailbox', 'watch', 'day'] },
+  calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
   social: { name: 'Social media', tools: ['social'] },
-  repeating: { name: 'Repeating jobs that a coworker makes', tools: ['schedules'] },
+  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'watch'] },
   making: { name: 'New coworkers that a coworker makes', tools: ['coworkers'] },
   added: { name: 'All tools the company connected', tools: ['added'] },
 }
 /** Without these no coworker can work, so they cannot be closed. */
-export const ALWAYS_OPEN: readonly string[] = ['plan', 'results', 'team', 'person', 'memory', 'knowledge', 'skills', 'pictures', 'math', 'calls']
+export const ALWAYS_OPEN: readonly string[] = ['plan', 'results', 'team', 'person', 'memory', 'knowledge', 'library', 'skills', 'pictures', 'math', 'review', 'calls']
 
 const toolOf = (pattern: string): string => pattern.split('.')[0]!
 export const closedTools = (without: readonly string[]): Set<string> => new Set(without.flatMap((w) => (w.startsWith('tools:') ? TOOL_KINDS[w.slice(6)]?.tools ?? [] : [])))
