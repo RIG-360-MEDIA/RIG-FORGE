@@ -94,6 +94,8 @@ export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string |
   for (const j of await q<{ id: string }>(`SELECT DISTINCT u."jobId" AS id FROM "CoworkerNoteUse" u JOIN "CoworkerJob" j ON j."id" = u."jobId" AND j."organizationId" = $1 WHERE u."organizationId" = $1 AND u."noteId" = ANY($2::text[]) AND NOT j."status" = ANY($3::text[]) AND u."jobId" IS DISTINCT FROM $4`, n.organizationId, ids, FINISHED, byJob)) {
     await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,'{"step":null,"state":"done"}'::jsonb)`, randomUUID(), n.organizationId, j.id, `The person took back something you were told to remember: "${n.topic}". Do not use it any more, and do not write it down again.`, now.toISOString())
   }
+  // A word that was changed in drafts, and is one of its own.
+  await q(`DELETE FROM "CoworkerHabit" WHERE "organizationId" = $1 AND ($2 <> 'me' OR "userId" = $3) AND "kind" = 'word' AND (lower("before") = ANY($4::text[]) OR lower("after") = ANY($4::text[]))`, n.organizationId, n.scope, n.userId, r.raw)
   await q(`DELETE FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[])`, n.organizationId, ids)
   await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, n.organizationId, ids)
 }

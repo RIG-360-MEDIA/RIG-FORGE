@@ -86,6 +86,12 @@ export class Notes {
     return rows.map((n) => ({ rests: n.fromApps.some((a) => gone.has(a)), id: n.id, scope: n.scope, projectId: n.projectId, topic: n.topic, text: n.text, useWhen: n.useWhen, status: n.status as NoteView['status'], fromOutside: n.fromOutside, source: n.source, by: n.byName ?? 'Someone who left', changedAt: n.changedAt, before: n.before ?? null, canChange: n.canChange ?? false, canUndo: (n.canUndo ?? false) && (n.canChange ?? false), ...more(n) }))
   }
 
+  /** What was true once and has ended, newest first. Each can be forgotten like any other note. */
+  async ended(who: Person): Promise<Array<{ id: string; scope: Scope; projectId: string | null; topic: string; text: string; from: string | null; until: string | null }>> {
+    const rows = await this.cfg.db.tx((q) => q<NoteDb>(`SELECT n.* FROM "CoworkerNote" n WHERE ${MINE} AND n."kind" = '${this.kind}' AND n."status" = 'old' AND n."endedBy" IS NOT NULL ORDER BY n."changedAt" DESC, n."id" LIMIT 500`, who.orgId, who.userId))
+    return rows.map((n) => ({ id: n.id, scope: n.scope, projectId: n.projectId, topic: n.topic, text: n.text, from: n.trueFrom && isoDay(n.trueFrom), until: n.trueUntil && isoDay(n.trueUntil) }))
+  }
+
   /** A person writes or changes a note on the page. */
   write(who: Person, a: { scope: Scope; projectId: string | null; topic: string; text: string; useWhen?: string; /** Give it to every job. Left out: worked out from the words. */ always?: boolean; /** The fact itself changed: the old one is kept with its dates instead of being corrected. */ changed?: boolean; phrases?: readonly string[]; /** Id of the one this takes the place of. */ replaces?: string }): Promise<NoteResult> {
     return this.cfg.db.tx(async (q) => {
@@ -232,7 +238,7 @@ export class Notes {
   /** Gone for good, with every older version of it. */
   async remove(who: Person & { jobId?: string }, id: string): Promise<boolean> {
     const gone = await this.cfg.db.tx(async (q) => {
-      const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND n."status" <> 'old' AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
+      const [n] = await q<NoteDb>(`SELECT * FROM "CoworkerNote" n WHERE n."id" = $3 AND n."kind" = '${this.kind}' AND (n."status" <> 'old' OR n."endedBy" IS NOT NULL) AND ${MINE} FOR UPDATE`, who.orgId, who.userId, id)
       if (!n || !(await mayAccept(q, who, n.scope, n.projectId))) return false
       if (this.kind === 'fact') await forgetNote(q, n, new Date(this.now()), who.jobId ?? null)
       else await q(
@@ -348,11 +354,11 @@ export class Notes {
   }
 }
 
-async function mayAccept(q: Query, who: Person, scope: Scope, projectId: string | null): Promise<boolean> {
+export async function mayAccept(q: Query, who: Person, scope: Scope, projectId: string | null): Promise<boolean> {
   if (scope === 'me') return true // MINE already allows only their own
   return scope === 'firm' ? isAdmin(q, who) : projectId !== null && leads(q, who, projectId)
 }
-async function learnOn(q: Query, who: Person): Promise<boolean> {
+export async function learnOn(q: Query, who: Person): Promise<boolean> {
   const [p] = await q<{ on: boolean }>(`SELECT "memoryOn" AND "learnOn" AS on FROM "CoworkerPerson" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)
   return p?.on ?? true
 }

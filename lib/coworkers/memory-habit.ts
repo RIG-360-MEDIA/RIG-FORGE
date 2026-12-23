@@ -65,7 +65,7 @@ async function draftsOf(q: Query, j: { id: string; organizationId: string }): Pr
   const acts = await q<Act>(
     `WITH RECURSIVE t AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
      SELECT "id","jobId","tool","action","status","args"->>'text' AS text, COALESCE("args"->>'to', "args"#>>'{account,id}') AS to FROM "CoworkerAction"
-     WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM t) AND "status" IN ('rejected','done') AND "risk" IN ('C','S') AND "tool" = ANY($3::text[]) AND "wipedAt" IS NULL AND length(COALESCE("args"->>'text','')) BETWEEN 1 AND 20000 ORDER BY "createdAt","id" LIMIT 500`,
+     WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM t) AND "status" IN ('rejected','done') AND "risk" IN ('C','S') AND "tool" = ANY($3::text[]) AND "wipedAt" IS NULL AND length(COALESCE("args"->>'text','')) BETWEEN 1 AND 20000 ORDER BY "createdAt",length("requestKey"),"requestKey" LIMIT 500`,
     j.organizationId, j.id, Object.keys(PLACES))
   const out: Draft[] = []
   const open = new Map<string, Act[]>()

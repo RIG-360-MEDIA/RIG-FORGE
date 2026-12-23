@@ -26,6 +26,7 @@ const ANSWERS: Record<WeekKind, WeekAnswer[]> = { wrong: ['forget', 'keep'], end
 const QUESTION: Record<WeekKind, string> = {
   wrong: 'You said two times that this was wrong. Forget it?', ended: 'The day for this has passed. Is it over?', same: 'Do these two say the same? Then only the newer one stays.', unused: 'Nobody needed this for half a year. Keep it?',
 }
+const ORDER = Object.keys(QUESTION)
 interface AskDb { id: string; kind: WeekKind; notes: string[]; answer: string | null }
 const OWN = `"organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "kind" = 'fact'`
 
@@ -89,7 +90,7 @@ export class MemoryWeek {
   /** With the words as they are now. A note that is gone takes its question with it. */
   private async shown(q: Query, who: Person, asks: readonly AskDb[]): Promise<WeekAsk[]> {
     const rows = await q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE ${OWN} AND "id" = ANY($3::text[]) AND ("status" = 'kept' OR "endedBy" IS NOT NULL)`, who.orgId, who.userId, asks.flatMap((a) => a.notes))
-    return asks.flatMap((a) => {
+    return [...asks].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : 1)).flatMap((a) => {
       const notes = a.notes.map((id) => rows.find((n) => n.id === id && (n.status === 'kept') === (a.kind !== 'ended'))).filter((n) => n !== undefined)
       if (notes.length < a.notes.length) return []
       return [{ id: a.id, kind: a.kind, question: QUESTION[a.kind], answers: ANSWERS[a.kind], notes: notes.map((n) => ({ id: n.id, topic: n.topic, text: n.text, saidOn: showDay(dayOf(n.saidAt ?? n.changedAt)), until: n.trueUntil ? showDay(dayOf(n.trueUntil)) : null })) }]

@@ -1,6 +1,7 @@
-/** What memory needs done by itself, a little at a time, by the worker: forgotten things wiped from jobs that ended, a card for each, and learning from a talk when nobody needs the model. */
+/** What memory needs done by itself, a little at a time, by the worker: forgotten things wiped from jobs that ended, a card for each, what the person had changed in drafts, and learning from a talk when nobody needs the model. */
 import type { CoworkerDb } from './db'
 import { makeCards } from './memory-card'
+import { findHabits } from './memory-habit'
 import { learnOnce, type LearnConfig } from './memory-learn'
 import { wipeJobs } from './memory-wipe'
 
@@ -11,6 +12,7 @@ export function memoryCare(cfg: CareConfig): () => Promise<void> {
   return async () => {
     await wipeJobs(cfg.db, now)
     await makeCards(cfg.db)
+    await findHabits(cfg.db, new Date(now()))
     if (cfg.notes && cfg.ask) await learnOnce({ db: cfg.db, notes: cfg.notes, ask: cfg.ask, now, lookMs: cfg.lookMs })
   }
 }

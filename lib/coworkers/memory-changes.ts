@@ -59,8 +59,8 @@ function sumsChange(before: string, after: string): Change | null {
 const FIGURE = /\d[\d,]{2,}|\d+(?:\.\d+)?\s*(?:%|lakh|crore|लाख|करोड़)|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/giu
 function figuresFirst(before: readonly string[], after: readonly string[]): Change | null {
   if (before.length < 2 || after.length < 2 || before[0]!.match(FIGURE)) return null
-  const [first, later] = [after[0]!.match(FIGURE) ?? [], before.slice(1).join('\n').match(FIGURE) ?? []]
-  return first.some((f) => later.includes(f)) ? { kind: 'order', before: '', after: 'figures first' } : null
+  const [first, later]: string[][] = [after[0]!.match(FIGURE) ?? [], before.slice(1).join('\n').match(FIGURE) ?? []]
+  return first!.some((f) => later!.includes(f)) ? { kind: 'order', before: '', after: 'figures first' } : null
 }
 
 /** Values, not style: a changed number, day or direction says nothing about how the person writes. */
@@ -68,7 +68,9 @@ const NOT_STYLE = /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|t
 const MOST_WORDS = 1200
 interface Word { w: string; opens: boolean }
 const wordsIn = (text: string): Word[] => [...text.matchAll(/[\p{L}\p{M}][\p{L}\p{M}'’-]*|\d[\d.,]*/gu)].slice(0, MOST_WORDS).map((m) => ({ w: m[0], opens: m.index === 0 || /[.!?।:\n]\s*$/u.test(text.slice(Math.max(0, m.index - 3), m.index)) }))
-const stem = (w: string): string => w.replace(/(?:ies|ing|es|ed|ly|s|d|e|y)$/, '')
+const stem = (w: string): string => w.replace(/(?:ies|ing|es|ed|s|d|e|y)$/, '')
+/** "supply" and "supplies", "quick" and "quickly": a mistake put right, not another word. */
+const oneWord = (a: string, b: string): boolean => stem(a) === stem(b) || a.startsWith(b) || b.startsWith(a)
 
 /** A word that can be a habit, in small letters, or null: anything that may be a name or a value is left out. */
 function habitWord(x: Word): string | null {
@@ -96,7 +98,7 @@ export function swapped(before: string, after: string): Change[] {
     if (i >= a.length || j >= b.length) { i = a.length; j = b.length }
     if (i - fromI !== 1 || j - fromJ !== 1) continue
     const [x, y] = [habitWord(a[fromI]!), habitWord(b[fromJ]!)]
-    if (x && y && !left.has(x) && Math.max(x.length, y.length) >= 5 && stem(x) !== stem(y) && !out.some((c) => c.before === x)) out.push({ kind: 'word', before: x, after: y })
+    if (x && y && !left.has(x) && Math.max(x.length, y.length) >= 5 && !oneWord(x, y) && !out.some((c) => c.before === x)) out.push({ kind: 'word', before: x, after: y })
   }
   return out.slice(0, 5)
 }
