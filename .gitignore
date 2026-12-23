@@ -62,3 +62,7 @@ scripts/nas-connector/extract-cache/
 tests/suite/.results/
 .next-suite/
 .next-suite-dev-*/
+
+# Exam of the AI coworkers: a run on another machine brings its settings and the hidden set in this file. Never commit it.
+tests/coworkers-lab/exam/stamp.json
+coworkers-exam-results/

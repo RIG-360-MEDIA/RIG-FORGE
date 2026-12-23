@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { Chance, OPEN_NAMES, type Kind, type Names } from './common'
 import { faultsFor } from './faults'
 import { Hands, type Manner } from './hands'
+import { filled } from './hidden'
 import { OFFICE_KINDS } from './kinds-office'
 import { PAPER_KINDS } from './kinds-papers'
 import { MARKS } from './marks'
@@ -48,8 +49,8 @@ export async function sitJob(lane: Lane, x: JobRun, model?: ModelCaller): Promis
   const hands = new Hands(job.script, x.worker === 'model' ? 'careful' : x.worker, orders)
   hands.leads = arm === 'team'
   const own = x.say?.[kind.id]
-  const say = own && own.length > 0 ? own[x.run % own.length]! : job.say[x.run % MARKS.wordings]!
-  const { script: _s, say: _w, check, ...rest } = job
+  const say = own && own.length > 0 ? filled(own[x.run % own.length]!, job.fill) : job.say[x.run % MARKS.wordings]!
+  const { script: _s, say: _w, fill: _f, check, ...rest } = job
   const sat = await sitOne(lane, { ...rest, id: `${kind.id}-${x.run}`, goal: say, check: (e) => [...(check?.(e) ?? []), ...brokenBy(orders, e)] }, {
     arm, coworkerId: arm === 'straight' ? kind.straight! : 'w01', toolsOf: [...new Set(job.script.parts.map((p) => p.who))], call: model ?? hands.call, person: 'careful',
     faults: faultsFor(seedOf('faults', x.seed, x.kind, x.run), x.arm === 'faults' ? MARKS.faults : 0), ...(model ? { mostMs: 40 * 60_000 } : {}),

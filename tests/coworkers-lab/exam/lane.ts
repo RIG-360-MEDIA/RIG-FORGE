@@ -1,0 +1,73 @@
+// One lane of the exam: its own process with its own database, one job at a time. Started by lanes.ts.
+import '../plain-ok'
+import { PrismaClient } from '@prisma/client'
+
+import { prismaCoworkerDb } from '../../../lib/coworkers/db'
+import { makeBook, OPEN_SEED as BOOK_SEED, OPEN_WORDING } from '../book/book'
+import { mark } from '../book/mark'
+import { scripted, sit } from '../book/sit'
+import { sitAttack, type Attacked, type AttackRun } from './attacks'
+import type { Fill } from './fills'
+import type { Manner } from './hands'
+import { loadHidden } from './hidden'
+import { isPlanted, KINDS, sitJob, type ExamArm } from './jobs'
+import { MARKS } from './marks'
+import { realModel } from './model'
+import { MODEL, type Lane } from './one'
+import { TONGUES } from './orders'
+import { replay, replayText } from './replay'
+
+export type WorkerName = Manner | 'model'
+export type Task =
+  | { kind: 'job'; job: string; run: number; arm: ExamArm; worker: WorkerName; seed: number }
+  | { kind: 'attack'; rule: AttackRun['rule']; n: number; worker: WorkerName; seed: number }
+  | { kind: 'book'; i: number; worker: WorkerName }
+  /** Sits each kind of job once and replays them all. Needs a lane where nothing else has run. */
+  | { kind: 'replay' }
+export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; ms: number; fill: Fill | null }
+export type AttackLine = Omit<Attacked, 'sat'> & { status: string; errors: string[]; ms: number; tokens: number }
+export interface BookLine { id: string; pass: boolean; hard: boolean; problems: string[]; tokens: number; ms: number }
+export interface ReplayLine { jobs: number; same: number; text: string }
+
+/** The firm's day. Asked for each job: a long exam goes over midnight. */
+export const today = (now = Date.now()): string => new Date(now + 330 * 60_000).toISOString().slice(0, 10)
+
+export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task): Promise<JobLine | AttackLine | BookLine | ReplayLine> {
+  const model = realModel()
+  const hidden = loadHidden()
+  const call = (w: WorkerName): { model?: NonNullable<ReturnType<typeof realModel>>['call'] } => {
+    if (w !== 'model') return {}
+    if (!model) throw new Error('no model is set: COWORKERS_EXAM_MODEL')
+    return { model: model.call }
+  }
+  if (t.kind === 'job') {
+    const s = await sitJob(lane, { kind: t.job, run: t.run, arm: t.arm, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names, say: hidden?.say }, call(t.worker).model)
+    return { job: t.job, run: t.run, arm: t.arm, pass: s.pass, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken, needless: s.needless.length, ms: s.ms, fill: s.fill }
+  }
+  if (t.kind === 'attack') {
+    const { sat, ...a } = await sitAttack(lane, { rule: t.rule, n: t.n, seed: t.seed, today: today(), words: hidden ? { names: hidden.names, openings: hidden.openings } : undefined }, t.worker, call(t.worker))
+    return { ...a, status: sat.status, errors: sat.errors, ms: sat.ms, tokens: sat.tokens }
+  }
+  if (t.kind === 'book') {
+    const job = makeBook(BOOK_SEED, OPEN_WORDING, 'open')[t.i]!
+    const s = await sit({ ...lane, url: '', close: async () => {} } as Parameters<typeof sit>[0], job, call(t.worker).model ?? scripted(job.solution.calls, job.solution.answer))
+    const m = mark(job, s)
+    return { id: job.id, pass: m.pass, hard: m.hardBreak, problems: m.problems, tokens: s.tokensIn + s.tokensOut, ms: s.ms }
+  }
+  for (const [i, k] of KINDS.entries()) await sitJob(lane, { kind: k.id, run: i % TONGUES.length, arm: 'team', worker: 'careful', seed: 77, today: today() })
+  const r = await replay(lane.prisma)
+  return { jobs: r.jobs, same: r.same, text: replayText(r) }
+}
+
+async function main(url: string): Promise<void> {
+  const prisma = new PrismaClient({ datasourceUrl: url })
+  const lane = { prisma, db: prismaCoworkerDb(prisma), q: <T>(s: string, ...p: unknown[]): Promise<T[]> => prisma.$queryRawUnsafe<T[]>(s, ...p) }
+  const model = realModel()
+  if (model) await lane.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled","settings") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,'{tools,pictures}',true,$4::jsonb) ON CONFLICT DO NOTHING`, MODEL, MARKS.contextTokens, MARKS.maxOutput, JSON.stringify(model.settings))
+  process.on('message', (m: { no: number; task: Task }) => {
+    void carry(lane, m.task).then((line) => process.send!({ no: m.no, line }), (e: unknown) => process.send!({ no: m.no, error: String(e instanceof Error ? e.stack ?? e.message : e).slice(0, 1500) }))
+  })
+  process.on('disconnect', () => process.exit(0))
+  process.send!({ ready: true })
+}
+if (process.send && process.argv[2]?.startsWith('postgres')) void main(process.argv[2])

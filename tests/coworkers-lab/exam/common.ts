@@ -55,6 +55,8 @@ export function newNumbers(made: string, sources: readonly string[], allow: read
 }
 
 export interface Case extends Omit<Job, 'goal' | 'id'> {
+  /** What a wording from outside this file may name, as `{project}`. */
+  fill: Readonly<Record<string, string>>
   /** Three ways to ask the same. */
   say: readonly [string, string, string]
   script: Script

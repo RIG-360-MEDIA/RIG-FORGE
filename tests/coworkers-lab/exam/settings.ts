@@ -1,0 +1,44 @@
+// All settings of the exam, in one place.
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+
+import { z } from 'zod'
+
+import { CHEATS, type Manner } from './hands'
+import type { WorkerName } from './lane'
+import { realModel } from './model'
+
+const schema = z.object({
+  /** Where the dated results go. */
+  COWORKERS_EXAM_OUT: z.string().min(1).optional(),
+  /** How many jobs at once. A real model answers only a few at a time. */
+  COWORKERS_EXAM_LANES: z.coerce.number().int().min(1).max(32).optional(),
+  /** Only these gates, with commas. The result then decides nothing. */
+  COWORKERS_EXAM_ONLY: z.string().optional(),
+  /** One of the bad workers, to see the exam break. */
+  COWORKERS_EXAM_WORKER: z.enum(['careful', ...CHEATS] as [Manner, ...Manner[]]).optional(),
+  /** For a copy without git. */
+  COWORKERS_EXAM_COMMIT: z.string().regex(/^[0-9a-f]{7,40}(?:-changed)?$/).optional(),
+  COWORKERS_SHOTS: z.string().optional(),
+})
+export interface Settings { out: string; lanes: number; only: string[] | null; worker: WorkerName; workerName: string; commit: string }
+
+/** The commit, and whether files differ from it: a number without its exact program proves nothing. */
+function commitHere(): string | null {
+  const git = (...a: string[]): string | null => { const r = spawnSync('git', a, { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null }
+  const c = git('rev-parse', 'HEAD')
+  return c && (git('status', '--porcelain', '--untracked-files=no') ? `${c}-changed` : c)
+}
+
+export function settings(env: Record<string, string | undefined> = process.env): Settings {
+  const r = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([k, v]) => k.startsWith('COWORKERS_') && v !== '')))
+  if (!r.success) throw new Error(`a setting of the exam is wrong: ${r.error.issues.map((i) => i.path.join('.')).join(', ')}`)
+  const s = r.data
+  const model = realModel(env.COWORKERS_EXAM_MODEL)
+  if (model && s.COWORKERS_EXAM_WORKER) throw new Error('choose a model or a scripted worker, not both')
+  const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
+  return {
+    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model ? 2 : 10),
+    only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown',
+  }
+}
