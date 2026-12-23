@@ -15,6 +15,7 @@ The web app only stores jobs and answers. This separate program carries them out
 | `COWORKERS_COMMAND_KEY` | Its public half, the same value the web app has. Given here it is checked |
 | `COWORKERS_SEARCH_URL` | Our own SearXNG search service. Without it, web search says it is not set up |
 | `COWORKERS_KEY_<NAME>` | The key of an outside model whose stored key name is `<name>` |
+| `COWORKERS_FULL_MAIL` | `on`: read whole emails, write drafts, use labels. Leave it `off` until Google gave Forge the wider Gmail permission (`gmail.modify`, in place of `gmail.metadata`) and the privacy page says so |
 | `COWORKERS_AT_ONCE` | Jobs at the same time (4) |
 | `COWORKERS_MODEL_PLACES` | Answers one of our own model machines gives at once (2) |
 

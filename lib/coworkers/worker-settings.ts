@@ -12,6 +12,8 @@ export interface WorkerSettings {
   searchUrl: string | null
   atOnce: number
   modelPlaces: number
+  /** Read whole emails, write drafts and use labels. Only after Google gave Forge that wider permission. */
+  wholeMail: boolean
   /** A stored key by its name, such as "openai" for COWORKERS_KEY_OPENAI. */
   modelKey: (ref: string) => string | null
 }
@@ -46,11 +48,13 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   need('COWORKERS_SEARCH_URL', searchUrl === null || /^https?:\/\/[^/@]+(\/|$)/.test(searchUrl), 'is not a web address')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
   const modelPlaces = count('COWORKERS_MODEL_PLACES', 2, 50)
+  const wholeMail = env.COWORKERS_FULL_MAIL === 'on'
+  need('COWORKERS_FULL_MAIL', wholeMail || !env.COWORKERS_FULL_MAIL || env.COWORKERS_FULL_MAIL === 'off', 'is "on" or "off"')
   if (problems.length > 0 || !current) return { ok: false, problems }
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, atOnce, modelPlaces,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, atOnce, modelPlaces, wholeMail,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || null : null),
     },
   }

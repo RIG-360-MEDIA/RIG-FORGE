@@ -66,6 +66,6 @@ const ACTIONS: Record<string, string> = {
   'coworkers.create': 'Make a new coworker', 'added.read': 'Send details to an added tool', 'added.change': 'Change something with an added tool', 'added.send': 'Send something with an added tool', 'added.remove': 'Delete something with an added tool',
   'social.publish': 'Publish for everyone to see', 'social.reply': 'Answer a comment publicly', 'social.delete': 'Delete a post',
   'drive.folder': 'Make a Drive folder', 'drive.doc': 'Make a Google Doc', 'apps.press': 'Press a button in a program',
-  'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
+  'forms.submit': 'Submit a web form', 'mail.send': 'Send an email', 'mail.draft': 'Write a draft email', 'mail.senddraft': 'Send a draft email', 'mail.label': 'Change labels on emails', 'mail.archive': 'Take emails out of the inbox', 'files.move': 'Move a file', 'files.copy': 'Copy a file', 'files.save': 'Save a file', 'files.delete': 'Delete a file',
 }
 export const actionName = (tool: string, action: string): string => ACTIONS[`${tool}.${action}`] ?? `${action} (${tool})`
