@@ -49,18 +49,50 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
         },
       }),
       find: defineAction({
-        returns: all({ found: N, places: list({ from: N, text: T }) }),
-        risk: 'R', args: z.strictObject({ step, words: z.string().trim().min(2).max(200) }),
-        describe: 'Find words in what an earlier step of this job brought. Gives the places with the text around them.',
-        summary: (a) => `Look for "${a.words}" in step ${a.step}`,
+        returns: all({ found: N, places: list({ where: T, from: maybe(N), text: T }) }),
+        risk: 'R', args: z.strictObject({ step: step.optional(), words: z.string().trim().min(2).max(200) }),
+        describe: 'Find words in what an earlier step of this job brought. Without a step it looks through everything from before: all results, also what coworkers you asked have read, what the person wrote and what you wrote yourself.',
+        summary: (a) => `Look for "${a.words}" in ${a.step ? `step ${a.step}` : 'everything from before'}`,
         run: async (a, ctx) => {
+          if (!a.step) return everywhere(db, ctx, a.words)
           const { text, rest } = await load(ctx, a.step)
           const places = findPlaces(text, a.words)
-          return { result: { step: a.step, found: places.length, places: places.slice(0, MOST_PLACES).map((at) => ({ from: Math.max(0, at - AROUND), text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })) }, ...rest }
+          return { result: { step: a.step, found: places.length, places: places.slice(0, MOST_PLACES).map((at) => ({ where: a.step!, from: Math.max(0, at - AROUND), text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })) }, ...rest }
         },
       }),
     },
   }]
+}
+
+const MOST_SOURCES = 12
+/**
+ * What a long talk loses when it is folded is seldom a tool result and mostly what the coworker itself had worked out.
+ * So its own words and the person's are searched as well. Only this job: never another one, also not of the same person.
+ */
+async function everywhere(db: CoworkerDb, ctx: ToolContext, words: string): Promise<ToolOutcome> {
+  const parts = [...new Set(words.toLowerCase().split(/[^\p{L}\p{M}\p{N}.,/-]+/u).filter((w) => w.length > 1))].slice(0, 6)
+  const like = (parts.length > 0 ? parts : [words]).map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`)
+  return db.tx(async (q) => {
+    const [job] = await q<{ label: number; outside: boolean }>(`SELECT "label", "sawOutsideText" AS outside FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, ctx.jobId)
+    const rows = await q<{ where: string; value: unknown }>(
+      `SELECT * FROM (
+         SELECT 'step ' || "requestKey" || ' (' || "tool" || '.' || "action" || ')' AS "where", "result" AS "value", "finishedAt" AS "at" FROM "CoworkerAction"
+           WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "tool" NOT IN ('results','plan') AND "result"::text ILIKE ALL($3::text[])
+         UNION ALL SELECT 'step ' || a."requestKey" || ':' || b."requestKey" || ' (' || b."tool" || '.' || b."action" || ')', b."result", b."finishedAt" FROM "CoworkerAction" a
+           JOIN "CoworkerJob" c ON c."organizationId" = a."organizationId" AND c."id" = a."args"->>'jobId' AND c."parentJobId" = a."jobId"
+           JOIN "CoworkerAction" b ON b."organizationId" = c."organizationId" AND b."jobId" = c."id" AND b."status" = 'done' AND b."tool" NOT IN ('results','plan','team')
+           WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."tool" = 'team' AND a."action" = 'collect' AND a."status" = 'done' AND b."result"::text ILIKE ALL($3::text[])
+         UNION ALL SELECT CASE WHEN "role" = 'person' THEN 'the person wrote' ELSE 'you wrote to the person' END, to_jsonb("text"), "createdAt" FROM "CoworkerMessage"
+           WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','coworker') AND "text" ILIKE ALL($3::text[])
+         UNION ALL SELECT 'you wrote', "answer"->'text', "createdAt" FROM "CoworkerModelCall"
+           WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "requestKey" ~ '^t[0-9]+b?$' AND "answer"->>'text' ILIKE ALL($3::text[])
+       ) x ORDER BY "at" DESC LIMIT ${MOST_SOURCES}`,
+      ctx.orgId, ctx.jobId, like,
+    )
+    const found = rows.flatMap((r) => { const text = readable(r.value); return findPlaces(text, words).slice(0, 2).map((at) => ({ where: r.where, from: null, text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })) })
+    const once = found.filter((f, i) => found.findIndex((g) => g.text === f.text) === i)
+    return { result: { found: once.length, places: once.slice(0, MOST_PLACES) }, label: LABELS[job?.label ?? 0] ?? 'private', outsideText: job?.outside ?? true }
+  })
 }
 
 /** Exact words first; when there are none, places where all the words stand close together. */

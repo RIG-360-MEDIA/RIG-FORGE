@@ -138,13 +138,18 @@ export class ToolRegistry {
     return this.tools.get(tool)?.oneAtATime ?? false
   }
 
+  /** What people call it. */
+  titleOf(tool: string): string {
+    return this.tools.get(tool)?.name ?? tool
+  }
+
   list(): readonly ToolDef[] {
     return [...this.tools.values()]
   }
 }
 
 /** The same definition the gate checks is what the model is shown, so the two can never drift apart. */
-export function toolsForModel(registry: ToolRegistry, names: readonly string[]): Array<{ gateName: string; description: string; parameters: Record<string, unknown>; risk: Risk; sideBySide: boolean }> {
+export function toolsForModel(registry: ToolRegistry, names: readonly string[]): Array<{ gateName: string; description: string; parameters: Record<string, unknown>; risk: Risk; sideBySide: boolean; title: string }> {
   return names.map((gateName) => {
     const [tool = '', action = ''] = gateName.split('.')
     const def = registry.find(tool, action)
@@ -153,6 +158,6 @@ export function toolsForModel(registry: ToolRegistry, names: readonly string[]):
     const { $schema: _unused, ...parameters } = z.toJSONSchema(def.args, { io: 'input' }) as Record<string, unknown>
     const long = def.longText ? ' {{step:t3c0}} in a text stands for the whole text of that step: use it instead of writing a long text again.' : ''
     const gives = def.returns && !def.waitsForAnswer ? ` Gives ${shortSchema(z.toJSONSchema(def.returns, { io: 'output' }) as Record<string, unknown>)}.` : ''
-    return { gateName, description: `${def.describe ?? gateName}${long}${asks}${gives}`, parameters, risk: def.risk, sideBySide: def.risk === 'R' && !registry.isOneAtATime(tool) }
+    return { gateName, description: `${def.describe ?? gateName}${long}${asks}${gives}`, parameters, risk: def.risk, sideBySide: def.risk === 'R' && !registry.isOneAtATime(tool), title: registry.titleOf(tool) }
   })
 }

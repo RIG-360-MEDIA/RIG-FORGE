@@ -224,7 +224,7 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? decide({
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? ((await noHolds(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -688,11 +688,27 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
   }
 }
 
+/**
+ * The person said no to exactly this, and has written nothing since. The same card a second time is how people end up
+ * pressing yes, so code keeps it away, whatever the model tries. A new message from them opens the way again, and so does
+ * a no with words ("first put the date in the file") once something was made or changed after it: then it is asked again,
+ * marked as a repeat.
+ */
+async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
+  const rows = await q(
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND a."args" = $5::jsonb
+       AND a."status" = 'rejected' AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
+       AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) LIMIT 1`,
+    job.organizationId, job.id, tool, action, JSON.stringify(args),
+  )
+  return rows.length > 0
+}
+
 /** Same tool, action and details anywhere in this job or its helpers, unless it certainly did not happen. */
 async function askedBefore(q: Query, job: JobRow, tool: string, action: string, args: unknown): Promise<boolean> {
   const rows = await q(
     `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "tool" = $3 AND "action" = $4 AND "args" = $5::jsonb
-       AND "status" IN ('waiting','approved','running','done','unsure') LIMIT 1`,
+       AND "status" IN ('waiting','approved','running','done','unsure','rejected') LIMIT 1`,
     job.organizationId, job.id, tool, action, JSON.stringify(args),
   )
   return rows.length > 0

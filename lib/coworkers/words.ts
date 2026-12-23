@@ -94,12 +94,42 @@ export function readable(value: unknown): string {
 /** Closing marks inside the text are broken up, so outside text cannot pretend the data has ended. */
 export function asData(value: unknown, more: { step?: string; canRead?: boolean; shown?: number } = {}): string {
   const raw = readable(value)
-  const shown = partEnd(raw, 0, more.shown ?? SHOWN_CHARS)
-  const left = raw.length - shown
-  const again = more.canRead && more.step ? ` Read on with results__read, step "${more.step}", from ${shown}, or look for words with results__find.` : ''
-  const cut = left > 0 ? raw.slice(0, shown) : raw
-  return `<data>\n${cut.replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>${left > 0 ? `\n(${left} more characters are not shown.${again})` : ''}`
+  const { to, tail } = shownParts(raw, more.shown ?? SHOWN_CHARS)
+  const left = tail - to
+  const again = more.canRead && more.step ? ` Read on with results__read, step "${more.step}", from ${to}, or look for words with results__find.` : ''
+  const cut = left > 0 ? `${raw.slice(0, to)}${tail < raw.length ? `\n[… ${left} characters are not shown here …]\n${raw.slice(tail)}` : ''}` : raw
+  return `<data>\n${cut.replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>${left > 0 ? `\n(${left} characters ${tail < raw.length ? 'in the middle' : 'more'} are not shown.${again})` : ''}`
 }
+
+/** Totals, dates and signatures stand at the end, so of a long text the end is shown as well: what stands before `to` and from `tail` on. */
+export function shownParts(raw: string, room: number): { to: number; tail: number } {
+  if (raw.length <= room) return { to: raw.length, tail: raw.length }
+  if (room < 2000) return { to: partEnd(raw, 0, room), tail: raw.length }
+  const to = partEnd(raw, 0, Math.floor(room * 0.8))
+  const from = raw.length - Math.floor(room * 0.2)
+  // It starts with a whole line or word: half a number at the start would be another number.
+  const start = /^[^\n]{0,200}\n|^\S*\s/.exec(raw.slice(from))?.[0].length ?? 0
+  return { to, tail: Math.max(to, from + start) }
+}
+
+/** A list that is longer than what came back: said by the program, because "1 to 20 of 63" is easily read as all of it. */
+export function partOfList(result: unknown): string {
+  if (!isRecord(result)) return ''
+  const lists = Object.values(result).filter(Array.isArray)
+  const here = lists.length === 1 ? lists[0]!.length : null
+  const of = [result.total, result.of].find((n): n is number => typeof n === 'number')
+  if (here !== null && of !== undefined && of > here) return `\nOnly ${here} of ${of} are shown here. Ask for the next part or a narrower one before you speak of all of them.`
+  return result.more === true && lists.length > 0 ? '\nThere are more than are shown here. Ask for the next part or a narrower one before you speak of all of them.' : ''
+}
+
+/** Tools that were never reachable in this job. The person reads it under the answer, also when the model forgets to say so. */
+export function awayLine(steps: ReadonlyArray<{ gateName: string; state: string; why: string | null }>, titles: (tool: string) => string): string | null {
+  const group = (s: { gateName: string }): string => s.gateName.slice(0, s.gateName.indexOf('.'))
+  const worked = new Set(steps.filter((s) => s.state === 'done').map(group))
+  const away = [...new Set(steps.filter((s) => s.state !== 'done' && NOT_CONNECTED.test(s.why ?? '') && !worked.has(group(s))).map(group))]
+  return away.length > 0 ? `Not connected, so not used for this answer: ${away.map(titles).join(', ')}.` : null
+}
+const NOT_CONNECTED = /not-connected|connect-again|computer-not-connected|key-refused|key-cannot-be-opened|account-not-set/
 
 /** What to do after a known fault. The first part of the reason is enough: tools add details after a colon. */
 const NEXT: ReadonlyArray<[RegExp, string]> = [
@@ -113,7 +143,7 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/page-too-large|too-large|too-big|^too long/, 'Ask for a smaller part.'],
   [/^no-such-step/, 'Use a step id that stands in this talk, such as t3c0.'],
   [/no-such-|not-found|name-does-not-match|not there/, 'Look it up first and use the exact id and name from the list.'],
-  [/not-connected|connect-again|computer-not-connected|key-refused|key-cannot-be-opened|account-not-set/, 'Only the person can connect this. Do the rest, and say what they need to connect.'],
+  [NOT_CONNECTED, 'Only the person can connect this. Do the rest, and say what they need to connect.'],
   [/file-changed|changed-meanwhile|changed-since|window-changed|tool-changed/, 'It changed since you looked. Look again, then decide.'],
   [/not-a-|another-kind-of-file|a-picture-has-no-text|unreadable/, 'Use another tool for this kind of file, or say that it cannot be read.'],
   [/brackets?|the-sum|cannot-read-the-sum/, 'Write the sum again, with numbers and + - * / ( ) only.'],
@@ -130,7 +160,7 @@ const toolSaid = (said: string | undefined): string => (said ? `\nThe tool said:
 
 export function describe(a: GateAnswer, o: About): string {
   switch (a.status) {
-    case 'done': return o.gateName.startsWith('person.') ? answered(a.result) : o.gateName === 'team.question' ? leadAnswered(a.result) : `Done (step ${o.step}).\n${asData(a.result, o)}`
+    case 'done': return o.gateName.startsWith('person.') ? answered(a.result) : o.gateName === 'team.question' ? leadAnswered(a.result) : `Done (step ${o.step}).\n${asData(a.result, o)}${partOfList(a.result)}`
     case 'failed': return `It did not work (${a.why}). Nothing was changed. ${nextMove(a.why)}${toolSaid(a.said)}`
     case 'unsure': return `Forge cannot tell whether this happened. Do not do it again. If Forge finds out later, you will hear it. If you finish before that, tell the person to check.${toolSaid(a.said)}`
     case 'waiting': return 'Waiting for a yes.'
@@ -142,6 +172,8 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'bad-arguments' || a.why === 'too-large') return `The details do not fit (${a.why}). ${a.message}\nThis tool takes: ${shortSchema(o.parameters)}\nNothing was done. Correct the details and call it again.`
   if (a.why === 'plan-first') return 'Not yet: the person wants to see your plan first. Read what you still need, then write the plan with plan__set. After they agree, everything else works.'
   if (a.why === 'expired' && o.gateName.startsWith('person.')) return 'The person did not answer in time. Go on without it if you can, and say what you assumed. If you cannot, finish and say what you still need.'
+  if (a.why === 'said-no') return 'The person already said no to exactly this, and has written nothing since. Nothing was done and they were not asked again. Leave it, do something else, or say what is missing.'
+  if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
   // The person's own words, so they are to be followed, unlike text in <data>.
   if (a.words) return `The person said no (${a.why}). Nothing was done. They wrote: "${a.words}"\nDo what they wrote. If it needs a yes, Forge asks again.`
   if (a.why === 'rejected') return 'The person said no (rejected). Nothing was done. Do not ask for the same again. Go on without it, or say what is missing.'
@@ -170,6 +202,16 @@ Answer in at most 5 short lines, only with what stands above: what the person wr
 export const youAnswered = (name: string, question: string, guess: string, answer: string | null): string => `${name} asked you while it worked:\n${asData({ question, itWouldGuess: guess })}\n${answer ? `You answered: ${answer}` : 'You did not know. It goes on with its own guess. If you find the answer, tell it with team__again when it has finished.'}`
 /** The person wrote while helpers work: the one that leads goes on without waiting for them. */
 export const stillWorking = (helpers: readonly string[]): string => `The person wrote something new while these coworkers still work for you. They have read it too:\n${helpers.map((h) => `- ${h}`).join('\n')}\nIf one of them is no longer needed, stop it with team__stop. To answer the person now, just write. After that you get the coworkers' results.`
+
+/** From half of its steps on it hears how many are gone, so the last ones go into the result and not into more reading. */
+export function stepsNote(used: number, all: number): string {
+  if (used * 2 < all) return ''
+  return used * 5 >= all * 4 ? `${used} of ${all} steps are used. Bring it to an end now: make the result with what you have, and say what is missing.` : `${used} of ${all} steps are used.`
+}
+
+/** A call that was cut off did not run, and nothing else would tell the model. */
+export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
+export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
 export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')

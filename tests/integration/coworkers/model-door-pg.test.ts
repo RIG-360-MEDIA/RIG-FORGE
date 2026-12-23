@@ -18,7 +18,7 @@ after(async () => { if (!skip) await t.close() })
 type ModelOver = Partial<Record<keyof ModelRow | 'enabled', unknown>>
 let n = 0
 /** A firm of its own per test, with a private model, an outside one and a trusted outside one. */
-async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; timeoutMs?: number; queue?: FairQueue } = {}) {
+async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; timeoutMs?: number; waitMs?: number; queue?: FairQueue } = {}) {
   const s = await setup(t)
   const org = `m${++n}`
   const got: Array<{ model: string; text: string }> = []
@@ -30,7 +30,7 @@ async function world(opts: { mode?: (m: ModelRow) => 'ok' | 'fail' | 'hang'; tim
     await new Promise((r) => setTimeout(r, 5))
     return { text: 'hello', toolCalls: [], finish: 'stop', tokensIn: 10, tokensOut: 5 }
   }
-  const door = new ModelDoor({ db: t.db, keys, call, now: () => s.clock.ms, timeoutMs: opts.timeoutMs, queueFor: opts.queue ? () => opts.queue! : undefined })
+  const door = new ModelDoor({ db: t.db, keys, call, now: () => s.clock.ms, timeoutMs: opts.timeoutMs, waitMs: opts.waitMs, queueFor: opts.queue ? () => opts.queue! : undefined })
   const add = (id: string, over: ModelOver = {}, orgId = org) => {
     const m = { isPrivate: false, workAllowed: false, paidNoTraining: false, contextTokens: 64000, maxOutput: 4000, inMicros: 1000, outMicros: 1000, marks: ['chat', 'tools'], backupId: null, enabled: true, ...over }
     return t.q(
@@ -214,7 +214,7 @@ test('when a model fails: allowed backup only, never from private to outside, an
 })
 
 test('a hanging model is cut off; a crash leaves a call that the clean-up closes with its money still counted', { skip }, async () => {
-  const w = await world({ mode: () => 'hang', timeoutMs: 120 })
+  const w = await world({ mode: () => 'hang', timeoutMs: 120, waitMs: 500 })
   const at = Date.now()
   assert.equal(why(await w.ask(await w.job('open'))), 'model-away')
   assert.ok(Date.now() - at < 1500)
@@ -230,7 +230,7 @@ test('a hanging model is cut off; a crash leaves a call that the clean-up closes
 
 test('waiting in line and given up: nothing sent, nothing charged', { skip }, async () => {
   const queue = new FairQueue(1)
-  const w = await world({ queue, timeoutMs: 200 })
+  const w = await world({ queue, timeoutMs: 60_000, waitMs: 200 })
   let open = (): void => {}
   const holder = queue.run({ kind: 'coworker', orgId: 'x', userId: 'x' }, new AbortController().signal, () => new Promise<void>((r) => (open = r)))
   assert.equal(why(await w.ask(await w.job('open'))), 'model-away')

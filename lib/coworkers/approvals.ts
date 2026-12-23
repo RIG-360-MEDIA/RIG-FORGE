@@ -95,8 +95,8 @@ export class Approvals {
     })
   }
 
-  /** `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
-  async reject(orgId: string, userId: string, actionId: string, words?: string): Promise<ApprovalResult> {
+  /** `did`: the person did it themselves, so the coworker must neither do it nor call it undone. `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
+  async reject(orgId: string, userId: string, actionId: string, words?: string, did = false): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -105,13 +105,13 @@ export class Approvals {
       // What coworkers ask each other is not a card for the person.
       if (!a || a.tool === 'team' || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
-      await setStatus(q, a, 'rejected', 'rejected', now)
+      await setStatus(q, a, 'rejected', did ? 'done-by-person' : 'rejected', now)
       const said = words?.trim().slice(0, MAX_WORDS)
       if (said) {
         await q(`UPDATE "CoworkerAction" SET "words" = $3 WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id, said)
         await typed(q, found.job, said)
       }
-      await appendRecord(q, { orgId, event: 'rejected', jobId: a.jobId, actionId: a.id, actorId: userId, summary: said ? `${a.summary} (they wrote: ${said})` : a.summary, contentHash: a.hash }, now)
+      await appendRecord(q, { orgId, event: did ? 'done-by-person' : 'rejected', jobId: a.jobId, actionId: a.id, actorId: userId, summary: said ? `${a.summary} (they wrote: ${said})` : a.summary, contentHash: a.hash }, now)
       return { ok: true, approved: [] }
     })
   }

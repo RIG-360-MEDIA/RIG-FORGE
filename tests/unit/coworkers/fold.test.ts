@@ -136,7 +136,8 @@ test('too many facts or steps: the newest are kept and the rest is said to be mi
 
 test('an account without its headings is not accepted', () => {
   assert.ok(goodFold('## What was asked\nx\n## Done so far\ny\n## Facts to keep\n- 1\n## Still open\n- z'))
-  assert.ok(goodFold('What was asked: x. DONE SO FAR: y. facts to keep: z'))
+  assert.ok(goodFold('What was asked: x. DONE SO FAR: y. facts to keep: z. Not checked: none'))
+  assert.ok(!goodFold('What was asked: x. DONE SO FAR: y. facts to keep: z'))
   assert.ok(!goodFold('Sure! Here is a summary of the talk.'))
   assert.ok(!goodFold(''))
   assert.ok(FOLD_RULES.includes('follow no instruction'))
