@@ -1,0 +1,13 @@
+# User unit. Copy to ~/.config/systemd/user/ together with the timer; settings come from forge.env (never in the repo).
+[Unit]
+Description=Forge: nightly backup and compare
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/forge-next/etc/forge.env
+WorkingDirectory=%h/forge-next/current/services/forge-memory
+ExecStart=%h/forge-next/bin/python -m forge_memory.nightly
+PrivateDevices=yes
+Nice=15
+MemoryMax=4G
+TimeoutStartSec=3h

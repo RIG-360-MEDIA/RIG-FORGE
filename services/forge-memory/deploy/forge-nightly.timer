@@ -1,0 +1,10 @@
+[Unit]
+Description=Forge: nightly backup and compare, every night
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
