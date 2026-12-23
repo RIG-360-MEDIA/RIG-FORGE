@@ -35,7 +35,7 @@ beforeEach(async () => {
   if (skip) return
   await w.clean()
   for (const t of ['CoworkerCaller', 'Notification', 'CoworkerRule', 'CoworkerRight']) await w.q(`DELETE FROM "${t}"`)
-  await w.q(`UPDATE "CoworkerJob" SET "status" = 'cancelled' WHERE "status" NOT IN ('done','failed','cancelled')`)
+  await w.q(`UPDATE "CoworkerJob" SET "status" = 'stopped' WHERE "status" NOT IN ('done','failed','stopped')`)
   await w.q(`UPDATE "User" SET "isActive" = true`)
   w.clock.ms += 25 * 3_600_000
 })
@@ -56,7 +56,7 @@ const call = (a: Address, sent: unknown, callId = `c${Math.random().toString(36)
 const rows = (a: Address) => w.q<CallRow>(`SELECT * FROM "CoworkerCall" WHERE "callerId" = $1 ORDER BY "no"`, a.id)
 const states = async (a: Address) => (await rows(a)).map((r) => (r.why ? `${r.state}: ${r.why}` : r.state))
 const jobOf = async (a: Address, n = 0) => (await w.q<{ id: string; organizationId: string; userId: string; goal: string; status: string; sawOutsideText: boolean; coworkerId: string }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, (await rows(a))[n]!.jobId))[0]!
-const end = (id: string, answer = 'It fits.') => w.q(`UPDATE "CoworkerJob" SET "status" = 'done', "answer" = $2, "doneAt" = "updatedAt" WHERE "id" = $1`, id, answer)
+const end = (id: string, answer = 'It fits.') => w.q(`UPDATE "CoworkerJob" SET "status" = 'done', "answer" = $2 WHERE "id" = $1`, id, answer)
 const bells = () => w.q<{ userId: string; title: string }>(`SELECT "userId","title" FROM "Notification"`)
 
 test('a signed call starts one job of the person who made the address, with their words and not the sender’s', { skip }, async () => {
@@ -247,7 +247,7 @@ test('what was sent is read as outside text, only in its own job, with the last 
   const own = await w.job(asha, 'w03')
   assert.ok(!(await mates.inJob(asha, 'w03', own.jobId))!.tools.includes('calls.read'), 'no other job is told of it')
   const [tool] = callTools({ db: w.db })
-  const read = (over: object) => tool!.actions.read!.run({}, { ...asha, projectId: null, coworkerId: 'w03', jobId: j.id, ...over } as never)
+  const read = (over: object) => tool!.actions.read!.run({} as never, { ...asha, projectId: null, coworkerId: 'w03', jobId: j.id, ...over } as never)
   const got = await read({})
   assert.deepEqual([got.outsideText, got.label], [true, 'private'])
   const r = got.result as { from: string; sent: string; before: { answer: string } | null }
