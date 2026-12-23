@@ -39,7 +39,7 @@ const told = async (goal: string, over: { projectId?: string; coworkerId?: strin
   const j = await w.job(goal, over)
   await w.drain()
   const [row] = await t.q<{ remembered: string; label: number; sawOutsideText: boolean }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, j.jobId)
-  return { brief, lines: row!.remembered === '' ? [] : row!.remembered.split('\n').filter((l) => !/^\[\[\w+\]\]$/.test(l)), ...row!, jobId: j.jobId, w }
+  return { brief, lines: row!.remembered === '' ? [] : /* without the count of what is not told */ row!.remembered.replace(/\n?\[\[more\]\]\n[^\n]*/, '').split('\n').filter((l) => !/^\[\[\w+\]\]$/.test(l)), ...row!, jobId: j.jobId, w }
 }
 
 test('of sixty notes a job gets only the few that fit, each with its date and who said it', { skip }, async () => {

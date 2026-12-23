@@ -10,6 +10,7 @@ import type { Said } from './engine'
 import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
+import { lookAgain } from './memory-again'
 import { atMessage, momentNote } from './memory-moment'
 import { partsOf } from './memory-typed'
 import type { Person } from './passkeys'
@@ -113,6 +114,7 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     const [job] = await q<{ heard: number }>(`SELECT "heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, orgId, jobId)
     if (!job) return []
     if (place > job.heard) {
+      if (answer === null) await lookAgain(q, orgId, jobId, now)
       const fresh = await unread(q, orgId, jobId)
       if (fresh || answer === null) await q(`UPDATE "CoworkerJob" SET "heard" = $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, place)
       if (fresh) await q(`UPDATE "CoworkerMessage" SET "turn" = $3::int WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" IS NULL`, orgId, jobId, place)

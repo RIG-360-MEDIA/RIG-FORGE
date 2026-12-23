@@ -39,3 +39,38 @@ CREATE TABLE IF NOT EXISTS "CoworkerMemoryAsk" (
   UNIQUE ("organizationId", "userId", "kind", "notes")
 );
 CREATE INDEX IF NOT EXISTS "CoworkerMemoryAsk_of" ON "CoworkerMemoryAsk" ("organizationId", "userId", "at");
+
+-- A rule for one coworker only (its id), and the talks in which the person said the same thing again.
+ALTER TABLE "CoworkerNote" ADD COLUMN IF NOT EXISTS "onlyFor" text;
+ALTER TABLE "CoworkerNote" ADD COLUMN IF NOT EXISTS "saidIn" text[] NOT NULL DEFAULT '{}';
+-- Why a job was given a note: a rule, its words, one of its phrases, what was read, or because the coworker asked.
+ALTER TABLE "CoworkerNoteUse" ADD COLUMN IF NOT EXISTS "why" text CHECK ("why" IN ('rule','firm','words','phrase','read','asked'));
+-- Up to where the steps of a job were looked through for something that is remembered.
+ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "memoryAt" timestamptz;
+
+-- What somebody said no to, so it is not suggested again. Keyed sums only, never the words.
+CREATE TABLE IF NOT EXISTS "CoworkerSaidNo" (
+  "id"             text        NOT NULL PRIMARY KEY,
+  "organizationId" text        NOT NULL,
+  "scope"          text        NOT NULL CHECK ("scope" IN ('me','project','firm')),
+  "userId"         text        NOT NULL,
+  "projectId"      text,
+  "words"          text[]      NOT NULL,
+  "figures"        text        NOT NULL,
+  -- Said by somebody who decides for the project or the firm.
+  "forAll"         boolean     NOT NULL DEFAULT false,
+  "at"             timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "CoworkerSaidNo_of" ON "CoworkerSaidNo" ("organizationId", "scope", "userId");
+
+-- How a draft ended: sent as it was written, after small or large changes, or not at all (SP24). No words of it are kept.
+CREATE TABLE IF NOT EXISTS "CoworkerDraftMark" (
+  "actionId"       text        NOT NULL PRIMARY KEY,
+  "organizationId" text        NOT NULL,
+  "userId"         text        NOT NULL,
+  "coworkerId"     text        NOT NULL,
+  "place"          text        NOT NULL,
+  "how"            text        NOT NULL CHECK ("how" IN ('as-written','small','large','not-used')),
+  "at"             timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "CoworkerDraftMark_of" ON "CoworkerDraftMark" ("organizationId", "userId", "at");

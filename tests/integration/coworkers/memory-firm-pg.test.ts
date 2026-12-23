@@ -137,5 +137,5 @@ test('a figure that stands in the person’s own note is not called "found nowhe
   assert.match(row!.remembered, /48,500[^]*91,200/, 'it was told all of them')
   assert.match(row!.remembered, /7,350/)
   const [a] = await t.q<{ nowhere: string[] }>(`SELECT "nowhere" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'mail'`, j.jobId)
-  assert.deepEqual(a!.nowhere.map((n) => n.replace(/[^\d,]/g, '')).sort(), ['33,300', '7,350', '91,200'])
+  assert.deepEqual(a!.nowhere.map((n) => n.replace(/\D/g, '')).sort(), ['33300', '7350', '91200'])
 })

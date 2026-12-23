@@ -63,7 +63,8 @@ export function soundKey(word: string): string {
 }
 
 const WORD = /[\p{L}\p{M}\p{N}]+/gu
-export const wordsOf = (text: string): string[] => text.normalize('NFC').toLowerCase().match(WORD) ?? []
+/** The two joiners inside Hindi spelling do not end a word, and a word is the same with or without them. */
+export const wordsOf = (text: string): string[] => text.normalize('NFC').replace(/[\u200C\u200D]/g, '').toLowerCase().match(WORD) ?? []
 /** What is stored beside a note. */
 export const soundOf = (text: string): string => wordsOf(text).map(soundKey).filter((k) => k !== '').join(' ')
 

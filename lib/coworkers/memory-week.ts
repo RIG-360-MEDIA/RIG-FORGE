@@ -1,20 +1,21 @@
 /**
- * One small card a week about the person's own notes, with at most three questions (M13). Made by code: notes called
- * wrong twice, notes whose day has passed, two that say the same, and notes nobody used for half a year. Nothing changes
- * without a press, and each question is asked once, ever.
+ * One small card a week with at most three questions about notes (M13, PJ12). Made by code: notes called wrong twice,
+ * notes whose day has passed, two that say the same, and notes nobody used for half a year. The person's own come first;
+ * those of a project or the firm are only asked to somebody who may change them. Nothing changes without a press, and
+ * each question is asked once, ever.
  */
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
 import { dayOf, showDay } from './memory-dates'
+import { bringBack, endNote } from './memory-end'
 import { nearNotes, sameFact } from './memory-near'
-import { memoryOn, TOO_WRONG, type NoteDb, type Notes } from './notes'
+import { memoryOn, TOO_WRONG, type NoteDb, type Notes, type Scope } from './notes'
 import type { Person } from './passkeys'
-import { appendRecord } from './record'
 
 export type WeekKind = 'wrong' | 'ended' | 'same' | 'unused'
 export type WeekAnswer = 'forget' | 'keep' | /** Only for `ended`: it is true again, without an end. */ 'still-true' | /** Only for `same`: the older one ends, the newer one stays. */ 'one'
-export interface WeekAsk { id: string; kind: WeekKind; question: string; notes: Array<{ id: string; topic: string; text: string; saidOn: string; until: string | null }>; answers: WeekAnswer[] }
+export interface WeekAsk { id: string; kind: WeekKind; question: string; notes: Array<{ id: string; scope: Scope; topic: string; text: string; saidOn: string; until: string | null }>; answers: WeekAnswer[] }
 
 const DAY = 86_400_000
 const MOST = 3
@@ -28,7 +29,12 @@ const QUESTION: Record<WeekKind, string> = {
 }
 const ORDER = Object.keys(QUESTION)
 interface AskDb { id: string; kind: WeekKind; notes: string[]; answer: string | null }
-const OWN = `"organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "kind" = 'fact'`
+/** Notes this person may change: their own, those of projects they lead, and the firm's for an admin. */
+const THEIRS = `n."organizationId" = $1 AND n."kind" = 'fact' AND ((n."scope" = 'me' AND n."userId" = $2)
+  OR (n."scope" = 'project' AND EXISTS (SELECT 1 FROM "Project" p WHERE p."id" = n."projectId" AND p."organizationId" = $1 AND p."leadId" = $2))
+  OR (n."scope" = 'firm' AND EXISTS (SELECT 1 FROM "User" u WHERE u."id" = $2 AND u."organizationId" = $1 AND u."isActive" AND u."role"::text IN ('ADMIN','SUPER_ADMIN'))))`
+const NONE_NOW = `NOT EXISTS (SELECT 1 FROM "CoworkerNote" l WHERE l."organizationId" = $1 AND l."kind" = 'fact' AND l."status" = 'kept' AND l."scope" = n."scope" AND l."projectId" IS NOT DISTINCT FROM n."projectId" AND (n."scope" <> 'me' OR l."userId" = n."userId") AND lower(l."topic") = lower(n."topic"))`
+const place = (n: NoteDb): string => `${n.scope} ${n.projectId ?? ''}`
 
 export class MemoryWeek {
   private readonly now: () => number
@@ -59,7 +65,7 @@ export class MemoryWeek {
       if (!a || !ANSWERS[a.kind].includes(answer)) return null
       const now = new Date(this.now())
       if (answer === 'one' && !(await endOlder(q, who, a.notes, now))) return null
-      if (answer === 'still-true' && !(await goesOn(q, who, a.notes[0]!, now))) return null
+      if (answer === 'still-true' && !(await bringBack(q, who, a.notes[0]!, now))) return null
       await q(`UPDATE "CoworkerMemoryAsk" SET "answer" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, answer)
       return a
     })
@@ -69,9 +75,9 @@ export class MemoryWeek {
   }
 
   private async find(q: Query, who: Person, had: readonly AskDb[], since: Date, now: Date): Promise<Array<{ kind: WeekKind; notes: string[] }>> {
-    const kept = await q<NoteDb & { createdAt: Date }>(`SELECT * FROM "CoworkerNote" WHERE ${OWN} AND "status" = 'kept' ORDER BY "createdAt" DESC, "id" LIMIT 500`, who.orgId, who.userId)
+    const kept = await q<NoteDb & { createdAt: Date }>(`SELECT n.* FROM "CoworkerNote" n WHERE ${THEIRS} AND n."status" = 'kept' ORDER BY (n."scope" = 'me') DESC, n."createdAt" DESC, n."id" LIMIT 1000`, who.orgId, who.userId)
     const ended = await q<NoteDb>(
-      `SELECT * FROM "CoworkerNote" n WHERE ${OWN} AND "status" = 'old' AND "endedBy" = 'its-date' AND "changedAt" > $3::timestamptz AND NOT EXISTS (SELECT 1 FROM "CoworkerNote" l WHERE l."organizationId" = $1 AND l."userId" = $2 AND l."scope" = 'me' AND l."kind" = 'fact' AND l."status" = 'kept' AND lower(l."topic") = lower(n."topic")) ORDER BY "changedAt" DESC, "id" LIMIT 10`,
+      `SELECT n.* FROM "CoworkerNote" n WHERE ${THEIRS} AND n."status" = 'old' AND n."endedBy" = 'its-date' AND n."changedAt" > $3::timestamptz AND ${NONE_NOW} ORDER BY (n."scope" = 'me') DESC, n."changedAt" DESC, n."id" LIMIT 10`,
       who.orgId, who.userId, new Date(now.getTime() - 30 * DAY).toISOString())
     const long = now.getTime() - UNUSED_DAYS * DAY
     const added = kept.filter((n) => n.createdAt > since)
@@ -83,17 +89,19 @@ export class MemoryWeek {
       // What the person wrote themselves never fades.
       ...(many ? kept.filter((n) => !n.always && n.writtenBy !== 'person' && (n.usedAt ?? n.createdAt).getTime() < long && n.createdAt.getTime() < long).map((n) => ({ kind: 'unused' as const, notes: [n.id] })) : []),
     ]
-    const asked = new Set(had.map((a) => `${a.kind} ${a.notes.join(' ')}`))
+    // For the firm's and a project's notes one answer is enough: what somebody else was asked is not asked again.
+    const others = await q<AskDb>(`SELECT * FROM "CoworkerMemoryAsk" WHERE "organizationId" = $1 AND "notes" && $2::text[]`, who.orgId, [...new Set(found.flatMap((c) => c.notes))])
+    const asked = new Set([...had, ...others].map((a) => `${a.kind} ${a.notes.join(' ')}`))
     return found.filter((c) => !asked.has(`${c.kind} ${c.notes.join(' ')}`)).slice(0, MOST)
   }
 
   /** With the words as they are now. A note that is gone takes its question with it. */
   private async shown(q: Query, who: Person, asks: readonly AskDb[]): Promise<WeekAsk[]> {
-    const rows = await q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE ${OWN} AND "id" = ANY($3::text[]) AND ("status" = 'kept' OR "endedBy" IS NOT NULL)`, who.orgId, who.userId, asks.flatMap((a) => a.notes))
+    const rows = await q<NoteDb>(`SELECT n.* FROM "CoworkerNote" n WHERE ${THEIRS} AND n."id" = ANY($3::text[]) AND (n."status" = 'kept' OR n."endedBy" IS NOT NULL)`, who.orgId, who.userId, asks.flatMap((a) => a.notes))
     return [...asks].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : 1)).flatMap((a) => {
       const notes = a.notes.map((id) => rows.find((n) => n.id === id && (n.status === 'kept') === (a.kind !== 'ended'))).filter((n) => n !== undefined)
       if (notes.length < a.notes.length) return []
-      return [{ id: a.id, kind: a.kind, question: QUESTION[a.kind], answers: ANSWERS[a.kind], notes: notes.map((n) => ({ id: n.id, topic: n.topic, text: n.text, saidOn: showDay(dayOf(n.saidAt ?? n.changedAt)), until: n.trueUntil ? showDay(dayOf(n.trueUntil)) : null })) }]
+      return [{ id: a.id, kind: a.kind, question: QUESTION[a.kind], answers: ANSWERS[a.kind], notes: notes.map((n) => ({ id: n.id, scope: n.scope, topic: n.topic, text: n.text, saidOn: showDay(dayOf(n.saidAt ?? n.changedAt)), until: n.trueUntil ? showDay(dayOf(n.trueUntil)) : null })) }]
     })
   }
 }
@@ -104,7 +112,7 @@ function doubles(added: readonly NoteDb[], all: readonly NoteDb[]): string[][] {
   for (const n of added) {
     const keys = new Set((n.sound ?? '').split(' '))
     // Only those that share a sound with it are read closely.
-    const like = all.filter((o) => o.id !== n.id && (o.sound ?? '').split(' ').some((k) => k.length > 2 && keys.has(k)))
+    const like = all.filter((o) => o.id !== n.id && place(o) === place(n) && (o.sound ?? '').split(' ').some((k) => k.length > 2 && keys.has(k)))
     for (const o of like.filter((x) => sameFact(n.text, x.text) || nearNotes(n.topic, n.text, [x]).length > 0)) {
       const pair = [n, o].sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime() || (a.id < b.id ? -1 : 1)).map((x) => x.id)
       out.set([...pair].sort().join(' '), pair)
@@ -114,18 +122,6 @@ function doubles(added: readonly NoteDb[], all: readonly NoteDb[]): string[][] {
 }
 
 async function endOlder(q: Query, who: Person, [newer, older]: readonly string[], now: Date): Promise<boolean> {
-  const both = await q(`SELECT "id" FROM "CoworkerNote" WHERE ${OWN} AND "status" = 'kept' AND "id" = ANY($3::text[]) FOR UPDATE`, who.orgId, who.userId, [newer!, older!])
-  if (both.length < 2) return false
-  await q(`UPDATE "CoworkerNote" SET "status" = 'old', "endedBy" = $4, "trueUntil" = GREATEST(COALESCE("trueFrom", $5::date), $5::date), "changedAt" = $6::timestamptz WHERE ${OWN} AND "id" = $3`, who.orgId, who.userId, older!, newer!, dayOf(now), now.toISOString())
-  await appendRecord(q, { orgId: who.orgId, event: 'note-ended', jobId: null, actorId: who.userId, summary: 'own memory' }, now)
-  return true
-}
-
-async function goesOn(q: Query, who: Person, id: string, now: Date): Promise<boolean> {
-  const rows = await q(
-    `UPDATE "CoworkerNote" n SET "status" = 'kept', "endedBy" = NULL, "trueUntil" = NULL, "changedAt" = $4::timestamptz WHERE ${OWN} AND "id" = $3 AND "status" = 'old' AND "endedBy" = 'its-date'
-       AND NOT EXISTS (SELECT 1 FROM "CoworkerNote" l WHERE l."organizationId" = $1 AND l."userId" = $2 AND l."scope" = 'me' AND l."kind" = 'fact' AND l."status" = 'kept' AND lower(l."topic") = lower(n."topic")) RETURNING "id"`, who.orgId, who.userId, id, now.toISOString())
-  if (rows.length === 0) return false
-  await appendRecord(q, { orgId: who.orgId, event: 'note-kept', jobId: null, actorId: who.userId, summary: 'own memory' }, now)
-  return true
+  const both = await q(`SELECT n."id" FROM "CoworkerNote" n WHERE ${THEIRS} AND n."status" = 'kept' AND n."id" = ANY($3::text[]) FOR UPDATE OF n`, who.orgId, who.userId, [newer!, older!])
+  return both.length === 2 && endNote(q, who, older!, now, { by: newer! })
 }

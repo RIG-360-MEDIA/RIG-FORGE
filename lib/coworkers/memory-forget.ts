@@ -126,7 +126,8 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
 }
 
 export type Learn = 'yes' | /** Only as a question to the person. */ 'ask' | 'no'
-const REMEMBER = /(?<![\p{L}\p{N}])(?:remember|don['’]?t forget|note (?:this|that|down)|keep in mind|yaad\s+rakh\p{L}*|bh?ulna mat|mat bh?ul\p{L}*)(?![\p{L}\p{N}])|याद\s*रख|भूलना मत|मत भूल/iu
+/** The person asks for something to be remembered. */
+export const REMEMBER = /(?<![\p{L}\p{N}])(?:remember|don['’]?t forget|note (?:this|that|down)|keep in mind|yaad\s+rakh\p{L}*|bh?ulna mat|mat bh?ul\p{L}*)(?![\p{L}\p{N}])|याद\s*रख|भूलना मत|मत भूल/iu
 
 /**
  * May this be stored? What was forgotten is not learned again, in whatever words, unless the person themselves types

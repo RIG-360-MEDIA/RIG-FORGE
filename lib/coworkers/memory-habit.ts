@@ -11,6 +11,7 @@ import { changesBetween, type Change, type HabitKind } from './memory-changes'
 import { learnOn, mayAccept, type NoteFailure, type Notes } from './notes'
 import type { Person } from './passkeys'
 import { shareWord } from './memory-near'
+import { apart, markDrafts, type EndedDraft } from './memory-trust'
 
 /** The tools whose text is written in the person's name, and what the person calls it. */
 const PLACES: Readonly<Record<string, string>> = { mail: 'emails', social: 'posts', drive: 'documents', docs: 'documents', chats: 'messages' }
@@ -51,7 +52,12 @@ export async function findHabits(db: CoworkerDb, now: Date, most = 20): Promise<
       `SELECT c."jobId" AS id, c."organizationId", c."userId", c."projectId" FROM "CoworkerJobCard" c WHERE (c."habitsAt" IS NULL OR c."habitsAt" < c."endedAt")
          AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = c."jobId") ORDER BY c."endedAt" LIMIT $1::int FOR UPDATE OF c SKIP LOCKED`, most)
     for (const j of jobs) {
-      if (await learnOn(q, { orgId: j.organizationId, userId: j.userId })) for (const d of await draftsOf(q, j)) await record(q, j, d, now)
+      const who = { orgId: j.organizationId, userId: j.userId }
+      if (await learnOn(q, who)) {
+        const { changed, ended } = await draftsOf(q, j)
+        for (const d of changed) await record(q, j, d, now)
+        await markDrafts(q, who, ended, now)
+      }
       await q(`UPDATE "CoworkerJobCard" SET "habitsAt" = "endedAt" WHERE "organizationId" = $1 AND "jobId" = $2`, j.organizationId, j.id)
     }
     return jobs.length
@@ -59,15 +65,16 @@ export async function findHabits(db: CoworkerDb, now: Date, most = 20): Promise<
 }
 
 interface Draft { id: string; place: string; before: string; after: string }
-interface Act { id: string; jobId: string; tool: string; action: string; status: 'rejected' | 'done'; text: string; to: string | null }
-/** The first version they said no to, beside the one they took. */
-async function draftsOf(q: Query, j: { id: string; organizationId: string }): Promise<Draft[]> {
+interface Act { id: string; jobId: string; coworkerId: string; tool: string; action: string; status: 'rejected' | 'done'; text: string; to: string | null }
+/** The first version they said no to, beside the one they took; and how each draft ended. */
+async function draftsOf(q: Query, j: { id: string; organizationId: string }): Promise<{ changed: Draft[]; ended: EndedDraft[] }> {
   const acts = await q<Act>(
     `WITH RECURSIVE t AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-     SELECT "id","jobId","tool","action","status","args"->>'text' AS text, COALESCE("args"->>'to', "args"#>>'{account,id}') AS to FROM "CoworkerAction"
+     SELECT "id","jobId",(SELECT w."coworkerId" FROM "CoworkerJob" w WHERE w."organizationId" = $1 AND w."id" = "CoworkerAction"."jobId") AS "coworkerId","tool","action","status","args"->>'text' AS text, COALESCE("args"->>'to', "args"#>>'{account,id}') AS to FROM "CoworkerAction"
      WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM t) AND "status" IN ('rejected','done') AND "risk" IN ('C','S') AND "tool" = ANY($3::text[]) AND "wipedAt" IS NULL AND length(COALESCE("args"->>'text','')) BETWEEN 1 AND 20000 ORDER BY "createdAt",length("requestKey"),"requestKey" LIMIT 500`,
     j.organizationId, j.id, Object.keys(PLACES))
-  const out: Draft[] = []
+  const [changed, ended]: [Draft[], EndedDraft[]] = [[], []]
+  const end = (a: Act, how: EndedDraft['how']): void => { ended.push({ actionId: a.id, coworkerId: a.coworkerId, place: PLACES[a.tool]!, how }) }
   const open = new Map<string, Act[]>()
   for (const a of acts) {
     const key = `${a.jobId}\n${a.tool}\n${a.action}`
@@ -75,10 +82,16 @@ async function draftsOf(q: Query, j: { id: string; organizationId: string }): Pr
     if (a.status === 'rejected') { open.set(key, [...waiting, a]); continue }
     // Another letter is no new version of this one.
     const first = waiting.find((r) => (r.to !== null && r.to === a.to) || shareWord(r.text, a.text))
-    if (first) out.push({ id: a.id, place: PLACES[a.tool]!, before: first.text, after: a.text })
+    if (first) changed.push({ id: a.id, place: PLACES[a.tool]!, before: first.text, after: a.text })
+    else if (waiting.length > 0) end(waiting.at(-1)!, 'not-used')
+    const far = first ? apart(first.text, a.text) : 'as-written'
+    end(a, first && far === 'as-written' ? 'small' : far)
     open.set(key, [])
   }
-  return out
+  for (const w of open.values()) if (w.length > 0) end(w.at(-1)!, 'not-used')
+  // Looked at again after the job went on: what was not used before may be the first version of one that is.
+  await q(`DELETE FROM "CoworkerDraftMark" WHERE "organizationId" = $1 AND "actionId" = ANY($2::text[])`, j.organizationId, acts.map((x) => x.id))
+  return { changed, ended }
 }
 
 async function record(q: Query, j: { id: string; organizationId: string; userId: string; projectId: string | null }, d: Draft, now: Date): Promise<void> {

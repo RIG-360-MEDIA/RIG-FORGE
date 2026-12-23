@@ -6,7 +6,7 @@ import { sameSound, soundKey, soundOf, wordsOf } from './memory-sound'
 import { meaningOf } from './memory-words'
 
 export interface Pickable { id: string; topic: string; text: string; sound: string | null; changedAt: Date; projectId?: string | null; writtenBy?: string | null; /** What somebody would say when this matters. */ phrases?: readonly string[] }
-export interface Ranked<T> { note: T; score: number; /** Fits well enough to be handed over without being asked for. */ strong: boolean; /** The words of the question it was found by. */ by: string[] }
+export interface Ranked<T> { note: T; score: number; /** Fits well enough to be handed over without being asked for. */ strong: boolean; /** The words of the question it was found by. */ by: string[]; /** One of its own phrases was said. */ phrase: boolean }
 export interface RankOptions {
   /** Which ways of finding are used. All of them, except in the exam. */
   sound?: boolean; trade?: boolean
@@ -87,7 +87,7 @@ export function rank<T extends Pickable>(question: string, notes: readonly T[], 
   }).filter((x) => x.hits > 0 && x.score > 0).sort((a, b) => b.score - a.score || b.note.changedAt.getTime() - a.note.changedAt.getTime() || (a.note.id < b.note.id ? -1 : 1))
   const best = found[0]?.score ?? 0
   const strong = (x: (typeof found)[number]): boolean => x.score >= best * NEAR_BEST && (x.phrase || x.inTopic || x.hits >= 2 || asked.length <= 2)
-  const byWords = found.map((x): Ranked<T> => ({ note: x.note, score: x.score, strong: strong(x), by: x.by }))
+  const byWords = found.map((x): Ranked<T> => ({ note: x.note, score: x.score, strong: strong(x), by: x.by, phrase: x.phrase }))
   return o.meaning && o.meaning.length > 0 ? joined(byWords, notes, o.meaning) : byWords
 }
 
@@ -96,6 +96,6 @@ function joined<T extends Pickable>(byWords: ReadonlyArray<Ranked<T>>, notes: re
   const place = (i: number): number => (i < 0 ? 0 : 1 / (60 + i + 1))
   return notes.map((note): Ranked<T> => {
     const [w, m] = [byWords.findIndex((x) => x.note.id === note.id), meaning.indexOf(note.id)]
-    return { note, score: place(w) + place(m), strong: byWords[w]?.strong === true || (m >= 0 && m < 3), by: byWords[w]?.by ?? [] }
+    return { note, score: place(w) + place(m), strong: byWords[w]?.strong === true || (m >= 0 && m < 3), by: byWords[w]?.by ?? [], phrase: byWords[w]?.phrase ?? false }
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || (a.note.id < b.note.id ? -1 : 1))
 }

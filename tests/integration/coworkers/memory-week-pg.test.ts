@@ -117,3 +117,46 @@ test('notes a coworker made that nobody needed for half a year are asked about; 
   await notes().setMemory(asha, false)
   assert.deepEqual(await week().card(asha), [], 'memory is off')
 })
+
+test('notes of the firm and of a project are asked about too, but only to somebody who may change them, and once in the firm (PJ12)', { skip }, async () => {
+  await fresh()
+  for (const id of ['boss', 'chief']) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,'firm-a',$1,$2,'x','ADMIN',false,now()) ON CONFLICT DO NOTHING`, id, `${id}@forge.test`)
+  await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('p1','firm-a','Lotus School','ACTIVE','MEDIUM','ravi',now()) ON CONFLICT DO NOTHING`)
+  const [boss, chief] = [P('firm-a', 'boss'), P('firm-a', 'chief')]
+  const put = async (who: typeof asha, scope: 'firm' | 'project', topic: string, text: string): Promise<string> => { clock.ms += 1000; const r = await notes().write(who, { scope, projectId: scope === 'project' ? 'p1' : null, topic, text }); assert.ok(r.ok && r.status === 'kept', JSON.stringify(r)); return r.id }
+  const holiday = await put(boss, 'firm', 'Office hours', 'The office opens at eleven until 6 January 2027')
+  const gate = await put(ravi, 'project', 'Site gate', 'The east gate is shut until 6 January 2027')
+  clock.ms += 5 * DAY
+  await notes().clean()
+  assert.deepEqual(kinds(await week().card(asha)), [], 'asha may change neither')
+  assert.deepEqual(kinds(await week().card(zoya)), [])
+  const [r] = await week().card(ravi)
+  assert.deepEqual([r!.kind, r!.notes[0]!.id, r!.notes[0]!.scope], ['ended', gate, 'project'])
+  const [b, ...more] = await week().card(boss)
+  assert.deepEqual([b!.notes[0]!.id, b!.notes[0]!.scope, more.length], [holiday, 'firm', 0])
+  assert.deepEqual(await week().card(chief), [], 'one of the two is enough')
+  assert.equal(await week().answer(chief, b!.id, 'still-true'), false)
+  assert.equal(await week().answer(boss, b!.id, 'still-true'), true)
+  assert.equal((await notes().list(asha)).find((n) => n.id === holiday)?.trueUntil, null, 'true again for all')
+  assert.deepEqual((await t.q<{ actorId: string }>(`SELECT "actorId" FROM "CoworkerRecord" WHERE "organizationId" = 'firm-a' AND "event" = 'note-kept' ORDER BY "seq" DESC LIMIT 1`)).map((x) => x.actorId), ['boss'], 'the record says who')
+  // Ravi no longer leads the project: the question goes with the right.
+  await t.q(`UPDATE "Project" SET "leadId" = 'asha' WHERE "id" = 'p1'`)
+  assert.deepEqual(await week().card(ravi), [])
+  assert.equal(await week().answer(ravi, r!.id, 'still-true'), false)
+})
+
+test('the same words in the firm’s notes and in the person’s own are no double (PJ12)', { skip }, async () => {
+  await fresh()
+  const boss = P('firm-a', 'boss')
+  await notes().write(boss, { scope: 'firm', projectId: null, topic: 'Steel rate', text: 'Steel costs 61,000 a tonne from Alpha' })
+  await me('Rate of steel', 'Steel costs 61,000 a tonne from Alpha', boss)
+  for (const w of THINGS) await me(`The ${w}`, `${w} number ${THINGS.indexOf(w) + 100}`, boss)
+  assert.deepEqual(kinds(await week().card(boss)), [])
+  await fresh()
+  for (const topic of ['Steel rate', 'Rate of steel']) { clock.ms += 1000; await notes().write(boss, { scope: 'firm', projectId: null, topic, text: 'Steel costs 61,000 a tonne from Alpha' }) }
+  for (const w of THINGS) await me(`The ${w}`, `${w} number ${THINGS.indexOf(w) + 100}`, boss)
+  const card = await week().card(boss)
+  assert.deepEqual(kinds(card), ['same: Rate of steel + Steel rate'])
+  assert.equal(await week().answer(boss, card[0]!.id, 'one'), true)
+  assert.deepEqual((await notes().list(asha)).filter((n) => n.scope === 'firm').map((n) => n.topic), ['Rate of steel'])
+})

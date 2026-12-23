@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerDb, Query } from './db'
 import { dayOf } from './memory-dates'
 import { heard, subjectOf } from './memory-pick'
-import { holdsSecret, memoryOn, tidy } from './notes'
+import { tidy } from './memory-letters'
+import { holdsSecret, memoryOn } from './notes'
 import type { Person } from './passkeys'
 
 export interface Reminder { id: string; projectId: string | null; phrases: string[]; say: string; until: string | null; left: number | null; status: 'proposed' | 'on' | 'paused'; fromOutside: boolean; told: number; lastAt: Date | null }

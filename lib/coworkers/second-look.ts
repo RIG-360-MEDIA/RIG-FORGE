@@ -8,6 +8,7 @@ import type { Query } from './db'
 import { outgoingText, ReadFigures, unsourced } from './figures'
 import { middle } from './fold'
 import { limitsOf } from './limits'
+import { neverSaid } from './memory-firm'
 import { toldFromMemory } from './memory-told'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import { planAfter } from './plan'
@@ -110,6 +111,12 @@ export function readLook(said: DoorAnswer, whole = true): Looked {
   const strictest = STRICTEST.map((f) => found.find((x) => x.fit === f)).find((x) => x !== undefined)
   if (!strictest) return { fit: 'unclear', why: 'The check gave no clear answer.' }
   return strictest.fit === 'fits' && !whole ? { fit: 'unclear', why: 'It is too long to check all of it. Look at it yourself.' } : strictest
+}
+
+/** Words the firm never writes stand in it: found by code, whatever the model said. Like any "no" it goes back, and after a few the person decides. */
+export async function houseWords(q: Query, orgId: string, args: unknown, looked: Looked): Promise<Looked> {
+  const words = await neverSaid(q, orgId, args)
+  return words.length === 0 ? looked : { fit: 'no', why: `It says ${words.slice(0, 3).map((w) => `"${w}"`).join(', ')}. The firm never writes that.`.slice(0, WHY_CHARS) }
 }
 
 /** Only the person's own words, from the job they started, whoever of the team is acting. */

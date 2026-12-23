@@ -87,12 +87,12 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
         }),
         forget: defineAction({
           returns: all({ forgotten: YES }),
-          risk: 'X', describe: 'Forget one note.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }) }), summary: () => 'Forget a note',
+          risk: 'X', describe: 'Forget one note. With "over": true it is not lost: it was true until now, and is kept with its days.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }), over: z.boolean().optional() }), summary: (a) => (a.over ? 'Write down that a note is over' : 'Forget a note'),
           run: async (a, c) => {
             const [n] = (await o.notes.list(c)).filter((x) => x.id === a.note.id && x.scope !== 'firm')
             if (!n) throw new NotDoneError('not-found')
             if (n.topic !== a.note.topic) throw new NotDoneError('name-does-not-match')
-            if (!(await o.notes.remove(c, n.id))) throw new NotDoneError('not-allowed')
+            if (!(await (a.over ? o.notes.end(c, n.id) : o.notes.remove(c, n.id)))) throw new NotDoneError('not-allowed')
             return mine({ forgotten: true })
           },
           check: async (a, c) => appeared(!(await o.notes.list(c)).some((x) => x.id === a.note.id), c),
