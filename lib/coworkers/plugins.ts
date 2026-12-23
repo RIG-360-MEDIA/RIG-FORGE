@@ -8,8 +8,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { decryptSecret, encryptSecret } from '@/lib/secret-box'
 import { z } from 'zod'
 
+import { cleanActions, type TextNote } from './added-text'
 import { canonicalJson } from './canonical'
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { RISKS, type Risk } from './tools'
@@ -18,7 +20,7 @@ export type PluginKind = 'mcp' | 'service' | 'social'
 export interface PluginAction { name: string; describe: string; schema: Record<string, unknown>; /** What comes back, in short. */ gives?: string; risk: Risk; on: boolean; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path?: string }
 export interface Plugin {
   id: string; organizationId: string; kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>
-  actions: PluginAction[]; seen: PluginAction[] | null; status: 'checking' | 'review' | 'on' | 'off' | 'changed'; statusReason: string | null; version: number; older: Array<{ version: number; actions: PluginAction[] }>
+  actions: PluginAction[]; seen: PluginAction[] | null; /** What was taken out of its texts, or left out. */ notes: TextNote[]; status: 'checking' | 'review' | 'on' | 'off' | 'changed'; statusReason: string | null; version: number; older: Array<{ version: number; actions: PluginAction[] }>
 }
 export type PluginView = Omit<Plugin, 'secret' | 'organizationId' | 'older'> & { hasSecret: boolean; canGoBack: boolean; fingerprint: string | null }
 export type PluginFailure = 'not-allowed' | 'not-found' | 'bad-tool' | 'name-taken' | 'no-lock' | 'too-many-tools' | 'content-changed'
@@ -65,6 +67,12 @@ export function checkActions(kind: PluginKind, raw: unknown): PluginAction[] | n
   return r.data
 }
 
+/** The admin may have copied a text from somewhere: hidden letters go out of it too. Null when anything cannot be used as it is. */
+function cleanOwn(read: PluginAction[] | null): { actions: PluginAction[]; notes: TextNote[] } | null {
+  const own = read && cleanActions(read)
+  return own && own.actions.length === read.length ? own : null
+}
+
 const admin = async (q: Query, who: Person): Promise<boolean> => (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $1 AND "organizationId" = $2 AND "isActive" AND "role"::text IN ('ADMIN','SUPER_ADMIN')`, who.userId, who.orgId)).length === 1
 
 export interface PluginInput { kind: PluginKind; name: string; address: string; secret: string | null; secretHeader: string; settings: Record<string, string>; actions: unknown }
@@ -91,10 +99,12 @@ export class Plugins {
 
   add(who: Person, a: PluginInput): Promise<PluginResult> {
     return this.asAdmin(who, async (q): Promise<PluginResult> => {
-      const name = a.name.normalize('NFC').replace(/[\u0000-\u001F\u007F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim()
+      const name = noHidden(a.name.normalize('NFC')).replace(/\s+/g, ' ').trim()
       const actions = a.kind === 'service' ? checkActions('service', a.actions) : []
       const url = URL.canParse(a.address) ? new URL(a.address) : null
       if (name === '' || name.length > 60 || !actions || (a.kind === 'service' && actions.length === 0) || url?.protocol !== 'https:' || url.username || url.password || !HEADER.test(a.secretHeader)) return { ok: false, why: 'bad-tool' }
+      const own = cleanOwn(actions)
+      if (!own) return { ok: false, why: 'bad-tool' }
       const secret = a.secret ? encryptSecret(a.secret) : null
       if (a.secret && !secret) return { ok: false, why: 'no-lock' }
       await q(`SELECT pg_advisory_xact_lock(7210, hashtext($1))::text`, who.orgId)
@@ -104,9 +114,9 @@ export class Plugins {
       const id = randomUUID()
       const now = new Date(this.now()).toISOString()
       await q(
-        `INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","secret","secretHeader","settings","actions","status","version","createdBy","createdAt","changedAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::int,$12,$13::timestamptz,$13::timestamptz)`,
-        id, who.orgId, a.kind, name, url.href, secret, a.secretHeader.toLowerCase(), JSON.stringify(a.settings), JSON.stringify(actions), a.kind === 'mcp' ? 'checking' : 'on', a.kind === 'mcp' ? 0 : 1, who.userId, now,
+        `INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","secret","secretHeader","settings","actions","status","version","createdBy","createdAt","changedAt","notes")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11::int,$12,$13::timestamptz,$13::timestamptz,$14::jsonb)`,
+        id, who.orgId, a.kind, name, url.href, secret, a.secretHeader.toLowerCase(), JSON.stringify(a.settings), JSON.stringify(own.actions), a.kind === 'mcp' ? 'checking' : 'on', a.kind === 'mcp' ? 0 : 1, who.userId, now, JSON.stringify(own.notes),
       )
       await this.note(q, who, 'tool-added', `${name} (${url.host})`)
       return { ok: true, id }
@@ -132,9 +142,10 @@ export class Plugins {
     return this.asAdmin(who, async (q): Promise<PluginResult> => {
       const p = await lock(q, who.orgId, id)
       if (!p || p.kind !== 'service') return { ok: false, why: 'not-found' }
-      const actions = checkActions('service', raw)
-      if (!actions || actions.length === 0) return { ok: false, why: 'bad-tool' }
-      await this.put(q, p, actions, p.status)
+      const own = cleanOwn(checkActions('service', raw))
+      if (!own || own.actions.length === 0) return { ok: false, why: 'bad-tool' }
+      await this.put(q, p, own.actions, p.status)
+      await q(`UPDATE "CoworkerPlugin" SET "notes" = $2::jsonb WHERE "id" = $1`, id, JSON.stringify(own.notes))
       await this.note(q, who, 'tool-changed', p.name)
       return { ok: true, id }
     })
@@ -200,10 +211,10 @@ export class Plugins {
   waiting(): Promise<Plugin[]> {
     return this.cfg.db.tx((q) => q<Plugin>(`SELECT * FROM "CoworkerPlugin" WHERE "status" = 'checking' ORDER BY "createdAt" LIMIT 5`))
   }
-  async looked(p: Plugin, found: PluginAction[] | null, why: string | null, status: 'review' | 'changed'): Promise<void> {
+  async looked(p: Plugin, found: PluginAction[] | null, why: string | null, status: 'review' | 'changed', notes: readonly TextNote[] = []): Promise<void> {
     await this.cfg.db.tx(async (q) => {
       const from = status === 'review' ? 'checking' : 'on'
-      const rows = await q(`UPDATE "CoworkerPlugin" SET "seen" = $2::jsonb, "status" = $3, "statusReason" = $4, "changedAt" = $5::timestamptz WHERE "id" = $1 AND "status" = $6 RETURNING "id"`, p.id, found && JSON.stringify(found), status, why, new Date(this.now()).toISOString(), from)
+      const rows = await q(`UPDATE "CoworkerPlugin" SET "seen" = $2::jsonb, "status" = $3, "statusReason" = $4, "changedAt" = $5::timestamptz, "notes" = $7::jsonb WHERE "id" = $1 AND "status" = $6 RETURNING "id"`, p.id, found && JSON.stringify(found), status, why, new Date(this.now()).toISOString(), from, JSON.stringify(notes))
       if (rows.length === 1 && status === 'changed') await appendRecord(q, { orgId: p.organizationId, event: 'tool-paused', jobId: null, actorId: 'gate', summary: `${p.name}: ${why}` }, new Date(this.now()))
     })
   }

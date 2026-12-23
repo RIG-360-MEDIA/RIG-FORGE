@@ -1,7 +1,7 @@
 /** The one door to all added tools (T35). Coworkers search for what they need, so 200 added tools cost no more room than one. */
 import { z } from 'zod'
 
-import { callPlugin, type PluginFetcher } from './plugin-client'
+import { callPlugin, type Offered, type PluginFetcher } from './plugin-client'
 import type { Given } from './mcp'
 import { argsOf, changedActions, type Plugin, type PluginAction, type Plugins } from './plugins'
 import { all, ANY, list, T } from './gives'
@@ -53,9 +53,9 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
       const text = await callPlugin(p, action, a.details, {
         given, fetcher: o.fetcher, signal: c.signal, idempotencyKey: c.idempotencyKey,
         check: async (now) => {
-          const changed = changedActions(p.actions, now)
+          const changed = changedActions(p.actions, now.actions)
           if (changed.length === 0) return
-          await o.plugins.looked(p, now, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed')
+          await o.plugins.looked(p, now.actions, `changed: ${changed.join(', ')}`.slice(0, 300), 'changed', now.notes)
           throw new NotDoneError('tool-changed')
         },
       })
@@ -86,11 +86,11 @@ export function addedTools(o: { plugins: Plugins; fetcher: PluginFetcher }): Too
 }
 
 /** Looks at newly added tool servers, so the admin can read what they offer. */
-export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<PluginAction[]>): Promise<void> {
+export async function lookAtNew(plugins: Plugins, describe: (p: Plugin) => Promise<Offered>): Promise<void> {
   for (const p of await plugins.waiting()) {
     try {
-      const found = await describe(p)
-      await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review')
+      const { actions: found, notes } = await describe(p)
+      await plugins.looked(p, found.length > 0 ? found : null, found.length > 0 ? null : 'nothing-to-use', 'review', notes)
     } catch (e) {
       await plugins.looked(p, null, e instanceof NotDoneError ? e.message.slice(0, 100) : 'tool-not-answering', 'review')
     }

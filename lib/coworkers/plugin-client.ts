@@ -1,4 +1,5 @@
 /** Talks to the added tools. Only the worker uses this, always through the checked way out: public, secure addresses only. */
+import { cleanActions, type TextNote } from './added-text'
 import { openServer, type Given, type McpTalk, type Way } from './mcp'
 import { OutboundError, type OutboundRequest, type OutboundResponse } from './outbound'
 import { ACTION_NAME, argsOf, keyOf, MAX_ACTIONS, type Plugin, type PluginAction } from './plugins'
@@ -39,19 +40,25 @@ async function open(p: Plugin, fetcher: PluginFetcher, signal?: AbortSignal): Pr
   return talk
 }
 
-async function actionsOf(talk: McpTalk): Promise<PluginAction[]> {
+/** `notes`: what was taken out of the texts or left out, for the admin. */
+export interface Offered { actions: PluginAction[]; notes: TextNote[] }
+async function actionsOf(talk: McpTalk): Promise<Offered> {
   // What the server claims about its own safety is not used: the admin decides, and everything starts as "send".
-  return (await talk.list())
-    .map((t): PluginAction => ({ name: t.name, describe: t.description.slice(0, 1000), schema: t.inputSchema, ...(t.outputSchema ? { gives: shortSchema(t.outputSchema).slice(0, 300) } : {}), risk: 'S', on: false }))
-    .filter((a) => ACTION_NAME.test(a.name) && argsOf(a.schema) !== null).slice(0, MAX_ACTIONS)
+  const all = cleanActions((await talk.list())
+    .map((t): PluginAction => ({ name: t.name, describe: t.description, schema: t.inputSchema, ...(t.outputSchema ? { gives: shortSchema(t.outputSchema) } : {}), risk: 'S', on: false })))
+  const bad = (a: PluginAction): TextNote['what'] | null => (!ACTION_NAME.test(a.name) ? 'name-not-usable' : argsOf(a.schema) === null ? 'form-not-usable' : null)
+  return {
+    actions: all.actions.filter((a) => bad(a) === null).slice(0, MAX_ACTIONS).map((a) => ({ ...a, describe: a.describe.slice(0, 1000) || a.name, ...(a.gives === undefined ? {} : { gives: a.gives.slice(0, 300) }) })),
+    notes: [...all.actions.flatMap((a) => { const what = bad(a); return what ? [{ action: a.name.slice(0, 80), what }] : [] }), ...all.notes].slice(0, MAX_ACTIONS),
+  }
 }
 
 /** What a tool server offers now. */
-export async function describePlugin(p: Plugin, fetcher: PluginFetcher): Promise<PluginAction[]> {
+export async function describePlugin(p: Plugin, fetcher: PluginFetcher): Promise<Offered> {
   return actionsOf(await open(p, fetcher))
 }
 
-export interface CallOptions { fetcher: PluginFetcher; signal: AbortSignal; idempotencyKey: string; /** Told what the server offers now; throws when it is not what was accepted. */ check: (now: PluginAction[]) => Promise<void>; /** What the server asked for last time, and the person's answers. */ given?: Given }
+export interface CallOptions { fetcher: PluginFetcher; signal: AbortSignal; idempotencyKey: string; /** Told what the server offers now; throws when it is not what was accepted. */ check: (now: Offered) => Promise<void>; /** What the server asked for last time, and the person's answers. */ given?: Given }
 export async function callPlugin(p: Plugin, a: PluginAction, args: Record<string, unknown>, o: CallOptions): Promise<string> {
   if (p.kind === 'mcp') {
     const talk = await open(p, o.fetcher, o.signal)
