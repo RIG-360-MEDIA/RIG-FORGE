@@ -658,3 +658,14 @@ def test_a_worked_out_figure_shows_how_it_came_about():
     assert Agent._with_working(Part("One floor can have 95.12 sqm.", "95.12", total)).text == "One floor can have 95.12 sqm ((10 - 0.9 - 0.9) * (14 - 1.5 - 0.9) = 95.12 sqm)."
     told = Part("10 - 0.9 - 0.9 by 14 - 1.5 - 0.9 makes 95.12 sqm.", "95.12", total)
     assert Agent._with_working(told) is told
+
+
+def test_a_total_can_not_be_given_up_while_its_parts_are_there():
+    steps = [{"asked": [line("front setback"), line("total of both")], "calls": [rules("North", "South")]},
+             {"asked": [line("front setback", "found", 1), line("total of both", "not_there")], "calls": [DONE]}, [DONE]]
+    model = Script(steps, BOTH, needs=["more_places", "sum"])
+    chat(model)
+    assert any("Still open on your list: total of both" in seen and "add its parts with sum" in seen for seen in model.seen)
+    model = Script(steps, BOTH, needs=["more_places"])
+    chat(model)
+    assert not any("Still open on your list: total of both" in seen for seen in model.seen)
