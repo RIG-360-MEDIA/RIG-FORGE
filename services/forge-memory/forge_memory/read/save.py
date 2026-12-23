@@ -12,6 +12,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from .cut import DIGITS, Piece
+from .numbers import UNCLEAR
 from .paper import READER, READER_VERSION, Page
 
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
@@ -98,8 +99,8 @@ def _save_tables(con: psycopg.Connection, reading: int, pieces: Sequence[Piece],
             cur.executemany("INSERT INTO grid_col (grid_id, n, header_path) VALUES (%s, %s, %s)", [
                 (grid, c + 1, list(dict.fromkeys(row[c].strip() for row in table.header if row[c].strip())) or [f"column {c + 1}"])
                 for c in range(table.ncols)])
-            cur.executemany("INSERT INTO grid_cell (grid_id, r, c, raw, num, page) VALUES (%s, %s, %s, %s, %s, %s)", [
-                (grid, r, c + 1, cell, _number(cell), table.page_start if table.page_start == table.page_end else None)
+            cur.executemany("INSERT INTO grid_cell (grid_id, r, c, raw, num, doubt, page) VALUES (%s, %s, %s, %s, %s, %s, %s)", [
+                (grid, r, c + 1, cell.replace(UNCLEAR, ""), _number(cell), UNCLEAR in cell, table.page_start if table.page_start == table.page_end else None)
                 for r, row in enumerate(table.body, 1) for c, cell in enumerate(row) if cell.strip()])
 
 

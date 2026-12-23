@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import os
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from forge_ingest import convert, layout, ocr, pdf, pipeline, tables, triage
+from forge_ingest import convert, layout, pdf, pipeline, tables, triage
 from forge_ingest.layout import Block
 
-READER, READER_VERSION = "forge-pages", "1"
+from .numbers import inside, mark
+from .scan import CellCheck, ScanPage, join, read_scans
+
+READER, READER_VERSION = "forge-pages", "2"
 WINDOW = 12  # pages given to the layout reader at once
-SCAN_DPI = 300
 HOW = {triage.KEEP: "text", triage.CONVERT: "font_fixed", triage.OCR: "scan_read"}
 
 
@@ -38,18 +40,17 @@ def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", s
         data = [pdf.read_page(doc, i) for i in range(len(doc))]
         fonts, routes, texts, _ = pipeline.triage_pages(data)
         scans = [i for i, route in routes.items() if route == triage.OCR]
-        read = _read_scans(doc, scans, scan_languages, scan_workers, problems)
+        read = read_scans(doc, scans, scan_languages, scan_workers, problems)
+        sizes = {i: (data[i].width, data[i].height) for i in read}
     finally:
         doc.close()
     typed = [i for i, route in routes.items() if route in (triage.KEEP, triage.CONVERT)]
-    blocks = _layout(file, typed, data, fonts, routes, texts, threads, problems)
+    blocks = _typed(file, typed, data, fonts, routes, texts, threads, problems) + _scanned(file, read, sizes, scan_languages, threads, problems)
     pages = []
     for i in range(len(data)):
         if i in read:
             result = read[i]
-            texts[i] = result.text
-            blocks.extend(layout.text_blocks(result.text, i + 1))
-            pages.append(Page(i + 1, "scan_read", result.text, round(result.confidence / 100, 3)))
+            pages.append(Page(i + 1, "scan_read", result.text, result.score))
         elif routes[i] in (triage.KEEP, triage.CONVERT):
             pages.append(Page(i + 1, HOW[routes[i]], texts.get(i, "")))
         else:
@@ -60,28 +61,7 @@ def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", s
     return Paper(tuple(pages), tuple(blocks), tuple(problems))
 
 
-def _read_scans(doc: object, pages: list[int], languages: str, workers: int, problems: list[str]) -> dict[int, ocr.OcrResult]:
-    if not pages:
-        return {}
-    program = os.environ.get("FORGE_TESSERACT")
-    if not program:
-        problems.append(f"{len(pages)} scanned pages not read: no scan reader is set")
-        return {}
-    found: dict[int, ocr.OcrResult] = {}
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for start in range(0, len(pages), workers * 2):  # the page pictures are drawn here, one at a time
-            batch = pages[start:start + workers * 2]
-            jobs = {i: pool.submit(ocr.ocr_image, pdf.render_gray(doc, i, SCAN_DPI), languages, program) for i in batch}
-            for i, job in jobs.items():
-                result = job.result()
-                if result.catastrophic:
-                    problems.append(f"page {i + 1}: the scan could not be read")
-                else:
-                    found[i] = result
-    return found
-
-
-def _layout(file: Path, typed: list[int], data: list, fonts: set, routes: dict, texts: dict, threads: int, problems: list[str]) -> list[Block]:
+def _typed(file: Path, typed: list[int], data: list, fonts: set, routes: dict, texts: dict, threads: int, problems: list[str]) -> list[Block]:
     fixed = {i for i in typed if routes[i] == triage.CONVERT}
 
     def fixed_text(page_no: int, box: object, height: float, own: str) -> str:
@@ -95,13 +75,71 @@ def _layout(file: Path, typed: list[int], data: list, fonts: set, routes: dict, 
     def item_text(item: object, page_no: int, height: float) -> str:
         return fixed_text(page_no, item.prov[0].bbox if item.prov else None, height, getattr(item, "text", "") or "")
 
-    blocks: list[Block] = []
-    for run in pipeline._runs(typed, WINDOW):
+    return _laid_out(file, typed, lambda i: texts.get(i, ""), cell_text, item_text, threads, problems)
+
+
+def _scanned(paper: Path, read: dict[int, ScanPage], sizes: dict[int, tuple[float, float]], languages: str, threads: int,
+             problems: list[str]) -> list[Block]:
+    """The layout reader sees the scans as a typed file of their own; pages and boxes are then put back to the real paper."""
+    if not read:
+        return []
+    order = [read[i] for i in sorted(read)]
+    with tempfile.TemporaryDirectory(prefix="forge-scan-") as folder:
+        file = Path(folder) / "scans.pdf"
+        drawn = join(order, file)
+        doc = pdf.open_pdf(str(paper))
         try:
-            found = layout.blocks_from_doc(layout.convert_pdf_window(str(file), run[0] + 1, run[-1] + 1, threads), cell_text, item_text)
-            blocks.extend(block for block in found if block.page - 1 in run)
+            look = CellCheck(doc, languages)
+
+            def cell_text(cell: object, page_no: int, height: float) -> str:
+                text, box = cell.text or "", getattr(cell, "bbox", None)
+                return look(order[page_no - 1], _share(box, drawn[page_no - 1]), text) if box is not None and text else text
+
+            def item_text(item: object, page_no: int, height: float) -> str:
+                text = getattr(item, "text", "") or ""
+                if not item.prov:
+                    return text
+                return mark(text, inside(order[page_no - 1].second, _share(item.prov[0].bbox, drawn[page_no - 1])))
+
+            blocks = _laid_out(file, list(range(len(order))), lambda n: order[n].text, cell_text, item_text, threads, problems)
+        finally:
+            doc.close()
+    back = []
+    for block in blocks:
+        n = block.page - 1
+        i = order[n].index
+        x, y = sizes[i][0] / drawn[n][0], sizes[i][1] / drawn[n][1]
+        moved = replace(block, page=i + 1, bbox=_scaled(block.bbox, x, y))
+        if block.table is not None:
+            shift = i - n
+            moved.table = replace(block.table, page_start=block.table.page_start + shift, page_end=block.table.page_end + shift,
+                                  boxes=[(page + shift, _scaled(box, x, y)) for page, box in block.table.boxes])
+        back.append(moved)
+    return back
+
+
+def _share(box: object, size: tuple[float, float]) -> tuple[float, float, float, float]:
+    """A box of the layout reader as shares of the page, counted from the top left."""
+    top = box.to_top_left_origin(size[1])
+    return top.l / size[0], top.t / size[1], top.r / size[0], top.b / size[1]
+
+
+def _scaled(box: tuple, x: float, y: float) -> tuple:
+    return (box[0] * x, box[1] * y, box[2] * x, box[3] * y) if len(box) == 4 else box
+
+
+def _laid_out(file: Path, wanted: list[int], plain: Callable[[int], str], cell_text: Callable | None, item_text: Callable | None,
+              threads: int, problems: list[str]) -> list[Block]:
+    blocks: list[Block] = []
+    for run in pipeline._runs(wanted, WINDOW):
+        try:
+            doc = layout.convert_pdf_window(str(file), run[0] + 1, run[-1] + 1, threads)
+            found = [block for block in layout.blocks_from_doc(doc, cell_text, item_text) if block.page - 1 in run]
         except Exception as problem:  # the pages keep their plain text, and the reason is kept with the reading
-            problems.append(f"pages {run[0] + 1}-{run[-1] + 1}: layout failed ({type(problem).__name__}), plain text used")
-            for i in run:
-                blocks.extend(layout.text_blocks(texts.get(i, ""), i + 1))
+            problems.append(f"{file.name} pages {run[0] + 1}-{run[-1] + 1}: layout failed ({type(problem).__name__}), plain text used")
+            found = []
+        blocks.extend(found)
+        empty = [i for i in run if not any(block.page - 1 == i for block in found)]
+        for i in empty:
+            blocks.extend(layout.text_blocks(plain(i), i + 1))
     return blocks

@@ -7,6 +7,8 @@ import logging
 import multiprocessing as mp
 import os
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 from ..config import Settings
@@ -67,10 +69,18 @@ def main() -> int:
     jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)]
     jobs.sort(key=lambda job: -job[2].file.stat().st_size)
     failed = 0
-    with mp.get_context("spawn").Pool(args.workers) as pool:
-        for line in pool.imap_unordered(_guarded, jobs):
-            failed += line.startswith("FAILED")
-            print(line, flush=True)
+    # Reading needs only the processor, but the layout library still opens a graphics card it can see. On a shared computer
+    # start this in a service without that device (systemd: PrivateDevices=yes); hiding it by a setting is not enough.
+    with ProcessPoolExecutor(args.workers, mp_context=mp.get_context("spawn")) as pool:
+        waiting = {pool.submit(_guarded, job): job for job in jobs}
+        try:
+            for done in as_completed(waiting):
+                line = done.result()
+                failed += line.startswith("FAILED")
+                print(line, flush=True)
+        except BrokenProcessPool:
+            print("STOPPED: a reading process was ended from outside. Start again; papers that are done are skipped.", flush=True)
+            return 2
     print(f"DONE {len(jobs)} papers, {failed} failed", flush=True)
     return 1 if failed else 0
 
