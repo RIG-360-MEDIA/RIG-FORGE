@@ -34,7 +34,7 @@ class OwnModel:
     @classmethod
     def from_env(cls) -> OwnModel:
         return cls(os.environ["FORGE_MODEL_URL"].rstrip("/"), os.environ.get("FORGE_MODEL_NAME", "own-model"),
-                   patience=float(os.environ.get("FORGE_MODEL_PATIENCE", "0")))
+                   wait=float(os.environ.get("FORGE_MODEL_WAIT", "300")), patience=float(os.environ.get("FORGE_MODEL_PATIENCE", "0")))
 
     def ask(self, system: str, question: str, form: dict[str, Any], *, longest: int = 1500) -> dict[str, Any]:
         body = {

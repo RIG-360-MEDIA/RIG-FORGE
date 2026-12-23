@@ -1,0 +1,17 @@
+# Versions that passed the tests. Python 3.12.
+psycopg[binary]==3.3.10
+qdrant-client==1.20.1
+RapidFuzz==4.0.1
+sentence-transformers==6.3.0
+# reading papers (with services/ingest)
+docling-slim==2.157.0
+docling-ibm-models==4.0.6
+docling-parse==7.29.1
+pypdfium2==5.16.0
+pytesseract==0.3.13
+rapidocr==3.10.1
+onnxruntime==1.32.0
+pillow==13.0.0
+wordfreq==3.1.1
+# tests
+pytest==9.2.0

@@ -70,11 +70,13 @@ def label(place: str, family: str, role: str, dated: str | None) -> str:
     return " | ".join(part for part in (place, family, f"{kind} of {dated}" if kind and dated else kind or dated) if part)
 
 
-def sort_all(settings: Settings, database: str, state: str, model: Model, keep: Path, workers: int = 2) -> dict[str, list[Card]]:
+def sort_all(settings: Settings, database: str, state: str, model: Model, keep: Path, workers: int = 2,
+             only: Sequence[str] = ()) -> dict[str, list[Card]]:
+    """only: the beginnings of the fingerprints to sort; empty means every paper of the state."""
     with login(settings, database, "worker", autocommit=True) as con:
         todo = [r[0] for r in con.execute(
             "SELECT DISTINCT r.hash FROM reading r JOIN item_version v ON v.hash = r.hash JOIN item i ON i.id = v.item_id "
-            "WHERE r.live AND i.details ->> 'state' = %s ORDER BY 1", (state,))]
+            "WHERE r.live AND i.details ->> 'state' = %s ORDER BY 1", (state,)) if not only or r[0].startswith(tuple(only))]
         texts = {h: page_texts(con, h) for h in todo}
     keep.mkdir(parents=True, exist_ok=True)
     mark = "-".join(recipe_of(model)[2:])
@@ -84,7 +86,8 @@ def sort_all(settings: Settings, database: str, state: str, model: Model, keep: 
         if kept.exists():
             return [_card(row) for row in json.loads(kept.read_text(encoding="utf8"))]
         found = cards.sort_paper(texts[file_hash], model) if texts[file_hash] else []
-        kept.write_text(json.dumps([asdict(card) for card in found], ensure_ascii=False, indent=1, default=str), encoding="utf8")
+        if not any(doubt.startswith("no reading") for card in found for doubt in card.doubts):  # a model that was away is asked again next time
+            kept.write_text(json.dumps([asdict(card) for card in found], ensure_ascii=False, indent=1, default=str), encoding="utf8")
         print(f"sorted {file_hash[:10]} " + "; ".join(f"p{c.start}-{c.end} {c.role}/{c.stage}{'' if c.agreed else ' NOT SURE'}" for c in found), flush=True)
         return found
 
@@ -159,11 +162,14 @@ def main() -> int:
     parser.add_argument("database")
     parser.add_argument("states", nargs="+")
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--only", nargs="*", default=[], help="beginnings of fingerprints; the cards are made and kept, not stored")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
     settings, model = Settings.from_env(), OwnModel.from_env()
     for state in args.states:
-        found = sort_all(settings, args.database, state, model, Path(os.environ["FORGE_WORK_DIR"]) / "cards" / state, args.workers)
+        found = sort_all(settings, args.database, state, model, Path(os.environ["FORGE_WORK_DIR"]) / "cards" / state, args.workers, args.only)
+        if args.only:
+            continue
         done = store(settings, args.database, state, found, recipe_of(model))
         print(f"DONE {state}: {done} papers, {sum(len(c) for c in found.values())} cards", flush=True)
     return 0

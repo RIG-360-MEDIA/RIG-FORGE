@@ -29,8 +29,7 @@ def _font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default(size)
 
 
-@pytest.fixture(scope="module")
-def scanned(tmp_path_factory) -> Path:
+def _picture() -> Image.Image:
     """A page picture (A4 at 200 dots per inch) with a rule and a drawn table, and no text behind it."""
     page = Image.new("L", (1654, 2339), 255)
     draw, font = ImageDraw.Draw(page), _font(30)
@@ -42,6 +41,12 @@ def scanned(tmp_path_factory) -> Path:
             draw.rectangle((x + c * width, y + r * height, x + (c + 1) * width, y + (r + 1) * height), outline=0, width=3)
             draw.text((x + c * width + 20, y + r * height + 20), words, fill=0, font=font)
     draw.text((150, 760), "25. The owner shall keep these spaces free at all times.", fill=0, font=font)
+    return page
+
+
+@pytest.fixture(scope="module")
+def scanned(tmp_path_factory) -> Path:
+    page = _picture()
     file = tmp_path_factory.mktemp("scan") / "scan.pdf"
     blank = Image.new("L", (1654, 2339), 255)
     blank.save(file, "PDF", resolution=200, save_all=True, append_images=[page])  # an empty page first, so page numbers must be put back
@@ -82,3 +87,61 @@ def test_a_box_from_a_scan_lies_where_the_words_are_on_the_real_page(paper):
 
 def test_the_clauses_before_and_after_the_table_are_found(paper):
     assert {"24", "25"} <= {p.clause_key for p in cut(paper.blocks)}
+
+
+@pytest.mark.parametrize("turn", [90, 180, 270])
+def test_a_page_scanned_on_its_side_or_head_is_read_and_its_boxes_fit_the_real_page(tmp_path, turn):
+    lying = _picture().rotate(-turn, expand=True)
+    file = tmp_path / "lying.pdf"
+    lying.save(file, "PDF", resolution=200)
+    paper = read_pdf(file, threads=4, scan_languages="eng")
+    assert "300 to 500" in paper.pages[0].text and "open spaces" in paper.pages[0].text
+    _, box = next(p for p in cut(paper.blocks) if p.table).spots[0]
+    wide, high = lying.width * 72 / 200, lying.height * 72 / 200
+    # the table on the upright page, as shares from the left and from the top
+    left, top, right, bottom = 150 / 1654, 330 / 2339, 1410 / 1654, 650 / 2339
+    left, top, right, bottom = {180: (1 - right, 1 - bottom, 1 - left, 1 - top), 90: (1 - bottom, left, 1 - top, right), 270: (top, 1 - right, bottom, 1 - left)}[turn]
+    want = (left * wide, (1 - bottom) * high, right * wide, (1 - top) * high)
+    got = (min(box[0], box[2]), min(box[1], box[3]), max(box[0], box[2]), max(box[1], box[3]))
+    assert all(abs(a - b) < 25 for a, b in zip(got, want, strict=True)), (got, want)
+
+
+def _typed_with_picture(file: Path, lines: list[str], picture: Image.Image | None, share: float) -> None:
+    import ctypes
+
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    doc = pdfium.PdfDocument.new()
+    page = doc.new_page(595, 842)
+    if picture is not None:
+        image = pdfium.PdfImage.new(doc)
+        image.set_bitmap(pdfium.PdfBitmap.from_pil(picture))
+        image.set_matrix(pdfium.PdfMatrix().scale(595 * share, 842 * share).translate(20, 20))
+        page.insert_obj(image)
+    for n, line in enumerate(lines):
+        words = raw.FPDFPageObj_NewTextObj(doc, b"Helvetica", 10.0)
+        coded = line.encode("utf-16-le") + b"\x00\x00"
+        raw.FPDFText_SetText(words, ctypes.cast(coded, ctypes.POINTER(ctypes.c_ushort)))
+        raw.FPDFPageObj_Transform(words, 1, 0, 0, 1, 40, 820 - 12 * n)
+        raw.FPDFPage_InsertObject(page, words)
+    page.gen_content()
+    doc.save(str(file))
+    doc.close()
+
+
+def test_a_typed_heading_around_a_photographed_page_does_not_hide_the_page(tmp_path):
+    file = tmp_path / "around.pdf"
+    _typed_with_picture(file, ["Sample Building Rules 2026", "Page 68 of 72"], _picture(), 0.9)
+    paper = read_pdf(file, threads=4, scan_languages="eng")
+    assert paper.pages[0].how == "scan_read" and "300 to 500" in paper.pages[0].text
+
+
+def test_typed_words_stay_exact_when_the_picture_says_nothing_more(tmp_path):
+    file = tmp_path / "photo.pdf"
+    lines = ["12. The front open space shall be 3.25 metres in every plot of more than 1234 square metres.",
+             "13. The rear open space shall be 1.75 metres."]
+    _typed_with_picture(file, lines, Image.linear_gradient("L").resize((400, 560)), 0.6)
+    paper = read_pdf(file, threads=4, scan_languages="eng")
+    assert paper.pages[0].how == "text" and "1234" in paper.pages[0].text and "unclear" not in paper.pages[0].text
+    assert any("large picture" in problem for problem in paper.problems)

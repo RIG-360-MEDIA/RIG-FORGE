@@ -10,13 +10,13 @@ import io
 import os
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as raw
-from forge_ingest import ocr, pdf
+from forge_ingest import ocr, pdf, triage
 
 from .numbers import Line, PictureReader, inside, is_hindi, numbers, settle
 
@@ -34,6 +34,33 @@ class ScanPage:
     behind: bytes  # one-page PDF: the picture with its words behind it
     second: tuple[Line, ...]  # what the other reader saw
     hindi: bool
+    turned: int = 0  # degrees the picture was turned, against the clock, before it could be read
+
+
+def _standing(lines: Sequence[Line], size: tuple[int, int]) -> tuple[float, bool]:
+    """How many real words stand upright, and whether the page looks wrong: letters without words, or lines that run up or down."""
+    long = [line for line in lines if len(line.text.strip()) >= 4]
+    upright = [line for line in long if (line.box[2] - line.box[0]) * size[0] >= (line.box[3] - line.box[1]) * size[1]]
+    found = triage.text_stats("\n".join(line.text for line in upright))
+    lying = len(long) >= 4 and len(upright) < 0.6 * len(long)
+    return found["dict_hit"] * found["words"], lying or (sum(len(line.text) for line in long) >= 40 and found["dict_hit"] < 0.35)
+
+
+def _upright(image: Any, first: tuple, languages: str, program: str) -> tuple[int, Any, tuple]:
+    """A page that gives letters but no words may lie on its side or on its head. Turned only if it then reads clearly better."""
+    best = (0, image, first)
+    most, wrong = _standing(first[2], image.size)
+    if not wrong:
+        return best
+    for turn in (180, 90, 270):
+        other = image.rotate(turn, expand=True)
+        found = _by_language(other, languages, program)
+        words, still_wrong = _standing(found[2], other.size)
+        if words > max(8.0, 1.5 * most):
+            best, most = (turn, other, found), words
+            if not still_wrong:
+                break
+    return best
 
 
 def _by_language(image: Any, languages: str, program: str) -> tuple[ocr.OcrResult, bytes, tuple[Line, ...]]:
@@ -86,8 +113,11 @@ def read_scans(doc: Any, pages: Sequence[int], languages: str, workers: int, pro
             images = {i: pdf.render_gray(doc, i, DPI) for i in pages[start:start + workers * 2]}
             one = {i: pool.submit(_by_language, image, languages, program) for i, image in images.items()}
             two = {i: pool.submit(reader.lines, image) for i, image in images.items()}
-            for i, image in images.items():
-                page = _choose(i, image, one[i].result(), tuple(two[i].result()))
+            straight = {i: pool.submit(_upright, image, one[i].result(), languages, program) for i, image in images.items()}
+            for i in images:
+                turn, image, first = straight[i].result()
+                page = _choose(i, image, first, tuple(reader.lines(image) if turn else two[i].result()))
+                page = replace(page, turned=turn) if page else None
                 if page is None:
                     problems.append(f"page {i + 1}: the scan could not be read, or it is empty")
                 else:
@@ -168,7 +198,8 @@ class CellCheck:
         if numbers(text) and numbers(inside(scan.second, box, slack=0.004)) == numbers(text):
             return text  # the other reader already saw the same on the whole page
         if self._page is None or self._page[0] != scan.index:
-            self._page = (scan.index, pdf.render_gray(self.doc, scan.index, DPI))
+            image = pdf.render_gray(self.doc, scan.index, DPI)
+            self._page = (scan.index, image.rotate(scan.turned, expand=True) if scan.turned else image)
         image = self._page[1]
         width, height = image.size
         left, top, right, bottom = box[0] * width, box[1] * height, box[2] * width, box[3] * height

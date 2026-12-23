@@ -62,11 +62,13 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--threads", type=int, default=6)
     parser.add_argument("--again", action="store_true")
+    parser.add_argument("--only", nargs="*", default=[], help="beginnings of fingerprints")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
     settings, vault = Settings.from_env(), Path(os.environ["FORGE_PAPERS_DIR"])
     extra = [Path(p) for p in os.environ.get("FORGE_PAPERS_MORE", "").split(":") if p]
-    jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)]
+    jobs = [(settings, args.database, found, args.threads, args.again) for state in args.states for found in papers(vault, state, more_folders=extra)
+            if not args.only or found.fingerprint.startswith(tuple(args.only))]
     jobs.sort(key=lambda job: -job[2].file.stat().st_size)
     failed = 0
     # Reading needs only the processor, but the layout library still opens a graphics card it can see. On a shared computer

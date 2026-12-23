@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -13,8 +14,10 @@ from forge_ingest.layout import Block
 from .numbers import inside, mark
 from .scan import CellCheck, ScanPage, join, read_scans
 
-READER, READER_VERSION = "forge-pages", "2"
+READER, READER_VERSION = "forge-pages", "3"
 WINDOW = 12  # pages given to the layout reader at once
+HEADING_ONLY = 700  # typed letters; with a large picture on the page, fewer than this are only its heading or footer
+PICTURE = 0.25  # share of the page a picture must cover to hold the text itself
 HOW = {triage.KEEP: "text", triage.CONVERT: "font_fixed", triage.OCR: "scan_read"}
 
 
@@ -33,18 +36,35 @@ class Paper:
     problems: tuple[str, ...]
 
 
+def _letters(text: str) -> int:
+    return len(re.sub(r"\W", "", text or ""))
+
+
+def photographed(page: pdf.PageData) -> bool:
+    """A typed heading or footer around a photographed text: a common shape in official papers."""
+    return page.image_coverage >= PICTURE and _letters(page.text) < HEADING_ONLY
+
+
 def read_pdf(file: Path, *, threads: int = 8, scan_languages: str = "hin+eng", scan_workers: int = 6) -> Paper:
+    if triage.DICTIONARY != "wordfreq":
+        raise RuntimeError("the word list (wordfreq) is not installed: without it good typed pages look like rubbish and are read from their picture")
     problems: list[str] = []
     doc = pdf.open_pdf(str(file))
     try:
         data = [pdf.read_page(doc, i) for i in range(len(doc))]
         fonts, routes, texts, _ = pipeline.triage_pages(data)
         scans = [i for i, route in routes.items() if route == triage.OCR]
-        read = read_scans(doc, scans, scan_languages, scan_workers, problems)
+        around = [i for i, route in routes.items() if route in (triage.KEEP, triage.CONVERT) and photographed(data[i])]
+        read = read_scans(doc, sorted([*scans, *around]), scan_languages, scan_workers, problems)
+        for i in around:  # the typed words stay when the picture says no more than they do: a photo, a stamp, a background
+            if i in read and _letters(read[i].text) < 1.3 * _letters(data[i].text):
+                del read[i]
+        problems += [f"page {i + 1}: a large picture beside typed words was not read" for i, route in routes.items()
+                     if i not in read and route in (triage.KEEP, triage.CONVERT) and data[i].image_coverage >= PICTURE]
         sizes = {i: (data[i].width, data[i].height) for i in read}
     finally:
         doc.close()
-    typed = [i for i, route in routes.items() if route in (triage.KEEP, triage.CONVERT)]
+    typed = [i for i, route in routes.items() if i not in read and route in (triage.KEEP, triage.CONVERT)]
     blocks = _typed(file, typed, data, fonts, routes, texts, threads, problems) + _scanned(file, read, sizes, scan_languages, threads, problems)
     pages = []
     for i in range(len(data)):
@@ -108,12 +128,16 @@ def _scanned(paper: Path, read: dict[int, ScanPage], sizes: dict[int, tuple[floa
     for block in blocks:
         n = block.page - 1
         i = order[n].index
-        x, y = sizes[i][0] / drawn[n][0], sizes[i][1] / drawn[n][1]
-        moved = replace(block, page=i + 1, bbox=_scaled(block.bbox, x, y))
+        turned = order[n].turned
+
+        def home(box: tuple, of: tuple[float, float] = drawn[n], to: tuple[float, float] = sizes[i], turn: int = turned) -> tuple:
+            return _home(box, of, to, turn)
+
+        moved = replace(block, page=i + 1, bbox=home(block.bbox))
         if block.table is not None:
             shift = i - n
             moved.table = replace(block.table, page_start=block.table.page_start + shift, page_end=block.table.page_end + shift,
-                                  boxes=[(page + shift, _scaled(box, x, y)) for page, box in block.table.boxes])
+                                  boxes=[(page + shift, home(box)) for page, box in block.table.boxes])
         back.append(moved)
     return back
 
@@ -124,8 +148,19 @@ def _share(box: object, size: tuple[float, float]) -> tuple[float, float, float,
     return top.l / size[0], top.t / size[1], top.r / size[0], top.b / size[1]
 
 
-def _scaled(box: tuple, x: float, y: float) -> tuple:
-    return (box[0] * x, box[1] * y, box[2] * x, box[3] * y) if len(box) == 4 else box
+def _home(box: tuple, drawn: tuple[float, float], real: tuple[float, float], turned: int) -> tuple:
+    """A box on the picture that was read, as a box on the real page. A turned picture is turned back. Heights count from the bottom."""
+    if len(box) != 4:
+        return box
+
+    def point(x: float, y: float) -> tuple[float, float]:
+        x, y = x / drawn[0], y / drawn[1]
+        x, y = {0: (x, y), 180: (1 - x, 1 - y), 90: (y, 1 - x), 270: (1 - y, x)}[turned]
+        return x * real[0], y * real[1]
+
+    (x0, y0), (x1, y1) = point(box[0], box[1]), point(box[2], box[3])
+    low, high = min(y0, y1), max(y0, y1)
+    return (min(x0, x1), low, max(x0, x1), high) if box[1] <= box[3] else (min(x0, x1), high, max(x0, x1), low)
 
 
 def _laid_out(file: Path, wanted: list[int], plain: Callable[[int], str], cell_text: Callable | None, item_text: Callable | None,
