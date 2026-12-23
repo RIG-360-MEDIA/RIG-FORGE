@@ -60,6 +60,8 @@ export interface WebToolsConfig {
   ask?: AskReader
   /** For research in rounds: what earlier rounds of this job found. */
   db?: CoworkerDb
+  /** How long one round may read. */
+  findMs?: number
 }
 
 export function webTools(o: WebToolsConfig): ToolDef[] {
@@ -122,7 +124,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         },
       }),
       ...(o.kept && o.ask ? { ask: askPageAction({ kept: o.kept, opener, ask: o.ask, webAddress, refuse: (a) => pageRefusal(a, o.forgeHosts) }) } : {}),
-      ...(o.kept && o.ask && o.db ? { find: findAction({ db: o.db, kept: o.kept, opener, ask: o.ask, search: (words, signal) => searched(words, 'web', signal) }) } : {}),
+      ...(o.kept && o.ask && o.db ? { find: findAction({ db: o.db, kept: o.kept, opener, ask: o.ask, search: (words, signal) => searched(words, 'web', signal), readMs: o.findMs }) } : {}),
       ...(o.kept ? { check: checkAction({ kept: o.kept, opener, ask: o.ask ?? null }) } : {}),
     },
   }]

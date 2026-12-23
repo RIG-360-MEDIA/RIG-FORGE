@@ -45,7 +45,7 @@ type Wrong = { n: number; fact: string; why: string }
 export function checkAction(o: CheckConfig): ActionDef<never> {
   return defineAction({
     returns: all({ good: z.array(N), bad: list({ n: N, why: T }), sums: list({ ok: YES, worked: T }).optional(), differ: list({ name: T, say: list({ value: T, by: T }) }), pages: list({ page: T, note: T }), next: T }),
-    risk: 'R', describe: 'Check your facts against the pages you read, before you answer. Put all of them in one call. Use only the good ones.',
+    asksModel: true, risk: 'R', describe: 'Check your facts against the pages you read, before you answer. Put all of them in one call. Use only the good ones.',
     args: z.strictObject({ facts: z.array(fact).min(1).max(MAX_FACTS), sums: z.array(sumArgs).max(20).default([]).describe('Figures worked out from two of these facts, such as a rise in percent') }),
     summary: (a) => `Check ${a.facts.length} fact${a.facts.length === 1 ? '' : 's'} against the pages`,
     run: async (a, ctx) => {

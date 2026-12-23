@@ -29,6 +29,8 @@ export interface CrewOptions {
   more?: (ask: AskReader) => ToolDef[]
   /** The one look at finished work, as in the real program. */
   review?: boolean
+  findMs?: number
+  toolTimeoutMs?: number
   notify?: ConstructorParameters<typeof Runner>[0]['notify']
 }
 
@@ -37,10 +39,10 @@ export function crew(o: CrewOptions) {
   const kept = new KeptPages({ db: t.db, now })
   const ask: AskReader = (ctx, key, question) => door.ask(issueTicket({ orgId: ctx.orgId, userId: ctx.userId, projectId: ctx.projectId, coworkerId: ctx.coworkerId, jobId: ctx.jobId }, 'model-door', keys, now()), key, question, undefined, ctx.signal)
   const registry = new ToolRegistry([
-    ...webTools({ search: async (words) => o.found?.(words) ?? [], fetcher: o.site.fetcher, forgeHosts: ['forge.example'], kept, ask, db: t.db }),
+    ...webTools({ search: async (words) => o.found?.(words) ?? [], fetcher: o.site.fetcher, forgeHosts: ['forge.example'], kept, ask, db: t.db, findMs: o.findMs }),
     ...mathTools(), teamTool(t.db, mayAsk, now, nameOf), ...(o.more?.(ask) ?? []),
   ])
-  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, mayUse, stillHere: async () => true })
+  const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, now, mayUse, stillHere: async () => true, toolTimeoutMs: o.toolTimeoutMs })
   const door = new ModelDoor({ db: t.db, keys, now, call: async (_m, a) => o.say(a as ModelAsk) })
   const runner = new Runner({ db: t.db, gate, door, keys, now, review: o.review, notify: o.notify, coworker: async (_o, id) => defFor(id, registry) })
   const desk = new Desk({ db: t.db, now })

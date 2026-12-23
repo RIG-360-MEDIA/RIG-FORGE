@@ -27,7 +27,7 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
   const isShort = (a: string): boolean => short.safeParse(a).success
   return defineAction({
     returns: all({ page: maybe(T), kind: T, answers, readAll: YES, notes: z.array(T) }),
-    risk: 'R', describe: 'Ask up to 10 questions about one page. Gives short answers with their quotes, not the page. Better than reading it all when you need only a few facts.',
+    asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about one page. Gives short answers with their quotes, not the page. Better than reading it all when you need only a few facts.',
     args: z.strictObject({ page: z.union([o.webAddress, short]).describe('Its address, or its short name, such as P1'), questions }),
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} on ${a.page}`,
     refuse: (a) => (isShort(a.page) ? null : o.refuse(a.page)),
@@ -54,7 +54,7 @@ export interface Mail { id: string; text: string; name: string }
 export function askMailAction(o: { read: (ctx: ToolContext, id: string) => Promise<Mail>; ask: AskReader }): ActionDef<never> {
   return defineAction({
     returns: all({ answers: list({ ask: T, answer: maybe(T), quote: maybe(T), message: maybe(T) }), read: N, notes: z.array(T) }),
-    risk: 'R', describe: 'Ask up to 10 questions about up to 10 emails. Gives short answers with their quotes and says from which email. It sees only sender, subject, date and short preview.',
+    asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about up to 10 emails. Gives short answers with their quotes and says from which email. It sees only sender, subject, date and short preview.',
     args: z.strictObject({ messages: z.array(z.string().min(1).max(200)).min(1).max(10).describe('Email ids, as listed'), questions }),
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} in ${a.messages.length} email${a.messages.length === 1 ? '' : 's'}`,
     run: async (a, ctx) => {

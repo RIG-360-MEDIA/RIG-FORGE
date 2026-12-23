@@ -2,8 +2,11 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
+import { z } from 'zod'
+
 import type { ModelAsk, ModelReply } from '../../../lib/coworkers/model-door'
 import { READ_RULES } from '../../../lib/coworkers/reader'
+import { defineAction } from '../../../lib/coworkers/tools'
 import { NEXT_RULES } from '../../../lib/coworkers/web-find'
 import { addModel, crew, reply } from './crew'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -185,4 +188,53 @@ test('Hindi questions, and a page with an order in it', { skip }, async () => {
   const c = crew({ t, site, now: () => now, found: (w) => { searched.push(w); return [hit('/hi')] }, say: (a) => (a.messages[0]!.text === READ_RULES ? reply('{"answers":[{"n":1,"answer":"15 जनवरी 2027","quote":"अंतिम तिथि 15 जनवरी 2027"}]}') : reply('{}')) })
   const r = ok(await c.act(asha, await c.start(asha, 'x'), 'web.find', { questions: [{ ask: 'निविदा की अंतिम तिथि क्या है?', kind: 'date' }] }))
   assert.deepEqual([r.found.map((f) => f.answer), r.finished, searched], [['15 जनवरी 2027'], true, ['निविदा की अंतिम तिथि क्या है']])
+})
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+test('a slow model: what was not read in time is read first in the next round, from the copy, without a new search', { skip }, async () => {
+  build()
+  let searches = 0
+  const slow = (o: { hang?: string }) => { searches = 0; reads = []; nexts = []; return crew({ t, site, now: () => now, findMs: 900, found: () => { searches += 1; return [hit('/people'), hit('/rules'), hit('/code')] }, say: async (a) => {
+    if (a.messages[0]!.text === READ_RULES) await wait(o.hang && a.messages[1]!.text.includes(o.hang) ? 5000 : 600)
+    return reader({})(a)
+  } }) }
+  const c = slow({})
+  const job = await c.start(asha, 'x')
+  const one = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] })) as Out & { later: string[] }
+  assert.deepEqual([one.found, one.finished, one.later], [[], false, [site.at('/rules'), site.at('/code')]])
+  const two = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] }))
+  assert.deepEqual([two.found.map((f) => f.answer), two.finished, searches], [['3 m'], true, 1])
+  assert.equal(site.hits.filter((h) => JSON.stringify(h).includes('/rules')).length, 1, 'opened once')
+  // A page on which the model never gets done is left, and the others still get their turn.
+  const d = slow({ hang: 'Meera Joshi' })
+  const rounds = await all(d, [questions[2]], await d.start(asha, 'y'))
+  assert.deepEqual([rounds.at(-1)!.found.map((f) => f.answer), rounds.length], [['3 m'], 2])
+})
+
+test('a page that the coworker read by itself before is asked too, from its copy', { skip }, async () => {
+  build()
+  const c = world({ found: () => [hit('/rules')] })
+  const job = await c.start(asha, 'x')
+  await c.act(asha, job, 'web.read', { address: site.at('/rules') })
+  const r = ok(await c.act(asha, job, 'web.find', { questions: [questions[2]] }))
+  assert.deepEqual([r.found.map((f) => [f.answer, f.page]), site.hits.length], [[['3 m', 'P1']], 1])
+})
+
+test('a tool that asks a model gets five times as long, also from the clean-up; the others stay with their limit', { skip }, async () => {
+  const slow = (asksModel: boolean) => defineAction({ asksModel, risk: 'R', args: z.strictObject({}), summary: () => 'x', run: async () => { await wait(300); return { result: { ok: true }, label: 'private', outsideText: false } } })
+  let at = now
+  const c = crew({ t, site, now: () => at, toolTimeoutMs: 100, say: () => reply('x'), more: () => [{ id: 'skills', name: 'Slow', actions: { asks: slow(true), plain: slow(false) } }] })
+  const job = await c.start(asha, 'x')
+  assert.equal((await c.act(asha, job, 'skills.asks', {})).status, 'done')
+  const plain = await c.act(asha, job, 'skills.plain', {})
+  assert.deepEqual([plain.status, (plain as { why?: string }).why], ['failed', 'timeout'])
+  // Both stand as "running" since 500 ms: only the plain one is lost.
+  await t.q(`UPDATE "CoworkerAction" SET "status" = 'running', "finishedAt" = NULL, "startedAt" = $2::timestamptz WHERE "jobId" = $1`, job, new Date(now).toISOString())
+  at = now + 500
+  await c.gate.sweep(asha.orgId)
+  const states = async () => Object.fromEntries((await t.q<{ action: string; status: string }>(`SELECT "action","status" FROM "CoworkerAction" WHERE "jobId" = $1`, job)).map((r) => [r.action, r.status]))
+  assert.deepEqual(await states(), { asks: 'running', plain: 'failed' })
+  at = now + 1100
+  await c.gate.sweep(asha.orgId)
+  assert.deepEqual(await states(), { asks: 'failed', plain: 'failed' })
 })

@@ -148,6 +148,7 @@ test('emails: each answer says from which one; a planted order stays with the re
   assert.equal(r.read, 2)
   assert.ok(!JSON.stringify(r).includes('bad.example'))
   assert.ok(r.notes.some((n) => /short preview/.test(n)), 'honest about what was read')
+  assert.ok(!JSON.stringify(asked.at(-1)).includes('boss@bad.example') && r.notes.some((n) => /words written for AI programs/.test(n)), 'an order that speaks to an assistant does not even reach the reader')
   const [j] = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT "label","sawOutsideText" FROM "CoworkerJob" WHERE "id" = $1`, job)
   assert.deepEqual(j, { label: 2, sawOutsideText: true }, 'it stays private, and strict about what may leave')
   assert.equal((await c.act(asha, job, 'mail.ask', { messages: ['m9'], questions: questions.slice(0, 1) }, 'w08')).status, 'failed')

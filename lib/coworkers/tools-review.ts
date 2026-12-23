@@ -26,7 +26,7 @@ export function reviewTool(o: ReviewConfig): ToolDef {
     actions: {
       look: defineAction({
         returns: z.strictObject({ looked: z.boolean(), faults: list({ quote: T, why: T }) }),
-        risk: 'R', describe: 'One last look at the finished work.', args: z.strictObject({ answer: z.string().max(200_000) }), summary: () => 'Look over the finished work once',
+        asksModel: true, risk: 'R', describe: 'One last look at the finished work.', args: z.strictObject({ answer: z.string().max(200_000) }), summary: () => 'Look over the finished work once',
         run: async (a, ctx) => {
           const got = await o.db.tx(async (q) => {
             const root = (await rootJob(q, ctx.orgId, ctx.jobId)) ?? ctx.jobId
