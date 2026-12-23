@@ -67,5 +67,7 @@ test('lessons from older letters wait for a yes each, and one press forgets all 
   assert.deepEqual(await seen(boss), ['firm Offer validity kept', 'firm Site photos proposed'])
   assert.deepEqual(await forgetLessons(t.db, notes, boss, jobId), { forgotten: 2, left: 0 })
   assert.deepEqual(await seen(boss), [])
-  for (const table of ['CoworkerNote', 'CoworkerModelCall', 'CoworkerAction', 'CoworkerJob']) assert.equal((await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "${table}" x WHERE x::text ILIKE '%warm regards%' OR x::text ILIKE '%valid for 30 days%'`))[0]!.n, 0, table)
+  // What the old letter itself says is no memory of ours: it stays with the step that read it.
+  const holds = async (table: string): Promise<string[]> => (await t.q<{ tool: string | null }>(`SELECT to_jsonb(x) ->> 'tool' AS tool FROM "${table}" x WHERE x::text ILIKE '%warm regards%' OR x::text ILIKE '%valid for 30 days%'`)).map((r) => r.tool ?? '')
+  assert.deepEqual([await holds('CoworkerNote'), await holds('CoworkerModelCall'), await holds('CoworkerJob'), await holds('CoworkerAction')], [[], [], [], ['old']])
 })
