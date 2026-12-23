@@ -166,9 +166,9 @@ export default function CoworkersDesk() {
                   <Face id={who.id} size={88} />
                   <h2 className="text-balance pt-1 text-[2rem] font-medium leading-tight tracking-tight">What should get done?</h2>
                   <p className="text-[color:var(--soft)]">{who.name}. {who.does}.{who.id.startsWith('own-') && <> <button type="button" className={css.text} onClick={() => { setEdit(who.id); setView('mate') }}>Change</button></>}</p>
-                  <ul className="flex flex-wrap justify-center gap-2 pt-3">
+                  {!choices?.welcome && <ul className="flex flex-wrap justify-center gap-2 pt-3">
                     {(IDEAS[who.id] ?? []).map((i) => <li key={i}><button type="button" className={css.idea} onClick={() => setIdea({ text: i })}>{i.replace(/:\s*$/, '…')}</button></li>)}
-                  </ul>
+                  </ul>}
                 </div>
               )}
               {choices?.welcome && <Welcome welcome={choices.welcome} onTry={(text) => { setMate(choices.coworkers[0]?.id ?? ''); setIdea({ text }) }} onChanged={loadChoices} />}
