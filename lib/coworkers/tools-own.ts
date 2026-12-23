@@ -5,7 +5,10 @@ import type { CoworkerDb } from './db'
 import { GROUPS, type Mates } from './mates'
 import type { Notes, NoteResult } from './notes'
 import type { Schedules } from './schedules'
+import { blanksIn } from './blanks'
+import { skillFiles, takeSkillFile } from './skill-files'
 import { mayLoad } from './skill-offer'
+import { repairFirst } from './skill-save'
 import { MAX_SAYS, skillFor, type Skills } from './skills'
 import { all, list, maybe, T, YES } from './gives'
 import { appeared } from './look-back'
@@ -77,21 +80,35 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
           run: async (a, c) => ({ result: { skills: (await o.skills.find(c, a.words)).slice(0, 8).map((s) => ({ id: s.id, name: s.name, useWhen: s.useWhen })) }, label: 'work', outsideText: false }),
         }),
         read: defineAction({
-          returns: all({ name: T, steps: T }),
+          returns: all({ name: T, steps: T, files: z.array(T), blanks: z.array(T) }),
           risk: 'R', describe: 'Read one skill, then work that way as far as your tools and the person’s words allow.', args: z.strictObject({ skill: z.strictObject({ id: z.string().max(60), name: topic }) }), summary: (a) => `Read the skill: ${a.skill.name}`,
           run: async (a, c) => {
             const s = await o.db.tx((q) => skillFor(q, c, a.skill.id))
             if (!s) throw new NotDoneError('not-found')
             if (s.name !== a.skill.name) throw new NotDoneError('name-does-not-match')
             if (!(await o.db.tx((q) => mayLoad(q, c, c, s, new Date())))) throw new NotDoneError('three-skills-are-the-most: more at once make the work worse. Go on with those you have')
-            return { result: { name: s.name, steps: s.steps }, label: s.label, outsideText: s.fromOutside }
+            const files = s.from === 'forge' ? [] : await o.db.tx((q) => skillFiles(q, c, s.name))
+            return { result: { name: s.name, steps: s.steps, files: files.map((f) => f.name), blanks: blanksIn(s.steps) }, label: s.label, outsideText: s.fromOutside }
+          },
+        }),
+        file: defineAction({
+          returns: all({ file: T, name: T }),
+          risk: 'R', describe: 'Take a file that belongs to a skill, such as a form or a letterhead. You get your own copy in this job, to open or fill in.', args: z.strictObject({ skill: topic.describe('Name of the skill'), file: z.string().min(1).max(200).describe('Name of the file, as the skill lists it') }), summary: (a) => `Take the file ${a.file} of the skill ${a.skill}`,
+          run: async (a, c) => {
+            const f = await takeSkillFile(o.db, c, a.skill, a.file)
+            if (typeof f === 'string') throw new NotDoneError(f)
+            return { result: f, label: 'private', outsideText: false }
           },
         }),
         save: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Write down how a job was done so it can be repeated. Only the method: no names, addresses, amounts or numbers of this job. The person must accept it before it is used.',
           args: z.strictObject({ name: topic, useWhen: z.string().min(1).max(300).describe('One line: when this fits'), steps: z.string().min(1).max(8000).describe('Numbered steps: what to look at, in what order, what to check, when to ask'), says: z.array(z.string().min(1).max(80)).max(MAX_SAYS).optional().describe('What people say when they want this, in the languages this person uses') }),
-          summary: (a) => `Suggest a skill: ${a.name}`, run: async (a, c) => kept(await o.skills.fromCoworker(c, a)),
+          summary: (a) => `Suggest a skill: ${a.name}`, run: async (a, c) => {
+            const first = await o.db.tx((q) => repairFirst(q, c, a))
+            if (first) throw new NotDoneError(first)
+            return kept(await o.skills.fromCoworker(c, a))
+          },
         }),
       },
     },

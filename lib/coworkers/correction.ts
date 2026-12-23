@@ -18,6 +18,9 @@ const FINE: readonly RegExp[] = [
   /\b(?:nothing|not|isn't|is not) (?:is )?wrong\b|\bno (?:mistakes?|errors?)\b|\bwhat is wrong with\b|\bcheck (?:it |this |them )?for (?:mistakes|errors)\b|\bfind (?:the |all )?(?:mistakes|errors)\b|कोई गलती नहीं|koi galti nahi/iu,
 ]
 
+/** The person wants a way of working kept: "save this as a skill", "agli baar bhi aise". */
+export const wantsKept = (text: string): boolean => /\b(?:skill|way of working|(?:save|keep|remember|note) (?:this|it|that|how)|next time|from now on|every time|yaad rakh\w*|agli baar|hamesha (?:aise|aisa))\b|याद रख|अगली बार|हमेशा ऐस/iu.test(text.normalize('NFC').slice(0, 4000))
+
 export function isCorrection(text: string): boolean {
   const t = text.normalize('NFC').trim()
   if (t === '' || t.length > 4000) return false

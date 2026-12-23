@@ -84,7 +84,7 @@ export type Taker = (q: Query, who: Person, offer: Offer, now: Date) => Promise<
 
 export class Offers {
   private readonly now: () => number
-  constructor(private readonly cfg: { db: CoworkerDb; take: Partial<Record<OfferKind, Taker>>; now?: () => number }) { this.now = cfg.now ?? Date.now }
+  constructor(private readonly cfg: { db: CoworkerDb; take: Partial<Record<OfferKind, Taker>>; /** What a no does, where it does something. */ leave?: Partial<Record<OfferKind, Taker>>; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
   list(who: Person): Promise<OfferView[]> {
     return this.cfg.db.tx((q) => q<OfferView>(
@@ -112,6 +112,7 @@ export class Offers {
     return this.cfg.db.tx(async (q) => {
       const [o] = await q<Offer>(`SELECT * FROM "CoworkerOffer" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" = 'open' FOR UPDATE`, id, who.orgId, who.userId)
       if (!o) return false
+      await this.cfg.leave?.[o.kind]?.(q, who, o, now)
       await this.close(q, who, o, 'no', words?.trim().slice(0, 500) || null, now)
       return true
     })

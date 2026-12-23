@@ -23,6 +23,9 @@ ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "quietTo" text;
 -- Starts only when something new of this kind stands in Forge.
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "onlyIf" text CHECK ("onlyIf" IN ('new-file','proposal-reply','question'));
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "lastGoodAt" timestamptz;
+-- When Forge last looked whether its wording is the trouble: after two failures, and after some runs.
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "mendedAt" timestamptz;
+ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "lookedAt" timestamptz;
 -- Fields the person changed by hand. A coworker's proposal leaves them alone.
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "byHand" text[] NOT NULL DEFAULT '{}';
 ALTER TABLE "CoworkerSchedule" ADD COLUMN IF NOT EXISTS "notes" text NOT NULL DEFAULT '';

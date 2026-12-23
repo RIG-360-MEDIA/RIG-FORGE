@@ -26,14 +26,14 @@ export function changedLines(was: string, now: string): LineChange[] {
 }
 
 /** How much of the shorter line stands in the other, by meaning. */
-function alike(a: string, b: string): number {
+export function alike(a: string, b: string): number {
   const [x, y] = [new Set(meanings(a)), new Set(meanings(b))]
   const small = Math.min(x.size, y.size)
   return small === 0 ? 0 : [...x].filter((w) => y.has(w)).length / small
 }
 
 /** Words that make a line a rule. Strong ones allow no exception. */
-const STRONG = /\b(?:never|always|must|do not|don't|only|before|every|all)\b|कभी नहीं|हमेशा|ज़रूर|जरूर|मत\b|\b(?:kabhi nahi|hamesha|zaroor|zarur|mat)\b/iu
+const STRONG = /\b(?:never|always|must|do not|don't|only|before|every|all)\b|कभी नहीं|हमेशा|ज़रूर|जरूर|मत(?![\p{L}\p{M}])|\b(?:kabhi nahi|hamesha|zaroor|zarur|mat)\b/iu
 const RULE = /\b(?:never|always|must|do not|don't|only|before|every|check|ask|make sure|unless|without)\b|कभी|हमेशा|ज़रूर|जरूर|जाँच|जांच|पूछ|\b(?:kabhi|hamesha|zaroor|zarur|jaanch|poochh?)\b/iu
 const sentences = (t: string): string[] => linesOf(t).flatMap((l) => bare(l).split(/(?<=[.!?।])\s+/)).map((s) => s.trim()).filter((s) => s.length > 3)
 
@@ -63,7 +63,7 @@ const MOST_HINTS = 3
 /** At most three short hints, the one that matters most first. They never stop anyone from saving. */
 export function hints(s: { name: string; useWhen: string; steps: string }): string[] {
   const lines = linesOf(s.steps)
-  const nevers = sentences(s.steps).filter((x) => /\b(?:never|do not|don't|must not)\b|कभी नहीं|मत\b/iu.test(x)).length
+  const nevers = sentences(s.steps).filter((x) => /\b(?:never|do not|don't|must not)\b|कभी नहीं|मत(?![\p{L}\p{M}])/iu.test(x)).length
   const empty = [...new Set((s.steps.match(/\b(?:thoroughly|comprehensive(?:ly)?|robust(?:ly)?|high[- ]quality|world[- ]class|seamless(?:ly)?|best practices?|as needed|appropriately|professional(?:ly)?|carefully)\b/gi) ?? []).map((w) => w.toLowerCase()))]
   const out: string[] = []
   if (!/\b(?:check|compare|count|look again|read (?:it )?(?:once )?again|make sure|verify)\b|जाँच|जांच|मिला|\b(?:jaanch|check kar)/iu.test(lines.slice(-Math.max(2, Math.ceil(lines.length / 3))).join('\n'))) out.push('There is no check at the end. Say what to look at before it is finished.')

@@ -88,6 +88,12 @@ CREATE OR REPLACE FUNCTION coworker_skill_gone() RETURNS trigger LANGUAGE plpgsq
 DECLARE whose text := CASE WHEN OLD."scope" = 'me' THEN OLD."userId" ELSE '' END;
 BEGIN
   IF OLD."kind" <> 'skill' THEN RETURN NULL; END IF;
+  -- A coworker's suggestion the person threw away: kept as a no, so that the same thing is not suggested twice.
+  IF OLD."status" = 'proposed' AND OLD."jobId" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = OLD."organizationId" AND j."id" = OLD."jobId") THEN
+    INSERT INTO "CoworkerOffer" ("id","organizationId","userId","kind","jobId","source","title","why","body","status","createdAt","endedAt")
+      VALUES (gen_random_uuid()::text, OLD."organizationId", OLD."userId", 'skill', OLD."jobId", 'note:' || OLD."id", OLD."topic", 'Suggested and not kept', jsonb_build_object('name', OLD."topic"), 'no', OLD."createdAt", now());
+    RETURN NULL;
+  END IF;
   IF EXISTS (SELECT 1 FROM "CoworkerNote" n WHERE n."organizationId" = OLD."organizationId" AND n."kind" = 'skill' AND n."status" = 'kept' AND n."scope" = OLD."scope" AND lower(n."topic") = lower(OLD."topic") AND (OLD."scope" <> 'me' OR n."userId" = OLD."userId")) THEN RETURN NULL; END IF;
   DELETE FROM "CoworkerSkillUse" u USING "CoworkerSkill" s WHERE s."organizationId" = OLD."organizationId" AND s."scope" = OLD."scope" AND s."userId" = whose AND s."topic" = lower(OLD."topic") AND u."organizationId" = s."organizationId" AND u."skillId" = s."id";
   DELETE FROM "CoworkerSkill" WHERE "organizationId" = OLD."organizationId" AND "scope" = OLD."scope" AND "userId" = whose AND "topic" = lower(OLD."topic");
@@ -105,3 +111,35 @@ WITH fresh AS (
 )
 INSERT INTO "CoworkerSkillVersion" ("skillId","organizationId","no","noteId","name","useWhen","steps","by","jobId","fromOutside","at")
 SELECT f."id", f."organizationId", 1, n."id", n."topic", COALESCE(n."useWhen", ''), n."text", COALESCE(n."acceptedBy", n."userId"), n."jobId", n."fromOutside", n."changedAt" FROM fresh f JOIN "CoworkerNote" n ON n."id" = f."noteId";
+
+-- Files that belong to a skill: a form, a letterhead, a sample. They go with it.
+CREATE TABLE IF NOT EXISTS "CoworkerSkillFile" (
+  "id"             text        NOT NULL PRIMARY KEY,
+  "organizationId" text        NOT NULL,
+  "skillId"        text        NOT NULL REFERENCES "CoworkerSkill" ("id") ON DELETE CASCADE,
+  "name"           text        NOT NULL,
+  "type"           text        NOT NULL,
+  "size"           integer     NOT NULL,
+  "sha256"         text        NOT NULL,
+  "bytes"          bytea       NOT NULL,
+  "by"             text        NOT NULL,
+  "at"             timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "CoworkerSkillFile_name" ON "CoworkerSkillFile" ("organizationId","skillId",lower("name"));
+
+-- A try-out of a skill on the person's own earlier jobs, before it is used for real.
+CREATE TABLE IF NOT EXISTS "CoworkerSkillTrial" (
+  "id"             text        NOT NULL PRIMARY KEY,
+  "organizationId" text        NOT NULL,
+  "userId"         text        NOT NULL,
+  -- The version that is tried, as a note: another text is another trial.
+  "noteId"         text        NOT NULL,
+  -- The earlier jobs and the new ones, side by side.
+  "pairs"          jsonb       NOT NULL,
+  -- For which earlier requests it would have been offered.
+  "chosen"         jsonb       NOT NULL,
+  "at"             timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "CoworkerSkillTrial_note" ON "CoworkerSkillTrial" ("organizationId","userId","noteId","at");
+-- The program has looked whether something can be learned from this job. Once is enough.
+ALTER TABLE "CoworkerJob" ADD COLUMN IF NOT EXISTS "learnedAt" timestamptz;

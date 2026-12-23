@@ -10,6 +10,8 @@ export type HeldBack = 'only-looking' | 'only-watching' | 'only-preparing' | 'on
 
 export const SUGGEST = 'person.suggest'
 export const HAND_ON = 'standing.notes'
+/** Only in a job Forge started to find better words for a repeating one. Its only effect is a card. */
+export const WORDING = 'standing.wording'
 /** Its own plan, its own helpers and its own notes: nothing the person would see change. */
 const INSIDE = ['plan.', 'team.', 'standing.']
 /** Drafts that stay in the job. Anything not named here is held back in a trial. */
@@ -19,7 +21,7 @@ const among = (name: string, list: readonly string[]): boolean => list.some((x) 
 /** null: this mode does not mind; the usual rules decide. */
 export function heldBack(mode: JobMode | null, risk: Risk, name: string): HeldBack | null {
   if (mode === null || risk === 'R') return null
-  if (mode === 'look') return name === SUGGEST ? null : 'only-looking'
+  if (mode === 'look') return name === SUGGEST || name === WORDING ? null : 'only-looking'
   if (mode === 'watch') return name === SUGGEST || (risk === 'D' && among(name, INSIDE)) ? null : 'only-watching'
   if (mode === 'prepare') return risk === 'D' ? null : 'only-preparing'
   if (mode === 'trial') return risk === 'D' && among(name, TRIAL_MAKES) ? null : 'only-a-trial'
@@ -35,10 +37,12 @@ export const HELD_WORDS: Readonly<Record<HeldBack, string>> = {
   'nobody-there': 'Nobody is there to answer now. Go on with your best guess, say what you guessed, and write the question at the end of your report.',
 }
 
-export interface ModeJob { mode: JobMode | null; scheduleId: string | null; parentJobId: string | null }
+export interface ModeJob { mode: JobMode | null; scheduleId: string | null; parentJobId: string | null; standing?: unknown }
+const looksAtWords = (s: unknown): boolean => typeof s === 'object' && s !== null && 'kind' in s && s.kind === 'wording'
 /** Tools that could never run in this job, or make no sense in it, are not shown. The gate would refuse them anyway. */
 export function fits(job: ModeJob, name: string, risk: Risk | undefined): boolean {
   if (job.parentJobId) return !name.startsWith('standing.') && name !== SUGGEST
+  if (name === WORDING || (name === SUGGEST && looksAtWords(job.standing))) return name === WORDING && looksAtWords(job.standing)
   // In a trial it may reach for a send: that it would do so is part of what is tried out.
   if (job.mode !== 'trial' && heldBack(job.mode, risk ?? 'X', name) !== null) return false
   if (name === HAND_ON) return job.scheduleId !== null
