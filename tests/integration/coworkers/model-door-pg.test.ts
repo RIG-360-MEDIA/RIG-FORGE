@@ -367,3 +367,38 @@ test('up to three spare models in a row; the rules hold for each; one that is on
   assert.equal(why(await w.ask(await w.job('e0'))), 'model-failed')
   assert.equal(w.got.filter((g) => g.model === 'ok6').length, 0)
 })
+
+test('a model that failed and has a spare rests for ten minutes: the next steps do not wait for it first', { skip }, async () => {
+  let [broken, spareBroken] = [true, false]
+  const w = await world({ mode: (m) => ((m.id === 'main' && broken) || (m.id === 'spare' && spareBroken) ? 'fail' : 'ok') })
+  await w.add('spare', { workAllowed: true, paidNoTraining: true })
+  await w.add('main', { workAllowed: true, paidNoTraining: true, backupId: 'spare' })
+  const j = await w.job('main')
+  const models = (): string[] => w.got.splice(0).map((g) => g.model)
+  assert.equal(why(await w.ask(j, 'k1')), 'ok:spare')
+  assert.deepEqual([...new Set(models())], ['main', 'spare'])
+  const second = await w.ask(j, 'k2')
+  assert.deepEqual([why(second), second.ok && second.movedFrom], ['ok:spare', 'main'])
+  assert.deepEqual(models(), ['spare'], 'straight to the spare')
+  assert.equal(why(await w.ask(j, 'k1')), 'ok:spare')
+  assert.deepEqual(models(), [], 'and what was answered is still only answered once')
+  // The spare fails too: then the chosen one is tried after all.
+  broken = false
+  spareBroken = true
+  assert.equal(why(await w.ask(j, 'k3')), 'ok:main')
+  models()
+  assert.equal(why(await w.ask(j, 'k4')), 'ok:main', 'it works again, so it no longer rests')
+  assert.deepEqual(models(), ['main'])
+  // After ten minutes it is tried again by itself.
+  broken = true
+  spareBroken = false
+  await w.ask(j, 'k5')
+  models()
+  broken = false
+  w.s.clock.ms += 10 * 60_000 + 1
+  assert.equal(why(await w.ask(j, 'k6')), 'ok:main')
+  // One without a spare never rests.
+  await w.add('alone', { workAllowed: true, paidNoTraining: true })
+  const a = await w.job('alone')
+  assert.equal(why(await w.ask(a, 'k1')), 'ok:alone')
+})
