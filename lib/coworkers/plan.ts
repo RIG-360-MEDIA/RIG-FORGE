@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
 import { all, YES } from './gives'
+import { NEEDS, type Needs } from './step-needs'
 import { defineAction, type ToolDef } from './tools'
 
 const line = (max: number) => z.string().trim().min(1).max(max)
@@ -15,6 +16,8 @@ export const planArgs = z.strictObject({
     check: line(300).optional().describe('How you will know this step is right'),
     who: line(40).optional().describe('Id of the coworker who does it, if not you'),
     state: z.enum(['open', 'doing', 'done', 'not-possible']).optional(),
+    // A wrong word here must not cost the whole plan: then the words of the step decide.
+    needs: z.enum(NEEDS).optional().catch(undefined).describe('What must really happen for this step to be done: "send", "book", "delete", "file" (a file is made), or "nothing" for reading, comparing and writing in the answer'),
   })).min(1).max(20),
   needsYes: z.array(line(200)).max(10).optional().describe('What you will have to ask a yes for'),
   finishedWhen: z.array(line(200)).min(1).max(3).optional().describe('One to three things that are so when the job is finished, and that a step can show'),
@@ -22,7 +25,7 @@ export const planArgs = z.strictObject({
 })
 export const tickArgs = z.strictObject({ step: z.number().int().min(1).max(20), state: z.enum(['doing', 'done', 'not-possible']), note: line(300).optional().describe('One line: what came out, or why not') })
 
-export interface PlanStep { what: string; check?: string; who?: string; state: 'open' | 'doing' | 'done' | 'not-possible'; note?: string }
+export interface PlanStep { what: string; check?: string; who?: string; state: 'open' | 'doing' | 'done' | 'not-possible'; note?: string; /** What must have run before it counts as done. Old plans do not say it. */ needs?: Needs }
 export interface Plan { steps: PlanStep[]; needsYes: string[]; why: string | null; /** What must be so at the end. A changed plan that says nothing about it keeps the lines. */ finishedWhen?: string[] }
 
 /** The plan after one more stored step. Anything unreadable leaves it as it was. */
@@ -33,7 +36,10 @@ export function planAfter(plan: Plan | null, action: string, args: unknown): Pla
     // A step that was finished stays finished when the list is written again.
     const before = new Map((plan?.steps ?? []).map((s) => [s.what, s]))
     const finishedWhen = p.data.finishedWhen ?? plan?.finishedWhen
-    return { ...(finishedWhen ? { finishedWhen } : {}), steps: p.data.steps.map((s) => ({ ...s, state: s.state ?? before.get(s.what)?.state ?? 'open', ...(before.get(s.what)?.note ? { note: before.get(s.what)!.note } : {}) })), needsYes: p.data.needsYes ?? [], why: p.data.why ?? null }
+    return { ...(finishedWhen ? { finishedWhen } : {}), steps: p.data.steps.map(({ needs: said, ...s }) => {
+      const [old, needs] = [before.get(s.what), said ?? before.get(s.what)?.needs]
+      return { ...s, state: s.state ?? old?.state ?? 'open', ...(old?.note ? { note: old.note } : {}), ...(needs ? { needs } : {}) }
+    }), needsYes: p.data.needsYes ?? [], why: p.data.why ?? null }
   }
   const t = tickArgs.safeParse(args)
   if (!plan || !t.success || !plan.steps[t.data.step - 1]) return plan

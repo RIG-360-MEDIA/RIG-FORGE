@@ -113,14 +113,14 @@ test('on a model outside the firm a job hears only of a skill that is no more pr
   const j = await w.job(GOAL)
   const s = (await t.db.tx((q) => skillFor(q, asha, id)))!
   const tell = async (own: boolean, job: number): Promise<number> => {
-    await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = $1 WHERE "id" = 'qwen'`, own)
+    await t.q(`UPDATE "CoworkerModel" SET "isPrivate" = $1, "address" = 'https://x' WHERE "id" = 'qwen'`, own)
     await t.q(`UPDATE "CoworkerJob" SET "status" = 'waiting', "offered" = '[]'::jsonb, "label" = $2::smallint WHERE "id" = $1`, j.jobId, job)
     return t.db.tx((q) => tellOpenJobs(q, asha, { ...s, label: 'private' }, new Date(w.s.clock.ms)))
   }
   assert.deepEqual([await tell(false, 1), (await w.news()).length], [0, 0])
-  assert.equal(await tell(false, 2), 1, 'the job is as private')
   assert.equal(await tell(true, 1), 1, 'the firm’s own model may hear it')
   assert.equal((await t.q<{ label: number }>(`SELECT "label" FROM "CoworkerJob" WHERE "id" = $1`, j.jobId))[0]!.label, 2, 'and the job is private from then on')
+  assert.equal(await tell(false, 2), 1, 'the job is as private')
 })
 
 test('what stands on the card: tools its coworker does not have', { skip }, async () => {
