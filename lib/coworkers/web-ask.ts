@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { all, list, maybe, N, T, YES } from './gives'
 import type { KeptPages } from './kept'
 import type { PageOpener } from './open-page'
+import { wasSeen } from './page-kind'
 import { quoteIn } from './quotes'
 import { KINDS, readFor, type AskReader } from './reader'
 import type { RefusalId } from './refusals'
@@ -24,7 +25,7 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
   const short = z.string().trim().regex(/^p\d{1,4}$/i)
   const isShort = (a: string): boolean => short.safeParse(a).success
   return defineAction({
-    returns: all({ page: maybe(T), address: T, answers, readAll: YES, notes: z.array(T) }),
+    returns: all({ page: maybe(T), kind: T, answers, readAll: YES, notes: z.array(T) }),
     risk: 'R', describe: 'Ask up to 10 questions about one page. Gives short answers with their quotes, not the page. Better than reading it all when you need only a few facts.',
     args: z.strictObject({ page: z.union([o.webAddress, short]).describe('Its address, or its short name, such as P1'), questions }),
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} on ${a.page}`,
@@ -34,11 +35,13 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
       const had = isShort(a.page) ? await o.kept.find(ctx, a.page) : null
       if (!had && isShort(a.page)) throw new NotDoneError('no-such-page')
       const p = had ?? await o.opener(a.page, ctx.signal)
+      // Nothing was seen, so no question can be answered, not even with "it is not there".
+      if (!wasSeen(p.kind)) return { result: { page: null, kind: p.kind, answers: a.questions.map((x) => ({ ask: x.ask, answer: null, quote: null })), readAll: false, notes: p.notes }, label: 'public', outsideText: true, known: [p.address] }
       const name = had?.page ?? (await o.kept.keep(ctx, a.page, p))?.page ?? null
       if (p.text.trim() === '') throw new NotDoneError('not-a-text-page')
       const r = await readFor(o.ask, ctx, p.text, a.questions)
       return {
-        result: { page: name, address: p.address, answers: r.answers, readAll: r.whole, notes: [...p.notes, ...notes(r)] }, label: 'public', outsideText: true, known: [p.address],
+        result: { page: name, kind: p.kind, answers: r.answers, readAll: r.whole, notes: [...p.notes, ...notes(r)] }, label: 'public', outsideText: true, known: [p.address],
         cover: { opened: [{ id: p.address, name: p.title || p.address, kind: 'page', ...(r.whole ? {} : { span: { from: 0, to: Math.min(r.shown, p.text.length - 1), of: p.text.length } }) }] },
       }
     },

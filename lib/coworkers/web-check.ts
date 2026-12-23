@@ -7,12 +7,14 @@ import { z } from 'zod'
 
 import { differences, WHAT_TO_DO, type Difference } from './differ'
 import { all, list, maybe, N, T, YES } from './gives'
-import type { KeptPage, KeptPages } from './kept'
+import { factKey, type KeptPage, type KeptPages } from './kept'
 import type { PageOpener } from './open-page'
-import { quoteTrouble, type QuoteTrouble } from './quotes'
+import { wasSeen } from './page-kind'
+import { quoteIn, quoteTrouble, type QuoteTrouble } from './quotes'
 import { notSaid, type AskReader } from './reader'
 import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './tools'
 import { agreeOnFigures } from './values'
+import { sumArgs, workOut, type Worked } from './web-sums'
 import { dayInWords } from './when'
 
 const MAX_FACTS = 40
@@ -27,6 +29,7 @@ const WHY: Record<QuoteTrouble | 'page-not-read', string> = {
   'page-not-read': 'No such page was read in this job. Read it first, then use its short name, such as P1.',
   'quote-too-short': 'The quote is too short to prove anything. Copy a few more words around it.',
   'quote-not-on-the-page': 'These words are not on that page. Copy them exactly, in one piece, without leaving words out.',
+  'says-the-opposite': 'The fact and its quote seem to say the opposite: a word like "not", "except" or "only if" stands on one side only. Correct the fact. If it is right as it is, check it once more unchanged: the person then sees the quote beside it.',
   'number-not-in-the-quote': 'A figure, date or unit in the fact is not in the quote. Correct the fact, or copy the part that holds it.',
 }
 const fact = z.strictObject({
@@ -41,19 +44,23 @@ type Wrong = { n: number; fact: string; why: string }
 
 export function checkAction(o: CheckConfig): ActionDef<never> {
   return defineAction({
-    returns: all({ good: z.array(N), bad: list({ n: N, why: T }), differ: list({ name: T, say: list({ value: T, by: T, date: maybe(T) }) }), pages: list({ page: T, note: T }), meaningChecked: YES, next: T }),
+    returns: all({ good: z.array(N), bad: list({ n: N, why: T }), sums: list({ ok: YES, worked: T }).optional(), differ: list({ name: T, say: list({ value: T, by: T }) }), pages: list({ page: T, note: T }), next: T }),
     risk: 'R', describe: 'Check your facts against the pages you read, before you answer. Put all of them in one call. Use only the good ones.',
-    args: z.strictObject({ facts: z.array(fact).min(1).max(MAX_FACTS) }),
+    args: z.strictObject({ facts: z.array(fact).min(1).max(MAX_FACTS), sums: z.array(sumArgs).max(20).default([]).describe('Figures worked out from two of these facts, such as a rise in percent') }),
     summary: (a) => `Check ${a.facts.length} fact${a.facts.length === 1 ? '' : 's'} against the pages`,
     run: async (a, ctx) => {
       const pages = new Map<string, KeptPage | null>()
       for (const ref of new Set(a.facts.map((f) => f.page))) pages.set(ref, await o.kept.find(ctx, ref))
       const bad: Wrong[] = []
       const held: Array<{ n: number; fact: string; quote: string }> = []
+      const before = await o.kept.checkedBefore(ctx)
+      const turned = new Set<number>()
       a.facts.forEach((f, i) => {
         const page = pages.get(f.page)
         const why = page ? quoteTrouble(f.fact, f.quote, page.text) : 'page-not-read' as const
-        if (why) bad.push({ n: i + 1, fact: f.fact, why: WHY[why] })
+        const again = why === 'says-the-opposite' && before.has(factKey(f))
+        if (again) turned.add(i + 1)
+        if (why && !again) bad.push({ n: i + 1, fact: f.fact, why: WHY[why] })
         else held.push({ n: i + 1, fact: f.fact, quote: f.quote })
       })
       const wrong = o.ask ? await notSaid(o.ask, ctx, held) : null
@@ -62,15 +69,21 @@ export function checkAction(o: CheckConfig): ActionDef<never> {
       const used = [...new Map(good.flatMap((n) => { const p = pages.get(a.facts[n - 1]!.page); return p ? [[p.page, p] as const] : [] })).values()]
       const notes = await lookAgain(o, ctx, used, (p) => a.facts.filter((f, i) => good.includes(i + 1) && pages.get(f.page)?.page === p.page))
       const differ = differences(good.map((n) => { const f = a.facts[n - 1]!; const p = pages.get(f.page)!; return { name: f.about, value: f.fact, by: `${p.page} ${new URL(p.address).hostname}`, date: p.readAt } }), agreeOnFigures)
-      return { result: { good, bad: bad.sort((x, y) => x.n - y.n), differ, pages: notes, meaningChecked: wrong !== null, next: whatNext(good, bad, differ, wrong !== null) }, label: 'public', outsideText: true }
+      const sums = a.sums.map((s) => workOut(s, (n) => (good.includes(n) ? a.facts[n - 1]!.quote : null)))
+      const doubt = good.filter((n) => turned.has(n)).map((n) => ({ n, page: pages.get(a.facts[n - 1]!.page)!.page }))
+      const result = { good, bad: bad.sort((x, y) => x.n - y.n), ...(doubt.length > 0 ? { doubt } : {}), ...(sums.length > 0 ? { sums } : {}), differ, pages: notes, meaningChecked: wrong !== null, next: whatNext(good, bad, differ, wrong !== null, sums, doubt.length > 0) }
+      return { result, label: 'public', outsideText: true }
     },
   })
 }
 
-function whatNext(good: readonly number[], bad: readonly Wrong[], differ: readonly Difference[], meaning: boolean): string {
+function whatNext(good: readonly number[], bad: readonly Wrong[], differ: readonly Difference[], meaning: boolean, sums: readonly Worked[], doubt: boolean): string {
   return [
     good.length > 0 ? 'Use the good facts. Put the short name of the page behind each one in your answer, like [P1]: Forge writes the list of sources under it.' : 'None of these can be used as they are.',
     bad.length > 0 ? 'Correct the bad ones once and check them again, or leave them out and say what you could not find.' : '',
+    sums.some((s) => !s.ok) ? 'A sum that did not pass may not be used.' : '',
+    sums.some((s) => s.ok) ? 'For a figure that was worked out, name both pages and say how.' : '',
+    doubt ? 'Write a doubtful fact as the quote says it.' : '',
     differ.length > 0 ? WHAT_TO_DO : '',
     meaning ? '' : 'Only words and figures were checked. Read once more whether each quote really says its fact.',
   ].filter(Boolean).join(' ')
@@ -83,8 +96,9 @@ async function lookAgain(o: CheckConfig, ctx: ToolContext, pages: readonly KeptP
     const read = `It was read on ${dayInWords(p.readAt)}.`
     try {
       const now = await o.opener(p.address, AbortSignal.any([ctx.signal, AbortSignal.timeout(REOPEN_MS)]))
+      if (!wasSeen(now.kind)) return { page: p.page, note: `This page did not open just now (${now.kind}). ${read}` }
       if (p.goneAt) await o.kept.mark(ctx, p.page, false)
-      const lost = factsOf(p).filter((f) => quoteTrouble(f.fact, f.quote, now.text) !== null)
+      const lost = factsOf(p).filter((f) => !quoteIn(f.quote, now.text))
       return lost.length > 0 ? { page: p.page, note: `This page has changed and no longer says: ${lost.map((f) => f.fact).join('; ').slice(0, 400)}. ${read} Read it again.` } : null
     } catch (e) {
       const gone = e instanceof NotDoneError && GONE.includes(e.message)

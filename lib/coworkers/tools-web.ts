@@ -10,6 +10,7 @@ import { pageRefusal } from './refusals'
 import { all, list, maybe, N, T } from './gives'
 import { partEnd, SHOWN_CHARS } from './words'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { wasSeen } from './page-kind'
 import { askPageAction } from './web-ask'
 import { checkAction } from './web-check'
 
@@ -90,7 +91,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
         },
       }),
       read: defineAction({
-        returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, text: T, links: list({ n: N, address: T }), next: maybe(N), notes: z.array(T) }),
+        returns: all({ page: maybe(T).describe('its short name: P1, P2 …'), address: T, title: T, kind: T.describe('normal, or what the site showed instead'), text: T, links: list({ n: N, address: T }), next: maybe(N), notes: z.array(T) }),
         risk: 'R', describe: 'Read a public web page as text. Long pages come in parts: ask again with "from". Links are numbered.',
         args: z.strictObject({ address: webAddress, from: z.number().int().min(0).max(5_000_000).default(0) }),
         summary: (a) => `Read ${a.address}`,
@@ -111,7 +112,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
           const next = end < p.text.length ? end : null
           const links = linksIn(text)
           const notes = [...p.notes.filter((n) => a.from === 0 || !n.startsWith('Very little')), ...(kept?.same ? [`This page says exactly the same as ${kept.same}. It is not a second source.`] : [])]
-          return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, text, links, next, notes }, label: 'public', outsideText: true, known: [p.address, ...links.map((l) => l.address)], cover: { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
+          return { result: { ...(o.kept ? { page: kept?.page ?? null } : {}), address: p.address, title: p.title, kind: p.kind, text, links, next, notes }, label: 'public', outsideText: true, known: [p.address, ...links.map((l) => l.address)], cover: !wasSeen(p.kind) ? {} : { opened: [{ id: a.address, name: p.title || a.address, kind: 'page', span: { from: a.from, to: a.from + text.length, of: p.text.length } }] } }
         },
       }),
       ...(o.kept && o.ask ? { ask: askPageAction({ kept: o.kept, opener, ask: o.ask, webAddress, refuse: (a) => pageRefusal(a, o.forgeHosts) }) } : {}),

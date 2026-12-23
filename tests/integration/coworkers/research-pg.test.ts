@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, before, beforeEach, test } from 'node:test'
 
+import { withSources } from '../../../lib/coworkers/kept'
 import type { ModelAsk, ModelReply } from '../../../lib/coworkers/model-door'
 import { AGREE_RULES } from '../../../lib/coworkers/reader'
 import { addModel, crew, reply } from './crew'
@@ -139,6 +140,67 @@ test('the reader without tools finds a quote that does not say the fact; its ans
   }
 })
 
+test('a fact that says the opposite of its quote goes back once; if it stays, the person sees the quote beside it', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'may we join as a group?')
+  site.pages.set('/a', html('Rules', '<p>Consultants may not join as a group. The fee is Rs. 2,000 and is not refundable.</p>'))
+  ok(await c.act(asha, job, 'web.read', { address: site.at('/a') }))
+  type Doubt = Checked & { doubt?: Array<{ n: number; page: string }> }
+  const facts = [fact('group', 'Consultants may join as a group', 'Consultants may not join as a group.'), fact('fee', 'The fee is Rs 2,000', 'The fee is Rs. 2,000 and is not refundable.')]
+  const first = ok<Doubt>(await c.act(asha, job, 'web.check', { facts }))
+  assert.deepEqual([first.good, first.bad.map((b) => b.n), first.doubt], [[2], [1], undefined])
+  assert.match(first.bad[0]!.why, /seem to say the opposite/)
+  const second = ok<Doubt>(await c.act(asha, job, 'web.check', { facts: [facts[0]] }))
+  assert.deepEqual([second.good, second.doubt], [[1], [{ n: 1, page: 'P1' }]])
+  const under = (answer: string, id = job) => t.db.tx((q) => withSources(q, 'firm-a', id, answer))
+  assert.match(await under('You may join as a group [P1].'), /Please read this yourself[^]*“Consultants may not join as a group\.” \[P1\]/)
+  assert.ok(!/Please read this/.test(await under('The fee is Rs 2,000.')), 'only when the answer uses that page')
+  agree = '{"wrong":[{"n":1,"why":"it says they may not"}]}'
+  assert.deepEqual(ok<Doubt>(await c.act(asha, job, 'web.check', { facts: [facts[0]] })).good, [], 'the reader still has its say')
+  // In another job nobody was told yet.
+  agree = '{"wrong":[]}'
+  const other = await c.start(asha, 'again')
+  ok(await c.act(asha, other, 'web.read', { address: site.at('/a') }))
+  assert.deepEqual(ok<Doubt>(await c.act(asha, other, 'web.check', { facts: [facts[0]] })).good, [])
+})
+
+test('a figure worked out from two quotes: the program does the sum and refuses a wrong one', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'how did turnover change?')
+  site.pages.set('/a', html('Report', '<p>Turnover in the year 2025 was Rs. 5,00,00,000 in all. The hall has 400 sq m of floor area.</p>'))
+  site.pages.set('/b', html('Report 2', '<p>Turnover in the year 2026 was Rs. 5.9 crore in all. The office moved to a new street.</p>'))
+  for (const p of ['/a', '/b']) ok(await c.act(asha, job, 'web.read', { address: site.at(p) }))
+  const facts = [fact('turnover 2025', 'Turnover in 2025 was Rs 5 crore', 'Turnover in the year 2025 was Rs. 5,00,00,000 in all.'), fact('turnover 2026', 'Turnover in 2026 was Rs 5.9 crore', 'Turnover in the year 2026 was Rs. 5.9 crore in all.', 'P2'), fact('made up', 'The hall cost Rs 9 crore', 'The hall cost Rs. 9 crore', 'P1')]
+  const sum = (f: string, how: string, a = 1, aValue = 'Rs 5 crore', b = 2, bValue = 'Rs 5.9 crore') => ({ fact: f, how, a, aValue, b, bValue })
+  const r = ok<Checked & { sums: Array<{ ok: boolean; worked: string; why: string | null }> }>(await c.act(asha, job, 'web.check', { facts, sums: [sum('Turnover rose by 18%', 'percent'), sum('Turnover rose by 28%', 'percent'), sum('It rose by 80%', 'percent', 1, 'Rs 5 crore', 3, 'Rs 9 crore')] }))
+  assert.deepEqual(r.sums.map((s) => s.ok), [true, false, false])
+  assert.match(r.sums[0]!.worked, /= 18%$/)
+  assert.match(r.sums[2]!.why!, /did not pass/)
+  assert.match(r.next, /A sum that did not pass may not be used/)
+})
+
+test('a site that did not show its page: only a truly empty list may be called empty', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'any tenders?')
+  const pages: Array<[string, string, string]> = [
+    ['/full', html('Tenders', `<h1>Tenders</h1><a href="/login">Login</a>${Array.from({ length: 4 }, (_, i) => `<p>Tender ${i}: school hall, last date ${i + 10} January 2027</p>`).join('')}`), 'normal'],
+    ['/empty', html('Tenders', '<h1>Tenders</h1><a href="/login">Login</a> <a href="/new">Register</a><p>No active tenders found.</p>'), 'empty list'],
+    ['/over', html('Tenders', '<p>Your session has expired. Please log in again. No records.</p>'), 'session expired'],
+    ['/robot', html('Just a moment...', '<p>Verify you are human</p>'), 'robot check'],
+    ['/sign', html('Portal', '<p>Login</p><p>User name</p><p>Password</p>'), 'sign in'],
+    ['/hindi', html('निविदाएं', '<p>इस समय कोई निविदा उपलब्ध नहीं है।</p>'), 'empty list'],
+    ['/hindi-over', html('पोर्टल', '<p>आपका सत्र समाप्त हो गया है।</p>'), 'session expired'],
+  ]
+  for (const [path, body, kind] of pages) {
+    site.pages.set(path, body)
+    const p = ok<Page & { kind: string }>(await c.act(asha, job, 'web.read', { address: site.at(path) }))
+    const seen = kind === 'normal' || kind === 'empty list'
+    assert.deepEqual([p.kind, p.page !== null, p.notes.some((n) => /Never say that there is nothing/.test(n))], [kind, seen, !seen], path)
+  }
+  const r = ok<Checked>(await c.act(asha, job, 'web.check', { facts: [fact('tenders', 'There are no tenders', 'No active tenders found.', 'P2'), fact('tenders', 'There are no tenders', 'Your session has expired', site.at('/over'))] }))
+  assert.deepEqual([r.good, r.bad.map((b) => b.n)], [[1], [2]], 'a page that was not seen proves nothing')
+})
+
 test('two pages that disagree stand side by side, with their dates; two ways to write one date do not', { skip }, async () => {
   const c = world()
   const job = await c.start(asha, 'last date?')
@@ -235,7 +297,7 @@ test('pages that lie, break, hang on or lead inside are refused in plain words, 
     assert.deepEqual([a.status, (a as { why?: string }).why], ['failed', why], p)
   }
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerKeptPage" WHERE "jobId" = $1`, job)).length, 0)
-  assert.ok(ok<Page>(await c.act(asha, job, 'web.read', { address: site.at('/sorry') })).notes.some((n) => /error or sign-in page/.test(n)))
+  assert.ok(ok<Page>(await c.act(asha, job, 'web.read', { address: site.at('/sorry') })).notes.some((n) => /This is not the page itself: the site says that it is not working/.test(n)))
 })
 
 test('an address that nobody gave still asks the person, also one that differs by one letter', { skip }, async () => {

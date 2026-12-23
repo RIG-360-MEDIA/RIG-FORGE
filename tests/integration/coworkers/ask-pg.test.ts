@@ -100,6 +100,16 @@ test('the reader can call nothing; nonsense and a model that is away end in a pl
   assert.equal((await c.act(ravi, other, 'web.ask', { page: 'P1', questions: [q('When?', 'date')] }) as { why?: string }).why, 'no-such-page', 'never a page of somebody else’s job')
 })
 
+test('a page that was not shown is not read at all, and never answers "it is not there"', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'x')
+  site.pages.set('/over', html('Tenders', '<p>Your session has expired. Please log in again.</p>'))
+  reads = json([1, 'no', 'Your session has expired'])
+  const r = ok<Got & { kind: string }>(await c.act(asha, job, 'web.ask', { page: site.at('/over'), questions: [q('Are there tenders?', 'yes-no')] }))
+  assert.deepEqual([r.page, r.kind, r.answers[0]!.answer, asked.length], [null, 'session expired', null, 0])
+  assert.ok(r.notes.some((n) => /Never say that there is nothing/.test(n)))
+})
+
 test('a huge page: the reader gets the parts that fit the questions, and a proof is still looked for in the whole page', { skip }, async () => {
   const c = world()
   const job = await c.start(asha, 'x')
