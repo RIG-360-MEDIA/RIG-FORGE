@@ -135,7 +135,8 @@ test('the machine dies while the talk is made shorter: the next run goes on at t
   id = await w.job('house')
   await w.drain()
   assert.equal((await jobRow(t, id)).statusReason, 'waiting-for-model')
-  w.s.clock.ms += 60_000
+  // A model that did not answer rests for ten minutes. After that the one before is asked first again.
+  w.s.clock.ms += 11 * 60_000
   await w.drain()
   assert.deepEqual(w.by(), ['house', 'house', 'house', 'house', 'fold:house', 'little'])
   assert.deepEqual((await w.wishes(id)).map((x) => x.state), ['counts'])

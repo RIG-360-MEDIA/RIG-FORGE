@@ -83,10 +83,13 @@ export async function wakeStanding(q: Query, w: Standing, now: Date): Promise<nu
   const jobs = await q<{ id: string; organizationId: string }>(
     `SELECT "id","organizationId" FROM "CoworkerJob" WHERE ($1::text IS NULL OR "organizationId" = $1) AND "status" = 'waiting' AND "statusReason" = ANY($2::text[]) AND ($3::timestamptz IS NULL OR "updatedAt" < $3::timestamptz) AND ($4::text[] IS NULL OR "id" = ANY($4::text[])) ORDER BY "createdAt","id"`,
     w.orgId, reasons, w.before?.toISOString() ?? null, w.jobIds ? [...w.jobIds] : null)
+  const found: Array<{ id: string; organizationId: string; top: string }> = []
+  for (const j of jobs) found.push({ ...j, top: (await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, j.organizationId, j.id))[0]?.id ?? j.id })
+  // One family after the other, always in the same order: two admins may do this at once.
+  found.sort((a, b) => (a.top < b.top ? -1 : a.top > b.top ? 1 : 0))
   let woken = 0
-  for (const j of jobs) {
-    const [top] = await q<{ id: string }>(`${JOB_FAMILY} SELECT "id" FROM root`, j.organizationId, j.id)
-    if (top) await lockTree(q, j.organizationId, top.id)
+  for (const j of found) {
+    await lockTree(q, j.organizationId, j.top)
     const went = await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "stands" = NULL, "notBefore" = NULL, "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'waiting' AND "statusReason" = ANY($3::text[]) RETURNING "id"`, j.organizationId, j.id, reasons, now.toISOString())
     if (went.length === 0) continue
     woken += 1
