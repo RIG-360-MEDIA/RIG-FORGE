@@ -106,7 +106,7 @@ export function dayTools(cfg: DayConfig): ToolDef[] {
     id: 'day', name: 'Morning brief', about: 'morning brief: new emails, calendar, tasks due, what waits for a yes',
     actions: {
       brief: defineAction({
-        returns: all({ day: T, notChecked: z.array(T), notes: z.array(T), needsYou: list({ from: T, subject: T, why: T }), calendar: list({ day: T, time: T, title: T }), tasks: list({ title: T, due: T }), waitingForYes: list({ what: T }), canWait: z.array(ANY) }),
+        returns: all({ day: T, notChecked: z.array(T), notes: z.array(T), needsYou: list({ subject: T, why: T }), calendar: list({ day: T, time: T, title: T }), tasks: list({ title: T, due: T }), waitingForYes: list({ what: T }), canWait: z.array(ANY) }),
         risk: 'R', describe: 'Everything for the start of a day in one reading. Give it to the person in this order and shorten nothing away: every line of `notChecked` and `notes` too. Add at most one sentence of your own.',
         args: z.strictObject({ hours: z.number().int().min(1).max(96).describe('How far back to look for new emails, such as 24, or 72 on a Monday') }), summary: () => 'Make your morning brief',
         run: async (a, c) => {
