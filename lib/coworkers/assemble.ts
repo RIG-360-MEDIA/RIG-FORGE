@@ -70,7 +70,7 @@ export function assemble(p: WorkerParts): Crew {
   const office = new Office(p.office)
   const stillHere = staffOf(p.orgIds)
   const notes = new Notes({ db })
-  const schedules = new Schedules({ db, stillHere })
+  const schedules = new Schedules({ db, stillHere, onError: p.onError })
   const mates = new Mates({ db })
   const plugins = new Plugins({ db })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
