@@ -40,7 +40,7 @@ export class InsideLanes implements Sitters {
   }
   private add(url: string): void {
     const prisma = new PrismaClient({ datasourceUrl: url })
-    const room: Room = { prisma, db: prismaCoworkerDb(patient(prisma)), q: <T>(s: string, ...p: unknown[]): Promise<T[]> => prisma.$queryRawUnsafe<T[]>(s, ...p) }
+    const room: Room = { prisma, restMs: 400, db: prismaCoworkerDb(patient(prisma)), q: <T>(s: string, ...p: unknown[]): Promise<T[]> => prisma.$queryRawUnsafe<T[]>(s, ...p) }
     this.free.push(room)
     this.all_.push(room)
   }

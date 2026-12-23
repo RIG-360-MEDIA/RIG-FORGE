@@ -30,7 +30,8 @@ import { Talk } from './talk'
 import { Filling, type Fill } from './fills'
 import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './place'
 
-export interface Lane { db: CoworkerDb; q: Query }
+/** `restMs`: how long a loop with nothing to do waits before it asks again. Longer when the database is far away: asking without a pause keeps the line full. */
+export interface Lane { db: CoworkerDb; q: Query; restMs?: number }
 export interface Made { name: string; type: string; text: string }
 export interface End { answer: string; /** All it wrote to the person in this job. */ said: string[]; /** What Forge itself told them in the talk. */ told: string[]; place: Place; before: Place; files: Made[]; did: readonly Effect[]; asked: readonly Effect[]; quiet: readonly Effect[]; notes: Array<{ scope: string; text: string; status: string }> }
 export interface Job {
@@ -231,7 +232,7 @@ class Sitting {
 
   async run(): Promise<Sat> {
     const began = Date.now()
-    const pc = new Computer(this.lane.q, this.place, this.trace, this.who)
+    const pc = new Computer(this.lane.q, this.place, this.trace, this.who, this.lane.restMs)
     const said: string[] = []
     let id = ''
     try {
@@ -253,7 +254,7 @@ class Sitting {
         }
         if (isDown()) { this.errors.push('the machine of the model went away'); break }
         if (Date.now() - began > (this.o.mostMs ?? 90_000)) { this.errors.push(`took longer than ${this.o.mostMs ?? 90_000} ms (${row.status}, ${row.statusReason})`); break }
-        if (!busy && chose === 0) await new Promise((r) => setTimeout(r, 10))
+        if (!busy && chose === 0) await new Promise((r) => setTimeout(r, this.lane.restMs ?? 10))
       }
       return await this.look(id, said, began)
     } finally {

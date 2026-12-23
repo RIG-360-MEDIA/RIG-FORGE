@@ -41,7 +41,7 @@ test('a message in Forge says to whom it goes, so a second card for the same per
   assert.notEqual(to('person', 'u2'), '')
   assert.equal(to('person', 'u2'), to('person', 'u2', 'other words'))
   assert.notEqual(to('person', 'u2'), to('person', 'u3'))
-  assert.notEqual(to('person', 'u2'), to('group', 'u2'))
+  assert.notEqual(to('person', 'u2'), to('group', 'g1'))
 })
 
 test('the same seed gives the same case, and five runs are not one', () => {

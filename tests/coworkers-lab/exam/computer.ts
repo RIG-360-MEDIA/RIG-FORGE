@@ -13,7 +13,7 @@ const upTo = (p: string): string => { const f = p.slice(0, p.lastIndexOf('\\'));
 export class Computer {
   private open = false
   private loop: Promise<void> = Promise.resolve()
-  constructor(private readonly q: Query, private readonly p: Place, private readonly t: Trace, private readonly who: { orgId: string; userId: string }) {}
+  constructor(private readonly q: Query, private readonly p: Place, private readonly t: Trace, private readonly who: { orgId: string; userId: string }, private readonly restMs = 40) {}
 
   async start(): Promise<void> {
     for (const kind of ['chrome', 'windows']) {
@@ -46,7 +46,7 @@ export class Computer {
       this.answered.set(r.id, out)
       await this.q(`UPDATE "CoworkerCommand" SET "status" = $2, "result" = $3::jsonb, "finishedAt" = now() WHERE "id" = $1 AND "status" = 'ready'`, r.id, out.ok ? 'done' : 'failed', JSON.stringify(out.result))
     }
-    if (rows.length === 0) await new Promise((r) => setTimeout(r, 40))
+    if (rows.length === 0) await new Promise((r) => setTimeout(r, this.restMs))
   }
 
   private readonly answered = new Map<string, { ok: boolean; result: unknown }>()
