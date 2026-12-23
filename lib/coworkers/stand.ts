@@ -13,11 +13,10 @@ const OPEN: readonly string[] = ['queued', 'planning', 'working', 'waiting', 'pa
 /** Written by the engine itself under an answer that leaves something open, whatever the model said. */
 const NOT_DONE = /\n\nNot done:\n- /
 
-/** `waits`: whether something waits for this very person. */
-export function standOf(j: { status: string; answer: string | null }, waits: boolean): Stand {
-  // After the end only a change to take back can still wait.
-  if (waits) return 'you'
-  if (OPEN.includes(j.status)) return 'working'
+/** `waits`: whether something waits for this very person. `undo`: a change to take back, the only thing that can wait after the end. */
+export function standOf(j: { status: string; answer: string | null }, waits: boolean, undo = false): Stand {
+  if (OPEN.includes(j.status)) return waits ? 'you' : 'working'
+  if (undo) return 'you'
   if (j.status === 'done') return NOT_DONE.test(`\n\n${j.answer ?? ''}`) ? 'partly' : 'done'
   return j.status === 'stopped' ? 'stopped' : 'failed'
 }

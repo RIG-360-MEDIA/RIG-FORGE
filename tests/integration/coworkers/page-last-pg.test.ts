@@ -6,6 +6,8 @@ import { after, before, beforeEach, test } from 'node:test'
 
 import { z } from 'zod'
 
+import { askAside } from '../../../lib/coworkers/aside'
+import { answerAside } from '../../../lib/coworkers/aside-answer'
 import { takeAnswerBack } from '../../../lib/coworkers/answer-back'
 import { countMarks, markAnswer, marksOf } from '../../../lib/coworkers/answer-marks'
 import { say } from '../../../lib/coworkers/chat'
@@ -20,7 +22,7 @@ import { personTool } from '../../../lib/coworkers/tools-person'
 import { askUndo } from '../../../lib/coworkers/undo'
 import { usageOf } from '../../../lib/coworkers/usage'
 import { putWelcomeAway, welcomeOf } from '../../../lib/coworkers/welcome'
-import { freshDatabase, skip, type TestDb } from './harness'
+import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld, type Script, type WorldOptions } from './world'
 
 let t: TestDb
@@ -290,18 +292,20 @@ test('a step shows its proof and that it can be taken back; the card says what i
   const j = await w.job('Move the plan of the lake house to shelf B and send it to the client before the end of this week')
   await w.drain(); await w.sayYes(); await w.drain(); await w.sayYes(); await w.drain()
   const v = await seen(w, j.jobId)
-  assert.deepEqual([v.stand, v.steps.map((s) => [s.action, s.proof, s.canUndo, s.undone])], ['done', [['move', null, true, false], ['post', 'The service keeps it as 18f3', false, false]]])
+  const of = (x: JobView) => x.steps.map((s) => [s.action, s.proof, s.canUndo, s.undone]).sort()
+  const change = v.steps.find((s) => s.action === 'move')!
+  assert.deepEqual([v.stand, of(v)], ['done', [['move', null, true, false], ['post', 'The service keeps it as 18f3', false, false]]])
   w.s.clock.ms += 1000
-  const asked = await askUndo(t.db, ASHA, v.steps[0]!.id, at(w))
+  const asked = await askUndo(t.db, ASHA, change.id, at(w))
   assert.ok(asked.ok)
   const open = await seen(w, j.jobId)
   assert.deepEqual(open.waiting.map((c) => [c.id, c.undo, c.title, c.details]), [[asked.id, 'Move plan to B', 'Plan to B', { name: 'plan', to: 'A' }]])
-  assert.deepEqual([open.stand, open.line, open.status, open.steps.length, open.steps[0]!.canUndo], ['you', 'Needs your OK to take a change back', 'done', 2, true], 'the card is no step, and the list says that something waits')
+  assert.deepEqual([open.stand, open.line, open.status, open.steps.length, open.steps.find((s) => s.id === change.id)!.canUndo], ['you', 'Needs your OK to take a change back', 'done', 2, true], 'the card is no step, and the list says that something waits')
   assert.deepEqual((await desk(w).jobs(ASHA)).map((x) => [x.title, x.stand, x.needsYes]).slice(0, 1), [['Plan to B', 'you', 1]])
-  for (const who of STRANGERS) assert.deepEqual(await askUndo(t.db, who, v.steps[0]!.id, at(w)), { ok: false, why: 'not-found' })
+  for (const who of STRANGERS) assert.deepEqual(await askUndo(t.db, who, change.id, at(w)), { ok: false, why: 'not-found' })
   await w.sayYes(); await w.drain()
   const end = await seen(w, j.jobId)
-  assert.deepEqual([end.stand, end.waiting.length, end.steps.map((s) => [s.action, s.canUndo, s.undone]), end.messages.at(-1)!.role, end.messages.at(-1)!.text], ['done', 0, [['move', false, true], ['post', false, false]], 'note', 'You took this back: Move plan to B'])
+  assert.deepEqual([end.stand, end.waiting.length, of(end), end.messages.at(-1)!.role, end.messages.at(-1)!.text], ['done', 0, [['move', null, false, true], ['post', 'The service keeps it as 18f3', false, false]], 'note', 'You took this back: Move plan to B'])
 })
 
 test('a "Leave it" on that card changes nothing, and the job at work is not said to wait for it', { skip }, async () => {
@@ -334,4 +338,15 @@ test('a senior who has to agree to a change back hears of it', { skip }, async (
   assert.deepEqual([theirs!.id, theirs!.undo, theirs!.colleague !== null], [asked.id, 'Move plan to B', true])
   assert.deepEqual([(await seen(w, j.jobId)).waiting.length, (await seen(w, j.jobId)).stand], [0, 'done'])
   await t.q(`DELETE FROM "CoworkerRule"`)
+})
+
+test('a side question is no working time of the job', { skip }, async () => {
+  const w = await world((h) => (h.coworker === 'aside' ? 'A deposit.' : h.turn === 1 ? [['person.ask', { questions: [{ question: 'Which one?' }] }]] : 'end'))
+  const j = await w.job('look at it')
+  await w.drain()
+  assert.ok((await askAside(t.db, ASHA, j.jobId, 'What does EMD mean?', null, at(w))).ok)
+  await answerAside({ db: t.db, door: w.door, keys, now: () => w.s.clock.ms })
+  await t.q(`UPDATE "CoworkerModelCall" SET "finishedAt" = "createdAt" + interval '5 minutes' WHERE "jobId" = $1 AND "requestKey" LIKE 'aside:%'`, j.jobId)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerModelCall" WHERE "jobId" = $1 AND "requestKey" LIKE 'aside:%'`, j.jobId)).length, 1)
+  assert.ok((await seen(w, j.jobId)).workedMs < 60_000)
 })

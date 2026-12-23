@@ -20,11 +20,11 @@ async function before(q: Query, jobId: string, now: Date): Promise<number> {
   return Math.max(0, Number(r?.n ?? 1) - 1)
 }
 
-/** The model's work for this job right now, and how many others it has. */
+/** The model's work for this job right now, and how many others it has. A side question is no work on the job. */
 async function thinking(q: Query, orgId: string, jobId: string): Promise<{ since: Date; others: number } | null> {
   const [c] = await q<{ since: Date; others: bigint }>(
     `SELECT c."createdAt" AS "since", (SELECT count(*) FROM "CoworkerModelCall" o WHERE o."status" = 'running' AND o."modelId" = c."modelId" AND o."id" <> c."id" AND o."createdAt" > c."createdAt" - interval '15 minutes') AS "others"
-     FROM "CoworkerModelCall" c WHERE c."organizationId" = $1 AND c."jobId" = $2 AND c."status" = 'running' ORDER BY c."createdAt" DESC LIMIT 1`, orgId, jobId)
+     FROM "CoworkerModelCall" c WHERE c."organizationId" = $1 AND c."jobId" = $2 AND c."status" = 'running' AND c."requestKey" NOT LIKE 'aside:%' ORDER BY c."createdAt" DESC LIMIT 1`, orgId, jobId)
   return c ? { since: c.since, others: Number(c.others) } : null
 }
 

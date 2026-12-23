@@ -91,7 +91,7 @@ interface StepDb { id: string; jobId: string; tool: string; action: string; summ
 type NameOf = (id: string) => string
 /** `cards`: what waits for this person in the job, oldest first. */
 const line = (j: JobDb, nameOf: NameOf, cards: readonly WaitingDb[], other: boolean): JobLine => {
-  const stand = standOf(j, cards.length > 0)
+  const stand = standOf(j, cards.length > 0, cards.some((c) => c.undoes))
   const why = j.statusReason === 'waiting-for-model' && j.status === 'queued' ? 'away' : other ? 'other' : j.status === 'waiting' && j.statusReason === 'waiting-for-helper' ? 'helper' : null
   return {
     id: j.id, title: j.title ?? firstWords(j.goal), goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: cards.length, needs: cards[0] ? kindOf(cards[0]) : null,
@@ -183,7 +183,7 @@ const endOf = (j: JobDb): JobView['ended'] => (!['stopped', 'failed'].includes(j
 
 async function worked(q: Query, who: Person, jobId: string): Promise<number> {
   return busyMs(await q<{ from: Date; to: Date }>(
-    `${TREE} SELECT "createdAt" AS "from", "finishedAt" AS "to" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM tree) AND "finishedAt" IS NOT NULL
+    `${TREE} SELECT "createdAt" AS "from", "finishedAt" AS "to" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM tree) AND "finishedAt" IS NOT NULL AND "requestKey" NOT LIKE 'aside:%'
      UNION ALL SELECT "startedAt", "finishedAt" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM tree) AND "tool" NOT IN ('person','team') AND "startedAt" IS NOT NULL AND "finishedAt" IS NOT NULL ORDER BY 1 LIMIT 5000`, who.orgId, jobId, who.userId))
 }
 
