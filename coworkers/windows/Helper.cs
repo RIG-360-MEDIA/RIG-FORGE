@@ -18,6 +18,7 @@ class LinkInfo { public string origin; public string computerId; public string c
 class Settings {
   public LinkInfo link; public long counter; public List<string> done = new List<string>();
   public List<string> programs = new List<string>(); public List<string> folders = new List<string>();
+  public List<string> stopped = new List<string>(); // jobs the person stopped here
   public Program_[] lab; // read by the test version only
 }
 
@@ -34,11 +35,15 @@ static class Catalog {
 
 class Link {
   const int Remember = 500, LongestMs = 80000;
+  /// 2: files can be written over with the old one kept, work can take long, a locked screen is told, pictures of a window.
+  const int Version = 2;
   static readonly string[] ForgeHosts = { }; // filled in for each installation; empty = any https address the person types
   static readonly byte[] SpkiHead = { 0x30,0x59,0x30,0x13,0x06,0x07,0x2a,0x86,0x48,0xce,0x3d,0x02,0x01,0x06,0x08,0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07,0x03,0x42,0x00,0x04 };
   readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
   readonly string file;
   readonly object gate = new object();
+  public readonly string home;
+  readonly LongWork work;
   public Settings s;
   public volatile bool paused;
   public Action<string> onStatus = x => { };
@@ -47,7 +52,19 @@ class Link {
     Directory.CreateDirectory(dir);
     file = Path.Combine(dir, "settings.json");
     s = File.Exists(file) ? json.Deserialize<Settings>(File.ReadAllText(file)) : new Settings();
+    home = dir; work = new LongWork(dir);
+    Banner.onStop = StopJob;
+    Hands.onTouch = x => Banner.YoursAgain();
+    try { Copies.Clean(dir, 0); } catch (IOException) { } catch (UnauthorizedAccessException) { } // the next start tries again
   }
+  /// Nothing more is done here for this job, also after a restart.
+  void StopJob(string job) {
+    if (job == "") return;
+    lock (gate) { if (!s.stopped.Contains(job)) s.stopped = s.stopped.Concat(new[] { job }).Reverse().Take(100).Reverse().ToList(); Save(); }
+    work.Stop(job);
+    onStatus("Stopped by you");
+  }
+
   /// Written next to the old file and swapped in, so a power cut cannot leave half a file.
   [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
   static extern bool MoveFileEx(string from, string to, int how);
@@ -170,26 +187,48 @@ class Link {
 #else
     p = Catalog.All.Select(x => x.Item2).Where(x => s.programs.Contains(x.id) && File.Exists(x.path)).ToArray();
 #endif
-    return new Config { programs = p, folders = s.folders.ToArray() };
+    return new Config { programs = p, folders = s.folders.ToArray(), home = home };
+  }
+
+  /// For the strip on the screen.
+  static string Doing(string what) {
+    switch (what) {
+      case "apps.open": return "is opening a program";
+      case "apps.look": case "apps.picture": case "apps.near": return "is looking at a program window";
+      case "apps.type": case "apps.click": case "apps.press": case "apps.pressat": return "is working in a program";
+      default: return "is working on your files";
+    }
   }
 
   object Perform(Dictionary<string, object> c, string session) {
     var effect = true.Equals(c["hasEffect"]);
+    var id = (string)c["id"]; var what = (string)c["what"]; var job = c["jobId"] as string ?? "";
+    object by; c.TryGetValue("by", out by);
+    var far = new HowFar();
     object result = null; string status = null, why = null;
     var t = new Thread(() => {
       try {
         if (paused) throw new Refused("paused-by-person");
+        if (s.stopped.Contains(job)) throw new Refused("stopped-by-person");
+        Present.MustBeOpen();
+        if (effect && work.Busy) throw new Refused("still-busy-with-the-last-one");
+        if (effect || (what.StartsWith("apps.") && what != "apps.list")) Banner.Working(job, by as string, Doing(what));
         var a = c["args"] as Dictionary<string, object> ?? new Dictionary<string, object>();
-        var what = (string)c["what"]; var rules = Rules();
-        result = what.StartsWith("pc.") ? PcFiles.Carry(what, a, effect, rules.folders, Path.Combine(Path.GetDirectoryName(file), "parts")) : new Guard(rules).Carry(what, a, effect); status = "done"; // made afresh, so a tick taken away counts at once
+        var rules = Rules();
+        result = what.StartsWith("pc.") ? PcFiles.Carry(what, a, effect, rules.folders, home, far) : new Guard(rules).Carry(what, a, effect); status = "done"; // made afresh, so a tick taken away counts at once
       }
       catch (Refused e) { status = "failed"; why = e.Message; }
       catch (Exception e) { status = effect ? "unsure" : "failed"; why = e is TimeoutException ? "took-too-long" : "not-answering"; }
     }) { IsBackground = true };
     t.SetApartmentState(ApartmentState.MTA);
     t.Start();
-    if (!t.Join(LongestMs)) { status = effect ? "unsure" : "failed"; why = "took-too-long"; }
-    return new { session = session, commandId = c["id"], status = status, result = why == null ? result : new { why = why } };
+    var slow = effect && PcFiles.MayTakeLong(what);
+    if (!t.Join(slow ? work.soonMs : LongestMs)) {
+      if (!slow) return new { session = session, commandId = id, status = effect ? "unsure" : "failed", result = (object)new { why = "took-too-long" } };
+      var first = work.Begin(id, job, what, far, () => { t.Join(); return Tuple.Create(status, why == null ? result : new { why = why }); });
+      return new { session = session, commandId = id, status = "going", result = first };
+    }
+    return new { session = session, commandId = id, status = status, result = why == null ? result : new { why = why } };
   }
 
   /// Keeps the one live link until it is ended here or in Forge.
@@ -197,11 +236,12 @@ class Link {
     var pause = 1000;
     for (LinkInfo l; (l = s.link) != null;) {
       try {
-        var session = (string)Ask(l, "hello", new { })["session"];
+        var session = (string)Ask(l, "hello", new { version = Version, programs = Rules().programs.Select(x => x.id).ToArray(), folders = s.folders.Select(x => Path.GetFileName(x.TrimEnd('\\'))).Take(20).ToArray() })["session"];
         onStatus("Connected");
         while (s.link == l) {
-          var got = Ask(l, "next", new { session = session });
+          var got = Ask(l, "next", new { session = session, state = paused ? "paused" : Present.Screen() });
           pause = 1000;
+          work.Tell((id, status, result) => { Ask(l, "result", new { session = session, commandId = id, status = status, result = result }); return true; });
           var cmd = got["command"] as Dictionary<string, object>;
           if (cmd == null) continue;
           var c = Check(l, cmd, Convert.ToInt64(got["now"]));
@@ -238,6 +278,7 @@ class Screen_ : Form {
     Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi; Controls.Add(page);
     var menu = new ContextMenuStrip();
     menu.Items.Add("Open", null, (a, b) => { Show(); Activate(); });
+    menu.Items.Add("Stop what the coworker does here", null, (a, b) => Banner.Stop());
     menu.Items.Add("Quit", null, (a, b) => { quitting = true; Close(); });
     tray.ContextMenuStrip = menu;
     tray.DoubleClick += (a, b) => { Show(); Activate(); };
@@ -307,6 +348,9 @@ class Screen_ : Form {
     Press_("Add a folder", () => {
       using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK && Path.GetPathRoot(d.SelectedPath) != d.SelectedPath) { link.s.folders = link.s.folders.Concat(new[] { d.SelectedPath }).Distinct().ToList(); link.Save(); Fill(); }
     });
+    Say("Old versions", true, 4).Margin = new Padding(0, 16, 0, 4);
+    Say("Before a coworker writes over a file, the old one is kept here for 30 days. " + Copies.Sum(link.home));
+    Press_("Delete the old versions", () => { if (MessageBox.Show(this, "Delete all old versions that are kept here? They cannot be put back after that.", "Forge Helper", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes) { Copies.Empty(link.home); Fill(); } });
     Button p = null;
     p = Press_(link.paused ? "Go on" : "Pause everything", () => { link.paused = !link.paused; p.Text = link.paused ? "Go on" : "Pause everything"; });
     Press_("Disconnect", () => { link.Forget(); Fill(); });
@@ -330,6 +374,9 @@ static class Start {
         if (r["do"] == "connect") { lab.Connect(r["address"], r["code"], r["name"]); worker.Start(); }
         if (r["do"] == "pause") lab.paused = true;
         if (r["do"] == "go") lab.paused = false;
+        if (r["do"] == "screen") Present.labScreen = r["is"];
+        if (r["do"] == "touch") { int pid; Win.GetWindowThreadProcessId(new IntPtr(int.Parse(r["window"])), out pid); Hands.Touched(pid); }
+        if (r["do"] == "banner" || r["do"] == "stop") Console.WriteLine(j.Serialize(new { banner = Banner.Lab(r["do"] == "stop") }));
         if (r["do"] == "watch") lab.Show_(r["program"], "Mail");
         if (r["do"] == "point") { var h = new IntPtr(int.Parse(r["window"])); var e = new UIA.CUIAutomation8().ElementFromHandle(h).FindFirst(UIA.TreeScope.TreeScope_Subtree, new UIA.CUIAutomation8().CreatePropertyCondition(Fact.Name, r["name"])); var b = e.CurrentBoundingRectangle; lab.watch.PressAt((b.left + b.right) / 2, (b.top + b.bottom) / 2); }
         if (r["do"] == "finish" || r["do"] == "drop") Console.WriteLine(j.Serialize(new { said = lab.Finish(r["do"] == "finish") }));

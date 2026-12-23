@@ -25,8 +25,10 @@ using UIA;
 
 class Refused : Exception { public Refused(string why) : base(why) { } }
 
-class Program_ { public string id; public string path; public string level; public string[] free; public string[] never; }
-class Config { public Program_[] programs; public string[] folders; }
+/// `drawn`: an admin allowed presses at a place in its picture, because it draws its own screen (Picture.cs).
+class Program_ { public string id; public string path; public string level; public string[] free; public string[] never; public bool drawn; }
+/// `home`: the helper's own folder, for the copies of files that are written over.
+class Config { public Program_[] programs; public string[] folders; public string home; }
 
 static class Never {
   // By file name and by the name built into the file, so a renamed copy is still caught.
@@ -205,8 +207,9 @@ class Guard {
     var p = cfg.programs.FirstOrDefault(x => x.id == id);
     if (p == null || Never.Is(p.path)) throw new Refused("program-not-allowed"); // read again: the file may have been swapped
     var args = "";
-    if (file != null) { var f = Folders.Check(file, cfg.folders); if (!File.Exists(f)) throw new Refused("no-such-file"); args = "\"" + f + "\""; }
+    if (file != null) { var f = Folders.Check(file, cfg.folders); if (!File.Exists(f)) throw new Refused("no-such-file"); args = "\"" + f + "\""; if (cfg.home != null) Copies.Opened(cfg.home, id, f); }
     var proc = Process.Start(new ProcessStartInfo(p.path, args) { UseShellExecute = false, WorkingDirectory = cfg.folders[0] });
+    Hands.Watch(proc.Id);
     return new { started = proc.Id };
   }
 
@@ -301,7 +304,8 @@ class Guard {
   public object Carry(string what, Dictionary<string, object> a, bool effect) {
     Func<string, string> s = k => { object o; return a.TryGetValue(k, out o) ? o as string : null; };
     Func<int> win = () => { object o; if (!a.TryGetValue("window", out o) || !(o is int)) throw new Refused("bad-request"); return (int)o; };
-    if (what != "apps.press" && effect) throw new Refused("bad-request");
+    if (what != "apps.press" && what != "apps.pressat" && effect) throw new Refused("bad-request");
+    Func<string, int> num = k => { object o; if (!a.TryGetValue(k, out o) || !(o is int) || (int)o < 0 || (int)o > 1000) throw new Refused("bad-request"); return (int)o; };
     switch (what) {
       case "apps.list": return new { programs = cfg.programs.Select(p => p.id).ToArray(), windows = OpenWindows() };
       case "apps.open": return Start(s("program"), s("file"));
@@ -312,7 +316,14 @@ class Guard {
         if (!effect) throw new Refused("needs-a-yes");
         Named(win(), s("key"), s("seen"), s("control"));
         OnCard(win(), s("program"), s("title"), a.ContainsKey("filled") ? a["filled"] as Dictionary<string, object> : null);
+        KeepOpenFiles(win());
         return Press(win(), s("key"), s("seen"), true);
+      case "apps.picture": return Picture(win());
+      case "apps.near": return Near(win(), s("seen"), num("x"), num("y"));
+      case "apps.pressat":
+        if (!effect) throw new Refused("needs-a-yes");
+        KeepOpenFiles(win());
+        return PressAt(win(), num("x"), num("y"), s("spot"), s("program"), s("title"));
       default: throw new Refused("not-known-here");
     }
   }
@@ -328,10 +339,77 @@ class Guard {
     if (p.id != program || items[0].name != title || filled == null || filled.Count != now.Count || now.Any(f => !filled.ContainsKey(f.Key) || Norm(filled[f.Key] as string) != f.Value)) throw new Refused("not-on-the-card");
   }
 
+  /// "Save" in a program writes over the file. The files a coworker opened there are kept first; if that fails, no press.
+  void KeepOpenFiles(int handle) {
+    Program_ p; int pid, other;
+    if (cfg.home == null) return;
+    Win.GetWindowThreadProcessId(Open(handle, out p), out pid);
+    Copies.BeforePress(cfg.home, p.id, Win.Tops().Where(h => Win.GetWindowThreadProcessId(h, out other) != 0 && other == pid).Select(Win.Title).ToList(), cfg.folders);
+  }
+
+  List<Item> Shown(int handle, out IntPtr w, out Program_ p) {
+    w = Open(handle, out p);
+    var items = Read(w);
+    if (PrivateWindow.Is(items[0].name) || PrivateWindow.Is(Win.Title(w)) || items.Any(i => i.password)) throw new Refused("private-window");
+    return items;
+  }
+  /// A picture of this one window. A sign-in, a bank or a window with a password box is never shown.
+  object Picture(int handle) {
+    IntPtr w; Program_ p;
+    var items = Shown(handle, out w, out p);
+    using (var b = Shot.Take(w)) return new { program = p.id, title = items[0].name, seen = Print(w, items), data = Convert.ToBase64String(Shot.Jpeg(b)), width = b.Width, height = b.Height, drawn = p.drawn };
+  }
+  /// The named button at a place of the picture (0 to 1000 each way), or the nearest one close by.
+  object Near(int handle, string seen, int x, int y) {
+    IntPtr w; Program_ p;
+    var items = Shown(handle, out w, out p);
+    if (Print(w, items) != seen) throw new Refused("window-changed");
+    var r = Shot.Of(w);
+    var at = new System.Drawing.Point((r.right - r.left) * x / 1000, (r.bottom - r.top) * y / 1000);
+    var i = Closest(items, r.left + at.X, r.top + at.Y);
+    if (i != null) return new { key = i.key, name = i.name, role = i.role, press = Kind(i, items, p), spot = (string)null };
+    using (var b = Shot.Take(w)) return new { key = (string)null, name = (string)null, role = (string)null, press = p.drawn ? "place" : null, spot = Shot.Look(b, at) };
+  }
+  static Item Closest(List<Item> items, int x, int y) {
+    Item best = null; var least = double.MaxValue;
+    foreach (var i in items.Where(i => Presses.Contains(i.role) && i.canPress && i.enabled)) {
+      var b = i.el.CurrentBoundingRectangle;
+      if (b.right <= b.left || b.bottom <= b.top) continue;
+      double dx = Math.Max(0, Math.Max(b.left - x, x - b.right)), dy = Math.Max(0, Math.Max(b.top - y, y - b.bottom));
+      var far = Math.Sqrt(dx * dx + dy * dy);
+      if (far > 24) continue;
+      var score = far * 1e9 + (double)(b.right - b.left) * (b.bottom - b.top); // inside comes first, and the smallest one there
+      if (score < least) { least = score; best = i; }
+    }
+    return best;
+  }
+  static string lastPlace;
+  object PressAt(int handle, int x, int y, string spot, string program, string title) {
+    IntPtr w; Program_ p;
+    var items = Shown(handle, out w, out p);
+    if (!p.drawn || p.level != "full") throw new Refused("not-allowed-in-this-program");
+    if (p.id != program || items[0].name != title) throw new Refused("not-on-the-card");
+    Hands.Watch(items[0].process); Hands.MustBeFree(items[0].process);
+    var r = Shot.Of(w);
+    var at = new System.Drawing.Point((r.right - r.left) * x / 1000, (r.bottom - r.top) * y / 1000);
+    if (Closest(items, r.left + at.X, r.top + at.Y) != null) throw new Refused("a-named-button-is-there");
+    using (var b = Shot.Take(w)) {
+      if (!Shot.Same(Shot.Look(b, at), spot)) throw new Refused("window-changed");
+      var place = handle + " " + x + " " + y + " " + Shot.Look(b, null);
+      if (lastPlace != null && lastPlace.Substring(0, lastPlace.LastIndexOf(' ')) == place.Substring(0, place.LastIndexOf(' ')) && Shot.Same(lastPlace.Substring(lastPlace.LastIndexOf(' ') + 1), place.Substring(place.LastIndexOf(' ') + 1))) throw new Refused("same-press-same-screen");
+      lastPlace = place;
+    }
+    var pid = items[0].process; int other;
+    Hands.MustBeFree(pid);
+    Shot.PressAt(w, r.left + at.X, r.top + at.Y, h => Win.GetWindowThreadProcessId(h, out other) != 0 && other == pid);
+    return new { pressed = "a place in the picture" };
+  }
+
   public object Look(int handle) {
     Program_ p;
     var w = Open(handle, out p);
     var items = Read(w);
+    Hands.Watch(items[0].process); Hands.Looked(items[0].process);
     return new {
       program = p.id, title = items[0].name, seen = Print(w, items), filled = Filled(items),
       items = items.Select(i => new { key = i.key, role = i.role, name = i.name, id = i.id, value = i.password ? "(hidden)" : i.value, enabled = i.enabled, press = Kind(i, items, p), fileBox = i.fileBox, content = i.content }).ToArray()
@@ -341,6 +419,7 @@ class Guard {
   Item Find(int handle, string key, string seen, out IntPtr w, out List<Item> items, out Program_ p) {
     w = Open(handle, out p);
     items = Read(w);
+    Hands.Watch(items[0].process); Hands.MustBeFree(items[0].process);
     if (Print(w, items) != seen) throw new Refused("window-changed");
     var i = items.FirstOrDefault(x => x.key == key);
     if (i == null) throw new Refused("no-such-control");
@@ -359,6 +438,7 @@ class Guard {
     if (text == null || text.Length > MaxText || text.Any(c => char.IsControl(c) && c != '\n' && c != '\r' && c != '\t')) throw new Refused("bad-text");
     if (i.fileBox) text = Folders.Check(text, cfg.folders);
     else if (Regex.IsMatch(text, @"^\s*[=+@\-]") && p.id.StartsWith("excel")) throw new Refused("formula"); // a formula can fetch from the web or start programs
+    Hands.MustBeFree(items[0].process); // looking takes a moment, and the person may have come in between
     if (i.hasValue) Timed(() => ((IUIAutomationValuePattern)i.el.GetCurrentPattern(Do.Value)).SetValue(text));
     else Win.SetText(box, Norm(text).Replace("\n", "\r\n"));
     var got = i.hasValue ? i.el.GetCurrentPropertyValue(Fact.Value) as string : Item.TextOf(i.el);
@@ -375,6 +455,7 @@ class Guard {
     if (kind == "never" || kind == "person") throw new Refused(kind == "never" ? "never-pressed" : "person-presses-it");
     if (kind == "yes" && !approved) throw new Refused("needs-a-yes");
     if (i.fileBox && kind != "free") foreach (var f in items.Where(x => x.fileBox && x.role == "edit" && (x.id == "1148" || x.id == "1001"))) Folders.Check((f.value ?? "").Trim('"'), cfg.folders);
+    Hands.MustBeFree(items[0].process);
     if (i.role == "button" && Win.Click(new IntPtr(i.handle))) { }
     else if (i.invoke) Timed(() => ((IUIAutomationInvokePattern)i.el.GetCurrentPattern(Do.Invoke)).Invoke());
     else if (i.toggle) Timed(() => ((IUIAutomationTogglePattern)i.el.GetCurrentPattern(Do.Toggle)).Toggle());
