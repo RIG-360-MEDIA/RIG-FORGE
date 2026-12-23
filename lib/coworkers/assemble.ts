@@ -1,5 +1,6 @@
 /** Puts the worker together. The start file gives the settings; tests give pretend outside services and use the rest as it is. */
 import type { CoworkerDb } from './db'
+import { readWanted } from './file-words'
 import { wipeOldPictures } from './files'
 import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
@@ -8,6 +9,8 @@ import { CommandSender } from './link'
 import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
 import { Office } from './office'
 import { Notes } from './notes'
+import { answerAside } from './aside-answer'
+import { Errands } from './errands'
 import { bell } from './notify'
 import { Mates } from './mates'
 import { allows, defOf, mayAsk, nameOf } from './people'
@@ -94,5 +97,7 @@ export function assemble(p: WorkerParts): Crew {
     db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
-  return { registry, workers, run: async () => { await Promise.all(workers.map((w) => w.keepGoing())) }, stop: () => { for (const w of workers) w.stop() } }
+  // Apart from the workers: someone looking at the page does not wait for a long job.
+  const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }], p.onError)
+  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { errands.stop(); for (const w of workers) w.stop() } }
 }

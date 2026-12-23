@@ -94,6 +94,7 @@ export interface DoorConfig {
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
 const ACTIVE = ['planning', 'working']
+const BESIDE = [...ACTIVE, 'queued', 'waiting', 'paused']
 const WARN_AT = { part: BigInt(8), of: BigInt(10) }
 
 const MESSAGES: Partial<Record<string, string>> = {
@@ -167,7 +168,9 @@ export class ModelDoor {
       const now = new Date(this.now())
       const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null }) | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
-      if (!ACTIVE.includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
+      // A side question of the person may be answered while the job itself waits. Only for a question that is really stored.
+      const beside = requestKey.startsWith('aside:') && (await q(`SELECT 1 AS x FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2 AND "id" = $3 AND "status" = 'waiting'`, c.orgId, job.id, requestKey.slice(6))).length === 1
+      if (!(beside ? BESIDE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
       // A step keeps its first answer, whichever model gave it: the person may have changed the model since.
       const [seen] = await q<{ requestHash: string; status: string; answer: ModelReply | null; modelId: string; reason: string | null }>(

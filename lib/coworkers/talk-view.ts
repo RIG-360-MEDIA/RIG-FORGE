@@ -19,11 +19,11 @@ export async function besideCalls(q: Query, orgId: string, jobId: string): Promi
   const rows = await q<Beside>(
     `SELECT "requestKey", "answer"->>'text' AS "text", ARRAY(SELECT c->>'name' FROM jsonb_array_elements("answer"->'toolCalls') c) AS "names", "finishedAt" AS "at"
      FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "requestKey" ~ '^t[0-9]+b?$' AND "finishedAt" IS NOT NULL
-       AND jsonb_typeof("answer"->'toolCalls') = 'array' AND jsonb_array_length("answer"->'toolCalls') > 0 AND "answer"->>'text' <> '' ORDER BY "createdAt" DESC, "id" DESC LIMIT ${MOST}`, orgId, jobId)
+       AND jsonb_typeof("answer"->'toolCalls') = 'array' AND jsonb_array_length("answer"->'toolCalls') > 0 AND "answer"->>'text' <> '' ORDER BY "createdAt" DESC, substring("requestKey" FROM '[0-9]+')::int DESC, "requestKey" DESC LIMIT ${MOST}`, orgId, jobId)
   const again = new Set(rows.filter((r) => r.requestKey.endsWith('b')).map((r) => r.requestKey.slice(0, -1)))
   return rows.reverse().filter((r) => !again.has(r.requestKey) && !r.names?.includes(toModelName(FINISH))).flatMap((r): MessageView[] => {
     const text = tidyReply({ text: r.text, toolCalls: [], finish: 'stop', tokensIn: 0, tokensOut: 0 }, r.names ?? [], []).text.trim()
-    return text === '' ? [] : [{ id: `beside:${r.requestKey}`, role: 'coworker', text, at: r.at, read: true, beside: isAside(text), by: null }]
+    return text === '' ? [] : [{ id: `beside:${r.requestKey}`, role: 'coworker', text, at: r.at, read: true, beside: isAside(text), by: null, canTakeBack: false }]
   })
 }
 
@@ -44,8 +44,8 @@ export function answered(rows: readonly AskedDb[], nameOf: (id: string) => strin
     const text = r.action === 'help' ? String(args.what ?? '') : numbered(questions)
     const by = r.helper ? { id: r.coworkerId, name: nameOf(r.coworkerId) } : null
     const given = r.action === 'help' ? helpWords(result) : numbered((Array.isArray(result.answers) ? result.answers : []).filter(isRecord).map((a) => String(a.answer ?? '')))
-    const asked: MessageView = { id: `asked:${r.id}`, role: 'coworker', text, at: r.at, read: true, beside: false, by }
-    return given === '' ? [asked] : [asked, { id: `answer:${r.id}`, role: 'person', text: given, at: r.answeredAt ?? r.at, read: true, beside: false, by: null }]
+    const asked: MessageView = { id: `asked:${r.id}`, role: 'coworker', text, at: r.at, read: true, beside: false, by, canTakeBack: false }
+    return given === '' ? [asked] : [asked, { id: `answer:${r.id}`, role: 'person', text: given, at: r.answeredAt ?? r.at, read: true, beside: false, by: null, canTakeBack: false }]
   })
 }
 const numbered = (lines: readonly string[]): string => (lines.length < 2 ? lines[0] ?? '' : lines.map((l, i) => `${i + 1}. ${l}`).join('\n'))

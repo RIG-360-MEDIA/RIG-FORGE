@@ -3,27 +3,32 @@
  * what is waiting for their yes. It runs in the web app, which has no tools and cannot carry anything out: the
  * separate worker does that, so a fault in one cannot act through the other.
  */
+import { asidesOf, type AsideView } from './aside'
 import { factsFor, type CardFacts } from './card-facts'
 import type { CoworkerDb, Query } from './db'
-import { kindOf, planOf, worthSeeing, type CardKind, type Still } from './desk-view'
+import { busyMs, kindOf, planOf, worthSeeing, type CardKind, type Still } from './desk-view'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
 import { limitsOf } from './limits'
 import { namesFor } from './mates'
+import { learnedIn, type LearnedView } from './learned'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import type { Plan } from './plan'
 import type { Fit } from './second-look'
+import { lineFor, standOf, type Stand } from './stand'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { stillFor, type StillJob } from './still'
 import { answered, besideCalls, withoutTwice } from './talk-view'
 import { teamOf, teamRows, type HelperQuestionView, type HelperView, type TeamStep } from './team-view'
 import { actionName } from './visible'
+import { STOPPED_BY_PERSON } from './stop'
 import { isRecord } from './words'
 
-/** `needs`: what the person has to do first in this job. `why`: what else it waits for. */
-export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; needs: CardKind | null; why: 'away' | 'helper' | 'other' | null; lastWords: string | null }
+/** `stand` and `line`: how it stands, decided in one place for the list, the count and the bell. `needs`: what the person has to do first. */
+export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; needs: CardKind | null; stand: Stand; line: string }
 /** `hasResult`: there is something to open under "See what came back". `words`: what the person wrote with their no. */
-export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; risk: string; hasResult: boolean; words: string | null }
+export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; action: string; risk: string; hasResult: boolean; words: string | null }
 export interface WaitingView {
   kind: CardKind
   /** What the program found out about it. Only for a yes. */
@@ -42,7 +47,7 @@ export interface WaitingView {
   colleague: string | null
 }
 /** `read` is false while the coworker has not reached the person's message yet. `beside`: written next to a step. `by`: a helper, when it was not the coworker of this job. */
-export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean; beside: boolean; by: { id: string; name: string } | null }
+export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean; beside: boolean; by: { id: string; name: string } | null; /** Nobody has read it yet, so the person may take it back. */ canTakeBack: boolean }
 /** `limits`: what the person said must or must not be, word for word. They can take each one back. */
 export interface JobView extends JobLine {
   /** The plan with its ticks, once the person agreed or was not asked. */
@@ -51,20 +56,32 @@ export interface JobView extends JobLine {
   team: HelperView[]
   /** What happens now, or why nothing moves. Null when it has ended. */
   still: Still | null
+  /** It stopped by itself, or the person stopped it: why. Null once they said "Stop here". */
+  ended: { why: string; byPerson: boolean } | null
+  /** Real working time, the helpers' too. Waiting does not count. */
+  workedMs: number
+  /** What was remembered from this talk. */
+  learned: LearnedView[]
+  /** Questions beside the job, which the coworker never sees. */
+  asides: AsideView[]
   limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
 
 class NoFiles extends Error {}
 
-interface JobDb extends StillJob { goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; lastWords?: string | null }
+interface JobDb extends StillJob { endSeenAt: Date | null; goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
 interface StepDb { id: string; jobId: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null }
 
 type NameOf = (id: string) => string
 /** `cards`: what waits for this person in the job, oldest first. */
-const line = (j: JobDb, nameOf: NameOf, cards: readonly CardKind[], other: boolean): JobLine => ({
-  id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: cards.length, needs: cards[0] ?? null, lastWords: j.lastWords ?? null,
-  why: j.statusReason === 'waiting-for-model' && j.status === 'queued' ? 'away' : other ? 'other' : j.status === 'waiting' && j.statusReason === 'waiting-for-helper' ? 'helper' : null,
-})
+const line = (j: JobDb, nameOf: NameOf, cards: readonly WaitingDb[], other: boolean): JobLine => {
+  const stand = standOf(j, cards.length > 0)
+  const why = j.statusReason === 'waiting-for-model' && j.status === 'queued' ? 'away' : other ? 'other' : j.status === 'waiting' && j.statusReason === 'waiting-for-helper' ? 'helper' : null
+  return {
+    id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: cards.length, needs: cards[0] ? kindOf(cards[0]) : null,
+    stand, line: lineFor({ status: j.status, stand, why, lastWords: j.lastWords ?? j.answer }, cards[0] ?? null),
+  }
+}
 
 /** This job and every helper under it. */
 const TREE = `WITH RECURSIVE tree AS (
@@ -85,8 +102,9 @@ export class Desk {
     return rows.map((m) => ({ id: m.id, name: m.name, private: m.isPrivate }))
   }
 
-  async start(who: Person, input: Omit<StartInput, 'turn'>): Promise<StartResult> {
-    return this.cfg.db.tx<StartResult>(async (q) => {
+  async start(who: Person, input: Omit<StartInput, 'turn'>): Promise<StartResult | { ok: false; why: 'switched-off' }> {
+    return this.cfg.db.tx<StartResult | { ok: false; why: 'switched-off' }>(async (q) => {
+      if (await isOff(q, who.orgId, input.coworkerId)) return { ok: false, why: 'switched-off' }
       const r = await startJob(q, who, input, new Date(this.now()))
       if (!r.ok && r.why === 'files-not-found') throw new NoFiles() // takes the new job back
       return r
@@ -101,13 +119,13 @@ export class Desk {
     return this.cfg.db.tx(async (q) => {
       const nameOf = await namesFor(q, who.orgId)
       const rows = await q<JobDb>(
-        `SELECT j.*, (SELECT left(m."text", 160) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
+        `SELECT j.*, (SELECT right(m."text", 4000) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
          FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
         who.orgId, who.userId,
       )
       const cards = await waitingRows(q, who, null)
       const others = await forOthers(q, who)
-      return rows.map((j) => line(j, nameOf, cards.filter((c) => c.rootId === j.id).map(kindOf), others.has(j.id)))
+      return rows.map((j) => line(j, nameOf, cards.filter((c) => c.rootId === j.id), others.has(j.id)))
     })
   }
 
@@ -126,12 +144,12 @@ export class Desk {
       const mine = waiting.map(kindOf)
       const other = (await forOthers(q, who)).get(id) ?? null
       return {
-        ...line(j, nameOf, mine, other !== null), reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText,
+        ...line(j, nameOf, waiting, other !== null), reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText,
         files, limits: await limitsOf(q, who.orgId, id), messages: await talk(q, who.orgId, id, rows, nameOf),
-        plan: planOf(plans), planAt: plans.findLast((s) => s.action === 'set')?.createdAt ?? null, team,
+        ended: endOf(j), workedMs: await worked(q, who, id), learned: await learnedIn(q, who, id), asides: await asidesOf(q, who, id), plan: planOf(plans), planAt: plans.findLast((s) => s.action === 'set')?.createdAt ?? null, team,
         still: await stillFor(q, who, j, { steps, helpers: team, mine, other, files, now: new Date(this.now()) }),
         waiting: await cards(q, who, waiting, nameOf, files),
-        steps: steps.filter((s) => s.jobId === id && worthSeeing(s)).map(({ jobId: _j, action: _a, args: _g, ...s }) => s),
+        steps: steps.filter((s) => s.jobId === id && worthSeeing(s)).map(({ jobId: _j, args: _g, ...s }) => s),
       }
     })
   }
@@ -140,6 +158,15 @@ export class Desk {
   async waiting(who: Person): Promise<WaitingView[]> {
     return this.cfg.db.tx(async (q) => cards(q, who, await waitingRows(q, who, null), await namesFor(q, who.orgId), null))
   }
+}
+
+/** The card goes when the person says so, and comes back when the job was taken up again and stopped once more. */
+const endOf = (j: JobDb): JobView['ended'] => (!['stopped', 'failed'].includes(j.status) || (j.endSeenAt !== null && j.endSeenAt >= j.updatedAt) ? null : { why: j.statusReason ?? 'It could not finish.', byPerson: j.statusReason === STOPPED_BY_PERSON })
+
+async function worked(q: Query, who: Person, jobId: string): Promise<number> {
+  return busyMs(await q<{ from: Date; to: Date }>(
+    `${TREE} SELECT "createdAt" AS "from", "finishedAt" AS "to" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM tree) AND "finishedAt" IS NOT NULL
+     UNION ALL SELECT "startedAt", "finishedAt" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM tree) AND "tool" NOT IN ('person','team') AND "startedAt" IS NOT NULL AND "finishedAt" IS NOT NULL ORDER BY 1 LIMIT 5000`, who.orgId, jobId, who.userId))
 }
 
 /** All steps of the job and its helpers. Long results stay in the database; the page asks for one when it is opened. */
@@ -162,8 +189,8 @@ function helperQuestions(rows: readonly StepDb[]): Array<HelperQuestionView & { 
 
 /** The whole talk in the order it happened: what was said, what was written beside a step, and each question with its answer. */
 async function talk(q: Query, orgId: string, jobId: string, rows: readonly StepDb[], nameOf: NameOf): Promise<MessageView[]> {
-  const said = (await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, orgId, jobId))
-    .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null }))
+  const said = (await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; drops: string[] | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, orgId, jobId))
+    .map((m): MessageView => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null, beside: false, by: null, canTakeBack: m.role === 'person' && m.turn === null && (m.drops ?? []).length === 0 }))
   const asked = answered(rows.filter((r) => r.tool === 'person' && r.status === 'done').map((r) => ({ ...r, at: r.createdAt, answeredAt: r.finishedAt, helper: r.jobId !== jobId })), nameOf)
   return [...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said), ...asked].sort((a, b) => a.at.getTime() - b.at.getTime())
 }

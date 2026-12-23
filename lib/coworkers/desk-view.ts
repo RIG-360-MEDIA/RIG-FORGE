@@ -47,6 +47,17 @@ export function doingNow(a: { tool: string; action: string; args: unknown }, mor
   return name && ['docs', 'pdf'].includes(a.tool) ? `Making ${name}` : base
 }
 
+/** Time in which something really happened. Helpers work side by side, so the same minute counts once. */
+export function busyMs(spans: ReadonlyArray<{ from: Date; to: Date }>): number {
+  let total = 0
+  let until = 0
+  for (const s of [...spans].sort((a, b) => a.from.getTime() - b.from.getTime())) {
+    total += Math.max(0, s.to.getTime() - Math.max(until, s.from.getTime()))
+    until = Math.max(until, s.to.getTime())
+  }
+  return total
+}
+
 /** `at`: when it goes on by itself. `since`: how long this has been going on. The page puts both in the person's own time. */
 export interface Still { kind: 'you' | 'other' | 'away' | 'later' | 'helper' | 'line' | 'thinking' | 'doing'; text: string; at: Date | null; since: Date | null; coworkerId: string }
 export interface StillFacts {

@@ -16,3 +16,7 @@ export function staffOf(orgIds: readonly string[]) {
     return rows.length === 1
   }
 }
+
+/** Forge's own admins, asked fresh each time: someone who was one this morning may not be one now. */
+export const isAdmin = async (q: Query, who: { orgId: string; userId: string }): Promise<boolean> =>
+  (await q(`SELECT 1 AS x FROM "User" WHERE "id" = $2 AND "organizationId" = $1 AND "isActive" AND "role"::text IN ('ADMIN','SUPER_ADMIN')`, who.orgId, who.userId)).length === 1

@@ -98,7 +98,8 @@ export class Schedules {
   /** null: nothing is due. */
   private async one(q: Query): Promise<boolean | null> {
     const now = new Date(this.now())
-    const [s] = await q<Row>(`SELECT * FROM "CoworkerSchedule" WHERE "status" = 'on' AND "nextAt" <= $1::timestamptz ORDER BY "nextAt", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
+    const [s] = await q<Row>(`SELECT s.* FROM "CoworkerSchedule" s WHERE s."status" = 'on' AND s."nextAt" <= $1::timestamptz
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerSwitch" w WHERE w."organizationId" IN (s."organizationId", '*') AND (w."scope" = 'all' OR (w."scope" = 'coworker' AND w."target" = s."coworkerId"))) ORDER BY s."nextAt", s."id" LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, now.toISOString())
     if (!s) return null
     const who: Person = { orgId: s.organizationId, userId: s.userId }
     const due = s.dueAt ?? s.nextAt!

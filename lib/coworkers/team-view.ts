@@ -56,7 +56,7 @@ export function teamOf(rows: readonly HelperDb[], steps: readonly TeamStep[], qu
     return {
       id: h.id, parentId: h.parentJobId, coworkerId: h.coworkerId, coworker: nameOf(h.coworkerId), task: h.task ?? h.goal.split('\n\n')[0]!, state: h.statusReason === REASONS['not-mine'] ? 'not-mine' : state, line: text, at: h.createdAt, again: h.again,
       questions: questions.filter((x) => x.jobId === h.id).map(({ jobId: _j, ...x }) => x), answer: h.answer, open: !FINISHED.includes(h.status),
-      steps: own.filter((s) => worthSeeing(s) && s.status !== 'waiting').map(({ jobId: _j, action: _a, args: _g, ...s }) => s),
+      steps: own.filter((s) => worthSeeing(s) && s.status !== 'waiting').map(({ jobId: _j, args: _g, ...s }) => s),
     }
   })
 }

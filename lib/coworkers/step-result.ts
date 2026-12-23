@@ -2,7 +2,7 @@
 import type { CoworkerDb } from './db'
 import type { Person } from './passkeys'
 import { cutText } from './record'
-import { readable } from './words'
+import { isRecord, readable } from './words'
 
 const SHOWN = 2000
 export interface StepResult { text: string; more: boolean; hidden: boolean }
@@ -15,15 +15,35 @@ export function withoutCodes(text: string): string {
   return text.replace(KEY, '[hidden]').replace(CODE, '$1[hidden]')
 }
 
+const NAME = /pass\s?word|pass\s?code|passwd|\bpwd\b|\bpin\b(?!\s?code)|\botp\b|\bcvv\b|\bsecret\b|\btoken\b|\bapi ?key\b/i
+const labelOf = (k: string): string => { const w = k.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1) }
+const flat = (v: unknown): v is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof v)
+const said = (v: string | number | boolean): string => (typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))
+
+/** The same result as lines a person can read: short facts first, then lists, then long text. */
+export function inLines(value: unknown, depth = 0): string {
+  if (flat(value)) return said(value)
+  if (Array.isArray(value)) return value.map((v) => `• ${inLines(v, depth + 1).replace(/\n/g, '\n  ')}`).join('\n')
+  if (!isRecord(value) || depth > 6) return value === null || value === undefined ? '' : readable(value)
+  const all = Object.entries(value).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && v.length === 0))
+  if (all.length === 1 && !NAME.test(labelOf(all[0]![0]))) return inLines(all[0]![1], depth + 1)
+  const short = all.filter(([, v]) => flat(v) && !(typeof v === 'string' && (v.length > 200 || v.includes('\n'))))
+  const rest = all.filter((e) => !short.includes(e))
+  return [
+    ...short.map(([k, v]) => `${labelOf(k)}: ${NAME.test(labelOf(k)) ? '[hidden]' : said(v as string | number | boolean)}`),
+    ...rest.map(([k, v]) => `${short.length + rest.length > 1 ? `${labelOf(k)}:\n` : ''}${inLines(v, depth + 1)}`),
+  ].join('\n')
+}
+
 /** Null when there is no such step, or it belongs to someone else: the page cannot tell which. */
 export async function stepResult(db: CoworkerDb, who: Person, stepId: string): Promise<StepResult | null> {
   return db.tx(async (q) => {
     const [a] = await q<{ result: unknown }>(
       `SELECT a."result" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 AND j."userId" = $3 AND a."result" IS NOT NULL`, who.orgId, stepId, who.userId)
     if (!a) return null
-    const full = readable(a.result)
+    const full = inLines(a.result)
     // Cleaned before it is cut, or half a key could be left at the end.
     const clean = withoutCodes(cutText(full, SHOWN * 4))
-    return { text: cutText(clean, SHOWN), more: full.length > SHOWN * 4 || clean.length > SHOWN, hidden: clean !== cutText(full, SHOWN * 4) }
+    return { text: cutText(clean, SHOWN), more: full.length > SHOWN * 4 || clean.length > SHOWN, hidden: clean.includes('[hidden]') }
   })
 }

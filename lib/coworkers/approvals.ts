@@ -35,13 +35,15 @@ export interface ApprovalConfig {
 
 export type ApprovalFailure =
   | 'nothing-chosen' | 'too-many' | 'not-found' | 'different-jobs' | 'not-your-decision' | 'already-answered' | 'expired'
-  | 'answer-missing' | 'content-changed' | 'job-not-active' | 'check-needed' | 'check-failed'
+  | 'answer-missing' | 'content-changed' | 'job-not-active' | 'check-needed' | 'check-failed' | 'not-known-yet'
 export type ApprovalResult = { ok: true; approved: string[] } | { ok: false; why: ApprovalFailure }
 
 const STEP_UP_TTL_MS = 2 * 60 * 1000
 const MAX_PER_CARD = 20
 const MAX_WORDS = 2000
 const ACTIVE = ['planning', 'working', 'waiting']
+/** What a person can say to a card besides yes and no. The page offers a word only when it stands here: `done-by-person` goes in together with the engine's side of it. */
+export const ALSO: readonly string[] = []
 
 export function actionSetHash(shown: readonly ShownAction[]): string {
   const items = shown.map((s) => ({ id: s.id, hash: s.hash })).sort((a, b) => (a.id < b.id ? -1 : 1))
@@ -97,7 +99,8 @@ export class Approvals {
 
   /** `words` are the person's own reason. The coworker reads them as an instruction from them, not as outside text. */
   /** `shownHash`: what the page showed. A no or an answer meant for another card must not land on this one. */
-  async reject(orgId: string, userId: string, actionId: string, words?: string, shownHash?: string): Promise<ApprovalResult> {
+  async reject(orgId: string, userId: string, actionId: string, words?: string, shownHash?: string, outcome: 'rejected' | 'done-by-person' = 'rejected'): Promise<ApprovalResult> {
+    if (outcome !== 'rejected' && !ALSO.includes(outcome)) return { ok: false, why: 'not-known-yet' }
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -144,6 +147,11 @@ export class Approvals {
     if (a.status !== 'waiting') return 'already-answered'
     if (a.hash !== shownHash) return 'content-changed'
     return a.needsStepUp && !checked ? 'check-needed' : null
+  }
+
+  /** The same check for something that is not a card, such as lifting a big stop. It counts once, for exactly what was shown. */
+  async confirm(orgId: string, userId: string, shown: readonly ShownAction[], check?: StepUpAnswer): Promise<boolean> {
+    return check !== undefined && this.useStepUp(orgId, userId, shown, check)
   }
 
   private async useStepUp(orgId: string, userId: string, shown: readonly ShownAction[], check: StepUpAnswer): Promise<boolean> {
