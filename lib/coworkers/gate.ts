@@ -7,17 +7,21 @@ import { randomUUID } from 'node:crypto'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
 import type { Cover } from './coverage'
 import type { CoworkerDb, Query } from './db'
-import { JOB_FAMILY } from './job-family'
+import { asksFirst } from './asks-first'
+import { JOB_FAMILY, lockAbove } from './job-family'
+import { isClosed } from './rights'
 import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
 import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
 import { decide, type PolicyDecision } from './policy'
 import { LOOK_AFTER_MS, newsText } from './look-back'
+import type { DoorAnswer, ModelAsk } from './model-door'
+import { cleanWithModel, type AskAside } from './planted-check'
 import { appendRecord, cutText } from './record'
-import { lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
+import { lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
-import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
+import { verifyTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
 import { NotDoneError, ToolSaid, type ActionDef, type LookedBack, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
 
@@ -37,6 +41,8 @@ export interface GateConfig {
   stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>
   /** Looks at each change, send and delete before the person is asked (see second-look.ts). */
   secondLook?: SecondLook
+  /** Asks the firm's own model which lines of a text speak to an AI program. Without it only the fixed rules look. */
+  readsLines?: (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => Promise<DoorAnswer>
   /** Each coworker has its own tools. Without this every coworker may use every tool (tests only). */
   mayUse?: (coworkerId: string, tool: string, action: string, who: { orgId: string; userId: string }) => boolean | Promise<boolean>
 }
@@ -128,6 +134,7 @@ const MAX_ARGS_CHARS = 256 * 1024
 const MAX_RESULT_CHARS = 1024 * 1024
 const MAX_SAID = 4000
 const LOOK_TIMEOUT_MS = 30_000
+const LINES_TIMEOUT_MS = 60_000
 const ENDED = ['done', 'failed', 'stopped']
 /** Actions may only start while a job is in one of these. */
 const REQUEST_STATES = ['planning', 'working']
@@ -261,7 +268,10 @@ export class Gate {
     })
     if (!wanted) return null
     const { ask, whole } = lookAsk(wanted, { tool: `${req.tool}.${req.action}`, summary: def.summary(args), args })
-    return readLook(await second.ask(c, `fits:${req.requestKey}`, ask, req.signal).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' })), whole)
+    const look = (key: string, a: typeof ask): ReturnType<typeof second.ask> => second.ask(c, `${key}:${req.requestKey}`, a, req.signal).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' }))
+    const said = await look('fits', ask)
+    const again = lookAgain(said, ask)
+    return readLook(again ? await look('fits2', again) : said, whole)
   }
 
   /** Read outside the lock too: a long job has much to look through. */
@@ -300,7 +310,7 @@ export class Gate {
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
     const toWhom = whomHashes(def, args)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? ((await noHolds(q, job, req.tool, req.action, args, sameAs)) ? { kind: 'refuse' as const, why: 'said-no' as const } : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -313,6 +323,7 @@ export class Gate {
       repeat: hasEffect(def.risk) && (await askedBefore(q, job, req.tool, req.action, args, sameAs, def.passingAfterNo ?? [])),
       samePerson: toWhom.length > 0 && (await wroteBefore(q, job, req.tool, req.action, toWhom)),
       seniorUserId: rules.senior,
+      askFirst: await asksFirst(q, c, req.action, { tool: req.tool, args, projectId: c.projectId }),
     })
     if (req.onlyAsk && decision.kind === 'allow') return { answer: refusal(null, 'not-asked', 'This would run without a question. It waits for its turn.') }
     await q(`UPDATE "CoworkerJob" SET "steps" = "steps" + 1, "updatedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, job.id, now.toISOString())
@@ -389,7 +400,7 @@ export class Gate {
     let begun = false
     let since: string | null = null
     try {
-      outcome = await withTimeout(this.toolTimeoutMs, abort, async () => {
+      outcome = await withTimeout(this.limitOf(def), abort, async () => {
         since = still !== null && def.changedSince ? await def.changedSince(still, action.args, ctx) : null
         if (since !== null) throw new NotDoneError('changed-since')
         if (recheck && def.recheck && (await def.recheck(action.args, ctx)) !== 'same') throw new NotDoneError('changed-since-yes')
@@ -429,12 +440,31 @@ export class Gate {
     return this.finish(action, job, 'done', null, outcome)
   }
 
+  /** The lines are as private as the answer they stand in, so the job is marked first: then the door asks only a model that may see them. */
+  private lineCheck(action: ActionRow, job: JobRow, came: ToolOutcome): AskAside | undefined {
+    const ask = this.cfg.readsLines
+    if (!ask) return undefined
+    let marked: Promise<unknown> | null = null
+    const mark = (): Promise<unknown> => this.cfg.db.tx((q) => q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint) WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, labelRank(parseLabel(came.label))))
+    const who = { orgId: job.organizationId, userId: job.userId, projectId: job.projectId, jobId: job.id, coworkerId: job.coworkerId }
+    return async (n, lines) => {
+      await (marked ??= mark())
+      return ask(who, `planted:${action.id}:${n}`, lines, AbortSignal.timeout(LINES_TIMEOUT_MS))
+    }
+  }
+
   private async finish(
-    action: ActionRow, job: JobRow, status: 'done' | 'failed' | 'unsure' | 'refused', why: string | null, outcome: ToolOutcome | null,
+    action: ActionRow, job: JobRow, status: 'done' | 'failed' | 'unsure' | 'refused', why: string | null, came: ToolOutcome | null,
   ): Promise<GateAnswer> {
+    // Here every answer of every tool comes by, so no tool can forget to have it cleaned (S15).
+    const cleaned = came && (came.outsideText ?? true) ? await cleanWithModel(came.result, this.lineCheck(action, job, came)) : null
+    const outcome = came && cleaned ? { ...came, result: cleaned.value } : came
+    const planted = cleaned && cleaned.found.length > 0 ? ' (words for AI programs were left out)' : ''
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const orgId = job.organizationId
+      // The person reads about an "Undo" in the job they started, also when a helper did the step.
+      if (action.undoes) await lockAbove(q, orgId, job.id)
       await lockJob(q, orgId, job.id)
       const current = await lockAction(q, orgId, action.id)
       // The clean-up may have closed it while the tool was still working; what is stored stands.
@@ -455,7 +485,7 @@ export class Gate {
       if (status === 'unsure') await this.planLook(q, action, now)
       if (status === 'done' && action.undoes) await tellUndone(q, job, action.undoes, now)
       if (status === 'failed' && action.undoes) await tellPerson(q, job, why === 'changed-since' && isRecord(result) && typeof result.said === 'string' ? result.said : NOT_UNDONE, now)
-      await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: why ? `${action.summary} (${why})` : action.summary, contentHash: action.hash }, now)
+      await appendRecord(q, { orgId, event: status, jobId: job.id, actionId: action.id, actorId: job.coworkerId, summary: `${action.summary}${why ? ` (${why})` : ''}${planted}`, contentHash: action.hash }, now)
       return answerOf({ ...action, status, reason: why, result, cover: outcome?.cover ?? null, finishedAt: now })
     })
   }
@@ -465,17 +495,26 @@ export class Gate {
     if (!(await this.cfg.stillHere(q, job.organizationId, job.userId))) return { why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
     if (states && now >= job.deadlineAt) return { why: 'job-out-of-time', message: 'This job has used its time.' }
     if (states === REQUEST_STATES && job.steps >= job.maxSteps) return { why: 'job-out-of-steps', message: 'This job has used all its steps.' }
+    if (await isClosed(q, job, tool)) return { why: 'closed-for-you', message: 'An admin has closed this for this person.' }
     return (await this.switchedOff(q, job, tool)) ? { why: 'switched-off', message: 'An admin has turned this off.' } : null
   }
 
   private async refuseUnstored(c: TicketClaims, req: GateRequest, why: string, message: string): Promise<GateAnswer> {
     const now = new Date(this.now())
-    await this.cfg.db.tx(async (q) => {
+    return this.cfg.db.tx(async (q) => {
+      const job = await lockJob(q, c.orgId, c.jobId)
+      // The run that has the job now may still have this tool: it must not find our no.
+      if (c.run !== undefined && job && job.runs !== c.run) return refusal(null, 'job-taken-over', 'Another worker has taken this job over.')
       // This touches the job, and the job always comes before the record: the other way round, two at once can block each other.
       await q(`INSERT INTO "CoworkerRefused" ("organizationId","jobId","requestKey","why","message","createdAt") SELECT "organizationId","id",$4,$5,$6,$7::timestamptz FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 ON CONFLICT DO NOTHING`, c.orgId, c.jobId, c.userId, req.requestKey, why, message, now.toISOString())
       await appendRecord(q, { orgId: c.orgId, event: 'refused', jobId: c.jobId, actorId: c.coworkerId, summary: `${why}: ${String(req.tool).slice(0, 80)}.${String(req.action).slice(0, 80)}` }, now)
+      return refusal(null, why, message)
     })
-    return refusal(null, why, message)
+  }
+
+  /** Reading that asks a model may have to wait in its line. */
+  private limitOf(def: ActionDef<unknown> | null | undefined): number {
+    return def?.asksModel && def.risk === 'R' ? 5 * this.toolTimeoutMs : this.toolTimeoutMs
   }
 
   /** Closes what time or a crash left open. Never repeats anything: an interrupted change or send becomes "not sure". */
@@ -498,7 +537,7 @@ export class Gate {
         const a = await lockAction(q, orgId, o.id)
         if (!a) return
         const overdue = (a.status === 'waiting' || a.status === 'approved') && a.expiresAt !== null && now >= a.expiresAt
-        const lost = a.status === 'running' && a.startedAt !== null && a.startedAt.toISOString() <= cutoff
+        const lost = a.status === 'running' && a.startedAt !== null && a.startedAt.getTime() <= now.getTime() - 2 * this.limitOf(this.cfg.tools.find(a.tool, a.action))
         if (!overdue && !lost) return
         const guess = overdue && this.cfg.tools.find(a.tool, a.action)?.leadAnswers
         const to = overdue ? 'expired' : hasEffect(a.risk) ? 'unsure' : 'failed'
@@ -508,7 +547,7 @@ export class Gate {
         // The clean-up may come before the job is taken up again. A read is then simply done again, as in closeInterrupted; not
         // while somebody works on the job, because the coworker may have been told already.
         const alone = job?.status !== 'working' || !job.leaseUntil || job.leaseUntil <= now
-        if (lost && a.risk === 'R' && !a.approvedBy && alone) await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
+        if (lost && a.risk === 'R' && !a.approvedBy && alone && (await cutOffBefore(q, a)) < MOST_CUT_OFF) await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
         await appendRecord(q, { orgId, event: to, jobId: a.jobId, actionId: a.id, actorId: 'gate', summary: a.summary, contentHash: a.hash }, now)
         count[to] += 1
       })
@@ -531,9 +570,11 @@ export class Gate {
       const open = await q<ActionRow>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'running' AND "approvedBy" IS NULL ORDER BY "id" FOR UPDATE`, orgId, jobId)
       for (const a of open) {
         const to = hasEffect(a.risk) ? 'unsure' : 'failed'
-        await setStatus(q, a, to, 'interrupted', now)
+        // What takes the whole program down each time is not tried for ever: the coworker reads that, and leaves it.
+        const often = a.risk === 'R' && (await cutOffBefore(q, a)) >= MOST_CUT_OFF - 1
+        await setStatus(q, a, to, often ? 'broke-off-often' : 'interrupted', now)
         if (to === 'unsure') await this.planLook(q, a, now)
-        if (a.risk === 'R') await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
+        if (a.risk === 'R' && !often) await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#' || "id" WHERE "organizationId" = $1 AND "id" = $2`, orgId, a.id)
         await appendRecord(q, { orgId, event: to, jobId, actionId: a.id, actorId: 'gate', summary: `${a.summary} (interrupted)`, contentHash: a.hash }, now)
       }
       return open.length
@@ -584,6 +625,7 @@ export class Gate {
   private async settle(orgId: string, seen: ActionRow, happened: 'yes' | 'no' | 'part', said?: string): Promise<GateAnswer> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
+      await lockAbove(q, orgId, seen.jobId)
       const job = (await lockJob(q, orgId, seen.jobId))!
       const a = (await lockAction(q, orgId, seen.id))!
       if (a.status !== 'unsure') return answerOf(a)
@@ -795,15 +837,20 @@ async function matchRules(q: Query, orgId: string, userId: string, tool: string,
  * a no with words ("first put the date in the file") once something was made or changed after it: then it is asked again,
  * marked as a repeat.
  */
-async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string): Promise<boolean> {
-  const rows = await q(
-    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)
+async function noHolds(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string): Promise<PolicyDecision | null> {
+  const [no] = await q<{ reason: string | null }>(
+    `${JOB_FAMILY} SELECT a."reason" FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)
        AND a."status" = 'rejected' AND a."undoes" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt")
-       AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) LIMIT 1`,
+       AND NOT (a."words" IS NOT NULL AND EXISTS (SELECT 1 FROM "CoworkerAction" b WHERE b."organizationId" = $1 AND b."jobId" IN (SELECT "id" FROM family) AND b."status" = 'done' AND b."risk" <> 'R' AND b."tool" NOT IN ('plan','team','person') AND b."finishedAt" > a."finishedAt")) ORDER BY a."finishedAt" DESC LIMIT 1`,
     job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs,
   )
-  return rows.length > 0
+  return no ? { kind: 'refuse', why: no.reason === 'done-by-person' ? 'done-by-person' : 'said-no' } : null
 }
+
+/** How often this very step was begun and never came back. */
+const MOST_CUT_OFF = 3
+const cutOffBefore = async (q: Query, a: Pick<ActionRow, 'organizationId' | 'jobId' | 'requestKey'>): Promise<number> => (await q(
+  `SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "reason" = 'interrupted' AND left("requestKey", length($3) + 1) = $3 || '#'`, a.organizationId, a.jobId, a.requestKey)).length
 
 /** Same tool, action and details anywhere in this job or its helpers, also when the card ran out, unless it certainly did not happen. */
 async function askedBefore(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string, movesOn: readonly string[]): Promise<boolean> {

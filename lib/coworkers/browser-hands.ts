@@ -5,7 +5,7 @@
 import { z } from 'zod'
 
 import { BrowserDoorError, type BrowserDoor } from './browser-door'
-import type { SignIns } from './browser-signins'
+import type { SiteSignIns } from './browser-signins'
 import type { CommandSender } from './link'
 import { NotDoneError, type LookContext, type LookedBack, type ToolContext } from './tools'
 
@@ -20,7 +20,7 @@ const did = z.object({ known: outcome.nullable(), upSince: z.number() })
 const whyOf = (r: unknown): string => String((r as { why?: unknown } | null)?.why ?? 'did-not-work').slice(0, 300)
 
 export class BrowserHands {
-  constructor(private readonly own: BrowserDoor | null, private readonly sender: CommandSender, private readonly signIns: SignIns | null = null) {}
+  constructor(private readonly own: BrowserDoor | null, private readonly sender: CommandSender, private readonly signIns: SiteSignIns | null = null) {}
 
   /** The person's kept sign-in goes to their own browser before the page opens. It passes no model, and no other person's job. */
   async bringSignIn(ctx: ToolContext, address: string): Promise<void> {

@@ -1,15 +1,20 @@
 import { Mates } from '@/lib/coworkers/mates'
 import { Notes } from '@/lib/coworkers/notes'
 import { COWORKERS } from '@/lib/coworkers/people'
+import { closedFor } from '@/lib/coworkers/rights'
 import { route } from '@/lib/coworkers/web'
 
 export const dynamic = 'force-dynamic'
 
-export const GET = route(async (c) => ({
-  coworkers: [...COWORKERS, ...(await new Mates({ db: c.db }).list(c.who))].map(({ id, name, does }) => ({ id, name, does })),
+export const GET = route(async (c) => {
+  // What an admin closed for this person is not offered. The gate says no as well.
+  const closed = await c.db.tx((q) => closedFor(q, c.who))
+  return {
+  coworkers: [...COWORKERS.filter((x) => !closed.includes(`coworker:${x.id}`)), ...(await new Mates({ db: c.db }).list(c.who))].map(({ id, name, does }) => ({ id, name, does })),
   models: await c.desk.models(c.who.orgId),
   projects: await c.desk.projects(c.who),
   isAdmin: await new Notes({ db: c.db }).isAdmin(c.who),
   canHear: c.speech !== null,
   devices: await c.passkeys.list(c.who),
-}))
+  }
+})

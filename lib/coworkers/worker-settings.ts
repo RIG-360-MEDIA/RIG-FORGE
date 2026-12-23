@@ -1,6 +1,7 @@
 /** The worker's settings, checked before it starts. A missing one stops it with its name, never its value. */
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 
+import { DGX_KEY } from './own-model'
 import type { TicketKey, TicketKeys } from './ticket'
 
 export interface WorkerSettings {
@@ -57,7 +58,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     ok: true,
     settings: {
       orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, browserUrl, signInSecret: env.FIELD_ENCRYPTION_KEY ?? '', atOnce, modelPlaces,
-      modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || null : null),
+      modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }
 }

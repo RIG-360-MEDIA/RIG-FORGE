@@ -91,7 +91,7 @@ export class Desk {
         `SELECT j.*, (WITH RECURSIVE t AS (SELECT j."id" UNION SELECT c."id" FROM "CoworkerJob" c JOIN t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
                      SELECT count(*) FROM "CoworkerAction" a JOIN t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND a."status" = 'waiting') AS n,
                 (SELECT left(m."text", 160) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
-         FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
+         FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL AND j."checkId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
         who.orgId, who.userId,
       )
       return rows.map((j) => line(j, nameOf))
@@ -105,7 +105,7 @@ export class Desk {
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
       const steps = await q<ActionRow & { createdAt: Date; coworkerId: string; proof: string | null; undone: string | null; back: boolean }>(
-        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS back,
+        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" p WHERE p."organizationId" = $1 AND p."id" = a."undoes" AND p."undoes" IS NOT NULL) AS back,
            (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."againAt" IS NULL AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS undone FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
         who.orgId, id, who.userId, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString(),
       )

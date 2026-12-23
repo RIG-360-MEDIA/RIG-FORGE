@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import type { BrowserDoor } from '../../../lib/coworkers/browser-door'
 import { BrowserHands } from '../../../lib/coworkers/browser-hands'
 import { Recipes } from '../../../lib/coworkers/browser-recipes'
-import { SignIns } from '../../../lib/coworkers/browser-signins'
+import { SiteSignIns } from '../../../lib/coworkers/browser-signins'
 import { Gate, type GateAnswer } from '../../../lib/coworkers/gate'
 import type { TicketSubject } from '../../../lib/coworkers/ticket'
 import { personTool } from '../../../lib/coworkers/tools-person'
@@ -18,7 +18,7 @@ import { keys, oddResult, setup, type Setup, type TestDb } from './harness'
 const noChrome = { send: async () => { throw new Error('the person’s Chrome was used') } } as never
 /** Made up here, for these tests only. */
 export const SECRET = 'a-made-up-secret-for-tests-only'
-export const signInsFor = (t: TestDb, secret = SECRET, now?: () => Date): SignIns => new SignIns({ db: t.db, secret, now })
+export const signInsFor = (t: TestDb, secret = SECRET, now?: () => Date): SiteSignIns => new SiteSignIns({ db: t.db, secret, now })
 export const closers: Array<() => Promise<unknown>> = []
 export async function closeAll(): Promise<void> { for (const c of closers.splice(0)) await c().catch(() => {}) }
 export const FORM = '<p>Signed in as: Asha Rao</p><form method=post action="/save?via=form"><label>Firm <input name=firm></label><label>Paper <input type=file name=p></label><button>Hand in</button></form>'

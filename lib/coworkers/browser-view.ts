@@ -6,7 +6,7 @@
 import { z } from 'zod'
 
 import { BrowserDoorError, type BrowserDoor } from './browser-door'
-import type { SignIns } from './browser-signins'
+import type { SiteSignIns } from './browser-signins'
 import type { LiveMode } from './browser-ticket'
 import type { CoworkerDb } from './db'
 import { appendRecord } from './record'
@@ -37,7 +37,7 @@ const handsOut = z.object({ waiting: z.boolean().optional(), signIn: z.looseObje
 export type KeptWord = 'kept' | 'nothing-to-keep' | 'no-key' | 'too-big' | 'too-many'
 
 export class BrowserView {
-  constructor(private readonly d: { db: CoworkerDb; /** Null: this installation has no browser of its own. */ door: BrowserDoor | null; signIns: SignIns; now?: () => Date }) {}
+  constructor(private readonly d: { db: CoworkerDb; /** Null: this installation has no browser of its own. */ door: BrowserDoor | null; signIns: SiteSignIns; now?: () => Date }) {}
   private get door(): BrowserDoor {
     if (!this.d.door) throw new BrowserDoorError('no-own-browser', false)
     return this.d.door

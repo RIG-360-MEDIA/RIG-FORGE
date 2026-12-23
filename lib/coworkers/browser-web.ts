@@ -3,7 +3,7 @@ import type { NextResponse } from 'next/server'
 import type { z } from 'zod'
 
 import { BrowserDoor, BrowserDoorError } from './browser-door'
-import { SignIns } from './browser-signins'
+import { SiteSignIns } from './browser-signins'
 import { BrowserView, type Viewer } from './browser-view'
 import { refused, route, type Coworkers } from './web'
 
@@ -11,7 +11,7 @@ const place = (): { url: string; privateKey: string } | null => {
   const [url, privateKey] = [process.env.COWORKERS_BROWSER_URL ?? '', process.env.COWORKERS_BROWSER_WEB_KEY ?? '']
   return /^https?:\/\/[^/@]+\/?$/.test(url) && privateKey !== '' ? { url, privateKey } : null
 }
-export const signInsOf = (c: Pick<Coworkers, 'db'>): SignIns => new SignIns({ db: c.db, secret: process.env.FIELD_ENCRYPTION_KEY ?? '' })
+export const signInsOf = (c: Pick<Coworkers, 'db'>): SiteSignIns => new SiteSignIns({ db: c.db, secret: process.env.FIELD_ENCRYPTION_KEY ?? '' })
 
 /** Not this person's job and no such job look the same. */
 export function browserRoute<B>(schema: z.ZodType<B>, work: (v: BrowserView, who: Viewer, body: B) => Promise<unknown | null>): ReturnType<typeof route<B>> {

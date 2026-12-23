@@ -20,6 +20,7 @@ const fbComments = z.object({ data: z.array(z.object({ id: z.string(), message: 
 const igComments = z.object({ data: z.array(z.object({ id: z.string(), text: z.string().optional(), timestamp: z.string(), username: z.string().optional() })) })
 const made = z.object({ id: z.string(), post_id: z.string().optional() })
 const ID = /^[0-9]+(_[0-9]+)?$/
+const ADDRESS_MS = 8000
 
 export const platformOf = (p: Plugin): Platform => (p.settings.platform === 'instagram' ? 'instagram' : 'facebook')
 
@@ -62,6 +63,14 @@ export function socialDoor(fetcher: PluginFetcher) {
     },
     async reply(p: Plugin, comment: string, text: string, signal: AbortSignal): Promise<string> {
       return (await call(p, made, platformOf(p) === 'instagram' ? `${known(comment)}/replies` : `${known(comment)}/comments`, { method: 'POST', body: { message: text }, signal })).id
+    },
+    /** Where everyone can see it. Asked after publishing, so a no here never makes a published post look as if it failed. */
+    async addressOf(p: Plugin, id: string, signal: AbortSignal): Promise<string | null> {
+      if (!ID.test(id)) return null
+      const field = platformOf(p) === 'instagram' ? 'permalink' : 'permalink_url'
+      // The post is out already: waiting long here would only make it look unsure.
+      const at = await call(p, z.record(z.string(), z.unknown()), id, { query: { fields: field }, signal: AbortSignal.any([signal, AbortSignal.timeout(ADDRESS_MS)]) }).then((r) => r[field], () => null)
+      return typeof at === 'string' && /^https:\/\/(www\.)?(facebook|instagram)\.com\/[\w./?=&%:-]{1,120}$/.test(at) ? at : null
     },
     async remove(p: Plugin, post: string, signal: AbortSignal): Promise<void> {
       if (platformOf(p) === 'instagram') throw new NotDoneError('cannot-be-deleted-from-here')

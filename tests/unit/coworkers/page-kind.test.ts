@@ -17,6 +17,7 @@ const CASES: Array<[PageKind, PageFacts, string]> = [
   ['session-expired', { text: 'Session expired', passwordField: true }, 'with a sign-in box below'],
   ['page', { text: `${menu}Your session will expire in 10 minutes\nTender 1\nTender 2` }, 'a warning is not the end'],
   ['page', { text: `Help\nIf your session has expired, log in again.\n${long}` }, 'a help text'],
+  ['page', { text: `${menu}If your session has expired, open the start page.\nTender 14: road repair\nTender 15: school hall` }, 'a hint above a short list'],
   ['robot-check', { title: 'Just a moment...', text: 'example wants to check the connection' }, 'by title'],
   ['robot-check', { text: 'Verify you are human by completing the action below.' }, 'by words'],
   ['robot-check', { text: 'Please enter the captcha to continue' }, 'captcha wall'],

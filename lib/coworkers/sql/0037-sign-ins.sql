@@ -1,5 +1,5 @@
--- Sign-ins a person keeps for their own coworkers. Locked with the firm's key; the plain words are never stored.
-CREATE TABLE IF NOT EXISTS "CoworkerSignIn" (
+-- Sign-ins on websites that a person keeps for their own coworkers (those of added tools are in 0061). Locked with the firm's key; the plain words are never stored.
+CREATE TABLE IF NOT EXISTS "CoworkerSiteSignIn" (
   "id"             text        NOT NULL PRIMARY KEY,
   "organizationId" text        NOT NULL CHECK ("organizationId" <> ''),
   "userId"         text        NOT NULL CHECK ("userId" <> ''),
@@ -10,4 +10,4 @@ CREATE TABLE IF NOT EXISTS "CoworkerSignIn" (
   "expiresAt"      timestamptz NOT NULL,
   UNIQUE ("organizationId", "userId", "site")
 );
-CREATE INDEX IF NOT EXISTS "CoworkerSignIn_old" ON "CoworkerSignIn" ("expiresAt");
+CREATE INDEX IF NOT EXISTS "CoworkerSiteSignIn_old" ON "CoworkerSiteSignIn" ("expiresAt");

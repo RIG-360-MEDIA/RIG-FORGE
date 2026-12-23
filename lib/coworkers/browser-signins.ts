@@ -16,7 +16,7 @@ export interface Owner { orgId: string; userId: string }
 export interface KeptSignIn { site: string; since: string; until: string; lastUsed: string | null }
 export interface SignInDeps { db: CoworkerDb; /** The installation's secret. Without it nothing is kept at all. */ secret: string; now?: () => Date }
 
-export class SignIns {
+export class SiteSignIns {
   constructor(private readonly d: SignInDeps) {}
   private get now(): Date { return (this.d.now ?? (() => new Date()))() }
   /** Without a key there is no lock, so nothing can be kept. */
@@ -55,10 +55,10 @@ export class SignIns {
     const now = this.now
     return this.d.db.tx(async (q) => {
       await q(`SELECT pg_advisory_xact_lock(hashtextextended($1, 7203))::text`, `sign-ins:${JSON.stringify([w.orgId, w.userId])}`)
-      const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "site" <> $3`, w.orgId, w.userId, site)
+      const [n] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "site" <> $3`, w.orgId, w.userId, site)
       if (Number(n?.n ?? 0) >= MOST_PER_PERSON) return 'too-many'
       await q(
-        `INSERT INTO "CoworkerSignIn" ("id","organizationId","userId","site","locked","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz)
+        `INSERT INTO "CoworkerSiteSignIn" ("id","organizationId","userId","site","locked","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz)
          ON CONFLICT ("organizationId","userId","site") DO UPDATE SET "locked" = EXCLUDED."locked", "createdAt" = EXCLUDED."createdAt", "expiresAt" = EXCLUDED."expiresAt", "usedAt" = NULL`,
         randomUUID(), w.orgId, w.userId, site, this.lock(w, site, text), now.toISOString(), new Date(now.getTime() + SIGN_IN_DAYS * 86_400_000).toISOString(),
       )
@@ -72,20 +72,20 @@ export class SignIns {
     if (!this.possible || host === '') return []
     const now = this.now
     const rows = await this.d.db.tx((q) => q<{ site: string; locked: string }>(
-      `UPDATE "CoworkerSignIn" SET "usedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "expiresAt" > $3::timestamptz
+      `UPDATE "CoworkerSiteSignIn" SET "usedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "expiresAt" > $3::timestamptz
        AND ($4 = "site" OR right($4, length("site") + 1) = '.' || "site" OR right("site", length($4) + 1) = '.' || $4) RETURNING "site", "locked"`, w.orgId, w.userId, now.toISOString(), host.toLowerCase()))
     return rows.flatMap((r) => { const text = this.open(w, r.site, r.locked); return text === null ? [] : [JSON.parse(text) as unknown] })
   }
 
   async list(w: Owner): Promise<KeptSignIn[]> {
     const rows = await this.d.db.tx((q) => q<{ site: string; createdAt: Date; expiresAt: Date; usedAt: Date | null }>(
-      `SELECT "site","createdAt","expiresAt","usedAt" FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "expiresAt" > $3::timestamptz ORDER BY "site"`, w.orgId, w.userId, this.now.toISOString()))
+      `SELECT "site","createdAt","expiresAt","usedAt" FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "expiresAt" > $3::timestamptz ORDER BY "site"`, w.orgId, w.userId, this.now.toISOString()))
     return rows.map((r) => ({ site: r.site, since: r.createdAt.toISOString(), until: r.expiresAt.toISOString(), lastUsed: r.usedAt?.toISOString() ?? null }))
   }
 
   async remove(w: Owner, site: string): Promise<boolean> {
     return this.d.db.tx(async (q) => {
-      const gone = await q<{ site: string }>(`DELETE FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "site" = $3 RETURNING "site"`, w.orgId, w.userId, site)
+      const gone = await q<{ site: string }>(`DELETE FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1 AND "userId" = $2 AND "site" = $3 RETURNING "site"`, w.orgId, w.userId, site)
       if (gone.length > 0) await appendRecord(q, { orgId: w.orgId, event: 'sign-in-removed', actorId: w.userId, summary: `Removed the sign-in for ${site}` }, this.now)
       return gone.length > 0
     })
@@ -93,13 +93,13 @@ export class SignIns {
 
   /** Everything of a person who left, and everything past its date. */
   async forget(w: Owner): Promise<number> {
-    return (await this.d.db.tx((q) => q(`DELETE FROM "CoworkerSignIn" WHERE "organizationId" = $1 AND "userId" = $2 RETURNING "id"`, w.orgId, w.userId))).length
+    return (await this.d.db.tx((q) => q(`DELETE FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1 AND "userId" = $2 RETURNING "id"`, w.orgId, w.userId))).length
   }
   async tidy(stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<number> {
     if (stillHere) {
-      const all = await this.d.db.tx((q) => q<{ orgId: string; userId: string }>(`SELECT DISTINCT "organizationId" AS "orgId", "userId" FROM "CoworkerSignIn"`))
+      const all = await this.d.db.tx((q) => q<{ orgId: string; userId: string }>(`SELECT DISTINCT "organizationId" AS "orgId", "userId" FROM "CoworkerSiteSignIn"`))
       for (const w of all) if (!(await this.d.db.tx((q) => stillHere(q, w.orgId, w.userId)))) await this.forget(w)
     }
-    return (await this.d.db.tx((q) => q(`DELETE FROM "CoworkerSignIn" WHERE "expiresAt" <= $1::timestamptz RETURNING "id"`, this.now.toISOString()))).length
+    return (await this.d.db.tx((q) => q(`DELETE FROM "CoworkerSiteSignIn" WHERE "expiresAt" <= $1::timestamptz RETURNING "id"`, this.now.toISOString()))).length
   }
 }

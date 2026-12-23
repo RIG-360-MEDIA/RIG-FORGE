@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { after, afterEach, before, test } from 'node:test'
 
 import { Recipes } from '../../../lib/coworkers/browser-recipes'
-import { SIGN_IN_DAYS, SignIns } from '../../../lib/coworkers/browser-signins'
+import { SIGN_IN_DAYS, SiteSignIns } from '../../../lib/coworkers/browser-signins'
 import { BrowserView } from '../../../lib/coworkers/browser-view'
 import { OUTSIDE, startKit, until, type Kit } from '../../coworkers-lab/browser-kit'
 import { PASSWORD, startPortal, type Portal } from '../../coworkers-lab/browser-portal'
@@ -34,14 +34,14 @@ test('a kept sign-in is locked, belongs to one person of one firm, and does not 
   const [orgId, other] = [firm(), firm()]
   const asha = { orgId, userId: 'asha' }, ravi = { orgId, userId: 'ravi' }, far = { orgId: other, userId: 'asha' }
   assert.equal(await s.keep(asha, 'tender.localhost', signIn), 'kept')
-  const [row] = await t.q<{ locked: string }>(`SELECT "locked" FROM "CoworkerSignIn" WHERE "organizationId" = $1`, orgId)
+  const [row] = await t.q<{ locked: string }>(`SELECT "locked" FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1`, orgId)
   assert.doesNotMatch(row!.locked, /very-secret|sid/)
   assert.deepEqual([await s.forBrowser(ravi, 'tender.localhost'), await s.forBrowser(far, 'tender.localhost'), await s.forBrowser(asha, 'other.localhost'), await s.forBrowser(asha, 'eviltender.localhost')], [[], [], [], []])
   assert.equal((await s.list(asha))[0]!.lastUsed, null, 'nobody else even touches it')
   assert.deepEqual(await s.forBrowser(asha, 'tender.localhost'), [signIn])
   assert.deepEqual([(await s.list(ravi)).length, (await s.list(far)).length], [0, 0])
   // The very same locked words in a colleague's row, another firm's row, or under another site stay shut.
-  const copy = (org: string, user: string, site: string) => t.q(`INSERT INTO "CoworkerSignIn" ("id","organizationId","userId","site","locked","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,now(),now() + interval '1 day')`, randomUUID(), org, user, site, row!.locked)
+  const copy = (org: string, user: string, site: string) => t.q(`INSERT INTO "CoworkerSiteSignIn" ("id","organizationId","userId","site","locked","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,now(),now() + interval '1 day')`, randomUUID(), org, user, site, row!.locked)
   await copy(orgId, 'ravi', 'tender.localhost'); await copy(other, 'asha', 'tender.localhost'); await copy(orgId, 'asha', 'second.localhost')
   assert.deepEqual([await s.forBrowser(ravi, 'tender.localhost'), await s.forBrowser(far, 'tender.localhost'), await s.forBrowser(asha, 'second.localhost')], [[], [], []])
   assert.deepEqual(await signInsFor(t, 'another-made-up-secret-for-tests').forBrowser(asha, 'tender.localhost'), [], 'another installation cannot open it')
@@ -63,14 +63,14 @@ test('a kept sign-in has an end date, can be removed, goes when the person leave
   now = start + SIGN_IN_DAYS * 86_400_000 + 1
   assert.deepEqual([await s.forBrowser(w, 'tender.localhost'), await s.list(w)], [[], []])
   await s.tidy()
-  assert.equal((await t.q(`SELECT 1 FROM "CoworkerSignIn" WHERE "organizationId" = $1`, orgId)).length, 0)
+  assert.equal((await t.q(`SELECT 1 FROM "CoworkerSiteSignIn" WHERE "organizationId" = $1`, orgId)).length, 0)
   now = start
   await s.keep(w, 'tender.localhost', signIn)
   assert.deepEqual([await s.remove({ orgId, userId: 'ravi' }, 'tender.localhost'), await s.remove(w, 'tender.localhost'), await s.remove(w, 'tender.localhost')], [false, true, false])
   await s.keep(w, 'tender.localhost', signIn); await s.keep({ orgId, userId: 'ravi' }, 'tender.localhost', signIn)
   await s.tidy(async (_q, org, user) => !(org === orgId && user === 'asha'))
   assert.deepEqual([(await s.list(w)).length, (await s.list({ orgId, userId: 'ravi' })).length], [0, 1])
-  assert.deepEqual([await new SignIns({ db: t.db, secret: '' }).keep(w, 'x.localhost', signIn), await s.keep(w, 'x.localhost', { big: 'x'.repeat(3_000_000) })], ['no-key', 'too-big'])
+  assert.deepEqual([await new SiteSignIns({ db: t.db, secret: '' }).keep(w, 'x.localhost', signIn), await s.keep(w, 'x.localhost', { big: 'x'.repeat(3_000_000) })], ['no-key', 'too-big'])
   await Promise.all(Array.from({ length: 56 }, (_, i) => s.keep(w, `site-${i}.localhost`, signIn)))
   assert.equal((await s.list(w)).length, 50)
 })

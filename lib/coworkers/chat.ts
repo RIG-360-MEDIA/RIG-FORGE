@@ -18,6 +18,7 @@ import { FINISHED, wake, wakeLead } from './wake'
 export const MAX_MESSAGE = 8000
 const MAX_MESSAGES = 200
 const MORE_STEPS = 200
+const HELPER_STEPS = 10
 const JOB_DAYS = 7
 const MAX_OPEN_JOBS = 20
 
@@ -30,8 +31,8 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
   return db.tx(async (q): Promise<SayResult> => {
     await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
-    const [job] = await q<{ status: string; skillId: string | null; method: string | null }>(
-      `SELECT "status","skillId","method" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
+    const [job] = await q<{ status: string; skillId: string | null; method: string | null; heard: number }>(
+      `SELECT "status","skillId","method","heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL FOR UPDATE`, who.orgId, jobId, who.userId)
     if (!job) return { ok: false, why: 'no-such-job' }
     if (job.skillId?.startsWith('shown:') && job.method === null) return { ok: false, why: 'too-old' }
     const said = await q(`SELECT 1 AS x FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, who.orgId, jobId)
@@ -41,7 +42,7 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
       const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND NOT "status" = ANY($3::text[])`, who.orgId, who.userId, FINISHED)
       if (open.length >= MAX_OPEN_JOBS) return { ok: false, why: 'too-many-jobs' }
     }
-    const messageId = await addMessage(q, who.orgId, jobId, 'person', text, null, now, drops)
+    const messageId = await addMessage(q, who.orgId, jobId, 'person', text, reopened ? readAt(job) : null, now, drops)
     if (!(await attach(q, who, jobId, messageId, files))) throw new NoFiles() // takes the message back
     await rememberKnown(q, who.orgId, jobId, typedAddresses(text))
     await q(
@@ -51,8 +52,9 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
        WHERE "organizationId" = $1 AND "id" = $2`,
       who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
     )
-    await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
     const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
+    // After the helpers: one of them holds its own job while it waits for the record.
+    await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
     await closeQuestions(q, who, [jobId, ...team], now)
     if (team.length > 0) await wakeLead(q, who.orgId, jobId, now)
     return { ok: true, reopened }
@@ -73,8 +75,17 @@ async function tellHelpers(q: Query, orgId: string, jobId: string, messageId: st
     await addMessage(q, orgId, h.id, 'person', `The person wrote this to the whole team while you were working. Follow it where it touches your part:\n${text}${files}`, null, now, drops)
     await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", (SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $3)) WHERE "organizationId" = $1 AND "id" = $2`, orgId, h.id, jobId)
     await rememberKnown(q, orgId, h.id, typedAddresses(text))
+    await giveSteps(q, orgId, jobId, h.id)
   }
   return helpers.map((h) => h.id)
+}
+
+/** A new wish is of no use to a helper with two steps left. It gets some of those the message brought, out of the leading job's own, and its time. */
+async function giveSteps(q: Query, orgId: string, leadId: string, helperId: string): Promise<void> {
+  const [x] = await q<{ more: number }>(
+    `SELECT GREATEST(0, LEAST($4::int - (h."maxSteps" - h."steps"), (l."maxSteps" - l."steps") / 2))::int AS more FROM "CoworkerJob" h JOIN "CoworkerJob" l ON l."organizationId" = h."organizationId" AND l."id" = $2 WHERE h."organizationId" = $1 AND h."id" = $3`, orgId, leadId, helperId, HELPER_STEPS)
+  await q(`UPDATE "CoworkerJob" h SET "maxSteps" = h."maxSteps" + $4::int, "deadlineAt" = GREATEST(h."deadlineAt", l."deadlineAt") FROM "CoworkerJob" l WHERE h."organizationId" = $1 AND h."id" = $3 AND l."organizationId" = $1 AND l."id" = $2`, orgId, leadId, helperId, x?.more ?? 0)
+  if (x?.more) await q(`UPDATE "CoworkerJob" SET "maxSteps" = "maxSteps" - $3::int WHERE "organizationId" = $1 AND "id" = $2`, orgId, leadId, x.more)
 }
 
 /** Someone who writes instead of picking an answer has answered: the coworker reads the message and goes on. A yes card stays open. */
@@ -116,10 +127,31 @@ export async function hear(db: CoworkerDb, orgId: string, jobId: string, place: 
     }
     const rows = await q<{ id: string; text: string; createdAt: Date; role: string; drops: string[] | null; news: { step: string | null; state: 'done' | 'failed'; undone?: boolean; again?: boolean } | null }>(`SELECT "id", "text", "createdAt", "role", "drops", "news" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int ORDER BY "seq"`, orgId, jobId, place)
     const out: Said[] = []
+    // It had stopped in the middle of its turn. What it said then stands right after this place, and was written first.
+    const [mine] = rows.length > 0 && place % 2 === 1 ? await q<{ text: string }>(
+      `SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'coworker' AND "turn" = $3::int + 1
+         AND "seq" < (SELECT min("seq") FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','asks','news') AND "turn" = $3::int) ORDER BY "seq" DESC LIMIT 1`, orgId, jobId, place) : []
     for (const r of rows) out.push({ text: r.text, more: await filesNote(q, orgId, jobId, r.id), files: await givenFiles(q, orgId, jobId, r.id), at: r.createdAt, ...(r.role === 'asks' ? { from: 'coworker' as const } : {}), ...(r.news ? { news: r.news } : {}), ...(r.drops?.length ? { drops: r.drops } : {}) })
-    return out
+    return mine ? out.map((x, i) => (i === 0 ? { ...x, mine: mine.text } : x)) : out
   })
 }
+
+/** A place is only marked as heard without a message when the job went on there. A changed rule may see its end earlier than it was. */
+export async function wentOn(q: Query, orgId: string, jobId: string, place: number): Promise<boolean> {
+  const [job] = await q<{ heard: number }>(`SELECT "heard" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId)
+  return (job?.heard ?? 0) >= place
+}
+
+/** The steps of one turn that stand in the record already. */
+export async function begunIn(q: Query, orgId: string, jobId: string, turn: number): Promise<string[]> {
+  return (await q<{ requestKey: string }>(`SELECT "requestKey" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" LIKE $3 ORDER BY 1`, orgId, jobId, `t${turn}c%`)).map((r) => r.requestKey)
+}
+
+/**
+ * Where the first words after the end of a job are read. It stopped in the middle of a turn, with steps of that turn not
+ * begun: they are read before anything of it goes on. Null: at the next place, as always.
+ */
+export const readAt = (job: { heard: number }): number | null => (job.heard % 2 === 1 ? job.heard : null)
 
 export async function keepLimits(q: Query, orgId: string, rootId: string, limits: readonly string[], now: Date): Promise<void> {
   for (const [i, l] of limits.entries()) {

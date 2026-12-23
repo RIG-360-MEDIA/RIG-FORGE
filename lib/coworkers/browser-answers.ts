@@ -82,7 +82,7 @@ export class SiteAnswers {
     ].filter((x): x is string => x !== null)
     const files = await this.takeFiles(ctx, where, s.files)
     const before = more.from === undefined && s.address !== '' ? await this.p.db.tx((q) => seenBefore(q, ctx, s.address)) : null
-    const news = before && compare(before.text, text)
+    const news = before && compare(before.text, text, before.size === s.size)
     return {
       result: {
         ...more, page: s.page ? named(where, s.page) : null, address: s.address, title: s.title, kind,

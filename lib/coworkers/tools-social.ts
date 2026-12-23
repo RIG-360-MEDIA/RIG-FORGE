@@ -59,13 +59,15 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
             if (f.type !== 'png' && f.type !== 'jpg') throw new NotDoneError('not-a-picture')
             picture = { name: f.name, type: f.type, bytes: f.bytes, describe: a.picture.describe }
           }
-          return { result: { published: true, id: await o.social.publish(p, { text: a.text, link: a.link, picture }, c.signal) }, label: 'work', outsideText: false }
+          const id = await o.social.publish(p, { text: a.text, link: a.link, picture }, c.signal)
+          const at = await o.social.addressOf(p, id, c.signal)
+          return { result: { published: true, id }, label: 'work', outsideText: false, proof: `${PLATFORMS[platformOf(p)].name} keeps it as ${id}${at ? `: ${at}` : ''}` }
         },
         check: async (a, c) => inList(await o.social.posts(await pick(c, a.account), LIST_MAX.posts, c.signal), LIST_MAX.posts, (x) => x.at, (x) => sameText(x.text, a.text), c),
       }),
       reply: defineAction({
         returns: all({ answered: YES, id: T }),
-        risk: 'S', describe: 'Answer one comment, for everyone to see.', args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
+        risk: 'S', describe: 'Answer one comment, for everyone to see.', toWhom: (a) => [a.comment.id], args: z.strictObject({ account, post, comment: z.strictObject({ id: z.string().max(80), text: z.string().max(5000) }), text }), summary: (a) => `Answer a comment on ${a.account.name}`,
         outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: a.text }],
         run: async (a, c) => {
           const p = await pick(c, a.account)
@@ -73,7 +75,8 @@ export function socialTools(o: { plugins: Plugins; social: SocialDoor; db: Cowor
           const found = (await o.social.comments(p, await thePost(p, a.post, c), c.signal)).find((x) => x.id === a.comment.id)
           if (!found) throw new NotDoneError('not-found')
           if (plain(found.text) !== plain(a.comment.text)) throw new NotDoneError('name-does-not-match')
-          return { result: { answered: true, id: await o.social.reply(p, found.id, a.text, c.signal) }, label: 'work', outsideText: false }
+          const id = await o.social.reply(p, found.id, a.text, c.signal)
+          return { result: { answered: true, id }, label: 'work', outsideText: false, proof: `${PLATFORMS[platformOf(p)].name} keeps the answer as ${id}` }
         },
         // Answers are not always listed with the comments, so not seeing one is no proof.
         check: async (a, c) => { const p = await pick(c, a.account); const seen = (await o.social.comments(p, a.post.id, c.signal)).some((x) => sameText(x.text, a.text) && since(c, x.at)); return { happened: seen ? 'yes' : 'unknown' } },
