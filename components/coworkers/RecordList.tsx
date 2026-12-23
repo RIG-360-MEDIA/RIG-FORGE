@@ -8,6 +8,7 @@ import type { Outcome, RecordLine } from '@/lib/coworkers/record-view'
 import { api, saveRecord, type Sent } from './api'
 import { Plain, useAct } from './bits'
 import css from './coworkers.module.css'
+import Fill from './Fill'
 
 type Entry = Sent<RecordLine>
 interface Page { lines: Entry[]; more: string | null; isAdmin: boolean }
@@ -74,6 +75,7 @@ export default function RecordList({ onJob }: { onJob: (id: string) => void }) {
         {page?.isAdmin && <button type="button" className={css.pill} disabled={busy} onClick={check}>Check the record</button>}
       </div>
       {checked && <p role="status" className="mt-3 text-sm">{checked}</p>}
+      {page?.isAdmin && <div className="mt-6"><Fill /></div>}
     </>
   )
 }

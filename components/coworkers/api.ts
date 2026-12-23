@@ -5,6 +5,7 @@ import type { PluginView } from '@/lib/coworkers/plugins'
 import type { ShownView } from '@/lib/coworkers/shown'
 import type { Notices } from '@/lib/coworkers/notices'
 import type { SwitchView } from '@/lib/coworkers/switches'
+import type { Welcome } from '@/lib/coworkers/welcome'
 import type { ScheduleView } from '@/lib/coworkers/schedules'
 import type { Rule } from '@/lib/coworkers/when'
 
@@ -36,6 +37,8 @@ export interface Choices {
   canHear: boolean
   me: string
   notices: Notices
+  /** The first visit. Null when there is nothing left of it. */
+  welcome: Welcome | null
 }
 
 export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }

@@ -3,6 +3,8 @@
  * what is waiting for their yes. It runs in the web app, which has no tools and cannot carry anything out: the
  * separate worker does that, so a fault in one cannot act through the other.
  */
+import { unreadAnswers } from './answer-back'
+import { marksOf, type AnswerMark } from './answer-marks'
 import { asidesOf, type AsideView } from './aside'
 import { factsFor, type CardFacts } from './card-facts'
 import type { CoworkerDb, Query } from './db'
@@ -15,7 +17,9 @@ import { learnedIn, type LearnedView } from './learned'
 import { isOff } from './off'
 import type { Person } from './passkeys'
 import type { Plan } from './plan'
+import { quickReplies } from './replies'
 import type { Fit } from './second-look'
+import { previews, type Preview } from './shows'
 import { lineFor, standOf, type Stand } from './stand'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { stillFor, type StillJob } from './still'
@@ -42,6 +46,8 @@ export interface WaitingView {
   fit: Fit | null; fitWhy: string | null
   /** Figures and dates in it that stand in nothing that was read and that the person never wrote: worked out, or made up. */
   nowhere: string[]
+  /** Pictures and lines of files of this job that a question shows. */
+  shows: Preview[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
@@ -66,6 +72,10 @@ export interface JobView extends JobLine {
   learned: LearnedView[]
   /** Questions beside the job, which the coworker never sees. */
   asides: AsideView[]
+  /** Thumbs the person gave. The coworker never sees them. */
+  marks: AnswerMark[]
+  /** Short things the person may want to say next, under the last answer. */
+  replies: string[]
   limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean }
 
 class NoFiles extends Error {}
@@ -145,9 +155,10 @@ export class Desk {
       const plans = rows.filter((s) => s.jobId === id && s.tool === 'plan' && s.status === 'done')
       const mine = waiting.map(kindOf)
       const other = (await forOthers(q, who)).get(id) ?? null
+      const messages = withUnread(await talk(q, who.orgId, id, rows, nameOf), await unreadAnswers(q, who, id))
       return {
         ...line(j, nameOf, waiting, other !== null), reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText,
-        files, limits: await limitsOf(q, who.orgId, id), messages: await talk(q, who.orgId, id, rows, nameOf),
+        files, limits: await limitsOf(q, who.orgId, id), messages, marks: await marksOf(q, who, id), replies: await quickReplies(q, who.orgId, id, ['done', 'stopped'].includes(j.status) && messages.at(-1)?.role === 'coworker'),
         ended: endOf(j), workedMs: await worked(q, who, id), learned: await learnedIn(q, who, id), asides: await asidesOf(q, who, id), plan: planOf(plans), planAt: plans.findLast((s) => s.action === 'set')?.createdAt ?? null, team,
         still: await stillFor(q, who, j, { steps, helpers: team, mine, other, files, now: new Date(this.now()) }),
         waiting: await cards(q, who, waiting, nameOf, files),
@@ -197,6 +208,9 @@ async function talk(q: Query, orgId: string, jobId: string, rows: readonly StepD
   return [...said, ...withoutTwice(await besideCalls(q, orgId, jobId), said), ...asked].sort((a, b) => a.at.getTime() - b.at.getTime())
 }
 
+/** An answer on a card that the coworker has not read yet says so, and can be taken back. */
+const withUnread = (all: readonly MessageView[], unread: ReadonlySet<string>): MessageView[] => all.map((m) => (m.id.startsWith('answer:') && unread.has(m.id.slice('answer:'.length)) ? { ...m, read: false, canTakeBack: true } : m))
+
 /** Jobs of this person that wait for someone else's yes, with that person's name. */
 async function forOthers(q: Query, who: Person): Promise<Map<string, string>> {
   const rows = await q<{ rootId: string; name: string | null }>(
@@ -224,12 +238,12 @@ async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: 
   for (const a of rows) {
     const own = a.jobUserId !== who.userId ? [] : files ?? (await jobFiles(q, who.orgId, a.rootId))
     const [asker] = a.jobUserId === who.userId ? [] : await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, a.jobUserId)
-    out.push({ ...card(a, nameOf), colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null })
+    out.push({ ...card(a, nameOf), colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null, shows: kindOf(a) === 'question' ? await previews(q, who, a.args, own) : [] })
   }
   return out
 }
 
-const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts' | 'colleague'> => ({
+const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts' | 'colleague' | 'shows'> => ({
   kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, nowhere: a.nowhere ?? [],
   details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })

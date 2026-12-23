@@ -95,7 +95,7 @@ export function assemble(p: WorkerParts): Crew {
   const door = new ModelDoor({ db, keys, call: p.call, queueFor })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
     db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
-    runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
+    runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   // Apart from the workers: someone looking at the page does not wait for a long job.
   const errands = new Errands([{ name: 'look into a file', go: () => readWanted(db, office) }, { name: 'answer a side question', go: () => answerAside({ db, door, keys }) }], p.onError)

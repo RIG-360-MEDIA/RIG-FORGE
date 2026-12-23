@@ -49,7 +49,9 @@ export const FINISH_TOOL = {
 }
 
 /** When another coworker asked for certain values, they come back one by one, so nothing has to be searched out of the text. */
-export const finishTool = (give: readonly string[], helper = false): typeof FINISH_TOOL => withValues(give, helper ? FOR_HELPERS : FINISH_TOOL)
+export const finishTool = (give: readonly string[], helper = false): typeof FINISH_TOOL => withValues(give, helper ? FOR_HELPERS : FOR_THE_PERSON)
+/** Shown as buttons under the answer (see `replies.ts`). */
+const FOR_THE_PERSON: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, replies: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 40 }, description: 'Up to 3 short things the person may want to ask next, in their words. Never a yes' } } as never } }
 const FOR_HELPERS: typeof FINISH_TOOL = { ...FINISH_TOOL, parameters: { ...FINISH_TOOL.parameters, properties: { ...FINISH_TOOL.parameters.properties, state: { enum: ['done', 'stuck', 'not-mine'], description: 'stuck: you cannot go on. not-mine: this is not your kind of work; say in notDone what kind it is' } } } }
 const withValues = (give: readonly string[], base: typeof FINISH_TOOL): typeof FINISH_TOOL => (give.length === 0 ? base : {
   ...base,

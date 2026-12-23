@@ -11,4 +11,4 @@ export const POST = route(async (c, b) => {
   if (!r.ok) return refused(r.why)
   await wakeAfterAnswer(c.db, c.who.orgId, b.id)
   return { answered: true }
-}, z.object({ id: z.string().max(200), hash: z.string().max(200), answers: z.array(z.string().max(2000)).min(1).max(3) }).strict())
+}, z.object({ id: z.string().max(200), hash: z.string().max(200), answers: z.array(z.string().max(2000)).min(1).max(4) }).strict())

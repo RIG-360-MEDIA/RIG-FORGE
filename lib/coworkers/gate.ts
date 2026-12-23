@@ -124,7 +124,7 @@ const REQUEST_STATES = ['planning', 'working']
 const EXECUTE_STATES = ['planning', 'working', 'waiting']
 
 const hasEffect = (r: Risk): boolean => r === 'C' || r === 'S' || r === 'X'
-const knownHash = (v: string): string => sha256Hex(`known.${v.trim()}`)
+export const knownHash = (v: string): string => sha256Hex(`known.${v.trim()}`)
 
 export class Gate {
   private readonly now: () => number

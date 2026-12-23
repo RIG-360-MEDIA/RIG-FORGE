@@ -17,6 +17,7 @@ import { PlanBlock } from './Plan'
 import ReadAloud from './ReadAloud'
 import Steps, { type StepItem } from './Steps'
 import Team from './Team'
+import Thumbs from './Thumbs'
 import WaitCard from './WaitCard'
 
 type Message = Job['messages'][number]
@@ -59,8 +60,10 @@ function partsOf(job: Job): Part[] {
 
 const timeOf = (at: string): string => new Date(at).toLocaleString('en-IN', { weekday: 'long', hour: 'numeric', minute: '2-digit' })
 
-function Said({ part, job, open, onFile, onTakeBack }: { part: Extract<Part, { kind: 'said' }>; job: Job; open: boolean; onFile: (f: JobFile) => void; onTakeBack: (id: string) => void }) {
+/** `last`: the newest answer. Thumbs stand there, and where the person already gave one. */
+function Said({ part, job, open, last, onFile, onTakeBack, onChanged }: { part: Extract<Part, { kind: 'said' }>; job: Job; open: boolean; last: boolean; onFile: (f: JobFile) => void; onTakeBack: (id: string) => void; onChanged: () => void }) {
   const { message: m, files } = part
+  const mark = job.marks.find((x) => x.messageId === m.id) ?? null
   if (m.role === 'note') return <p role="status" className="text-center text-[13px] text-[color:var(--soft)]">{m.text}</p>
   return (
     <div className={css.come}>
@@ -68,11 +71,13 @@ function Said({ part, job, open, onFile, onTakeBack }: { part: Extract<Part, { k
       {m.by && <p className="pb-1 pl-[15px] text-xs text-[color:var(--faint)]" aria-hidden="true">{m.by.name}</p>}
       <p className={cn(css.bubble, m.role === 'person' && css.mine)}><span className="sr-only">{m.role === 'person' ? 'You: ' : `${m.by?.name ?? job.coworker}: `}</span>{m.text}</p>
       {m.role === 'coworker' && <ReadAloud text={m.text} />}
+      {(mark || last) && <Thumbs jobId={job.id} messageId={m.id} mark={mark} onChanged={onChanged} />}
       {!m.read && open && <p className="mt-1 text-right text-xs text-[color:var(--faint)]">Reads this at its next step{m.canTakeBack && <> · <button type="button" className={css.text} onClick={() => onTakeBack(m.id)}>Take back</button></>}</p>}
     </div>
   )
 }
 
+const ANSWER = 'answer:'
 const JUMP: Record<Waiting['kind'], string> = { yes: 'Needs your OK', question: 'Has a question', help: 'Needs you', plan: 'Shows you its plan' }
 
 interface TalkProps { job: Job; open: boolean; hasDevice: boolean; /** Words that go back into the box. */ onWords: (text: string) => void; nameOf: (id: string) => string; onChanged: () => void; onAddDevice: () => void; onSaveSkill: () => void; onFile: (f: JobFile) => void }
@@ -82,7 +87,9 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
   const { error, act } = useAct(onChanged)
   const at = `jobs/${encodeURIComponent(job.id)}`
   const tell = (text: string) => void act(() => api(`${at}/say`, { text, files: [], askThem: true }))
-  const takeBack = (id: string) => void act(async () => onWords((await api<{ text: string }>(`${at}/take-back`, { message: id })).text))
+  const takeBack = (id: string) => void act(async () => (id.startsWith(ANSWER) ? api('answer/back', { job: job.id, id: id.slice(ANSWER.length) }) : onWords((await api<{ text: string }>(`${at}/take-back`, { message: id })).text)))
+  // Only what the coworker said itself has an id of its own; a question and words beside a step have a made-up one.
+  const lastAnswer = open ? undefined : job.messages.findLast((m) => m.role === 'coworker' && !m.id.includes(':'))?.id
   const end = useRef<HTMLDivElement>(null)
   const count = parts.length + job.waiting.length + job.steps.length + job.team.length + (job.ended ? 1 : 0)
   // Follows new things only when the person is already at the bottom: nobody is pulled away from what they read.
@@ -110,7 +117,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
         {p.kind === 'beside' && <Beside aside={p.aside} coworker={job.coworker} open={open} onAskThem={tell} />}
         {p.kind === 'learned' && <Learned jobId={job.id} note={p.note} onChanged={onChanged} />}
         {p.kind === 'team' && <Team helpers={p.helpers} all={job.team} lead={job.coworker} jobId={job.id} onChanged={onChanged} />}
-        {p.kind === 'said' && <Said part={p} job={job} open={open} onFile={onFile} onTakeBack={takeBack} />}
+        {p.kind === 'said' && <Said part={p} job={job} open={open} last={p.message.id === lastAnswer} onFile={onFile} onTakeBack={takeBack} onChanged={onChanged} />}
       </div>
     )
   })
@@ -118,6 +125,7 @@ export default function Talk({ job, open, hasDevice, onWords, nameOf, onChanged,
     <div className="mx-auto flex w-full max-w-[60rem] flex-col px-4 pb-5 md:px-5">
       {lines}
       {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
+      {job.replies.length > 0 && <div role="group" aria-label="You could say" className={cn(css.come, 'mt-3 flex flex-wrap gap-2')}>{job.replies.map((r) => <button key={r} type="button" className={css.idea} onClick={() => tell(r)}>{r}</button>)}</div>}
       {job.ended && <div className="mt-3"><Ended key={job.ended.why} job={job} onChanged={onChanged} /></div>}
       {error && <p role="alert" className="mt-3 pl-[15px] text-sm text-[color:var(--bad)]">{error}</p>}
       {open && <Now job={job} />}

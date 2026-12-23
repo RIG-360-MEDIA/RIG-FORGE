@@ -1,11 +1,13 @@
 /** What this person's coworkers used, in real numbers from the database. An admin also sees the firm, by person. */
+import { countMarks, type MarkCount } from './answer-marks'
 import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
 import { isAdmin } from './staff'
 
 /** `cost` in rupees. `unknown`: calls to a model whose price nobody has entered, so the sum leaves them out and says so. */
 export interface Used { jobs: number; calls: number; wordsIn: number; wordsOut: number; cost: number; unknown: number }
-export interface UsageView { from: Date; mine: Used; models: Array<{ name: string; inside: boolean; calls: number; cost: number | null }>; firm: { all: Used; people: Array<Used & { name: string }>; limit: number | null } | null }
+/** `marks`: thumbs under answers this month. */
+export interface UsageView { from: Date; mine: Used; marks: MarkCount; models: Array<{ name: string; inside: boolean; calls: number; cost: number | null }>; firm: { all: Used; people: Array<Used & { name: string }>; marks: MarkCount; limit: number | null } | null }
 
 const RUPEE = 1_000_000
 /** About three words to four tokens. Shown as "about". */
@@ -29,7 +31,7 @@ export async function usageOf(db: CoworkerDb, who: Person, now = new Date()): Pr
     const [jobs] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz AND "userId" = $3 AND "parentJobId" IS NULL`, ...month, who.userId)
     const models = await q<SumDb & { model: string | null; modelId: string; inside: boolean }>(`SELECT "modelId", max("model") AS "model", bool_or("inside") AS "inside", ${SUMS} FROM (${CALLS}) c WHERE "userId" = $3 GROUP BY "modelId" ORDER BY count(*) DESC`, ...month, who.userId)
     return {
-      from, mine: used(sum, jobs?.n),
+      from, mine: used(sum, jobs?.n), marks: await countMarks(q, who.orgId, who.userId, from),
       models: models.map((m) => ({ name: m.model ?? m.modelId, inside: m.inside, calls: Number(m.calls), cost: Number(m.unknown) > 0 ? null : Number(m.micros) / RUPEE })),
       firm: (await isAdmin(q, who)) ? await firmUse(q, who.orgId, month) : null,
     }
@@ -45,5 +47,5 @@ async function firmUse(q: Query, orgId: string, month: readonly [string, string]
   const [limit] = await q<{ limitMicros: bigint }>(`SELECT "limitMicros" FROM "CoworkerBudget" WHERE "organizationId" = $1 AND "scope" = 'firm' AND "target" = '*'`, orgId)
   const each = people.map((p) => ({ ...used(p, p.jobs), name: p.name ?? 'Someone who left' }))
   const add = (k: keyof Used): number => each.reduce((n, p) => n + p[k], 0)
-  return { people: each, limit: limit ? Number(limit.limitMicros) / RUPEE : null, all: { jobs: add('jobs'), calls: add('calls'), wordsIn: add('wordsIn'), wordsOut: add('wordsOut'), cost: add('cost'), unknown: add('unknown') } }
+  return { people: each, marks: await countMarks(q, orgId, null, new Date(month[1])), limit: limit ? Number(limit.limitMicros) / RUPEE : null, all: { jobs: add('jobs'), calls: add('calls'), wordsIn: add('wordsIn'), wordsOut: add('wordsOut'), cost: add('cost'), unknown: add('unknown') } }
 }

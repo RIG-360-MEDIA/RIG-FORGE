@@ -224,3 +224,21 @@ details[open] > .entry svg { transform: rotate(90deg); }
 .canvas { position: relative; display: inline-block; cursor: crosshair; border-radius: 12px; }
 .onPicture { position: absolute; margin: 0; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--mine-ink); }
 .notes { max-height: 42%; overflow-y: auto; padding: 14px 20px 18px; border-top: 1px solid var(--line); }
+
+/* Small things that stand beside an answer or in a question. */
+.near { margin-left: 2px; }
+.aloud[aria-pressed='true'] { color: var(--ink); background: var(--bubble); }
+.aloud[aria-pressed='true'] svg { fill: currentColor; }
+.point { flex: none; width: 5px; height: 5px; margin: 0.6em 7px 0 8px; border-radius: 99px; background: var(--faint); }
+.peek { display: block; max-width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--field); text-align: left; transition: border-color 0.15s; }
+.peek:hover { border-color: var(--ring); }
+.peek img { margin: 0 auto; }
+/* What fills the model: one colour, from strong to light, so it reads without colour too. The numbers stand beside it. */
+.bar { display: flex; gap: 2px; height: 12px; margin-top: 14px; overflow: hidden; border-radius: 99px; }
+.bar span { min-width: 3px; }
+.dot { flex: none; align-self: center; width: 10px; height: 10px; border-radius: 99px; }
+.bar [data-part='rules'], .dot[data-part='rules'] { background: color-mix(in srgb, var(--ink) 92%, transparent); }
+.bar [data-part='tools'], .dot[data-part='tools'] { background: color-mix(in srgb, var(--ink) 68%, transparent); }
+.bar [data-part='memory'], .dot[data-part='memory'] { background: color-mix(in srgb, var(--ink) 48%, transparent); }
+.bar [data-part='talk'], .dot[data-part='talk'] { background: color-mix(in srgb, var(--ink) 31%, transparent); }
+.bar [data-part='results'], .dot[data-part='results'] { background: color-mix(in srgb, var(--ink) 17%, transparent); }

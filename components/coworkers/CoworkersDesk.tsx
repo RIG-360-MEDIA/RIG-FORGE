@@ -23,6 +23,7 @@ import Skills from './Skills'
 import Stopped from './Stopped'
 import Talk from './Talk'
 import WaitCard from './WaitCard'
+import Welcome from './Welcome'
 
 const REFRESH_MS = 2000
 /** In another tab it only has to know when to call the person. */
@@ -87,7 +88,8 @@ export default function CoworkersDesk() {
   }, [chosen])
   const loadChoices = useCallback(() => api<Choices>('choices').then(setChoices).catch(() => {}), [])
 
-  useEffect(() => { void loadChoices() }, [loadChoices])
+  // Again each time the first page comes back: a step of the first visit may be done by now.
+  useEffect(() => { if (!chosen) void loadChoices() }, [chosen, loadChoices])
   // The bell in Forge links straight to a job.
   useEffect(() => {
     const at = new URLSearchParams(window.location.search)
@@ -168,6 +170,7 @@ export default function CoworkersDesk() {
                   </ul>
                 </div>
               )}
+              {choices?.welcome && <Welcome welcome={choices.welcome} onTry={(text) => { setMate(choices.coworkers[0]?.id ?? ''); setIdea({ text }) }} onChanged={loadChoices} />}
               {choices?.models.length === 0 && <p className="text-center text-sm">No AI model is available yet. Ask your admin to turn one on.</p>}
             </div>
           )}

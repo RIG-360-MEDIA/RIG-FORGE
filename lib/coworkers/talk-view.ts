@@ -7,6 +7,9 @@ import type { MessageView } from './desk'
 import { tidyReply } from './repair'
 import { FINISH, isRecord, toModelName } from './words'
 
+/** What was found stands above the question it leads to, however short it is. */
+const QUESTION = toModelName('person.ask')
+
 const MOST = 300
 interface Beside { requestKey: string; text: string; names: string[] | null; at: Date }
 /** Only says what comes next, with no figure and no question in it. Such lines stand with the steps, so the talk stays short. */
@@ -23,7 +26,7 @@ export async function besideCalls(q: Query, orgId: string, jobId: string): Promi
   const again = new Set(rows.filter((r) => r.requestKey.endsWith('b')).map((r) => r.requestKey.slice(0, -1)))
   return rows.reverse().filter((r) => !again.has(r.requestKey) && !r.names?.includes(toModelName(FINISH))).flatMap((r): MessageView[] => {
     const text = tidyReply({ text: r.text, toolCalls: [], finish: 'stop', tokensIn: 0, tokensOut: 0 }, r.names ?? [], []).text.trim()
-    return text === '' ? [] : [{ id: `beside:${r.requestKey}`, role: 'coworker', text, at: r.at, read: true, beside: isAside(text), by: null, canTakeBack: false }]
+    return text === '' ? [] : [{ id: `beside:${r.requestKey}`, role: 'coworker', text, at: r.at, read: true, beside: isAside(text) && !r.names?.includes(QUESTION), by: null, canTakeBack: false }]
   })
 }
 

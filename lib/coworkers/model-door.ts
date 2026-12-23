@@ -8,6 +8,7 @@ import { z } from 'zod'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
+import { fillOf } from './fill'
 import { JOB_FAMILY, lockJob, type JobRow } from './gate'
 import { LABELS, modelMayRead } from './labels'
 import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
@@ -261,9 +262,9 @@ export class ModelDoor {
         c.orgId, job.id, requestKey, model.id,
       )
       await q(
-        `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reservedMicros","createdAt")
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz)`,
-        callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
+        `INSERT INTO "CoworkerModelCall" ("id","organizationId","jobId","userId","requestKey","requestHash","modelId","status","reservedMicros","createdAt","fill")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz,$10::jsonb)`,
+        callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(), JSON.stringify(fillOf(ask)),
       )
       await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : strong ? ', the stronger one' : ''}`, contentHash: requestHash }, now)
       return { callId, maxOutput, model, job, nearLimit: money.near, strong }

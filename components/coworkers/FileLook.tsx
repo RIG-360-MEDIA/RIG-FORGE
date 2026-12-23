@@ -12,10 +12,10 @@ import css from './coworkers.module.css'
 import { linkTo, sizeOf } from './FileCard'
 import MarkList from './MarkList'
 import { columnName, type Mark, MOST_MARKS, type Place, roundOf, written } from './marks'
+import { isPicture, usePicture } from './usePicture'
 
 const AGAIN_MS = 800
 const TRIES = 75
-const PICTURE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg' }
 
 /** While marking: the marks so far, and what to do with a new place. Null when only looking. */
 type Marking = { marks: readonly Mark[]; onPlace: (p: Place) => void } | null
@@ -45,26 +45,12 @@ function useLook(id: string): { look: Sent<Look> | null; error: string | null } 
   return { look, error }
 }
 
-/** The bytes come as a download, so the page gives the picture its own short-lived address. Nothing in it can run. */
 function Picture({ look, marking }: { look: Sent<Look>; marking: Marking }) {
-  const [src, setSrc] = useState<string | null>(null)
-  const [bad, setBad] = useState(false)
-  useEffect(() => {
-    let made: string | null = null
-    let over = false
-    void fetch(linkTo(look.id), { credentials: 'include' }).then(async (r) => {
-      if (!r.ok) throw new Error('no file')
-      const blob = new Blob([await r.arrayBuffer()], { type: PICTURE[look.type] })
-      if (over) return
-      made = URL.createObjectURL(blob)
-      setSrc(made)
-    }).catch(() => setBad(true))
-    return () => { over = true; if (made) URL.revokeObjectURL(made) }
-  }, [look.id, look.type])
+  const { src, bad, onBad } = usePicture(look.id, look.type)
   if (bad) return <p role="alert">This picture could not be shown.</p>
   if (!src) return <p role="status">Opening</p>
   // eslint-disable-next-line @next/next/no-img-element -- a private picture from memory; the image service must not see it
-  const img = <img src={src} alt={look.name} className={cn('max-w-full rounded-xl object-contain', marking ? 'max-h-[50dvh]' : 'mx-auto max-h-[70dvh]')} onError={() => setBad(true)} />
+  const img = <img src={src} alt={look.name} className={cn('max-w-full rounded-xl object-contain', marking ? 'max-h-[50dvh]' : 'mx-auto max-h-[70dvh]')} onError={onBad} />
   if (!marking) return img
   const place = (e: MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -111,7 +97,7 @@ function Lines({ text, marking }: { text: string; marking: NonNullable<Marking> 
 }
 
 function Inside({ look, marking }: { look: Sent<Look>; marking: Marking }) {
-  if (PICTURE[look.type]) return <Picture look={look} marking={marking} />
+  if (isPicture(look.type)) return <Picture look={look} marking={marking} />
   if (look.sheets) return <Table sheets={look.sheets} marking={marking} />
   if (look.text) {
     return (

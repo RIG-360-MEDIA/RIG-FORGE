@@ -27,7 +27,7 @@ export default function WaitCard({ card, onJob, nameOf, onDone, ...more }: WaitC
         <p className="mb-2 text-[13px] text-[color:var(--soft)]">{card.colleague ? <>{card.colleague}&apos;s job: <Plain text={card.goal} /></> : <button type="button" className={cn(css.text, 'max-w-full truncate text-left')} onClick={() => onJob(card.jobId)}>{card.goal}</button>}</p>
       )}
       {card.kind === 'yes' && <YesCard card={card} onDone={onDone} {...more} />}
-      {card.kind === 'question' && <QuestionCard card={card} onDone={onDone} />}
+      {card.kind === 'question' && <QuestionCard card={card} onDone={onDone} onFile={more.onFile} />}
       {card.kind === 'help' && <HelpCard card={card} onDone={onDone} />}
       {card.kind === 'plan' && <PlanCard card={card} nameOf={nameOf} onDone={onDone} />}
       {card.task && card.kind === 'yes' && <p className="mt-3 text-xs text-[color:var(--faint)]">{card.coworker} was asked to: <Plain text={card.task} /></p>}

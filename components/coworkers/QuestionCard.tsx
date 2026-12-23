@@ -5,25 +5,26 @@ import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { api, type Waiting } from './api'
+import { api, type JobFile, type Waiting } from './api'
 import { Plain, useAct, useReady } from './bits'
 import css from './coworkers.module.css'
+import Preview from './Preview'
 
-interface Choice { choice: string; means: string; best: boolean }
-interface Asked { question: string; choices: Choice[] }
+interface Choice { choice: string; means: string; best: boolean; show: string }
+interface Asked { question: string; show: string; choices: Choice[] }
 const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 const words = (v: unknown): string => (typeof v === 'string' ? v : '')
 /** Plain words, or the words with what follows from them. */
-const choiceOf = (c: unknown): Choice => (typeof c === 'string' ? { choice: c, means: '', best: false } : { choice: words(record(c).choice), means: words(record(c).means), best: record(c).best === true })
+const choiceOf = (c: unknown): Choice => (typeof c === 'string' ? { choice: c, means: '', best: false, show: '' } : { choice: words(record(c).choice), means: words(record(c).means), best: record(c).best === true, show: words(record(c).show) })
 const asked = (details: unknown): Asked[] => {
   const q = record(details).questions
-  return Array.isArray(q) ? q.map(record).map((x) => ({ question: words(x.question), choices: Array.isArray(x.choices) ? x.choices.map(choiceOf).filter((c) => c.choice !== '') : [] })) : []
+  return Array.isArray(q) ? q.map(record).map((x) => ({ question: words(x.question), show: words(x.show), choices: Array.isArray(x.choices) ? x.choices.map(choiceOf).filter((c) => c.choice !== '') : [] })) : []
 }
 
 interface CardProps { card: Waiting; onDone: () => void }
 
 /** A question with likely answers. One tap answers a single one. An answer never allows anything to be sent. */
-export default function QuestionCard({ card, onDone }: CardProps) {
+export default function QuestionCard({ card, onDone, onFile }: CardProps & { onFile: (f: JobFile) => void }) {
   const questions = asked(card.details)
   const why = words(record(card.details).why)
   const [given, setGiven] = useState<string[]>(() => questions.map(() => ''))
@@ -40,12 +41,16 @@ export default function QuestionCard({ card, onDone }: CardProps) {
         <fieldset key={i} className={cn(i > 0 && 'mt-5')} disabled={off}>
           <legend className="font-semibold"><Plain text={q.question} /></legend>
           {i === 0 && why && <p className="mt-0.5 text-[13px] text-[color:var(--soft)]"><Plain text={why} /></p>}
+          {q.show && <div className="mt-2.5"><Preview shows={card.shows} show={q.show} onFile={onFile} /></div>}
           {q.choices.length > 0 && (
             <div className="mt-3 flex flex-col gap-1.5">
-              {q.choices.map(({ choice, means, best }) => (
-                <button key={choice} type="button" className={css.choice} aria-pressed={given[i] === choice} onClick={() => (one ? send([choice]) : put(i, choice))}>
-                  <span className="min-w-0 flex-1 break-words"><Plain text={choice} />{means && <span className="block text-[13px] text-[color:var(--soft)]"><Plain text={means} /></span>}</span>{best && <span className="text-xs text-[color:var(--faint)]">Recommended</span>}
-                </button>
+              {q.choices.map(({ choice, means, best, show }) => (
+                <div key={choice}>
+                  {show && <div className="pb-1.5 pt-1"><Preview shows={card.shows} show={show} onFile={onFile} /></div>}
+                  <button type="button" className={css.choice} aria-pressed={given[i] === choice} onClick={() => (one ? send([choice]) : put(i, choice))}>
+                    <span className="min-w-0 flex-1 break-words"><Plain text={choice} />{means && <span className="block text-[13px] text-[color:var(--soft)]"><Plain text={means} /></span>}</span>{best && <span className="text-xs text-[color:var(--faint)]">Recommended</span>}
+                  </button>
+                </div>
               ))}
             </div>
           )}

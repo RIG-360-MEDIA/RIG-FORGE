@@ -3,6 +3,7 @@ import { Mates } from '@/lib/coworkers/mates'
 import { Notes } from '@/lib/coworkers/notes'
 import { COWORKERS } from '@/lib/coworkers/people'
 import { route } from '@/lib/coworkers/web'
+import { welcomeOf } from '@/lib/coworkers/welcome'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,4 +16,5 @@ export const GET = route(async (c) => ({
   me: c.who.userId,
   notices: await c.db.tx((q) => noticesOf(q, c.who.orgId, c.who.userId)),
   devices: await c.passkeys.list(c.who),
+  welcome: await c.db.tx((q) => welcomeOf(q, c.who, c.canConnect)),
 }))
