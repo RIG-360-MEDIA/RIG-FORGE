@@ -41,6 +41,8 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
 
   const { user } = useAuthStore()
   const [input, setInput] = useState('')
+  /** What is being looked at now; sent only while the new chat engine answers (FORGE_DOOR). */
+  const [step, setStep] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll to bottom when messages change
@@ -56,6 +58,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
     if (override === undefined) setInput('')
     appendUser(content)
     setSending(true)
+    setStep('')
     setError(null)
 
     // Create the assistant message up front so we can stream into it
@@ -110,6 +113,9 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
               if (!conversationId) setConversationId(frame.conversationId)
             } else if (frame.type === 'text' && typeof frame.delta === 'string') {
               appendDelta(assistantId, frame.delta)
+            } else if (frame.type === 'progress' && Array.isArray(frame.steps)) {
+              const last: unknown = frame.steps[frame.steps.length - 1]
+              setStep(typeof last === 'string' ? last : '')
             } else if (frame.type === 'done') {
               finalMeta = frame
             } else if (frame.type === 'error' && typeof frame.error === 'string') {
@@ -220,7 +226,7 @@ export default function ForgieChat({ showClose = false, onClose }: ForgieChatPro
               ))
             )}
 
-            {isSending && <TypingIndicator />}
+            {isSending && <TypingIndicator step={step} />}
 
             {error && (
               <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg p-3">
@@ -293,12 +299,13 @@ function ExampleChip({ text }: { text: string }) {
   )
 }
 
-function TypingIndicator() {
+function TypingIndicator({ step }: { step: string }) {
   return (
     <div className="flex items-center gap-1.5 px-4 py-2">
       <span className="w-2 h-2 rounded-full bg-[#646464] animate-bounce" style={{ animationDelay: '0ms' }} />
       <span className="w-2 h-2 rounded-full bg-[#646464] animate-bounce" style={{ animationDelay: '150ms' }} />
       <span className="w-2 h-2 rounded-full bg-[#646464] animate-bounce" style={{ animationDelay: '300ms' }} />
+      {step && <span className="ml-1.5 min-w-0 truncate text-xs text-[#646464]">Looking up: {step}</span>}
     </div>
   )
 }

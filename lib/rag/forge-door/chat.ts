@@ -1,0 +1,95 @@
+/**
+ * One chat question for the new engine. Null means "answer it as always": the
+ * switch is off, it is no question about rules or papers, the door is in
+ * trouble, or its library does not hold the state yet. An honest "not found"
+ * for a state it holds is an answer, and so is "a part of me is not working".
+ */
+import type { QueryOutcome } from '@/lib/rag/query-log'
+import type { RagSource } from '@/lib/rag/answer'
+
+import type { Door } from './client'
+import type { DoorAccess } from './config'
+import { formatReply, type FormatOptions } from './format'
+import { readerFor } from './readers'
+import type { DoorReply } from './reply'
+import { callOf, callOfBroken, planFor, type StoredCall, type StoredTurn } from './talk'
+import { askAndWait, type WaitOptions } from './wait'
+
+export interface ChatQuestion {
+  organizationId: string
+  /** The one who asks, and the only one who sees the answer. Never an external (client) account. */
+  user: { id: string }
+  conversationId: string
+  question: string
+  format?: FormatOptions
+  onSteps?: (steps: string[]) => void
+}
+
+export interface DoorAnswer {
+  text: string
+  outcome: QueryOutcome
+  source: RagSource
+  provider: 'door'
+  /** Starts with "nas" when text of office files may be in it: later turns then stay on our own model (lib/llm/egress.ts). */
+  model: 'forge-door' | 'nas-forge-door'
+  latencyMs: number
+  toolCalls: StoredCall[]
+}
+
+export interface ChatDeps {
+  access: (organizationId: string) => DoorAccess | null
+  open: (access: DoorAccess) => Door
+  /** The last messages of the conversation, newest first; the first one is the question itself. */
+  recent: (conversationId: string) => Promise<StoredTurn[]>
+  clock?: Pick<WaitOptions, 'now' | 'sleep'>
+}
+
+const LONGEST_QUESTION = 4000 // the door refuses more
+/** Never worded like "not found": nobody knows yet whether it is in the papers. */
+export const NOT_WORKING = 'Something is not working right now, so I could not look this up. Please try again in a few minutes.'
+const OUTCOME: Record<'answered' | 'ask' | 'not_found', QueryOutcome> = { answered: 'answered', ask: 'clarify', not_found: 'not_found' }
+
+function onlyOfficialPapers(reply: DoorReply): boolean {
+  const sources = reply.parts.flatMap((p) => p.source.origin === 'sum' ? p.based_on : [p.source, ...p.based_on])
+  return sources.length > 0 && sources.every((s) => s.origin === 'law')
+}
+
+/** Says why the present search answers instead. Never a word of the question. */
+function goBack(why: string): null {
+  console.warn(`[forge-door] answered by the present search: ${why}`)
+  return null
+}
+
+export async function askDoor(q: ChatQuestion, deps: ChatDeps): Promise<DoorAnswer | null> {
+  const access = deps.access(q.organizationId)
+  if (!access || q.question.length > LONGEST_QUESTION) return null
+  const now = deps.clock?.now ?? Date.now
+  const started = now()
+  try {
+    const plan = planFor(q.question, (await deps.recent(q.conversationId)).slice(1))
+    if (!plan) return null
+    const got = await askAndWait(
+      deps.open(access),
+      { readers: [readerFor(q.user)], question: q.question, before: plan.before, ...(plan.place ? { place: plan.place } : {}) },
+      { ...deps.clock, onSteps: q.onSteps },
+    )
+    const always = { source: plan.source, provider: 'door' as const, latencyMs: now() - started }
+    if (got.kind === 'broken') {
+      console.warn('[forge-door] a part of the engine was down; the person was told to try again')
+      return { ...always, text: NOT_WORKING, outcome: 'unavailable', model: 'forge-door', toolCalls: [callOfBroken(plan)] }
+    }
+    if (got.kind !== 'done') return goBack(`${got.kind}${got.code ? ` (${got.code})` : ''}`)
+    const { reply } = got
+    if (!reply.held) return goBack('the library does not hold this state yet')
+    if (reply.status === 'no_model') return goBack('its answer writer is away')
+    return {
+      ...always,
+      text: formatReply(reply, q.format),
+      outcome: OUTCOME[reply.status],
+      model: onlyOfficialPapers(reply) ? 'forge-door' : 'nas-forge-door',
+      toolCalls: [callOf(plan, reply)],
+    }
+  } catch (e) {
+    return goBack(e instanceof Error ? e.name : 'unknown error') // the message could hold words of the question
+  }
+}

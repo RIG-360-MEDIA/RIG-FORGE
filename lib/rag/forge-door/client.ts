@@ -1,0 +1,118 @@
+/**
+ * Calls the door: start a question, look how far it is, open a page, say if an
+ * answer was good. Never throws and never logs; every trouble comes back as
+ * one of four kinds, so the caller can decide what to do.
+ */
+import { accessHeaders } from '@/lib/nas/client'
+
+import type { DoorAccess } from './config'
+import type { DoorReader } from './readers'
+import { parseReply, parseState, parseTicket, type DoorPlace, type DoorReply, type PageOrigin } from './reply'
+import { signedHeaders } from './sign'
+
+export type DoorFetch = (url: string, init?: RequestInit) => Promise<Response>
+
+/** unreachable: nobody answered. refused: not let in. busy: too much to do. failed: anything else. */
+export interface DoorTrouble {
+  kind: 'unreachable' | 'refused' | 'busy' | 'failed'
+  code?: number
+}
+
+/** A part of the engine was down while it looked. It says so itself; this must never read as "not found". */
+export interface Broken { kind: 'broken' }
+
+export interface Spoken { question: string; answer: string }
+
+export interface DoorQuestion {
+  /** Everyone who will see the answer; the first one asks. */
+  readers: DoorReader[]
+  question: string
+  before: Spoken[]
+  place?: DoorPlace
+}
+
+export interface PageAsk { readers: DoorReader[]; origin: PageOrigin; piece: number; page?: number }
+export interface MarkGiven { reader: DoorReader; answer: number; good: boolean; why?: string }
+
+export type StartResult = { kind: 'started'; ticket: string } | DoorTrouble
+/** lost: the door does not know this ticket (any more), for example after a restart. */
+export type LookResult = { kind: 'waiting'; steps: string[] } | { kind: 'done'; reply: DoorReply } | { kind: 'lost' } | Broken | DoorTrouble
+export type PageResult = { kind: 'page'; picture: ReadableStream<Uint8Array> } | { kind: 'missing' } | DoorTrouble
+export type MarkResult = { kind: 'kept' } | DoorTrouble
+
+export interface Door {
+  start(question: DoorQuestion): Promise<StartResult>
+  look(user: string, ticket: string): Promise<LookResult>
+  page(ask: PageAsk): Promise<PageResult>
+  mark(given: MarkGiven): Promise<MarkResult>
+}
+
+// Longest wait for one call. A page may have to be drawn first; the connector gives up after 90 s.
+const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, mark: 15_000 } as const
+const FAILED: DoorTrouble = { kind: 'failed' }
+
+function troubleOf(code: number): DoorTrouble {
+  // 3xx: the tunnel sends somebody without access to a login page.
+  if (code === 401 || code === 403 || (code >= 300 && code < 400)) return { kind: 'refused', code }
+  if (code === 429) return { kind: 'busy', code }
+  // 52x and 530: the tunnel is up, the office box behind it is not.
+  if ([502, 503, 504, 530].includes(code) || (code >= 520 && code < 530)) return { kind: 'unreachable', code }
+  return { kind: 'failed', code }
+}
+
+async function bodyOf(res: Response): Promise<unknown> {
+  try { return await res.json() } catch { return null }
+}
+
+export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
+  async function send(what: keyof typeof LIMIT_MS, given: unknown): Promise<Response | DoorTrouble> {
+    const path = `/v1/${what}`
+    const body = JSON.stringify(given)
+    try {
+      const res = await fetchFn(`${access.base}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...accessHeaders(), ...signedHeaders(access.key, access.firm, path, body) },
+        body,
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(LIMIT_MS[what]),
+      })
+      return res.ok ? res : troubleOf(res.status)
+    } catch {
+      return { kind: 'unreachable' }
+    }
+  }
+  const isResponse = (r: Response | DoorTrouble): r is Response => !('kind' in r)
+
+  return {
+    async start(question) {
+      const res = await send('start', question)
+      if (!isResponse(res)) return res
+      const ticket = parseTicket(await bodyOf(res))
+      return ticket ? { kind: 'started', ticket } : FAILED
+    },
+
+    async look(user, ticket) {
+      const res = await send('look', { user, ticket })
+      if (!isResponse(res)) return res.code === 404 ? { kind: 'lost' } : res
+      const state = parseState(await bodyOf(res))
+      if (!state) return FAILED
+      if (state.state === 'failed') return state.code === 'broken' ? { kind: 'broken' } : typeof state.code === 'number' ? troubleOf(state.code) : FAILED
+      if (state.state !== 'done') return { kind: 'waiting', steps: state.steps }
+      const reply = parseReply(state.reply)
+      return reply ? { kind: 'done', reply } : FAILED
+    },
+
+    async page(ask) {
+      const res = await send('page', ask)
+      if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
+      if (!res.body || !res.headers.get('content-type')?.startsWith('image/png')) return FAILED
+      return { kind: 'page', picture: res.body }
+    },
+
+    async mark(given) {
+      const res = await send('mark', given)
+      return isResponse(res) ? { kind: 'kept' } : res
+    },
+  }
+}

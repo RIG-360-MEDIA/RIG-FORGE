@@ -9,6 +9,7 @@
  *
  *   {"type":"start","conversationId":"..."}            // first, always
  *   {"type":"text","delta":"..."}                       // token chunks
+ *   {"type":"progress","steps":["..."]}                 // only with FORGE_DOOR on: what is looked at now
  *   {"type":"done","provider":"...","model":"...",     // terminal,
  *      "pendingActions":[...],"latencyMs":N, ...}        //   with metadata
  *
@@ -59,6 +60,7 @@ import { planDocumentQuery, previousSearchFrom, type DocumentToolArgs } from '@/
 import { clarifyScope } from '@/lib/assistant/clarify-v2/slots'
 import { logRagQuery, type QueryOutcome } from '@/lib/rag/query-log'
 import { retrievalOnlyAnswer } from '@/lib/rag/retrieval-only'
+import { answerThroughDoor } from '@/lib/rag/forge-door'
 
 const MAX_HISTORY_MESSAGES = 10
 
@@ -189,6 +191,20 @@ function buildResponseStream(args: BuildArgs): ReadableStream<Uint8Array> {
         const priorCount = await prisma.assistantMessage.count({
           where: { conversationId: args.conversationId, role: { in: ['USER', 'ASSISTANT'] } },
         })
+
+        // ── The new chat engine (FORGE_DOOR, off by default) ───────────────
+        // Null: switched off, no document question, or the engine cannot
+        // answer it; everything below then runs as always. Stored before it is
+        // sent: it can take minutes, and the person may have left the chat.
+        const viaDoor = await answerThroughDoor({ userId: args.user.id, conversationId: args.conversationId, question: args.content, write: (frame) => write(controller, frame) })
+        if (viaDoor) {
+          await persistAssistant(args.conversationId, viaDoor.text, viaDoor.saved)
+          await maybeAutoTitle(args.conversationId, args.content, priorCount)
+          write(controller, { type: 'text', delta: viaDoor.text })
+          write(controller, viaDoor.done)
+          controller.close()
+          return
+        }
 
         // ── Answers from the bylaws and NAS documents (pre-cache) ──────────
         // Questions about the bylaws or what a document says: search the index

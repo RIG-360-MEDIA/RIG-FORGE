@@ -163,12 +163,17 @@ export interface PlanInput {
   v2?: Pick<PlanV2Context, 'registryStates' | 'probeStates'>
 }
 
+/** Which index this message belongs to, if any, and whether it goes on from the document answer before it. */
+export function documentRoute(content: string, previous: PreviousSearch | null, available: RagAvailability): { source: RagSource | null; followUp: boolean } {
+  const source = ragSourceFor(content, available)
+  const followUp = previous !== null && available[previous.source] && (isFollowUp(content) || continuesBylaws(content, previous))
+  return { source: source ?? (followUp ? previous!.source : null), followUp }
+}
+
 /** How this message is answered from the documents, if at all. */
 export async function planDocumentQuery(input: PlanInput): Promise<DocumentQueryPlan> {
   const { content, previous, available } = input
-  let source = ragSourceFor(content, available)
-  const followUp = previous !== null && available[previous.source] && (isFollowUp(content) || continuesBylaws(content, previous))
-  if (!source && followUp) source = previous!.source
+  const { source, followUp } = documentRoute(content, previous, available)
   if (!source) return { kind: 'none' }
   const continuing = followUp && previous!.source === source
   const merged = searchQueryFor(source, content, continuing ? previous!.query : null)
