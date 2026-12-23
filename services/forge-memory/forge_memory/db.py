@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
 import psycopg
 from psycopg import sql
 
 from . import secrets_store
-from .config import Settings, check_name
+from .config import DATABASE_NAME, Settings, check_name
 
 # Group roles are shared by all databases on a server and can never log in.
 GROUPS = ("chat", "loader", "worker", "tester", "checker", "app", "ai", "counter")
@@ -22,6 +24,20 @@ def admin(settings: Settings, database: str = "postgres", *, autocommit: bool = 
         autocommit=autocommit,
         application_name="forge-runner",
     )
+
+
+def all_databases(settings: Settings, *, wait: float = 0) -> list[str]:
+    """Every Forge database on the server. wait: seconds to give a server that is still starting."""
+    until = time.monotonic() + wait
+    while True:
+        try:
+            with admin(settings, autocommit=True) as con:
+                names = [row[0] for row in con.execute("SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname")]
+            return [name for name in names if DATABASE_NAME.match(name)]
+        except psycopg.OperationalError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(1)
 
 
 def login_name(database: str, group: str) -> str:

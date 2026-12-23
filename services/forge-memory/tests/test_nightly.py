@@ -52,3 +52,25 @@ def test_every_forge_database_is_looked_at_and_one_without_a_search_copy_is_repo
     pytest.importorskip("qdrant_client")
     with pytest.raises(NotFine, match="no search copy is live"):
         nightly.compare_live(x.settings, y.database)
+
+
+def test_the_keys_of_every_database_are_loaded_with_one_command(x, monkeypatch, capsys):
+    """After a crash the key tables are empty. One command at the start of the server must open every door again."""
+    from forge_memory import __main__ as command
+    from forge_memory.db import admin
+
+    monkeypatch.setattr(command.Settings, "from_env", staticmethod(lambda: x.settings))
+    monkeypatch.setattr(command, "all_databases", lambda settings, wait=0: [x.database])
+    with admin(x.settings, x.database) as con:
+        con.execute("DELETE FROM pass_key")
+    with pytest.raises(Exception, match="signing key is not loaded"):
+        x.make_pass("user:1")
+    assert command.main(["keys", "--all"]) == 0
+    assert x.make_pass("user:1").startswith("user:1|")
+
+
+def test_a_command_without_a_database_does_nothing(x):
+    from forge_memory import __main__ as command
+
+    with pytest.raises(SystemExit):
+        command.main(["keys"])

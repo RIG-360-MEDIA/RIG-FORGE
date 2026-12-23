@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import backup, keys, migrate, secrets_store
 from .config import Settings
+from .db import all_databases
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,7 +21,9 @@ def main(argv: list[str] | None = None) -> int:
         ("door-key", "make the key the app signs its requests with; it stays in its file and is never shown"),
     ):
         command = commands.add_parser(name, help=help_text)
-        command.add_argument("databases", nargs="+")
+        command.add_argument("databases", nargs="*")
+        command.add_argument("--all", action="store_true", help="every Forge database on this server")
+        command.add_argument("--wait", type=float, default=0, help="seconds to wait for a server that is still starting")
     command = commands.add_parser("backup", help="take a checked base copy and drop the ones that are too old")
     command.add_argument("--label", default="daily")
     command = commands.add_parser("restore", help="bring a base copy back as a second server on another port")
@@ -38,7 +41,9 @@ def main(argv: list[str] | None = None) -> int:
         backup.restore(settings, backup.Place.from_env(), args.copy, args.target, args.port)
         print("restored; now load its keys, and give it a search index of its own")
         return 0
-    for database in args.databases:
+    if not args.databases and not args.all:
+        parser.error("name a database, or say --all")
+    for database in args.databases or all_databases(settings, wait=args.wait):
         if args.command == "upgrade":
             done = migrate.upgrade(settings, database)
             print(f"{database}: {len(done)} steps done")

@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import backup
-from .config import DATABASE_NAME, Settings
-from .db import admin, login
+from .config import Settings
+from .db import all_databases, login
 from .index.compare import Report, compare
 
 Step = tuple[str, Callable[[], str]]
@@ -31,12 +31,6 @@ class Line:
 
 class NotFine(RuntimeError):
     """The part ran, and what it found needs a person or another round."""
-
-
-def all_databases(settings: Settings) -> list[str]:
-    with admin(settings, autocommit=True) as con:
-        names = [row[0] for row in con.execute("SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname")]
-    return [name for name in names if DATABASE_NAME.match(name)]
 
 
 def say(report: Report) -> str:

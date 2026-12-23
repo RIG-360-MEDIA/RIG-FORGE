@@ -1,0 +1,18 @@
+# User unit for the door the app talks to. One process on purpose: it remembers which signed requests were used.
+# It listens on this computer only; the way in from the app is a tunnel the owner sets up.
+[Unit]
+Description=Forge: the signed door for the app
+After=network.target
+
+[Service]
+EnvironmentFile=%h/forge-next/etc/forge.env
+WorkingDirectory=%h/forge-next/current/services/forge-memory
+ExecStart=%h/forge-next/bin/python -m uvicorn --factory forge_memory.door.app:from_env --host 127.0.0.1 --port 55470 --workers 1 --no-access-log
+PrivateDevices=yes
+Nice=5
+MemoryMax=8G
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
