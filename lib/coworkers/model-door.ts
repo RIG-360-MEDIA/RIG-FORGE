@@ -128,6 +128,9 @@ function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
   return (raw + BigInt(999)) / BigInt(1000)
 }
 
+const FAULTS: readonly string[] = ['model-failed', 'model-away']
+const MOST_SPARES = 3
+
 interface Admitted {
   callId: string
   maxOutput: number
@@ -159,13 +162,23 @@ export class ModelDoor {
     const first = await this.admit(t.claims, requestKey, parsed.data, null)
     if (!('callId' in first)) return first
     const answer = await this.run(first, parsed.data, kind, outer)
-    if (answer.ok || !['model-failed', 'model-away'].includes(answer.why) || !first.model.backupId) return answer
-    // M08: only a backup the list names, checked from the start like any other model.
-    const second = await this.admit(t.claims, requestKey, parsed.data, first.model)
-    if (!('callId' in second)) return answer
-    const moved = await this.run(second, parsed.data, kind, outer)
-    if (moved.ok) return { ...moved, movedFrom: first.model.id }
-    return moved.why === 'model-away' ? moved : answer
+    if (answer.ok || !FAULTS.includes(answer.why)) return answer
+    // M08: only spares the list names, one after the other, each checked from the start like any other model.
+    const tried = [first.model]
+    let away = answer.why === 'model-away'
+    while (tried.length <= MOST_SPARES) {
+      const last = tried.at(-1)!
+      if (!last.backupId || tried.some((m) => m.id === last.backupId)) break
+      const spare = await this.admit(t.claims, requestKey, parsed.data, last)
+      if (!('callId' in spare)) break
+      const moved = await this.run(spare, parsed.data, kind, outer)
+      if (moved.ok) return { ...moved, movedFrom: first.model.id }
+      if (!FAULTS.includes(moved.why)) return moved.why === 'job-not-active' ? moved : answer
+      away ||= moved.why === 'model-away'
+      tried.push(spare.model)
+    }
+    // One of them may be back in a minute: then the job waits instead of failing.
+    return away ? no('model-away') : answer
   }
 
   /** Null when there is no stronger model for this, or it did not answer: then the job's own model does it, as always. */

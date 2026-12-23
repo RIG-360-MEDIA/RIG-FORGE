@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 
 import { openAiStyleCaller } from '../../../lib/coworkers/model-client'
-import { ModelDoor, mostTokens, type DoorAnswer, type ModelCaller, type ModelRow } from '../../../lib/coworkers/model-door'
+import { ModelDoor, ModelFault, mostTokens, type DoorAnswer, type ModelCaller, type ModelRow } from '../../../lib/coworkers/model-door'
 import { FairQueue } from '../../../lib/coworkers/queue'
 import { issueTicket, type TicketSubject } from '../../../lib/coworkers/ticket'
 import { freshDatabase, keys, setup, skip, type Setup, type TestDb } from './harness'
@@ -331,4 +331,30 @@ test('the stronger model: only when asked for, only when the person allowed one,
   assert.equal(why(await w.ask(small, 'k', 'long '.repeat(3000), strong)), 'ok:qwen', 'too long for that one only')
   await w.budget('job', 1)
   assert.equal(why(await w.ask(await job('strong'), 'k', 'hi', strong)), 'ok:qwen', 'no money for it: the own, free model goes on')
+})
+
+test('up to three spare models in a row; the rules hold for each; one that is only away makes the job wait', { skip }, async () => {
+  const away = new Set<string>()
+  const w = await world({ mode: (m) => { if (away.has(m.id)) throw new ModelFault('away', 'down'); return m.id.startsWith('ok') ? 'ok' : 'fail' } })
+  const chain = async (...ids: string[]): Promise<void> => { for (const [i, id] of ids.entries()) await w.add(id, { workAllowed: true, paidNoTraining: true, backupId: ids[i + 1] ?? null }) }
+  await chain('a1', 'a2', 'a3', 'ok4')
+  const r = await w.ask(await w.job('a1'))
+  assert.deepEqual([why(r), r.ok && r.movedFrom], ['ok:ok4', 'a1'], 'the third spare')
+  await chain('b1', 'b2', 'b3', 'b4', 'ok5')
+  assert.equal(why(await w.ask(await w.job('b1'))), 'model-failed', 'a fourth spare is never asked')
+  assert.equal(w.got.filter((g) => g.model === 'ok5').length, 0)
+  await chain('c1', 'c2')
+  await t.q(`UPDATE "CoworkerModel" SET "backupId" = 'c1' WHERE "id" = 'c2' AND "organizationId" = $1`, w.org)
+  const before = w.got.length
+  assert.equal(why(await w.ask(await w.job('c1'))), 'model-failed', 'a circle ends')
+  assert.equal(w.got.length - before, 2)
+  await chain('d1', 'd2', 'd3')
+  away.add('d2')
+  assert.equal(why(await w.ask(await w.job('d1'))), 'model-away', 'the middle one may come back')
+  // Private in the middle of the row: nothing leaves our machines after it.
+  await w.add('e1', { isPrivate: true, inMicros: 0, outMicros: 0, backupId: 'ok6' }, '*')
+  await w.add('ok6', { workAllowed: true, paidNoTraining: true })
+  await w.add('e0', { workAllowed: true, paidNoTraining: true, backupId: 'e1' })
+  assert.equal(why(await w.ask(await w.job('e0'))), 'model-failed')
+  assert.equal(w.got.filter((g) => g.model === 'ok6').length, 0)
 })
