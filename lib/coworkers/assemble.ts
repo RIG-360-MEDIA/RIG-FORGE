@@ -5,7 +5,7 @@ import type { ForgeDoor } from './forge'
 import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { CommandSender } from './link'
-import { ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
+import { AskChanged, ModelDoor, type ModelAsk, type ModelCaller, type ModelRow } from './model-door'
 import { Office } from './office'
 import { Notes } from './notes'
 import { bell } from './notify'
@@ -60,6 +60,8 @@ export interface WorkerParts {
   modelPlaces: number
   /** Turned on only for a model that passed the exam for it (see tests/coworkers-lab/second-look). */
   strictLook?: boolean
+  /** Which version of this program runs, kept with each job (see coworkers/worker/version.ts). */
+  version?: string
   onError: (part: string, error: unknown) => void
 }
 export interface Crew { registry: ToolRegistry; workers: Worker[]; run: () => Promise<void>; stop: () => void }
@@ -89,7 +91,7 @@ export function assemble(p: WorkerParts): Crew {
     if (!lines.has(machine)) lines.set(machine, new FairQueue(p.modelPlaces))
     return lines.get(machine)!
   }
-  const door = new ModelDoor({ db, keys, call: p.call, queueFor })
+  const door = new ModelDoor({ db, keys, call: p.call, queueFor, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, () => new Worker({
     db, gate, door, schedules, lookAtNew: () => lookAtNew(plugins, (x) => describePlugin(x, p.fetcher)), tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db) }, onError: p.onError,
     runner: new Runner({ db, gate, door, keys, notify: bell, coworker: async (orgId, id, userId) => { const c = await mates.find({ orgId, userId }, id); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),

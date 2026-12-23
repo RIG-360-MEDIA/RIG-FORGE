@@ -7,6 +7,7 @@ import path from 'node:path'
 import * as React from 'react'
 
 import { readSettings } from '../../lib/coworkers/worker-settings'
+import { programVersion } from './version'
 
 /** One line each, for the server's log. The kind of error only: messages can hold the content of a job. */
 const log = (what: string, more: Record<string, unknown> = {}): void => { process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), what, ...more })}\n`) }
@@ -25,7 +26,9 @@ async function main(): Promise<void> {
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
     import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'),
   ])
+  const version = programVersion()
   const crew = assemble({
+    version,
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
     call: openAiStyleCaller({ keyFor: async (ref) => s.modelKey(ref) }),
     // Our own search service may sit on an inside address; pages may not.
@@ -35,7 +38,7 @@ async function main(): Promise<void> {
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })
-  log('started', { firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null })
+  log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null })
   await crew.run()
   await prisma.$disconnect()
   log('stopped')

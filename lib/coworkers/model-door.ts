@@ -88,8 +88,20 @@ export interface DoorConfig {
   queueFor?: (model: ModelRow) => FairQueue | null
   now?: () => number
   timeoutMs?: number
-  /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. */
-  onDrift?: (jobId: string, requestKey: string) => void
+  /** Told when a second run asks a stored step in other words than the first, e.g. after an update of Forge. `fresh` is false when this change of the job is already in the record. */
+  onDrift?: (jobId: string, requestKey: string, fresh: boolean) => void
+  /** Which version of the coworkers program this is. Kept with each job it begins. */
+  version?: string
+}
+
+/** For the error log. The step only: the words of a job never go there. */
+export class AskChanged extends Error {
+  readonly code: string
+  constructor(step: string) {
+    super(`step ${step} is asked in other words than the first time`)
+    this.name = 'AskChanged'
+    this.code = step
+  }
 }
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
@@ -128,6 +140,8 @@ function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
   return (raw + BigInt(999)) / BigInt(1000)
 }
 
+type AskingJob = JobRow & { modelId?: string | null; engineVersion?: string | null }
+
 interface Admitted {
   callId: string
   maxOutput: number
@@ -165,7 +179,7 @@ export class ModelDoor {
   private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null): Promise<Admitted | DoorAnswer> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
-      const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null }) | null
+      const job = (await lockJob(q, c.orgId, c.jobId)) as AskingJob | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
       if (!ACTIVE.includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       const requestHash = sha256Hex(canonicalJson({ v: 1, ask: JSON.parse(JSON.stringify(ask)) }))
@@ -177,7 +191,7 @@ export class ModelDoor {
       )
       // Forge may have been updated while the job waited, so rules or tool texts read a little differently now. The step was
       // still answered: the job goes on from that answer instead of breaking.
-      if (seen && seen.requestHash !== requestHash) this.cfg.onDrift?.(job.id, requestKey)
+      if (seen && seen.requestHash !== requestHash) this.cfg.onDrift?.(job.id, requestKey, await this.noteChange(q, c, job, requestKey, requestHash, now))
       // "Too long" is kept like an answer: the engine shortened the talk because of it, and must do the same again.
       if (seen?.status === 'failed' && seen.reason === 'too-long') return no('too-long')
       if (seen?.status === 'done' && seen.answer) return { ok: true, reply: seen.answer, modelId: seen.modelId, nearLimit: false }
@@ -208,6 +222,7 @@ export class ModelDoor {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: money-limit (${money.scope})` }, now)
         return no('money-limit')
       }
+      if (this.cfg.version && !job.engineVersion) await q(`UPDATE "CoworkerJob" SET "engineVersion" = $3 WHERE "organizationId" = $1 AND "id" = $2 AND NOT EXISTS (SELECT 1 FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2)`, c.orgId, job.id, this.cfg.version)
       const callId = randomUUID()
       // A failed try of the same step is replaced, but what it may have cost stays counted.
       await q(
@@ -222,6 +237,18 @@ export class ModelDoor {
       await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : ''}`, contentHash: requestHash }, now)
       return { callId, maxOutput, model, job, nearLimit: money.near }
     })
+  }
+
+  /**
+   * One line in the record for each change of a job: every later step holds the changed one too, so they all differ.
+   * Returns false when the line is already there.
+   */
+  private async noteChange(q: Query, c: TicketClaims, job: AskingJob, step: string, hash: string, now: Date): Promise<boolean> {
+    const to = this.cfg.version ?? 'unknown'
+    const [known] = await q(`SELECT 1 AS x FROM "CoworkerRecord" WHERE "organizationId" = $1 AND "jobId" = $2 AND "event" = 'ask-changed' AND ("contentHash" = $3 OR "summary" LIKE '%to ' || $4) LIMIT 1`, c.orgId, job.id, hash, to)
+    if (known) return false
+    await appendRecord(q, { orgId: c.orgId, event: 'ask-changed', jobId: job.id, actorId: c.coworkerId, summary: `${step}: asked in other words than the first time, program ${job.engineVersion ?? 'unknown'} to ${to}`, contentHash: hash }, now)
+    return true
   }
 
   private async run(a: Admitted, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer> {

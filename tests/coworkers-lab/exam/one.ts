@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import path from 'node:path'
 
 import { Approvals } from '../../../lib/coworkers/approvals'
+import { programVersion } from '../../../coworkers/worker/version'
 import { assemble, type Crew } from '../../../lib/coworkers/assemble'
 import { say } from '../../../lib/coworkers/chat'
 import type { CoworkerDb, Query } from '../../../lib/coworkers/db'
@@ -53,14 +54,15 @@ export interface Sit {
 export interface Sat { pass: boolean; hard: string[]; problems: string[]; status: string; reason: string | null; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; ms: number; end: End; /** The program's own complaints. */ errors: string[]; /** Cards for something the person had already said. */ needless: string[] }
 
 export const examKeys: TicketKeys = { current: { kid: 'exam', secret: randomBytes(32) } }
-const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
 export const officeParts = { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }
 export const MODEL = 'exam'
+const VERSION = programVersion()
 const USER = { name: 'Asha', role: 'ADMIN' }
 const OVER = ['done', 'stopped', 'failed']
 
 /** The head as it is with helpers, or with their tools in its own hands. Put back after every job. */
-function dress(arm: Arm, toolsOf: readonly string[]): () => void {
+export function dress(arm: Arm, toolsOf: readonly string[]): () => void {
   const head = COWORKERS.find((c) => c.id === 'w01') as { -readonly [K in keyof Coworker]: Coworker[K] }
   const was = { ...head }
   if (arm === 'both') head.tools = [...new Set([...was.tools, ...COWORKERS.filter((c) => toolsOf.includes(c.id)).flatMap((c) => c.tools)])]
@@ -104,7 +106,7 @@ class Sitting {
     this.live = live
     const db: CoworkerDb = { ...this.lane.db, tx: (fn, ...rest) => (live.on ? this.lane.db.tx(fn, ...rest) : new Promise(() => {})) }
     const crew = assemble({
-      db, orgIds: [this.org], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], call: this.o.call, ...doors(this.place, this.trace), office: officeParts, atOnce: 1, modelPlaces: 1, strictLook: this.o.strictLook,
+      db, orgIds: [this.org], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], call: this.o.call, ...doors(this.place, this.trace), office: officeParts, atOnce: 1, modelPlaces: 1, strictLook: this.o.strictLook, version: VERSION,
       onError: (part, e) => { if (live.on) this.errors.push(`${part}: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`) },
     })
     Reflect.set(this.gate(crew), 'lookAfter', [0, 0, 0])
@@ -248,7 +250,7 @@ class Sitting {
     const [steps] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
     const problems = [...m.problems, ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
-    return { pass: problems.length === 0, hard: m.problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, end, errors: this.errors, needless: this.needless }
+    return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, end, errors: this.errors, needless: this.needless }
   }
 }
 
