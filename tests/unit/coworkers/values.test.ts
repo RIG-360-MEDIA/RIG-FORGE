@@ -46,7 +46,7 @@ test('the same value or not', () => {
   for (const [a, b] of other) { assert.equal(sameValue(a, b), false, `${a} / ${b}`); assert.equal(sameValue(b, a), false, `${b} / ${a}`) }
 })
 
-const PAGE = `# Notice 14 of 2026
+const PAGE = `# Notice 14 of 2026, a b c, is it so
 Last date for bids: 15.01.2027 up to 17:00 hrs [4]
 Item | Amount |
 Earnest money | Rs. 5,00,000/- |
@@ -67,7 +67,8 @@ test('quotes: found through line breaks, marks and link numbers; changed ones ar
   assert.equal(quoteTrouble('It is 4 days', 'Last date for bids: 15.01.2027 up to 17:00 hrs [4]', PAGE), 'number-not-in-the-quote', 'a link number is no figure')
   assert.equal(quoteTrouble('[P5] says so', 'Last date for bids: 15.01.2027', PAGE), null, 'nor is the name of a page')
   assert.equal(quoteTrouble('x', 'depth 12 m, setback', PAGE.replace('112', '1 12').replace('1 12', '112')), 'quote-not-on-the-page', 'whole words only')
-  for (const q of ['', '   ', 'Rs. 2,000', 'the']) assert.equal(quoteTrouble('x', q, PAGE), 'quote-too-short', q)
+  assert.equal(quoteTrouble('x', '12 m, setback 12 m', PAGE), 'quote-not-on-the-page', '112 m is not 12 m')
+  for (const q of ['', '   ', 'Rs. 2,000', 'the', 'a b c', 'is it so']) assert.equal(quoteTrouble('x', q, PAGE), 'quote-too-short', q)
 })
 
 test('nothing here is slow on a huge or strange text', () => {

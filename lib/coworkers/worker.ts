@@ -11,6 +11,8 @@ export interface WorkerConfig {
   runner: Runner
   /** Jobs that start by themselves. */
   schedules?: { startDue(): Promise<number> }
+  /** Looks at watched pages, folders and mail. It does not keep the worker waiting. */
+  watcher?: { kick(): void }
   /** Looks at tools an admin just added. */
   lookAtNew?: () => Promise<void>
   /** Small tidying, once an hour. */
@@ -86,6 +88,7 @@ export class Worker {
 
   private async sweep(): Promise<void> {
     await this.guard('start due', async () => this.cfg.schedules?.startDue())
+    await this.guard('watch', async () => this.cfg.watcher?.kick())
     await this.guard('look at new tools', async () => this.cfg.lookAtNew?.())
     if (this.now() - this.lastTidy >= 3_600_000) {
       this.lastTidy = this.now()

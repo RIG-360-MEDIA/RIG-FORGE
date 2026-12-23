@@ -360,7 +360,7 @@ export class Gate {
     let begun = false
     let since: string | null = null
     try {
-      outcome = await withTimeout(this.toolTimeoutMs, abort, async () => {
+      outcome = await withTimeout(this.limitOf(def), abort, async () => {
         since = still !== null && def.changedSince ? await def.changedSince(still, action.args, ctx) : null
         if (since !== null) throw new NotDoneError('changed-since')
         if (recheck && def.recheck && (await def.recheck(action.args, ctx)) !== 'same') throw new NotDoneError('changed-since-yes')
@@ -455,6 +455,11 @@ export class Gate {
     })
   }
 
+  /** Reading that asks a model may have to wait in its line. */
+  private limitOf(def: ActionDef<unknown> | null | undefined): number {
+    return def?.asksModel && def.risk === 'R' ? 5 * this.toolTimeoutMs : this.toolTimeoutMs
+  }
+
   /** Closes what time or a crash left open. Never repeats anything: an interrupted change or send becomes "not sure". */
   async sweep(orgId: string): Promise<{ expired: number; failed: number; unsure: number }> {
     const cutoff = new Date(this.now() - 2 * this.toolTimeoutMs).toISOString()
@@ -475,7 +480,7 @@ export class Gate {
         const a = await lockAction(q, orgId, o.id)
         if (!a) return
         const overdue = (a.status === 'waiting' || a.status === 'approved') && a.expiresAt !== null && now >= a.expiresAt
-        const lost = a.status === 'running' && a.startedAt !== null && a.startedAt.toISOString() <= cutoff
+        const lost = a.status === 'running' && a.startedAt !== null && a.startedAt.getTime() <= now.getTime() - 2 * this.limitOf(this.cfg.tools.find(a.tool, a.action))
         if (!overdue && !lost) return
         const guess = overdue && this.cfg.tools.find(a.tool, a.action)?.leadAnswers
         const to = overdue ? 'expired' : hasEffect(a.risk) ? 'unsure' : 'failed'

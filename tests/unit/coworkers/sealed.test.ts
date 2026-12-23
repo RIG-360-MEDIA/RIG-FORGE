@@ -21,7 +21,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Signing in to a tool server: the rules, the page's side, and the worker's side that goes out by the checked way. Keys are locked with Forge's own lock.
   'oauth.ts': ['zod'], 'sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'sign-in-run.ts': ['node:crypto', '@/lib/secret-box'],
   // Starts one program only: the locked-down document box.
-  'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
+  'office.ts': ['node:child_process'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'web-find.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
   'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'model-hours.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
@@ -84,7 +84,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['claims.ts', 'coverage.ts', 'figures.ts', 'fold.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'values.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'tool-shelf.ts', 'tools.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['claims.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'labels.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })

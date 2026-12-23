@@ -27,7 +27,7 @@ export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly
   payments: { name: 'Payments', tools: ['payments'] },
   proposals: { name: 'Fee proposals', tools: ['proposals'] },
   bylaws: { name: 'Bylaws', tools: ['bylaws'] },
-  mail: { name: 'Email', tools: ['mail', 'mailbox', 'watch', 'day'] },
+  mail: { name: 'Email', tools: ['mail', 'mailbox', 'day'] },
   calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
   social: { name: 'Social media', tools: ['social'] },
