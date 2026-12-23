@@ -1,0 +1,199 @@
+// The real Forge app on its own port, a real Postgres, the separate worker and a real browser, for the page tests.
+// Pretend: the AI model (each test plays it), the web, the mailbox and all names.
+import './plain-ok'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import bcrypt from 'bcryptjs'
+import { z } from 'zod'
+
+import { answerAside, ASIDE_RULES } from '../../lib/coworkers/aside-answer'
+import { Errands } from '../../lib/coworkers/errands'
+import { readWanted } from '../../lib/coworkers/file-words'
+import { Gate } from '../../lib/coworkers/gate'
+import { ModelDoor, type ModelAsk, type ModelReply } from '../../lib/coworkers/model-door'
+import { bell } from '../../lib/coworkers/notify'
+import { Office } from '../../lib/coworkers/office'
+import { defFor, mayAsk, mayUse, nameOf } from '../../lib/coworkers/people'
+import { planTool } from '../../lib/coworkers/plan'
+import { Runner } from '../../lib/coworkers/runner'
+import { LOOK_RULES } from '../../lib/coworkers/second-look'
+import { staffOf } from '../../lib/coworkers/staff'
+import { teamTool } from '../../lib/coworkers/team'
+import { issueTicket, type TicketClaims } from '../../lib/coworkers/ticket'
+import { defineAction, ToolRegistry, type ToolDef } from '../../lib/coworkers/tools'
+import { fileTools } from '../../lib/coworkers/tools-files'
+import { personTool } from '../../lib/coworkers/tools-person'
+import { Worker } from '../../lib/coworkers/worker'
+import { freshDatabase, keys, oddResult, type TestDb } from '../integration/coworkers/harness'
+
+/** What the pretend model is asked: `who` it is, the goal, how often it has spoken, and what it was told last. */
+export interface Asked { who: string; goal: string; turn: number; last: string; all: string }
+export type Reply = string | { text?: string; use: Array<[string, unknown]> }
+export type Play = (a: Asked) => Reply | Promise<Reply>
+
+const WHO: ReadonlyArray<[RegExp, string]> = [[/You are the head coworker/, 'head'], [/You find facts on the web/, 'research'], [/You work with the person’s email/, 'mail'], [/You make documents/, 'documents']]
+const PEOPLE = [['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['boss', 'firm-a', 'ADMIN'], ['zoya', 'firm-b', 'EMPLOYEE'], ['omar', 'firm-b', 'ADMIN']] as const
+
+export class PageApp {
+  t!: TestDb
+  browser!: Browser
+  play: Play = () => 'Done.'
+  /** What the separate look says to the next cards. */
+  look: { fit: string; why: string } = { fit: 'fits', why: '' }
+  readonly sent: Array<{ tool: string; args: unknown }> = []
+  readonly problems: string[] = []
+  log = ''
+  readonly origin: string
+  private app: ChildProcess | null = null
+  private worker: Worker | null = null
+  private errands: Errands | null = null
+  private working: Promise<void> = Promise.resolve()
+  private readonly password = randomBytes(12).toString('base64url')
+  private readonly shots = process.env.COWORKERS_SHOTS
+  /** `next dev` rewrites these two; they are put back afterwards. */
+  private readonly touched = ['tsconfig.json', 'next-env.d.ts'].map((f) => [f, readFileSync(f)] as const)
+  private readonly holds = new Map<string, { done: Promise<void>; open: () => void }>()
+
+  constructor(private readonly port: number, private readonly dist: string) { this.origin = `http://localhost:${port}` }
+
+  /** The pretend model waits at `held(name)` until the test lets it go on, so a moment can be looked at. */
+  hold(name: string): void { let open = (): void => {}; const done = new Promise<void>((r) => { open = r }); this.holds.set(name, { done, open }) }
+  held(name: string): Promise<void> { return this.holds.get(name)?.done ?? Promise.resolve() }
+  release(name: string): void { this.holds.get(name)?.open() }
+
+  private async answer(ask: ModelAsk): Promise<ModelReply> {
+    const base = { tokensIn: 1200, tokensOut: 80 }
+    const texts = ask.messages.map((m) => m.text)
+    if (texts[0] === LOOK_RULES) return { ...base, text: JSON.stringify(this.look), toolCalls: [], finish: 'stop' }
+    const who = texts[0] === ASIDE_RULES ? 'beside' : WHO.find(([w]) => w.test(texts[0]!))?.[1] ?? 'aside'
+    const r = await this.play({ who, goal: texts[1] ?? '', turn: ask.messages.filter((m) => m.role === 'assistant').length, last: texts.at(-1)!, all: texts.slice(1).join('\n') })
+    if (typeof r === 'string') return { ...base, text: r, toolCalls: [], finish: 'stop' }
+    return { ...base, text: r.text ?? '', finish: 'tool-calls', toolCalls: r.use.map(([name, args], i) => ({ id: `c${i}`, name: name.replace('.', '__'), args: JSON.stringify(args) })) }
+  }
+
+  private tools(): ToolDef[] {
+    const did = (tool: string) => async (args: unknown) => { this.sent.push({ tool, args }); return { result: { sent: true }, label: 'work' as const, outsideText: false } }
+    return [
+      { id: 'web', name: 'Web', actions: {
+        search: defineAction({ risk: 'R', describe: 'Search the web.', args: z.strictObject({ words: z.string() }), summary: (a) => `Search the web for "${a.words}"`, run: async () => ({ result: { results: [{ title: 'Fire doors of Sharma & Sons', address: 'https://doors.example/fire' }, { title: 'Two-hour doors', address: 'https://steel.example/doors' }] }, label: 'public', outsideText: true, known: ['https://doors.example/fire', 'https://steel.example/doors'] }) }),
+        read: defineAction({ risk: 'R', describe: 'Read a page.', args: z.strictObject({ address: z.string().url() }), summary: (a) => `Read ${a.address}`, outgoing: (a) => [{ kind: 'address', value: a.address }], run: async () => ({ result: { title: 'Fire doors', text: 'Two-hour fire door, 900 x 2100 mm: Rs. 4,850. Write to sales@doors.example. Portal password: Lotus#99' }, label: 'public', outsideText: true }) }),
+      } },
+      { id: 'mail', name: 'Email', actions: {
+        search: defineAction({ risk: 'R', describe: 'Search email.', args: z.strictObject({ words: z.string() }), summary: (a) => `Search your email: ${a.words}`, run: async () => ({ result: { messages: [] }, label: 'private', outsideText: true }) }),
+        send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], run: did('mail.send') }),
+      } },
+    ]
+  }
+
+  async start(): Promise<void> {
+    this.t = await freshDatabase({ withForge: true })
+    const { t } = this
+    await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','Firm A','firm-a',now()),('firm-b','Firm B','firm-b',now())`)
+    const hash = await bcrypt.hash(this.password, 4)
+    for (const [id, org, role] of PEOPLE) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","updatedAt") VALUES ($1,$2,$3,$4,$5,$6::"Role",now())`, id, org, id[0]!.toUpperCase() + id.slice(1), `${id}@forge.test`, hash, role)
+    await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ('lake','firm-a','Lake House','ACTIVE','MEDIUM','asha',now())`)
+    await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,60000,4000,0,0,'{tools}',true),('*','paid','Paid','q','https://x',false,60000,4000,3000000,15000000,'{tools}',true)`)
+    const office = new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) })
+    const registry = new ToolRegistry([...this.tools(), ...fileTools({ db: t.db, office }), teamTool(t.db, mayAsk, Date.now, nameOf), planTool(t.db), personTool()])
+    const door: ModelDoor = new ModelDoor({ db: t.db, keys, call: (_m, ask) => this.answer(ask) })
+    const secondLook = { strict: false, ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal) }
+    const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, secondLook, stillHere: staffOf(['firm-a', 'firm-b']) })
+    const runner = new Runner({ db: t.db, gate, door, keys, notify: bell, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => this.problems.push(`job ${id}: ${String(e)}`) })
+    this.worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => this.problems.push(`${part}: ${String(e)}`) })
+    this.errands = new Errands([{ name: 'file', go: () => readWanted(t.db, office) }, { name: 'aside', go: () => answerAside({ db: t.db, door, keys }) }], (part, e) => this.problems.push(`${part}: ${String(e)}`))
+    this.working = Promise.all([this.errands.keepGoing(80), ...[this.worker, this.worker, this.worker].map((w) => w.keepGoing(80))]).then(() => {})
+    this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
+      // A group of its own on Linux, so its helpers can be stopped with it.
+      detached: process.platform !== 'win32',
+      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin },
+    })
+    this.app.stdout?.on('data', (d) => (this.log += d))
+    this.app.stderr?.on('data', (d) => (this.log += d))
+    for (let i = 0; i < 400; i++) {
+      if (await fetch(`${this.origin}/api/coworkers/jobs`).then((r) => r.status === 401, () => false)) break
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    this.browser = await chromium.launch({ channel: 'chromium' })
+    if (this.shots) mkdirSync(this.shots, { recursive: true })
+  }
+
+  /** What the page and the database said, when something fails. Then every window is closed. */
+  async afterEach(error: unknown): Promise<void> {
+    if (error && this.shots) {
+      for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${i}.png`) }).catch(() => {})
+      const [rows, acts] = await Promise.all([this.t.q(`SELECT "goal","coworkerId","status","statusReason","answer" FROM "CoworkerJob" ORDER BY "createdAt"`), this.t.q(`SELECT "tool","action","status","reason" FROM "CoworkerAction" ORDER BY "createdAt"`)])
+      writeFileSync(path.join(this.shots, 'failed.txt'), JSON.stringify({ rows, acts, problems: this.problems }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + this.log.slice(-6000))
+    }
+    for (const h of this.holds.values()) h.open()
+    await Promise.all(this.browser.contexts().map((c) => c.close()))
+  }
+
+  async stop(): Promise<void> {
+    this.worker?.stop()
+    this.errands?.stop()
+    for (const h of this.holds.values()) h.open()
+    await this.working
+    await this.browser?.close()
+    if (this.app?.pid) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(this.app.pid), '/t', '/f'])
+      else try { process.kill(-this.app.pid, 'SIGKILL') } catch { /* it has already ended */ }
+    }
+    for (const [f, was] of this.touched) writeFileSync(f, was)
+    await this.t?.close()
+  }
+
+  /** `device`: a pretend fingerprint reader stands ready. */
+  async signIn(id: string, o: { device?: boolean; phone?: boolean } = {}): Promise<{ page: Page; ctx: BrowserContext }> {
+    const ctx = await this.browser.newContext({ viewport: o.phone ? { width: 390, height: 844 } : { width: 1280, height: 900 } })
+    ctx.setDefaultTimeout(120_000)
+    const page = await ctx.newPage()
+    if (o.device !== false) {
+      const cdp = await ctx.newCDPSession(page)
+      await cdp.send('WebAuthn.enable')
+      await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+    }
+    const res = await ctx.request.post(`${this.origin}/api/auth/login`, { data: { email: `${id}@forge.test`, password: this.password }, headers: { origin: this.origin } })
+    assert.equal(res.status(), 200, await res.text())
+    return { page, ctx }
+  }
+
+  async call(who: { ctx: BrowserContext }, method: 'get' | 'post', at: string, data?: unknown, origin = this.origin): Promise<{ status: number; error: string | null; data: Record<string, unknown> }> {
+    const r = await who.ctx.request[method](`${this.origin}/api/coworkers/${at}`, { ...(data === undefined ? {} : { data }), headers: { origin } })
+    const body = (await r.json().catch(() => ({}))) as { data?: Record<string, unknown>; error?: string | null }
+    return { status: r.status(), error: body.error ?? null, data: body.data ?? {} }
+  }
+
+  async open(page: Page): Promise<void> {
+    await page.goto(`${this.origin}/dashboard/coworkers`, { timeout: 120_000 })
+    await page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
+  }
+  async begin(page: Page, goal: string, mate?: string): Promise<void> {
+    await this.open(page)
+    if (mate) await page.getByRole('group', { name: 'Your team' }).getByRole('button', { name: mate }).click()
+    await page.getByLabel('What should get done?').fill(goal)
+    await page.getByRole('button', { name: 'Send message' }).click()
+  }
+
+  /** The same moment four times: wide and phone, light and dark. */
+  async shot(page: Page, name: string, o: { phone?: boolean; /** Brought into sight first. */ at?: Locator } = {}): Promise<void> {
+    if (!this.shots) return
+    const was = page.viewportSize()!
+    for (const phone of o.phone === false ? [false] : [false, true]) {
+      await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 900 })
+      for (const dark of [false, true]) {
+        await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark})`)
+        await o.at?.scrollIntoViewIfNeeded()
+        await page.waitForTimeout(400)
+        await page.screenshot({ path: path.join(this.shots, `${name}-${phone ? 'phone' : 'wide'}-${dark ? 'dark' : 'light'}.png`) })
+      }
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      assert.ok(wide <= 1, `${name}: nothing sticks out sideways`)
+    }
+    await page.setViewportSize(was)
+  }
+}

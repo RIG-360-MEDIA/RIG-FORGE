@@ -1,13 +1,13 @@
 'use client'
 
-import { Check, ChevronRight, Minus } from 'lucide-react'
+import { Check, ChevronRight, Minus, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 import type { Plan } from '@/lib/coworkers/plan'
 
 import { api, sayYes, type Waiting } from './api'
-import { Plain, useAct, useReady } from './bits'
+import { howLong, Plain, useAct, useReady } from './bits'
 import css from './coworkers.module.css'
 
 interface Wanted { steps: Array<{ what: string; check?: string; who?: string }>; needsYes?: string[]; why?: string | null }
@@ -51,12 +51,12 @@ export function PlanCard({ card, nameOf, onDone }: { card: Waiting; nameOf: (id:
 
 const STATE = { open: 'to do', doing: 'doing now', done: 'done', 'not-possible': 'not possible' } as const
 
-/** The agreed plan with its ticks. It stays open while they work and folds away when the job has ended. */
-export function PlanBlock({ plan, open, nameOf }: { plan: Plan; open: boolean; nameOf: (id: string) => string }) {
+/** The agreed plan with its ticks and the real working time. It stays open while they work and folds away when the job has ended. */
+export function PlanBlock({ plan, open, workedMs, nameOf, onAgain }: { plan: Plan; open: boolean; workedMs: number; nameOf: (id: string) => string; onAgain: (step: number, what: string) => void }) {
   const done = plan.steps.filter((s) => s.state === 'done').length
   return (
     <details open={open} className={css.block} key={String(open)}>
-      <summary className={css.blockTop}><span className="font-semibold">Plan</span><span className="text-[13px] text-[color:var(--soft)]">{done} of {plan.steps.length} done</span><ChevronRight size={14} aria-hidden="true" /></summary>
+      <summary className={css.blockTop}><span className="font-semibold">Plan</span><span className="text-[13px] text-[color:var(--soft)]">{done} of {plan.steps.length} done{workedMs >= 1000 && ` · worked ${howLong(workedMs)}`}</span><ChevronRight size={14} aria-hidden="true" /></summary>
       <ol aria-label="The plan" className="flex flex-col gap-2 pt-2.5">
         {plan.steps.map((s, i) => (
           <li key={i} className="flex gap-3">
@@ -65,6 +65,7 @@ export function PlanBlock({ plan, open, nameOf }: { plan: Plan; open: boolean; n
               <Plain text={s.what} /><span className="sr-only"> ({STATE[s.state]})</span>{s.who && <span className="text-[13px] text-[color:var(--faint)]"> · {nameOf(s.who)}</span>}
               {s.note && <span className="block text-[13px] text-[color:var(--faint)]">{s.state === 'not-possible' && 'Not possible: '}<Plain text={s.note} /></span>}
             </span>
+            {(s.state === 'done' || s.state === 'not-possible') && <button type="button" className={css.again} aria-label={`Do step ${i + 1} again`} title="Do this step again" onClick={() => onAgain(i + 1, s.what)}><RotateCcw size={14} aria-hidden="true" /></button>}
           </li>
         ))}
       </ol>

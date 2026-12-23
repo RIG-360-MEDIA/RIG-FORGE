@@ -12,12 +12,12 @@ import YesCard from './YesCard'
 
 const TITLE: Record<Waiting['kind'], string> = { yes: 'Needs your OK', question: 'Has a question', help: 'Needs you', plan: 'Wants you to see the plan' }
 
-interface WaitCardProps { card: Waiting; hasDevice: boolean; nameOf: (id: string) => string; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void; /** Shown away from its talk: then it says which job it is and leads there. */ onJob?: (id: string) => void }
+interface WaitCardProps { card: Waiting; hasDevice: boolean; canSayDone: boolean; nameOf: (id: string) => string; onDone: () => void; onAddDevice: () => void; onFile: (f: JobFile) => void; /** Shown away from its talk: then it says which job it is and leads there. */ onJob?: (id: string) => void }
 
 /** Everything that waits for the person looks alike and says at once what kind it is, who asks, and until when. */
 export default function WaitCard({ card, onJob, nameOf, onDone, ...more }: WaitCardProps) {
   return (
-    <section aria-label={TITLE[card.kind]} className={cn(css.card, css.come)}>
+    <section id={`card-${card.id}`} tabIndex={-1} aria-label={TITLE[card.kind]} className={cn(css.card, css.come)}>
       <p className="mb-2.5 flex flex-wrap items-center gap-x-2 text-[13px] text-[color:var(--soft)]">
         <Face id={card.coworkerId} size={20} />
         <span className="flex-1">{TITLE[card.kind]} · {card.coworker}</span>

@@ -4,9 +4,14 @@ import { useEffect, useRef, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import type { Helper, Job, JobFile } from './api'
+import { api, type Helper, type Job, type JobFile, type Waiting } from './api'
+import Beside from './Beside'
+import { howLong, useAct } from './bits'
 import css from './coworkers.module.css'
+import Ended from './Ended'
 import FileCard from './FileCard'
+import Jump from './Jump'
+import Learned from './Learned'
 import Now from './Now'
 import { PlanBlock } from './Plan'
 import ReadAloud from './ReadAloud'
@@ -16,10 +21,12 @@ import WaitCard from './WaitCard'
 
 type Message = Job['messages'][number]
 type Part = { at: string; key: string } & (
-  | { kind: 'said'; message: Pick<Message, 'role' | 'text' | 'read' | 'by'>; files: JobFile[] }
+  | { kind: 'said'; message: Pick<Message, 'id' | 'role' | 'text' | 'read' | 'by' | 'canTakeBack'>; files: JobFile[] }
   | { kind: 'made'; file: JobFile }
   | { kind: 'steps'; items: StepItem[] }
   | { kind: 'plan' }
+  | { kind: 'beside'; aside: Job['asides'][number] }
+  | { kind: 'learned'; note: Job['learned'][number] }
   | { kind: 'team'; helpers: Helper[] })
 
 const GAP_MS = 60 * 60_000
@@ -35,8 +42,10 @@ function joined(a: Part | undefined, b: Part): Part | null {
 function partsOf(job: Job): Part[] {
   const given = (id: string | null) => job.files.filter((f) => f.source === 'person' && f.messageId === id)
   const all: Part[] = [
-    { kind: 'said', key: 'goal', at: job.createdAt, message: { role: 'person', text: job.goal, read: true, by: null }, files: given(null) },
+    { kind: 'said', key: 'goal', at: job.createdAt, message: { id: 'goal', role: 'person', text: job.goal, read: true, by: null, canTakeBack: false }, files: given(null) },
     ...job.messages.map((m): Part => (m.beside ? { kind: 'steps', key: m.id, at: m.at, items: [{ aside: m.text, key: m.id }] } : { kind: 'said', key: m.id, at: m.at, message: m, files: m.role === 'person' ? given(m.id) : [] })),
+    ...job.asides.map((a): Part => ({ kind: 'beside', key: a.id, at: a.at, aside: a })),
+    ...job.learned.map((n): Part => ({ kind: 'learned', key: n.id, at: n.at, note: n })),
     ...(job.plan && job.planAt ? [{ kind: 'plan' as const, key: 'plan', at: job.planAt }] : []),
     ...job.steps.filter((s) => s.status !== 'waiting').map((s): Part => ({ kind: 'steps', key: s.id, at: s.at, items: [{ step: s }] })),
     ...job.team.filter((h) => h.parentId === job.id).map((h): Part => ({ kind: 'team', key: h.id, at: h.at, helpers: [h] })),
@@ -50,7 +59,7 @@ function partsOf(job: Job): Part[] {
 
 const timeOf = (at: string): string => new Date(at).toLocaleString('en-IN', { weekday: 'long', hour: 'numeric', minute: '2-digit' })
 
-function Said({ part, job, open, onFile }: { part: Extract<Part, { kind: 'said' }>; job: Job; open: boolean; onFile: (f: JobFile) => void }) {
+function Said({ part, job, open, onFile, onTakeBack }: { part: Extract<Part, { kind: 'said' }>; job: Job; open: boolean; onFile: (f: JobFile) => void; onTakeBack: (id: string) => void }) {
   const { message: m, files } = part
   if (m.role === 'note') return <p role="status" className="text-center text-[13px] text-[color:var(--soft)]">{m.text}</p>
   return (
@@ -59,17 +68,23 @@ function Said({ part, job, open, onFile }: { part: Extract<Part, { kind: 'said' 
       {m.by && <p className="pb-1 pl-[15px] text-xs text-[color:var(--faint)]" aria-hidden="true">{m.by.name}</p>}
       <p className={cn(css.bubble, m.role === 'person' && css.mine)}><span className="sr-only">{m.role === 'person' ? 'You: ' : `${m.by?.name ?? job.coworker}: `}</span>{m.text}</p>
       {m.role === 'coworker' && <ReadAloud text={m.text} />}
-      {!m.read && open && <p className="mt-1 text-right text-xs text-[color:var(--faint)]">Reads this at its next step</p>}
+      {!m.read && open && <p className="mt-1 text-right text-xs text-[color:var(--faint)]">Reads this at its next step{m.canTakeBack && <> · <button type="button" className={css.text} onClick={() => onTakeBack(m.id)}>Take back</button></>}</p>}
     </div>
   )
 }
 
-interface TalkProps { job: Job; open: boolean; hasDevice: boolean; nameOf: (id: string) => string; onChanged: () => void; onAddDevice: () => void; onSaveSkill: () => void; onFile: (f: JobFile) => void }
+const JUMP: Record<Waiting['kind'], string> = { yes: 'Needs your OK', question: 'Has a question', help: 'Needs you', plan: 'Shows you its plan' }
 
-export default function Talk({ job, open, hasDevice, nameOf, onChanged, onAddDevice, onSaveSkill, onFile }: TalkProps) {
+interface TalkProps { job: Job; open: boolean; hasDevice: boolean; canSayDone: boolean; /** Words that go back into the box. */ onWords: (text: string) => void; nameOf: (id: string) => string; onChanged: () => void; onAddDevice: () => void; onSaveSkill: () => void; onFile: (f: JobFile) => void }
+
+export default function Talk({ job, open, hasDevice, canSayDone, onWords, nameOf, onChanged, onAddDevice, onSaveSkill, onFile }: TalkProps) {
   const parts = partsOf(job)
+  const { error, act } = useAct(onChanged)
+  const at = `jobs/${encodeURIComponent(job.id)}`
+  const tell = (text: string) => void act(() => api(`${at}/say`, { text, files: [], askThem: true }))
+  const takeBack = (id: string) => void act(async () => onWords((await api<{ text: string }>(`${at}/take-back`, { message: id })).text))
   const end = useRef<HTMLDivElement>(null)
-  const count = parts.length + job.waiting.length + job.steps.length + job.team.length
+  const count = parts.length + job.waiting.length + job.steps.length + job.team.length + (job.ended ? 1 : 0)
   // Follows new things only when the person is already at the bottom: nobody is pulled away from what they read.
   useEffect(() => {
     const box = end.current?.parentElement?.parentElement
@@ -82,28 +97,33 @@ export default function Talk({ job, open, hasDevice, nameOf, onChanged, onAddDev
     const showTime = before === '' || new Date(p.at).getTime() - new Date(before).getTime() > GAP_MS
     before = p.at
     // Close together while one side speaks, a clear gap when it changes and around the plan and the team.
-    const block = p.kind === 'plan' || p.kind === 'team'
+    const block = p.kind === 'plan' || p.kind === 'team' || p.kind === 'beside' || p.kind === 'learned'
     const now = p.kind === 'said' ? p.message.role : block ? p.kind : 'coworker'
-    const gap = showTime ? '' : now === speaker ? 'mt-1' : block || speaker === 'plan' || speaker === 'team' ? 'mt-3' : 'mt-4'
+    const gap = showTime ? '' : now === speaker ? 'mt-1' : block || ['plan', 'team', 'beside', 'learned'].includes(speaker) ? 'mt-3' : 'mt-4'
     speaker = now
     return (
       <div key={p.key} className={gap}>
         {showTime && <p className="py-5 text-center text-[13px] text-[color:var(--faint)]">{timeOf(p.at)}</p>}
         {p.kind === 'made' && <div className={cn(css.come, 'flex')}><FileCard file={p.file} onOpen={onFile} /></div>}
         {p.kind === 'steps' && <Steps items={p.items} />}
-        {p.kind === 'plan' && job.plan && <PlanBlock plan={job.plan} open={open} nameOf={nameOf} />}
+        {p.kind === 'plan' && job.plan && <PlanBlock plan={job.plan} open={open} workedMs={job.workedMs} nameOf={nameOf} onAgain={(n, what) => tell(`Do step ${n} of the plan again: ${what}`)} />}
+        {p.kind === 'beside' && <Beside aside={p.aside} coworker={job.coworker} open={open} onAskThem={tell} />}
+        {p.kind === 'learned' && <Learned jobId={job.id} note={p.note} onChanged={onChanged} />}
         {p.kind === 'team' && <Team helpers={p.helpers} all={job.team} lead={job.coworker} jobId={job.id} onChanged={onChanged} />}
-        {p.kind === 'said' && <Said part={p} job={job} open={open} onFile={onFile} />}
+        {p.kind === 'said' && <Said part={p} job={job} open={open} onFile={onFile} onTakeBack={takeBack} />}
       </div>
     )
   })
   return (
     <div className="mx-auto flex w-full max-w-[60rem] flex-col px-4 pb-5 md:px-5">
       {lines}
-      {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
+      {job.waiting.map((w) => <div key={w.id} className="mt-3"><WaitCard card={w} hasDevice={hasDevice} canSayDone={canSayDone} nameOf={nameOf} onDone={onChanged} onAddDevice={onAddDevice} onFile={onFile} /></div>)}
+      {job.ended && <div className="mt-3"><Ended key={job.ended.why} job={job} onChanged={onChanged} /></div>}
+      {error && <p role="alert" className="mt-3 pl-[15px] text-sm text-[color:var(--bad)]">{error}</p>}
       {open && <Now job={job} />}
-      {job.status === 'done' && job.steps.length + job.team.length > 1 && <button type="button" className={cn(css.text, 'ml-[15px] self-start text-[13px]')} onClick={onSaveSkill}>Save this as a skill</button>}
+      {job.status === 'done' && job.steps.length + job.team.length > 1 && <p className="mt-1 pl-[15px] text-[13px] text-[color:var(--faint)]">{!job.plan && job.workedMs >= 1000 && `Worked ${howLong(job.workedMs)} · `}<button type="button" className={css.text} onClick={onSaveSkill}>Save this as a skill</button></p>}
       {job.sawOutsideText && !open && <p className="mt-1.5 pl-[15px] text-xs text-[color:var(--faint)]">Uses text from files, websites or emails. Check anything important.</p>}
+      <Jump id={job.waiting[0] ? `card-${job.waiting[0].id}` : null} words={job.waiting[0] ? JUMP[job.waiting[0].kind] : ''} />
       <div ref={end} />
     </div>
   )

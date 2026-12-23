@@ -4,6 +4,7 @@ import { Check, ChevronRight, CircleHelp, Minus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
+import { stepsLine } from '@/lib/coworkers/steps-line'
 
 import { api, type Step } from './api'
 import { Plain } from './bits'
@@ -58,7 +59,7 @@ export default function Steps({ items }: { items: readonly StepItem[] }) {
       {fine.length === 0 && asides.map((a, i) => <p key={i} className="py-0.5 pl-[15px] text-[13px] text-[color:var(--soft)]"><Plain text={a} /></p>)}
       {fine.length > 0 && (
         <details>
-          <summary className={css.fold}><span className="shrink-0">{fine.length === 1 ? '1 step done' : `${fine.length} steps done`}</span>{last && <span className={css.last}> · {last}</span>}<ChevronRight size={13} aria-hidden="true" className="shrink-0" /></summary>
+          <summary className={css.fold}><span className="min-w-0 text-left">{stepsLine(fine)}</span>{last && <span className={css.last}> · {last}</span>}<ChevronRight size={13} aria-hidden="true" className="shrink-0" /></summary>
           <ol aria-label="What was done" className="pb-1 pt-0.5">
             {items.map((i) => ('aside' in i ? <li key={i.key} className="py-1 pl-[15px] text-[13px]"><Plain text={i.aside} /></li> : i.step.status === 'done' ? <StepLine key={i.step.id} step={i.step} /> : null))}
           </ol>

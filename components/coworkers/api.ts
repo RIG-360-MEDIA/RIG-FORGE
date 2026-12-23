@@ -3,6 +3,8 @@ import type { MateView } from '@/lib/coworkers/mates'
 import type { NoteView } from '@/lib/coworkers/notes'
 import type { PluginView } from '@/lib/coworkers/plugins'
 import type { ShownView } from '@/lib/coworkers/shown'
+import type { Notices } from '@/lib/coworkers/notices'
+import type { SwitchView } from '@/lib/coworkers/switches'
 import type { ScheduleView } from '@/lib/coworkers/schedules'
 
 /** Dates arrive as text. */
@@ -18,6 +20,7 @@ export type ShownRow = Sent<ShownView>
 export interface ChosenSkill { id: string; name: string; coworker: string | null }
 export type Repeat = Omit<Sent<ScheduleView>, 'rule'>
 export type Waiting = Sent<WaitingView>
+export type Switch = Sent<SwitchView>
 export type Step = Job['steps'][number]
 export type Helper = Job['team'][number]
 export type JobFile = Job['files'][number]
@@ -29,6 +32,10 @@ export interface Choices {
   isAdmin: boolean
   /** This installation has its own speech program. */
   canHear: boolean
+  /** The engine knows "I did it myself". */
+  canSayDone: boolean
+  me: string
+  notices: Notices
 }
 
 export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }
@@ -66,6 +73,16 @@ export async function sendVoice(sound: Blob): Promise<string> {
   return json.data.text
 }
 
+/** The person's record as a table, saved to this device. */
+export async function saveRecord(ask: Record<string, string>): Promise<void> {
+  const res = await fetch('/api/coworkers/record/file', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) })
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'unreachable', res.status)
+  const at = URL.createObjectURL(await res.blob())
+  const link = Object.assign(document.createElement('a'), { href: at, download: 'coworkers-record.csv' })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(at), 60_000)
+}
+
 const WORDS: Record<string, string> = {
   'no-words': 'No words were heard. Try again, closer to the microphone.',
   'speech-busy': 'Others are speaking too. Try again in a moment.',
@@ -77,6 +94,13 @@ const WORDS: Record<string, string> = {
   'has-macros': 'Has macros inside. Save it without them.',
   'too-many-files': 'Too many files.',
   'files-not-found': 'A file is no longer here. Remove it and add it again.',
+  'one-at-a-time': 'One side question at a time. The last one is still being answered.',
+  'already-read': 'Too late: it was already read. Write what should be different.',
+  'switched-off': 'An admin has stopped this coworker for now.',
+  'not-known-yet': 'This answer cannot be used here yet.',
+  'not-found': 'This is no longer here.',
+  'already-gone': 'This was already taken back.',
+  'already-there': 'There is a rule for this already. End that one first.',
   'answer-missing': 'Answer every question first.',
   'not-running': 'This has already ended.',
   'no-such-job': 'This is no longer here.',
@@ -137,9 +161,13 @@ export async function addDevice(): Promise<void> {
   await api('devices', { setupId: b.setupId, name: 'My device', answer: await askDevice('create', b.options), proof })
 }
 
+/** Fingerprint, face or PIN, for exactly what was shown and nothing else. */
+export async function confirmed(shown: { id: string; hash: string }): Promise<{ stepUpId: string; assertion: unknown }> {
+  const { stepUpId, options } = await api<{ stepUpId: string; options: unknown }>('yes/begin', { shown: [shown] })
+  return { stepUpId, assertion: await askDevice('get', options) }
+}
+
 export async function sayYes(card: Waiting): Promise<void> {
-  const shown = [{ id: card.id, hash: card.hash }]
-  if (!card.needsDevice) return void (await api('yes', { shown }))
-  const { stepUpId, options } = await api<{ stepUpId: string; options: unknown }>('yes/begin', { shown })
-  await api('yes', { shown, check: { stepUpId, assertion: await askDevice('get', options) } })
+  const shown = { id: card.id, hash: card.hash }
+  await api('yes', { shown: [shown], ...(card.needsDevice ? { check: await confirmed(shown) } : {}) })
 }

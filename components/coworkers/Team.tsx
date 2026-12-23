@@ -25,7 +25,6 @@ function Inside({ helper, lead, jobId, onChanged }: { helper: Helper; lead: stri
   const { busy, error, act } = useAct(onChanged)
   return (
     <div className="flex flex-col gap-3 pb-3 pl-[42px] pr-1 text-sm">
-      <p className="whitespace-pre-wrap break-words text-[color:var(--soft)]"><Plain text={helper.task} /></p>
       {helper.questions.map((x) => (
         <div key={x.id}>
           <p><span className="text-[color:var(--faint)]">Asked {lead}: </span><Plain text={x.question} /></p>
@@ -54,7 +53,7 @@ function Branch({ helpers, all, lead, jobId, onChanged }: TeamProps) {
               <Face id={h.coworkerId} size={30} busy={h.state === 'working'} />
               <span className="min-w-0 flex-1 text-left">
                 <span className="flex items-baseline gap-2"><span className="shrink-0 text-sm font-semibold">{h.coworker}</span><span className={cn('min-w-0 truncate text-[13px]', h.state === 'you' ? 'font-medium' : 'text-[color:var(--soft)]')}>{h.line}{h.again > 0 && ', sent back once more'}</span></span>
-                <span className="block truncate text-[13px] text-[color:var(--faint)]">{h.task}</span>
+                <span className={cn('block text-[13px] text-[color:var(--faint)]', open === h.id ? 'whitespace-pre-wrap break-words' : 'truncate')}><Plain text={h.task} /></span>
               </span>
               <Sign helper={h} />
               <ChevronRight size={14} aria-hidden="true" className={css.turn} />

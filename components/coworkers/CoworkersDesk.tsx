@@ -1,26 +1,32 @@
 'use client'
 
-import { ChevronDown, ListTodo, Menu, Square, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Menu, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Waiting } from './api'
+import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Switch, type Waiting } from './api'
 import Composer from './Composer'
 import css from './coworkers.module.css'
 import Face from './Face'
-import { linkTo } from './FileCard'
+import { useDeskNote } from './deskNote'
+import FileLook from './FileLook'
 import Knows from './Knows'
 import Limits from './Limits'
 import MateForm from './MateForm'
+import NeedsYou from './NeedsYou'
+import { JobOptions, WhenStuck, type Options } from './NewJob'
 import Repeats from './Repeats'
+import Settings from './Settings'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
+import Stopped from './Stopped'
 import Talk from './Talk'
-import Tools from './Tools'
 import WaitCard from './WaitCard'
 
 const REFRESH_MS = 2000
+/** In another tab it only has to know when to call the person. */
+const HIDDEN_MS = 30_000
 /** Right after the person did something the page looks more often, so the answer is there at once. */
 const QUICK_MS = 600
 const QUICK_FOR_MS = 8000
@@ -43,20 +49,22 @@ const IDEAS: Record<string, string[]> = {
 export default function CoworkersDesk() {
   const [choices, setChoices] = useState<Choices | null>(null)
   const [jobs, setJobs] = useState<Line[]>([])
-  const [forOthers, setForOthers] = useState<Waiting[]>([])
+  const [waiting, setWaiting] = useState<Waiting[]>([])
+  const [stopped, setStopped] = useState<Switch[]>([])
+  const [look, setLook] = useState<JobFile | null>(null)
+  const [first, setFirst] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const [job, setJob] = useState<Job | null>(null)
   const [mate, setMate] = useState('')
-  const [model, setModel] = useState('')
   const [idea, setIdea] = useState<{ text: string } | null>(null)
   const [side, setSide] = useState(false)
   const [view, setView] = useState<View | null>(null)
   const [edit, setEdit] = useState<string | null>(null)
-  const [project, setProject] = useState('')
+  const [options, setOptions] = useState<Options>({ model: '', strong: '', project: '', planFirst: false })
+  const [words, setWords] = useState<{ text: string } | null>(null)
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
-  const [planFirst, setPlanFirst] = useState(false)
   const latest = useRef(0)
   const quickUntil = useRef(0)
 
@@ -64,11 +72,11 @@ export default function CoworkersDesk() {
     // Only the newest answer counts, or a slow one could put old text back on the screen.
     const mine = ++latest.current
     try {
-      const [all, one] = await Promise.all([api<{ jobs: Line[]; waiting: Waiting[] }>('jobs'), chosen ? api<Job>(`jobs/${encodeURIComponent(chosen)}`) : null])
+      const [all, one] = await Promise.all([api<{ jobs: Line[]; waiting: Waiting[]; off: Switch[] }>('jobs'), chosen ? api<Job>(`jobs/${encodeURIComponent(chosen)}`) : null])
       if (mine !== latest.current) return
-      const own = new Set(all.jobs.map((j) => j.id))
       setJobs(all.jobs)
-      setForOthers(all.waiting.filter((w) => !own.has(w.jobId) && !(one?.waiting ?? []).some((x) => x.id === w.id)))
+      setWaiting(all.waiting)
+      setStopped(all.off)
       setJob(one)
       setError(null)
     } catch (e) {
@@ -81,17 +89,24 @@ export default function CoworkersDesk() {
 
   useEffect(() => { void loadChoices() }, [loadChoices])
   // The bell in Forge links straight to a job.
-  useEffect(() => { const id = new URLSearchParams(window.location.search).get('job'); if (id) setChosen(id) }, [])
+  useEffect(() => {
+    const at = new URLSearchParams(window.location.search)
+    if (at.get('job')) setChosen(at.get('job'))
+    else if (at.get('needs')) { setFirst(at.get('needs')); setView('needs') }
+    else if (at.get('repeat')) setView('repeats')
+  }, [])
   useEffect(() => {
     if (off) return
     let timer: ReturnType<typeof setTimeout>
     let over = false
     const again = async () => {
-      if (!document.hidden) await refresh()
-      if (!over) timer = setTimeout(() => void again(), Date.now() < quickUntil.current ? QUICK_MS : REFRESH_MS)
+      await refresh()
+      if (!over) timer = setTimeout(() => void again(), document.hidden ? HIDDEN_MS : Date.now() < quickUntil.current ? QUICK_MS : REFRESH_MS)
     }
+    const back = () => { if (!document.hidden) { clearTimeout(timer); void again() } }
     void again()
-    return () => { over = true; clearTimeout(timer) }
+    document.addEventListener('visibilitychange', back)
+    return () => { over = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
   }, [refresh, off])
 
   const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
@@ -103,22 +118,26 @@ export default function CoworkersDesk() {
     if (failed) setError(failed)
     return failed === null
   }
-  const show = (id: string | null) => { setView(null); setChosen(id); setJob(null); setIdea(null); setSide(false); setError(null) }
+  const show = (id: string | null) => { setView(null); setChosen(id); setJob(null); setIdea(null); setWords(null); setSide(false); setError(null) }
   const newDevice = () => void run(async () => { await addDevice(); await loadChoices() })
   const hasDevice = (choices?.devices.length ?? 0) > 0
   const who = choices?.coworkers.find((c) => c.id === mate) ?? choices?.coworkers[0]
-  const modelId = model || choices?.models[0]?.id || ''
+  const modelId = options.model || choices?.models[0]?.id || ''
   const open = job ? isOpen(job.status) : false
-  const nameOf = (id: string): string => choices?.coworkers.find((c) => c.id === id)?.name ?? 'A coworker'
-  const onFile = (f: JobFile) => { window.location.assign(linkTo(f.id)) }
-  const forCards = { hasDevice, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile }
-  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId, projectId: project || null, skillId: skill?.id ?? null, planFirst })).id); setSkill(null); setPlanFirst(false) })
+  const nameOf = useCallback((id: string): string => choices?.coworkers.find((c) => c.id === id)?.name ?? 'A coworker', [choices])
+  // Cards of colleagues' jobs have no line in the list, so they show on the first page too.
+  const forOthers = useMemo(() => { const own = new Set(jobs.map((j) => j.id)); return waiting.filter((w) => !own.has(w.jobId)) }, [jobs, waiting])
+  useDeskNote({ choices, jobs, forOthers, nameOf })
+  const needs = waiting.length
+  useEffect(() => { document.title = needs > 0 ? `(${needs}) Coworkers` : 'Coworkers' }, [needs])
+  const forCards = { hasDevice, canSayDone: choices?.canSayDone ?? false, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile: setLook }
+  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId, projectId: options.project || null, skillId: skill?.id ?? null, planFirst: options.planFirst, ...(options.strong ? { strongModelId: options.strong } : {}) })).id); setSkill(null); setOptions((o) => ({ ...o, planFirst: false, strong: '' })) })
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
     <div className={css.page}>
-      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setView(v) }} choices={choices} jobs={jobs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
-      <section aria-label={view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
+      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setFirst(null); setView(v) }} choices={choices} jobs={jobs} needs={needs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <section aria-label={view === 'needs' ? 'What needs you' : view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
           {job && <span className={css.who}><Face id={job.coworkerId} size={24} busy={job.status === 'working'} />{job.coworker}<span className="sr-only">{STATE[job.status] ?? job.status}</span></span>}
@@ -126,12 +145,14 @@ export default function CoworkersDesk() {
             {job && open && <button type="button" className={css.pill} onClick={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/stop`, {}))}><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button>}
           </span>
         </header>
+        <Stopped off={stopped} />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} nameOf={nameOf} onFile={onFile} onChanged={forCards.onDone} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
+          {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} canSayDone={forCards.canSayDone} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
-          {view === 'tools' && <Tools />}
+          {view === 'needs' && <NeedsYou cards={waiting} first={first} onJob={show} {...forCards} />}
+          {view === 'settings' && choices && <Settings choices={choices} off={stopped} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
           {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
           {view === 'repeats' && choices && <Repeats choices={choices} onJob={show} />}
           {!chosen && !view && (
@@ -154,35 +175,19 @@ export default function CoworkersDesk() {
         <footer className="mx-auto w-full max-w-[60rem] px-4 pb-3 pt-1 md:px-5">
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
           {job && open && <Limits job={job} onChanged={forCards.onDone} />}
-          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write what to change' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} onSend={(text, files) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files }))} />}
+          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.length > 0 ? 'Answer above, or write here' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
           {!chosen && !view && (
             <>
               {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}
-              <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} disabled={!modelId} onSend={start} start={idea}>
-                <button type="button" className={css.toggle} aria-pressed={planFirst} aria-label="Show me the plan first" title="Show me the plan first" onClick={() => setPlanFirst(!planFirst)}><ListTodo size={16} aria-hidden="true" /><span className="hidden sm:inline">Plan first</span></button>
-                {choices && choices.projects.length > 0 && (
-                  <span className="relative flex shrink-0">
-                    <select aria-label="Project" className={css.model} value={project} onChange={(e) => setProject(e.target.value)}>
-                      <option value="">No project</option>
-                      {choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                    <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2 top-[11px] text-[color:var(--soft)]" />
-                  </span>
-                )}
-                {choices && choices.models.length > 0 && (
-                  <span className="relative flex shrink-0">
-                    <select aria-label="AI model" className={css.model} value={modelId} onChange={(e) => setModel(e.target.value)}>
-                      {choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}{m.private ? ' · stays inside RIG' : ' · outside company'}</option>)}
-                    </select>
-                    <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2 top-[11px] text-[color:var(--soft)]" />
-                  </span>
-                )}
+              <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} disabled={!modelId} onSend={start} start={idea} me={choices?.me} talk="new">
+                {choices && <JobOptions choices={choices} value={options} modelId={modelId} onChange={setOptions} />}
               </Composer>
-              <p className="pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.</p>
+              <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.{choices && <WhenStuck choices={choices} value={options} modelId={modelId} onChange={setOptions} />}</p>
             </>
           )}
         </footer>
       </section>
+      {look && <FileLook key={look.id} file={look} onClose={() => setLook(null)} />}
     </div>
   )
 }

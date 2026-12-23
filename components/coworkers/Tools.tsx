@@ -54,9 +54,8 @@ export default function Tools() {
     <label className={css.label}>{label}<input className={css.field} value={draft[key]} placeholder={hint} maxLength={500} {...more} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>
-      <h2 className="text-[1.6rem] font-medium tracking-tight">Tools</h2>
-      <p className="mt-2 text-sm text-[color:var(--soft)]">Add a tool and every coworker allowed to use added tools can find it straight away. Its key stays locked in Forge.</p>
+    <div>
+      <p className="text-sm text-[color:var(--soft)]">Add a tool and every coworker allowed to use added tools can find it straight away. Its key stays locked in Forge.</p>
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
       {!draft && <button type="button" className={cn(css.pill, css.solid, 'mt-5')} onClick={() => setDraft(EMPTY)}>Add a tool</button>}
       {draft && (

@@ -9,12 +9,15 @@ import { api, type Waiting } from './api'
 import { Plain, useAct, useReady } from './bits'
 import css from './coworkers.module.css'
 
-interface Asked { question: string; choices: string[] }
+interface Choice { choice: string; means: string; best: boolean }
+interface Asked { question: string; choices: Choice[] }
 const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 const words = (v: unknown): string => (typeof v === 'string' ? v : '')
+/** Plain words, or the words with what follows from them. */
+const choiceOf = (c: unknown): Choice => (typeof c === 'string' ? { choice: c, means: '', best: false } : { choice: words(record(c).choice), means: words(record(c).means), best: record(c).best === true })
 const asked = (details: unknown): Asked[] => {
   const q = record(details).questions
-  return Array.isArray(q) ? q.map(record).map((x) => ({ question: words(x.question), choices: Array.isArray(x.choices) ? x.choices.map(words).filter(Boolean) : [] })) : []
+  return Array.isArray(q) ? q.map(record).map((x) => ({ question: words(x.question), choices: Array.isArray(x.choices) ? x.choices.map(choiceOf).filter((c) => c.choice !== '') : [] })) : []
 }
 
 interface CardProps { card: Waiting; onDone: () => void }
@@ -39,15 +42,15 @@ export default function QuestionCard({ card, onDone }: CardProps) {
           {i === 0 && why && <p className="mt-0.5 text-[13px] text-[color:var(--soft)]"><Plain text={why} /></p>}
           {q.choices.length > 0 && (
             <div className="mt-3 flex flex-col gap-1.5">
-              {q.choices.map((c, n) => (
-                <button key={c} type="button" className={css.choice} aria-pressed={given[i] === c} onClick={() => (one ? send([c]) : put(i, c))}>
-                  <span className="min-w-0 flex-1 break-words"><Plain text={c} /></span>{n === 0 && <span className="text-xs text-[color:var(--faint)]">Suggested</span>}
+              {q.choices.map(({ choice, means, best }) => (
+                <button key={choice} type="button" className={css.choice} aria-pressed={given[i] === choice} onClick={() => (one ? send([choice]) : put(i, choice))}>
+                  <span className="min-w-0 flex-1 break-words"><Plain text={choice} />{means && <span className="block text-[13px] text-[color:var(--soft)]"><Plain text={means} /></span>}</span>{best && <span className="text-xs text-[color:var(--faint)]">Recommended</span>}
                 </button>
               ))}
             </div>
           )}
           <span className={cn(css.answer, 'mt-2')}>
-            <input aria-label={one ? 'Your own answer' : `Your own answer to question ${i + 1}`} placeholder={q.choices.length > 0 ? 'Or write your own answer' : 'Your answer'} maxLength={2000} value={q.choices.includes(given[i] ?? '') ? '' : given[i]} onChange={(e) => put(i, e.target.value)} />
+            <input aria-label={one ? 'Your own answer' : `Your own answer to question ${i + 1}`} placeholder={q.choices.length > 0 ? 'Or write your own answer' : 'Your answer'} maxLength={2000} value={q.choices.some((c) => c.choice === given[i]) ? '' : given[i]} onChange={(e) => put(i, e.target.value)} />
             {one && <button type="submit" className={css.send} disabled={!full} aria-label="Send this answer"><ArrowUp size={17} aria-hidden="true" /></button>}
           </span>
         </fieldset>
