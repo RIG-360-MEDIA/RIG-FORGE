@@ -92,7 +92,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
 
   return [
     {
-      id: 'files', name: 'Files in this job',
+      id: 'files', name: 'Files in this job', about: 'the files in this job',
       actions: {
         list: defineAction({
           returns: list({ id: T, name: T, bytes: N, from: T }),
@@ -120,7 +120,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
       },
     },
     {
-      id: 'docs', name: 'Make documents',
+      id: 'docs', name: 'Make documents', about: 'make Word, PDF, Excel and PowerPoint files, and compare two files',
       actions: {
         word: defineAction({ returns: FILE, longText: true, risk: 'D', describe: 'Make a Word file.', args: docArgs, summary: (a) => `Make the Word file "${a.name}"`, run: make('word') }),
         pdf: defineAction({ returns: FILE, longText: true, risk: 'D', describe: 'Make a PDF file. English and Hindi letters only.', args: docArgs, summary: (a) => `Make the PDF "${a.name}"`, run: make('pdf') }),
@@ -139,7 +139,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
       },
     },
     {
-      id: 'pdf', name: 'Work on PDFs',
+      id: 'pdf', name: 'Work on PDFs', about: 'join, split, turn, mark and fill in PDFs',
       actions: {
         merge: defineAction({ returns: FILE, risk: 'D', describe: 'Join PDFs, in this order.', args: z.strictObject({ files: z.array(fileId).min(2).max(50), name }), summary: (a) => `Join ${a.files.length} PDFs into "${a.name}"`, run: (a, ctx) => change(ctx, 'merge', a.files, a.name, {}) }),
         pages: defineAction({ returns: FILE, risk: 'D', describe: 'Make a PDF from chosen pages, in this order. Use it to split, drop or reorder pages.', args: z.strictObject({ file: fileId, pages: z.array(page).min(1).max(2000), name }), summary: (a) => `Take ${a.pages.length} pages into "${a.name}"`, run: (a, ctx) => change(ctx, 'pages', [a.file], a.name, { pages: a.pages }) }),

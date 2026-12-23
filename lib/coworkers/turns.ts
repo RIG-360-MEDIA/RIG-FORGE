@@ -4,7 +4,7 @@
  */
 import { typedAddresses } from './coverage'
 import type { Query } from './db'
-import { JOB_FAMILY } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { bell } from './notify'
 import { wasSeen, type PageKind } from './page-kind'
 import { whyNot, sinceDay } from './why-not'

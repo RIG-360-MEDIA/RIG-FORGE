@@ -53,7 +53,7 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender }): ToolDef
   const changed = { label: 'private' as const, outsideText: false }
   const seenFiles = (r: { files: ReadonlyArray<{ path: string }>; more: boolean }) => ({ listed: r.files.map((f) => ({ id: f.path, name: f.path.slice(f.path.lastIndexOf('\\') + 1) })), more: r.more })
   return [{
-    id: 'pc', name: 'Your folders', oneAtATime: true,
+    id: 'pc', name: 'Your folders', about: 'find, fetch, save and tidy files in the person’s own folders', oneAtATime: true,
     actions: {
       list: defineAction({
         returns: all({ folders: z.array(T), files: list({ path: T, bytes: N, changed: T, seen: T }), more: YES }),

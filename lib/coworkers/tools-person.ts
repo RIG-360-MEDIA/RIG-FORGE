@@ -21,11 +21,11 @@ const never = async (): Promise<never> => { throw new NotDoneError('only-the-per
 
 export function personTool(): ToolDef {
   return {
-    id: 'person', name: 'The person',
+    id: 'person', name: 'The person', about: 'ask the person',
     actions: {
       ask: defineAction({
         risk: 'D', waitsForAnswer: true, planFirst: 'open', args: askArgs,
-        describe: 'Ask the person up to three short questions, when the answer changes what you do and you cannot find it yourself. Look first. Ask everything at once.',
+        describe: 'Ask the person up to three short questions, when the answer changes what you do and you cannot find it yourself. Look first. Ask everything at once, and write in the same message what you found that the question is about.',
         summary: (a) => `Question: ${a.questions.map((q) => q.question).join(' / ')}`, run: never,
       }),
       help: defineAction({
