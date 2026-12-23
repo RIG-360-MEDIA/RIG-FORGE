@@ -1,6 +1,8 @@
 /** A web page as plain text for a model: what a visitor would see, tables as rows, links by number. Nothing is run. */
 import { Parser } from 'htmlparser2'
 
+import { noHidden } from './letters'
+
 export interface PageText {
   title: string
   text: string
@@ -18,7 +20,7 @@ const MAX_DEPTH = 2000
 
 const isHidden = (a: Record<string, string>): boolean => 'hidden' in a || a['aria-hidden'] === 'true' || UNSEEN.test(a.style ?? '')
 const tidy = (s: string): string =>
-  s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]|[\u{e0000}-\u{e007f}]/gu, '')
+  noHidden(s)
     .replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/(?: \| ?)+(?=\n|$)/g, '').trim()
 
 export function pageText(html: string, address: string): PageText {

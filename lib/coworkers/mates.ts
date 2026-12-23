@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
 import { findCoworker, nameOf, WORKING, type Coworker } from './people'
@@ -32,7 +33,7 @@ export interface MateInput { name: string; does: string; instructions: string; t
 export type MateFailure = 'empty' | 'holds-a-secret' | 'name-taken' | 'too-many-coworkers' | 'not-found'
 export type MateResult = { ok: true; id: string } | { ok: false; why: MateFailure }
 
-const tidy = (s: string): string => s.normalize('NFC').replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').trim()
+const tidy = (s: string): string => noHidden(s.normalize('NFC'), ' ').replace(/[\t\r]/g, ' ').trim()
 const groupsOf = (ids: readonly string[]): Array<(typeof GROUPS)[number]> => GROUPS.filter((g) => ids.includes(g.id))
 
 function toCoworker(m: MateView): Coworker {

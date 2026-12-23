@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import type { Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { shortName } from './words'
 
@@ -55,7 +56,7 @@ export function typeOf(name: string, b: Buffer): { type: FileType } | { why: Fil
 
 /** A name safe to show and to save under, always ending in the true type. */
 export function cleanName(name: string, type: string): string {
-  const base = name.normalize('NFC').split(/[/\\]/).at(-1)!.replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, '').replace(/\.(pdf|docx|xlsx|pptx|txt|csv|md|json|xml|png|jpe?g)$/i, '').replace(/^[\s.]+|[\s.]+$/g, '')
+  const base = noHidden(name.normalize('NFC')).split(/[/\\]/).at(-1)!.replace(/[\p{Cc}<>:"|?*]/gu, '').replace(/\.(pdf|docx|xlsx|pptx|txt|csv|md|json|xml|png|jpe?g)$/i, '').replace(/^[\s.]+|[\s.]+$/g, '')
   const short = [...base].slice(0, 100).join('').trim()
   return `${short === '' || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(short) ? `file ${short}`.trim() : short}.${type}`
 }

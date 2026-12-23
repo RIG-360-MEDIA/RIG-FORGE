@@ -10,6 +10,7 @@ import { z } from 'zod'
 
 import { canonicalJson } from './canonical'
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { RISKS, type Risk } from './tools'
@@ -91,7 +92,7 @@ export class Plugins {
 
   add(who: Person, a: PluginInput): Promise<PluginResult> {
     return this.asAdmin(who, async (q): Promise<PluginResult> => {
-      const name = a.name.normalize('NFC').replace(/[\u0000-\u001F\u007F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim()
+      const name = noHidden(a.name.normalize('NFC')).replace(/\s+/g, ' ').trim()
       const actions = a.kind === 'service' ? checkActions('service', a.actions) : []
       const url = URL.canParse(a.address) ? new URL(a.address) : null
       if (name === '' || name.length > 60 || !actions || (a.kind === 'service' && actions.length === 0) || url?.protocol !== 'https:' || url.username || url.password || !HEADER.test(a.secretHeader)) return { ok: false, why: 'bad-tool' }

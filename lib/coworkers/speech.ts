@@ -4,6 +4,7 @@
  */
 import { z } from 'zod'
 
+import { noHidden } from './letters'
 import { outboundFetch } from './outbound'
 
 export const MAX_SOUND = 10 * 1024 * 1024
@@ -20,7 +21,7 @@ export async function hear(place: SpeechPlace, sound: Buffer, signal?: AbortSign
     }, { allowAddress: () => true }) // this one address comes from this installation's settings, never from a person or a model
     if (res.status === 503) return { ok: false, why: 'speech-busy' }
     if (res.status !== 200) return { ok: false, why: 'speech-not-working' }
-    const text = answer.parse(JSON.parse(res.body.toString('utf8'))).text.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\u200d' || c === '\u200c' ? c : ' ')).replace(/ +/g, ' ').trim()
+    const text = noHidden(answer.parse(JSON.parse(res.body.toString('utf8'))).text, ' ').replace(/\s+/g, ' ').trim()
     return text === '' ? { ok: false, why: 'no-words' } : { ok: true, text }
   } catch {
     return { ok: false, why: 'speech-not-working' }

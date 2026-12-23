@@ -1,5 +1,6 @@
 /** What the engine tells the model: rules, results, what to do after a fault, the time, and the last check. Plain text only. */
 import type { GateAnswer } from './gate'
+import { noHidden } from './letters'
 import { shortSchema } from './repair'
 import { NAMES } from './when'
 
@@ -91,14 +92,14 @@ export function readable(value: unknown): string {
   return [...(rest.length > 0 ? [sortedJson(Object.fromEntries(rest))] : []), ...long.map(([k, v]) => `${k}:\n${v}`)].join('\n')
 }
 
-/** Closing marks inside the text are broken up, so outside text cannot pretend the data has ended. */
+/** Closing marks inside the text are broken up, so outside text cannot pretend the data has ended. Letters nobody can see are left out. */
 export function asData(value: unknown, more: { step?: string; canRead?: boolean; shown?: number } = {}): string {
   const raw = readable(value)
   const shown = partEnd(raw, 0, more.shown ?? SHOWN_CHARS)
   const left = raw.length - shown
   const again = more.canRead && more.step ? ` Read on with results__read, step "${more.step}", from ${shown}, or look for words with results__find.` : ''
   const cut = left > 0 ? raw.slice(0, shown) : raw
-  return `<data>\n${cut.replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>${left > 0 ? `\n(${left} more characters are not shown.${again})` : ''}`
+  return `<data>\n${noHidden(cut).replace(/<(\s*\/?\s*data\b)/gi, '‹$1')}\n</data>${left > 0 ? `\n(${left} more characters are not shown.${again})` : ''}`
 }
 
 /** What to do after a known fault. The first part of the reason is enough: tools add details after a colon. */

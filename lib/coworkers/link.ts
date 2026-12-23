@@ -8,6 +8,7 @@ import { createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verif
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import { appendRecord } from './record'
 import { keepShown, type ShownIn } from './shown'
 import { NotDoneError, type ToolContext } from './tools'
@@ -82,7 +83,7 @@ export class Link {
       const taken = await q(`SELECT 1 AS x FROM "CoworkerComputer" WHERE "publicKey" = $1`, p.publicKey)
       if (have.length >= MAX_COMPUTERS || taken.length > 0) return { ok: false }
       const id = randomUUID()
-      const name = p.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, MAX_NAME) || 'My computer'
+      const name = noHidden(p.name).replace(/\p{Cc}/gu, '').trim().slice(0, MAX_NAME) || 'My computer'
       await q(
         `INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz)`,
         id, who.organizationId, who.userId, p.kind, name, p.publicKey, now.toISOString(),

@@ -10,6 +10,7 @@ import type { Said } from './engine'
 import { attach, filesNote, givenFiles } from './files'
 import { rememberKnown } from './gate'
 import { labelOfTyped, labelRank } from './labels'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
@@ -26,7 +27,8 @@ export type SayResult = { ok: true; reopened: boolean } | { ok: false; why: 'emp
 class NoFiles extends Error {}
 
 export async function say(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date(), files: readonly string[] = [], drops: readonly string[] = []): Promise<SayResult> {
-  const text = raw.trim()
+  // What was pasted may hold orders nobody can see. The person would not know that they wrote them.
+  const text = noHidden(raw).trim()
   if (text === '' || text.length > MAX_MESSAGE) return { ok: false, why: 'empty' }
   return db.tx(async (q): Promise<SayResult> => {
     await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)

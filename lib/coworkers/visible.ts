@@ -2,6 +2,8 @@
  * Text as a person can trust it. A yes covers exact characters, so anything that would hide, reorder or push
  * characters out of sight is shown as a mark instead. Only the screen uses this; what is carried out is unchanged.
  */
+import { JOINER_OK } from './letters'
+
 export interface Piece { text: string; mark: boolean }
 
 const NAMES: Record<string, string> = { '\u00A0': 'special space', '\u200B': 'invisible space', '\u200E': 'direction mark', '\u200F': 'direction mark', '\uFEFF': 'invisible space', '\u00AD': 'hidden hyphen' }
@@ -10,8 +12,6 @@ const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00A0\u1680\u2000-\u200
 const LONG_GAP = /(?:[ \t]*\n){3,}|[ \t]{12,}/
 /** One word that mixes Latin with letters that look the same in another alphabet. */
 const LOOKALIKE = /(?=[^\s]*\p{Script=Latin})(?=[^\s]*[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\uFF01-\uFF5E])[^\s]+/u
-/** Joiners are part of normal Hindi, Telugu, Tamil, Kannada, ... spelling and of joined emoji, but only between such characters. */
-const JOINER_OK = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Arabic}\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]/u
 
 const ALL = new RegExp(`${LONG_GAP.source}|${HIDDEN.source}`, 'gu')
 
