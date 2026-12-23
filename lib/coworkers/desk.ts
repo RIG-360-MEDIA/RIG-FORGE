@@ -11,12 +11,14 @@ import { namesFor } from './mates'
 import type { Person } from './passkeys'
 import type { Fit } from './second-look'
 import type { CardNote } from './tools'
+import { firstWords } from './title'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
+import { UNDO_DAYS } from './undo'
 import { actionName } from './visible'
 
 
-export interface JobLine { id: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; lastWords: string | null }
-export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string }
+export interface JobLine { id: string; /** Short, for a list. */ title: string; goal: string; coworker: string; coworkerId: string; status: string; createdAt: Date; needsYes: number; lastWords: string | null }
+export interface StepView { id: string; summary: string; status: string; reason: string | null; at: Date; coworker: string; coworkerId: string; tool: string; /** What the service said when it took it. */ proof: string | null; /** It can be taken back now. */ canUndo: boolean; undone: boolean }
 export interface WaitingView {
   id: string; hash: string; jobId: string; goal: string; coworker: string; what: string; risk: string
   /** Set when a helper does it: what the coworker asked for, in its words. `goal` is always the person's own. */
@@ -27,6 +29,8 @@ export interface WaitingView {
   fit: Fit | null; fitWhy: string | null
   /** What code found out: a new address, a day that does not fit their words. Warnings come first. */
   notes: CardNote[]
+  /** Figures and dates in it that stand in nothing that was read and that the person never wrote: worked out, or made up. */
+  nowhere: string[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
@@ -38,11 +42,11 @@ export interface JobView extends JobLine { limits: Array<{ id: string; quote: st
 
 class NoFiles extends Error {}
 
-interface JobDb { id: string; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint; lastWords?: string | null }
+interface JobDb { id: string; title: string | null; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; n?: bigint; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; createdAt: Date }
 
 type NameOf = (id: string) => string
-const line = (j: JobDb, nameOf: NameOf): JobLine => ({ id: j.id, goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: Number(j.n ?? 0), lastWords: j.lastWords ?? null })
+const line = (j: JobDb, nameOf: NameOf): JobLine => ({ id: j.id, title: j.title ?? firstWords(j.goal), goal: j.goal, coworker: nameOf(j.coworkerId), coworkerId: j.coworkerId, status: j.status, createdAt: j.createdAt, needsYes: Number(j.n ?? 0), lastWords: j.lastWords ?? null })
 
 /** This job and every helper under it. */
 const TREE = `WITH RECURSIVE tree AS (
@@ -95,9 +99,10 @@ export class Desk {
       const [j] = await q<JobDb & { modelName: string | null }>(`SELECT j.*, (SELECT m."name" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS "modelName" FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, id, who.userId)
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
-      const steps = await q<ActionRow & { createdAt: Date; coworkerId: string }>(
-        `${TREE} SELECT a.*, t."coworkerId" FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
-        who.orgId, id, who.userId,
+      const steps = await q<ActionRow & { createdAt: Date; coworkerId: string; proof: string | null; undone: string | null; back: boolean }>(
+        `${TREE} SELECT a.*, t."coworkerId", a."wayBack" IS NOT NULL AND a."finishedAt" > $4::timestamptz AS back,
+           (SELECT u."status" FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) AS undone FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id" WHERE a."organizationId" = $1 AND NOT (a."tool" = 'team' AND a."action" IN ('collect','answer')) ORDER BY a."createdAt", a."id" LIMIT 500`,
+        who.orgId, id, who.userId, new Date(this.now() - UNDO_DAYS * 86_400_000).toISOString(),
       )
       const waiting = await waitingRows(q, who, id)
       const said = await q<{ id: string; role: MessageView['role'] | 'news'; text: string; turn: number | null; createdAt: Date }>(`SELECT * FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "seq" LIMIT 1000`, who.orgId, id)
@@ -106,7 +111,7 @@ export class Desk {
         limits: await limitsOf(q, who.orgId, id),
         messages: said.map((m) => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
         ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText, waiting: waiting.map((a) => card(a, nameOf)),
-        steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool })),
+        steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done' })),
       }
     })
   }
@@ -129,5 +134,5 @@ function waitingRows(q: Query, who: Person, jobId: string | null): Promise<Waiti
 
 const card = (a: WaitingDb, nameOf: NameOf): WaitingView => ({
   id: a.id, hash: a.hash, jobId: a.jobId, goal: a.goal, coworker: nameOf(a.coworkerId), what: actionName(a.tool, a.action), risk: a.risk, task: a.task, repeat: a.reason === 'repeat', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null,
-  notes: a.notes ?? [], details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
+  notes: a.notes ?? [], nowhere: a.nowhere ?? [], details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId,
 })

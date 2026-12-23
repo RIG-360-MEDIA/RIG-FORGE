@@ -1,6 +1,6 @@
 /** Only what the person wrote with their own hands in this job: the task, their messages, and what they typed on a card. Never the coworker's question beside it. */
 import type { CoworkerDb } from './db'
-import { JOB_FAMILY } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { isRecord } from './words'
 
 export interface OwnWords { text: string; at: Date }

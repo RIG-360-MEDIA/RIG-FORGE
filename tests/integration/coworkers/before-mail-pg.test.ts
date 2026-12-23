@@ -177,4 +177,6 @@ test('the notes are found once and stay as the person saw them; asking again loo
   await approvals.approve('firm-a', 'asha', shown, { stepUpId: step.stepUpId, assertion: `signed:asha:${step.challenge}` })
   assert.equal((await gate.executeApproved('firm-a', a.actionId!)).status, 'done')
   assert.equal(gmail.mails.filter((m) => m.labelIds.includes('SENT')).length, 1)
+  await t.q(`UPDATE "CoworkerAction" SET "notes" = NULL WHERE "id" = $1`, a.actionId)
+  assert.equal((await row(a.actionId!)).notes, null, 'what must be forgotten can be wiped')
 })

@@ -6,7 +6,7 @@
 import type { CoworkerDb } from './db'
 import { dayInWords, goodZone, INDIA, inZone } from './zones'
 import { whenInWords, whenSaid } from './day-words'
-import { JOB_FAMILY } from './gate'
+import { JOB_FAMILY } from './job-family'
 import type { GoogleDoor } from './google'
 import { addresses, type Who } from './mail-address'
 import { header, type MailPart } from './mail-text'
