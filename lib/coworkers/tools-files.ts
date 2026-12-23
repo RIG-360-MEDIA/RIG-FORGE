@@ -18,6 +18,7 @@ import type { AskReader } from './reader'
 import { named, RIGHT_WHEN, unmet, type CheckedFile } from './right-when'
 import { Fault, type Sheet } from './sheet-math'
 import { shaped, worked, type RawTable } from './table-parts'
+import { meetingAction } from './tools-meeting'
 import { partEnd } from './words'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
@@ -184,6 +185,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
             }
           },
         }),
+        ...meetingAction({ db: cfg.db, ask: cfg.ask, now: cfg.now, words: async (ctx, id) => { const f = await get(ctx, id); return { id: shortName(f), name: f.name, text: (await wordsOf(ctx, f)).text } } }),
         check: defineAction({
           returns: all({ right: YES, wrong: z.array(T) }),
           risk: 'R', describe: 'Let the program check files by counting: headings, a sum, nothing left open, every value of a list, number of pages. Use it on what you made, before you say it is ready.',
@@ -210,7 +212,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
         slides: defineAction({ returns: MADE, risk: 'D', describe: 'Make a PowerPoint file. Few words on each slide.', args: slidesArgs, summary: (a) => `Make the slides "${a.name}"`, run: (a, ctx) => make('slides', a.name, a, (back) => checkSlides(a as SlidesSpec, back), ctx) }),
         compare: defineAction({
           returns: all({ changes: z.array(ANY), total: N }),
-          risk: 'R', describe: 'Show what changed between two files, line by line.', args: z.strictObject({ before: fileId, after: fileId }), summary: () => 'Compare two files',
+          risk: 'R', describe: 'Show what changed between two files, line by line. After corrections: see that only the marked places changed.', args: z.strictObject({ before: fileId, after: fileId }), summary: () => 'Compare two files',
           run: async (a, ctx) => {
             const both = [await get(ctx, a.before), await get(ctx, a.after)] as const
             const [b, c] = [await wordsOf(ctx, both[0]), await wordsOf(ctx, both[1])]
