@@ -80,6 +80,14 @@ test('groups come at the end, and the one not used for longest goes when there a
   assert.equal(names(s).filter((n) => n === 'plan.tick').length, 1)
 })
 
+test('opening a group that is open already moves nothing: a list that moves costs the model its place', () => {
+  const s = new ToolShelf(many, shelf)
+  s.openGroup('c'); s.openGroup('d')
+  const before = names(s)
+  assert.equal(s.openGroup('c')!.was, true)
+  assert.deepEqual(names(s), before)
+})
+
 test('the words for opening name every group and what is in it, and never change', () => {
   const s = new ToolShelf(many, shelf)
   const before = s.opener(toModelName)!

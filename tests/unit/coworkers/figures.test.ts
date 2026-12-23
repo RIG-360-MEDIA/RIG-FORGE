@@ -28,6 +28,7 @@ test('a sum from known figures is fine: two of the line, a column of a table, th
   assert.deepEqual(values('With 18% GST on 1800 it is 2124.', r), [])
   assert.deepEqual(values('Lobby 450 sqm.\nHall 250.5 sqm.\nTogether 780 sqm.', r), ['780 sqm'], 'a wrong sum is found')
   assert.deepEqual(values('Lobby 450 sqm.\nThe wall is 450 m long.', r), ['450 m'], 'one figure alone is no sum')
+  assert.deepEqual(values('Lobby 450 sqm.\nHall 451.5 sqm.', r), ['451.5 sqm'], 'nor when it is nearly the same')
   assert.deepEqual(values('| Lobby | 450 sqm |\n| Hall | 250.5 sqm |\n| Total | 912 sqm |', r), ['912 sqm'])
 })
 

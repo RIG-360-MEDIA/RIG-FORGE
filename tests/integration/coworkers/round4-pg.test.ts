@@ -52,6 +52,14 @@ test('three failures in a row: the site rests, also under another page, letter c
   assert.match(w.heard.find((h) => h.coworker === 'w03' && h.turn === 5)!.last, /failed three times[^]*another source/)
 })
 
+test('a site that is only named in the address of another one does not rest', { skip }, async () => {
+  start(['page-broken', 'page-broken', 'page-broken', 'ok'])
+  const w = await world((h) => (h.turn <= 3 ? read(`https://cache.example/${h.turn}?of=https://named.example/`) : h.turn === 4 ? read('https://named.example/') : 'Read.'))
+  await w.job()
+  await w.drain()
+  assert.equal(tried.at(-1), 'https://named.example/')
+})
+
 test('a page that works in between starts the count again, and a page that is not there says nothing about the site', { skip }, async () => {
   start(['page-broken', 'page-broken', 'ok', 'page-broken', 'page-broken', 'page-not-there', 'page-not-there', 'ok'])
   const w = await world((h) => (h.turn <= 8 ? read(`https://shaky.example/${h.turn}`) : 'Read.'))
