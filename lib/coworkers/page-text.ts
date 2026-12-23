@@ -21,7 +21,13 @@ const MAX_DEPTH = 2000
 const isHidden = (a: Record<string, string>): boolean => 'hidden' in a || a['aria-hidden'] === 'true' || UNSEEN.test(a.style ?? '')
 const tidy = (s: string): string =>
   noHidden(s)
-    .replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/(?: \| ?)+(?=\n|$)/g, '').trim()
+    .replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').split('\n').map(noEmptyCells).join('\n').trim()
+/** Empty cells at the end of a table row. By hand: a search pattern takes hours on a row of many thousand cells. */
+function noEmptyCells(line: string): string {
+  let end = line.length
+  while (line.endsWith(' |', end) || line.endsWith(' | ', end)) end -= line[end - 1] === ' ' ? 3 : 2
+  return line.slice(0, end)
+}
 
 /** Boxes that hold adverts, visitor numbers or a clock. Only for watching a page: a reader still sees them. */
 const RESTLESS = /^(?:ads?|adsbygoogle|advert\w*|ad-?(?:box|slot|unit|banner|container|wrapper)|banner-?ads?|sponsor\w*|visitors?|visitor-?\w*|hit-?counter|visit-?counter|counter|clock|live-?(?:clock|time)|date-?time|current-?(?:date|time))$/i

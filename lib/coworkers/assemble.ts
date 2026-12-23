@@ -18,6 +18,9 @@ import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
 import { Notes } from './notes'
+import { MailLook } from './mail-look'
+import { MailNotes } from './mail-notes'
+import { MailStarts } from './mail-starts'
 import { CheckRunner } from './check-run'
 import { callTools } from './tools-calls'
 import { modelTest } from './check-model'
@@ -49,7 +52,10 @@ import { browserTools } from './tools-browser'
 import { fileTools, fileWords } from './tools-files'
 import { tableTools } from './tools-tables'
 import { forgeTools } from './tools-forge'
+import { dayTools } from './tools-day'
 import { googleTools } from './tools-google'
+import { ReplyWatch } from './reply-watch'
+import { mailWatchParts, mailWatchTools } from './tools-mail-watch'
 import { planTool } from './plan'
 import { mathTools } from './tools-math'
 import { ownTools } from './tools-own'
@@ -109,6 +115,10 @@ export function assemble(p: WorkerParts): Crew {
   const mates = new Mates({ db })
   const calls = new CallStarter({ db, stillHere })
   const plugins = new Plugins({ db })
+  const starts = new MailStarts({ db, mail: p.google.mail })
+  const mailNotes = new MailNotes({ db, mail: p.google.mail, host: p.forgeHosts[0] ?? '' })
+  const replies = new ReplyWatch({ db, mail: p.google.mail })
+  const mailRound = new MailLook({ db, parts: [starts, replies, mailNotes], stillHere, onError: p.onError })
   // Pictures go through the same model door as everything else. It is made below: a tool only runs later.
   const { closed: ask, open: askOpen, look } = readersFor({ db, ask: (who, key, question, signal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, question, undefined, signal) })
   const kept = new KeptPages({ db })
@@ -121,7 +131,7 @@ export function assemble(p: WorkerParts): Crew {
   const registry = new ToolRegistry([
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender, windowActions({ db, sender, look })),
-    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
@@ -131,7 +141,7 @@ export function assemble(p: WorkerParts): Crew {
   const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
     jobsOnly: i > 0, db, gate, door, schedules, watcher, lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
-    tidy: async () => { await notes.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await calls.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await calls.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())) },
     runner: new Runner({ db, gate, door, keys, notify: turnEnded, review: true, coworker: async (orgId, id, userId, jobId) => { const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) } })
@@ -142,6 +152,7 @@ export function assemble(p: WorkerParts): Crew {
   const slow = new Errands([{ name: 'check a model', go: () => checks.runOne('model') }], p.onError)
   const lookOver = new LookOver({ db, door, keys, office, stillHere })
   const readers = new Errands([{ name: 'look over finished work', go: () => lookOver.runOne() }], p.onError)
+  // Looking at emails has its own round too, so that a slow Google never holds up a job.
   const ear = new Ear(db, p.speech ?? null, p.onError)
-  return { registry, workers, run: async () => { await Promise.all([errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ear.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { watcher.stop(); errands.stop(); slow.stop(); readers.stop(); ear.stop(); for (const w of workers) w.stop() } }
+  return { registry, workers, run: async () => { await Promise.all([mailRound.keepGoing(), errands.keepGoing(), slow.keepGoing(), readers.keepGoing(), ear.keepGoing(), ...workers.map((w) => w.keepGoing())]) }, stop: () => { watcher.stop(); mailRound.stop(); errands.stop(); slow.stop(); readers.stop(); ear.stop(); for (const w of workers) w.stop() } }
 }

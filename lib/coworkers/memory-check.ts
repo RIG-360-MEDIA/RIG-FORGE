@@ -3,6 +3,7 @@
  * the quote must stand word for word in what the person typed, and every number, name and most words of the fact in the
  * quote or the lines beside it. A strict gate here is worth more than any tidying later.
  */
+import { noHidden, noJoiners } from './letters'
 import { datesIn } from './memory-dates'
 import { neverLearn } from './memory-never'
 import { subjectOf } from './memory-pick'
@@ -15,7 +16,7 @@ export interface Candidate { topic: string; fact: string; quote: string; about: 
 export interface SaidLine { id: string; at: Date; typed: readonly string[]; pasted: readonly string[]; beside: string }
 export type Checked = { ok: true; topic: string; text: string; quote: string; at: Date; pasted: boolean } | { ok: false; why: 'no-quote' | 'made-up' | 'needs-the-talk' | 'never' | 'trust' | 'law' | 'too-personal' | 'empty' }
 
-const flat = (s: string): string => s.normalize('NFC').replace(/[\u200B-\u200F\u2060-\u2069\uFEFF]/g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim()
+const flat = (s: string): string => noJoiners(noHidden(s.normalize('NFC'))).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim()
 const digits = (s: string): string => s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
 const numbersIn = (s: string): string[] => (digits(s).match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/,/g, '').replace(/^0+(?=\d)/, ''))
 

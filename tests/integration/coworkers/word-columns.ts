@@ -11,7 +11,7 @@
 export const WIPED: Readonly<Record<string, readonly string[]>> = {
   CoworkerJob: ['goal', 'title', 'statusReason', 'answer', 'remembered', 'method', 'give', 'fields', 'brought', 'shownBy'],
   CoworkerMessage: ['text', 'drops', 'extra', 'aloud'],
-  CoworkerAction: ['args', 'summary', 'reason', 'result', 'words', 'fitWhy', 'cover', 'nowhere', 'proof', 'wayBack'],
+  CoworkerAction: ['args', 'summary', 'reason', 'result', 'words', 'fitWhy', 'cover', 'nowhere', 'proof', 'wayBack', 'notes'],
   CoworkerModelCall: ['answer', 'reason'],
   CoworkerRefused: ['message'],
   CoworkerSetup: ['setup'],
@@ -24,6 +24,8 @@ export const WIPED: Readonly<Record<string, readonly string[]>> = {
   CoworkerLookOver: ['name', 'result'],
   CoworkerReport: ['bytes'],
   CoworkerTable: ['name', 'columns', 'rows', 'notes'],
+  CoworkerMailSeen: ['from', 'subject'],
+  CoworkerMailAnswer: ['from'],
   CoworkerHabit: ['before', 'after', 'same'],
 }
 
@@ -40,6 +42,8 @@ export const OWN: Readonly<Record<string, { ends: boolean; columns: readonly str
   CoworkerWord: { ends: false, columns: ['word'] },
   CoworkerSound: { ends: false, columns: ['name', 'text'] },
   CoworkerComputer: { ends: true, columns: ['name', 'about'] },
+  CoworkerMailStart: { ends: false, columns: ['from', 'words', 'goal'] },
+  CoworkerReplyWait: { ends: true, columns: ['name', 'address', 'about', 'quote', 'sentence'] },
 }
 
 export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<string, readonly string[]>> }> = [
@@ -85,6 +89,7 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
       CoworkerTable: ['file'], CoworkerNote: ['scope', 'kind', 'status', 'acceptedBy', 'writtenBy', 'area', 'endedBy', 'fromApps', 'onlyFor', 'saidIn'], CoworkerNoteUse: ['place', 'why'], CoworkerFile: ['source', 'type', 'sha256'],
       CoworkerCue: ['status'], CoworkerSchedule: ['kind', 'rule', 'status', 'statusReason'], CoworkerMate: ['tools'], CoworkerOwnRule: ['thing', 'acts', 'placeKind'], CoworkerOpened: ['key', 'said'], CoworkerForgotten: ['scope'], CoworkerSaidNo: ['scope'],
       CoworkerHabit: ['kind', 'place', 'status', 'drafts'], CoworkerEndedSeen: ['what'], CoworkerMemoryAsk: ['kind', 'notes', 'answer'], CoworkerDraftMark: ['place', 'how'], CoworkerBudget: ['scope', 'target'], CoworkerSwitch: ['scope', 'target', 'offBy'], CoworkerDeadlineSeen: ['step'], CoworkerSound: ['status', 'why', 'lease'],
+      CoworkerMailStart: ['status', 'statusReason'], CoworkerMailSeen: ['state', 'why', 'thread'], CoworkerReplyWait: ['state', 'hint'], CoworkerMailNote: ['mark', 'state'], CoworkerMailAnswer: ['state', 'why'], CoworkerPerson: ['mailNotes', 'mailNotesWhy'],
     },
   },
 ]

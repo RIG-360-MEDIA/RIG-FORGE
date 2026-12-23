@@ -22,6 +22,17 @@ export const RIGHT_WHEN = z.discriminatedUnion('is', [
   z.strictObject({ is: z.literal('pages'), file, least: z.number().int().min(1).nullable(), most: z.number().int().min(1).nullable() }).describe('How many pages or slides'),
 ])
 export type RightWhen = z.infer<typeof RIGHT_WHEN>
+/** For the one who has to meet it. */
+export function pointInWords(c: RightWhen): string {
+  switch (c.is) {
+    case 'there': return `${c.file} is made`
+    case 'headings': return `${c.file} has the headings: ${c.all.join('; ')}`
+    case 'has': return `in ${c.file} stands: ${c.all.join('; ')}`
+    case 'nothing-open': return `${c.file} has nothing left open: no "TBD", no empty place, no broken figure`
+    case 'sum': return c.equals === null ? `in ${c.file} the total of "${c.column}" is the sum of its rows` : `in ${c.file} the column "${c.column}" adds up to ${indian(c.equals)}`
+    case 'pages': return `${c.file} has ${[c.least === null ? '' : `at least ${c.least}`, c.most === null ? '' : `at most ${c.most}`].filter(Boolean).join(' and ')} pages`
+  }
+}
 export interface CheckedFile { id: string; name: string; type: string; text: string; tables: readonly Table[] }
 
 const bare = (s: string): string => plainWords(s).replace(/^(?:\(?(?:[\divxlc]{1,4}|[a-z])[.):]|\d+(?:\.\d+)+)\s*/i, '').replace(/[:.]\s*$/, '')

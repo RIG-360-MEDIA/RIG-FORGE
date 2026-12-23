@@ -2,6 +2,8 @@
  * How a word sounds, made by code. The same word is typed in many ways here: "chhat", "chat" and "छत", "meeting" and
  * "mitting". Each word is brought to one plain form, which is stored beside the note. No model is asked.
  */
+import { noJoiners } from './letters'
+
 const HINDI = /[\u0900-\u097F]/
 /** Stands before a key that came from Hindi letters: only between the two scripts may vowels be left out of the count. */
 const FROM_HINDI = '~'
@@ -64,7 +66,7 @@ export function soundKey(word: string): string {
 
 const WORD = /[\p{L}\p{M}\p{N}]+/gu
 /** The two joiners inside Hindi spelling do not end a word, and a word is the same with or without them. */
-export const wordsOf = (text: string): string[] => text.normalize('NFC').replace(/[\u200C\u200D]/g, '').toLowerCase().match(WORD) ?? []
+export const wordsOf = (text: string): string[] => noJoiners(text.normalize('NFC')).toLowerCase().match(WORD) ?? []
 /** What is stored beside a note. */
 export const soundOf = (text: string): string => wordsOf(text).map(soundKey).filter((k) => k !== '').join(' ')
 

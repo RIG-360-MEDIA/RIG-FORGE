@@ -1,40 +1,30 @@
 /** Email, calendar, contacts and Drive (F09, F10, T16 to T18, T20). Anything another person will see needs a yes. */
 import { z } from 'zod'
 
+import { dayNotes, holds, knownOf } from './before-mail'
 import type { CoworkerDb } from './db'
-import { openFile } from './files'
-import type { Busy, GoogleDoor } from './google'
-import { all, ANY, list, maybe, N, T, YES } from './gives'
+import type { Busy, GoogleDoor, GoogleWho } from './google'
+import { changedEvent, leftAs, type EventNow } from './google-event'
+import { all, ANY, list, maybe, T, YES } from './gives'
+import { inTime } from './in-time'
 import { appeared, inList, LIST_MAX, sameText } from './look-back'
+import { whoNotes } from './mail-who'
+import { ownWords } from './own-words'
 import type { AskReader } from './reader'
-import { type LookContext, type LookedBack, defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
-import { askMailAction } from './web-ask'
+import { done, email, id, keptAs, line, listedIn, outside, rows, thing } from './tools-google-kit'
+import { mailTools } from './tools-mail'
+import { calendarWhen } from './tools-when'
+import { type BeforeContext, type CardNote, type LookContext, type LookedBack, type Noted, defineAction, NotDoneError, type ToolDef, type ToolOutcome } from './tools'
+import { dayInWords, INDIA, inZone } from './zones'
 
-const id = z.string().min(1).max(200)
-const email = z.string().max(254).email()
 const at = z.iso.datetime({ offset: true }).describe('With the time zone, such as 2027-01-15T10:00:00+05:30')
 const span = { from: at, to: at }
-const line = (max: number) => z.string().max(max).refine((s) => !/[\p{Cc}\u2028\u2029]/u.test(s), 'one line only')
-const MIME: Record<string, string> = {
-  pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', png: 'image/png', jpg: 'image/jpeg', csv: 'text/csv', txt: 'text/plain', md: 'text/plain', json: 'application/json', xml: 'application/xml',
-}
-/** Gmail takes 25 MB with the packing, so 18 MB of files. */
-const MAX_ATTACHED = 18 * 1024 * 1024
-const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as unknown
-/** Mail, invitations and shared files are written by anyone. */
-const outside = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: true })
-/** What was listed or opened, for the count. The shape is the service's own, so it is read with care. */
-const rows = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object') : [])
-const thing = (r: Record<string, unknown>, kind: 'email' | 'file') => ({ id: String(r.id), name: String((kind === 'email' ? r.subject : r.name) || r.id), kind })
-const listedIn = (o: ToolOutcome, field: string, kind: 'email' | 'file'): ToolOutcome => { const r = o.result as Record<string, unknown> | null; const all = rows(r?.[field]).filter((x) => x.isFolder !== true); return { ...o, cover: { listed: all.map((x) => thing(x, kind)), more: typeof r?.matches === 'number' && r.matches > all.length } } }
-const done = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
 const order = (a: { start: string; end: string }): boolean => Date.parse(a.end) > Date.parse(a.start)
 
 /** For watching one sender: the newest mails that Google finds for this address. Who really sent them is checked by the watch. */
 export const mailLook = (g: GoogleDoor) => async (who: { orgId: string; userId: string }, from: string): Promise<Array<{ id: string; from: string; subject: string; date: string }>> => {
-  const r = plain(await g.mail.search({ orgId: who.orgId, userId: who.userId }, `from:${from}`)) as { messages?: unknown } | null
-  return rows(r?.messages).map((m) => ({ id: String(m.id), from: String(m.from ?? ''), subject: String(m.subject ?? '(no subject)'), date: String(m.date ?? '') }))
+  const { messages } = await g.mail.search({ orgId: who.orgId, userId: who.userId }, `from:${from}`)
+  return messages.map((m) => ({ id: m.id, from: m.from ?? '', subject: m.subject || '(no subject)', date: m.date ?? '' }))
 }
 
 /** India has one time zone and no clock changes. */
@@ -61,11 +51,6 @@ export function freeSlots(busy: readonly Busy[], a: { from: string; to: string; 
 const clock = (ms: number): string => `${new Date(ms + OFFSET).toISOString().slice(0, 16)}:00+05:30`
 
 export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): ToolDef[] {
-  /** In the "Sent" folder: the same subject, to the same people, after we began. */
-  const wasSent = async (a: { to: string[]; subject: string }, c: LookContext): Promise<LookedBack> => {
-    const sentTo = (m: Record<string, unknown>): Set<string> => new Set(String(m.to ?? '').toLowerCase().split(/[\s<>,;"]+/))
-    return inList(rows((await g.mail.search(c, 'in:sent newer_than:2d')).messages), LIST_MAX.mail, (m) => String(m.date), (m) => { const to = sentTo(m); return sameText(String(m.subject ?? ''), a.subject) && a.to.every((t) => to.has(t.toLowerCase())) }, c)
-  }
   /** Same title, start and end. The list holds all events of that time, unless there are too many to list. */
   const inCalendar = async (a: { title: string; start: string; end: string }, c: LookContext): Promise<LookedBack> => {
     const all = rows(await g.calendar.list(c, { from: a.start, to: a.end, words: null }))
@@ -77,43 +62,47 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): Too
     const r = (await g.drive.search(c, a.name)) as { results?: unknown }
     return inList(rows(r.results), LIST_MAX.drive, (f) => String(f.modifiedTime), (f) => f.name === a.name, c)
   }
-  const attached = async (ctx: ToolContext, files: ReadonlyArray<{ id: string; name: string }>) => {
-    const all = await Promise.all(files.map(async (f) => {
-      const x = await db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, f.id))
-      if (!x || x.name !== f.name) throw new NotDoneError(`no-such-file: ${f.name}`)
-      return { filename: x.name, mimeType: MIME[x.type] ?? 'application/octet-stream', content: x.bytes }
-    }))
-    if (all.reduce((n, f) => n + f.content.length, 0) > MAX_ATTACHED) throw new NotDoneError('files-too-big-for-email')
-    return all
-  }
   /** The event the person saw on the card must still be that event. */
-  const event = async (ctx: ToolContext, e: { id: string; title: string; start: string }): Promise<void> => {
+  const event = async (ctx: GoogleWho, e: { id: string; title: string; start: string }): Promise<EventNow> => {
     const now = await g.calendar.get(ctx, e.id)
     if (now.cancelled) throw new NotDoneError('not-found')
     if (now.title !== e.title || Date.parse(now.start) !== Date.parse(e.start)) throw new NotDoneError('changed-meanwhile')
+    return now
   }
+  /** Before the card: the event must still be that one, and the person sees who will be told. */
+  const told = async (ctx: BeforeContext, e: { id: string; title: string; start: string }): Promise<Noted> => {
+    let guests: string[] = []
+    const stop = await holds(async () => { guests = (await event(ctx, e)).guests })
+    return stop ? { stop, notes: [] } : { notes: [{ kind: 'info', text: guests.length > 0 ? `Google tells ${guests.length === 1 ? 'this guest' : `these ${guests.length} guests`}: ${guests.slice(0, 20).join(', ')}${guests.length > 20 ? ' and more' : ''}.` : 'Nobody else is invited.' }] }
+  }
+  /** Read again, as Google keeps it now. When that does not work the event stands all the same, only without a way back. */
+  const wayOut = async (c: GoogleWho, id: unknown): Promise<Pick<ToolOutcome, 'undo'>> => {
+    if (typeof id !== 'string' || id === '') return {}
+    try {
+      const e = await inTime(g.calendar.get(c, id), 10_000)
+      return e.cancelled || e.guests.length > 0 || e.more ? {} : { undo: { tool: 'calendar', action: 'cancel', args: { event: { id, title: e.title, start: e.start } }, still: leftAs(e) } }
+    } catch { return {} }
+  }
+  /** What the person or a guest put there since would be lost with it. */
+  const since = async (c: GoogleWho, id: string, still: unknown): Promise<string | null> => {
+    const now = await g.calendar.get(c, id).catch((e: unknown) => { if (e instanceof NotDoneError && e.message === 'not-found') return null; throw e })
+    return changedEvent(still, now)
+  }
+  const movedTo = (id: string, start: string): { proof?: string } => {
+    const said = keptAs('Google Calendar', id).proof
+    if (!said || !Number.isFinite(Date.parse(start))) return {}
+    const day = inZone(Date.parse(start), INDIA)
+    return { proof: `Google Calendar has it as ${id}, now on ${dayInWords(day.date)} at ${day.time}` }
+  }
+  const warnFirst = (notes: CardNote[]): CardNote[] => [...notes.filter((n) => n.kind === 'warn'), ...notes.filter((n) => n.kind === 'info')]
   const eventRef = z.strictObject({ id, title: z.string().max(1000), start: z.string().max(40) }).describe('id, title and start, exactly as listed')
   const eventArgs = { title: line(300).min(1), start: at, end: at, place: z.string().max(500), notes: z.string().max(4000), video: z.boolean().describe('Add a Google Meet link') }
   return [
-    {
-      id: 'mail', name: 'Email', about: 'find, read and send email',
-      actions: {
-        search: defineAction({ returns: all({ matches: N, messages: list({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), snippet: maybe(T), isUnread: YES }) }), risk: 'R', describe: 'Search the person’s Gmail. Words like from:name, is:unread and in:sent work. Shows sender, subject and a short preview only.', args: z.strictObject({ words: z.string().min(1).max(300) }), summary: (a) => `Search your email: ${a.words}`, run: async (a, c) => listedIn(outside(await g.mail.search(c, a.words)), 'messages', 'email') }),
-        read: defineAction({ returns: all({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), body: T }), risk: 'R', describe: 'Sender, date, subject and short preview of one email. The full text is not available.', args: z.strictObject({ message: id }), summary: () => 'Look at an email', run: async (a, c) => { const o = outside(await g.mail.read(c, a.message)); return { ...o, cover: { opened: [{ ...thing({ ...(o.result as object), id: a.message }, 'email'), span: { from: 0, to: 1000, of: 2000 } }] } } } }),
-        ...(ask ? { ask: askMailAction({ ask, read: async (c, id) => { const m = (plain(await g.mail.read(c, id)) ?? {}) as Record<string, unknown>; const say = (k: string): string => String(m[k] ?? '').replace(/\s+/g, ' '); return { id, name: say('subject') || id, text: `From: ${say('from')}\nSubject: ${say('subject')}\nDate: ${say('date')}\nPreview: ${say('body')}` } } }) } : {}),
-        send: defineAction({
-          returns: all({ id: maybe(T), to: T, subject: T }),
-          risk: 'S', describe: 'Send an email from the person’s Gmail. Files are files of this job.',
-          args: z.strictObject({ to: z.array(email).min(1).max(20), cc: z.array(email).max(20), subject: line(300).min(1), text: z.string().min(1).max(50_000), files: z.array(z.strictObject({ id: z.string().max(60), name: z.string().max(120) })).max(10) }),
-          summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [...a.to, ...a.cc].map((value) => ({ kind: 'address' as const, value })),
-          check: wasSent,
-          run: async (a, c) => done(await g.mail.send(c, { ...a, attachments: await attached(c, a.files) })),
-        }),
-      },
-    },
+    ...mailTools(g, db, { ask }),
     {
       id: 'calendar', name: 'Calendar', about: 'meetings: see, find a free time, add, invite, move, cancel',
       actions: {
+        when: calendarWhen(g, db),
         list: defineAction({ returns: list({ id: T, title: T, start: maybe(T), end: maybe(T), location: maybe(T), attendees: list({ email: T, status: ANY }) }), risk: 'R', describe: 'Events in a period.', args: z.strictObject({ ...span, words: z.string().max(100).nullable() }), summary: () => 'Look at your calendar', run: async (a, c) => outside(await g.calendar.list(c, a)) }),
         free: defineAction({
           returns: all({ free: z.array(T), unseen: z.array(T) }),
@@ -121,14 +110,16 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): Too
           args: z.strictObject({ ...span, people: z.array(email).max(20), minutes: z.number().int().min(5).max(480), dayStart: z.number().min(0).max(23.5).describe('Hour, such as 9.5'), dayEnd: z.number().min(0.5).max(24) }).refine((a) => a.dayEnd > a.dayStart && Date.parse(a.to) - Date.parse(a.from) > 0 && Date.parse(a.to) - Date.parse(a.from) <= 60 * DAY, 'the times do not fit'),
           summary: () => 'Find a free time', run: async (a, c) => { const b = await g.calendar.busy(c, a); return done({ free: freeSlots(b.busy, a), unseen: b.unseen }) },
         }),
-        add: defineAction({ returns: all({ id: T, title: T, start: T, end: T }), risk: 'C', describe: 'Put an event in the person’s own calendar. Nobody is invited.', args: z.strictObject(eventArgs).refine(order, 'it ends before it starts'), summary: (a) => `Add "${a.title}" to your calendar`, run: async (a, c) => done(await g.calendar.create(c, { ...a, guests: [] })), check: inCalendar }),
+        add: defineAction({ returns: all({ id: T, title: T, start: T, end: T }), risk: 'C', describe: 'Put an event in the person’s own calendar. Nobody is invited.', args: z.strictObject(eventArgs).refine(order, 'it ends before it starts'), summary: (a) => `Add "${a.title}" to your calendar`, before: async (a, c) => ({ notes: warnFirst(await dayNotes(g, db, c, a)) }), run: async (a, c) => { const made = await g.calendar.create(c, { ...a, guests: [] }); return { ...done(made), ...await wayOut(c, made.id) } }, check: inCalendar }),
         invite: defineAction({
           returns: all({ id: T, title: T, start: T, end: T }),
           risk: 'S', describe: 'Create an event and send invitations.', args: z.strictObject({ ...eventArgs, guests: z.array(email).min(1).max(50) }).refine(order, 'it ends before it starts'),
-          summary: (a) => `Invite ${a.guests.length === 1 ? a.guests[0] : `${a.guests.length} people`} to "${a.title}"`, outsideFirm: () => true, outgoing: (a) => a.guests.map((value) => ({ kind: 'address' as const, value })), run: async (a, c) => done(await g.calendar.create(c, a)), check: inCalendar,
+          summary: (a) => `Invite ${a.guests.length === 1 ? a.guests[0] : `${a.guests.length} people`} to "${a.title}"`, outsideFirm: () => true, outgoing: (a) => a.guests.map((value) => ({ kind: 'address' as const, value })),
+          before: async (a, c) => ({ notes: warnFirst([...await dayNotes(g, db, c, a), ...whoNotes(a.guests, await knownOf(g, db, c, (await ownWords(db, c)).map((w) => w.text), a.guests, null))]) }),
+          run: async (a, c) => { const made = await g.calendar.create(c, a); return { ...done(made), ...keptAs('Google Calendar', made.id) } }, check: inCalendar,
         }),
-        move: defineAction({ returns: all({ title: T, start: T, end: T }), risk: 'S', describe: 'Move an event. Its guests are told.', args: z.strictObject({ event: eventRef, start: at, end: at }).refine(order, 'it ends before it starts'), summary: (a) => `Move "${a.event.title}" to ${a.start}`, run: async (a, c) => { await event(c, a.event); return done(await g.calendar.move(c, { id: a.event.id, start: a.start, end: a.end })) }, check: async (a, c) => { const e = await g.calendar.get(c, a.event.id); return appeared(Date.parse(e.start) === Date.parse(a.start) && Date.parse(e.end) === Date.parse(a.end), c) } }),
-        cancel: defineAction({ returns: all({ cancelled: YES }), risk: 'X', describe: 'Cancel an event. Its guests are told.', args: z.strictObject({ event: eventRef }), summary: (a) => `Cancel "${a.event.title}"`, run: async (a, c) => { await event(c, a.event); return done(await g.calendar.cancel(c, a.event.id)) }, check: async (a, c) => appeared(await g.calendar.get(c, a.event.id).then((e) => e.cancelled, (e: unknown) => { if (e instanceof NotDoneError && e.message === 'not-found') return true; throw e }), c) }),
+        move: defineAction({ returns: all({ title: T, start: T, end: T }), risk: 'S', describe: 'Move an event. Its guests are told.', args: z.strictObject({ event: eventRef, start: at, end: at }).refine(order, 'it ends before it starts'), summary: (a) => `Move "${a.event.title}" to ${a.start}`, before: async (a, c) => { const t = await told(c, a.event); return t.stop ? t : { notes: warnFirst([...await dayNotes(g, db, c, a, a.event.id), ...t.notes]) } }, run: async (a, c) => { await event(c, a.event); const now = await g.calendar.move(c, { id: a.event.id, start: a.start, end: a.end }); return { ...done(now), ...movedTo(a.event.id, now.start) } }, check: async (a, c) => { const e = await g.calendar.get(c, a.event.id); return appeared(Date.parse(e.start) === Date.parse(a.start) && Date.parse(e.end) === Date.parse(a.end), c) } }),
+        cancel: defineAction({ returns: all({ cancelled: YES }), risk: 'X', describe: 'Cancel an event. Its guests are told.', args: z.strictObject({ event: eventRef }), summary: (a) => `Cancel "${a.event.title}"`, before: (a, c) => told(c, a.event), changedSince: (still, a, c) => since(c, a.event.id, still), run: async (a, c) => { await event(c, a.event); return done(await g.calendar.cancel(c, a.event.id)) }, check: async (a, c) => appeared(await g.calendar.get(c, a.event.id).then((e) => e.cancelled, (e: unknown) => { if (e instanceof NotDoneError && e.message === 'not-found') return true; throw e }), c) }),
       },
     },
     { id: 'contacts', name: 'Contacts', about: 'find a person’s address', actions: { search: defineAction({ returns: all({ contacts: list({ name: T, email: maybe(T), phone: maybe(T) }) }), risk: 'R', describe: 'Find a person’s email or phone in Google contacts.', args: z.strictObject({ words: z.string().min(1).max(100) }), summary: (a) => `Look up ${a.words}`, run: async (a, c) => done(await g.contacts.search(c, a.words)) }) } },

@@ -22,7 +22,7 @@ export interface NotePlaces {
   talks: number; atWork: number
   /** These are left as they are: the person decides about each. */
   files: string[]; repeats: Array<{ id: string; goal: string }>; otherNotes: Array<{ id: string; topic: string }>; coworkers: string[]; pages: string[]; reminders: string[]
-  /** Made by the person in other places: addresses that start jobs, calls that wait, "ask me first", words for the microphone, recordings, PCs. */
+  /** Made by the person in other places: addresses that start jobs, calls that wait, "ask me first", words for the microphone, recordings, PCs, rules for emails, emails held back, awaited answers. */
   kept: StillKept[]
   /** Lines of the firm's record that hold it. They cannot be changed. */
   record: number
@@ -71,7 +71,7 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[], had: Read 
     `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND NOT j."id" = ANY($4::text[]) AND (
        ${ANY_WORD(`concat_ws(' ', j."goal", j."title", j."answer", j."statusReason", j."remembered", j."method", j."fields"::text, j."brought"::text, j."give"::text, j."shownBy"::text)`)}
        OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND ${ANY_WORD('m."text"')})
-       OR EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', a."args"::text, a."summary", a."reason", a."words", a."result"::text, a."fitWhy", a."cover"::text, a."nowhere"::text, a."proof", a."wayBack"::text)`)})
+       OR EXISTS (SELECT 1 FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', a."args"::text, a."summary", a."reason", a."words", a."result"::text, a."fitWhy", a."cover"::text, a."nowhere"::text, a."proof", a."wayBack"::text, a."notes"::text)`)})
        OR EXISTS (SELECT 1 FROM "CoworkerRefused" r WHERE r."organizationId" = $1 AND r."jobId" = j."id" AND ${ANY_WORD('r."message"')})
        OR EXISTS (SELECT 1 FROM "CoworkerModelCall" c WHERE c."organizationId" = $1 AND c."jobId" = j."id" AND ${ANY_WORD(`concat_ws(' ', c."answer"::text, c."reason")`)}))`, n.organizationId, n.userId, raw, linked)).map((r) => r.id)
   const seen: Trace = { values: new Set(values), rare: new Set(rare.map(wordMark)), words: new Set(marks.words), need: marks.need, linked: false }

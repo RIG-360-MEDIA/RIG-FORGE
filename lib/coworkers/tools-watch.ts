@@ -57,9 +57,9 @@ export function watchTools(o: { watches: Watches; schedules: Schedules; eyes: Om
         summary: (a) => saying(`the folder ${a.folder}`, a), run: async (a, c) => start(c, { what: 'folder', folder: a.folder, ...(o.eyes.computer ? { computer: await o.eyes.computer(c) } : {}), then: thenOf(a) }, a), check: (a, c) => isThere(c, 'folder', a.folder),
       }) } : {}),
       ...(o.eyes.mail ? { mail: defineAction({
-        returns: made, risk: 'C', describe: 'Tell the person, or start a job, when an email comes from one exact address.',
-        args: z.strictObject({ from: z.email().max(254).transform((v) => v.toLowerCase()), ...often }),
-        summary: (a) => saying(`your email for messages from ${a.from}`, a), run: (a, c) => start(c, { what: 'mail', from: a.from, then: thenOf(a) }, a), check: (a, c) => isThere(c, 'mail', a.from),
+        returns: made, risk: 'C', describe: 'Tell the person when an email comes from one exact address. To start a job from an email, use mailwatch.start: it checks who really sent it.',
+        args: z.strictObject({ from: z.email().max(254).transform((v) => v.toLowerCase()), every: often.every }),
+        summary: (a) => saying(`your email for messages from ${a.from}`, { every: a.every, task: null }), run: (a, c) => start(c, { what: 'mail', from: a.from, then: 'tell' }, { every: a.every, task: null }), check: (a, c) => isThere(c, 'mail', a.from),
       }) } : {}),
       news: defineAction({
         returns: all({ where: T, when: T, title: T, added: z.array(T), gone: z.array(T), links: list({ text: T, address: T }), files: list({ path: T, bytes: N }), mails: list({ id: T, from: T, subject: T, date: T }) }),

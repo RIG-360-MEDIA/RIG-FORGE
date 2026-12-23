@@ -38,6 +38,15 @@ test('another kind of step shows nothing: a task is not a booking, a tidy-up is 
   ok('I have deleted the event.', [ran('calendar.cancel', 'C')])
   bad('I have created the report.', [ran('tasks.create', 'C')])
   ok('I have created the report.', [ran('docs.word', 'D')])
+  // A label on an email books nothing. A draft in the mailbox is a letter that was written.
+  bad('I have booked the meeting for Friday.', [ran('mailbox.label', 'C')])
+  bad('I have updated the project.', [ran('mailwatch.start', 'C')])
+  ok('I have written the letter.', [ran('mailbox.draft', 'C')])
+  bad('I have created the Excel file.', [ran('mailbox.draft', 'C')])
+  bad('I have created the letter as a PDF file.', [ran('mailbox.draft', 'C')])
+  ok('I have cancelled the reminder for the answer.', [ran('mailwatch.stop', 'C')])
+  bad('I have cancelled the meeting.', [ran('mailwatch.stop', 'C')])
+  ok('I have archived the mails.', [ran('mailbox.archive', 'C')])
   // Behind a form, a program or an added tool can be anything.
   for (const g of ['forms.submit', 'apps.press', 'added.do']) ok('I have updated the project.', [ran(g, 'S')])
   ok('I have updated the project.', [ran('newpart.change', 'C')], 0)

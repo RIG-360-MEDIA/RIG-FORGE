@@ -58,6 +58,7 @@ const SPECIAL: Record<string, unknown> = {
   'CoworkerKeptPage.links': [{ text: 'Zorvex', address: 'https://shop.example/1' }, { text: 'Doors', address: 'https://shop.example/2' }], 'CoworkerCall.body': JSON.stringify({ note: LINE }), 'CoworkerCall.thing': 'Zorvex',
   'CoworkerTable.columns': ['Zorvex', 'Rate'], 'CoworkerTable.rows': [[1, 'Zorvex', 12], [2, 'Lime', 9]], 'CoworkerCaller.fits': [{ field: 'what', is: 'has', value: 'Zorvex' }], 'CoworkerJobCard.sound': 'zorvex', 'CoworkerCommand.body': JSON.stringify({ text: LINE }),
   'CoworkerJob.brought': [{ step: 't1c0', text: LINE }], 'CoworkerMate.name': 'Zorvex', 'CoworkerOwnRule.place': 'C:\\Zorvex papers', 'CoworkerWord.word': 'Zorvex',
+  'CoworkerMailSeen.from': 'sales@zorvex.example', 'CoworkerMailAnswer.from': 'sales@zorvex.example', 'CoworkerMailStart.from': 'sales@zorvex.example', 'CoworkerReplyWait.address': 'sales@zorvex.example', 'CoworkerReplyWait.name': 'Zorvex',
 }
 const planted = (table: string, c: string): unknown => SPECIAL[`${table}.${c}`] ?? BY_TYPE[columns.get(table)!.find((x) => x.c === c)!.type]
 const who = (userId = 'asha') => ({ organizationId: 'firm-a', userId })
@@ -68,6 +69,7 @@ async function rowOf(table: string, jobId: string, over: Record<string, unknown>
   const [n, mine] = [jobId, who()]
   const FIT: Record<string, Record<string, unknown>> = {
     CoworkerMessage: { role: 'person' }, CoworkerAction: { risk: 'R', status: 'done', args: {}, tool: 'web', action: 'open', requestKey: 't1c0', hash: 'a'.repeat(64) }, CoworkerModelCall: { status: 'done' }, CoworkerLimit: {}, CoworkerRefused: { requestKey: 't1c0', why: 'bad-args' },
+    CoworkerMailSeen: { mailId: n, state: 'started' }, CoworkerMailAnswer: { mailId: n, state: 'taken' },
     CoworkerCommand: { status: 'done', actionId: n }, CoworkerJobCard: { endedAt: iso() }, CoworkerKeptPage: { no: 1, asked: 'https://a.example/', address: 'https://a.example/' }, CoworkerLookOver: { kind: 'answer', status: 'done', target: n }, CoworkerReport: { status: 'done' }, CoworkerTable: { columns: [], rows: [], actionId: n, part: 0 },
   }
   if (table === 'CoworkerSetup') { await put(table, { organizationId: 'firm-a', hash: n, ...over }); return put('CoworkerJobSetup', { organizationId: 'firm-a', jobId: n, hash: n }) }
@@ -136,6 +138,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   const FIT: Record<string, Record<string, unknown>> = {
     CoworkerMate: { tools: [] }, CoworkerSchedule: { kind: 'page', status: 'on', rule: {} }, CoworkerCaller: { secret: 'v1:x', status: 'on' }, CoworkerOwnRule: { acts: ['mail.send'], placeKind: 'folder', place: 'C:\\' },
     CoworkerNote: { scope: 'me', kind: 'fact', status: 'kept', acceptedBy: 'asha' }, CoworkerFile: { source: 'person' }, CoworkerPage: {}, CoworkerCue: { status: 'on', phrases: ['doors'] }, CoworkerWord: {}, CoworkerSound: { status: 'open' }, CoworkerComputer: { kind: 'windows', state: 'open' },
+    CoworkerMailStart: { from: 'a@b.example', status: 'on' }, CoworkerReplyWait: { state: 'waiting', address: 'a@b.example' },
   }
   const places = Object.entries(OWN).flatMap(([table, x]) => x.columns.map((c) => ({ table, c, ends: x.ends })))
   await job('made-it')
@@ -148,6 +151,10 @@ test('what the person made stays and is shown to them; once they have ended it, 
   for (const [id, state] of [['held', 'held'], ['waits', 'waits'], ['left', 'left-out']] as const) await call(id, state, NOW - 5000)
   await put('CoworkerNews', { id: 'news', ...who(), scheduleId: 'CoworkerSchedule.goal', body: { what: 'page', added: [LINE, 'dry'] }, line: LINE, at: iso(NOW - 5000) })
   await put('Notification', { id: 'bell', ...who(), type: 'ADMIN_MESSAGE', title: 'New: the page "Zorvex"', body: LINE, linkTo: '/dashboard/coworkers?repeat=s1&news=1', createdAt: iso(NOW - 5000) })
+  const mail = (mailId: string, state: string, ms: number, over: Record<string, unknown> = {}): Promise<void> => put('CoworkerMailSeen', { mailId, ...who(), state, from: 'sales@zorvex.example', subject: 'Zorvex', at: iso(ms), ...over })
+  await mail('m-held', 'held', NOW - 5000)
+  await mail('m-away', 'put-away', NOW - 5000)
+  await mail('m-held', 'put-away', NOW - 5000, who('ravi'))
   // The same things of somebody else.
   await put('CoworkerCaller', { id: 'c2', ...who('ravi'), name: 'Zorvex site', secret: 'v1:x', status: 'ended' })
 
@@ -156,13 +163,15 @@ test('what the person made stays and is shown to them; once they have ended it, 
   const count = (table: string): number => places.filter((x) => x.table === table).length
   assert.deepEqual([p.coworkers.length, p.repeats.length, p.otherNotes.length, p.files.length, p.pages.length, p.reminders.length], [count('CoworkerMate'), count('CoworkerSchedule'), count('CoworkerNote'), count('CoworkerFile'), count('CoworkerPage'), count('CoworkerCue')])
   const kinds = (k: string): string[] => p.kept.filter((x) => x.kind === k).map((x) => x.id).sort()
-  assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length, kinds('computer').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound'), count('CoworkerComputer')])
+  assert.deepEqual([kinds('caller').length, kinds('call'), kinds('ask-first').length, kinds('word').length, kinds('recording').length, kinds('computer').length, kinds('mail-rule').length, kinds('mail'), kinds('answer').length], [count('CoworkerCaller'), ['held', 'waits'], 1, count('CoworkerWord'), count('CoworkerSound'), count('CoworkerComputer'), count('CoworkerMailStart'), ['m-held'], count('CoworkerReplyWait') - 1])
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
 
   assert.equal(await notes().remove(asha, id), true)
   const still = await stands()
   for (const x of places) assert.ok(still.some((f) => f.startsWith(`${x.table}.${x.c}:`)), `${x.table}.${x.c} is theirs to decide about`)
   assert.deepEqual((await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerCall" WHERE "body" ~* 'zorvex' ORDER BY "id"`)).map((x) => x.id), ['held', 'waits'], 'one that was never used is wiped at once')
+  const mails = async (): Promise<string[]> => (await t.q<{ id: string }>(`SELECT "userId" || ' ' || "mailId" AS id FROM "CoworkerMailSeen" WHERE "from" ~* 'zorvex' OR "subject" ~* 'zorvex' ORDER BY 1`)).map((x) => x.id)
+  assert.deepEqual(await mails(), ['asha m-held', 'ravi m-held'], 'one that is still held back is shown, one that was put away is wiped')
   assert.deepEqual(still.filter((f) => /^(CoworkerNews|Notification)\./.test(f)), [], 'what a watch told, and its bell')
   assert.match((await t.q<{ line: string }>(`SELECT "line" FROM "CoworkerNews"`))[0]!.line, /The wall is dry\. \[forgotten\]/)
 
@@ -170,6 +179,9 @@ test('what the person made stays and is shown to them; once they have ended it, 
   await job('last-run', { status: 'working', scheduleId: 'CoworkerSchedule.goal' })
   await t.q(`UPDATE "CoworkerMate" SET "removedAt" = $1::timestamptz`, iso())
   await t.q(`UPDATE "CoworkerComputer" SET "removedAt" = $1::timestamptz`, iso())
+  await t.q(`UPDATE "CoworkerReplyWait" SET "state" = 'over'`)
+  await t.q(`UPDATE "CoworkerMailSeen" SET "state" = 'put-away'`)
+  await mail('m-new', 'put-away', clock + 60_000)
   await t.q(`UPDATE "CoworkerSchedule" SET "status" = 'ended'`)
   await t.q(`UPDATE "CoworkerCaller" SET "status" = 'ended'`)
   await t.q(`UPDATE "CoworkerOwnRule" SET "endedAt" = $1::timestamptz`, iso())
@@ -177,6 +189,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   // This came after that day: it is news, whatever it says.
   await call('fresh', 'left-out', clock + 60_000)
   await wipeWhatEnded(t.db, now)
+  assert.deepEqual(await mails(), ['asha m-new', 'ravi m-held'])
   const left = (await stands()).filter((f) => places.some((x) => x.ends && f.startsWith(`${x.table}.`)) || f.startsWith('CoworkerCall.'))
   assert.deepEqual(at(left), ['CoworkerCall.body', 'CoworkerCaller.name', 'CoworkerSchedule.goal'])
   assert.deepEqual((await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerCall" WHERE "body" ~* 'zorvex'`)).map((x) => x.id), ['fresh'])

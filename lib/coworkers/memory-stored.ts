@@ -8,8 +8,8 @@ import type { Query } from './db'
 import { GONE_ADDRESS, same, wipeAny, wipeText, type Form, type Sum, type Trace } from './memory-trace'
 import { isRecord } from './words'
 
-/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders. */
-export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer'; id: string; name: string }
+/** What the person keeps, for them to decide about: a caller, a call that waits, an "ask me first", a word for the microphone, a recording, a PC with the names of its folders, a rule for emails, an email that was held back, an answer they wait for. */
+export interface StillKept { kind: 'caller' | 'call' | 'ask-first' | 'word' | 'recording' | 'computer' | 'mail-rule' | 'mail' | 'answer'; id: string; name: string }
 export interface Marks { /** What people typed, and what was made of it. */ own: readonly Trace[]; /** What came from outside: one rare word proves nothing there. */ read: readonly Trace[]; sum: Sum }
 type Who = { orgId: string; userId: string }
 
@@ -35,6 +35,10 @@ export async function wipeStored(q: Query, orgId: string, jobId: string, m: Mark
     if (!same(next, [l.name, l.result])) await q(`UPDATE "CoworkerLookOver" SET "name" = $2, "result" = $3::jsonb WHERE "id" = $1`, l.id, next[0], json(next[1]))
   }
   // A row starts with its number in the file. That is a place, not something that was said, and it is read again as one.
+  for (const e of await q<{ userId: string; mailId: string; from: string; subject: string }>(`SELECT "userId","mailId","from","subject" FROM "CoworkerMailSeen" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) await wipeMail(q, orgId, e, m)
+  for (const a of await q<{ userId: string; mailId: string; from: string }>(`SELECT "userId","mailId","from" FROM "CoworkerMailAnswer" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
+    if (text(a.from, m.read) !== a.from) await q(`UPDATE "CoworkerMailAnswer" SET "from" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "mailId" = $3`, orgId, a.userId, a.mailId, text(a.from, m.read))
+  }
   for (const t of await q<{ id: string; name: string; columns: unknown; rows: unknown[][]; notes: string[] }>(`SELECT "id","name","columns","rows","notes" FROM "CoworkerTable" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
     const next = { name: text(t.name, m.read), columns: form(t.columns, m.read, 'stored'), rows: t.rows.map(([at, ...cells]) => [at, ...(form(cells, m.read, 'loose') as unknown[])]), notes: form(t.notes, m.read, 'stored') as string[] }
     if (!same(next, { name: t.name, columns: t.columns, rows: t.rows, notes: t.notes })) await q(`UPDATE "CoworkerTable" SET "name" = $2, "columns" = $3::jsonb, "rows" = $4::jsonb, "notes" = $5::text[] WHERE "id" = $1`, t.id, next.name, json(next.columns), json(next.rows), next.notes)
@@ -75,6 +79,12 @@ async function wipeCall(q: Query, c: { id: string; body: string | null; thing: s
   if (!same(next, [c.body, c.thing])) await q(`UPDATE "CoworkerCall" SET "body" = $2, "thing" = $3 WHERE "id" = $1`, c.id, next[0], next[1])
 }
 
+/** An email that started a job, or was held back: who sent it and what about. */
+async function wipeMail(q: Query, orgId: string, e: { userId: string; mailId: string; from: string; subject: string }, m: Marks): Promise<void> {
+  const next = [wipeText(e.from, m.read, m.sum), wipeText(e.subject, m.read, m.sum).slice(0, 300)] as const
+  if (!same(next, [e.from, e.subject])) await q(`UPDATE "CoworkerMailSeen" SET "from" = $4, "subject" = $5 WHERE "organizationId" = $1 AND "userId" = $2 AND "mailId" = $3`, orgId, e.userId, e.mailId, ...next)
+}
+
 /** The jobs in which finished work of this job was looked over. They are jobs of their own, so they are wiped as such. */
 export async function alsoWipeLooks(q: Query, orgId: string, jobId: string): Promise<void> {
   await q(
@@ -92,6 +102,8 @@ export async function storedIn(q: Query, who: Who, l: Letters): Promise<string[]
      UNION SELECT n."jobId" FROM "CoworkerNews" n WHERE n."organizationId" = $1 AND n."userId" = $2 AND n."jobId" IS NOT NULL AND ${has(`concat_ws(' ', n."body"::text, n."line")`)}
      UNION SELECT c."jobId" FROM "CoworkerCall" c WHERE c."organizationId" = $1 AND c."userId" = $2 AND c."jobId" IS NOT NULL AND ${has(`concat_ws(' ', c."body", c."thing")`)}
      UNION SELECT l."jobId" FROM "CoworkerLookOver" l WHERE l."organizationId" = $1 AND l."userId" = $2 AND ${has(`concat_ws(' ', l."name", l."result"::text)`)}
+     UNION SELECT e."jobId" FROM "CoworkerMailSeen" e WHERE e."organizationId" = $1 AND e."userId" = $2 AND e."jobId" IS NOT NULL AND ${has(`concat_ws(' ', e."from", e."subject")`)}
+     UNION SELECT e."jobId" FROM "CoworkerMailAnswer" e WHERE e."organizationId" = $1 AND e."userId" = $2 AND ${has('e."from"')}
      UNION SELECT m."jobId" FROM "CoworkerMessage" m JOIN "CoworkerJob" j ON j."id" = m."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE m."organizationId" = $1 AND ${has(`concat_ws(' ', m."extra", m."drops"::text, m."aloud")`)}
      UNION SELECT q."jobId" FROM "CoworkerLimit" q JOIN "CoworkerJob" j ON j."id" = q."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE q."organizationId" = $1 AND ${has('q."quote"')}
      UNION SELECT t."jobId" FROM "CoworkerTable" t JOIN "CoworkerJob" j ON j."id" = t."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE t."organizationId" = $1 AND ${has(`concat_ws(' ', t."name", t."columns"::text, t."rows"::text, t."notes"::text)`)}`, who.orgId, who.userId, l.raw, l.telling, l.need)).map((r) => r.id)
@@ -106,7 +118,10 @@ export async function stillKept(q: Query, who: Who, raw: readonly string[], hold
      UNION ALL SELECT 'ask-first', "id", "place", jsonb_build_array("place") FROM "CoworkerOwnRule" WHERE ${mine} AND "endedAt" IS NULL AND "place" IS NOT NULL
      UNION ALL SELECT 'word', "id", "word", jsonb_build_array("word") FROM "CoworkerWord" WHERE ${mine}
      UNION ALL SELECT 'recording', "id", "name", jsonb_build_array("name", "text") FROM "CoworkerSound" WHERE ${mine}
-     UNION ALL SELECT 'computer', "id", "name", jsonb_build_array("name", "about") FROM "CoworkerComputer" WHERE ${mine} AND "removedAt" IS NULL`, who.orgId, who.userId)
+     UNION ALL SELECT 'computer', "id", "name", jsonb_build_array("name", "about") FROM "CoworkerComputer" WHERE ${mine} AND "removedAt" IS NULL
+     UNION ALL SELECT 'mail-rule', "id", "from", jsonb_build_array("from", "words", "goal") FROM "CoworkerMailStart" WHERE ${mine}
+     UNION ALL SELECT 'mail', "mailId", "from", jsonb_build_array("from", "subject") FROM "CoworkerMailSeen" WHERE ${mine} AND "state" = 'held' AND "jobId" IS NULL
+     UNION ALL SELECT 'answer', "id", "name", jsonb_build_array("name", "address", "about", "quote") FROM "CoworkerReplyWait" WHERE ${mine} AND "state" = 'waiting'`, who.orgId, who.userId)
   const near = (v: unknown): boolean => { const t = JSON.stringify(v).toLowerCase(); return raw.some((w) => t.includes(w)) }
   return rows.filter((r) => near(r.all) && holds(r.all)).map(({ kind, id, name }) => ({ kind, id, name }))
 }
@@ -119,6 +134,8 @@ const OVER = {
   rule: `SELECT "id" FROM "CoworkerOwnRule" WHERE "organizationId" = $1 AND "userId" = $2 AND "endedAt" IS NOT NULL`,
   call: `SELECT "id" FROM "CoworkerCall" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL AND "state" IN ('dropped','left-out')`,
   computer: `SELECT "id" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NOT NULL`,
+  mail: `SELECT "userId" || ':' || "mailId" AS "id" FROM "CoworkerMailSeen" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'put-away' AND "jobId" IS NULL`,
+  answer: `SELECT "id" FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" <> 'waiting'`,
 } as const
 type Over = keyof typeof OVER
 const OVERS = Object.keys(OVER) as Over[]
@@ -160,6 +177,10 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
   for (const c of await q<{ id: string; name: string }>(`SELECT "id","name" FROM "CoworkerComputer" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'computer', now))) await q(`UPDATE "CoworkerComputer" SET "name" = $2, "about" = NULL WHERE "id" = $1`, c.id, text(c.name, all.own))
   // What came in after that day is news, whatever it says.
   for (const c of await q<{ id: string; body: string | null; thing: string | null; at: Date }>(`SELECT "id","body","thing","at" FROM "CoworkerCall" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'call', now))) await wipeCall(q, c, marks(c.at))
+  for (const e of await q<{ userId: string; mailId: string; from: string; subject: string; at: Date }>(`SELECT "userId","mailId","from","subject","at" FROM "CoworkerMailSeen" WHERE "organizationId" = $1 AND "userId" = $2 AND "userId" || ':' || "mailId" = ANY($3::text[])`, who.orgId, who.userId, await fresh(q, who, 'mail', now))) await wipeMail(q, who.orgId, e, marks(e.at))
+  for (const w of await q<{ id: string; name: string; address: string; about: string; quote: string; sentence: string | null; cameAt: Date | null }>(`SELECT "id","name","address","about","quote","sentence","cameAt" FROM "CoworkerReplyWait" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'answer', now))) {
+    await q(`UPDATE "CoworkerReplyWait" SET "name" = $2, "address" = $3, "about" = $4, "quote" = $5, "sentence" = $6 WHERE "id" = $1`, w.id, text(w.name, all.own), text(w.address, all.own), text(w.about, all.own)!.slice(0, 200), text(w.quote, all.own), text(w.sentence, marks(w.cameAt).read))
+  }
   for (const n of await q<{ id: string; body: unknown; line: string; at: Date }>(`SELECT "id","body","line","at" FROM "CoworkerNews" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL`, who.orgId, who.userId)) await wipeNews(q, n, marks(n.at))
   // The bell of a watch shows the first lines of what was new. That table is Forge's own.
   const [bell] = await q<{ there: boolean }>(`SELECT to_regclass('"Notification"') IS NOT NULL AS there`)

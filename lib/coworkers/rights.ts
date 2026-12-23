@@ -13,7 +13,8 @@ import { isAdmin } from './staff'
 
 /**
  * Kinds of tools as an admin thinks of them. A tool that stands in none of these is needed by every coworker to work at all.
- * One that reads several things stands in each: the morning brief shows emails, so it goes with the emails.
+ * One that reads several things stands in each: the morning brief shows emails, so it goes with the emails. Waiting for
+ * emails is both: it reads them, and it begins jobs later.
  */
 export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly string[] }>> = {
   web: { name: 'Search and read the web', tools: ['web'] },
@@ -27,11 +28,11 @@ export const TOOL_KINDS: Readonly<Record<string, { name: string; tools: readonly
   payments: { name: 'Payments', tools: ['payments'] },
   proposals: { name: 'Fee proposals', tools: ['proposals'] },
   bylaws: { name: 'Bylaws', tools: ['bylaws'] },
-  mail: { name: 'Email', tools: ['mail', 'mailbox', 'day'] },
+  mail: { name: 'Email', tools: ['mail', 'mailbox', 'mailwatch', 'day'] },
   calendar: { name: 'Calendar and contacts', tools: ['calendar', 'contacts', 'day'] },
   drive: { name: 'Google Drive', tools: ['drive'] },
   social: { name: 'Social media', tools: ['social'] },
-  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'watch'] },
+  repeating: { name: 'Repeating and waiting jobs that a coworker makes', tools: ['schedules', 'standing', 'watch', 'mailwatch'] },
   making: { name: 'New coworkers that a coworker makes', tools: ['coworkers'] },
   added: { name: 'All tools the company connected', tools: ['added'] },
 }
