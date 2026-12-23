@@ -76,7 +76,7 @@ export function readForm(sentence: string, now: Date): FormDraft {
   const rule: TimedRule | null = !ready ? null
     : every === 'once' ? { every, on: on!, time: at! } : every === 'day' ? { every, time: at! } : every === 'month' ? { every, date: repeat!.date!, time: at! } : { every: 'week', days, time: at!, ...(second ? { weeks: 2 as const, from: indiaDate(nextTime({ every: 'week', days, time: at! }, now)!.getTime()) } : {}) }
   return {
-    goal, rule, every, days, date: repeat?.date ?? null, on, time: at, second, endsOn, times: every === 'once' ? null : times, doneWhen, mode: NO_SEND.test(text) ? 'prepare' : null, missing,
+    goal, rule, every, days, date: repeat?.date ?? null, on, time: at, second, endsOn, times, doneWhen, mode: NO_SEND.test(text) ? 'prepare' : null, missing,
     timeChoices: time && time.times.length > 1 ? time.times : [], dayChoices: once && once.days.length > 1 ? once.days : [], tooOften: repeat?.every === 'too-often',
   }
 }

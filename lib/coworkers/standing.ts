@@ -64,6 +64,7 @@ export async function begin(q: Query, s: StandingRow, jobId: string, due: Date, 
   await q(
     `UPDATE "CoworkerJob" SET "standing" = $3::jsonb, "mode" = $4, "sawOutsideText" = "sawOutsideText" OR $5::boolean, "label" = GREATEST("label", $6::smallint) WHERE "organizationId" = $1 AND "id" = $2`,
     s.organizationId, jobId, JSON.stringify(told), trying ? 'watch' : s.mode, s.notes !== '' && s.notesOutside, s.notes !== '' ? s.notesLabel : 0)
+  // For the reminders before a deadline the task itself is a list of numbers.
   await nameJob(q, s.organizationId, jobId, s.goal)
 }
 

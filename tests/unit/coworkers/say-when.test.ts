@@ -80,6 +80,8 @@ test('so many times, or for so many weeks: how long it goes on, and never how of
   assert.deepEqual(read('अगले 10 दिन तक रोज सुबह 9 बजे टेंडर पेज देखो'), ['टेंडर पेज देखो', null, '2026-12-31', []])
   assert.deepEqual(read('हर सोमवार सुबह 9 बजे पेज देखो, केवल ५ बार').slice(1, 3), [5, null])
   for (const s of ['Every day at 9 am measure the beam 3 times and write it down', 'Every Monday at 9 am write how many people came 2 times a day', 'har din 9 baje din mein 3 baar dekho', 'Tomorrow at 9 am call only 2 times', 'Every 2 weeks on Monday at 9 am look at the page']) assert.deepEqual(read(s).slice(1, 3), [null, null], s)
+  // Something for one day: "only 2 times" stays in the task, where it belongs.
+  assert.deepEqual(read('Tomorrow at 9 am call the site office, only 2 times').slice(0, 3), ['call the site office, only 2 times', null, null])
   assert.equal(readLength('Look at the page'), null)
   assert.deepEqual([readForm('Every day at 9 am until 31 January look at the page, only 4 times', NOW)].map((f) => [f.times, f.endsOn]), [[4, '2027-01-31']])
 })

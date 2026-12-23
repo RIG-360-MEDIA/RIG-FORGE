@@ -29,7 +29,12 @@ test('by its own chapters: every word is kept, every part is short, and the page
   assert.equal(s.parts.at(-1)!.to, 27)
   assert.deepEqual(splitDocument(text), s, 'the same every time')
   // Windows line ends make no difference.
-  assert.deepEqual(split(text.replace(/\n/g, '\r\n')).parts.map((p) => p.chapter), s.parts.map((p) => p.chapter))
+  for (const end of ['\r\n', '\r']) assert.deepEqual(split(text.replace(/\n/g, end)).parts.map((p) => p.chapter), s.parts.map((p) => p.chapter))
+})
+
+test('a line at the top of every page is no chapter, also when it looks like one', () => {
+  const text = [1, 2, 3, 4].map((n) => `[page ${n}]\nPART 2 TOWN RULES\n${n % 2 ? `CHAPTER ${n}\nRules of kind ${n}\n` : ''}${filler(14, `page ${n}`)}`).join('\n')
+  assert.deepEqual(split(text).parts.map((p) => p.chapter).filter((c) => c !== 'Beginning'), ['CHAPTER 1: Rules of kind 1', 'CHAPTER 3: Rules of kind 3'])
 })
 
 test('numbered headings: a list inside a chapter does not cut it', () => {
@@ -95,5 +100,6 @@ test('a document is named to a job only when the job is about it', () => {
   assert.deepEqual(names('How much parking and what height is allowed on this plot?'), ['a'])
   assert.deepEqual(names('इस प्लॉट पर पार्किंग और ऊंचाई के नियम क्या हैं?'), ['a'])
   assert.deepEqual(names('Rename the layers of these drawings'), ['b'])
-  for (const say of ['Write a birthday card for Meera', 'What is the weather tomorrow?', '', 'Send the paper to Ravi']) assert.deepEqual(names(say), [], say)
+  // One word in common is not enough.
+  for (const say of ['Is there parking near the station?', 'Write a birthday card for Meera', 'What is the weather tomorrow?', '', 'Send the paper to Ravi']) assert.deepEqual(names(say), [], say)
 })

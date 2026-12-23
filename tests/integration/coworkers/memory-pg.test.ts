@@ -251,6 +251,7 @@ test('deadline drafts: each task once for each step, only this person’s, and o
     return goal === null ? null : [...goal.matchAll(/([\w-]+) \(due/g)].map((m) => m[1]!).sort()
   }
   assert.deepEqual(await run(), ['in-three', 'late', 'today'])
+  assert.deepEqual(await t.q(`SELECT "title" FROM "CoworkerJob" WHERE "scheduleId" = $1`, made.id), [{ title: 'Prepare reminders before my deadlines' }])
   assert.deepEqual(await run(), ['today'], 'now a day late; the others said nothing new')
   assert.deepEqual(await run(), ['in-three'], 'one day left')
   assert.deepEqual(await run(), ['in-three'], 'due today')

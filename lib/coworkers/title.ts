@@ -35,7 +35,7 @@ export function readTitle(said: DoorAnswer): string | null {
   return lines.length === 1 && t.length >= 3 && t.length <= TITLE_CHARS + 20 && !/https?:|[<>{}]/i.test(t) ? t : null
 }
 
-/** A job Forge starts by itself has its title at once: no model is asked for it, every morning anew. */
+/** What Forge starts by itself gets a better title than its first words, at once: no model is asked for it, every morning anew. */
 export const nameJob = (q: Query, orgId: string, jobId: string, title: string): Promise<unknown> =>
   q(`UPDATE "CoworkerJob" SET "title" = $3, "titleBy" = 'words' WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, firstWords(title))
 

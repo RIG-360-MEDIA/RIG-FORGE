@@ -125,3 +125,27 @@ test('one that was made has run some times since: that is no change of the perso
   assert.equal((await w.sch.list(asha))[0]!.status, 'on')
   assert.deepEqual(w.faults, [])
 })
+
+test('the coworker mixes up two repeating jobs: the wrong one is not paused', { skip }, async () => {
+  let id = ''
+  const w = await world((h) => (h.turn === 1 ? [['schedules.pause', { schedule: { id, goal: 'Another task' } }]] : 'It did not work.'))
+  id = await w.make()
+  await w.work()
+  assert.deepEqual(await t.q(`SELECT "status","reason","wayBack" FROM "CoworkerAction" WHERE "action" = 'pause'`), [{ status: 'failed', reason: 'name-does-not-match', wayBack: null }])
+  assert.equal((await w.sch.list(asha))[0]!.status, 'on')
+})
+
+test('switched on by the coworker: it goes on, Undo pauses it again; when it was on already there is nothing to undo', { skip }, async () => {
+  let id = ''
+  const w = await world((h) => (h.turn === 1 ? [['schedules.resume', { schedule: { id, goal: GOAL } }]] : 'It is on.'))
+  id = await w.make()
+  await w.work()
+  const first = await w.step('resume')
+  assert.deepEqual([first.status, first.wayBack], ['done', null])
+  await w.sch.turn(asha, id, false)
+  await w.work()
+  assert.equal((await w.sch.list(asha))[0]!.status, 'on')
+  const u = await w.act((await w.step('resume')).id)
+  assert.deepEqual([u.status, (u.wayBack as { action: string }).action, (await w.sch.list(asha))[0]!.status], ['done', 'resume', 'paused'])
+  assert.deepEqual(w.faults, [])
+})
