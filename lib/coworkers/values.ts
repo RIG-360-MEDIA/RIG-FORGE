@@ -31,6 +31,14 @@ function day(d: number, m: number, y: string | undefined): string | null {
 /** 0-9 in place of Hindi digits, and marks that only look different. */
 const plainDigits = (s: string): string => s.normalize('NFKC').replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 0x966)).replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
 
+const DIGITS: Record<string, string> = Object.fromEntries([...'०१२३४५६७८९'].map((c, i) => [c, String(i)]))
+
+/** The same words are the same words, whatever the line breaks, quote marks, dashes, link numbers or table lines. */
+export const plainWords = (s: string): string =>
+  s.normalize('NFKC').replace(/[०-९]/g, (c) => DIGITS[c]!).replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/ ?\[(?:page )?\d+\]/g, ' ').toLowerCase()
+    .replace(/[\u2018\u2019\u201b\u2032`]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[|#*•]/g, ' ').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '').replace(/\s+/g, ' ').replace(/ ([,.;:!?)])/g, '$1').trim()
+
 export function valuesIn(text: string): Values {
   const dates: string[] = []
   const times: string[] = []

@@ -34,7 +34,7 @@ export function meetingAction(cfg: MeetingConfig): ToolDef['actions'] {
   return {
     meeting: defineAction({
       returns: all({ file: T, from: N, lines: list({ kind: T, what: T, who: maybe(T), by: maybe(T), words: T, at: N }), changed: list({ what: T, why: T }), next: maybe(N), then: T }),
-      risk: 'R', describe: 'Take decisions, actions and open questions out of what was said in a meeting, each with the exact words. An empty who or by was not said.',
+      asksModel: true, risk: 'R', describe: 'Take decisions, actions and open questions out of what was said in a meeting, each with the exact words. An empty who or by was not said.',
       args: z.strictObject({ file: z.string().max(60).describe('A file with what was said, such as f1'), from: z.number().int().min(0).describe('0, and for a long meeting the `next` of the last call') }),
       summary: (a) => `Read what was said in the meeting${a.from > 0 ? ', next part' : ''}`,
       run: async (a, ctx) => {

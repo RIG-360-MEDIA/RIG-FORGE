@@ -32,6 +32,13 @@ const replaceArgs = z.strictObject({ ...ofJob, path: path.describe('Full path of
 export const MANY_GIVES = all({ done: N, notDone: list({ number: N, why: T }) })
 const changed = { label: 'private' as const, outsideText: false }
 
+/** For a watched folder: the same listing, asked by the program itself. The PC still answers only for folders the person ticked. */
+export const folderLook = (sender: CommandSender) => async (who: { orgId: string; userId: string }, folder: string, signal: AbortSignal, computer?: string): Promise<z.infer<typeof listed>> => {
+  const out = listed.safeParse(await sender.send({ orgId: who.orgId, userId: who.userId, jobId: 'watch', actionId: randomUUID(), signal, ...(computer ? { computerId: computer } : {}) }, 'windows', 'pc.list', { folder }, false))
+  if (!out.success) throw new NotDoneError('unreadable-answer')
+  return out.data
+}
+
 export async function askPc<T>(sender: CommandSender, ctx: ToolContext, what: string, args: unknown, effect: boolean, shape: z.ZodType<T>): Promise<T> {
   const out = shape.safeParse(await sender.send(ctx, 'windows', what, args, effect))
   if (out.success) return out.data

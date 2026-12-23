@@ -41,16 +41,21 @@ const pinned = async (q: Query, orgId: string, root: string, kind: ComputerKind)
  * The computer for this command. It must be this job's own person's: never a colleague's. A job keeps the one it began with,
  * so a file fetched from the office PC is never saved to the laptop by chance.
  */
-export async function computerFor(q: Query, who: Owner & { jobId: string }, kind: ComputerKind, what: string, now: number): Promise<{ id: string }> {
+export async function computerFor(q: Query, who: Owner & { jobId: string; /** Only this one: a watched folder stands on one computer. */ computerId?: string }, kind: ComputerKind, what: string, now: number): Promise<{ id: string }> {
   const all = await mine(q, who, kind)
   const on = all.filter((c) => isOnline(c, now))
+  if (who.computerId !== undefined) {
+    const own = on.find((c) => c.id === who.computerId)
+    if (!own) throw new NotDoneError('computer-not-connected')
+    return ready(own, kind, what)
+  }
   const root = await rootJob(q, who.orgId, who.jobId)
   const kept = root ? await pinned(q, who.orgId, root, kind) : null
   let c = all.find((x) => x.id === kept)
   if (c && !on.includes(c)) throw new NotDoneError(on.length > 0 ? `computer-not-connected: this job works on "${c.name}", which is off. On now: ${quoted(on)}` : 'computer-not-connected')
   if (!c) {
     if (on.length === 0) throw new NotDoneError('computer-not-connected')
-    if (on.length > 1 && root) throw new NotDoneError(`which-computer: ${quoted(on)}`)
+    if (on.length > 1) throw new NotDoneError(`which-computer: ${quoted(on)}`)
     c = on[0]!
     if (root) {
       await q(`INSERT INTO "CoworkerJobComputer" ("organizationId","jobId","kind","computerId","createdAt") VALUES ($1,$2,$3,$4,$5::timestamptz)
@@ -60,6 +65,9 @@ export async function computerFor(q: Query, who: Owner & { jobId: string }, kind
       c = on.find((x) => x.id === first) ?? c
     }
   }
+  return ready(c, kind, what)
+}
+function ready(c: { id: string; name: string; state: ScreenState; version: number }, kind: ComputerKind, what: string): { id: string } {
   if (kind === 'windows' && c.state !== 'open') throw new NotDoneError(SHUT[c.state])
   if ((NEEDS[what] ?? 1) > c.version) throw new NotDoneError(`helper-too-old: on "${c.name}"`)
   return { id: c.id }

@@ -82,6 +82,8 @@ export interface ActionDef<A = unknown> {
   waitsForAnswer?: boolean
   /** The answer comes from the coworker that leads the job, not from the person. Only a helper has this. */
   leadAnswers?: boolean
+  /** It asks a model, which may have a line in front of it, so it gets five times as long. Only counts for risk R: nothing is changed while it waits. */
+  asksModel?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
   /** Details that only say where something stood at that moment, such as the number of a window. Two requests that differ only there are the same. */

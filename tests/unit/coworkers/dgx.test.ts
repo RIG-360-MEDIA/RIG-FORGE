@@ -6,11 +6,11 @@ import type { AddressInfo } from 'node:net'
 import test, { after, before } from 'node:test'
 
 import { runEngine, type EngineResult } from '@/lib/coworkers/engine'
-import { openAiStyleCaller } from '@/lib/coworkers/model-client'
+import { mayAskAgain, openAiStyleCaller } from '@/lib/coworkers/model-client'
 import { ModelFault, type ModelReply, type ModelRow } from '@/lib/coworkers/model-door'
 import { clockWords, hoursSchema, offNow, opensAt } from '@/lib/coworkers/model-hours'
 import { PRESETS, THINK, thinkingRoom, wireSettings } from '@/lib/coworkers/model-settings'
-import { DGX_KEY, dgxModel } from '@/lib/coworkers/own-model'
+import { DGX_KEY, dgxModel, qwenModel } from '@/lib/coworkers/own-model'
 import { machineLines } from '@/lib/coworkers/queue'
 
 type Body = Record<string, unknown> & { messages: Array<{ role: string; content: unknown }>; max_tokens: number }
@@ -123,11 +123,12 @@ test('Stop ends the waiting between two tries', async () => {
   assert.equal(bodies.length, 1)
 })
 
-test('an outside service that charges is not asked twice after a fault in which it may have done the work', async () => {
-  const outside = (status: number) => { fresh({ status }); return fault(go(ask(), model({ isPrivate: false, address: 'https://ai.example/v1' }))) }
-  // The address does not exist, so nothing leaves this machine: only the rule is looked at.
-  await outside(500)
-  assert.equal(bodies.length, 0)
+test('an outside service that charges is not asked twice after a fault in which it may have done the work', () => {
+  const said = (status: number): ModelFault => new ModelFault('away', `model service answered ${status}`, true)
+  assert.deepEqual([500, 502, 429, 503].map((s) => mayAskAgain(said(s), { isPrivate: false })), [false, false, true, true])
+  assert.deepEqual([500, 502, 429, 503].map((s) => mayAskAgain(said(s), { isPrivate: true })), [true, true, true, true])
+  assert.equal(mayAskAgain(new ModelFault('away', 'the answer broke off', true), { isPrivate: false }), false)
+  assert.equal(mayAskAgain(new ModelFault('failed', 'model service answered 400'), { isPrivate: true }), false)
 })
 
 test('cut off with nothing said: once more with twice the room, never a third time, and both are counted', async () => {
@@ -214,4 +215,13 @@ test('the settings of this computer: what is missing is named, a key never', () 
   assert.equal(new URL(m.address).hostname, '127.0.0.1')
   assert.deepEqual([m.isPrivate, m.keyRef, m.settings.atOnce, m.remoteModel], [true, 'dgx', 8, 'muse-glimmer-1.5-30b'])
   assert.equal(JSON.stringify(m, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v)).includes('made-up-key'), false)
+})
+
+test('the model for the daytime: no key, one question at a time, and no thinking asked of it', () => {
+  const m = qwenModel({ QWEN_BASE_URL: 'http://localhost:18465/v1/', QWEN_MODEL: ' qwen3.8-27b-q4_k_m ' })
+  assert.ok(m.ok)
+  assert.deepEqual([m.model.address, m.model.remoteModel, m.model.keyRef, m.model.isPrivate, m.model.settings.atOnce, m.model.settings.thinking], ['http://127.0.0.1:18465/v1', 'qwen3.8-27b-q4_k_m', null, true, 1, undefined])
+  assert.ok(m.model.settings.plain?.temperature, 'its own warmth, never zero')
+  assert.deepEqual(qwenModel({ QWEN_BASE_URL: 'http://x/v1' }), { ok: false, why: 'not set: QWEN_MODEL' })
+  for (const bad of ['nonsense', 'ftp://x/v1', 'http://me:pw@x/v1', 'http://x/v1?key=1']) assert.equal(qwenModel({ QWEN_BASE_URL: bad, QWEN_MODEL: 'q' }).ok, false, bad)
 })

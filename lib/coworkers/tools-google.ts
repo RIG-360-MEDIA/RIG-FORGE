@@ -6,7 +6,9 @@ import { openFile } from './files'
 import type { Busy, GoogleDoor } from './google'
 import { all, ANY, list, maybe, N, T, YES } from './gives'
 import { appeared, inList, LIST_MAX, sameText } from './look-back'
+import type { AskReader } from './reader'
 import { type LookContext, type LookedBack, defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
+import { askMailAction } from './web-ask'
 
 const id = z.string().min(1).max(200)
 const email = z.string().max(254).email()
@@ -28,6 +30,12 @@ const thing = (r: Record<string, unknown>, kind: 'email' | 'file') => ({ id: Str
 const listedIn = (o: ToolOutcome, field: string, kind: 'email' | 'file'): ToolOutcome => { const r = o.result as Record<string, unknown> | null; const all = rows(r?.[field]).filter((x) => x.isFolder !== true); return { ...o, cover: { listed: all.map((x) => thing(x, kind)), more: typeof r?.matches === 'number' && r.matches > all.length } } }
 const done = (result: unknown): ToolOutcome => ({ result: plain(result), label: 'private', outsideText: false })
 const order = (a: { start: string; end: string }): boolean => Date.parse(a.end) > Date.parse(a.start)
+
+/** For watching one sender: the newest mails that Google finds for this address. Who really sent them is checked by the watch. */
+export const mailLook = (g: GoogleDoor) => async (who: { orgId: string; userId: string }, from: string): Promise<Array<{ id: string; from: string; subject: string; date: string }>> => {
+  const r = plain(await g.mail.search({ orgId: who.orgId, userId: who.userId }, `from:${from}`)) as { messages?: unknown } | null
+  return rows(r?.messages).map((m) => ({ id: String(m.id), from: String(m.from ?? ''), subject: String(m.subject ?? '(no subject)'), date: String(m.date ?? '') }))
+}
 
 /** India has one time zone and no clock changes. */
 const OFFSET = 330 * 60_000
@@ -52,7 +60,7 @@ export function freeSlots(busy: readonly Busy[], a: { from: string; to: string; 
 }
 const clock = (ms: number): string => `${new Date(ms + OFFSET).toISOString().slice(0, 16)}:00+05:30`
 
-export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
+export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): ToolDef[] {
   /** In the "Sent" folder: the same subject, to the same people, after we began. */
   const wasSent = async (a: { to: string[]; subject: string }, c: LookContext): Promise<LookedBack> => {
     const sentTo = (m: Record<string, unknown>): Set<string> => new Set(String(m.to ?? '').toLowerCase().split(/[\s<>,;"]+/))
@@ -92,6 +100,7 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb): ToolDef[] {
       actions: {
         search: defineAction({ returns: all({ matches: N, messages: list({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), snippet: maybe(T), isUnread: YES }) }), risk: 'R', describe: 'Search the person’s Gmail. Words like from:name, is:unread and in:sent work. Shows sender, subject and a short preview only.', args: z.strictObject({ words: z.string().min(1).max(300) }), summary: (a) => `Search your email: ${a.words}`, run: async (a, c) => listedIn(outside(await g.mail.search(c, a.words)), 'messages', 'email') }),
         read: defineAction({ returns: all({ id: T, from: maybe(T), subject: maybe(T), date: maybe(T), body: T }), risk: 'R', describe: 'Sender, date, subject and short preview of one email. The full text is not available.', args: z.strictObject({ message: id }), summary: () => 'Look at an email', run: async (a, c) => { const o = outside(await g.mail.read(c, a.message)); return { ...o, cover: { opened: [{ ...thing({ ...(o.result as object), id: a.message }, 'email'), span: { from: 0, to: 1000, of: 2000 } }] } } } }),
+        ...(ask ? { ask: askMailAction({ ask, read: async (c, id) => { const m = (plain(await g.mail.read(c, id)) ?? {}) as Record<string, unknown>; const say = (k: string): string => String(m[k] ?? '').replace(/\s+/g, ' '); return { id, name: say('subject') || id, text: `From: ${say('from')}\nSubject: ${say('subject')}\nDate: ${say('date')}\nPreview: ${say('body')}` } } }) } : {}),
         send: defineAction({
           returns: all({ id: maybe(T), to: T, subject: T }),
           risk: 'S', describe: 'Send an email from the person’s Gmail. Files are files of this job.',

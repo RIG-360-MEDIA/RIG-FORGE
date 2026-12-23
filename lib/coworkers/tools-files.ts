@@ -72,6 +72,23 @@ function lastLines(text: string, after: number, most: number): number {
   return line >= 0 && line + 1 < text.length - 40 ? line + 1 : from
 }
 
+/** The words of a file, taken out once and kept. */
+async function takeWords(cfg: FileToolsConfig, ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> {
+  if (f.text !== null) return { text: f.text, notes: f.notes }
+  if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-text')
+  const r = await cfg.office.open({ do: 'read', type: ['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : (f.type as 'pdf'), bytes: f.bytes }, ctx.signal)
+  if (!r.ok) throw new NotDoneError(r.why)
+  const got = { text: noHidden(String(r.value.text)), notes: r.value.notes as string[] }
+  await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
+  return got
+}
+/** The words of one file of the job, for the last look at finished work. */
+export const fileWords = (cfg: FileToolsConfig) => async (ctx: ToolContext, id: string): Promise<string> => {
+  const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, id))
+  if (!f) throw new NotDoneError('no-such-file')
+  return (await takeWords(cfg, ctx, f)).text
+}
+
 export function fileTools(cfg: FileToolsConfig): ToolDef[] {
   const work = async (w: OfficeWork, ctx: ToolContext): Promise<Record<string, unknown>> => {
     const a = await cfg.office.open(w, ctx.signal)
@@ -88,15 +105,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
     if (f.type !== 'pdf') throw new NotDoneError('not-a-pdf')
     return f
   }
-  /** The words of a file, taken out once and kept. */
-  const wordsOf = async (ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> => {
-    if (f.text !== null) return { text: f.text, notes: f.notes }
-    if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-text')
-    const r = await work({ do: 'read', type: ['csv', 'md', 'json', 'xml'].includes(f.type) ? 'txt' : (f.type as 'pdf'), bytes: f.bytes }, ctx)
-    const got = { text: noHidden(String(r.text)), notes: r.notes as string[] }
-    await cfg.db.tx((q) => keepText(q, ctx.orgId, f.id, got.text, got.notes))
-    return got
-  }
+  const wordsOf = (ctx: ToolContext, f: OpenFile): Promise<{ text: string; notes: string[] }> => takeWords(cfg, ctx, f)
   const make = async (type: 'word' | 'excel' | 'slides' | 'pdf', called: string, spec: unknown, look: (back: ReadBack) => Checked, ctx: ToolContext): Promise<ToolOutcome> =>
     giveMade(cfg, ctx, called, Buffer.from((await work({ do: 'make', type, spec }, ctx)).bytes as Uint8Array), look)
   const makeDoc = (type: 'word' | 'pdf') => (a: DocSpec & { name: string }, ctx: ToolContext): Promise<ToolOutcome> => make(type, a.name, a, (back) => checkDoc(a, back), ctx)
@@ -153,7 +162,7 @@ export function fileTools(cfg: FileToolsConfig): ToolDef[] {
         }),
         ask: defineAction({
           returns: all({ answers: list({ n: N, answer: T, quote: T, file: T, place: T }), notFound: list({ n: N, near: z.array(T) }), unread: list({ file: T, why: T }), next: T }),
-          risk: 'R', describe: 'Ask up to 10 questions about up to 8 files, however long they are. Each answer comes with the exact words and the page. Use this for long files instead of reading them part by part.',
+          asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about up to 8 files, however long they are. Each answer comes with the exact words and the page. Use this for long files instead of reading them part by part.',
           args: z.strictObject({
             files: z.array(fileId).min(1).max(8),
             questions: z.array(z.strictObject({ ask: z.string().trim().min(3).max(400).describe('One question'), words: z.array(z.string().trim().min(1).max(60)).max(8).describe('Other words it may stand under in the files, also in their language: "EMD", "bid security"') })).min(1).max(10),

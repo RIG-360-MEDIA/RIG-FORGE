@@ -28,7 +28,7 @@ const ABOUT: Readonly<Record<string, RegExp>> = {
   tickets: /ticket|status|record/i, proposals: /proposal|status|file|pdf|document|letter|record/i, chats: /messag|chat/i, social: /post|repl|comment|draft/i, contacts: /contact|name|record/i, drive: /file|folder|document|name/i,
   files: /file|folder|document|name|report/i, pc: /file|folder|document|name|report/i, docs: /file|document|sheet|workbook|excel|word|pdf|presentation|slide|deck|letter|report/i, pdf: /file|document|pdf|letter|report|presentation/i,
   tables: /table|list|sheet|workbook|excel|file/i, undo: /file|folder|document|name|version|back/i, computers: /computer|pc\b/i,
-  skills: /skill/i, knowledge: /knowledge|note/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
+  watch: /\bwatch|remind|repeat|\blook|\btell|notif|\bpages?\b/i, skills: /skill/i, knowledge: /knowledge|note/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
 }
 /** Has this step anything to do with the thing the sentence speaks of? */
 const fits = (r: Ran, words: string): boolean => ANYTHING.includes(group(r)) || !(group(r) in ABOUT) || ABOUT[group(r)]!.test(words)

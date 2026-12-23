@@ -215,7 +215,7 @@ test('a helper that is sent back after eight days works again, as long as the jo
 })
 
 test('no second look is paid for when the step would be refused anyway', { skip }, async () => {
-  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? 'FITS' : h.turn === 1 ? [['mail.send', MAIL]] : 'end'), { secondLook: 'warn' })
+  const w = await makeWorld(t, (h) => (h.coworker === 'look' ? '{"fit":"fits","why":"asked for"}' : h.turn === 1 ? [['mail.send', MAIL]] : 'end'), { secondLook: 'warn' })
   await t.q(`INSERT INTO "CoworkerSwitch" VALUES ('firm-a','tool','mail','admin',now())`)
   try {
     await w.job()

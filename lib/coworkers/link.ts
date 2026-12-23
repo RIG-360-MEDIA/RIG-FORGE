@@ -234,13 +234,13 @@ export class CommandSender {
     this.key = createPrivateKey({ key: Buffer.from(cfg.privateKey, 'base64'), format: 'der', type: 'pkcs8' })
   }
 
-  async send(ctx: ToolContext, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
+  async send(ctx: Pick<ToolContext, 'orgId' | 'userId' | 'jobId' | 'actionId' | 'signal'> & { coworkerId?: string; computerId?: string }, kind: ComputerKind, what: string, args: unknown, hasEffect: boolean, ttlMs = 90_000): Promise<unknown> {
     const id = randomUUID()
     await this.cfg.db.tx(async (q) => {
       const now = this.now()
       const c = await computerFor(q, ctx, kind, what, now)
       // The strip on the person's screen says who is working there.
-      const by = kind === 'windows' ? { by: (await namesFor(q, ctx.orgId))(ctx.coworkerId) } : {}
+      const by = kind === 'windows' ? { by: ctx.coworkerId ? (await namesFor(q, ctx.orgId))(ctx.coworkerId) : 'Forge' } : {}
       const expiresAt = new Date(now + ttlMs)
       const body = canonicalJson({ v: 1, id, computerId: c.id, actionId: ctx.actionId, jobId: ctx.jobId, what, args, hasEffect, expiresAt: expiresAt.getTime(), ...by })
       const signature = sign('sha256', Buffer.from(body), { key: this.key, dsaEncoding: 'ieee-p1363' }).toString('base64')

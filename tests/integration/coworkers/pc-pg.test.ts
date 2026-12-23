@@ -10,7 +10,7 @@ import { chooseComputer, howFar, jobComputers } from '../../../lib/coworkers/com
 import { Desk } from '../../../lib/coworkers/desk'
 import { keep } from '../../../lib/coworkers/files'
 import { computerTools } from '../../../lib/coworkers/tools-computers'
-import { pcTools } from '../../../lib/coworkers/tools-pc'
+import { folderLook, pcTools } from '../../../lib/coworkers/tools-pc'
 import { undoTools } from '../../../lib/coworkers/tools-undo'
 import { askUndo } from '../../../lib/coworkers/undo'
 import { FakePc, lines } from './fake-pc'
@@ -413,6 +413,21 @@ test('two computers: Forge does not guess. The person says which, and the job st
   assert.deepEqual([r[3]!.status, r[4]!.status], ['done', 'done'])
   assert.deepEqual(pcs.map((p) => p.heard.length), [0, 2, 0, 0])
   assert.match(w.heard.at(-3)!.all, /computers__use|computers\.use/, 'it is told what to do')
+})
+
+test('a watched folder: only the computer it stands on is asked, never another one of theirs', { skip }, async () => {
+  const { pcs, sender } = await world(() => 'Ready.', [{ name: 'Office PC' }, { name: 'Site laptop' }, { name: 'Office PC', who: { orgId: 'firm-a', userId: 'ben' } }])
+  const [office, laptop, bens] = pcs as [FakePc, FakePc, FakePc]
+  laptop.put(W('plan.pdf'), 'x')
+  const look = (computer?: string) => folderLook(sender)(asha, 'C:\\Work', AbortSignal.timeout(10_000), computer)
+  assert.deepEqual((await look(laptop.computerId)).files.map((f) => f.path), [W('plan.pdf')])
+  assert.deepEqual(laptop.heard.map((h) => h.by), ['Forge'], 'no coworker is working there')
+  await assert.rejects(look(), /which-computer/, 'it does not guess')
+  await assert.rejects(look(bens.computerId), /^NotDoneError: computer-not-connected$|computer-not-connected/)
+  laptop.state = 'locked'
+  await laptop.poll()
+  await assert.rejects(look(laptop.computerId), /pc-is-locked/)
+  assert.deepEqual([office.heard.length, bens.heard.length, laptop.heard.length], [0, 0, 1])
 })
 
 test('a job that began on one computer never goes on at another by itself', { skip }, async () => {

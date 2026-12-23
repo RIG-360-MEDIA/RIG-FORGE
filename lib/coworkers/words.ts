@@ -36,16 +36,16 @@ Rules that nothing can change:
 export const HOW_TO_WORK = `How to work:
 - Do the next step with a tool. Do not only say what you will do.
 - For more than three steps, make a plan first when you have the plan tool, and mark each step as it is done.
-- When everything is done, write the answer in plain words and call job__finish in the same message. Say first what did not work or is not done.`
+- When everything is done, write the answer in plain words and call job__finish in the same message. Say first what did not work or is not done; if there is nothing like that, say nothing about it.`
 
 export const toModelName = (gateName: string): string => gateName.replace('.', '__')
 
 export const FINISH_TOOL = {
   name: toModelName(FINISH),
-  description: 'Say that the job is finished. Write the whole answer for the person as ordinary text in the same message.',
+  description: 'Say that the job is finished. The whole answer for the person goes with it: as ordinary text in the same message, or in `answer`.',
   parameters: {
     type: 'object', additionalProperties: false, required: ['state'],
-    properties: { state: { enum: ['done', 'stuck'], description: 'stuck: you cannot go on without the person' }, notDone: { type: 'string', maxLength: 1000, description: 'What was asked but is not done, and why' } },
+    properties: { state: { enum: ['done', 'stuck'], description: 'stuck: you cannot go on without the person' }, notDone: { type: 'string', maxLength: 1000, description: 'What was asked but is not done, and why' }, answer: { type: 'string', description: 'The whole answer, as the person should read it, if you do not write it as ordinary text in this message. When Forge asked you to check an answer you already wrote and it is right: only the word same' } },
   },
 }
 
@@ -166,6 +166,7 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^no-such-step/, 'Use a step id that stands in this talk, such as t3c0.'],
   [/no-such-|not-found|name-does-not-match|not there/, 'Look it up first and use the exact id and name from the list.'],
   [NOT_CONNECTED, 'Only the person can connect this. Do the rest, and say what they need to connect.'],
+  [/broke-off-often/, 'Forge stopped three times while it did this. Leave it out, and tell the person which one could not be read.'],
   [/file-changed|changed-meanwhile|changed-since|window-changed|tool-changed/, 'It changed since you looked. Look again, then decide.'],
   [/not-a-|another-kind-of-file|a-picture-has-no-text|unreadable/, 'Use another tool for this kind of file, or say that it cannot be read.'],
   [/brackets?|the-sum|cannot-read-the-sum/, 'Write the sum again, with numbers and + - * / ( ) only.'],
@@ -194,6 +195,8 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'bad-arguments' || a.why === 'too-large') return `The details do not fit (${a.why}). ${a.message}\nThis tool takes: ${shortSchema(o.parameters)}\nNothing was done. Correct the details and call it again.`
   if (a.why === 'plan-first') return 'Not yet: the person wants to see your plan first. Read what you still need, then write the plan with plan__set. After they agree, everything else works.'
   if (a.why === 'expired' && o.gateName.startsWith('person.')) return 'The person did not answer in time. Go on without it if you can, and say what you assumed. If you cannot, finish and say what you still need.'
+  if (a.why === 'rule-changed') return 'The person agreed, but a rule of the firm changed before it was carried out. Nothing was done. Call it once more with the same details: Forge then asks the right person.'
+  if (a.why === 'tool-changed') return 'The person agreed, but this tool was changed before it was carried out. Nothing was done. If it is still needed, call it once more: the person is asked again.'
   if (a.why === 'said-no') return 'The person already said no to exactly this, and has written nothing since. Nothing was done and they were not asked again. Leave it, do something else, or say what is missing.'
   if (a.why === 'site-resting') return 'This site failed three times in this job, so Forge leaves it alone until the person writes again. Use another source, or say in your answer that this site could not be read.'
   if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
@@ -248,23 +251,25 @@ export const CAN_CARRY_ON: readonly string[] = ['too-many-turns', 'job-out-of-st
 export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
 export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
-export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; script?: string | null; nowhere?: readonly string[]; unproved?: readonly string[] }): string {
+export function closingCheck(o: { open: readonly string[]; ran: readonly string[]; looked?: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; missing?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; script?: string | null; nowhere?: readonly string[]; unproved?: readonly string[]; differ?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
     o.promise ? '\nYou say what you will do, but nothing has been done yet. Do it now.' : ''}${
     list('Steps of your plan that are still open:', o.open)}${
     list('What really ran:', o.ran)}${
+    list('What you looked up or read:', o.looked ?? [])}${
     list('What did not work:', o.trouble)}${
     list('Values you were asked for and have not given (use `values` in job__finish):', o.missing ?? [])}${
     list('You were also told this while you worked. Is each one done?', (o.later ?? []).map((l) => cut(l, 400)))}${
     list('Your coworkers assumed this, because nobody could answer them. Check it if you can, or tell the person:', o.assumed ?? [])}${
+    list('Your coworkers gave different values, and your answer does not say so. Name both, or say why one is right:', o.differ ?? [])}${
     list('Your answer says this, but the record does not show it:', o.false)}${
     o.script ? `\n${o.script}` : ''}${
     o.unread ? `\nWhat was not read. ${o.unread} Read it now if it can matter, or say plainly in your answer that you did not.` : ''}${
     list('These figures stand in nothing you read, and nobody wrote them. Look each one up now, show the sum it comes from, or say in your answer that you have not checked it:', o.nowhere ?? [])}${
     list('Your plan says it is finished when this is so, and no step shows it yet. Do it or look it up now, then give in `proof` of job__finish the step that shows it. If it cannot be shown, say so in your answer:', o.unproved ?? [])}${
     list('Limits the person set. Is each one kept, in your answer and in all you did?', o.limits ?? [])}
-If something is missing, do it now with a tool. If all is right, call job__finish and write nothing else: your answer above is then sent. If the answer must change, write the whole new answer and call job__finish. Say first what did not work.`
+If something is missing, do it now with a tool. If all is right, call job__finish with answer "same" and write nothing else: your answer above is then sent. If the answer must change, write the whole new answer, as the person should read it, and call job__finish. A new answer says first what did not work.`
 }
 
 /** Lines of "Finished when" that no step shows. Said by the program, whatever the coworker wrote. */
