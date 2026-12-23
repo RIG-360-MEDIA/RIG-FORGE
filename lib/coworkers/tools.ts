@@ -37,7 +37,11 @@ export interface ToolOutcome {
   /** What the service itself said when it took it, in one line: "Gmail keeps it as 18f3c". The person sees it with the step. */
   proof?: string
   /** What would take this change back, as things stand now. The person may press "Undo"; it is then an action of its own with its own yes. */
-  undo?: { tool: string; action: string; args: unknown }
+  undo?: {
+    tool: string; action: string; args: unknown
+    /** How this change left the thing. Before the undo runs, `changedSince` of the action that takes it back compares it with how it is then. */
+    still?: unknown
+  }
 }
 
 /** For looking back at an action whose answer got lost. */
@@ -88,6 +92,14 @@ export interface ActionDef<A = unknown> {
   longText?: boolean
   /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
   before?: (args: A, ctx: BeforeContext) => Promise<Noted>
+  /** Details that only say where something stood at that moment, such as the number of a window. Two requests that differ only there are the same. */
+  passing?: readonly string[]
+  /** Like `passing`, but only after a no: what the window looked like. Once it was done, another look means that it moved on. */
+  passingAfterNo?: readonly string[]
+  /** The people a send reaches, when `outgoing` does not show them as mail addresses. */
+  toWhom?: (args: A) => readonly string[]
+  /** For an action that takes a change back: is the thing still as the coworker left it? Null when it is, else one line about how it is now. */
+  changedSince?: (still: unknown, args: A, ctx: ToolContext) => Promise<string | null>
   /** Looks again just before an approved action runs. 'changed' asks the person afresh. */
   recheck?: (args: A, ctx: ToolContext) => Promise<'same' | 'changed'>
   run: (args: A, ctx: ToolContext) => Promise<ToolOutcome>

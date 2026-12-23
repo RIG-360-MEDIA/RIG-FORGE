@@ -61,6 +61,8 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const more = o.more?.(now) ?? []
   const registry = new ToolRegistry([...fakeTools(s.world), odd, teamTool(t.db, (_f, to) => to !== 'forbidden', now, undefined, o.hasMore), ...more])
   const drifted: string[] = []
+  /** What went wrong inside a run. The job is tried again, so without this a fault only shows as a job that never ends. */
+  const faults: string[] = []
   const secondLook = o.secondLook && { strict: o.secondLook === 'strict', ask: (who: TicketClaims, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, now()), key, ask, 'coworker', signal) }
   const gate: Gate = new Gate({ secondLook, oddResult, db: t.db, tools: registry, keys, now, lookAfterMs: o.lookAfterMs, mayUse: o.mayUse, stillHere: async (_q, _o, u) => !s.world.left.has(u) })
   const door = new ModelDoor({
@@ -81,7 +83,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const extra = more.flatMap((d) => Object.keys(d.actions).map((a) => `${d.id}.${a}`))
   const real = toolsForModel(registry, [...TOOLS, ...extra])
   const coworker = async (_o: string, id: string): Promise<CoworkerDef | null> => (id === 'ghost' ? null : { id, instructions: `I am ${id}${o.words?.() ?? ''}`, tools: real, ...(o.first ? { shelf: { first: o.first, about: {} } } : {}) })
-  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
+  const runner = (name = 'r1', g = gate) => new Runner({ db: t.db, gate: g, door, keys, coworker, now, leaseMs: o.leaseMs ?? 60_000, watchMs: o.watchMs ?? 50, perUser: o.perUser, name, onError: (_job, e) => { faults.push(String((e as Error)?.stack ?? e)) }, notify: async (_q, j, what) => { o.notify?.(`${j.id} ${what}`) } })
   const main = runner()
   const job = async (goal = 'do it', over: Parameters<typeof s.job>[0] = {}) => {
     const j = await s.job({ status: 'queued', ...over })
@@ -99,5 +101,5 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
       await main.wakeAfterAnswer(a.organizationId, a.id)
     }
   }
-  return { t, s, main, drifted, approvals: s.approvals, runner, gate, door, registry, job, row, drain, heard, waiting, sayYes, calls: () => calls }
+  return { t, s, main, drifted, faults, approvals: s.approvals, runner, gate, door, registry, job, row, drain, heard, waiting, sayYes, calls: () => calls }
 }
