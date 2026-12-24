@@ -10,6 +10,7 @@ import type { CoworkerDb, Query } from './db'
 import { dayOf, showDay } from './memory-dates'
 import { bringBack, endNote } from './memory-end'
 import { nearNotes, sameFact } from './memory-near'
+import { note } from './notify'
 import { memoryOn, TOO_WRONG, type NoteDb, type Notes, type Scope } from './notes'
 import type { Person } from './passkeys'
 
@@ -40,7 +41,8 @@ const place = (n: NoteDb): string => `${n.scope} ${n.projectId ?? ''}`
 
 export class MemoryWeek {
   private readonly now: () => number
-  constructor(private readonly cfg: { db: CoworkerDb; notes: Notes; now?: () => number }) { this.now = cfg.now ?? Date.now }
+  /** `made`: called once for the questions of a week, in the same step that makes them. */
+  constructor(private readonly cfg: { db: CoworkerDb; notes: Notes; now?: () => number; made?: (q: Query, who: Person, now: Date) => Promise<void> }) { this.now = cfg.now ?? Date.now }
 
   /** The open questions of this week. The first call of a new week chooses them; no question is a normal answer. */
   async card(who: Person): Promise<WeekAsk[]> {
@@ -57,6 +59,7 @@ export class MemoryWeek {
         await q(`INSERT INTO "CoworkerMemoryAsk" ("id","organizationId","userId","kind","notes","at") VALUES ($1,$2,$3,$4,$5::text[],$6::timestamptz)`, id, who.orgId, who.userId, c.kind, c.notes, now.toISOString())
         made.push({ id, ...c, answer: null })
       }
+      if (made.length > 0) await this.cfg.made?.(q, who, now)
       return this.shown(q, who, made)
     })
   }
@@ -112,6 +115,31 @@ export class MemoryWeek {
       if (notes.length < a.notes.length) return []
       return [{ id: a.id, kind: a.kind, question: QUESTION[a.kind], answers: ANSWERS[a.kind], notes: notes.map((n) => ({ id: n.id, scope: n.scope, topic: n.topic, text: n.text, saidOn: showDay(dayOf(n.saidAt ?? n.changedAt)), until: n.trueUntil ? showDay(dayOf(n.trueUntil)) : null })) }]
     })
+  }
+}
+
+const ACTIVE_DAYS = 3
+const HOUR = 3_600_000
+const AT_ONCE = 20
+/**
+ * The worker makes the questions for whoever was at work here in the last days, and the bell says so once. Somebody who is
+ * away is not asked: a question is only there for a week. It looks once an hour, and at each person once a day.
+ */
+export function weekRound(cfg: { db: CoworkerDb; notes: Notes; now: () => number }): () => Promise<void> {
+  const seen = new Map<string, number>()
+  let next = 0
+  const week = new MemoryWeek({ ...cfg, made: (q, who, now) => note(q, who, 'TASK_DONE', 'A small question about what coworkers remember', 'It takes one press.', '/dashboard/coworkers?week=1', now) })
+  return async () => {
+    const now = cfg.now()
+    if (now < next) return
+    const people = await cfg.db.tx((q) => q<Person>(
+      `SELECT DISTINCT j."organizationId" AS "orgId", j."userId" FROM "CoworkerJob" j JOIN "User" u ON u."id" = j."userId" AND u."organizationId" = j."organizationId" AND u."isActive"
+       WHERE j."createdAt" > $1::timestamptz AND j."parentJobId" IS NULL AND j."checkId" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerMemoryAsk" a WHERE a."organizationId" = j."organizationId" AND a."userId" = j."userId" AND a."at" > $2::timestamptz) ORDER BY 1, 2`,
+      new Date(now - ACTIVE_DAYS * DAY).toISOString(), new Date(now - 7 * DAY).toISOString()))
+    const key = (p: Person): string => `${p.orgId}\n${p.userId}`
+    const due = people.filter((p) => (seen.get(key(p)) ?? 0) <= now - DAY)
+    for (const p of due.slice(0, AT_ONCE)) { seen.set(key(p), now); await week.card(p) }
+    if (due.length <= AT_ONCE) next = now + HOUR
   }
 }
 

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
+import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { MemoryWeek, type WeekAsk } from '../../../lib/coworkers/memory-week'
 import { Notes } from '../../../lib/coworkers/notes'
 import { freshDatabase, skip, type TestDb } from './harness'
@@ -160,4 +161,37 @@ test('the same words in the firm’s notes and in the person’s own are no doub
   assert.deepEqual(kinds(card), ['same: Rate of steel + Steel rate'])
   assert.equal(await say(boss, card[0]!.id, 'one'), true)
   assert.deepEqual((await notes().list(asha)).filter((n) => n.scope === 'firm').map((n) => n.topic), ['Rate of steel'])
+})
+
+test('the worker makes the questions for whoever was at work here, and the bell says so once, however many workers there are', { skip }, async () => {
+  await fresh()
+  for (const table of ['CoworkerJob', 'Notification']) await t.q(`DELETE FROM "${table}"`)
+  const worked = (id: string, who: typeof asha, ms = clock.ms) => t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","createdAt","updatedAt","deadlineAt") VALUES ($1,$2,$3,'w01','x','done',$4::timestamptz,$4::timestamptz,$4::timestamptz)`, id, who.orgId, who.userId, new Date(ms).toISOString())
+  const care = () => memoryCare({ db: t.db, notes: notes(), now: () => clock.ms })
+  const wrong = async (who: typeof asha): Promise<void> => { const id = await me('Coffee place', 'Meets clients at the corner cafe', who); for (let i = 0; i < 2; i++) await notes().markWrong(who, id) }
+  const bells = () => t.q(`SELECT "userId", "linkTo" FROM "Notification" ORDER BY 1`)
+  const asked = async () => (await t.q<{ u: string }>(`SELECT "userId" AS u FROM "CoworkerMemoryAsk" ORDER BY 1`)).map((x) => x.u)
+  const one = care()
+  await one()
+  assert.deepEqual(await asked(), [], 'nobody was at work')
+  for (const who of [asha, ravi, zoya]) await wrong(who)
+  await worked('a', asha)
+  await worked('r', ravi, clock.ms - 5 * DAY)
+  await worked('z', zoya)
+  await notes().setMemory(zoya, false)
+  await one()
+  assert.deepEqual(await asked(), [], 'it looks once an hour')
+  clock.ms += 3_600_000
+  await Promise.all([one(), care()(), care()()])
+  assert.deepEqual(await asked(), ['asha'], 'not somebody who is away, nor one whose memory is off')
+  assert.deepEqual(await bells(), [{ userId: 'asha', linkTo: '/dashboard/coworkers?week=1' }])
+  assert.deepEqual(kinds(await week().card(asha)), ['wrong: Coffee place'], 'and there it is')
+  // Read, and not told again: not by the next round, and not the next day.
+  await t.q(`DELETE FROM "Notification"`)
+  for (let i = 0; i < 3; i++) { clock.ms += DAY; await one(); await care()() }
+  assert.deepEqual([await asked(), await bells()], [['asha'], []])
+  // Opening the page makes them too, but whoever looks at them needs no bell.
+  await t.q(`DELETE FROM "CoworkerMemoryAsk"`)
+  assert.equal((await week().card(asha)).length, 1)
+  assert.deepEqual(await bells(), [])
 })
