@@ -11,6 +11,7 @@ import { openSteps, planAfter, type Plan } from './plan'
 import { ofThemselves } from './memory-rules'
 import { soundOf } from './memory-sound'
 import { FINISHED } from './wake'
+import { isRecord } from './words'
 
 export interface JobCard {
   goal: string; how: 'done' | 'stopped' | 'failed'; why: string | null
@@ -29,7 +30,9 @@ const UNDO = `(m."news" ->> 'undone' = 'true' OR m."news" ->> 'again' = 'true')`
 interface Ended { id: string; organizationId: string; userId: string; projectId: string | null; coworkerId: string; goal: string; status: JobCard['how']; statusReason: string | null; answer: string | null; label: number; sawOutsideText: boolean; scheduleId: string | null; updatedAt: Date }
 
 /** A job that reads a document, tries out a skill or looks for better words is no work of the person's. */
-const FOR_ITSELF = `COALESCE(j."standing"->>'kind', '') IN ('learn','trial','wording','book')`
+const ITS_OWN = ['learn', 'trial', 'wording', 'book']
+const FOR_ITSELF = `COALESCE(j."standing"->>'kind', '') IN ('${ITS_OWN.join("','")}')`
+export const forItself = (standing: unknown): boolean => isRecord(standing) && ITS_OWN.includes(String(standing.kind))
 
 /** Cards for finished jobs that have none, or went on since. Returns how many. */
 export async function makeCards(db: CoworkerDb, most = 50): Promise<number> {

@@ -5,7 +5,7 @@
  */
 import type { Query } from './db'
 import { labelRank } from './labels'
-import { whereWeAre } from './memory-card'
+import { forItself, whereWeAre } from './memory-card'
 import { asksAboutPast, saysNothing } from './memory-past'
 import { chooseForMessage, NOTED, notesForStart, type StartingJob } from './memory-start'
 import { lookInTalks, talkLines } from './memory-talks'
@@ -51,10 +51,11 @@ export const firmRulesIn = (stored: string | null): string => (stored ? partsIn(
 /** What the person, their firm or a read text says in it. A coworker's own notes and older answers are no source for a figure. */
 export const sourcesIn = (stored: string): string => partsIn(stored).filter((p) => ['firm', 'house', 'notes', 'tell'].some((n) => p.startsWith(`${mark(n)}\n`))).join('\n').split('\n').filter((l) => !l.includes(`[${NOTED}, `)).join('\n')
 
-export async function atStart(q: Query, job: StartingJob & { parentJobId?: string | null }, now: Date): Promise<Found> {
+export async function atStart(q: Query, job: StartingJob & { parentJobId?: string | null; standing?: unknown }, now: Date): Promise<Found> {
   const notes = await notesForStart(q, job, now)
   // A helper gets its task from a coworker, not from the person: the rest is not meant for it.
-  if (job.parentJobId) return { text: storeParts({ firm: notes.firm ?? '', house: notes.house ?? '', notes: notes.text, more: notes.more ?? '' }), outside: notes.outside, label: notes.text ? labelRank('private') : notes.firm || notes.house ? labelRank('work') : 0 }
+  // A try-out does again what was done before: told that it is finished, it would leave it.
+  if (job.parentJobId || forItself(job.standing)) return { text: storeParts({ firm: notes.firm ?? '', house: notes.house ?? '', notes: notes.text, more: notes.more ?? '' }), outside: notes.outside, label: notes.text ? labelRank('private') : notes.firm || notes.house ? labelRank('work') : 0 }
   const where = await whereWeAre(q, job)
   const more = await about(q, { orgId: job.organizationId, userId: job.userId }, job, job.goal, now)
   const own = storeParts({ notes: notes.text, where: where.text, ...more.parts })
