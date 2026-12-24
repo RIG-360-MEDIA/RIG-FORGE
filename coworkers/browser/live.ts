@@ -66,8 +66,8 @@ export class Live {
     const b = await this.browsers.find(who)
     if (!b) return { open: false, no: 0 }
     let p = this.last.get(key)
-    if (!p || Date.now() - p.at >= EVERY_MS) { p = { at: Date.now(), no: ++this.no, made: hands<Picture>(b, 'picture', { job: who.jobId }) }; this.last.set(key, p) }
-    const got = await p.made.catch((): Picture => ({ open: false }))
+    if (!p || Date.now() - p.at >= EVERY_MS) { p = { at: Date.now(), no: ++this.no, made: pictureOf(b, who.jobId) }; this.last.set(key, p) }
+    const got = await p.made
     // While the person signs in, nobody else sees it: not another open page of theirs, and never the coworker.
     if (got.hands === 'person' && l.mode !== 'drive') return { open: true, no: p.no, hands: 'person' }
     const { picture, ...rest } = got
@@ -98,6 +98,10 @@ export class Live {
     return hands<{ address: string }>(b, 'give', { job: who.jobId })
   }
 }
+
+/** While a page is changing it cannot always be drawn. That is no closed page: then what is known goes without a picture. */
+const pictureOf = (b: PersonBrowser, job: string): Promise<Picture> =>
+  hands<Picture>(b, 'picture', { job }).catch(() => hands<Picture>(b, 'state', { job })).catch((): Picture => ({ open: false }))
 
 async function hands<T>(b: PersonBrowser, what: string, args: unknown): Promise<T> {
   const r = await b.hands(what, args)

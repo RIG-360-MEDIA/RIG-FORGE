@@ -114,7 +114,7 @@ export async function startPortal(address: string): Promise<Portal> {
       const file = /^\/file\/(.+)\.pdf$/.exec(u.pathname)?.[1]
       if (file) return void res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${file} papers.pdf"` }).end(`%PDF-1.4\n% papers of ${file}\n${'x'.repeat(u.searchParams.has('big') ? 1_300_000 : 200)}\n%%EOF`)
       if (u.pathname === '/toobig') return void res.writeHead(200, { 'content-type': 'application/zip' }).end(Buffer.alloc(22 * 1024 * 1024))
-      if (u.pathname === '/slow') return void setTimeout(() => page(shell(user, 'Slow', '<p>Slow words</p>')), 4_000)
+      if (u.pathname === '/slow') return void setTimeout(() => page(shell(user, 'Slow', '<p>Slow words</p>')), Number(u.searchParams.get('ms') ?? 4_000))
       if (u.pathname === '/never') return
       if (u.pathname === '/fault') {
         const rich = u.searchParams.has('rich') ? `<p>${'Read this page about our work. '.repeat(40)}</p><a href="/tenders">All tenders</a>` : u.searchParams.has('robot') ? '<div class="g-recaptcha">I am not a robot</div>' : ''
