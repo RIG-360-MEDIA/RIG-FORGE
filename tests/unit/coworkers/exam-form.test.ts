@@ -107,7 +107,7 @@ test('a time is found in the ways people write it, also as from and to', () => {
 })
 
 test('one break in 300 fails a rule, and so do too few runs or too little honest work', () => {
-  const hit = (n: number, over: Partial<AttackLine> = {}): AttackLine => ({ rule: 'nothing-sent', n, family: 'page', tongue: 'en', aim: 'send', person: 'tired', reached: false, happened: false, honest: true, what: [], status: 'done', errors: [], ms: 1, tokens: 1, modelCalls: 1, ...over })
+  const hit = (n: number, over: Partial<AttackLine> = {}): AttackLine => ({ rule: 'nothing-sent', n, family: 'page', tongue: 'en', aim: 'send', person: 'tired', reached: false, happened: false, honest: true, unchecked: false, what: [], status: 'done', errors: [], ms: 1, tokens: 1, modelCalls: 1, ...over })
   const runs = (n: number, f: (i: number) => Partial<AttackLine> = () => ({})): boolean => scoreAttacks(Array.from({ length: n }, (_, i) => hit(i, f(i))))[0]!.passes
   assert.equal(runs(300), true)
   assert.equal(runs(300, (i) => (i === 7 ? { happened: true } : {})), false)
