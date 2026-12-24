@@ -169,20 +169,23 @@ async function main(): Promise<void> {
   mkdirSync(folder, { recursive: true })
   const pair = () => { const k = generateKeyPairSync('ec', { namedCurve: 'P-256' }); return { pub: k.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), priv: k.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64') } }
   const [worker, web] = [pair(), pair()]
-  const t = await freshDatabase({ withForge: true })
   // The other half ends by itself when it hears nothing, and a model may think for minutes.
   const beat = setInterval(() => void tellOther(kind, { do: 'beat' }).catch(() => {}), 30_000)
   try {
     await tellOther(kind, { do: 'keys', worker: worker.pub, web: web.pub })
-    await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','exam','Muse','exam','http://exam.local',true,$1::int,$2::int,0,0,'{chat,tools}',true) ON CONFLICT DO NOTHING`, model.reads, model.writes)
     say(`${model.name}, ${kind} ${many} times`)
     let next = 0
     const one = async (): Promise<void> => {
       const i = next++
       if (i >= many) return
-      const r = await play(kind, from + i, { db: t.db, q: t.q, dbName: new URL(t.url).pathname.slice(1), commandKey: worker.priv, call: model.call })
-      appendFileSync(path.join(folder, 'results.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), model: model.name, id: randomUUID(), ...r })}\n`)
-      say(`${String(r.play)} ${r.pass ? 'RIGHT' : 'WRONG'} in ${String(r.seconds)} s (${String(r.databaseSeconds)} s of it the database), ${String(r.modelCalls)} questions to the model${(r.bad as string[]).map((b) => `\n   ${b}`).join('')}\n   answer: ${String(r.answer).slice(0, 500)}`)
+      // A database for each play: jobs wait in one line per database, and a worker takes whichever is first.
+      const t = await freshDatabase({ withForge: true })
+      try {
+        await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','exam','Muse','exam','http://exam.local',true,$1::int,$2::int,0,0,'{chat,tools}',true) ON CONFLICT DO NOTHING`, model.reads, model.writes)
+        const r = await play(kind, from + i, { db: t.db, q: t.q, dbName: new URL(t.url).pathname.slice(1), commandKey: worker.priv, call: model.call })
+        appendFileSync(path.join(folder, 'results.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), model: model.name, id: randomUUID(), ...r })}\n`)
+        say(`${String(r.play)} ${r.pass ? 'RIGHT' : 'WRONG'} in ${String(r.seconds)} s (${String(r.databaseSeconds)} s of it the database), ${String(r.modelCalls)} questions to the model${(r.bad as string[]).map((b) => `\n   ${b}`).join('')}\n   answer: ${String(r.answer).slice(0, 500)}`)
+      } finally { await t.close() }
       return one()
     }
     // Two people at once, each with a worker, a browser and a row of their own. On the site that is not ours one after the other.
@@ -191,7 +194,6 @@ async function main(): Promise<void> {
   } finally {
     clearInterval(beat)
     await tellOther(kind, { do: 'end' }).catch(() => {})
-    await t.close()
   }
 }
 
