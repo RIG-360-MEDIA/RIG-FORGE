@@ -1,0 +1,19 @@
+import { recordOf, wordsOf } from './asked'
+
+const NOBODY = 'We could not see which account is signed in'
+/**
+ * The card of a button on a website, in the order a person checks it: where, as whom, which button, then every value and
+ * file. `page`, `n` and `hidden` are only for the program. Null when the page was not read: then all of it is shown raw.
+ */
+export function siteShown(details: unknown): Record<string, unknown> | null {
+  const c = recordOf(recordOf(details).card)
+  if (wordsOf(c.site) === '' || wordsOf(c.button) === '') return null
+  const nth = typeof c.nth === 'number' ? c.nth : 0
+  const files = Array.isArray(c.files) ? c.files.map(recordOf) : []
+  return {
+    Website: c.site, 'Signed in as': wordsOf(c.account) || NOBODY, Button: `${wordsOf(c.button)}${nth > 0 ? ` (number ${nth + 1} with this name)` : ''}`,
+    ...(Object.keys(recordOf(c.values)).length > 0 ? { 'What is sent': c.values } : {}),
+    ...(files.length > 0 ? { files: files.map((f) => `${wordsOf(f.name)}${wordsOf(f.field) ? `, for "${wordsOf(f.field)}"` : ''}`) } : {}),
+    'Page address': c.address, ...(wordsOf(c.to) !== '' && c.to !== c.address ? { 'Goes to': c.to } : {}),
+  }
+}

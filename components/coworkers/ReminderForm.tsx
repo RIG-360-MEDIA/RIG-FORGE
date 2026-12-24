@@ -11,10 +11,11 @@ import { dayFromNow } from './repeatDraft'
 export default function ReminderForm({ busy, onSave, onCancel }: { busy: boolean; onSave: (r: NewReminder) => void; onCancel: () => void }) {
   const [title, setTitle] = useState('')
   const [before, setBefore] = useState(0)
+  const [due, setDue] = useState(false)
   const [dates, setDates] = useState<One[]>([{ key: 0, on: dayFromNow(1), time: '09:00', what: '' }])
   const change = (key: number, more: Partial<One>) => setDates(dates.map((d) => (d.key === key ? { ...d, ...more } : d)))
   return (
-    <form aria-label="New reminder" className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); onSave(reminderOf(title, dates, before)) }}>
+    <form aria-label="New reminder" className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); onSave(reminderOf(title, dates, before, due)) }}>
       <label className={css.label}>Remind me of<input autoFocus required maxLength={200} className={css.field} value={title} placeholder="Hand in the school tender" onChange={(e) => setTitle(e.target.value)} /></label>
       {dates.map((d, i) => (
         <span key={d.key} className="grid gap-3 sm:grid-cols-2">
@@ -25,6 +26,7 @@ export default function ReminderForm({ busy, onSave, onCancel }: { busy: boolean
         </span>
       ))}
       <label className={css.label}>Also tell me before<select className={css.field} value={before} onChange={(e) => setBefore(Number(e.target.value))}><option value={0}>No</option><option value={1}>A day before</option><option value={3}>3 days before</option><option value={7}>A week before</option></select></label>
+      <label className="flex items-center gap-3 text-sm"><input type="checkbox" role="switch" className={css.switch} checked={due} onChange={(e) => setDue(e.target.checked)} />It must be done by then: tell me some hours before</label>
       <span className="flex flex-wrap gap-2"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy}>Save</button><button type="button" className={css.pill} onClick={() => setDates([...dates, { key: Math.max(...dates.map((d) => d.key)) + 1, on: dates.at(-1)!.on, time: dates.at(-1)!.time, what: '' }])}>Another day</button><button type="button" className={css.pill} onClick={onCancel}>Cancel</button></span>
     </form>
   )

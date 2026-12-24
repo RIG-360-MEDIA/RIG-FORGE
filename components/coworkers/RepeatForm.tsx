@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
 import type { FormDraft } from '@/lib/coworkers/say-form'
@@ -74,14 +74,14 @@ function Begin({ onSentence, onReady }: { onSentence: (f: FormDraft) => void; on
   )
 }
 
-interface FormProps { draft: Draft; choices: Choices; busy: boolean; onChange: (d: Draft) => void; onSave: () => void; onCancel: () => void }
-export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, onCancel }: FormProps) {
+interface FormProps { /** Files for every run stand here while it is made. */ children?: ReactNode; draft: Draft; choices: Choices; busy: boolean; onChange: (d: Draft) => void; onSave: () => void; onCancel: () => void }
+export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, onCancel, children }: FormProps) {
   const [missing, setMissing] = useState<FormDraft['missing']>([])
   const [told, setTold] = useState<Pick<FormDraft, 'timeChoices' | 'tooOften'>>({ timeChoices: [], tooOften: false })
   const [hold, setHold] = useState(false)
   const next = useNext(d)
   const set = (more: Partial<Draft>, answers?: FormDraft['missing'][number]) => { if (answers) setMissing((m) => m.filter((x) => x !== answers && x !== 'when')); onChange(withChange(d, more)) }
-  const extra = d.mode !== '' || d.doneWhen !== '' || d.endsOn !== '' || d.times !== '' || d.quietFrom !== ''
+  const extra = d.mode !== '' || d.doneWhen !== '' || d.endsOn !== '' || d.times !== '' || d.quietFrom !== '' || d.rupees !== '' || d.minutes !== ''
   const long = d.goal.trim().length > MOST
   return (
     <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); if (!long) onSave() }}>
@@ -118,8 +118,11 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
           {d.every !== 'once' && <label className={css.label}>Only so many times (may stay empty)<input type="number" min={1} max={999} className={css.field} value={d.times} onChange={(e) => set({ times: e.target.value })} /></label>}
           <label className={css.label}>Quiet hours from<input type="time" required={d.quietTo !== ''} className={css.field} value={d.quietFrom} onChange={(e) => set({ quietFrom: e.target.value.slice(0, 5) })} /></label>
           <label className={css.label}>until<input type="time" aria-label="Quiet hours until" required={d.quietFrom !== ''} className={css.field} value={d.quietTo} onChange={(e) => set({ quietTo: e.target.value.slice(0, 5) })} /></label>
+          {d.kind === 'job' && <label className={css.label}>Each run may cost at most, in ₹ (may stay empty)<input type="number" min={1} max={100000} className={css.field} value={d.rupees} onChange={(e) => set({ rupees: e.target.value })} /></label>}
+          {d.kind === 'job' && <label className={css.label}>Each run may work at most, in minutes (may stay empty)<input type="number" min={1} max={600} className={css.field} value={d.minutes} onChange={(e) => set({ minutes: e.target.value })} /></label>}
         </div>
       </details>
+      {children}
       {d.id === null && choices.models.length > 1 && <div className="flex flex-wrap items-center gap-2"><ModelPick coworkerId={d.coworkerId} goal={d.goal} files={false} value={d.modelId} onPick={(modelId) => set({ modelId })} onHold={setHold} /></div>}
       {d.every === 'happening' && d.id === null && d.mode !== 'watch' && d.mode !== 'look' && <p className="text-[13px] text-[color:var(--soft)]">For the first two weeks it only writes what it would do. Nothing is sent or changed.</p>}
       {next.length > 0 && <p aria-live="polite" className="text-[13px] text-[color:var(--soft)]">Next: {next.map(at).join(' · ')}</p>}
