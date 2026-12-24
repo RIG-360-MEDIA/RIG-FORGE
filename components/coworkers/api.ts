@@ -1,3 +1,4 @@
+import type { Blank } from '@/lib/coworkers/blanks'
 import type { JobLine, JobView, WaitingView } from '@/lib/coworkers/desk'
 import type { MateView } from '@/lib/coworkers/mates'
 import type { NoteView } from '@/lib/coworkers/notes'
@@ -20,7 +21,7 @@ export type AddedTool = PluginView
 export type Mate = Omit<MateView, 'tools'> & { tools: string[] }
 export interface Mates { mine: Mate[]; groups: Array<{ id: string; name: string }> }
 export type ShownRow = Sent<ShownView>
-export interface ChosenSkill { id: string; name: string; coworker: string | null; /** What the person has to fill in before it can begin. */ blanks: string[] }
+export interface ChosenSkill { id: string; name: string; coworker: string | null; /** What the person has to fill in before it can begin. */ fields: Blank[] }
 export type Repeat = Omit<Sent<ScheduleView>, 'rule'> & { rule: ScheduleView['rule'] }
 export type Waiting = Sent<WaitingView>
 export type Switch = Sent<SwitchView>
@@ -168,7 +169,7 @@ const WORDS: Record<string, string> = {
   'cannot-undo': 'This step cannot be taken back.',
   'already-undone': 'This step was already taken back.',
   'undo-too-old': 'This step is more than 30 days old, so it cannot be taken back here any more.',
-  'never-comes': 'That time has already passed. Choose a later one.',
+  'never-comes': 'With this it would never run. Choose a later time or another last day.',
   'too-many-schedules': 'You have as many of these as you can have. Remove one first.',
   'no-such-project': 'You are not on that project any more.',
   'no-such-model': 'That model is no longer available. Choose another.',

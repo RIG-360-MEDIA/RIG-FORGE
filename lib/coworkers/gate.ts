@@ -521,7 +521,7 @@ export class Gate {
            WHERE "organizationId" = $1 AND "id" = $2`,
           orgId, job.id, labelRank(parseLabel(outcome.label)), outcome.outsideText ?? true, now.toISOString(),
         )
-        const back = status === 'done' ? wayBackOf(this.cfg.tools, action.risk, outcome.undo) : null
+        const back = status === 'done' ? wayBackOf(this.cfg.tools, action.risk === 'D' && this.cfg.tools.find(action.tool, action.action)?.lasting ? 'C' : action.risk, outcome.undo) : null
         await q(`UPDATE "CoworkerAction" SET "outside" = $3::boolean, "cover" = $4::jsonb, "proof" = $5, "wayBack" = $6::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id, outcome.outsideText ?? true,
           outcome.cover ? JSON.stringify(outcome.cover) : null, status === 'done' ? proofLine(outcome.proof) : null, back ? JSON.stringify(back) : null)
         await rememberKnown(q, orgId, job.id, outcome.known ?? [])

@@ -17,6 +17,7 @@ import Lessons from './Lessons'
 import MemoryWeek from './MemoryWeek'
 import NoteRow from './NoteRow'
 import { spanOf } from './noteWords'
+import Registers from './Registers'
 import WhenSaid from './WhenSaid'
 
 type Scope = Note['scope']
@@ -44,7 +45,8 @@ function Fold({ name, children }: { name: string; children: ReactNode }) {
 export default function Knows({ projects, coworkers, models, start, first, onJob }: { projects: Array<{ id: string; name: string }>; coworkers: Array<{ id: string; name: string }>; onJob: (id: string) => void; models: Choices['models']; /** Opened by the bell. */ start?: string; first?: string }) {
   const [data, setData] = useState<Data | null>(null)
   const [tab, setTab] = useState<Scope>('me')
-  const [books, setBooks] = useState(start === 'books')
+  /** Documents and lists stand beside the notes. */
+  const [other, setOther] = useState<'books' | 'lists' | null>(start === 'books' || start === 'lists' ? start : null)
   const [edit, setEdit] = useState<Edit | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -76,11 +78,11 @@ export default function Knows({ projects, coworkers, models, start, first, onJob
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Whose notes">
         {TABS.map(([id, name]) => {
           const asks = data?.notes.filter((n) => n.scope === id && n.status === 'proposed').length ?? 0
-          return <button key={id} type="button" aria-pressed={!books && tab === id} className={cn(css.pill, !books && tab === id && css.solid)} onClick={() => { setBooks(false); setTab(id); setEdit(null); setError(null) }}>{name}{asks > 0 && <span aria-label={`${asks} to check`}>{asks}</span>}</button>
+          return <button key={id} type="button" aria-pressed={other === null && tab === id} className={cn(css.pill, other === null && tab === id && css.solid)} onClick={() => { setOther(null); setTab(id); setEdit(null); setError(null) }}>{name}{asks > 0 && <span aria-label={`${asks} to check`}>{asks}</span>}</button>
         })}
-        <button type="button" aria-pressed={books} className={cn(css.pill, books && css.solid)} onClick={() => setBooks(true)}>Documents</button>
+        {([['lists', 'Lists'], ['books', 'Documents']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={other === id} className={cn(css.pill, other === id && css.solid)} onClick={() => setOther(id)}>{name}</button>)}
       </div>
-      {books ? <Books models={models} isAdmin={data?.isAdmin ?? false} first={first} /> : <>
+      {other === 'books' ? <Books models={models} isAdmin={data?.isAdmin ?? false} first={first} /> : other === 'lists' ? <Registers projects={projects} isAdmin={data?.isAdmin ?? false} first={first} /> : <>
       <p className="mt-3 text-sm text-[color:var(--soft)]">{about[2]}</p>
       {tab === 'me' && data && (
         <label className="mt-3 flex items-center gap-3 text-sm"><input type="checkbox" role="switch" className={css.switch} checked={data.memoryOn} disabled={busy} onChange={(e) => void act(() => api('notes/memory', { on: e.target.checked }))} />Let coworkers remember things about me</label>

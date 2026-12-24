@@ -18,6 +18,8 @@ const PROPOSE_BOARD = 'board.propose'
 const BOOK: readonly string[] = ['library.next', 'library.write']
 /** Its own plan, its own helpers and its own notes: nothing the person would see change. */
 const INSIDE = ['plan.', 'team.', 'standing.']
+/** The person's own lists: a repeating job that finds new tenders writes them down. Nobody else reads them, no row is lost, and it can be taken back. */
+const OWN_LIST: readonly string[] = ['registers.make', 'registers.put']
 /** Drafts that stay in the job. Anything not named here is held back in a trial. */
 const TRIAL_MAKES = ['plan.', 'team.', 'docs.', 'pdf.', 'math.']
 const among = (name: string, list: readonly string[]): boolean => list.some((x) => name.startsWith(x))
@@ -26,7 +28,7 @@ const among = (name: string, list: readonly string[]): boolean => list.some((x) 
 export function heldBack(mode: JobMode | null, risk: Risk, name: string): HeldBack | null {
   if (mode === null || risk === 'R') return null
   if (mode === 'look') return name === SUGGEST || name === WORDING ? null : 'only-looking'
-  if (mode === 'watch') return name === SUGGEST || (risk === 'D' && among(name, INSIDE)) ? null : 'only-watching'
+  if (mode === 'watch') return name === SUGGEST || (risk === 'D' && (among(name, INSIDE) || OWN_LIST.includes(name))) ? null : 'only-watching'
   if (mode === 'prepare') return risk === 'D' ? null : 'only-preparing'
   if (mode === 'trial') return risk === 'D' && among(name, TRIAL_MAKES) ? null : 'only-a-trial'
   return 'only-looking'

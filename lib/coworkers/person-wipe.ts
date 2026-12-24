@@ -22,6 +22,11 @@ interface Step { name: string; go: Bite }
 const ENDED = `j."organizationId" = $1 AND j."userId" = $2 AND j."status" = ANY('{${FINISHED.join(',')}}'::text[])`
 const gone = (name: string, more = ''): Bite => async (q, orgId, userId, n) => (await q(`DELETE FROM ${quoted(name)} WHERE ctid IN (SELECT ctid FROM ${quoted(name)} WHERE "organizationId" = $1 AND "userId" = $2 ${more} LIMIT ${n}) AND "organizationId" = $1 AND "userId" = $2 RETURNING 1 AS x`, orgId, userId)).length
 
+/** In the registers others read too, the person's name is taken out. The rows are work of the firm. */
+const registerNames = (tables: Tables): Step[] => ([['CoworkerRegisterRow', 'byUserId'], ['CoworkerRegisterRow', 'changedByUserId'], ['CoworkerRegisterChange', 'byUserId'], ['CoworkerRegister', 'userId']] as const).filter(([table]) => tables.has(table)).map(([table, column]) => ({
+  name: `names in ${table} ${column}`, go: async (q, orgId, userId, n) => (await q(`UPDATE ${quoted(table)} SET ${quoted(column)} = '' WHERE ctid IN (SELECT ctid FROM ${quoted(table)} WHERE "organizationId" = $1 AND ${quoted(column)} = $2 LIMIT ${n}) AND "organizationId" = $1 RETURNING 1 AS x`, orgId, userId)).length,
+}))
+
 export class PersonWipe {
   private readonly now: () => Date
   constructor(private readonly cfg: WipeConfig) { this.now = () => new Date((cfg.now ?? Date.now)()) }
@@ -75,11 +80,13 @@ export class PersonWipe {
       ...here(tables, (r) => r.person === 'gone').map(([name]) => ({ name, go: gone(name) })),
       ...here(tables, (r) => r.person === 'mine').map(([name]) => ({ name, go: gone(name, `AND "scope" = 'me'`) })),
       { name: 'CoworkerOwnRule', go: gone('CoworkerOwnRule') },
+      // Registers of a project or the firm stay with all their rows, but no longer say who it was.
+      ...registerNames(tables),
       // Who wrote to them and what lies in their folders. Their other repeating jobs are work and stay in the list, ended.
       { name: 'watches of their own', go: gone('CoworkerSchedule', `AND "kind" IN ('folder','mail') AND "status" = 'ended'`) },
       { name: 'files in no talk', go: gone('CoworkerFile', 'AND "jobId" IS NULL') },
       // What coworkers were told from memory and from their own written ways of working, looked up in them, or thought while they had it before them. The work itself stays.
-      { name: 'told from memory', go: async (q, orgId, userId, n) => (await q(`UPDATE "CoworkerJob" SET "remembered" = NULL, "shownBy" = NULL, "offered" = NULL, "books" = NULL WHERE "organizationId" = $1 AND "id" IN (SELECT j."id" FROM "CoworkerJob" j WHERE ${ENDED} AND (j."remembered" IS NOT NULL OR j."shownBy" IS NOT NULL OR j."offered" IS NOT NULL OR j."books" IS NOT NULL) LIMIT ${n}) RETURNING 1 AS x`, orgId, userId)).length },
+      { name: 'told from memory', go: async (q, orgId, userId, n) => (await q(`UPDATE "CoworkerJob" SET "remembered" = NULL, "shownBy" = NULL, "offered" = NULL, "books" = NULL, "registers" = NULL WHERE "organizationId" = $1 AND "id" IN (SELECT j."id" FROM "CoworkerJob" j WHERE ${ENDED} AND (j."remembered" IS NOT NULL OR j."shownBy" IS NOT NULL OR j."offered" IS NOT NULL OR j."books" IS NOT NULL OR j."registers" IS NOT NULL) LIMIT ${n}) RETURNING 1 AS x`, orgId, userId)).length },
       { name: 'told later', go: async (q, orgId, userId, n) => (await q(`UPDATE "CoworkerMessage" SET "extra" = NULL WHERE "organizationId" = $1 AND "id" IN (SELECT m."id" FROM "CoworkerMessage" m JOIN "CoworkerJob" j ON j."id" = m."jobId" WHERE ${ENDED} AND m."organizationId" = $1 AND m."extra" IS NOT NULL LIMIT ${n}) RETURNING 1 AS x`, orgId, userId)).length },
       { name: 'memory steps', go: async (q, orgId, userId, n) => (await q(`DELETE FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" IN (SELECT a."id" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."id" = a."jobId" WHERE ${ENDED} AND a."organizationId" = $1 AND a."tool" IN ('memory','skills') LIMIT ${n}) RETURNING 1 AS x`, orgId, userId)).length },
       { name: 'thoughts', go: async (q, orgId, userId, n) => (await q(`UPDATE "CoworkerModelCall" SET "answer" = NULL WHERE "organizationId" = $1 AND "id" IN (SELECT c."id" FROM "CoworkerModelCall" c JOIN "CoworkerJob" j ON j."id" = c."jobId" WHERE ${ENDED} AND c."organizationId" = $1 AND c."answer" IS NOT NULL LIMIT ${n}) RETURNING 1 AS x`, orgId, userId)).length },

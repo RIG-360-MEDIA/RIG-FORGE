@@ -98,6 +98,8 @@ export interface ActionDef<A = unknown> {
   prepare?: (args: A, ctx: ToolContext) => Promise<A>
   /** The part of the details the person reads and judges. Figures nobody read are looked for only there. */
   told?: (args: A) => unknown
+  /** A draft that lasts after the job, such as rows in the person's own register. It runs without a card, and the person may still take it back. Only counts for risk D. */
+  lasting?: true
   /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
   before?: (args: A, ctx: BeforeContext) => Promise<Noted>
   /** Details that only say where something stood at that moment, such as the number of a window. Two requests that differ only there are the same. */

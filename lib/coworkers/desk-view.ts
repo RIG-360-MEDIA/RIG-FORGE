@@ -29,7 +29,7 @@ const DOING: Record<string, string> = {
   'web.search': 'Searching the web', 'files.read': 'Reading a file', 'files.list': 'Looking at the files of this job', 'docs.compare': 'Comparing two files', 'mail.search': 'Looking through your email', 'mail.send': 'Sending the email', 'forms.submit': 'Sending the form', 'calendar.free': 'Finding a free time',
   pictures: 'Looking at a picture', web: 'Reading a page', apps: 'Using a program on your PC', page: 'Reading a page', forms: 'Working on the form', files: 'Going through files', docs: 'Making a document', pdf: 'Working on a PDF', pc: 'Going through your folders', team: 'Working with the team',
   mail: 'Working on the email', calendar: 'Looking at the calendar', contacts: 'Looking up a contact', drive: 'Looking in Drive', projects: 'Looking at projects', tasks: 'Looking at tasks', people: 'Looking at the team', tickets: 'Looking at tickets', chats: 'Looking at messages', bylaws: 'Reading the bylaws',
-  proposals: 'Working on the proposal', payments: 'Looking at payments', math: 'Working it out', memory: 'Looking at what it remembers', knowledge: 'Looking at what the company knows', skills: 'Looking at the skills', schedules: 'Working on a repeating job', social: 'Working on social media', added: 'Using an added tool', plan: 'Making a plan', results: 'Reading that again',
+  proposals: 'Working on the proposal', payments: 'Looking at payments', math: 'Working it out', memory: 'Looking at what it remembers', knowledge: 'Looking at what the company knows', skills: 'Looking at the skills', schedules: 'Working on a repeating job', social: 'Working on social media', added: 'Using an added tool', plan: 'Making a plan', results: 'Reading that again', site: 'Working on a website', recipes: 'Doing the ready steps for a website', remarks: 'Going through the comments', 'files.unpack': 'Opening a ZIP file', 'files.scan': 'Reading a scan', 'docs.change': 'Changing the document', 'docs.fill': 'Filling in the form', tables: 'Working on a table', registers: 'Looking in the register', 'registers.put': 'Writing into the register',
 }
 const IN_PROJECT: readonly string[] = ['projects', 'tasks', 'tickets']
 
@@ -84,6 +84,7 @@ export function stillOf(f: StillFacts): Still | null {
   if (f.mine[0]) return say('you', FOR_YOU[f.mine[0]])
   if (f.running) return say('doing', f.running.text, { since: f.running.since, coworkerId: f.running.coworkerId })
   if (job.status === 'queued' && job.statusReason === 'waiting-for-model') return say('away', 'The model is away, trying again', { at: job.notBefore })
+  if (job.status === 'waiting' && job.statusReason === 'being-checked') return say('doing', 'Written. Somebody else is reading it once more', { since: job.updatedAt })
   if (job.status === 'waiting' && f.other) return say('other', `Waiting for ${f.other} to say yes`)
   if (job.status === 'waiting' && f.helpers.length > 0) return say('helper', `Waiting for ${list(f.helpers)}`)
   if (job.status === 'queued' && job.notBefore && job.notBefore > f.now) return say('later', 'Goes on', { at: job.notBefore })

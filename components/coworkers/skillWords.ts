@@ -1,3 +1,4 @@
+import type { Blank } from '@/lib/coworkers/blanks'
 import type { BroughtIn } from '@/lib/coworkers/skill-pack'
 import type { Proposal, Shelf, Version } from '@/lib/coworkers/skill-book'
 import type { SkillFile } from '@/lib/coworkers/skill-files'
@@ -5,7 +6,7 @@ import type { TrialView } from '@/lib/coworkers/skill-trial'
 
 import type { Sent } from './api'
 
-export type ShelfRow = Sent<Shelf> & { useWhen: string; coworker: string | null; blanks: string[] }
+export type ShelfRow = Sent<Shelf> & { useWhen: string; coworker: string | null; blanks: string[]; fields: Blank[] }
 export type Waits = Sent<Proposal> & { trial: Sent<TrialView> | null }
 export interface ShelfData { shelf: ShelfRow[]; waiting: Waits[] }
 export interface OneSkill { name: string; useWhen: string; steps: string; blanks: string[]; /** Null: built into Forge. */ versions: Sent<Version>[] | null; files: Sent<SkillFile>[] }

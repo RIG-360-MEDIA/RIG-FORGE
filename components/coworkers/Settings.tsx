@@ -48,7 +48,7 @@ export default function Settings({ start, said, jobId, choices, onChanged, onAdd
         {tab === 'usage' && <><Usage />{choices.isAdmin && <Costs />}</>}
         {tab === 'ask' && <OwnRules projects={choices.projects} />}
         {tab === 'devices' && <><Devices devices={choices.devices} onChanged={onChanged} onAdd={onAddDevice} /><div className="mt-8"><Computers start /></div><div className="mt-8 empty:hidden"><SignIns /></div></>}
-        {tab === 'checks' && <FirmChecks />}
+        {tab === 'checks' && <FirmChecks projects={choices.projects} />}
         {tab === 'words' && <VoiceWords isAdmin={choices.isAdmin} />}
         {tab === 'record' && <RecordList projects={choices.projects} onJob={onJob} />}
         {tab === 'care' && <Admin inside part={start && ADMIN_PARTS.includes(start) ? start : 'stop'} jobId={jobId} onPlace={go} onChanged={onChanged} />}

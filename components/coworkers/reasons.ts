@@ -25,6 +25,10 @@ export const REASONS: Record<string, string> = {
   'not-failed': 'This job did not fail.', 'not-finished': 'This job is not finished yet.', 'values-missing': 'These are still empty', 'old-value-left': 'These old words would still stand in it', 'blanks-open': 'Something in this skill is still empty',
   // Rules, rights and checks.
   'bad-place': 'Choose the project or folder again.', 'too-many-checks': 'Your company has as many checks as it can have.', 'hidden-letters': 'This holds letters nobody can see. Type it again.', 'bad-test': 'These details do not fit the action.', 'bad-days': 'Choose at most 400 days, and the first day before the last.',
+  // Going on when something comes, times and money of a run, checks for one client, blanks with a kind.
+  'only-an-admin-sees-proposals': 'Only an admin sees proposals.', 'too-soon': 'That is too soon. Choose a later time.', 'too-late': 'That is too far away. Sixty days is the most.', 'cannot-read-the-time': 'Forge cannot read this time. Choose a day again.', 'ten-are-open': 'Ten talks are waiting already. Call one off first.',
+  'twenty-today': 'Enough for today. Try again tomorrow.', 'name-not-in-the-sentence': 'Write the name as it is in your sentence.', 'subject-not-in-the-sentence': 'Write what it is about as it is in your sentence.', 'no-such-answer': 'This answer is no longer waited for.', 'talk-is-gone-by-then': 'Your company deletes old talks before that day. Choose an earlier one.',
+  'no-such-client': 'This client is not in your projects.', 'project-or-client': 'Choose a project or a client, not both.', 'blank-does-not-fit': 'This does not fit', 'value-does-not-fit': 'This does not fit', 'needs-senior': 'Only an admin or the project lead can do this.',
   // What is remembered.
   'no-room': 'What every job reads is full. Shorten it, or take another one out.', 'one-like-it': 'There is one like it already.', 'too-personal': 'Private things are not kept for a project or the company.', 'name-is-taken': 'Another note has this name now. Change that one first.', 'already-over': 'That day has already passed.',
   // The coworker's own browser.
