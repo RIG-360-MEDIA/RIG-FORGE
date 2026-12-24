@@ -13,7 +13,6 @@ import { subjectOf } from './memory-pick'
 import { jobsSetUpWith } from './memory-setups'
 import { wordsOf } from './memory-sound'
 import { lookAgainAtEnded, REPEATS, stillKept, storedIn, wipeEnded, wordsOfRepeat, type Repeat, type StillKept } from './memory-stored'
-import { pageTables } from './memory-stored-work'
 import type { NoteDb } from './notes'
 import type { Person } from './passkeys'
 import { FINISHED } from './wake'
@@ -51,6 +50,10 @@ export const allEnded = (j: string, done: string): string => `NOT EXISTS (WITH R
 const ANY_WORD = (text: string): string => `EXISTS (SELECT 1 FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
 
 /** What the note says and which jobs hold it. Reads only. `had`: what was found a moment ago in the same step. The pages somebody read are many, and are not searched twice for the same words. */
+/** Jobs that were only told the name of a note of the project or the firm: "there are also notes on …". $3 the name. */
+const saysName = (text: string): string => `(strpos(${text} || E'\\n', E'\\n- ' || $3::text || E'\\n') > 0 OR strpos(${text}, 'among them: ' || $3::text) > 0 OR strpos(${text}, '; ' || $3::text) > 0)`
+const NAMED_IN = `SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND ${saysName('"remembered"')} UNION SELECT "jobId" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "extra" IS NOT NULL AND ${saysName('"extra"')}`
+
 async function look(q: Query, n: NoteDb, versions: readonly NoteDb[], had: Read | null = null): Promise<Read> {
   const texts = [...versions.map((v) => v.text), ...versions.flatMap((v) => (v.quote ? [v.quote] : []))]
   const names = await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 UNION SELECT "name" FROM "Project" WHERE "organizationId" = $1`, n.organizationId)
@@ -58,7 +61,7 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[], had: Read 
   const marks = marksOf(n.topic, texts, known)
   const ids = versions.map((v) => v.id)
   const from = await q<{ id: string }>(
-    `SELECT "jobId" AS id FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[]) UNION SELECT "jobId" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "jobId" IS NOT NULL`, n.organizationId, ids)
+    `SELECT "jobId" AS id FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[]) UNION SELECT "jobId" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "jobId" IS NOT NULL${n.scope === 'me' ? '' : ` UNION ${NAMED_IN}`}`, n.organizationId, ids, ...(n.scope === 'me' ? [] : [n.topic]))
   const linked = (await q<{ id: string }>(`${FAMILY} SELECT "id" FROM tree`, n.organizationId, from.map((f) => f.id))).map((r) => r.id)
   const all = [n.topic, ...texts].join('\n')
   const said = subjectOf(all).filter((w) => !known.has(wordMark(w)))
@@ -179,7 +182,7 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
   const repeats = await q<Repeat>(`SELECT * FROM (${REPEATS}) r WHERE ${ANY_WORD(`concat_ws(' ', r."goal", r."watch"::text, r."state"::text, r."openParts"::text, r."lastFault", r."runFault", r."doneWhen", r."notes"::text)`)} LIMIT 50`, ...mine)
   const others = await q<{ id: string; topic: string; text: string }>(`SELECT "id","topic", concat_ws(E'\n', "text", "useWhen", array_to_string("says", E'\n'), "why") AS "text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me' AND "status" <> 'old' AND NOT ("kind" = 'skill' AND "status" = 'kept') AND "id" <> $4 AND ${ANY_WORD(`concat_ws(' ', "topic", "text", "useWhen", "says"::text, "why")`)} LIMIT 200`, ...mine, n.id)
   // Also its older texts: one of them can be taken back.
-  const older = (await pageTables(q)).version ? `(SELECT string_agg(concat_ws(E'\\n', v."name", v."does", v."instructions"), E'\\n') FROM "CoworkerMateVersion" v WHERE v."mateId" = m."id")` : 'NULL'
+  const older = `(SELECT string_agg(concat_ws(E'\\n', v."name", v."does", v."instructions"), E'\\n') FROM "CoworkerMateVersion" v WHERE v."mateId" = m."id")`
   const mates = await q<{ name: string; text: string }>(`SELECT * FROM (SELECT m."name", concat_ws(E'\\n', m."name", m."does", m."instructions", m."firstTask", ${older}) AS text FROM "CoworkerMate" m WHERE m."organizationId" = $1 AND m."userId" = $2 AND m."removedAt" IS NULL) c WHERE ${ANY_WORD('c.text')} LIMIT 50`, ...mine)
   const pages = await q<{ address: string; text: string }>(`SELECT "address", concat_ws(E'\n', "now"::text, "before"::text) AS text FROM "CoworkerPage" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "now"::text, "before"::text)`)} LIMIT 50`, ...mine)
   const reminders = await q<{ say: string; text: string }>(`SELECT "say", concat_ws(' ', "say", "phrases"::text) AS text FROM "CoworkerCue" WHERE "organizationId" = $1 AND "userId" = $2 AND ${ANY_WORD(`concat_ws(' ', "say", "phrases"::text)`)} LIMIT 100`, ...mine)

@@ -67,7 +67,7 @@ export class Browsers {
   /** The browser unused for longest gives its place, if it was quiet for a minute. */
   private async makeRoom(): Promise<boolean> {
     const all = (await Promise.all([...this.open.values()].map((p) => p.catch(() => null)))).filter((b): b is PersonBrowser => b !== null && !b.closed)
-    const quiet = all.filter((b) => !b.busy && Date.now() > b.heldUntil && Date.now() - b.lastUsed > 60_000).sort((a, b) => a.lastUsed - b.lastUsed)[0]
+    const quiet = all.filter((b) => b.mayGo()).sort((a, b) => a.lastUsed - b.lastUsed)[0]
     if (!quiet) return this.open.size < this.s.limits.browsers
     await quiet.close('place-needed')
     return true

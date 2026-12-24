@@ -1,14 +1,15 @@
 /**
- * Learning by watching. The person starts it in this add-on's own window, for the one tab in front of them, and ends it
- * there. It notes which things they pressed and which boxes they filled. What they typed is never read. No step leaves
+ * Learning by watching. The person starts it in this add-on's own window, for the tab in front of them, and ends it there.
+ * Tabs they open from that one are followed too, each with the red mark on it; any other tab is not. It notes which things they pressed and which boxes they filled. What they typed is never read. No step leaves
  * this computer until they press Finish. It stops by itself after half an hour, or when the tab is closed.
- * When they want, they also say why. Only that sound goes to Forge at once, to become text; it is kept nowhere.
+ * When they want, they also say why, or write it. Only that sound goes to Forge at once, to become text; it is kept nowhere.
  */
 import { hearWhy, sendShown } from './link.js'
 import { isNever } from './never.js'
 
 const LONGEST_MS = 30 * 60_000
 const MAX_STEPS = 300
+const MAX_TABS = 10
 
 const now = async () => (await chrome.storage.session.get('watch')).watch ?? null
 let turn = Promise.resolve()
@@ -81,14 +82,22 @@ async function hush() {
   await chrome.offscreen.closeDocument().catch(() => {})
 }
 
+/** The reason in writing: it stands after what was done so far. */
+export async function because(text) {
+  const what = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1_000)
+  if (what === '') return
+  if (!(await now())) throw new Error('not-watching')
+  await add({ how: 'said', what, where: '' })
+}
+
 export async function watching() {
   const w = await now()
-  return w ? { place: w.place, steps: w.steps.length, voice: await chrome.offscreen.hasDocument() } : null
+  return w ? { place: w.place, steps: w.steps.length, tabs: w.tabs.length, voice: await chrome.offscreen.hasDocument() } : null
 }
 export async function begin(why = false) {
   const [tab] = (await chrome.tabs.query({ active: true, lastFocusedWindow: true })).concat(await chrome.tabs.query({ active: true })).filter((t) => t.url && !t.url.startsWith(chrome.runtime.getURL('')))
   if (!tab || isNever(tab.url)) throw new Error('never-here')
-  await chrome.storage.session.set({ watch: { tabId: tab.id, place: new URL(tab.url).host, since: Date.now(), steps: [{ how: 'open', what: '', where: placeOf(tab.url), at: Date.now() }] } })
+  await chrome.storage.session.set({ watch: { tabs: [tab.id], on: tab.id, place: new URL(tab.url).host, since: Date.now(), steps: [{ how: 'open', what: '', where: placeOf(tab.url), at: Date.now() }] } })
   await chrome.alarms.create('forge-watch', { delayInMinutes: LONGEST_MS / 60_000 })
   await inject(tab.id)
   await mark(tab.id, true)
@@ -112,16 +121,21 @@ async function clear() {
   await chrome.storage.session.remove('watch')
   await chrome.alarms.clear('forge-watch')
   if (w) {
-    await mark(w.tabId, false)
-    // Stops listening on the open page.
-    await chrome.scripting.executeScript({ target: { tabId: w.tabId }, func: () => { globalThis.forgeWatching = 'ended' } }).catch(() => {})
+    // Stops listening on the open pages.
+    await Promise.all(w.tabs.flatMap((tabId) => [mark(tabId, false), chrome.scripting.executeScript({ target: { tabId }, func: () => { globalThis.forgeWatching = 'ended' } }).catch(() => {})]))
   }
 }
 
 chrome.runtime.onMessage.addListener((m, from) => {
   if (from.id !== chrome.runtime.id || !m.watch || !from.tab) return
   const { how, what, where } = m.watch
-  void change((w) => (w.tabId !== from.tab.id || isNever(from.url ?? '') || w.steps.length >= MAX_STEPS ? null : { ...w, steps: [...w.steps, { how: String(how), what: String(what).slice(0, 300), where: String(where).slice(0, 300), at: Date.now() }] }))
+  void change((w) => {
+    if (!w.tabs.includes(from.tab.id) || isNever(from.url ?? '') || w.steps.length >= MAX_STEPS) return null
+    const at = Date.now()
+    // Back in another tab: first where, then what.
+    const there = w.on === from.tab.id || !from.tab.url ? [] : [{ how: 'open', what: '', where: placeOf(from.tab.url), at }]
+    return { ...w, on: from.tab.id, steps: [...w.steps, ...there, { how: String(how), what: String(what).slice(0, 300), where: String(where).slice(0, 300), at }] }
+  })
 })
 // Only the add-on's own ear may say what was said.
 chrome.runtime.onMessage.addListener((m, from) => {
@@ -132,19 +146,34 @@ chrome.runtime.onMessage.addListener((m, from) => {
   hearing.add(one)
   void one.finally(() => hearing.delete(one))
 })
+/** A tab that came out of one they show belongs to it. */
+const follow = (from, tabId) => { if (from !== undefined && tabId !== undefined) void change((w) => (w.tabs.includes(from) && !w.tabs.includes(tabId) && w.tabs.length < MAX_TABS ? { ...w, tabs: [...w.tabs, tabId] } : null)) }
+chrome.tabs.onCreated.addListener((tab) => follow(tab.openerTabId, tab.id))
+chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => follow(sourceTabId, tabId))
 // As soon as the new page is there, so a quick press on it is not missed.
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url }) => {
+  if (frameId !== 0 || !/^https?:/.test(url) || isNever(url)) return
+  await turn.catch(() => {})
   const w = await now()
-  if (!w || frameId !== 0 || w.tabId !== tabId || isNever(url)) return
-  await Promise.all([add({ how: 'open', what: '', where: placeOf(url) }), inject(tabId)])
+  if (!w?.tabs.includes(tabId)) return
+  const inFront = (await chrome.tabs.get(tabId).catch(() => null))?.active === true
+  await Promise.all([
+    // One that loads behind the others is noted when they do something in it.
+    inFront ? change((x) => (x.steps.length >= MAX_STEPS ? null : { ...x, on: tabId, steps: [...x.steps, { how: 'open', what: '', where: placeOf(url), at: Date.now() }] })) : null,
+    inject(tabId), mark(tabId, true),
+  ])
 })
 /** Watching ends, but what was noted waits here for Finish or Throw away. Closing the browser throws it away. */
 async function rest() {
   const w = await now()
   if (!w) return
-  await mark(w.tabId, false)
+  await Promise.all(w.tabs.map((id) => mark(id, false)))
   await hush()
-  await change((x) => ({ ...x, tabId: -1 }))
+  await change((x) => ({ ...x, tabs: [], on: -1 }))
 }
-chrome.tabs.onRemoved.addListener(async (tabId) => { if ((await now())?.tabId === tabId) await rest() })
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  if (!(await now())?.tabs.includes(tabId)) return
+  await change((w) => ({ ...w, tabs: w.tabs.filter((id) => id !== tabId) }))
+  if ((await now())?.tabs.length === 0) await rest()
+})
 chrome.alarms.onAlarm.addListener(({ name }) => { if (name === 'forge-watch') void rest() })

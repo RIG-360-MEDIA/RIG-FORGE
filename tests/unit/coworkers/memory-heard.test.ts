@@ -4,8 +4,9 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { heard } from '../../../lib/coworkers/memory-pick'
+import { heard, rank } from '../../../lib/coworkers/memory-pick'
 import { asksAboutPast } from '../../../lib/coworkers/memory-past'
+import { meaningOf } from '../../../lib/coworkers/memory-words'
 
 const REMINDERS: Record<string, string[]> = {
   tender: ['sector 62 tender'], rate: ['steel rate'], drawing: ['lift drawing'], fire: ['fire noc'], mapsheet: ['site plan revision'],
@@ -73,4 +74,14 @@ test('a question about the past is known as one in three ways of writing, and pl
   const wrong = NOW.filter((x) => asksAboutPast(x))
   assert.ok(missed.length <= 1, `missed: ${missed.join(' | ')}`)
   assert.ok(wrong.length <= 1, `wrong: ${wrong.join(' | ')}`)
+})
+
+test('one and many are the same word, short ones too; what only sounds like a word of the trade is not that word', () => {
+  const at = new Date(0)
+  const notes = [['Bus', 'Leaves at nine'], ['Beam', 'Two bars below'], ['Kerb', 'Cast on site']].map(([topic, text], i) => ({ id: String(i), topic: topic!, text: text!, sound: null, changedAt: at }))
+  const found = (asked: string): string[] => rank(asked, notes).filter((r) => r.strong).map((r) => r.note.topic)
+  assert.deepEqual([found('How many beams are there?'), found('Which kerbs?'), found('the bar in it')], [['Beam'], ['Kerb'], ['Beam']])
+  assert.deepEqual([found('the glas'), found('bu')], [[], []])
+  assert.deepEqual([meaningOf('fees'), meaningOf('फीस'), meaningOf('schools'), meaningOf('offers')], ['fee', 'fee', 'school', 'offer'])
+  assert.equal(meaningOf('fish'), null)
 })

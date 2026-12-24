@@ -52,24 +52,39 @@ const hear = async (sound: Blob): Promise<string> => {
   try { return await sendVoice(sound) } catch (e) { if (e instanceof ApiError && e.why === 'no-words') return ''; throw e }
 }
 
-/** Opens the microphone and begins to listen. Fails when the microphone is not allowed. */
-export async function beginTalk(rest: Rest): Promise<{ talk: LiveTalk<Blob>; end: Ends }> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } })
-  const sound = new AudioContext()
+/**
+ * Tells how loud it is, many times a second, also while another tab is in front: the browser's sound part measures it. An
+ * old browser without that part gets a timer of the page, which only keeps up while the page is seen.
+ */
+export async function listen(sound: AudioContext, from: AudioNode, tell: (level: number, ms: number) => void): Promise<Ends> {
+  try {
+    await sound.audioWorklet.addModule('/coworkers-ear.js')
+    const ear = new AudioWorkletNode(sound, 'coworkers-ear', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
+    ear.port.onmessage = (e: MessageEvent<{ level: number; ms: number }>) => tell(e.data.level, e.data.ms)
+    from.connect(ear)
+    return () => { ear.port.onmessage = null; from.disconnect(ear) }
+  } catch { /* below */ }
   const ear = sound.createAnalyser()
   ear.fftSize = 1024
-  sound.createMediaStreamSource(stream).connect(ear)
+  from.connect(ear)
   const wave = new Float32Array(ear.fftSize)
-  const record = recorder(stream)
-  const talk = new LiveTalk<Blob>({ ...rest, record, hear, voice, now: () => performance.now() })
   let last = performance.now()
   const timer = setInterval(() => {
     ear.getFloatTimeDomainData(wave)
     const now = performance.now()
-    talk.frame(Math.sqrt(wave.reduce((s, x) => s + x * x, 0) / wave.length), now - last)
+    tell(Math.sqrt(wave.reduce((s, x) => s + x * x, 0) / wave.length), now - last)
     last = now
-    record.fresh()
   }, FRAME_MS)
+  return () => clearInterval(timer)
+}
+
+/** Opens the microphone and begins to listen. Fails when the microphone is not allowed. */
+export async function beginTalk(rest: Rest): Promise<{ talk: LiveTalk<Blob>; end: Ends }> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } })
+  const sound = new AudioContext()
+  const record = recorder(stream)
+  const talk = new LiveTalk<Blob>({ ...rest, record, hear, voice, now: () => performance.now() })
+  const quiet = await listen(sound, sound.createMediaStreamSource(stream), (level, ms) => { talk.frame(level, ms); record.fresh() })
   talk.begin()
-  return { talk, end: () => { clearInterval(timer); talk.end(); record.close(); stream.getTracks().forEach((t) => t.stop()); void sound.close() } }
+  return { talk, end: () => { quiet(); talk.end(); record.close(); stream.getTracks().forEach((t) => t.stop()); void sound.close() } }
 }

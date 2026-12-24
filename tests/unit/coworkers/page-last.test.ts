@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { fillOf, sumOf } from '../../../lib/coworkers/fill'
-import { momentNote, storeParts } from '../../../lib/coworkers/memory-moment'
+import { PARTS } from '../../../lib/coworkers/memory-parts'
 import { repliesOf } from '../../../lib/coworkers/replies'
 import { wanted } from '../../../lib/coworkers/shows'
 import { nextLine } from '../../../lib/coworkers/stand'
@@ -80,7 +80,7 @@ test('four questions in one form, not five', () => {
 })
 
 test('what fills the model: each part apart, and together everything that goes out', () => {
-  const note = momentNote(storeParts({ notes: '- Paint: lime white', tell: 'Asked to be told: the site is closed on Monday' }))
+  const note = `\n\n${PARTS.find(([n]) => n === 'notes')![1]}\n<data>\n- Paint: lime white\n</data>`
   const call = (id: string, name: string) => ({ id, name, args: '{"a":1}' })
   const base = { tools: [{ name: 'web__read', description: 'Read a page', parameters: {} }], messages: [{ role: 'system' as const, text: 'Rules. '.repeat(10) }, { role: 'user' as const, text: `Look at it${note}` }] }
   const one = fillOf(base)

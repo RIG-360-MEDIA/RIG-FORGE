@@ -41,7 +41,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'keep.ts': ['node:crypto'], 'person-leaves.ts': ['node:crypto'], 'hand-over.ts': ['node:crypto'], 'house.ts': ['node:crypto'], 'alerts.ts': ['node:crypto'], 'problem.ts': ['node:crypto'], 'rig-access.ts': ['node:crypto'], 'restore.ts': ['node:crypto'], 'restore-again.ts': ['node:crypto'], 'firm-leaves.ts': ['node:crypto'], 'firm-files.ts': ['jszip'], 'firm-gone.ts': ['node:crypto'],
   'web.ts': ['next/server', '@/lib/api-helpers', '@/lib/auth', '@/lib/authz', '@/lib/db'],
   // The coworker's own browser: signed tickets. The door itself goes out through outbound.ts like everyone else.
-  'browser-ticket.ts': ['node:crypto', 'zod'], 'browser-hands.ts': ['zod'], 'tools-site.ts': ['zod'], 'browser-view.ts': ['zod'], 'browser-signins.ts': ['node:crypto'], 'browser-steps.ts': ['zod'], 'browser-recipes.ts': ['zod'], 'browser-answers.ts': ['zod'], 'tools-recipes.ts': ['zod'],
+  'browser-ticket.ts': ['node:crypto', 'zod'], 'browser-hands.ts': ['zod'], 'tools-site.ts': ['zod'], 'tools-site-picture.ts': ['zod'], 'browser-view.ts': ['zod'], 'browser-signins.ts': ['node:crypto'], 'browser-steps.ts': ['zod'], 'browser-recipes.ts': ['zod'], 'browser-answers.ts': ['zod'], 'tools-recipes.ts': ['zod'],
   // The only file that may open a connection: the model door and web tools go through its address checks.
   'outbound.ts': ['node:dns/promises', 'node:http', 'node:https', 'node:net'],
 }
