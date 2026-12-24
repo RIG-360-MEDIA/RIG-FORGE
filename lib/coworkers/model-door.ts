@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { lockJob, type JobRow } from './gate'
+import { JOB_FAMILY } from './job-family'
 import { LABELS } from './labels'
 import { opensAt, type Hours } from './model-hours'
 import { findModel, type ListedModel, type ModelRow } from './model-list'
@@ -22,6 +23,7 @@ import { appendRecord } from './record'
 import { sideModel } from './side-models'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { TITLE_KEY } from './title'
+import { workTime } from './work-time'
 
 const toolCall = z.object({ id: z.string().min(1).max(200), name: z.string().min(1).max(200), args: z.string().max(300_000) }).strict()
 const picture = z.object({ type: z.enum(['image/png', 'image/jpeg']), data: z.string().max(12_000_000) }).strict()
@@ -62,7 +64,7 @@ export interface CallHow { once?: boolean; firstMs?: number }
 
 export type DoorRefusal =
   | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'no-model-chosen'
-  | ModelNo | 'too-long' | 'money-limit' | 'still-running' | 'model-changed' | 'side-off' | 'no-side-model'
+  | ModelNo | 'too-long' | 'money-limit' | 'run-limit' | 'still-running' | 'model-changed' | 'side-off' | 'no-side-model'
 export type DoorAnswer =
   | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean; /** Limits of which most is used now. */ near?: Purse[] }
   /** `model-away`: it may answer later, so the job waits. `model-failed`: trying again would not help. */
@@ -72,9 +74,17 @@ export type DoorAnswer =
     room?: number
     /** With `money-limit`: whose. */
     scope?: Scope | 'none'
+    /** With `run-limit`: which one of the limits the person set for each run of a repeating job. */
+    limit?: 'money' | 'time'
     /** With `switched-off`: everything is, so another model would not help. */
     all?: true
   }
+/** Has this run, with its helpers, worked as long as its person allows? */
+async function outOfTime(q: Query, orgId: string, jobId: string, now: Date): Promise<boolean> {
+  const [r] = await q<{ id: string; most: number | null }>(`${JOB_FAMILY} SELECT j."id", j."mostMinutes" AS "most" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM root)`, orgId, jobId)
+  return r?.most != null && (await workTime(q, orgId, [r.id], now)).get(r.id)! >= r.most * 60_000
+}
+
 /** `changes`: this question may be the first one for a model the person changed to. Only the engine knows what to do then. */
 export interface AskMore { changes?: boolean }
 
@@ -123,6 +133,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   'identity-content': 'This job holds an identity document. No model may read it.',
   'work-content-not-allowed': 'Your firm has not allowed this outside model for project content.',
   'money-limit': 'The spending limit is reached. A person must raise it or stop the job.',
+  'run-limit': 'This run has used what the person allows for one run.',
   'too-long': 'This is more than the model can read at once.',
   'model-away': 'The model is not answering now.',
 }
@@ -330,7 +341,9 @@ export class ModelDoor {
       }
       const maxOutput = answerRoom(model, { ...ask, maxOutput: ask.maxOutput + thinkingRoom(model.settings, ask.think) })
       const reserve = costOf(model, mostTokens(ask), maxOutput)
+      if (requestKey !== TITLE_KEY && (await outOfTime(q, c.orgId, job.id, now))) return { ...no('run-limit'), limit: 'time' }
       const money = await checkMoney(q, job, reserve, now)
+      if (!money.ok && money.purse?.own) return { ...no('run-limit'), limit: 'money' }
       if (!money.ok) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: money-limit (${money.scope})` }, now)
         return { ...no('money-limit'), scope: money.scope, ...(money.scope === 'none' ? { message: NO_LIMIT } : {}) }

@@ -29,7 +29,7 @@ test('settings: every missing or wrong one is named, and no value is repeated', 
   assert.equal(r.settings.modelKey('dgx'), null, 'not set')
   const wrong: Array<[string, string]> = [
     ['DATABASE_URL', ''], ['COWORKERS_ORG_IDS', ' , '], ['COWORKERS_FORGE_HOSTS', ''], ['COWORKERS_TICKET_KEY', `k1:${Buffer.from('short-secret').toString('base64')}`], ['COWORKERS_TICKET_KEYS_OLD', 'bad'],
-    ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
+    ['COWORKERS_COMMAND_PRIVATE_KEY', 'not-a-key'], ['COWORKERS_COMMAND_KEY', pub(other)], ['COWORKERS_SEARCH_URL', 'file:///secret'], ['COWORKERS_SEARCH_URL_2', 'file:///secret'], ['COWORKERS_SEARCH_URL_2', 'https://me:pass@search.example/'], ['COWORKERS_COPIES_URL', 'http://copies.example'], ['COWORKERS_COPIES_URL', 'https://copies.example/web/'], ['COWORKERS_AT_ONCE', '0'], ['COWORKERS_MODEL_PLACES', '2.5'],
   ]
   for (const [name, value] of wrong) {
     const got = readSettings({ ...good, [name]: value })

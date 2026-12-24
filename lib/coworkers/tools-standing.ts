@@ -7,11 +7,19 @@ import { all, N, T, YES } from './gives'
 import { remindArgs, remindFrom } from './remind-from'
 import { MAX_NOTES } from './standing'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { WAKE_LIMITS, wakeWhen, type WakeFault } from './wake-when'
 import { handInWording } from './wording'
 
 const FAULT: Readonly<Record<AgainFault, string>> = {
   'too-soon': 'at least one minute from now', 'too-late': 'at most seven days from now: for later, make a reminder with standing__remind', 'cannot-read-the-time': 'write it as 2027-01-07 09:00, or minutes as 45',
   'five-are-open': `${AGAIN_LIMITS.open} are open for this person already: say in your answer what should be looked at again`, 'twenty-today': 'enough for today: say in your answer what should be looked at again', 'no-such-job': 'only the coworker that leads the job may do this',
+}
+
+const WAIT_WORDS = { 'new-file': 'a new file', 'proposal-answer': 'an answer to a proposal', 'site-question': 'a question or answer from a site', email: 'the email' } as const
+const NO_WAKE: Readonly<Record<WakeFault, string>> = {
+  'no-such-job': 'only the coworker that leads the job may do this', 'no-such-project': 'the person does not work on this project: take the id from projects__list', 'no-such-answer': 'begin with mailwatch__answer and give the id it returns, only for an email',
+  'only-an-admin-sees-proposals': 'this person cannot see proposals in Forge', 'cannot-read-the-time': 'write it as 2027-01-07 09:00', 'too-soon': 'at least one minute from now', 'too-late': `at most ${WAKE_LIMITS.days} days from now`,
+  'ten-are-open': 'enough is waited for already: say in your answer what is still missing', 'twenty-today': 'enough for today: say in your answer what is still missing', empty: 'say why',
 }
 
 export function standingTools(db: CoworkerDb, now: () => number = Date.now): ToolDef[] {
@@ -42,6 +50,21 @@ export function standingTools(db: CoworkerDb, now: () => number = Date.now): Too
           const r = await db.tx((q) => lookAgain(q, c, c.jobId, a.when, a.why, new Date(now())))
           if (!r.ok) throw new NotDoneError(`${r.why}: ${FAULT[r.why]}`)
           return { result: { at: r.at.toISOString() }, label: 'public', outsideText: false }
+        },
+      }),
+      wait: defineAction({
+        risk: 'D', planFirst: 'open', returns: all({ until: T }),
+        describe: 'Go on with this talk by yourself as soon as something comes: a new file in a project, an answer to a proposal, a question or answer from a site, or an email that is awaited. Better than looking again and again. Then finish this answer; do not wait.',
+        args: z.strictObject({
+          for: z.enum(['new-file', 'proposal-answer', 'site-question', 'email']), project: z.string().max(60).nullable().describe('Id of the project, or null for all of the person’s projects. null for an email'),
+          answer: z.string().max(60).nullable().describe('For an email: the id from mailwatch__answer. Else null'), until: z.string().max(20).nullable().describe(`Indian time as 2027-01-07 09:00: if nothing came by then you hear that. At most ${WAKE_LIMITS.days} days. null is ${WAKE_LIMITS.usual} days`),
+          why: z.string().trim().min(3).max(500).describe('What you will do with it'),
+        }),
+        summary: (a) => `Go on when ${WAIT_WORDS[a.for]} comes: ${a.why}`,
+        run: async (a, c) => {
+          const r = await db.tx((q) => wakeWhen(q, c, c.jobId, { on: ({ 'new-file': 'new-file', 'proposal-answer': 'proposal-reply', 'site-question': 'question', email: 'mail' } as const)[a.for], projectId: a.project, waitId: a.answer, until: a.until, why: a.why, byPerson: false }, new Date(now())))
+          if (!r.ok) throw new NotDoneError(`${r.why}: ${NO_WAKE[r.why]}`)
+          return { result: { until: r.until.toISOString() }, label: 'public', outsideText: false }
         },
       }),
       remind: defineAction({

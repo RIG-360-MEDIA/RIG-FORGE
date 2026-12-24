@@ -29,7 +29,7 @@ test('every setting can be given when it is made, and stands in the list in plai
   const id = await make({ extras })
   const [s] = await list()
   assert.equal(s!.id, id)
-  assert.deepEqual({ ...s!.extras, tryUntil: undefined }, { ...extras, tryUntil: undefined })
+  assert.deepEqual({ ...s!.extras, tryUntil: undefined }, { ...extras, mostRupees: null, mostMinutes: null, tryUntil: undefined })
   assert.deepEqual(s!.settings.slice(0, 4), ['Only reads and reports', 'Only when a new file has come in', 'Not between 9 pm and 7 am', 'Runs 5 more times, then it ends'])
   assert.match(s!.settings[4]!, /^Last day: \d{1,2} \w+ 20\d\d$/)
   assert.equal(s!.settings[5], 'Until this is reached: निविदा बंद हो गई')
@@ -49,6 +49,13 @@ test('the second Tuesday, the last working day and every third month can be save
   await r.no(r.post('asha', 'schedules', { ...base, rule: { every: 'month', time: '09:00' } }), 400)
 })
 
+test('each setting alone has its own line, also without any other', { skip }, async () => {
+  const lines = async (extras: object) => (await r.ok<{ settings: string[] }>(r.post('asha', 'schedules/form', { what: 'dates', rule: base.rule, extras }))).settings
+  assert.deepEqual(await lines({ quiet: { from: '21:00', to: '07:00' } }), ['Not between 9 pm and 7 am'])
+  assert.deepEqual(await lines({ mostMinutes: 1 }), ['Each run works at most one minute'])
+  assert.deepEqual(await lines({ mostRupees: 1500 }), ['Each run costs at most ₹1,500'])
+})
+
 test('settings that cannot be are refused, in the same words when made and when changed', { skip }, async () => {
   const id = await make()
   for (const [over, why] of [[{ endsOn: later(-1) }, 'never-comes'], [{ endsOn: '2020-02-29' }, 'never-comes']] as const) {
@@ -66,14 +73,15 @@ test('changing, ending, notes and running now work for the owner and are not the
   const c = await r.ok<{ when: string; next: string[] }>(r.post('asha', 'schedules/change', { id, change: { rule: { every: 'week', days: [1], time: '10:30' }, mode: 'prepare', times: 2 } }))
   assert.deepEqual([c.when, c.next.length], ['Every Monday at 10:30 am', 2])
   const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'schedules/run', { id, first: true }))
-  const [j] = await r.t.q<{ mode: string; scheduleId: string; userId: string }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, job)
-  assert.deepEqual([j!.mode, j!.scheduleId, j!.userId], ['prepare', id, 'asha'], 'its settings go with the run')
+  const [j] = await r.t.q<{ mode: string; scheduleId: string; userId: string; standing: { first: boolean } }>(`SELECT * FROM "CoworkerJob" WHERE "id" = $1`, job)
+  assert.deepEqual([j!.mode, j!.scheduleId, j!.userId, j!.standing.first], ['prepare', id, 'asha', true], 'its settings go with the run')
   await r.no(r.post('asha', 'schedules/run', { id, first: false }), 409, 'already-running')
   assert.deepEqual(await r.ok(r.post('asha', 'schedules/notes', { id, text: 'पहले पेज देखें', seenNo: 0 })), { ok: true })
   const n = await r.ok<{ text: string; no: number }>(r.get('asha', `schedules/notes?id=${id}`))
   assert.deepEqual([n.text, n.no], ['पहले पेज देखें', 1])
   await r.no(r.post('asha', 'schedules/notes', { id, text: 'older', seenNo: 0 }), 409, 'changed-meanwhile')
   await r.no(r.post('asha', 'schedules/notes', { id, text: 'x'.repeat(2001), seenNo: 1 }), 409, 'too-long')
+  assert.deepEqual(await r.ok(r.post('asha', 'schedules/notes', { id, text: 'second', seenNo: 1 })), { ok: true })
   for (const u of ['ravi', 'zoya', 'boss'] as const) {
     await r.no(r.post(u, 'schedules/run', { id, first: false }), 404, 'not-found')
     await r.no(r.post(u, 'schedules/change', { id, change: { goal: 'mine now' } }), 404, 'not-found')

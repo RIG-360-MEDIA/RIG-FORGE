@@ -24,6 +24,14 @@ const many = z.array(z.strictObject({ from: path, to: path.describe('Full new pa
 const copyArgs = z.strictObject({ files: many })
 const binArgs = z.strictObject({ files: z.array(z.strictObject({ path, seen })).min(1).max(100) })
 const entry = z.object({ path: z.string(), bytes: z.number(), changed: z.string(), seen: z.string() })
+/** More than short parts of a file never comes this way: a helper that sends more is not believed. */
+const insideOf = z.strictObject({
+  files: z.array(entry.extend({ parts: z.array(z.strictObject({ place: z.string().max(100), text: z.string().max(200) })).max(3) }).strict()).max(50), more: z.boolean(),
+  notRead: z.strictObject({ pdf: z.number(), older: z.number(), away: z.number(), big: z.number(), broken: z.number() }),
+})
+const NOT_READ: ReadonlyArray<[keyof z.infer<typeof insideOf>['notRead'], string]> = [
+  ['pdf', 'PDF files'], ['older', 'files of an older kind (.doc, .xls, .ppt, .rtf)'], ['away', 'files that lie only in the cloud'], ['big', 'files over 20 MB'], ['broken', 'files that cannot be opened (a password, in use, or damaged)'],
+]
 const listed = z.object({ folders: z.array(z.string()), files: z.array(entry), more: z.boolean() })
 export const manyDone = z.object({ done: z.number(), notDone: z.array(z.object({ number: z.number(), why: z.string() })) })
 const ofJob = { file: z.string().max(60).describe('A file id'), name: z.string().max(120).describe('The name of that file, as listed') }
@@ -122,10 +130,17 @@ export function pcTools(cfg: { db: CoworkerDb; sender: CommandSender; now?: () =
         risk: 'R', describe: 'List a folder on the person’s PC. null = the folders you may use.', args: z.strictObject({ folder: z.string().max(240).nullable() }), summary: (a) => (a.folder ? `Look in ${a.folder}` : 'See which folders you may use'),
         run: async (a, ctx) => { const result = await ask(ctx, 'pc.list', a, false, listed); return { result, cover: seenFiles(result), ...look } },
       }),
+      // One tool for both: two that both look for files are picked wrongly.
       search: defineAction({
         returns: all({ files: list({ path: T, bytes: N, changed: T, seen: T }), more: YES }),
-        risk: 'R', describe: 'Find files by words in their name, in the allowed folders.', args: z.strictObject({ words: z.string().min(1).max(200) }), summary: (a) => `Look for "${a.words}" on your PC`,
-        run: async (a, ctx) => { const result = await ask(ctx, 'pc.search', a, false, z.object({ files: z.array(entry), more: z.boolean() })); return { result, cover: seenFiles(result), ...look } },
+        risk: 'R', describe: 'Find files in the allowed folders by words in their name, or with "inside" by what is written in them: Word, Excel, PowerPoint and text files, no PDFs. Then all words must stand in the file, words in "quotation marks" stay together, and you get the places and short parts, read on the PC.',
+        args: z.strictObject({ words: z.string().min(1).max(200), inside: z.strictObject({ folder: z.string().max(240).nullable().describe('null = every allowed folder') }).nullable().optional().describe('Give this to look at what is written in the files. null = only their names') }),
+        summary: (a) => (a.inside ? `Look for "${a.words}" inside the files ${a.inside.folder ? `in ${a.inside.folder}` : 'of your folders'}` : `Look for "${a.words}" on your PC`),
+        run: async (a, ctx) => {
+          if (!a.inside) { const result = await ask(ctx, 'pc.search', { words: a.words }, false, z.object({ files: z.array(entry), more: z.boolean() })); return { result, cover: seenFiles(result), ...look } }
+          const { notRead, ...found } = await ask(ctx, 'pc.inside', { words: a.words, folder: a.inside.folder }, false, insideOf)
+          return { result: { ...found, notLookedInto: NOT_READ.filter(([k]) => notRead[k] > 0).map(([k, what]) => `${notRead[k]} ${what}`) }, cover: seenFiles(found), ...look }
+        },
       }),
       get: defineAction({
         returns: FILE,

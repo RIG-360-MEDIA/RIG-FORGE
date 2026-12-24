@@ -134,3 +134,17 @@ test('steps learned from outside text keep the job careful, and a job of another
   await t.q(`UPDATE "CoworkerJob" SET "mode" = NULL, "status" = 'working' WHERE "id" = $1`, id)
   assert.equal(await w.form(id), null, 'not finished yet')
 })
+
+test('every value has its kind: a date stays a date, an amount an amount, and the wrong one is named', { skip }, async () => {
+  const w = await world()
+  const id = await w.first()
+  const f = (await w.form(id))!
+  assert.deepEqual(f.fields.map((x) => [x.was, x.kind]), [['Meera Joshi', 'text'], ['Lake House', 'text'], ['5 January 2027', 'date'], ['Rs 4,50,000', 'amount'], ['Q-184', 'text'], ['Meera', 'text']])
+  const from = await t.q(`SELECT 1 AS x FROM "CoworkerJob"`)
+  for (const [was, now] of [['5 January 2027', 'as soon as you can'], ['Rs 4,50,000', 'the usual']] as const) {
+    const r = await w.again(id, { values: await w.filled(id, { ...NEXT, [was]: now }), projectId: 'p2' })
+    assert.deepEqual(r, { ok: false, why: 'value-does-not-fit', which: [was] })
+  }
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerJob"`)).length, from.length)
+  assert.ok((await w.again(id, { values: await w.filled(id, { ...NEXT, '5 January 2027': '२८ फरवरी 2027' }), projectId: 'p2' })).ok)
+})

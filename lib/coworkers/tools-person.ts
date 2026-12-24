@@ -9,6 +9,7 @@ import { defineAction, NotDoneError, type ActionDef, type ToolDef } from './tool
 const line = (max: number) => z.string().trim().min(1).max(max)
 const askArgs = z.strictObject({
   questions: z.array(z.strictObject({
+    many: z.boolean().optional().describe('true: more than one of the choices can be right, and the person may tick several'),
     question: line(500),
     choices: z.array(line(120)).min(2).max(5).optional().describe('Likely answers, best first. The person can always write their own'),
   })).min(1).max(3),
@@ -41,17 +42,30 @@ export function personTool(more: Record<string, ActionDef<never>> = {}): ToolDef
 export const DONE = 'done'
 export const CANNOT = 'cannot'
 
-/** The stored answer, or null when it does not fit what was asked. For `help` the first answer is `done` or `cannot`, then optional words. */
-export function answerFor(args: unknown, answers: readonly string[]): Record<string, unknown> | null {
-  if (answers.some((a) => a.length > 2000)) return null
+const MOST_TICKED = 10
+/** Ticked choices and own words, each once. null: not what was asked. */
+function ticked(q: { many?: boolean; choices?: readonly unknown[] }, given: string | readonly string[]): { answer: string; chosen?: string[] } | null {
+  if (typeof given === 'string' && !(q.many && q.choices)) return given.trim() === '' ? null : { answer: given.trim() }
+  // Several answers to a question for one would leave the coworker to choose.
+  if (!q.many || !q.choices) return null
+  const all = (typeof given === 'string' ? [given] : given).map((g) => g.trim())
+  if (all.length === 0 || all.length > MOST_TICKED || all.some((g) => g === '') || new Set(all.map((g) => g.toLowerCase())).size !== all.length) return null
+  return { answer: all.join('; '), chosen: all }
+}
+
+/** The stored answer, or null when it does not fit what was asked. For a question with `many` an answer may be a list. For `help` the first answer is `done` or `cannot`, then optional words. */
+export type Answered = string | readonly string[]
+export function answerFor(args: unknown, answers: readonly Answered[]): Record<string, unknown> | null {
+  if (answers.some((a) => (typeof a === 'string' ? a : a.join('; ')).length > 2000)) return null
   const asked = askArgs.safeParse(args)
   if (asked.success) {
-    const given = answers.map((a) => a.trim())
-    if (given.length !== asked.data.questions.length || given.some((a) => a === '')) return null
-    return { answers: asked.data.questions.map((q, i) => ({ question: q.question, answer: given[i] })) }
+    if (answers.length !== asked.data.questions.length) return null
+    const given = asked.data.questions.map((q, i) => ticked(q, answers[i]!))
+    return given.some((g) => g === null) ? null : { answers: asked.data.questions.map((q, i) => ({ question: q.question, ...given[i] })) }
   }
-  if (!helpArgs.safeParse(args).success || ![DONE, CANNOT].includes(answers[0] ?? '')) return null
-  return { done: answers[0] === DONE, ...(answers[1]?.trim() ? { words: answers[1].trim() } : {}) }
+  const [did, words] = answers
+  if (!helpArgs.safeParse(args).success || (did !== DONE && did !== CANNOT) || (words !== undefined && typeof words !== 'string')) return null
+  return { done: did === DONE, ...(words?.trim() ? { words: words.trim() } : {}) }
 }
 
 /** When the person writes a message instead of picking an answer. */

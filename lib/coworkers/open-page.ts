@@ -10,13 +10,15 @@ export interface PageLink { n: number; text: string; address: string }
 export interface Opened { address: string; title: string; text: string; links: PageLink[]; notes: string[]; kind: PageKind }
 /** Reads a PDF in the locked box. `why` is a fixed word. */
 export type PdfReader = (bytes: Buffer, signal: AbortSignal) => Promise<{ ok: true; text: string; notes: string[] } | { ok: false; why: string }>
+/** 401: the page is for people with a sign-in. Said like any other refusal, but no copy of it is ever looked for. */
+export class LoginWanted extends NotDoneError { constructor() { super('page-refused-us') } }
 export type PageOpener = (address: string, signal: AbortSignal) => Promise<Opened>
 
 const MAX_PAGE = 5 * 1024 * 1024
 const MAX_PDF = 15 * 1024 * 1024
 const WHY: Partial<Record<OutboundError['why'], string>> = { 'not-found': 'no-such-site', 'too-large': 'page-too-large', timeout: 'page-too-slow', 'inside-address': 'inside-address' }
 
-export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean }): PageOpener {
+export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (address: string) => boolean; /** Leaves out adverts, counters and clocks: for watching a page. */ calm?: boolean; /** The address is one of a service that keeps copies: which page is this a copy of? null: of none we may show. */ copyOf?: (final: string) => string | null }): PageOpener {
   return async (address, signal) => clean(await open(address, signal))
   async function open(address: string, signal: AbortSignal): Promise<Opened> {
     let res: OutboundResponse
@@ -28,19 +30,23 @@ export function pageOpener(o: { fetcher: Fetcher; readPdf?: PdfReader; usable: (
     }
     // A page may send us on to one that a coworker may never open.
     if (!o.usable(res.url)) throw new NotDoneError('page-not-allowed')
-    if (res.status >= 400) throw new NotDoneError(res.status === 404 || res.status === 410 ? 'page-not-there' : res.status === 401 || res.status === 403 || res.status === 429 ? 'page-refused-us' : 'page-broken')
+    if (res.status === 401) throw new LoginWanted()
+    if (res.status >= 400) throw new NotDoneError(res.status === 404 || res.status === 410 ? 'page-not-there' : res.status === 403 || res.status === 429 ? 'page-refused-us' : 'page-broken')
+    const itself = o.copyOf ? o.copyOf(res.url) : res.url
+    if (itself === null || (o.copyOf && saysNoCopies(Object.entries(res.headers).filter(([k]) => k.endsWith('x-robots-tag')).map(([, v]) => String(v)).join(',')))) throw new NotDoneError('no-copy')
     const type = (res.headers['content-type'] ?? 'text/html').toLowerCase()
     if (o.readPdf && (/^application\/pdf/.test(type) || res.body.subarray(0, 5).toString('latin1') === '%PDF-')) {
       const r = await o.readPdf(res.body, signal)
       if (!r.ok) throw new NotDoneError(r.why)
-      return { address: res.url, title: lastPart(res.url), text: r.text, links: [], notes: r.notes, kind: 'page' }
+      return { address: res.url, title: lastPart(itself), text: r.text, links: [], notes: r.notes, kind: 'page' }
     }
     if (!/^(text\/|application\/(xhtml\+xml|json|xml))/.test(type)) throw new NotDoneError('not-a-text-page')
     if (res.body.length > MAX_PAGE) throw new NotDoneError('page-too-large')
     const body = decodePage(res.body, type)
+    if (o.copyOf && (body.slice(0, 200_000).match(/<meta\b[^>]{0,500}>/gi) ?? []).some((m) => /name\s*=\s*["']?(?:robots|googlebot|archive)/i.test(m) && saysNoCopies(m))) throw new NotDoneError('no-copy')
     // It may say it is a text page and be a program or a picture.
     if ((body.slice(0, 2000).match(/[\u0000-\u0008\u000e-\u001f\ufffd]/g) ?? []).length > 40) throw new NotDoneError('not-a-text-page')
-    const p = /html/.test(type) ? readable(body, res.url, o.calm) : { title: '', text: body, links: [], hiddenText: false }
+    const p = /html/.test(type) ? readable(body, itself, o.calm) : { title: '', text: body, links: [], hiddenText: false }
     const kind = pageKind({ title: p.title, text: p.text })
     return {
       kind, address: res.url, title: p.title, text: p.text, links: p.links.map((l, i) => ({ n: i + 1, ...l })).filter((l) => o.usable(l.address)),
@@ -60,6 +66,8 @@ function clean(p: Opened): Opened {
 function readable(html: string, address: string, calm?: boolean): ReturnType<typeof pageText> {
   try { return pageText(html, address, calm) } catch (e) { throw e instanceof Error && e.message === 'page-too-deep' ? new NotDoneError('page-broken') : e }
 }
+/** The page itself says that nobody may keep or show copies of it. */
+const saysNoCopies = (rules: string): boolean => /\b(?:noarchive|nocache|none)\b/i.test(rules)
 const lastPart = (address: string): string => { const p = /[^/]*$/.exec(new URL(address).pathname)![0]; try { return decodeURIComponent(p).slice(0, 200) } catch { return p.slice(0, 200) } }
 
 /** The page's own letters: its first bytes, what the server says, what the page says, else UTF-8. */

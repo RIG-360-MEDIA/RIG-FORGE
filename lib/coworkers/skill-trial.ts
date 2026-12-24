@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { blanksIn } from './blanks'
+import { fillBlanks } from './blanks'
 import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
@@ -60,8 +60,9 @@ export async function startTrial(db: CoworkerDb, who: Person, noteId: string, jo
   return db.tx(async (q) => {
     const d = await draftOf(q, who, noteId)
     if (!d) return { ok: false as const, why: 'not-found' as const }
-    // With blanks nobody has filled, there is nothing to run.
-    if (blanksIn(d.steps).length > 0) return { ok: false as const, why: 'has-blanks' as const }
+    // With blanks nobody has filled, there is nothing to run. Where all have something usual, that is tried.
+    const way = fillBlanks(d.steps, {})
+    if (way.missing.length > 0) return { ok: false as const, why: 'has-blanks' as const }
     await q(`SELECT pg_advisory_xact_lock(7205, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
     const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "mode" = 'trial' AND NOT "status" IN ('done','failed','stopped') LIMIT 1`, who.orgId, who.userId)
     if (open.length > 0) return { ok: false as const, why: 'already-running' as const }
@@ -74,7 +75,7 @@ export async function startTrial(db: CoworkerDb, who: Person, noteId: string, jo
     for (const p of picked.slice(0, MOST_JOBS)) {
       const r = await startJob(q, who, { goal: p.goal, coworkerId: p.coworkerId, modelId: p.modelId, projectId: p.projectId, notTyped: { label: 0, fromOutside: d.fromOutside } }, now)
       if (!r.ok) throw new NotStarted(r.why)
-      await q(`UPDATE "CoworkerJob" SET "mode" = 'trial', "method" = $3, "standing" = $4::jsonb, "offered" = '[]'::jsonb, "label" = GREATEST("label", (SELECT o."label" FROM "CoworkerJob" o WHERE o."organizationId" = $1 AND o."id" = $5)) WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, `${d.name}\n${d.steps}`, JSON.stringify({ kind: 'trial', trialId: id, jobId: p.id }), p.id)
+      await q(`UPDATE "CoworkerJob" SET "mode" = 'trial', "method" = $3, "standing" = $4::jsonb, "offered" = '[]'::jsonb, "label" = GREATEST("label", (SELECT o."label" FROM "CoworkerJob" o WHERE o."organizationId" = $1 AND o."id" = $5)) WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, r.id, `${d.name}\n${way.text}`, JSON.stringify({ kind: 'trial', trialId: id, jobId: p.id }), p.id)
       await nameJob(q, who.orgId, r.id, `Try out: ${d.name}`)
       // The same files the person gave then, as copies.
       await q(`INSERT INTO "CoworkerFile" ("id","organizationId","userId","jobId","messageId","source","name","type","size","sha256","bytes","text","notes","createdAt","no")

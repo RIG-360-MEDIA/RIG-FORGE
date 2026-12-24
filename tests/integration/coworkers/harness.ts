@@ -32,7 +32,8 @@ export interface TestDb {
 
 const FORGE_TABLES = [
   `CREATE TABLE "User" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "role" text, "isActive" boolean)`,
-  `CREATE TABLE "Project" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "leadId" text)`,
+  `CREATE TABLE "Project" ("id" text PRIMARY KEY, "organizationId" text, "name" text, "leadId" text, "clientId" text)`,
+  `CREATE TABLE "Client" ("id" text PRIMARY KEY, "organizationId" text, "name" text)`,
   `CREATE TABLE "ProjectMember" ("projectId" text, "userId" text)`,
 ]
 

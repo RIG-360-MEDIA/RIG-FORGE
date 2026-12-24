@@ -9,7 +9,7 @@ import type { CoworkerDb, Query } from './db'
 import { typedAddresses } from './coverage'
 import { lockAction, lockJob, rememberKnown, setStatus, type ActionRow, type JobRow } from './gate'
 import { labelOfTyped, labelRank } from './labels'
-import { answerFor } from './tools-person'
+import { answerFor, type Answered } from './tools-person'
 import { appendRecord } from './record'
 
 export interface ShownAction {
@@ -118,7 +118,7 @@ export class Approvals {
   }
 
   /** The person's answer to a question. It is never a yes to anything: nothing runs because of it. */
-  async answer(orgId: string, userId: string, actionId: string, answers: readonly string[]): Promise<ApprovalResult> {
+  async answer(orgId: string, userId: string, actionId: string, answers: readonly Answered[]): Promise<ApprovalResult> {
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
       const found = await loadForDecision(q, orgId, [actionId])
@@ -128,7 +128,7 @@ export class Approvals {
       if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
       const result = answerFor(a.args, answers)
       if (!result) return { ok: false, why: 'answer-missing' }
-      const text = answers.join('\n')
+      const text = answers.map((x) => (typeof x === 'string' ? x : x.join('; '))).join('\n')
       await setStatus(q, a, 'done', null, now, result)
       await typed(q, found.job, text)
       await appendRecord(q, { orgId, event: 'answered', jobId: a.jobId, actionId: a.id, actorId: userId, summary: text, contentHash: a.hash }, now)

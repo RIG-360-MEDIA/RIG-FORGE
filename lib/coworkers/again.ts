@@ -42,7 +42,7 @@ export async function lookAgain(q: Query, who: Person, jobId: string, when: stri
   const [job] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, jobId, who.userId)
   if (!job) return { ok: false, why: 'no-such-job' }
   const [n] = await q<{ open: number; today: number }>(
-    `SELECT count(*) FILTER (WHERE "status" = 'open')::int AS "open", count(*) FILTER (WHERE "createdAt" > $3::timestamptz)::int AS "today" FROM "CoworkerAgain" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, new Date(now.getTime() - DAY).toISOString())
+    `SELECT count(*) FILTER (WHERE "status" = 'open' AND "on" IS NULL)::int AS "open", count(*) FILTER (WHERE "createdAt" > $3::timestamptz)::int AS "today" FROM "CoworkerAgain" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, new Date(now.getTime() - DAY).toISOString())
   if (n!.open >= AGAIN_LIMITS.open) return { ok: false, why: 'five-are-open' }
   if (n!.today >= AGAIN_LIMITS.perDay) return { ok: false, why: 'twenty-today' }
   const id = randomUUID()
@@ -50,35 +50,46 @@ export async function lookAgain(q: Query, who: Person, jobId: string, when: stri
   return { ok: true, id, at }
 }
 
-export interface AgainView { id: string; jobId: string; goal: string; why: string; at: Date }
+export interface AgainView { id: string; jobId: string; goal: string; why: string; at: Date; /** What it waits for until then. null: only for the time. */ on: string | null; project: string | null; /** Whose answer, and about what. */ from: string | null; about: string | null }
 export function openAgain(q: Query, who: Person): Promise<AgainView[]> {
-  return q(`SELECT a."id", a."jobId", j."goal", a."why", a."at" FROM "CoworkerAgain" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."userId" = $2 AND a."status" = 'open' ORDER BY a."at", a."id"`, who.orgId, who.userId)
+  return q(`SELECT a."id", a."jobId", j."goal", a."why", a."at", a."on", p."name" AS "project", w."name" AS "from", w."about" FROM "CoworkerAgain" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId"
+     LEFT JOIN "Project" p ON p."organizationId" = a."organizationId" AND p."id" = a."projectId" LEFT JOIN "CoworkerReplyWait" w ON w."id" = a."waitId" AND w."organizationId" = a."organizationId" AND w."userId" = a."userId" WHERE a."organizationId" = $1 AND a."userId" = $2 AND a."status" = 'open' ORDER BY a."at", a."id"`, who.orgId, who.userId)
 }
 export async function dropAgain(q: Query, who: Person, id: string): Promise<boolean> {
   return (await q(`UPDATE "CoworkerAgain" SET "status" = 'dropped' WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 AND "status" = 'open' RETURNING "id"`, id, who.orgId, who.userId)).length === 1
 }
 
+export type StillHere = (q: Query, orgId: string, userId: string) => Promise<boolean>
+interface Sleeps { organizationId: string; userId: string; jobId: string }
+/** `never`: the person stopped the job, or is gone. `later`: it is still at work, or its person has twenty jobs open. */
+export async function mayComeBack(q: Query, a: Sleeps, stillHere?: StillHere): Promise<'now' | 'later' | 'never'> {
+  const [job] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
+  if (!job || job.status === 'stopped' || (stillHere && !(await stillHere(q, a.organizationId, a.userId)))) return 'never'
+  const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[]) LIMIT 20`, a.organizationId, a.userId, OPEN)
+  return !FINISHED.includes(job.status) || open.length >= 20 ? 'later' : 'now'
+}
+/** The text stands in the talk as Forge's own, not as the person's words, and the job goes on with it. */
+export async function comeBack(q: Query, a: Sleeps, text: string, now: Date): Promise<void> {
+  await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,$6::jsonb)`, randomUUID(), a.organizationId, a.jobId, text, now.toISOString(), JSON.stringify({ step: null, state: 'done' }))
+  await reopen(q, a.organizationId, a.jobId, now)
+}
+
 /** The worker calls this often. A look whose job is still at work, or whose person has twenty jobs open, waits a little. */
-export async function wakeDue(db: CoworkerDb, now: Date, stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<number> {
+export async function wakeDue(db: CoworkerDb, now: Date, stillHere?: StillHere): Promise<number> {
   let woken = 0
   for (let n = 0; n < 100; n++) {
     const did = await db.tx(async (q): Promise<boolean | null> => {
-      const [a] = await q<{ id: string; organizationId: string; userId: string; jobId: string; why: string; at: Date; createdAt: Date }>(`SELECT * FROM "CoworkerAgain" WHERE "status" = 'open' AND "at" <= $1::timestamptz ORDER BY "at", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
+      const [a] = await q<{ id: string; organizationId: string; userId: string; jobId: string; why: string; at: Date; createdAt: Date }>(`SELECT * FROM "CoworkerAgain" WHERE "status" = 'open' AND "on" IS NULL AND "at" <= $1::timestamptz ORDER BY "at", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`, now.toISOString())
       if (!a) return null
-      const [job] = await q<{ status: string; statusReason: string | null }>(`SELECT "status","statusReason" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
       const end = (status: 'done' | 'dropped') => q(`UPDATE "CoworkerAgain" SET "status" = $2 WHERE "id" = $1`, a.id, status)
-      // A job the person stopped stays stopped.
-      if (!job || job.status === 'stopped' || (stillHere && !(await stillHere(q, a.organizationId, a.userId)))) { await end('dropped'); return false }
-      const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[]) LIMIT 20`, a.organizationId, a.userId, OPEN)
-      if (!FINISHED.includes(job.status) || open.length >= 20) {
+      const may = await mayComeBack(q, a, stillHere)
+      if (may === 'never') { await end('dropped'); return false }
+      if (may === 'later') {
         await q(`UPDATE "CoworkerAgain" SET "at" = $2::timestamptz WHERE "id" = $1`, a.id, new Date(now.getTime() + TRY_LATER_MS).toISOString())
         return false
       }
       await end('done')
-      // Not the person's words, so it stands in the talk as Forge's own.
-      await q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","turn","createdAt","news") VALUES ($1,$2,$3,'news',$4,NULL,$5::timestamptz,$6::jsonb)`, randomUUID(), a.organizationId, a.jobId,
-        `It is time to look again, as you wanted on ${stamp(a.createdAt)}. Your reason:\n${asData(a.why)}\nLook now. Then write only what changed since your last answer. If nothing changed, say that in one line.`, now.toISOString(), JSON.stringify({ step: null, state: 'done' }))
-      await reopen(q, a.organizationId, a.jobId, now)
+      await comeBack(q, a, `It is time to look again, as you wanted on ${stamp(a.createdAt)}. Your reason:\n${asData(a.why)}\nLook now. Then write only what changed since your last answer. If nothing changed, say that in one line.`, now)
       await appendRecord(q, { orgId: a.organizationId, event: 'looks-again', jobId: a.jobId, actorId: 'forge', summary: cutText(a.why, 200) }, now)
       return true
     })
