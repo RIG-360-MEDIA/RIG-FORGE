@@ -196,7 +196,7 @@ papers: which papers we hold for a place, and whether each one counts today.
 contents: the headings of a paper with their pages. paper is the number shown as paper N.
 open_pages: read up to {most} pages of a paper.
 exact_words: passages that hold all of these words exactly as written.
-{office_tool}sum: every calculation, difference, comparison with a limit and last day; never do one yourself. what: a short name for the result. kind and the names of its inputs:
+{office_tool}sum: every calculation, difference, comparison with a limit and last day; never do one yourself. what: a short name for the result, in the language of the answer. kind and the names of its inputs:
   floor_area: plot, ratio. ground_cover: plot, share. left_after: whole, takes (one input for each thing taken away). total: takes (one for each, at least two).
   buildable: width, depth, front, back, left, right (what one floor can be inside the open spaces of a plot; give left and right each, also when one rule speaks for both sides). difference: a, b.
   is_enough: kept, least (for a rule that says at least). is_within: kept, most (for a rule that says at most). how_many: amount, per (rounded up, such as car spaces).

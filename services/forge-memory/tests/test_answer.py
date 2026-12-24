@@ -368,3 +368,10 @@ def test_a_rule_for_a_special_case_alone_is_told_as_what_it_is():
 def test_the_answer_comes_in_the_language_of_the_question(question, told, language):
     model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), language=told)
     assert Answerer(StandFinder([hit()]), model, lambda name: None).answer("seal", question, Place(7, "Sample State")).language == language
+
+
+def test_a_calculation_is_shown_in_the_language_of_the_answer():
+    from forge_memory.answer.words import calculated
+    line = "तहखाना: 600 sqm ≥ 500 sqm: yes (the page does not say in so many words that this is the limit, please check)"
+    assert calculated(line, "hi").startswith("तहखाना: 600 sqm ≥ 500 sqm: हाँ (") and "please" not in calculated(line, "hi")
+    assert calculated(line, "en") == line and calculated("Total: 2 + 3 = 5", "hinglish") == "Total: 2 + 3 = 5"

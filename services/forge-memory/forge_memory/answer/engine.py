@@ -20,7 +20,7 @@ from .check import Part, _figures, check, limits_left_out, misprinted
 from .measures import facts_of, plot_from_sides, shorten_table, weight
 from .place import Place
 from .proof import proven
-from .words import say
+from .words import calculated, say
 
 HINDI = re.compile(r"[\u0900-\u097f]")
 # Hindi words written in English letters that are no English words.
@@ -655,7 +655,7 @@ def _carried(question: str, full: str) -> str:
 
 def _grouped(parts: Sequence[Part], language: str) -> str:
     """One text. As soon as something does not come from the official papers, every group says where it comes from."""
-    parts = _with_places(parts)
+    parts = [replace(part, text=calculated(part.text, language)) if part.source.origin == "sum" else part for part in _with_places(parts)]
     groups = {origin: [part.text for part in parts if part.source.origin == origin] for origin in ("law", "project", "office", "sum")}
     if not groups["project"] and not groups["office"]:
         return "\n".join(part.text for part in parts)

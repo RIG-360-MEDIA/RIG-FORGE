@@ -251,3 +251,26 @@ SAID = {
 def say(what: str, language: str, **names: object) -> str:
     texts = SAID[what]
     return texts.get(language, texts["en"]).format(**names)
+
+
+# The few English words that code itself writes behind a calculation.
+CALCULATED = {
+    "hi": {": yes": ": हाँ", ": no": ": नहीं", " (the assistant's own sum, please check it)": " (यह मेरा अपना हिसाब है, कृपया जाँच लें)",
+           " (the limit is from an office file, not from a rule)": " (यह सीमा दफ़्तर की फ़ाइल से है, नियम से नहीं)",
+           " (the page does not say in so many words that this is the limit, please check)": " (पन्ने पर साफ़ शब्दों में नहीं लिखा कि यही सीमा है, कृपया जाँच लें)"},
+    "hinglish": {": yes": ": haan", ": no": ": nahi", " (the assistant's own sum, please check it)": " (yeh mera apna hisaab hai, please check kar lein)",
+                 " (the limit is from an office file, not from a rule)": " (yeh limit office ki file se hai, niyam se nahi)",
+                 " (the page does not say in so many words that this is the limit, please check)": " (page par saaf nahi likha ki yahi limit hai, please check kar lein)"},
+}
+
+
+def calculated(line: str, language: str) -> str:
+    """A calculation as the reader sees it. The line itself stays as it is: the answer is checked against it."""
+    end = ""
+    for english, own in CALCULATED.get(language, {}).items():
+        if english.startswith(" (") and line.endswith(english):
+            line, end = line[:-len(english)], own
+    for english, own in CALCULATED.get(language, {}).items():
+        if english.startswith(":") and line.endswith(english):
+            line = line[:-len(english)] + own
+    return line + end
