@@ -25,6 +25,7 @@ import Recordings, { MEETING } from './Recordings'
 import Offers from './Offers'
 import { ModelChange, StandsStill } from './ModelPick'
 import { JobOptions, WhenStuck, type Options } from './NewJob'
+import type { Part } from '@/lib/coworkers/memory-typed'
 import type { Draft } from './repeatDraft'
 import Repeats from './Repeats'
 import Settings from './Settings'
@@ -175,7 +176,7 @@ export default function CoworkersDesk() {
   const needs = waiting.length
   useEffect(() => { document.title = needs > 0 ? `(${needs}) Coworkers` : 'Coworkers' }, [needs])
   const forCards = { hasDevice, nameOf, onDone: () => { quickUntil.current = Date.now() + QUICK_FOR_MS; void refresh() }, onAddDevice: newDevice, onFile: setLook }
-  const start = (goal: string, files: string[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, coworkerId: who?.id ?? '', modelId: options.model || null, projectId: options.project || null, skillId: skill?.id ?? null, ...(skill && skill.blanks.length > 0 ? { blanks } : {}), planFirst: options.planFirst, ...(options.strong ? { strongModelId: options.strong } : {}) })).id); setSkill(null); setOptions((o) => ({ ...o, planFirst: false, strong: '' })) })
+  const start = (goal: string, files: string[], _ask = false, parts?: Part[]) => run(async () => { show((await api<{ id: string }>('jobs', { goal, files, ...(parts ? { parts } : {}), coworkerId: who?.id ?? '', modelId: options.model || null, projectId: options.project || null, skillId: skill?.id ?? null, ...(skill && skill.blanks.length > 0 ? { blanks } : {}), planFirst: options.planFirst, ...(options.strong ? { strongModelId: options.strong } : {}) })).id); setSkill(null); setOptions((o) => ({ ...o, planFirst: false, strong: '' })) })
 
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
@@ -226,7 +227,7 @@ export default function CoworkersDesk() {
           {error && <p role="alert" className="pb-2 text-center text-sm text-[color:var(--bad)]">{error}</p>}
           {job && open && <Limits job={job} onChanged={forCards.onDone} />}
           {job && open && job.reason && <div className="pb-2 empty:hidden"><StandsStill key={job.reason} jobId={job.id} reason={job.reason} onChanged={forCards.onDone} /></div>}
-          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.some((w) => w.kind === 'question') ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk }))} />}
+          {job && <Composer key={job.id} label={`Message ${job.coworker}`} hint={job.waiting.some((w) => w.kind === 'question') ? 'Answer above, or here' : job.coworker.length > 12 ? 'Write a message' : `Message ${job.coworker}`} max={MAX_TEXT} canHear={choices?.canHear} me={choices?.me} talk={job.id} canAsk={open} start={words} onSend={(text, files, justAsk, parts) => run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text, files, justAsk, parts }))} />}
           {job && <div className="flex min-h-9 flex-wrap items-center gap-x-3 pt-1 empty:hidden">{choices?.canHear && <Spoken key={`talk-${job.id}`} job={job} onChanged={forCards.onDone} />}<ModelChange key={job.id} jobId={job.id} onChanged={forCards.onDone} /></div>}
           {!chosen && !view && (
             <>

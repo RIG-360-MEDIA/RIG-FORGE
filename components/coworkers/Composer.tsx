@@ -4,9 +4,11 @@ import { ArrowUp, MessageCircleQuestion, Plus, ScreenShare } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
+import type { How, Part } from '@/lib/coworkers/memory-typed'
 
 import { sendFile, TOO_LONG } from './api'
 import css from './coworkers.module.css'
+import { changed, forSending, howOf, whole } from './typed'
 import { useDictated } from './useDictated'
 import { keepDraft, readDraft } from './drafts'
 import { Waiting } from './FileCard'
@@ -15,7 +17,7 @@ import { isSound, SOUNDS } from './parts'
 import { sendRecording } from './Recordings'
 import ScreenPick, { takePicture } from './ScreenPick'
 
-interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; /** False while something must be settled first, such as what it costs. */ hold?: boolean; /** A long recording was sent to be written down. */ onRecording?: () => void; /** A file that is here already, to go with the next message. */ given?: { id: string; name: string } | null; children?: ReactNode | ((typed: { text: string; files: boolean }) => ReactNode) }
+interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean, /** Which of the words were typed. */ parts: Part[]) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; /** False while something must be settled first, such as what it costs. */ hold?: boolean; /** A long recording was sent to be written down. */ onRecording?: () => void; /** A file that is here already, to go with the next message. */ given?: { id: string; name: string } | null; children?: ReactNode | ((typed: { text: string; files: boolean }) => ReactNode) }
 interface Added { key: number; name: string; size: number; id: string | null; problem: string | null }
 const MAX_FILES = 10
 const TYPES = '.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.xml,.png,.jpg,.jpeg'
@@ -37,12 +39,14 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   // The newest words, also for the microphone, which answers long after it was pressed.
   const words = useRef('')
   words.current = text
-  const setText = (t: string) => { setWords(t); keepDraft(me, talk, t) }
-  useEffect(() => { const had = readDraft(me, talk); if (had) setWords((now) => now || had) }, [me, talk])
+  const marks = useRef<Part[]>([])
+  const setText = (t: string, how: How = 'typed') => { marks.current = changed(marks.current, words.current, t, how); words.current = t; setWords(t); keepDraft(me, talk, t) }
+  useEffect(() => { const had = readDraft(me, talk); if (had && !words.current) { marks.current = whole(had, 'pasted'); setWords(had) } }, [me, talk])
   useEffect(() => { if (!canAsk) setAsks(false) }, [canAsk])
   useEffect(() => { if (given) setFiles((all) => (all.some((f) => f.id === given.id) ? all : [...all, { key: next.current++, name: given.name, size: 0, id: given.id, problem: null }])) }, [given])
   useEffect(() => {
     if (!start) return
+    marks.current = whole(start.text, 'link')
     setWords(start.text)
     field.current?.focus()
   }, [start])
@@ -77,7 +81,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
     if (text.trim().length > max) return setProblem(TOO_LONG)
     setProblem(null)
     setBusy(true)
-    const ok = await onSend(text.trim() || 'Look at the attached files.', ready.map((f) => f.id!), asks && ready.length === 0)
+    const ok = await onSend(text.trim() || 'Look at the attached files.', ready.map((f) => f.id!), asks && ready.length === 0, forSending(marks.current, text))
     setBusy(false)
     if (ok) { setText(''); setFiles([]); setAsks(false) }
   }
@@ -93,7 +97,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
       <input ref={picker} type="file" multiple hidden accept={onRecording ? `${TYPES},${SOUNDS}` : TYPES} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = '' }} />
       <button type="button" className={css.bare} aria-label="Attach files" title="Attach files" disabled={files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Plus size={19} aria-hidden="true" /></button>
       {canShow && <button type="button" className={cn(css.bare, css.tool)} aria-label="Show a part of my screen" title="Show a part of my screen" disabled={files.length >= MAX_FILES} onClick={() => { setProblem(null); void takePicture().then(setShot, (e: Error) => setProblem(e.message)) }}><ScreenShare size={18} aria-hidden="true" /></button>}
-      <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} value={text} onChange={(e) => setText(e.target.value, howOf((e.nativeEvent as InputEvent).inputType))}
         onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length > 0) { e.preventDefault(); void add(f) } }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {canAsk && <button type="button" className={css.toggle} aria-pressed={asks} aria-label="Just ask" title="Just ask: the job goes on and does not notice" disabled={files.length > 0} onClick={() => { setAsks(!asks); field.current?.focus() }}><MessageCircleQuestion size={16} aria-hidden="true" /><span className="hidden sm:inline">Just ask</span></button>}
