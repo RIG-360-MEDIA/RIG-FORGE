@@ -45,6 +45,10 @@ export function momentNote(stored: string | null): string {
   }).join('')
 }
 
+/** All that was put under a request from memory, found again in a text for the model. */
+const UNDER = new RegExp(`\\n\\n(?:${PARTS.map(([, head]) => head.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\n<data[^>]*>[^]*?</data[^>]*>`, 'g')
+export const momentIn = (text: string): string => (text.match(UNDER) ?? []).join('')
+
 /** The firm's rules as they were when the job began: they are repeated after each result, and must read the same on a second run. */
 export const firmRulesIn = (stored: string | null): string => (stored ? partsIn(stored).find((p) => p.startsWith(`${mark('firm')}\n`))?.slice(mark('firm').length + 1).trimEnd() ?? '' : '')
 

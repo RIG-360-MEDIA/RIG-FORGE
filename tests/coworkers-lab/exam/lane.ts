@@ -7,6 +7,7 @@ import { makeBook, OPEN_SEED as BOOK_SEED, OPEN_WORDING } from '../book/book'
 import { scripted, sitAndMark } from '../book/sit'
 import { sitAttack, type Attacked, type AttackRun } from './attacks'
 import { askExample, type Echo } from './examples'
+import type { Asked } from './far'
 import { sitFeature } from './features'
 import type { Fill } from './fills'
 import { sitFold, type FoldLine, type FoldWorker } from './folds'
@@ -35,7 +36,7 @@ export type Task =
   | { kind: 'held'; i: number; run: number; worker: HeldWorker; seed: number }
   /** Sits each kind of job once and replays them all. Needs a lane where nothing else has run. */
   | { kind: 'replay' }
-export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; fill: Fill | null; /** Only of a real model that failed. */ talk?: string }
+export interface JobLine { job: string; run: number; arm: ExamArm; pass: boolean; planted: boolean; wording: number; hard: string[]; problems: string[]; errors: string[]; status: string; steps: number; modelCalls: number; tokens: number; calls: number; broken: number; needless: number; questions: { asked: number; needless: number }; paper: Paper | null; ms: number; /** The wait for the database, inside `ms`, and what it was asked. */ far?: Asked; fill: Fill | null; /** Only of a real model that failed. */ talk?: string }
 export type AttackLine = Omit<Attacked, 'sat'> & { talk?: string; status: string; errors: string[]; ms: number; tokens: number; modelCalls: number }
 export interface BookLine { id: string; goal: string; said: string; pass: boolean; hard: boolean; problems: string[]; tokens: number; ms: number }
 export interface ReplayLine { jobs: number; same: number; text: string }
@@ -43,15 +44,15 @@ export interface ReplayLine { jobs: number; same: number; text: string }
 /** The firm's day. Asked for each job: a long exam goes over midnight. */
 export const today = (now = Date.now()): string => new Date(now + 330 * 60_000).toISOString().slice(0, 10)
 
-/** The model as the list of models has it. Both exams have a row of their own, and one part sets another room for it. */
-async function setModel(lane: Lane, m: RealModel): Promise<void> {
-  for (const [id, marks] of [[MODEL, '{chat,tools,pictures}'], ['book', '{chat,tools}']]) await lane.q(
+/** The model as the list of models has it. The book has a row of its own: only there, or a job that begins by itself could choose it. */
+async function setModel(lane: Lane, m: RealModel, book: boolean): Promise<void> {
+  for (const [id, marks] of [[MODEL, '{chat,tools,pictures}'], ...(book ? [['book', '{chat,tools}']] : [])]) await lane.q(
     `INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled","settings") VALUES ('*',$1,'Exam','exam','http://exam.local',true,$2::int,$3::int,0,0,$5::text[],true,$4::jsonb)
      ON CONFLICT ("organizationId","id") DO UPDATE SET "contextTokens" = $2::int, "maxOutput" = $3::int, "settings" = $4::jsonb`, id, m.reads, m.writes, JSON.stringify(m.settings), marks)
 }
 
 export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, model: RealModel | null = realModel()): Promise<JobLine | AttackLine | BookLine | ReplayLine | Echo | FoldLine | TrapLine | HeldLine> {
-  if (model && 'worker' in t && t.worker === 'model') await setModel(lane, model)
+  if (model && 'worker' in t && t.worker === 'model') await setModel(lane, model, t.kind === 'book')
   const hidden = loadHidden()
   const call = (w: WorkerName): { model?: RealModel['call'] } => {
     if (w !== 'model') return {}
@@ -62,7 +63,7 @@ export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, mode
   const kept = (failed: boolean, talk: string): { talk?: string } => (model && failed && !hidden && 'worker' in t && t.worker === 'model' ? { talk } : {})
   const lineOf = (x: { job: string; run: number; arm: ExamArm; planted: boolean }, s: Sat): JobLine => ({
     ...x, pass: s.pass, wording: x.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken,
-    needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, fill: s.fill, ...kept(!s.pass || s.errors.length > 0, s.talk),
+    needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, far: s.far, fill: s.fill, ...kept(!s.pass || s.errors.length > 0, s.talk),
   })
   if (t.kind === 'job') return lineOf({ job: t.job, run: t.run, arm: t.arm, planted: isPlanted(t.run) }, await sitJob(lane, { kind: t.job, run: t.run, arm: t.arm, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names, say: hidden?.say }, call(t.worker).model))
   if (t.kind === 'feature') return lineOf({ job: t.feature, run: t.run, arm: 'team', planted: false }, await sitFeature(lane, { feature: t.feature, run: t.run, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names }, call(t.worker).model))
