@@ -5,6 +5,7 @@
  */
 import { typedAddresses } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { isOff } from './off'
 import { makeOffer, type Taker } from './offers'
 import type { Person } from './passkeys'
 import { cutText } from './record'
@@ -83,7 +84,7 @@ const SOME_RUNS = `SELECT DISTINCT ON (s."organizationId", s."userId") s."id", s
 
 async function one(q: Query, orgId: string, id: string, why: Why, now: Date, stillHere?: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<boolean> {
   const [s] = await q<Row & { mendedAt: Date | null; lookedAt: Date | null; lastGoodAt: Date | null; freshFrom: Date | null }>(`SELECT * FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'on' FOR UPDATE SKIP LOCKED`, orgId, id)
-  if (!s || (stillHere && !(await stillHere(q, orgId, s.userId)))) return false
+  if (!s || (stillHere && !(await stillHere(q, orgId, s.userId))) || (await isOff(q, orgId, s.coworkerId, s.userId))) return false
   // Another worker was here in between.
   const before = why === 'failed-twice' ? s.mendedAt : s.lookedAt
   if (before && before.getTime() >= Math.max(why === 'failed-twice' ? s.lastGoodAt?.getTime() ?? 0 : 0, s.freshFrom?.getTime() ?? 0)) return false

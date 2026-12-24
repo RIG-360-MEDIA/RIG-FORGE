@@ -21,7 +21,7 @@ export async function askAside(db: CoworkerDb, who: Person, jobId: string, quest
     const [job] = await q<{ status: string; coworkerId: string }>(`SELECT "status","coworkerId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, jobId, who.userId)
     if (!job) return { ok: false, why: 'no-such-job' }
     if (!ASKABLE.includes(job.status)) return { ok: false, why: 'not-running' }
-    if (answer === null && (await isOff(q, who.orgId, job.coworkerId))) return { ok: false, why: 'switched-off' }
+    if (answer === null && (await isOff(q, who.orgId, job.coworkerId, who.userId))) return { ok: false, why: 'switched-off' }
     const id = randomUUID()
     const made = await q(
       `INSERT INTO "CoworkerAside" ("id","organizationId","userId","jobId","question","answer","status","byCode","createdAt","answeredAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,$10::timestamptz)

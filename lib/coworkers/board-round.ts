@@ -6,6 +6,7 @@
 import { cardsOf, setCard, setState, TRIES, type BoardRow, type CardRow } from './board'
 import type { CoworkerDb, Query } from './db'
 import { tell } from './notify'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { MAX_GOAL, OPEN, startJob, type StartFailure } from './start'
@@ -46,7 +47,8 @@ async function one(q: Query, id: string, now: Date, stillHere: StillHere): Promi
   if ((await startedToday(q, b, now)) >= b.perDay) return false
   const accepted = new Set(cards.filter((c) => c.state === 'done').map((c) => c.no))
   const next = live.find((c) => c.state === 'todo' && c.needs.every((n) => accepted.has(n)) && (c.notBefore === null || c.notBefore <= indiaDate(now.getTime())))
-  return next ? begin(q, b, next, cards, now) : false
+  // An admin stopped it: the card waits until they let it work again.
+  return next && !(await isOff(q, b.organizationId, next.coworkerId ?? b.coworkerId, b.userId)) ? begin(q, b, next, cards, now) : false
 }
 
 /** How the jobs of its cards ended. The person may also have gone on in the talk of a card themself. */

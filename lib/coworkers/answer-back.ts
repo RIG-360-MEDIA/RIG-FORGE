@@ -11,6 +11,7 @@ import { knownHash } from './gate'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { isRecord } from './words'
+import { typedWords } from './typed-words'
 
 /** The job stood still since the answer. `j`: its job, `a`: the question. */
 const UNREAD = `a."tool" = 'person' AND a."status" = 'done' AND (jsonb_typeof(a."result"->'answers') = 'array' OR a."result"->>'done' IS NOT NULL) AND j."status" IN ('queued','waiting') AND (j."lastRunAt" IS NULL OR j."lastRunAt" <= a."finishedAt")`
@@ -47,13 +48,14 @@ export async function takeAnswerBack(db: CoworkerDb, who: Person, jobId: string,
   })
 }
 
-/** An address that stood only in the answer is no longer one the person gave. If in doubt it goes: then a card asks once more. */
+/** An address or a word that stood only in the answer is no longer one the person gave. If in doubt it goes: then a card asks once more. */
 async function forget(q: Query, orgId: string, jobId: string, result: unknown): Promise<void> {
   const r = isRecord(result) ? result : {}
   const given = [...(Array.isArray(r.answers) ? r.answers : []).filter(isRecord).map((x) => String(x.answer ?? '')), typeof r.words === 'string' ? r.words : ''].join('\n')
-  const out = typedAddresses(given)
+  const typed = (text: string): string[] => [...typedAddresses(text), ...typedWords(text)]
+  const out = typed(given)
   if (out.length === 0) return
   const said = await q<{ text: string }>(`SELECT "goal" AS "text" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION ALL SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, orgId, jobId)
-  const still = new Set(typedAddresses(said.map((s) => s.text).join('\n')).map(knownHash))
+  const still = new Set(typed(said.map((s) => s.text).join('\n')).map(knownHash))
   await q(`DELETE FROM "CoworkerKnownValue" WHERE "organizationId" = $1 AND "jobId" = $2 AND "valueHash" = ANY($3::text[])`, orgId, jobId, out.map(knownHash).filter((h) => !still.has(h)))
 }

@@ -1050,6 +1050,8 @@ class Run {
   private count(tool: Pick<EngineTool, 'gateName' | 'risk'>, step: string, args: unknown, answer: GateAnswer & { status: 'done' }, shown: number): void {
     // What a tool made or changed holds the coworker's own words, and so may its older results: those that came from reading are marked.
     if ((tool.risk === 'R' && !tool.gateName.startsWith('results.')) || tool.gateName.startsWith('person.')) this.read.add(answer.result)
+    // A meeting that was made or moved is a fact from then on, at the time it now has.
+    if (/^calendar\./.test(tool.gateName) && tool.risk !== 'R') this.read.add(args)
     const more = answer.cover?.again
     if (more === 'all') this.read.add(answer.result)
     else if (more && isRecord(answer.result) && Array.isArray(answer.result.places)) this.read.add(more.map((i) => (answer.result as { places: unknown[] }).places[i]))

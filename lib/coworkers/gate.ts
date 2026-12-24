@@ -672,8 +672,8 @@ export class Gate {
   private async switchedOff(q: Query, job: JobRow, tool: string): Promise<boolean> {
     return (await q(
       `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3)) LIMIT 1`,
-      job.organizationId, tool, job.coworkerId,
+         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+      job.organizationId, tool, job.coworkerId, job.userId,
     )).length > 0
   }
 

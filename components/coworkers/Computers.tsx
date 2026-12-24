@@ -9,9 +9,9 @@ import { stateOf } from './parts'
 
 
 /** The person's own Chrome: whether a coworker can reach it now, a code to connect one, and Remove. */
-export default function Computers() {
+export default function Computers({ start = false }: { /** It stands open already. */ start?: boolean }) {
   const [data, setData] = useState<Data | null>(null)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(start)
   const [code, setCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [rename, setRename] = useState<{ id: string; name: string } | null>(null)

@@ -88,8 +88,8 @@ export class Watcher {
       const reads = ['watch', READS[watch.data.what]]
       // An admin may also have closed it for this person since the watch was made.
       const closed = await isClosed(q, s, 'watch') || await isClosed(q, s, READS[watch.data.what])
-      const off = closed || (await q(`SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = ANY($2::text[])) OR ("scope" = 'coworker' AND "target" = $3)) LIMIT 1`,
-        s.organizationId, reads, s.coworkerId)).length > 0
+      const off = closed || (await q(`SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = ANY($2::text[])) OR ("scope" = 'coworker' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+        s.organizationId, reads, s.coworkerId, s.userId)).length > 0
       await q(`UPDATE "CoworkerSchedule" SET "nextAt" = $2::timestamptz, "dueAt" = $3::timestamptz, "statusReason" = CASE WHEN $4::boolean THEN 'switched-off' ELSE "statusReason" END WHERE "id" = $1`, s.id, until.toISOString(), due.toISOString(), off)
       return off ? 'not-now' : { row: s, watch: watch.data, rule: rule.data, until, due }
     })

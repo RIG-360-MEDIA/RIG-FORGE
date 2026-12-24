@@ -34,6 +34,7 @@ test('a link of the bell opens its place, and an unknown one opens nothing', () 
   assert.deepEqual(at('?models=1'), ['settings', null, 'models', undefined])
   assert.deepEqual([at('?signed-in=yes'), openedBy('?signed-in=yes').said], [['settings', null, 'tools', undefined], 'yes'])
   assert.deepEqual(at('?open=devices'), ['settings', null, 'devices', undefined])
+  assert.deepEqual([at('?open=setup'), at('?open=computers'), at('?watch=1')], [['settings', null, 'setup', undefined], ['settings', null, 'devices', undefined], ['repeats', null, 'jobs', undefined]])
   for (const s of ['', '?open=nowhere', '?open=constructor', '?x=1']) assert.deepEqual(at(s), [null, null, undefined, undefined], s)
 })
 

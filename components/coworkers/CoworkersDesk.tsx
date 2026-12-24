@@ -8,10 +8,13 @@ import { cn } from '@/components/ui/cn'
 import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Mates, type Switch, type Waiting } from './api'
 import Boards from './Boards'
 import Composer from './Composer'
+import admin from './admin.module.css'
 import css from './coworkers.module.css'
 import Face from './Face'
 import { useDeskNote } from './deskNote'
 import FileLook from './FileLook'
+import HandOvers from './HandOvers'
+import JobMenu from './JobMenu'
 import JobTitle from './JobTitle'
 import Knows from './Knows'
 import Limits from './Limits'
@@ -182,8 +185,9 @@ export default function CoworkersDesk() {
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
           {job && <span className={css.who}><Face id={job.coworkerId} size={30} busy={job.status === 'working'} /><span className="flex min-w-0 flex-col"><JobTitle key={job.id} job={job} onChanged={forCards.onDone} /><span className="truncate text-xs font-normal text-[color:var(--soft)]">{job.coworker}<span className="sr-only">. {STATE[job.status] ?? job.status}</span></span></span></span>}
-          <span className="flex flex-1 justify-end">
+          <span className="flex flex-1 items-center justify-end gap-1.5">
             {job && open && <button type="button" className={css.pill} onClick={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/stop`, {}))}><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button>}
+            {job && <JobMenu key={job.id} onPlace={(tab) => { show(null); setAt({ view: 'settings', job: null, tab, id: job.id }); setView('settings') }} />}
           </span>
         </header>
         <Stopped off={stopped} />
@@ -195,11 +199,12 @@ export default function CoworkersDesk() {
           {view === 'boards' && choices && <Boards key={at.id} first={at.id} choices={choices} onJob={show} />}
           {view === 'skills' && <Skills jobs={jobs} onJob={show} onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setBlanks({}); setSkill(s) }} />}
           {view === 'needs' && <NeedsYou cards={waiting} first={at.id ?? null} onJob={show} {...forCards} />}
-          {view === 'settings' && choices && <Settings key={at.tab} start={at.tab} said={at.said} choices={choices} off={stopped} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
+          {view === 'settings' && choices && <Settings key={`${at.tab} ${at.id}`} start={at.tab} said={at.said} jobId={at.id} choices={choices} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
           {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
           {view === 'repeats' && choices && <Repeats key={at.id} choices={choices} tab={at.tab} first={at.id} news={at.news} start={repeat} onJob={show} onWrite={(text) => { show(null); setIdea({ text }) }} />}
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
+              <div className={cn(admin.admin, 'empty:hidden')}><HandOvers /></div>
               {forOthers.map((w) => <WaitCard key={w.id} card={w} onJob={show} {...forCards} />)}
               {who && (
                 <div className={cn('flex flex-col items-center gap-3 text-center', css.come)} key={who.id}>

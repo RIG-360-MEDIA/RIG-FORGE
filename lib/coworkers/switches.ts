@@ -1,5 +1,5 @@
 /**
- * The big stop: all coworkers of the firm, one coworker, or one tool. The gate and the model door obey the switch by
+ * The big stop: all coworkers of the firm, one coworker, one tool, one model, or all jobs of one person. The gate and the model door obey the switch by
  * themselves; here it is set and lifted, and open work is ended so nothing hangs. Off is quick, for any admin. On again
  * needs an admin and their fingerprint, face or PIN, for exactly the switch that was shown.
  */
@@ -16,7 +16,8 @@ import { isAdmin } from './staff'
 import { giveBack, stopJob, stopTree } from './stop'
 import { FINISHED, wake } from './wake'
 
-export type SwitchScope = 'all' | 'coworker' | 'tool'
+/** A model is stored as the tool `model:<id>`: the model door has always looked for that. */
+export type SwitchScope = 'all' | 'coworker' | 'tool' | 'person'
 /** `ours`: set by this firm, so its admins can lift it. Otherwise RIG set it for every firm. */
 export interface SwitchView { scope: SwitchScope; target: string; name: string; by: string; at: Date; ours: boolean; hash: string }
 export type SwitchFailure = 'not-allowed' | 'not-found' | 'check-failed' | 'content-changed'
@@ -29,28 +30,36 @@ export const TOOL_NAMES: Readonly<Record<string, string>> = {
   memory: 'What they remember', knowledge: 'Company knowledge', skills: 'Skills', schedules: 'Repeating jobs', coworkers: 'Making new coworkers', team: 'Asking each other', added: 'Tools your company added', math: 'Sums',
 }
 const RIG = '*'
-interface Row { organizationId: string; scope: SwitchScope; target: string; offBy: string; offAt: Date; byName: string | null }
+interface Row { organizationId: string; scope: SwitchScope; target: string; offBy: string; offAt: Date; byName: string | null; targetName: string | null }
 const hashOf = (r: Row): string => sha256Hex(canonicalJson({ v: 1, org: r.organizationId, scope: r.scope, target: r.target, offBy: r.offBy, offAt: r.offAt.toISOString() }))
 /** What a device check is bound to: this switch, as it was set. */
 export const shownSwitch = (s: { scope: SwitchScope; target: string; hash: string }): { id: string; hash: string } => ({ id: `switch:${s.scope}:${s.target}`, hash: s.hash })
 
 const rowsOf = (q: Query, orgId: string): Promise<Row[]> => q<Row>(
-  `SELECT s.*, (SELECT u."name" FROM "User" u WHERE u."id" = s."offBy" AND u."organizationId" = $1) AS "byName" FROM "CoworkerSwitch" s WHERE s."organizationId" IN ($1, '*') ORDER BY s."scope" = 'all' DESC, s."offAt", s."target"`, orgId)
+  `SELECT s.*, (SELECT u."name" FROM "User" u WHERE u."id" = s."offBy" AND u."organizationId" = $1) AS "byName",
+     CASE WHEN s."scope" = 'person' THEN (SELECT u."name" FROM "User" u WHERE u."id" = s."target" AND u."organizationId" = $1) WHEN s."target" LIKE 'model:%' THEN (SELECT m."name" FROM "CoworkerModel" m WHERE m."organizationId" IN ($1, '*') AND 'model:' || m."id" = s."target" LIMIT 1) END AS "targetName" FROM "CoworkerSwitch" s WHERE s."organizationId" IN ($1, '*') ORDER BY s."scope" = 'all' DESC, s."offAt", s."target"`, orgId)
 
-/** Everyone in the firm may see what is off, and since when. */
+/** Everything that is off, for the machine and for admins. */
 export async function switchesOf(q: Query, orgId: string): Promise<SwitchView[]> {
   const rows = await rowsOf(q, orgId)
   if (rows.length === 0) return []
   const nameOf = await namesFor(q, orgId)
   return rows.map((r) => ({
     scope: r.scope, target: r.target, at: r.offAt, ours: r.organizationId !== RIG, hash: hashOf(r), by: r.organizationId === RIG ? 'RIG' : r.byName ?? 'An admin',
-    name: r.scope === 'all' ? 'All coworkers' : r.scope === 'tool' ? TOOL_NAMES[r.target] ?? r.target : nameOf(r.target),
+    name: r.scope === 'all' ? 'All coworkers' : r.scope === 'person' ? r.targetName ?? 'Someone who left' : r.scope === 'tool' ? TOOL_NAMES[r.target] ?? r.targetName ?? r.target : nameOf(r.target),
   }))
+}
+
+/** Everyone may see what is off. That the jobs of a colleague were stopped is between them and the admins. */
+export async function switchesFor(q: Query, who: Person): Promise<SwitchView[]> {
+  const all = await switchesOf(q, who.orgId)
+  return (await isAdmin(q, who)) ? all : all.filter((s) => s.scope !== 'person' || s.target === who.userId)
 }
 
 async function exists(q: Query, orgId: string, scope: SwitchScope, target: string): Promise<boolean> {
   if (scope === 'all') return target === 'all'
-  if (scope === 'tool') return Object.hasOwn(TOOL_NAMES, target)
+  if (scope === 'person') return (await q(`SELECT 1 AS x FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, orgId, target)).length === 1
+  if (scope === 'tool') return Object.hasOwn(TOOL_NAMES, target) || (await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND 'model:' || "id" = $2`, orgId, target)).length > 0
   return COWORKERS.some((c) => c.id === target) || (await q(`SELECT 1 AS x FROM "CoworkerMate" WHERE "organizationId" = $1 AND "id" = $2 AND "removedAt" IS NULL`, orgId, target)).length === 1
 }
 
@@ -66,8 +75,8 @@ export async function turnOff(db: CoworkerDb, who: Person, scope: SwitchScope, t
   if (why) return { ok: false, why }
   if (scope === 'tool') return { ok: true, stopped: 0 }
   const open = await db.tx((q) => q<{ id: string; parentJobId: string | null }>(
-    `SELECT "id","parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND NOT "status" = ANY($2::text[]) AND (CASE WHEN $3::text = 'all' THEN "parentJobId" IS NULL ELSE "coworkerId" = $4 END) ORDER BY "parentJobId" IS NOT NULL, "createdAt", "id"`, who.orgId, FINISHED, scope, target))
-  const reason = scope === 'all' ? 'An admin stopped all coworkers.' : 'An admin stopped this coworker.'
+    `SELECT "id","parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND NOT "status" = ANY($2::text[]) AND (CASE $3::text WHEN 'all' THEN "parentJobId" IS NULL WHEN 'person' THEN "parentJobId" IS NULL AND "userId" = $4 ELSE "coworkerId" = $4 END) ORDER BY "parentJobId" IS NOT NULL, "createdAt", "id"`, who.orgId, FINISHED, scope, target))
+  const reason = scope === 'all' ? 'An admin stopped all coworkers.' : scope === 'person' ? 'An admin stopped your coworkers.' : 'An admin stopped this coworker.'
   let stopped = 0
   for (const j of open) if (await endOne(db, who, j, reason, now)) stopped += 1
   return { ok: true, stopped }
@@ -121,8 +130,14 @@ export async function stopAllMine(db: CoworkerDb, who: Person, now = new Date())
   return stopped
 }
 
-/** Coworkers an admin can turn off: Forge's own, and those people made, with their maker's name. */
-export async function targetsFor(q: Query, orgId: string): Promise<{ coworkers: Array<{ id: string; name: string }>; tools: Array<{ id: string; name: string }> }> {
+export interface Targets { coworkers: Array<{ id: string; name: string }>; tools: Array<{ id: string; name: string }>; models: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }> }
+/** What an admin can turn off: coworkers, those people made too (with their maker's name), tools, models, and the jobs of one person. */
+export async function targetsFor(q: Query, orgId: string): Promise<Targets> {
   const made = await q<{ id: string; name: string; maker: string | null }>(`SELECT m."id", m."name", (SELECT u."name" FROM "User" u WHERE u."id" = m."userId" AND u."organizationId" = $1) AS "maker" FROM "CoworkerMate" m WHERE m."organizationId" = $1 AND m."removedAt" IS NULL ORDER BY m."name", m."id" LIMIT 300`, orgId)
-  return { coworkers: [...COWORKERS.map(({ id, name }) => ({ id, name })), ...made.map((m) => ({ id: m.id, name: m.maker ? `${m.name} (made by ${m.maker})` : m.name }))], tools: Object.entries(TOOL_NAMES).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) }
+  const models = await q<{ id: string; name: string }>(`SELECT DISTINCT ON (m."id") 'model:' || m."id" AS "id", m."name" FROM "CoworkerModel" m WHERE m."organizationId" IN ($1, '*') AND m."enabled" ORDER BY m."id", m."organizationId" = '*' LIMIT 100`, orgId)
+  const people = await q<{ id: string; name: string }>(`SELECT "id","name" FROM "User" WHERE "organizationId" = $1 AND "isActive" ORDER BY "name","id" LIMIT 1000`, orgId)
+  return {
+    coworkers: [...COWORKERS.map(({ id, name }) => ({ id, name })), ...made.map((m) => ({ id: m.id, name: m.maker ? `${m.name} (made by ${m.maker})` : m.name }))],
+    tools: Object.entries(TOOL_NAMES).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), models, people,
+  }
 }

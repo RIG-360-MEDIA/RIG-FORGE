@@ -141,6 +141,19 @@ test('a helper shows what it was told later and the values it gave back, and nev
   assert.deepEqual([team[0]!.told.map((m) => m.words), team[0]!.values], [['Only makers in Pune', 'And with the frame'], [{ name: 'Price', value: '42,000' }]])
 })
 
+test('one person stopped: nothing of theirs begins, not even a question beside a job, and only they and an admin read it', { skip }, async () => {
+  const { id } = await r.ok<{ id: string }>(r.post('ravi', 'jobs', { goal: 'Compare two doors', coworkerId: 'w01' }))
+  await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-a','person','ravi','boss',now())`)
+  try {
+    await r.no(r.post('ravi', 'jobs', { goal: 'Another', coworkerId: 'w01' }), 409, 'switched-off')
+    await r.no(r.post('ravi', `jobs/${id}/say`, { text: 'Which door is cheaper, and why?', justAsk: true }), 409, 'switched-off')
+    await r.no(r.post('ravi', `jobs/${id}/say`, { text: 'Go on' }), 409, 'switched-off')
+    await r.ok(r.post('asha', 'jobs', { goal: 'Mine goes on', coworkerId: 'w01' }))
+    const seen = async (u: User) => (await r.ok<{ off: Array<{ scope: string }> }>(r.get(u, 'jobs'))).off.map((s) => s.scope)
+    assert.deepEqual([await seen('ravi'), await seen('boss'), await seen('asha'), await seen('zoya')], [['person'], ['person'], [], []])
+  } finally { await r.t.q(`DELETE FROM "CoworkerSwitch"`) }
+})
+
 test('none of these answers without a login or from another website', { skip }, async () => {
   for (const at of ['own-rules', 'firm-checks', 'rights', 'costs', 'mail-notes', 'voice/words', 'voice/recordings', 'awaited', 'computers']) await r.no(r.get(null, at), 401)
   for (const [at, body] of [['own-rules', { what: 'end', id: 'x' }], ['firm-checks', { what: 'end', id: 'x' }], ['rights', { what: 'open', id: 'x' }], ['mail-notes', { mode: 'whole' }], ['voice/words', { drop: 'x' }], ['computers/rename', { id: 'x', name: 'y' }]] as const) {

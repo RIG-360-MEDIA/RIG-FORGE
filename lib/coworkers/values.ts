@@ -59,6 +59,13 @@ export function valuesIn(text: string): Values {
     const hour = +h! % (half ? 12 : 100) + (half?.toLowerCase().startsWith('p') ? 12 : 0)
     return hour > 24 || +(m ?? 0) > 59 ? null : `${two(hour)}:${m ?? '00'}`
   }
+  // "3:30–4:30 pm" is in the afternoon twice; "11:30–12:30 pm" is not. A spaced hyphen after a bare number may be anything: "Plot 12 - 4 pm".
+  s = s.replace(/(?<![\d.,:])(\d{1,2})(?:[:.](\d{2}))?( ?(?:–|—|to|till|until) ?| ?- ?)(\d{1,2})((?:[:.]\d{2})? ?)([ap])(\.?m\b)/gi, (all: string, h: string, m: string | undefined, dash: string, h2: string, rest: string, half: string, end: string) => {
+    if (+h < 1 || +h > 12 || +h2 < 1 || +h2 > 12 || (m === undefined && / - ?/.test(dash))) return all
+    const at = (x: string, y: string | undefined): number => (+x % 12) * 60 + +(y ?? 0)
+    const own = at(h, m) < at(h2, /\d{2}/.exec(rest)?.[0]) ? half : half.toLowerCase() === 'p' ? 'a' : 'p'
+    return `${h}:${m ?? '00'} ${own}m ; ${h2}${rest}${half}${end}`
+  })
   s = take(s, /(?<![\d.,:])(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})? ?([ap]\.?m\b\.?)/gi, (h, m, half) => clock(h, m, half), times)
   s = take(s, /(?<![\d.,:])(\d{1,2}):(\d{2})(?::\d{2})?(?![\d:])/g, (h, m) => clock(h, m, undefined), times)
   s = take(s, /(?<![\d.,:])(\d{1,2})\.?(\d{2}) ?(?:hrs?|hours|बजे)(?![\p{L}\p{M}])/giu, (h, m) => clock(h, m, undefined), times)

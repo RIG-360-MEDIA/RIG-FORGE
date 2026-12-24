@@ -143,7 +143,7 @@ export class Desk {
 
   async start(who: Person, input: Omit<StartInput, 'turn'>): Promise<StartResult | { ok: false; why: 'switched-off' }> {
     return this.cfg.db.tx<StartResult | { ok: false; why: 'switched-off' }>(async (q) => {
-      if (await isOff(q, who.orgId, input.coworkerId)) return { ok: false, why: 'switched-off' }
+      if (await isOff(q, who.orgId, input.coworkerId, who.userId)) return { ok: false, why: 'switched-off' }
       const r = await startJob(q, who, input, new Date(this.now()))
       if (!r.ok && r.why === 'files-not-found') throw new NoFiles() // takes the new job back
       return r

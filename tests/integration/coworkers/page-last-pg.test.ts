@@ -236,10 +236,12 @@ test('an answer can be taken back until the coworker goes on: the card stands th
   await w.drain()
   const [card] = (await seen(w, j.jobId)).waiting
   w.s.clock.ms += 1000
+  const known = async (): Promise<number> => Number((await t.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerKnownValue" WHERE "jobId" = $1`, j.jobId))[0]!.n)
+  const at0 = await known()
   assert.equal((await w.approvals.answer('firm-a', 'asha', card!.id, ['https://wrong.example/b or https://right.example/a'], card!.hash)).ok, true)
   await w.main.wakeAfterAnswer('firm-a', card!.id)
-  const known = async (): Promise<number> => Number((await t.q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerKnownValue" WHERE "jobId" = $1`, j.jobId))[0]!.n)
-  const had = await known()
+  const before = await known()
+  assert.ok(before > at0, 'the answer added to what the person gave')
   const given = (await seen(w, j.jobId)).messages.find((m) => m.id === `answer:${card!.id}`)!
   assert.deepEqual([given.read, given.canTakeBack], [false, true])
   // It was taken up since the answer and is in the line again: the answer may have been heard.
@@ -252,7 +254,7 @@ test('an answer can be taken back until the coworker goes on: the card stands th
   assert.deepEqual(await takeAnswerBack(t.db, ASHA, 'other', card!.id, at(w)), { ok: false, why: 'no-such-job' })
   const both = await Promise.all([takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w)), takeAnswerBack(t.db, ASHA, j.jobId, card!.id, at(w))])
   assert.deepEqual(both.map((r) => r.ok).sort(), [false, true], 'twice at once: once')
-  assert.deepEqual([had, await known()], [2, 1], 'the address that stood only in it is no longer one the person gave')
+  assert.equal(await known(), at0, 'neither the address nor a word that stood only in it is one the person gave any more')
   await w.drain()
   assert.equal(w.heard.length, 1, 'the job waits again')
   const v = await seen(w, j.jobId)

@@ -15,7 +15,7 @@ export default function Stopped({ off }: { off: Switch[] }) {
       <CircleSlash size={16} aria-hidden="true" className="mt-[3px] shrink-0" />
       {all
         ? <span><strong className="font-semibold">All coworkers are stopped.</strong> {all.by} stopped them, {when(all.at)}. Nothing runs and nothing is sent.</span>
-        : <span>Stopped for now: {off.map((s) => s.name).join(', ')}.</span>}
+        : <span>Stopped for now: {off.map((s) => (s.scope === 'person' ? `the jobs of ${s.name}` : s.name)).join(', ')}.</span>}
     </p>
   )
 }
