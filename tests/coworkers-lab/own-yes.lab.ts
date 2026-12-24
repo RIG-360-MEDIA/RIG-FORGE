@@ -92,7 +92,15 @@ afterEach(async () => { await Promise.all(ctx.pages().slice(1).map((p) => p.clos
 
 const g = <T = unknown>(fn: string, ...args: unknown[]): Promise<T> =>
   sw.evaluate(([f, a]) => (globalThis as unknown as { forgeGuard: Guard }).forgeGuard[f as string]!(...(a as unknown[])), [fn, args] as const) as Promise<T>
-const tabOf = (page: Page) => sw.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url)!.id!, page.url())
+/** Chrome writes the address on the tab a moment after the page is there. */
+const tabOf = (page: Page) => sw.evaluate(async (url) => {
+  for (let i = 0; i < 50; i++) {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url)
+    if (tab?.id !== undefined) return tab.id
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error('no tab with this address')
+}, page.url())
 let n = 0
 async function openBad(name: string) {
   const page = await ctx.newPage()
