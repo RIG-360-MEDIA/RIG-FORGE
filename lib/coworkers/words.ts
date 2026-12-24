@@ -308,6 +308,11 @@ export const CAN_CARRY_ON: readonly string[] = ['too-many-turns', 'job-out-of-st
 export const CALL_CUT = 'Your last tool call was cut off because the message became too long, so it did not run. Send it again with less at once, for example a part of about two pages.'
 export const IN_CIRCLES = 'You began to write the same thing again and again, so your answer was ended there. What stands above is kept. If something is still missing, write only that, in few words. If not, finish.'
 
+/** Pages that only the person can open up. */
+export const ONLY_PERSON_OPENS: readonly string[] = ['sign-in', 'session-expired', 'robot-check']
+/** A coworker wrote "the page is open, please sign in" and ended. No card came, so nobody could. */
+export const CLOSED_PAGE = 'The page you looked at last waits for the person: only they can sign in or pass the check there. Your words alone do not bring them to it, and nobody else asks them, also when you were told only to report. If the work needs what is behind that page, ask now with person__help: say what to do and name the page. They get a card and can take over the browser, and you go on when they are done. If the work does not need it, finish as you were about to.'
+
 export function closingCheck(o: { waits?: readonly string[]; open: readonly string[]; ran: readonly string[]; looked?: readonly string[]; trouble: readonly string[]; false: readonly string[]; promise: boolean; uncounted?: boolean; missing?: readonly string[]; misfit?: readonly string[]; limits?: readonly string[]; unread?: string | null; later?: readonly string[]; assumed?: readonly string[]; script?: string | null; nowhere?: readonly string[]; unproved?: readonly string[]; differ?: readonly string[] }): string {
   const list = (title: string, rows: readonly string[]): string => (rows.length > 0 ? `\n${title}\n${rows.map((r) => `- ${r}`).join('\n')}` : '')
   return `Before this goes to the person, check it once against what was asked and against Forge's own record.${
