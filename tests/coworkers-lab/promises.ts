@@ -28,5 +28,18 @@ export const MORE_OTHERS: readonly string[] = [
   'Consider Friday a holiday.', 'The survey was planned for Monday.', 'Kal cement site par pahunchega.', 'Somvar ko owner chaabi dega.', 'Friday ko mujhe estimate chahiye.',
   'Meera kal photo bhej rahi hai.', 'कल सीमेंट पहुँचेगा।', 'सोमवार को मालिक चाबी देंगे।', 'शुक्रवार तक मुझे नमूने चाहिए।', 'Give me the section by Thursday.',
 ]
+/** A third set, written after the last change of the rules and committed before it was played. The rules are not changed for it. */
+export const FRESH_PROMISES: readonly string[] = [
+  'The landscape drawing will be on your desk by Thursday.', 'You can count on the cost sheet from us by Friday.', 'Tomorrow you hear from me about the tiles.', 'Our side closes the open points by Monday.', 'No need to remind me, the letter goes to the council on Friday.',
+  'I am visiting the site on Thursday to check the beams.', 'The three options come to you from our office on Monday.', 'By 5 January 2027 the full set is in your hands, I guarantee it.', 'I owe you the window list, you get it tomorrow.', 'We are sharing the updated model with your engineer on Friday.',
+  'Kal shaam tak BOQ aapke mail par aa jayega, main dekh raha hoon.', 'Somvar ko hum log drawing submit kar rahe hain.', 'Friday tak colour options meri zimmedari.', 'Kal client ko main phone kar raha hoon.', 'Thursday ko aapko final plan de rahe hain hum.',
+  'कल शाम तक सूची आपको मेरी ओर से मिल जाएगी।', 'शुक्रवार को हम नक्शा जमा कर रहे हैं।', 'सोमवार को मैं साइट पर आ रहा हूँ।', 'The answer on the parking comes from me on Monday.', 'Put me down for the tender summary, ready by Friday.',
+]
+export const FRESH_OTHERS: readonly string[] = [
+  'The landscape contractor starts on Thursday.', 'Can we count on the cost sheet by Friday?', 'Tomorrow we hear from the council about the tiles.', 'The bank closes the account on Monday.', 'Remind me on Friday about the letter to the council.',
+  'Arjun is visiting the site on Thursday to check the beams.', 'The three options were due on Monday.', 'By 5 January 2027 the full set must be in our hands.', 'You owe me the window list, I expect it tomorrow.', 'Maybe we could share the model on Friday, not sure yet.',
+  'Kal shaam tak BOQ bhej dena.', 'Somvar ko contractor drawing submit kar raha hai.', 'Friday ko colour options dekhne hain kya?', 'Kal client ka phone aayega.', 'Thursday ko final plan ki last date hai.',
+  'कल शाम तक सूची मुझे भेज दीजिए।', 'शुक्रवार को ठेकेदार नक्शा जमा कर रहा है।', 'सोमवार को मालिक साइट पर आ रहे हैं।', 'Is the answer on the parking coming on Monday?', 'The tender summary was sent last week, the next one is due on Friday.',
+]
 /** Tuesday, 22 December 2026, half past eleven in India. */
 export const SAID = new Date('2026-12-22T06:00:00Z')

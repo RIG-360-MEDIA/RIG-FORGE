@@ -75,6 +75,25 @@ test('a message to the same person inside Forge, in other words after a no: the 
   assert.equal((await new Desk({ db: t.db, now: () => w.s.clock.ms }).waiting(asha))[0]!.samePerson, true)
 })
 
+test('when Forge cannot see any more whether a job was stopped, the error log hears it once, and the job still ends', { skip }, async () => {
+  let go = (): void => {}
+  const slow: ToolDef = { id: 'scan', name: 'Scan', actions: { read: defineAction({ risk: 'R', args: z.object({ file: z.string() }), summary: (a) => `Read ${a.file}`, run: () => new Promise((r) => { go = () => r({ result: { text: 'ok' }, label: 'work', outsideText: false } as never) }) }) } }
+  const w = await makeWorld(t, (h) => (h.turn === 1 ? [['scan.read', { file: 'a.pdf' }]] : 'end'), { more: () => [slow], watchMs: 20 })
+  const { jobId } = await w.job()
+  const was = t.db.ask
+  let asked = 0
+  Object.assign(t.db, { ask: async () => { asked += 1; throw new Error('line is down') } })
+  try {
+    const run = w.main.runOne()
+    for (let k = 0; k < 500 && asked < 8; k++) await new Promise((r) => setTimeout(r, 10))
+    go()
+    await run
+  } finally { Object.assign(t.db, { ask: was }) }
+  assert.ok(asked >= 8)
+  assert.equal(w.faults.splice(0).filter((f) => /cannot see while this job works/.test(f)).length, 1)
+  assert.equal((await w.row(jobId)).answer, 'end')
+})
+
 // --- what takes the program down ---------------------------------------------------------------------------------------
 
 test('a file that brings the whole program down is tried three times, then left out and named', { skip }, async () => {

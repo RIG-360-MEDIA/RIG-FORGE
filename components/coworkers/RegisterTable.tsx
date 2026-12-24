@@ -8,7 +8,7 @@ import type { RegisterView, RowStory, RowView } from '@/lib/coworkers/register-p
 import type { Column } from '@/lib/coworkers/register-values'
 
 import { api, type Sent } from './api'
-import { Plain, SOFT, Trouble, useAct, when } from './bits'
+import { Plain, Small, SOFT, Trouble, useAct, when } from './bits'
 import css from './coworkers.module.css'
 
 type Row = Sent<RowView>
@@ -44,14 +44,15 @@ function Story({ id, row }: { id: string; row: Row }) {
   return <ol aria-label="What happened to it" className="flex flex-col gap-1.5 text-sm">{story.map((s, i) => <li key={i} className="break-words">{s.what} by <Plain text={s.by} />, {when(s.at)}{s.source && <span className={SOFT}> · from <Plain text={s.source} /></span>}{s.before && <span className={`block ${SOFT}`}>Before: <Plain text={s.before.map(text).filter(Boolean).join(' · ')} /></span>}</li>)}</ol>
 }
 
-interface OpenedProps { id: string; columns: Column[]; row: Row; busy: boolean; onChange: () => void; onTurn: () => void; onClose: () => void }
+interface OpenedProps { id: string; columns: Column[]; row: Row; busy: boolean; onChange: () => void; onTurn: () => void; onDelete: () => void; onClose: () => void }
 /** One row in full, right below its line. */
-function Opened({ id, columns, row, busy, onChange, onTurn, onClose }: OpenedProps) {
+function Opened({ id, columns, row, busy, onChange, onTurn, onDelete, onClose }: OpenedProps) {
   return (
     <div className={cn(css.card, css.wide, 'flex flex-col gap-3')} role="group" aria-label={`Row ${row.no}`}>
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[9rem_1fr]">{columns.map((c, i) => <div key={c.name} className="contents"><dt className="break-words text-[13px] text-[color:var(--faint)]">{c.name}</dt><dd className="min-w-0 break-words"><Cell kind={c.kind} value={row.cells[i] ?? null} />{text(row.cells[i]) === '' && <span className="text-[color:var(--faint)]">empty</span>}</dd></div>)}</dl>
       <Story id={id} row={row} />
       <span className="flex flex-wrap gap-2"><button type="button" className={css.pill} onClick={onChange}>Change</button><button type="button" className={css.pill} disabled={busy} onClick={onTurn}>{row.state === 'open' ? 'Close this row' : 'Open it again'}</button><button type="button" className={css.pill} onClick={onClose}>Back</button></span>
+      <Small off={busy} sure="Delete this row and all that ever stood in it for good? It cannot be taken back." onClick={onDelete}>Delete this row and its history</Small>
     </div>
   )
 }
@@ -73,6 +74,7 @@ export default function RegisterTable({ register, onBack }: { register: Sent<Reg
   const columns = data?.register.columns ?? register.columns
   const change = (row: Row, cells: Cells, state: Row['state']) => void act(() => api('registers', { what: 'change', id: register.id, rowId: row.id, ver: row.ver, cells, state })).then((ok) => { if (ok) setOne(null) })
   const add = (cells: string[]) => void act(() => api('registers', { what: 'add', id: register.id, columns: columns.map((c) => c.name), rows: [cells.map((c) => c.trim() || null)], press: fresh })).then((ok) => { if (ok) setFresh(null) })
+  const drop = (row: Row) => void act(() => api('registers', { what: 'delete-row', id: register.id, rowId: row.id, ver: row.ver })).then((ok) => { if (ok) setOne(null) })
   const toggle = (row: Row) => { setFresh(null); setOne(one?.row.id === row.id ? null : { row, edit: false }) }
   /** Anywhere on the row, but not on a link in it, and not when somebody marks words to copy them. */
   const press = (e: MouseEvent, row: Row) => { if (!(e.target as HTMLElement).closest('a, button') && !window.getSelection()?.toString()) toggle(row) }
@@ -99,7 +101,7 @@ export default function RegisterTable({ register, onBack }: { register: Sent<Reg
                   <tr className={css.line} data-open={one?.row.id === r.id} onClick={(e) => press(e, r)}>
                     {columns.map((c, i) => <td key={c.name} className={cn(RIGHT.includes(c.kind) && css.right)}><Cell kind={c.kind} value={r.cells[i] ?? null} />{i === 0 && <button type="button" className="sr-only" aria-expanded={one?.row.id === r.id} onClick={() => toggle(r)}>Open row {r.no}</button>}</td>)}
                   </tr>
-                  {one?.row.id === r.id && <tr><td className={css.inside} colSpan={columns.length}><div>{one.edit ? <RowForm columns={columns} row={one.row} busy={busy} onSave={(cells) => change(one.row, cells.map((c) => c.trim() || null), one.row.state)} onClose={() => setOne(null)} /> : <Opened id={register.id} columns={columns} row={one.row} busy={busy} onChange={() => setOne({ row: one.row, edit: true })} onTurn={() => change(one.row, one.row.cells, one.row.state === 'open' ? 'closed' : 'open')} onClose={() => setOne(null)} />}</div></td></tr>}
+                  {one?.row.id === r.id && <tr><td className={css.inside} colSpan={columns.length}><div>{one.edit ? <RowForm columns={columns} row={one.row} busy={busy} onSave={(cells) => change(one.row, cells.map((c) => c.trim() || null), one.row.state)} onClose={() => setOne(null)} /> : <Opened id={register.id} columns={columns} row={one.row} busy={busy} onChange={() => setOne({ row: one.row, edit: true })} onTurn={() => change(one.row, one.row.cells, one.row.state === 'open' ? 'closed' : 'open')} onDelete={() => drop(one.row)} onClose={() => setOne(null)} />}</div></td></tr>}
                 </Fragment>
               ))}
             </tbody>
