@@ -1,4 +1,5 @@
 /** When two sources or two coworkers give different values for one thing: a small table made by the program. Never an average, never a quiet choice. */
+import { NOTHING_FOUND } from './asked-values'
 import { heldBy, plainWords, sameValue, valuesIn } from './values'
 import { dayInWords } from './when'
 import { asData, isRecord } from './words'
@@ -30,7 +31,7 @@ function newest(g: readonly Told[]): string | null {
 }
 
 /** A whole paragraph is no value to compare, and "not found" is no answer that differs. */
-const isValue = (v: string): boolean => v.length <= 120 && !/^(?:not found|unknown|none|n\/?a|-+|नहीं मिला)\.?$/i.test(v.trim())
+const isValue = (v: string): boolean => v.length <= 120 && !NOTHING_FOUND.test(v.trim())
 /** The values a helper gave back one by one, with who it was and what it was asked. */
 export const toldBy = (values: unknown, by: string): Told[] => (isRecord(values) ? Object.entries(values).flatMap(([name, value]) => (typeof value === 'string' && isValue(value) ? [{ name, value, by }] : [])) : [])
 

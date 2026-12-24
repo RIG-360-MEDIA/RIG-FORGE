@@ -8,12 +8,12 @@ import type { Query } from './db'
 import type { EngineTool, LaterSetup } from './engine'
 import type { Shelf } from './tool-shelf'
 
-export interface Setup { instructions: string; tools: readonly EngineTool[]; shelf?: Shelf }
+export interface Setup { instructions: string; tools: readonly EngineTool[]; shelf?: Shelf; lacks?: Readonly<Record<string, string>> }
 
 const read = (text: string): Setup => JSON.parse(text) as Setup
 
 export async function keepSetup(q: Query, orgId: string, jobId: string, setup: Setup, now: Date): Promise<{ first: Setup; later: LaterSetup[] }> {
-  const text = JSON.stringify({ instructions: setup.instructions, tools: setup.tools, shelf: setup.shelf })
+  const text = JSON.stringify({ instructions: setup.instructions, tools: setup.tools, shelf: setup.shelf, lacks: setup.lacks })
   const hash = sha256Hex(text)
   const kept = (): Promise<Array<{ place: number; hash: string }>> => q(`SELECT "place","hash" FROM "CoworkerJobSetup" WHERE "organizationId" = $1 AND "jobId" = $2 ORDER BY "place"`, orgId, jobId)
   const had = await kept()
