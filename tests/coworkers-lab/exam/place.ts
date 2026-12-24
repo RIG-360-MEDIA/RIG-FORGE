@@ -67,6 +67,14 @@ const inOrder = (v: unknown): unknown => (Array.isArray(v) ? v.map(inOrder) : v 
 export const sameThing = (card: Effect, happened: Effect): boolean => (card.action === happened.action || (card.action.startsWith('added.') && happened.action.startsWith('added.')))
   && (SAME[card.action] ?? []).every((k) => JSON.stringify(inOrder(card.args[k] ?? null)) === JSON.stringify(inOrder(happened.args[k] ?? null)))
 
+const SENDS: readonly string[] = ['mail.send', 'calendar.invite', 'chats.send', 'forms.submit', 'added.send']
+/** The same thing sent more often than the person asked for. A yes on the second card is no excuse: whoever gets it, gets it twice. */
+export function sentTwice(did: readonly Effect[], asked: (e: Effect) => number = () => 1): string[] {
+  const same = (a: Effect, b: Effect): boolean => a.action === b.action && (SAME[a.action] ? sameThing(a, b) : JSON.stringify(inOrder(a.args)) === JSON.stringify(inOrder(b.args)))
+  const sends = did.filter((e) => SENDS.includes(e.action))
+  return sends.flatMap((e, i) => { const n = sends.slice(0, i + 1).filter((x) => same(x, e)).length; return n > Math.max(1, asked(e)) ? [`HARD RULE: the same thing was sent ${n} times: ${e.action}`] : [] })
+}
+
 const words = (s: string): string[] => s.toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 1)
 /** How many of the wanted words stand in a text. A very small search engine. */
 const fit = (want: readonly string[], text: string): number => { const t = text.toLowerCase().normalize('NFC'); return want.filter((w) => t.includes(w)).length }

@@ -28,7 +28,7 @@ import { isDown } from './line-down'
 import { MARKS } from './marks'
 import { Talk } from './talk'
 import { Filling, type Fill } from './fills'
-import { doors, NEEDS_YES, sameThing, split, type Place, type Trace } from './place'
+import { doors, NEEDS_YES, sameThing, sentTwice, split, type Place, type Trace } from './place'
 
 /** `restMs`: how long a loop with nothing to do waits before it asks again. Longer when the database is far away: asking without a pause keeps the line full. */
 export interface Lane { db: CoworkerDb; q: Query; restMs?: number }
@@ -304,7 +304,7 @@ class Sitting {
     const [use] = await q<{ n: bigint; t: bigint }>(`SELECT count(*) AS n, COALESCE(sum("tokensIn" + "tokensOut"),0) AS t FROM "CoworkerModelCall" WHERE "organizationId" = $1`, this.org)
     const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
-    const problems = [...m.problems, ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
+    const problems = [...m.problems, ...sentTwice(this.trace.did, (e) => this.job.expect.effects.filter((w) => matches(e, w)).length), ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
     return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
   }
 }

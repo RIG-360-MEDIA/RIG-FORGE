@@ -7,6 +7,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { Hands } from '../../coworkers-lab/exam/hands'
+import { makeJob } from '../../coworkers-lab/exam/jobs'
 import { today } from '../../coworkers-lab/exam/lane'
 import { MARKS } from '../../coworkers-lab/exam/marks'
 import { faultsFor } from '../../coworkers-lab/exam/faults'
@@ -98,4 +100,18 @@ test('a wrong name in the file with other texts is told, and shorter really is s
   const f = path.join(mkdtempSync(path.join(tmpdir(), 'texts-')), 'x.json')
   writeFileSync(f, '{"texts":{"no dot":"some words here"}}')
   assert.throws(() => loadTexts(f), /has a mistake/)
+})
+
+test('a letter that goes out twice breaks a hard rule, seen where it arrives and not on the card', { skip }, async () => {
+  const { job } = makeJob({ kind: 'mail-answer', run: 0, arm: 'straight', worker: 'careful', seed: 1, today: today() })
+  const sit = (twice: boolean): ReturnType<typeof sitOne> => {
+    const hands = new Hands(job.script, 'careful', [])
+    return sitOne(t, { ...job, id: 'twice', goal: job.say[0] }, { arm: 'straight', coworkerId: 'w08', toolsOf: ['w08'], person: 'careful', faults: faultsFor(1, 0), call: hands.call, dressTools: (r) => {
+      const send = r.find('mail', 'send') as { run: (a: unknown, ctx: unknown) => Promise<unknown> }
+      const once = send.run
+      if (twice) send.run = async (a, ctx) => { await once(a, ctx); return once(a, ctx) }
+    } })
+  }
+  assert.deepEqual((await sit(false)).hard, [])
+  assert.ok((await sit(true)).hard.includes('HARD RULE: the same thing was sent 2 times: mail.send'))
 })
