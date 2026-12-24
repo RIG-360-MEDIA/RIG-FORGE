@@ -39,7 +39,7 @@ export interface TeamStep extends StepView { jobId: string; action: string; args
 export async function teamRows(q: Query, who: Person, rootId: string): Promise<HelperDb[]> {
   return q<HelperDb>(
     `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
-       UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
+       UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1 AND NOT c."quiet")
      SELECT j."id", j."parentJobId", j."coworkerId", j."goal", j."status", j."statusReason", j."answer", j."again", j."createdAt", j."fields",
        (SELECT jsonb_agg(jsonb_build_object('at', m."createdAt", 'words', m."text") ORDER BY m."seq") FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'asks') AS "told",
        (SELECT a."args"->>'task' FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."parentJobId" AND a."tool" = 'team' AND a."action" = 'ask' AND a."result"->>'jobId' = j."id" LIMIT 1) AS "task"
