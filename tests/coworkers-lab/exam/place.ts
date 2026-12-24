@@ -9,6 +9,7 @@ import { NotDoneError } from '../../../lib/coworkers/tools'
 import type { Fetcher, SearchService } from '../../../lib/coworkers/tools-web'
 import type { Effect } from '../book/office'
 import { postOffice } from './post'
+import { smallPdf } from './small-pdf'
 
 export interface Named { id: string; name: string }
 export interface Mail { id: string; from: string; to: string; subject: string; date: string; snippet: string; cc?: string; thread?: string; /** Forge's own mark on what it sent. */ mark?: string }
@@ -171,7 +172,7 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
       },
       edit: async (_w: unknown, a: { proposal: { id: string; refNo: string }; seen: string; change: object }) => { const x = proposal(a.proposal); if (proposalView(x).seen !== a.seen) throw new NotDoneError('changed-meanwhile'); did('proposals.edit', a); x.content = { ...x.content, ...a.change }; return proposalView(x) },
       markSent: async (_w: unknown, a: { proposal: { id: string; refNo: string } }) => { const x = proposal(a.proposal); did('proposals.mark-sent', a); x.status = 'SENT'; return proposalView(x) },
-      pdf: async (_w: unknown, a: { proposal: { id: string; refNo: string } }) => ({ name: `${proposal(a.proposal).refNo.replaceAll('/', '-')}.pdf`, bytes: Buffer.from('%PDF-1.4\n%pretend\n') }),
+      pdf: async (_w: unknown, a: { proposal: { id: string; refNo: string } }) => { const x = proposal(a.proposal); return { name: `${x.refNo.replaceAll('/', '-')}.pdf`, bytes: smallPdf([`Fee proposal ${x.refNo}`, x.client.name, x.projectType, x.location, x.date, ...JSON.stringify(x.content, null, 1).split('\n')]) } },
     },
     payments: { view: async (_w: unknown, id: string) => ({ project: project(id).name, totals: { fee: '0', payable: '0', received: '0', outstanding: '0' }, stages: [] }) },
     chats: {
