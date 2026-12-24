@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { say } from '../../../lib/coworkers/chat'
 import { makeOffer, mayOffer, Offers } from '../../../lib/coworkers/offers'
 import { noteOwnWords } from '../../../lib/coworkers/own-word'
-import { findPromises } from '../../../lib/coworkers/promise-find'
+import { findPromises, type PromiseConfig } from '../../../lib/coworkers/promise-find'
 import { issueTicket } from '../../../lib/coworkers/ticket'
 import { freshDatabase, keys, skip, type TestDb } from './harness'
 import { makeWorld } from './world'
@@ -41,7 +41,9 @@ async function world(answer: (brief: string) => string | Promise<string>) {
 test('a promise in other words becomes a card with the person’s own sentence and its day; the same talk is not read twice', { skip }, async () => {
   const x = await world(() => '[1]')
   await x.talk('Write to the client. The drawing reaches you on 5 January 2099.', ['Make the list by 6 January 2099.'])
-  assert.equal(await x.find(), null, 'the person may still be writing')
+  x.later(6 * 60_000)
+  assert.equal(await x.find(), null, 'the model is free, but the person may still be writing')
+  assert.equal(x.asked.length, 0)
   x.later()
   assert.equal(await x.find(), 1)
   assert.match(x.asked[0]!, /1\. The drawing reaches you on 5 January 2099\.\n2\. Make the list by 6 January 2099\./)
@@ -49,6 +51,28 @@ test('a promise in other words becomes a card with the person’s own sentence a
   x.later()
   assert.deepEqual([await x.find(), x.asked.length], [null, 1])
   assert.equal(await noteOwnWords(t.db, new Date(x.now()), async () => true), 0)
+})
+
+test('the number stands for its own sentence, also when it is not the first', { skip }, async () => {
+  const x = await world(() => '[2]')
+  await x.talk('Ravi brings the steel on 4 January 2099. The drawing reaches you on 5 January 2099.')
+  x.later()
+  assert.equal(await x.find(), 1)
+  assert.match(x.asked[0]!, /1\. .*steel.*\n2\. The drawing/)
+  assert.deepEqual((await x.cards()).map((c) => [c.title, c.body.on]), [['The drawing reaches you on 5 January 2099.', '2099-01-05']])
+})
+
+test('an answer that comes while the model is taken away may be cut off: it counts for nothing', { skip }, async () => {
+  const x = await world(() => '[1]')
+  await x.talk('The drawing reaches you on 5 January 2099.')
+  x.later()
+  const late: PromiseConfig['ask'] = async (_who, _key, _ask, signal) => {
+    await x.w.job('Urgent work')
+    while (!signal!.aborted) await new Promise((r) => { setTimeout(r, 5) })
+    return { ok: true, reply: { text: '[1]' } } as never
+  }
+  assert.equal(await findPromises({ db: t.db, now: x.now, lookMs: 5, stillHere: async () => true, ask: late }), null)
+  assert.deepEqual(await x.cards(), [])
 })
 
 test('no day, only what code sees itself, or pasted words: no model is asked', { skip }, async () => {
