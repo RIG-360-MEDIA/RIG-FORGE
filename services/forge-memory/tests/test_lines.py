@@ -84,3 +84,22 @@ def test_a_typed_page_is_right_about_its_own_rows_when_the_words_are_the_same():
     assert mended([Whole((part,), page[:1], read, (grid,), (page,))])[1].endswith("| 100 | 3 | 4 | 1 |\n| 200 | 3 | 5 | 2 |")
     other = [*page[:2], ["200", "3", "6", "2"]]
     assert "| 6 |" not in str(mended([Whole((part,), page[:1], read, (grid,), (other,))])), "a page with other words is not this table"
+
+
+def test_a_long_text_stands_once_and_a_figure_in_every_row():
+    from forge_memory.read.filled import _long_once
+    long = "words " * 40
+    assert _long_once([["18", long, long], ["18", long, "x"]]) == [["18", long, ""], ["18", "", "x"]]
+
+
+def test_only_a_row_that_numbers_the_columns_is_left_out():
+    from forge_memory.read.filled import only_labels
+    assert only_labels(["(A)", "(B)", "(C)"]) and only_labels(["1", "2", "3", "4"]) and only_labels(["(i)", "(ii)"]) and only_labels(["", ""])
+    assert not only_labels(["1", "5", "3"]) and not only_labels(["10", "3", "4"]) and not only_labels(["1", "Bathroom"]) and not only_labels(["2", "3"])
+
+
+def test_the_same_words_and_the_very_same_figures():
+    from forge_memory.read.filled import _same_words
+    page = [["Width", "Cor-ridor", "2.40"]]
+    assert _same_words([["Width Corridor", "2.40"]], page)
+    assert not _same_words([["Width Corridor", "2.45"]], page) and not _same_words([["Width Corridor", "24"]], page) and not _same_words([["Doors", "2.40"]], page)

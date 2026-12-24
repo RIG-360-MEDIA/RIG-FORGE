@@ -15,10 +15,12 @@ from ..config import Settings
 from ..db import login
 from .lines import DPI, Grid, Rows, cells_of, fill, goes_on, grid_of, join, written
 
-LABEL = re.compile(r"\W*(?:[A-Za-z]|\d{1,2}|[ivxIVX]{1,4})?\W*")  # "(A)", "(1)" or nothing: such a row was left out when the table was read
+LABELS = (tuple("abcdefghijklmnopqrstuvwxyz"), tuple(str(n) for n in range(1, 27)), ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"))
 WORD = re.compile(r"[^\W_]+")
 log = logging.getLogger("forge.read.filled")
 WAY = "drawn lines 1"
+LONG = 160  # letters
+LARGEST = 60_000  # as in the database
 BETWEEN = 3  # a page number or a running title may lie between the two halves of a table
 
 
@@ -80,6 +82,20 @@ def _per_page(whole: Whole) -> list[Rows] | None:
     return out
 
 
+def only_labels(cells: Sequence[str]) -> bool:
+    """"(A) (B) (C)" or "1 2 3" in this very order: a row that numbers the columns, never one with figures. An empty row counts too."""
+    said = [re.sub(r"\W", "", cell).lower() for cell in cells]
+    return not any(said) or (len(said) > 1 and any(tuple(said) == labels[:len(said)] for labels in LABELS))
+
+
+def _same_words(read: Iterable[Sequence[str]], page: Sequence[Sequence[str]]) -> bool:
+    """Every figure and every word that was read stands on the page, and the page has next to nothing more. Words may be cut differently at the end of a line."""
+    words, there = ({word for word in _words_of(rows) if len(word) > 1 or word.isdigit()} for rows in (read, page))
+    lines = "".join("".join(WORD.findall(cell)).lower() + " " for row in page for cell in row)
+    missing = {word for word in words - there if any(map(str.isdigit, word)) or word not in lines}
+    return bool(words) and not missing and len(there - words) <= max(2, len(there) // 20)
+
+
 def _words_of(rows: Iterable[Sequence[str]]) -> set[str]:
     return {word.lower() for row in rows for cell in row for word in WORD.findall(cell)}
 
@@ -89,13 +105,13 @@ def _from_page(whole: Whole) -> Whole | None:
     if not whole.typed or any(rows is None for rows in whole.typed):
         return None
     pages = [rows for rows in whole.typed if rows]
-    read, there = _words_of([*whole.headings, *whole.rows]), _words_of(row for rows in pages for row in rows)
-    if len(pages) != len(whole.grids) or not read or read - there or len(there - read) > max(2, len(there) // 20) or len({len(row) for rows in pages for row in rows}) != 1:
+    if (len(pages) != len(whole.grids) or len({len(row) for rows in pages for row in rows}) != 1
+            or not _same_words([*whole.headings, *whole.rows], [row for rows in pages for row in rows])):
         return None
-    heads, wanted = 0, _words_of(whole.headings)
+    heads, wanted = 0, {word for word in _words_of(whole.headings) & _words_of(pages[0]) if len(word) > 1}
     while heads < len(pages[0]) and wanted - _words_of(pages[0][:heads]):
         heads += 1
-    if heads > max(1, 2 * len(whole.headings)) or (wanted and heads >= len(pages[0]) and len(pages) == 1):
+    if heads > len(whole.headings) + 1 or (wanted and heads >= len(pages[0]) and len(pages) == 1):
         return None
     rows = [*pages[0][heads:], *(row for one in pages[1:] for row in (one[heads:] if heads and one[:heads] == pages[0][:heads] else one))]
     return replace(whole, headings=pages[0][:heads], rows=rows)
@@ -163,6 +179,15 @@ def _tail(grid: Grid, rows: int) -> Grid:
     return grid.without(set(range(grid.size[0] - rows)))
 
 
+def _long_once(rows: Rows) -> Rows:
+    """A whole paragraph in a merged cell stands once in a piece; short texts and figures stand in every row."""
+    def again(r: int, c: int) -> bool:
+        text = rows[r][c]
+        return len(text) > LONG and ((r > 0 and rows[r - 1][c] == text) or (c > 0 and rows[r][c - 1] == text))
+
+    return [["" if again(r, c) else text for c, text in enumerate(row)] for r, row in enumerate(rows)]
+
+
 def _parts(whole: Whole, headings: Rows, rows: Rows, above: str, carried: bool) -> dict[int, str]:
     read = [cells_of(part.body) for part in whole.parts]
     sizes = [len(all_rows) - count + (count if carried and n == 0 else 0) for n, (_, count, all_rows) in enumerate(read)]
@@ -172,9 +197,9 @@ def _parts(whole: Whole, headings: Rows, rows: Rows, above: str, carried: bool) 
         end = len(rows) if seen == sum(sizes) else round(len(rows) * seen / sum(sizes))  # the page may have more or fewer rows than were read
         if end == at:
             continue
-        new = written(own_above if own_above.strip() or not carried else above, headings, rows[at:end])
+        new = written(own_above if own_above.strip() or not carried else above, headings, _long_once(rows[at:end]))
         at = end
-        if new != part.body:
+        if new != part.body and len(new) <= LARGEST:
             out[part.piece] = new
     return out
 
@@ -222,13 +247,13 @@ def _typed(sheet: object, grid: Grid) -> tuple[Grid, Rows | None]:
         for c, number in enumerate(line):
             corners.setdefault(number, [r, c, r, c])[2:] = [r, c]
     try:
-        said = {number: " ".join(words.get_text_bounded(grid.xs[c] * k + 1, height - grid.ys[r2 + 1] * k + 1, grid.xs[c2 + 1] * k - 1, height - grid.ys[r] * k - 1).split()).replace("|", "/")
+        said = {number: " ".join(words.get_text_bounded(grid.xs[c] * k + 1, height - grid.ys[r2 + 1] * k + 1, grid.xs[c2 + 1] * k - 1, height - grid.ys[r] * k - 1).replace("\x02", "-").split()).replace("|", "/")
                 for number, (r, c, r2, c2) in corners.items()}
     finally:
         words.close()
     if sum(map(bool, said.values())) < rows:
         return grid, None
-    labels = {r for r, line in enumerate(grid.group) if len(set(line)) == columns and all(corners[n][0] == corners[n][2] and LABEL.fullmatch(said[n]) for n in line)}
+    labels = {r for r, line in enumerate(grid.group) if all(corners[n][0] == corners[n][2] for n in line) and only_labels([said[n] for n in dict.fromkeys(line)])}
     kept = grid.without(labels)
     return kept, [[said[number] for number in line] for line in kept.group]
 
@@ -257,8 +282,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 papers.setdefault(place, []).append(Part(piece, seq, body, tuple((page, tuple(float(v) for v in box)) for page, box in spots)))
         total: Counter[str] = Counter()
         with ProcessPoolExecutor(args.workers) as pool:
-            for n, (done, count) in enumerate(pool.map(_look, papers.items(), chunksize=1), 1):
+            for n, (parts, (done, count)) in enumerate(zip(papers.values(), pool.map(_look, papers.items(), chunksize=1), strict=True), 1):
                 total += count
+                con.execute("DELETE FROM filled_table WHERE piece_id = ANY(%s)", ([part.piece for part in parts if part.piece not in done],))  # from an older run
                 total["pieces filled"] += len(done)
                 for piece, body in done.items():
                     con.execute("INSERT INTO filled_table (piece_id, body, way) VALUES (%s, %s, %s) ON CONFLICT (piece_id) DO UPDATE SET body = excluded.body, way = excluded.way, at = now()",
