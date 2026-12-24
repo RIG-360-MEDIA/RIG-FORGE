@@ -24,7 +24,7 @@ const OLDEST_MS = 3 * 86_400_000
 const MOST_TRIES = 5
 export const MOST_ASKED = 20
 
-const RULES = `Below are numbered sentences that one person wrote to their assistant. Say which of them are promises: the writer says that they themself, or their own side, will do something or have it ready by the day in the sentence.
+const RULES = `Below are numbered sentences that one person wrote to their assistant. Say which of them are promises: the writer says that they themself, or their own side, will do something or have it ready by the day in the sentence. It is one too when they tell the reader that something reaches the reader, or can be counted as done, by that day, and nobody else is named who does it.
 No promise is:
 - an order or a wish to the assistant or to anybody else
 - what another person or firm will do

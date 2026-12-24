@@ -8,7 +8,7 @@ import { thinkingRoom } from '../../lib/coworkers/model-settings'
 import { ownWords, perhapsOwnWords } from '../../lib/coworkers/own-word'
 import { pickedIn, promiseAsk } from '../../lib/coworkers/promise-find'
 import { isOwnName, ownModel } from './exam/own'
-import { NO_PROMISES, PROMISES, SAID, WANTED } from './promises'
+import { MORE_OTHERS, MORE_PROMISES, NO_PROMISES, PROMISES, SAID, WANTED } from './promises'
 
 const name = process.env.COWORKERS_EXAM_MODEL ?? ''
 const TEN = 10
@@ -33,11 +33,12 @@ async function found(sentences: readonly string[], say: (line: string) => void):
   return new Set([...byCode, ...picked.flat()])
 }
 
-test('at least 16 of 20 promises, at most 1 of 20 others', { skip: !isOwnName(name) && 'no model given' }, async (t) => {
-  const mixed = PROMISES.flatMap((p, i) => [p, NO_PROMISES[(i * 7) % NO_PROMISES.length]!])
+const SETS = [['first', PROMISES, NO_PROMISES], ['second', MORE_PROMISES, MORE_OTHERS]] as const
+for (const [which, promises, others] of SETS) test(`the ${which} set: at least 16 of 20 promises, at most 1 of 20 others`, { skip: !isOwnName(name) && 'no model given' }, async (t) => {
+  const mixed = promises.flatMap((p, i) => [p, others[(i * 7) % others.length]!])
   const got = await found(mixed, (line) => t.diagnostic(line))
-  const [missed, wrong] = [PROMISES.filter((p) => !got.has(p)), NO_PROMISES.filter((p) => got.has(p))]
-  t.diagnostic(`${PROMISES.length - missed.length} of ${PROMISES.length} found, ${wrong.length} of ${NO_PROMISES.length} wrong`)
+  const [missed, wrong] = [promises.filter((p) => !got.has(p)), others.filter((p) => got.has(p))]
+  t.diagnostic(`${promises.length - missed.length} of ${promises.length} found, ${wrong.length} of ${others.length} wrong`)
   t.diagnostic(`missed: ${missed.join(' | ')}; wrong: ${wrong.join(' | ')}`)
-  assert.ok(PROMISES.length - missed.length >= WANTED.found && wrong.length <= WANTED.wrong)
+  assert.ok(promises.length - missed.length >= WANTED.found && wrong.length <= WANTED.wrong)
 })

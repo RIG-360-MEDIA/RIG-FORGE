@@ -29,6 +29,13 @@ test('one line with both quotes, the day and the hours', () => {
   assert.deepEqual(line('Dear Asha,\nCan we meet on Tuesday at 11? Bring the file.'), ['Ravi Rao writes "Can we meet on Tuesday at 11?", but you have "Site visit" then: Tuesday 29 December 2026, 10:30 to 12:00.'])
 })
 
+test('over already, or more than 60 days ahead: not read', () => {
+  assert.deepEqual(times('Can we meet today at 8:00?'), [], 'an hour ago')
+  assert.deepEqual(times('Can we meet today at 15:00?'), ['2026-12-25T15:00'])
+  assert.deepEqual(times('Can we meet on 20 February 2027 at 11:00?'), ['2027-02-20T11:00'])
+  assert.deepEqual(times('Can we meet on 28 March 2027 at 11:00?'), [])
+})
+
 test('free then, just before or just after: no line', () => {
   for (const h of ['9', '12 noon']) assert.deepEqual(line(`Can we meet on Tuesday at ${h}?`), [], h)
   assert.deepEqual(line('Can we meet on Tuesday at 10?'), [], 'half an hour before it begins')
@@ -41,6 +48,7 @@ test('the meeting itself, booked already, is no clash', () => {
   assert.deepEqual(line('Can we meet on Tuesday at 11?', booked({ guests: ['ravi@build.example'] })), [])
   assert.deepEqual(line('Can we meet on Tuesday at 11?', booked({ title: 'Ravi, drawings' })), [])
   assert.deepEqual(line('Can we meet on Tuesday at 11 about Q-184?', booked({ title: 'Q-184 rates' })), [])
+  assert.equal(line('Can we meet on Tuesday at 11:30?', booked({ guests: ['ravi@build.example'] })).length, 1, 'another hour than the booked one')
   assert.equal(line('Can we meet on Tuesday at 11?', booked({ title: 'Dentist' })).length, 1, 'something else at the same hour')
 })
 
