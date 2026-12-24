@@ -125,9 +125,10 @@ test('names that only look alike are not the same site', { skip }, async () => {
 // --- A page that never gets ready, and what a helper quotes of it ---------------------------------------------------
 
 /** The real tools for websites, with a pretend browser behind them. */
+let lastOpen = ''
 const siteOn = (page: (address: string) => string) => siteTools({
   db: t.db, forgeHosts: ['forge.example'],
-  hands: { bringSignIn: async () => {}, ask: async (_c: unknown, _w: unknown, _what: string, a: { address?: string }, shape: { parse: (v: unknown) => unknown }) => { const text = page(a.address ?? ''); return { value: shape.parse({ page: 'p1', address: a.address, title: 'Doors', text, size: text.length }), personal: false } } } as never,
+  hands: { bringSignIn: async () => {}, ask: async (_c: unknown, _w: unknown, _what: string, a: { address?: string }, shape: { parse: (v: unknown) => unknown }) => { lastOpen = a.address ?? lastOpen; const text = page(lastOpen); return { value: shape.parse({ page: 'p1abcd', address: lastOpen, title: 'Doors', text, size: text.length }), personal: false } } } as never,
 })[0]!
 const openIt = (address: string): Array<[string, unknown]> => [['site.open', { address }]]
 const LIST = `The list is being made. Please look again in a moment.\n${Array.from({ length: 12 }, (_, i) => `Door ${i} is not in the list yet`).join('\n')}`
@@ -167,6 +168,57 @@ test('the same page read by several helpers, or between other pages, is not wait
   await w.drain()
   assert.ok(told.length >= 11, String(told.length))
   assert.ok(!told.some((x) => /come back unchanged/.test(x)))
+})
+
+test('who goes on looking at a page that stands still is stopped by the gate, for ten minutes or until the person writes', { skip }, async () => {
+  const got: string[] = []
+  let phase = 0
+  const w = await makeWorld(t, (h) => {
+    w.s.clock.ms += 1000
+    if (h.turn > 1) got.push(h.last)
+    if (/now again/.test(h.last)) phase = 1
+    if (phase === 1) { phase = 2; return openIt('https://portal.example/doors') }
+    return h.turn <= 8 ? (h.turn % 2 === 0 ? [['site.look', { page: 'o-p1abcd' }]] : openIt('https://portal.example/doors')) : 'It is still being made.'
+  }, { without: ['site'], more: () => [siteOn(() => LIST)] })
+  const { jobId } = await w.job()
+  await w.drain()
+  const rows = await t.q<{ action: string; status: string; reason: string }>(`SELECT "action", "status", "reason" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'site' ORDER BY "createdAt", "id"`, jobId)
+  // One full look, two quiet ones, three with the words to stop. Then the door is shut, also for "look again".
+  assert.deepEqual(rows.map((r) => r.status), ['done', 'done', 'done', 'done', 'done', 'done', 'refused', 'refused'], JSON.stringify(rows))
+  assert.ok(rows.slice(6).every((r) => r.reason === 'page-stands-still'))
+  assert.match(got[6]!, /was not opened once more\. Finish now/)
+  w.s.clock.ms += 1000
+  assert.ok((await say(t.db, asha, jobId, 'now again please: https://portal.example/doors', new Date(w.s.clock.ms))).ok)
+  await w.drain()
+  assert.equal((await t.q<{ status: string }>(`SELECT "status" FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'site' ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`, jobId))[0]!.status, 'done')
+})
+
+/** `goal` is what the person wrote; the coworker tries their Chrome, does as it is told, and tries again. */
+async function chrome(goal: string, turns: Array<Array<[string, unknown]>>, o: Parameters<typeof makeWorld>[2] = {}) {
+  const w = await makeWorld(t, (h) => { w.s.clock.ms += 1000; return turns[h.turn - 1] ?? 'The day is 14 January.' }, { without: ['site', 'page', 'forms'], more: () => [siteOn(() => LIST), ...theirs], ...o })
+  await w.job(goal)
+  await w.drain()
+  return t.q<{ tool: string; status: string; reason: string }>(`SELECT "tool", "status", "reason" FROM "CoworkerAction" WHERE "tool" IN ('site','page','forms') ORDER BY "createdAt", "id"`)
+}
+const reads = (id: string, action: string) => ({ id, name: id, actions: { [action]: defineAction({ risk: 'R', args: z.object({ address: z.string() }).strict(), summary: () => id, run: async () => ({ result: { text: 'signed in' }, label: 'private' as const, outsideText: true }) }) } })
+const theirs = [reads('page', 'read'), reads('forms', 'look')]
+const BID = 'https://portal.example/bid'
+const [inTheirs, inOwn, readTheirs, formTheirs]: Array<[string, unknown]> = [['site.open', { address: BID, browser: 'person' }], ['site.open', { address: BID }], ['page.read', { address: BID }], ['forms.look', { address: BID }]]
+
+test('the person\'s own Chrome comes after the coworker\'s own browser, unless they named it', { skip }, async () => {
+  const wish = `What is the last day of my bid at ${BID}? I sign in myself in your browser.`
+  const said = (rows: Array<{ status: string; reason: string }>) => rows.map((r) => (r.status === 'refused' ? r.reason : r.status))
+  assert.deepEqual(said(await chrome(wish, [[inTheirs!], [readTheirs!], [formTheirs!], [inOwn!], [inTheirs!], [readTheirs!]])), ['own-browser-first', 'own-browser-first', 'own-browser-first', 'done', 'done', 'done'])
+  assert.deepEqual(said(await chrome(`I have ${BID} open in my Chrome. What is the last day?`, [[inTheirs!], [readTheirs!]])), ['done', 'done'])
+  // Another site tried first says nothing about this one.
+  assert.deepEqual(said(await chrome(`${wish} See also https://other.example/`, [[['site.open', { address: 'https://other.example/' }]], [inTheirs!]])), ['done', 'own-browser-first'])
+})
+
+test('looking at a form in their Chrome is what that tool is for, and who has no browser of its own is not stopped', { skip }, async () => {
+  const wish = `What is asked on ${BID}?`
+  assert.deepEqual((await chrome(wish, [[formTheirs!]])).map((r) => r.status), ['done'])
+  assert.deepEqual((await chrome(wish, [[readTheirs!]], { more: () => theirs })).map((r) => r.status), ['done'])
+  assert.deepEqual((await chrome(wish, [[readTheirs!]], { mayUse: (_c, tool) => tool !== 'site' })).map((r) => r.status), ['done'])
 })
 
 test('a line of a page that was found clean is not cut when a helper quotes it; an order the helper brings itself is', { skip }, async () => {

@@ -13,6 +13,8 @@ import type { CoworkerDb, Query } from './db'
 import { asksFirst } from './asks-first'
 import { JOB_FAMILY, lockAbove } from './job-family'
 import { isClosed } from './rights'
+import { standsStill } from './browser-memory'
+import { goesToTheirs, ownFirst } from './own-first'
 import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
 import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
@@ -230,7 +232,10 @@ export class Gate {
     // Stopped while it was being looked at: nothing is stored, so another run can still have it looked at properly.
     if ((looked || noted) && req.signal?.aborted) return refusal(null, 'stopped', 'The job was stopped.')
     const nowhere = ready.failed ? [] : await this.nowhereFirst(t.claims, req, def, ready.args)
-    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, ready.args, looked, noted, nowhere, ready.failed))
+    // A coworker without a browser of its own cannot try that one first.
+    const hasOwn = goesToTheirs(req.tool, req.action, ready.args) && this.cfg.tools.find('site', 'open') !== null &&
+      (!this.cfg.mayUse || (await this.cfg.mayUse(t.claims.coworkerId, 'site', 'open', { orgId: t.claims.orgId, userId: t.claims.userId })))
+    const step = await this.cfg.db.tx((q) => this.admit(q, t.claims, req, def, ready.args, looked, noted, nowhere, ready.failed, hasOwn))
     if ('answer' in step) return step.answer
     return this.run(step.action, step.job, def, false, req.signal)
   }
@@ -328,7 +333,7 @@ export class Gate {
 
   /** Stores and records the decision. Returns the action to run now, or the answer. */
   private async admit(
-    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null, noted: Noted | null, nowhere: readonly string[], unready: string | null = null,
+    q: Query, c: TicketClaims, req: GateRequest, def: ActionDef<unknown>, args: unknown, looked: Looked | null, noted: Noted | null, nowhere: readonly string[], unready: string | null = null, hasOwn = false,
   ): Promise<{ answer: GateAnswer } | { action: ActionRow; job: JobRow }> {
     const now = new Date(this.now())
     const job = await lockJob(q, c.orgId, c.jobId)
@@ -354,7 +359,7 @@ export class Gate {
     const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
     const toWhom = whomHashes(def, args)
-    const first = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const first = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (await waitsAlready(q, job, req.tool, req.action, args, sameAs)) ?? ((typeof def.once === 'function' ? def.once(args) : def.once) ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? (hasOwn && (await ownFirst(q, job, req.tool, req.action, args)) ? { kind: 'refuse' as const, why: 'own-browser-first' as const } : null) ?? ((await standsStill(q, job, req.tool, req.action, args, now)) ? { kind: 'refuse' as const, why: 'page-stands-still' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',

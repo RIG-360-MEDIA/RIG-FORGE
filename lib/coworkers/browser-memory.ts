@@ -76,6 +76,29 @@ export async function waitedInVain(q: Query, of: Of): Promise<boolean> {
   return (await q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'site' AND "status" = 'done' AND strpos("result"::text, 'This page has now come back unchanged') > 0 LIMIT 1`, of.orgId, of.jobId)).length > 0
 }
 
+/** So often it was told to stop and looked all the same: from then on the page is not opened, until the person writes or a wait has passed. */
+const TOLD_ENOUGH = 3
+const LOOK_AGAIN_AFTER_MS = 10 * 60_000
+/** Is this one more look at a page that stands still? Reading its next part, pressing and typing are no looks. */
+export async function standsStill(q: Query, job: { organizationId: string; id: string }, tool: string, action: string, args: unknown, now: Date): Promise<boolean> {
+  const a = (args ?? {}) as { address?: unknown; page?: unknown; from?: unknown }
+  if (tool !== 'site' || !['open', 'look', 'see'].includes(action) || a.from !== undefined) return false
+  let address = typeof a.address === 'string' ? a.address : null
+  if (address === null && typeof a.page === 'string') {
+    const [open] = await q<{ address: string }>(
+      `SELECT "result"->>'address' AS address FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'site' AND "status" = 'done' AND "result"->>'page' = $3 AND "result"->>'address' IS NOT NULL
+       ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`, job.organizationId, job.id, a.page)
+    address = open?.address ?? null
+  }
+  if (address === null) return false
+  const rows = await q<{ told: boolean; at: Date }>(
+    `${JOB_FAMILY} SELECT strpos(a."result"::text, 'This page has now come back unchanged') > 0 AS told, a."finishedAt" AS at FROM "CoworkerAction" a
+     WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = 'site' AND a."status" = 'done' AND a."result"->>'text' IS NOT NULL AND (a."result"->>'address' = $3 OR a."args"->>'address' = $3)
+       AND a."finishedAt" >= COALESCE((SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person'), '-infinity')
+     ORDER BY a."createdAt" DESC, a."id" DESC LIMIT $4`, job.organizationId, job.id, address, TOLD_ENOUGH)
+  return rows.length === TOLD_ENOUGH && rows.every((r) => r.told) && now.getTime() - rows[0]!.at.getTime() < LOOK_AGAIN_AFTER_MS
+}
+
 /** The person's latest "done" to a request for help in this job. */
 export async function saidDone(q: Query, of: Of): Promise<string | null> {
   const [r] = await q<{ id: string }>(

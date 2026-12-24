@@ -243,6 +243,8 @@ function refused(a: GateAnswer & { status: 'refused' }, o: About): string {
   if (a.why === 'waits-already') return 'Exactly this waits for the person already. Nothing was asked a second time. Go on with what does not need it, or finish and say that it still waits for their yes.'
   if (a.why === 'no-web-now') return 'The person has already said no to looks like this on the web in this job, and has written nothing since. They were not asked again. Work with what you have, and say in your answer what you could not look up.'
   if (a.why === 'site-resting') return 'This site failed three times in this job, so Forge leaves it alone until the person writes again. Use another source, or say in your answer that this site could not be read.'
+  if (a.why === 'page-stands-still') return 'This page came back unchanged again and again, so it was not opened once more. Finish now: say what the page shows and what is missing. A later look is possible after ten minutes, or when the person writes.'
+  if (a.why === 'own-browser-first') return 'Not in their Chrome: the person did not name it, and they are signed in there. Nothing was opened. Open the page in your own browser first, with site__open and no "browser". If it wants a sign-in, ask them with person__help to sign in there. If they then say to use their Chrome, you may.'
   if (a.why === 'done-by-person') return `The person did this themselves. Do not do it again, and do not say that it is open.${a.words ? ` They wrote: "${a.words}"` : ''}`
   // The person's own words, so they are to be followed, unlike text in <data>.
   if (a.words) return `The person said no (${a.why}). Nothing was done. They wrote: "${a.words}"\n${DO_AS_WRITTEN} If it needs a yes, Forge asks again.`

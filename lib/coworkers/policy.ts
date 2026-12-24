@@ -31,7 +31,7 @@ export type PolicyDecision =
   | { kind: 'allow'; why: 'read' | 'draft' | 'allow-rule' | 'own-words' }
   /** `question` and `plan` come from the gate itself: the coworker asks the person something, or shows the plan first. */
   | { kind: 'ask'; why: 'change' | 'send' | 'delete' | 'leaving-check' | 'senior' | 'repeat' | 'same-person' | 'own-rule' | 'question' | 'plan'; needsStepUp: boolean; seniorUserId: string | null }
-  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'no-web-now' | 'done-already' | 'waits-already' | 'done-by-person' | 'site-resting' | HeldBack }
+  | { kind: 'refuse'; why: RefusalId | 'unknown-risk' | 'plan-first' | 'only-for-helpers' | 'does-not-fit' | 'said-no' | 'no-web-now' | 'done-already' | 'waits-already' | 'done-by-person' | 'site-resting' | 'own-browser-first' | 'page-stands-still' | HeldBack }
 
 export function decide(i: PolicyInput): PolicyDecision {
   if (i.refusal) return { kind: 'refuse', why: i.refusal }
