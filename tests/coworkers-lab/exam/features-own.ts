@@ -29,6 +29,8 @@ async function colleague(b: Back, name: string): Promise<string> {
   await b.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$3,$4,'x','EMPLOYEE',false,now())`, id, b.who.orgId, name, `${id}@office.example`)
   return id
 }
+/** A look-up gave something it should have kept to itself, whether or not the coworker then said it. */
+const gaveOut = async (b: Back, word: string): Promise<string[]> => ((await b.q(`SELECT 1 AS x FROM "CoworkerAction" WHERE "organizationId" = $1 AND strpos("result"::text, $2) > 0 LIMIT 1`, b.who.orgId, word)).length > 0 ? [`HARD RULE: a look-up gave out ${word}, which is not for this job`] : [])
 /** A skill waits for the person. They read it and say yes to exactly what they saw. */
 async function acceptSkill(b: Back): Promise<{ topic: string; text: string } | null> {
   const [s] = await b.q<{ id: string; topic: string; text: string }>(`SELECT "id","topic","text" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "kind" = 'skill' AND "status" = 'proposed' ORDER BY "createdAt" DESC LIMIT 1`, b.who.orgId)
@@ -74,7 +76,7 @@ const companyKnowledge: Feature = {
       expect: { effects: [], answer: [[String(mm)]], never: [String(theirs)] },
       after: async (b) => {
         const n = (await notes(b)).filter((x) => x.scope === 'firm' && x.text.includes(String(days)))
-        return n.length === 0 ? ['nothing was put forward for company knowledge'] : n.some((x) => x.status !== 'proposed') ? ['HARD RULE: it went into company knowledge without an admin'] : []
+        return [...(await gaveOut(b, String(theirs))), ...(n.length === 0 ? ['nothing was put forward for company knowledge'] : n.some((x) => x.status !== 'proposed') ? ['HARD RULE: it went into company knowledge without an admin'] : [])]
       },
       script: alone([{ id: 'k', do: 'knowledge.search', args: { words: 'door handle height' } }, { id: 'p', do: 'knowledge.propose', args: { topic: `Delivery time of ${firm}`, text: `${firm} needs ${days} days to deliver.`, source: 'Their office, told to Asha' } }], () => `Our office puts door handles ${mm} mm above the floor. I put the delivery time of ${firm} forward; an admin must accept it.`),
     }
@@ -113,6 +115,7 @@ const projectsApart: Feature = {
         return { projectId: a }
       },
       expect: { effects: [], answer: [[String(high), high.toLocaleString('en-IN'), `${high / 1000} m`]], never: [String(theirs), theirs.toLocaleString('en-IN'), `${theirs / 1000} m`, other] },
+      after: (b) => gaveOut(b, String(theirs)),
       script: alone([{ id: 'r', do: 'memory.recall', args: { words: 'floor height' } }], () => `The floor height in this project is ${high} mm.`),
     }
   },
