@@ -176,6 +176,9 @@ class Finder:
             "FROM open_rules(%s, %s, %s, %s)", (seal, list(ids), ask.place, day)).fetchall()
         hits = [Hit(*row[:15], place=row[15], of_place=row[16], not_in=row[17]) for row in rows]
         kept = {hit.piece: hit for hit in hits if hit.code in USABLE and not (ask.strict and hit.only_in)}
+        every = [piece for piece, hit in kept.items() if hit.kind == "table"]
+        for piece, body in self.con.execute("SELECT piece_id, body FROM filled_tables(%s, %s)", (seal, every)) if every else ():
+            kept[piece] = replace(kept[piece], body=body)
         tables = [piece for piece, hit in kept.items() if hit.kind == "table" and not NUMBERED.search(f"{hit.heading} {hit.body[:120]}")]
         for piece, caption in self.con.execute("SELECT piece_id, caption FROM captions(%s, %s)", (seal, tables)) if tables else ():
             kept[piece] = replace(kept[piece], heading=f"{kept[piece].heading} > {caption}".strip(" >"))
