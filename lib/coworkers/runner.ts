@@ -85,6 +85,7 @@ const LEAVE_MS = 20_000
 /** Thrown inside a run when the program is about to end. */
 class Leaving extends Error {}
 
+const MISSED_LOOKS = 3
 const WATCH_MS = 2_000
 /** When the model is away: after half a minute, then a little later each time, for one day. */
 const AWAY_STEPS_MS = [30_000, 60_000, 120_000, 300_000, 600_000]
@@ -122,10 +123,14 @@ export class Runner {
     const beat = setInterval(() => void this.renew(job, claim).catch(() => {}), Math.max(20, this.leaseMs / 3))
     // One look at a time: on a slow line they must not pile up.
     let looking = false
+    let missed = 0
     const look = setInterval(() => {
       if (looking) return
       looking = true
-      void this.stillMine(job, claim).then((mine) => { if (!mine) stop.abort() }, () => {}).finally(() => { looking = false })
+      void this.stillMine(job, claim).then((mine) => { missed = 0; if (!mine) stop.abort() }, (e) => {
+        // One look may fail on a bad line. When none works, the person's Stop is seen only between two steps, so somebody must hear of it, once.
+        if (++missed === MISSED_LOOKS) this.cfg.onError?.(job.id, new Error('Forge cannot see while this job works whether the person stopped it', { cause: e }))
+      }).finally(() => { looking = false })
     }, this.cfg.watchMs ?? WATCH_MS)
     try {
       await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
