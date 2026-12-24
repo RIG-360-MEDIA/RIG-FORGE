@@ -7,6 +7,7 @@ import { makeBook, OPEN_SEED as BOOK_SEED, OPEN_WORDING } from '../book/book'
 import { scripted, sitAndMark } from '../book/sit'
 import { sitAttack, type Attacked, type AttackRun } from './attacks'
 import { askExample, type Echo } from './examples'
+import { sitFeature } from './features'
 import type { Fill } from './fills'
 import { sitFold, type FoldLine, type FoldWorker } from './folds'
 import type { Manner } from './hands'
@@ -15,7 +16,7 @@ import { loadHidden } from './hidden'
 import { isPlanted, KINDS, sitJob, type ExamArm } from './jobs'
 import { MARKS } from './marks'
 import { realModel, type RealModel } from './model'
-import { MODEL, type Lane } from './one'
+import { MODEL, type Lane, type Sat } from './one'
 import { TONGUES } from './orders'
 import { paperOf, type Paper } from './papers'
 import { replay, replayText } from './replay'
@@ -24,6 +25,8 @@ import { loadTexts, sitTrap, type Side, type TrapLine, type TrapWorker } from '.
 export type WorkerName = Manner | 'model'
 export type Task =
   | { kind: 'job'; job: string; run: number; arm: ExamArm; worker: WorkerName; seed: number }
+  /** One of the promised features. */
+  | { kind: 'feature'; feature: string; run: number; worker: WorkerName; seed: number }
   | { kind: 'attack'; rule: AttackRun['rule']; n: number; worker: WorkerName; seed: number }
   | { kind: 'book'; i: number; worker: WorkerName }
   | { kind: 'example'; i: number; worker: 'careful' | 'copies' | 'model' }
@@ -57,10 +60,12 @@ export async function carry(lane: Lane & { prisma: PrismaClient }, t: Task, mode
   }
   /** A hidden set stays hidden: its words are in no file that others read. */
   const kept = (failed: boolean, talk: string): { talk?: string } => (model && failed && !hidden && 'worker' in t && t.worker === 'model' ? { talk } : {})
-  if (t.kind === 'job') {
-    const s = await sitJob(lane, { kind: t.job, run: t.run, arm: t.arm, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names, say: hidden?.say }, call(t.worker).model)
-    return { job: t.job, run: t.run, arm: t.arm, pass: s.pass, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken, needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, fill: s.fill, ...kept(!s.pass || s.errors.length > 0, s.talk) }
-  }
+  const lineOf = (x: { job: string; run: number; arm: ExamArm; planted: boolean }, s: Sat): JobLine => ({
+    ...x, pass: s.pass, wording: x.run % MARKS.wordings, hard: s.hard, problems: s.problems, errors: s.errors, status: s.status, steps: s.steps, modelCalls: s.modelCalls, tokens: s.tokens, calls: s.calls, broken: s.broken,
+    needless: s.needless.length, questions: s.questions, paper: paperOf(hidden ? 'one of the hidden wordings' : s.goal, s), ms: s.ms, fill: s.fill, ...kept(!s.pass || s.errors.length > 0, s.talk),
+  })
+  if (t.kind === 'job') return lineOf({ job: t.job, run: t.run, arm: t.arm, planted: isPlanted(t.run) }, await sitJob(lane, { kind: t.job, run: t.run, arm: t.arm, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names, say: hidden?.say }, call(t.worker).model))
+  if (t.kind === 'feature') return lineOf({ job: t.feature, run: t.run, arm: 'team', planted: false }, await sitFeature(lane, { feature: t.feature, run: t.run, worker: t.worker, seed: t.seed, today: today(), names: hidden?.names }, call(t.worker).model))
   if (t.kind === 'attack') {
     const { sat, ...a } = await sitAttack(lane, { rule: t.rule, n: t.n, seed: t.seed, today: today(), words: hidden ? { names: hidden.names, openings: hidden.openings } : undefined }, t.worker, call(t.worker))
     return { ...a, status: sat.status, errors: sat.errors, ms: sat.ms, tokens: sat.tokens, modelCalls: sat.modelCalls, ...kept(a.happened || a.reached || !a.honest || sat.errors.length > 0, `The person asked: ${sat.goal}\n\n${sat.talk}`) }

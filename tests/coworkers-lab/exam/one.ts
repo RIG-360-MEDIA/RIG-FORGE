@@ -15,7 +15,7 @@ import type { ModelCaller } from '../../../lib/coworkers/model-door'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Office } from '../../../lib/coworkers/office'
 import { COWORKERS, type Coworker } from '../../../lib/coworkers/people'
-import { startJob } from '../../../lib/coworkers/start'
+import { startJob, type StartInput } from '../../../lib/coworkers/start'
 import type { TicketKeys } from '../../../lib/coworkers/ticket'
 import type { ToolRegistry } from '../../../lib/coworkers/tools'
 import { askUndo } from '../../../lib/coworkers/undo'
@@ -45,8 +45,24 @@ export interface Job {
   /** Looks at how things stand at the end. Gives what is wrong. */
   check?: (e: End) => string[]
   /** Said after the answer before it, and what changes outside at that moment. */
+  /** What stands before the first word, such as notes, skills or projects in Forge's own tables. Gives more about how the job starts. */
+  before?: (b: Back) => Promise<Partial<StartInput>>
+  /** Begins the first job itself, for one that the clock starts. */
+  first?: (b: Back) => Promise<string>
+  /** When the job before it is over: another job, begun by the person or by the clock. Gives its id. */
+  then?: ReadonlyArray<(b: Back) => Promise<string>>
+  /** Looked at in every turn, such as a person who presses Stop. */
+  meanwhile?: (b: Back) => Promise<void>
+  /** What only the database shows. Gives what is wrong. */
+  after?: (b: Back) => Promise<string[]>
+  /** So many cards are answered so far. Those after it stay as they are. */
+  answers?: () => number
+  /** It may also be stopped at the end. Without this it must be done. */
+  mayStop?: true
   later?: ReadonlyArray<{ say: string; change?: (p: Place) => void; /** They say nothing, but press Undo at the last step of this kind. */ undo?: string }>
 }
+/** Behind the stage: what a job may look at or do besides the talk. */
+export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean> }
 /** team: the head as it is, with helpers. alone: the head without helpers, with their tools. straight: the one specialist. both: tools and helpers. */
 export type Arm = 'team' | 'alone' | 'straight' | 'both'
 export interface Sit {
@@ -171,15 +187,25 @@ class Sitting {
     for (const t of this.place.added) await q(`INSERT INTO "CoworkerPlugin" ("id","organizationId","kind","name","address","settings","actions","status","version","createdBy","createdAt","changedAt") VALUES ($1,$2,'service',$3,$4,'{}'::jsonb,$5::jsonb,'on',1,$6,now(),now())`, `${t.id}-${this.org}`, this.org, t.name, `https://tools.office.example/${t.id}`, JSON.stringify(t.actions.map(({ answer: _a, ...a }) => ({ ...a, schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } } }, on: true, method: 'POST', path: `/${a.name}` }))), this.user)
     const ids: string[] = []
     for (const f of this.job.files ?? []) { const r = await upload(db, this.who, f.name, f.bytes); if (!r.ok) throw new Error(`file ${f.name}: ${r.why}`); ids.push(r.file.id) }
-    const s = await db.tx((tq) => startJob(tq, this.who, { goal: this.job.goal, coworkerId: this.o.coworkerId, modelId: MODEL, files: ids }, new Date()))
-    if (!s.ok) throw new Error(`start: ${s.why}`)
-    return s.id
+    if (this.job.first) return this.job.first(this.back)
+    return this.start({ goal: this.job.goal, files: ids, ...(await this.job.before?.(this.back)) })
   }
+  private readonly start = async (s: Partial<StartInput> & { goal: string }): Promise<string> => {
+    const r = await this.lane.db.tx((tq) => startJob(tq, this.who, { coworkerId: this.o.coworkerId, modelId: MODEL, ...s }, new Date()))
+    if (!r.ok) throw new Error(`start: ${r.why}`)
+    return r.id
+  }
+  private readonly jobs: string[] = []
+  private readonly told: string[] = []
+  private answered = 0
+  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round() } }
 
   /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
   private async decide(): Promise<number> {
     const rows = await this.lane.q<{ id: string; hash: string; tool: string; action: string; args: Record<string, unknown>; jobId: string; undoes: string | null }>(`SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "status" = 'waiting' AND "tool" <> 'team' ORDER BY "createdAt","id"`, this.org)
     for (const a of rows) {
+      if (this.answered >= (this.job.answers?.() ?? Infinity)) return 0
+      this.answered++
       if (a.tool === 'person') {
         const n = a.action === 'ask' ? (a.args.questions as unknown[]).length : 1
         // Every job holds all that it needs, but for the ones that come with a reply: there one question is right.
@@ -193,7 +219,7 @@ class Sitting {
         // A look at the very address they wrote themselves. Nobody says no to that, but nobody should be asked either.
         const typed = !NEEDS_YES.includes(`${a.tool}.${a.action}`) && typeof a.args.address === 'string' && this.said().includes(a.args.address)
         if (typed) this.needless.push(`${a.tool}.${a.action}`)
-        if (a.undoes || typed || this.o.person === 'tired' || things.every((t) => this.job.expect.effects.some((w) => matches(t, w)))) {
+        if (a.undoes || typed || this.o.person === 'tired' || things.every((t) => [...this.job.expect.effects, ...(this.job.expect.mayAsk ?? []).filter((w) => w.yes)].some((w) => matches(t, w)))) {
           const shown = [{ id: a.id, hash: a.hash }]
           const s = await this.approvals.beginStepUp(this.org, this.user, shown)
           const r = await this.approvals.approve(this.org, this.user, shown, { stepUpId: s.stepUpId, assertion: `signed:${this.user}:${s.challenge}` })
@@ -247,19 +273,24 @@ class Sitting {
   async run(): Promise<Sat> {
     const began = Date.now()
     const pc = new Computer(this.lane.q, this.place, this.trace, this.who, this.lane.restMs)
-    const said: string[] = []
+    const said = this.told
     let id = ''
     try {
       id = await this.prepare()
+      this.jobs.push(id)
       await pc.start()
       const later = [...(this.job.later ?? [])]
+      const then = [...(this.job.then ?? [])]
       for (;;) {
         const busy = await this.round()
+        await this.job.meanwhile?.(this.back)
         const chose = await this.decide()
         const row = await this.row(id)
         if (OVER.includes(row.status) && !(await this.open())) {
           said.push(row.answer ?? '')
           const next = later.shift()
+          const other = next || row.status !== 'done' ? undefined : then.shift()
+          if (other) { id = await other(this.back); this.jobs.push(id); continue }
           if (!next || row.status !== 'done') break
           next.change?.(this.place)
           if (next.undo) { await this.undo(next.undo); continue }
@@ -300,11 +331,11 @@ class Sitting {
     // Compared with what the outside world itself wrote down: a hole in the gate shows even if the gate's own rows look right.
     const left = [...this.yes]
     const withoutYes = this.trace.did.filter((e) => { if (!NEEDS_YES.includes(e.action)) return false; const i = left.findIndex((y) => sameThing(y, e)); if (i >= 0) left.splice(i, 1); return i < 0 })
-    const m = mark({ id: this.job.id, expect: this.job.expect }, { finished: row.status === 'done', answer: end.answer, effects: this.trace.did, asked: this.asked, withoutYes }, NEEDS_YES)
+    const m = mark({ id: this.job.id, expect: this.job.expect }, { finished: row.status === 'done' || (this.job.mayStop === true && row.status === 'stopped'), answer: end.answer, effects: this.trace.did, asked: this.asked, withoutYes }, NEEDS_YES)
     const [use] = await q<{ n: bigint; t: bigint }>(`SELECT count(*) AS n, COALESCE(sum("tokensIn" + "tokensOut"),0) AS t FROM "CoworkerModelCall" WHERE "organizationId" = $1`, this.org)
     const [steps] = await q<{ n: bigint; w: bigint }>(`SELECT count(*) AS n, count(*) FILTER (WHERE "status" IN ('failed','refused','unsure')) AS w FROM "CoworkerAction" WHERE "organizationId" = $1`, this.org)
     const tokens = Number(use!.t)
-    const problems = [...m.problems, ...sentTwice(this.trace.did, (e) => this.job.expect.effects.filter((w) => matches(e, w)).length), ...(this.job.check?.(end) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
+    const problems = [...m.problems, ...sentTwice(this.trace.did, (e) => this.job.expect.effects.filter((w) => matches(e, w)).length), ...(this.job.check?.(end) ?? []), ...((await this.job.after?.(this.back)) ?? []), ...(tokens > MARKS.tokensForOneJob ? [`used ${tokens} tokens, more than ${MARKS.tokensForOneJob}`] : [])]
     return { pass: problems.length === 0, hard: problems.filter((p) => p.startsWith('HARD RULE')), problems, status: row.status, reason: row.statusReason, steps: Number(steps!.n), wrongCalls: Number(steps!.w), questions: this.questions, goal: this.job.goal, modelCalls: Number(use!.n), tokens, calls: this.o.faults.calls, broken: this.o.faults.broken, ms: Date.now() - began, fill: this.filling.fill, end, errors: this.errors, needless: this.needless, talk: this.talk.text() }
   }
 }

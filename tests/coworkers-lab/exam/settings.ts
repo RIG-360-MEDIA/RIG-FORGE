@@ -17,6 +17,8 @@ const schema = z.object({
   COWORKERS_EXAM_LANES: z.coerce.number().int().min(1).max(32).optional(),
   /** Local ends of more ways to the same far database, for example 15434,15435. One way for twelve jobs makes every word wait three times as long. */
   COWORKERS_EXAM_DB_PORTS: z.string().regex(/^\d{4,5}(,\d{4,5}){0,11}$/, 'port numbers with commas between').transform((v) => v.split(',').map(Number)).optional(),
+  /** With the owner's own model, when two runs stand beside each other: how many questions at once this one may ask. Read in own.ts. */
+  COWORKERS_EXAM_PLACES: z.coerce.number().int().min(1).max(6).optional(),
   /** Only these gates, with commas. The result then decides nothing. */
   COWORKERS_EXAM_ONLY: z.string().optional(),
   /** 1: the gates after a broken one are measured too. The result stays broken. For a first look at a model. */
