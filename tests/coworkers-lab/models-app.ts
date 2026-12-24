@@ -2,7 +2,7 @@
 // service (a small internet on this machine), our own machines, and all names. No real call, no real key.
 import './plain-ok'
 import assert from 'node:assert/strict'
-import { spawnSync, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,7 @@ import { afterModelCheck } from '../../lib/coworkers/model-passed'
 import { freshDatabase, keys, type TestDb } from '../integration/coworkers/harness'
 import { wholeWorker, type Whole } from '../integration/coworkers/whole-worker'
 import { GROQ_LIST, OPENROUTER_LIST, pretendChat, pretendInternet, type Internet, type Script } from '../unit/coworkers/pretend-services'
-import { startNext } from './next-app'
+import { startNext, stopNext } from './next-app'
 import { hardToRead } from './readable'
 
 export const GOOD_KEY = 'pretend-key-groq'
@@ -110,10 +110,7 @@ export class ModelsApp {
     for (const w of this.whole?.crew.workers ?? []) w.stop()
     await this.working
     await this.browser?.close()
-    if (this.app?.pid) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(this.app.pid), '/t', '/f'])
-      else try { process.kill(-this.app.pid, 'SIGKILL') } catch { /* it has already ended */ }
-    }
+    stopNext(this.app, this.dist)
     rmSync(STAGE, { recursive: true, force: true })
     for (const [f, was] of this.touched) writeFileSync(f, was)
     await this.net?.close()
