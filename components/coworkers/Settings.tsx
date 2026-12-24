@@ -14,14 +14,14 @@ import StopAll from './StopAll'
 import Tools from './Tools'
 import Usage from './Usage'
 
-export type Tab = 'models' | 'notices' | 'usage' | 'record' | 'stop' | 'tools' | 'rules'
+type Tab = 'models' | 'notices' | 'usage' | 'record' | 'stop' | 'tools' | 'rules'
 const TABS: Array<[Tab, string]> = [['notices', 'Notices'], ['models', 'AI models'], ['usage', 'Usage'], ['record', 'Record'], ['stop', 'Stop']]
 const FOR_ADMINS: Array<[Tab, string]> = [['tools', 'Tools'], ['rules', 'Rules']]
-interface SettingsProps { start?: Tab; choices: Choices; off: Switch[]; onChanged: () => void; onAddDevice: () => void; onJob: (id: string) => void }
+interface SettingsProps { start?: string; /** How a sign-in to a tool went. */ said?: string; choices: Choices; off: Switch[]; onChanged: () => void; onAddDevice: () => void; onJob: (id: string) => void }
 
 /** One quiet place for what is needed now and then, instead of one more row in the list for each. */
 export default function Settings({ start, choices, off, onChanged, onAddDevice, onJob }: SettingsProps) {
-  const [tab, setTab] = useState<Tab>(start ?? 'notices')
+  const [tab, setTab] = useState<Tab>([...TABS, ...FOR_ADMINS].find(([id]) => id === start)?.[0] ?? 'notices')
   const hasDevice = choices.devices.length > 0
   return (
     <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>

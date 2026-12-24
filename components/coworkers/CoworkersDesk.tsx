@@ -14,12 +14,14 @@ import FileLook from './FileLook'
 import JobTitle from './JobTitle'
 import Knows from './Knows'
 import Limits from './Limits'
+import { NOTHING, openedBy, type Opened } from './links'
 import MateForm from './MateForm'
 import NeedsYou from './NeedsYou'
 import { ModelChange, StandsStill } from './ModelPick'
 import { JobOptions, WhenStuck, type Options } from './NewJob'
+import type { Draft } from './repeatDraft'
 import Repeats from './Repeats'
-import Settings, { type Tab } from './Settings'
+import Settings from './Settings'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
 import Stopped from './Stopped'
@@ -55,7 +57,8 @@ export default function CoworkersDesk() {
   const [waiting, setWaiting] = useState<Waiting[]>([])
   const [stopped, setStopped] = useState<Switch[]>([])
   const [look, setLook] = useState<JobFile | null>(null)
-  const [first, setFirst] = useState<string | null>(null)
+  const [at, setAt] = useState<Opened>(NOTHING)
+  const [repeat, setRepeat] = useState<Partial<Draft> | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const [job, setJob] = useState<Job | null>(null)
   const [mate, setMate] = useState('')
@@ -65,7 +68,6 @@ export default function CoworkersDesk() {
   const [edit, setEdit] = useState<string | null>(null)
   const [options, setOptions] = useState<Options>({ model: '', strong: '', project: '', planFirst: false })
   const [hold, setHold] = useState(false)
-  const [tab, setTab] = useState<Tab | undefined>()
   const [words, setWords] = useState<{ text: string } | null>(null)
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -96,11 +98,12 @@ export default function CoworkersDesk() {
   useEffect(() => { if (!chosen) void loadChoices() }, [chosen, loadChoices])
   // The bell in Forge links straight to a job.
   useEffect(() => {
-    const at = new URLSearchParams(window.location.search)
-    if (at.get('job')) setChosen(at.get('job'))
-    else if (at.get('needs')) { setFirst(at.get('needs')); setView('needs') }
-    else if (at.get('repeat')) setView('repeats')
-    else if (at.get('models')) { setTab('models'); setView('settings') }
+    const o = openedBy(window.location.search)
+    setAt(o)
+    if (o.job) setChosen(o.job)
+    else if (o.view) setView(o.view)
+    // A sign-in is told once; a second look at the page must not tell it again.
+    if (o.said) window.history.replaceState(null, '', window.location.pathname)
   }, [])
   useEffect(() => {
     if (off) return
@@ -142,7 +145,7 @@ export default function CoworkersDesk() {
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
     <div className={css.page}>
-      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setFirst(null); setTab(undefined); setView(v) }} choices={choices} jobs={jobs} needs={needs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setAt(NOTHING); setRepeat(null); setView(v) }} choices={choices} jobs={jobs} needs={needs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
       <section aria-label={view === 'needs' ? 'What needs you' : view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
@@ -157,10 +160,10 @@ export default function CoworkersDesk() {
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
           {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
-          {view === 'needs' && <NeedsYou cards={waiting} first={first} onJob={show} {...forCards} />}
-          {view === 'settings' && choices && <Settings key={tab} start={tab} choices={choices} off={stopped} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
+          {view === 'needs' && <NeedsYou cards={waiting} first={at.id ?? null} onJob={show} {...forCards} />}
+          {view === 'settings' && choices && <Settings key={at.tab} start={at.tab} said={at.said} choices={choices} off={stopped} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
           {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
-          {view === 'repeats' && choices && <Repeats choices={choices} onJob={show} />}
+          {view === 'repeats' && choices && <Repeats key={at.id} choices={choices} tab={at.tab} first={at.id} news={at.news} start={repeat} onJob={show} onWrite={(text) => { show(null); setIdea({ text }) }} />}
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
               {forOthers.map((w) => <WaitCard key={w.id} card={w} onJob={show} {...forCards} />)}

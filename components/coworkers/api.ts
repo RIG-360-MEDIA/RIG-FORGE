@@ -7,7 +7,8 @@ import type { Notices } from '@/lib/coworkers/notices'
 import type { SwitchView } from '@/lib/coworkers/switches'
 import type { Welcome } from '@/lib/coworkers/welcome'
 import type { ScheduleView } from '@/lib/coworkers/schedules'
-import type { Rule } from '@/lib/coworkers/when'
+
+import { REASONS } from './reasons'
 
 /** Dates arrive as text. */
 export type Sent<T> = T extends Date ? string : T extends Array<infer U> ? Array<Sent<U>> : T extends object ? { [K in keyof T]: Sent<T[K]> } : T
@@ -20,8 +21,7 @@ export type Mate = Omit<MateView, 'tools'> & { tools: string[] }
 export interface Mates { mine: Mate[]; groups: Array<{ id: string; name: string }> }
 export type ShownRow = Sent<ShownView>
 export interface ChosenSkill { id: string; name: string; coworker: string | null }
-/** `extras` and the last job's `outcome` come with the skills part. Without them the page leaves those lines out. */
-export type Repeat = Omit<Sent<ScheduleView>, 'rule'> & { rule: Rule | null; extras?: { endsOn: string | null }; lastJob: { id: string; status: string; outcome?: string | null } | null }
+export type Repeat = Omit<Sent<ScheduleView>, 'rule'> & { rule: ScheduleView['rule'] }
 export type Waiting = Sent<WaitingView>
 export type Switch = Sent<SwitchView>
 export type Step = Job['steps'][number]
@@ -87,6 +87,7 @@ export async function saveRecord(ask: Record<string, string>): Promise<void> {
 }
 
 const WORDS: Record<string, string> = {
+  ...REASONS,
   'no-words': 'No words were heard. Try again, closer to the microphone.',
   'speech-busy': 'Others are speaking too. Try again in a moment.',
   'speech-not-working': 'Speaking does not work right now. Please type.',
@@ -143,7 +144,11 @@ const WORDS: Record<string, string> = {
   'no-such-model': 'That model is no longer available. Choose another.',
   unreachable: 'Forge could not be reached. Check your connection.',
 }
-const explain = (why: string): string => WORDS[why] ?? why
+/** "values-missing: A · B" names the words that are meant. */
+const explain = (why: string): string => {
+  const [code, more] = why.split(/: ([^]*)/) as [string, string?]
+  return WORDS[why] ?? (more && WORDS[code] ? `${WORDS[code]!.replace(/\.$/, '')}: ${more}` : why)
+}
 
 interface JsonPasskeys {
   parseCreationOptionsFromJSON: (o: unknown) => PublicKeyCredentialCreationOptions
