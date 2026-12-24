@@ -8,6 +8,7 @@ import { REFUSALS } from './refusals'
 export type Outcome = 'done' | 'blocked' | 'not-done' | 'open' | 'unsure' | 'unknown'
 const OUTCOMES: Readonly<Record<string, Outcome>> = { done: 'done', refused: 'blocked', rejected: 'blocked', failed: 'not-done', expired: 'not-done', cancelled: 'not-done', waiting: 'open', approved: 'open', running: 'open', unsure: 'unsure' }
 export const outcomeOf = (status: string): Outcome => (Object.hasOwn(OUTCOMES, status) ? OUTCOMES[status]! : 'unknown')
+export const statusesOf = (o: Outcome): string[] => Object.keys(OUTCOMES).filter((s) => OUTCOMES[s] === o)
 export const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = { done: 'Done', blocked: 'Blocked', 'not-done': 'Did not happen', open: 'Still open', unsure: 'Not sure', unknown: 'Not known' }
 
 const ASKED: Readonly<Record<string, string>> = {
@@ -16,7 +17,7 @@ const ASKED: Readonly<Record<string, string>> = {
 }
 const ENDED: Readonly<Record<string, string>> = {
   'waits-already': 'The same question was open already.', withdrawn: 'The coworker took it back.', replaced: 'A new question came in its place.',
-  question: 'It asked a question.', plan: 'It showed its plan first.', 'plan-first': 'The plan was not agreed yet.', 'does-not-fit': 'A second look found that nobody asked for this.', 'said-no': 'The person had already said no to exactly this.', 'done-already': 'Exactly this was already sent in this job.', 'site-resting': 'The website had asked for a pause.', undo: 'The person wanted to take a step back.', rejected: 'The person said no.', 'done-by-person': 'The person did it themselves.', 'unknown-risk': 'Forge did not know how risky this is.', 'only-for-helpers': 'Only a helper may do this.', 'asked-enough': 'It had asked often enough.',
+  question: 'It asked a question.', plan: 'It showed its plan first.', 'plan-first': 'The plan was not agreed yet.', 'does-not-fit': 'A second look found that nobody asked for this.', 'said-no': 'The person had already said no to exactly this.', 'done-already': 'Exactly this was already sent in this job.', 'site-resting': 'The website had asked for a pause.', undo: 'The person wanted to take a step back.', rejected: 'The person said no.', 'done-by-person': 'The person did it themselves, so the coworker did not.', 'unknown-risk': 'Forge did not know how risky this is.', 'only-for-helpers': 'Only a helper may do this.', 'asked-enough': 'It had asked often enough.',
   expired: 'Nobody answered in time.', 'person-left': 'The person no longer works here.', 'senior-left': 'The senior who was asked no longer works here.', restored: 'An older copy of Forge was put back. Look whether it was done after that copy was made.', 'job-stopped': 'The job was stopped.', stopped: 'The job was stopped.', 'switched-off': 'An admin had turned this off.', 'closed-for-you': 'An admin had closed this for this person.', 'tool-changed': 'The tool changed after the yes, so it was not used.', 'changed-since-yes': 'Something changed after the yes, so it was not done.', 'rule-changed': 'The rule about who must say yes changed after the yes, so it was not used.', 'changed-since': 'Somebody changed it in the meantime, so it was not taken back.', interrupted: 'It was cut off halfway.', 'no-answer': 'No answer came back.',
   'job-out-of-time': 'The job ran out of time.', 'job-out-of-steps': 'The job used all its steps.', 'tool-error': 'The tool did not work.', 'did-not-happen': 'It was looked at again later: it did not happen.', 'looked-again': 'It was looked at again later.', 'tool-said': 'The other side said no.', timeout: 'It did not answer in time.',
 }
@@ -32,16 +33,16 @@ export function whyWords(status: string, reason: string | null): string {
   return Object.hasOwn(ASKED, id) && (o === 'done' || o === 'open') ? ASKED[id]! : BY_OUTCOME[o]
 }
 
-export type Starter = 'person' | 'schedule' | 'helper' | 'mail' | 'reminder' | 'watch' | 'call' | 'check' | 'not-known'
+export type Starter = 'person' | 'schedule' | 'helper' | 'mail' | 'reminder' | 'watch' | 'call' | 'board' | 'check' | 'not-known'
 /** The event in the record that began a job. A new way to start a job needs its own event, or it shows as not known. */
-const STARTS: Readonly<Record<string, Starter>> = { 'job-started': 'person', 'job-started-by-schedule': 'schedule', 'helper-asked': 'helper', 'job-started-by-mail': 'mail', 'job-started-by-reminder': 'reminder', 'job-started-by-watch': 'watch', 'job-started-by-call': 'call' }
-export const STARTER_WORDS: Readonly<Record<Starter, string>> = { person: 'The person', schedule: 'A repeating job', helper: 'Another coworker', mail: 'An email', reminder: 'A reminder', watch: 'Something that is watched', call: 'A call from another program', check: 'A check', 'not-known': 'Not known' }
+const STARTS: Readonly<Record<string, Starter>> = { 'job-started': 'person', 'job-started-by-schedule': 'schedule', 'helper-asked': 'helper', 'job-started-by-mail': 'mail', 'job-started-by-reminder': 'reminder', 'job-started-by-watch': 'watch', 'job-started-by-call': 'call', 'job-started-by-board': 'board' }
+export const STARTER_WORDS: Readonly<Record<Starter, string>> = { person: 'The person', schedule: 'A repeating job', helper: 'Another coworker', mail: 'An email', reminder: 'A reminder', watch: 'Something that is watched', call: 'A call from another program', board: 'A card of a work board', check: 'A check', 'not-known': 'Not known' }
 
-/** What started each of these jobs, from the record alone. */
+/** What started each of these jobs, from the record alone. A card of a board is started like any job first, so the closer word wins. */
 export async function whatStarted(q: Query, orgId: string, jobIds: readonly string[]): Promise<Map<string, Starter>> {
   if (jobIds.length === 0) return new Map()
   const rows = await q<{ id: string; userId: string; checkId: string | null; event: string | null; actorId: string | null }>(
-    `SELECT j."id", j."userId", j."checkId", r."event", r."actorId" FROM "CoworkerJob" j LEFT JOIN LATERAL (SELECT "event","actorId" FROM "CoworkerRecord" x WHERE x."organizationId" = $1 AND x."jobId" = j."id" AND x."event" = ANY($3::text[]) ORDER BY x."seq" LIMIT 1) r ON true
+    `SELECT j."id", j."userId", j."checkId", r."event", r."actorId" FROM "CoworkerJob" j LEFT JOIN LATERAL (SELECT "event","actorId" FROM "CoworkerRecord" x WHERE x."organizationId" = $1 AND x."jobId" = j."id" AND x."event" = ANY($3::text[]) ORDER BY x."event" = 'job-started', x."seq" LIMIT 1) r ON true
      WHERE j."organizationId" = $1 AND j."id" = ANY($2::text[])`, orgId, [...new Set(jobIds)], Object.keys(STARTS))
   return new Map(rows.map((r) => {
     const by = r.checkId ? 'check' : r.event ? STARTS[r.event]! : 'not-known'

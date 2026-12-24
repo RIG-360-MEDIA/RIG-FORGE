@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { cn } from '@/components/ui/cn'
 import { visible } from '@/lib/coworkers/visible'
 
-import { api, type Note } from './api'
+import { api, type Choices, type Note } from './api'
+import Books from './Books'
 import css from './coworkers.module.css'
 
 type Scope = Note['scope']
@@ -20,9 +21,10 @@ const day = (d: string): string => new Date(d).toLocaleDateString('en-IN', { day
 export const Plain = ({ text }: { text: string }) => <>{visible(text).map((p, i) => (p.mark ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</>
 
 /** Everything coworkers remember or know that this person may see, with the way to change or delete it. */
-export default function Knows({ projects }: { projects: Array<{ id: string; name: string }> }) {
+export default function Knows({ projects, models, start, first }: { projects: Array<{ id: string; name: string }>; models: Choices['models']; /** Opened by the bell. */ start?: string; first?: string }) {
   const [data, setData] = useState<Data | null>(null)
   const [tab, setTab] = useState<Scope>('me')
+  const [books, setBooks] = useState(start === 'books')
   const [edit, setEdit] = useState<{ topic: string; text: string; projectId: string; old: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -51,9 +53,11 @@ export default function Knows({ projects }: { projects: Array<{ id: string; name
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Whose notes">
         {TABS.map(([id, name]) => {
           const asks = data?.notes.filter((n) => n.scope === id && n.status === 'proposed').length ?? 0
-          return <button key={id} type="button" aria-pressed={tab === id} className={cn(css.pill, tab === id && css.solid)} onClick={() => { setTab(id); setEdit(null); setError(null) }}>{name}{asks > 0 && <span aria-label={`${asks} to check`}>{asks}</span>}</button>
+          return <button key={id} type="button" aria-pressed={!books && tab === id} className={cn(css.pill, !books && tab === id && css.solid)} onClick={() => { setBooks(false); setTab(id); setEdit(null); setError(null) }}>{name}{asks > 0 && <span aria-label={`${asks} to check`}>{asks}</span>}</button>
         })}
+        <button type="button" aria-pressed={books} className={cn(css.pill, books && css.solid)} onClick={() => setBooks(true)}>Documents</button>
       </div>
+      {books ? <Books models={models} isAdmin={data?.isAdmin ?? false} first={first} /> : <>
       <p className="mt-3 text-sm text-[color:var(--soft)]">{about[2]}</p>
       {tab === 'me' && data && (
         <label className="mt-3 flex items-center gap-3 text-sm"><input type="checkbox" role="switch" className={css.switch} checked={data.memoryOn} disabled={busy} onChange={(e) => void act(() => api('notes/memory', { on: e.target.checked }))} />Let coworkers remember things about me</label>
@@ -88,6 +92,7 @@ export default function Knows({ projects }: { projects: Array<{ id: string; name
         ))}
       </ul>
       {data && list.length === 0 && !edit && <p className="mt-4 text-[color:var(--soft)]">Nothing here yet.</p>}
+      </>}
     </div>
   )
 }

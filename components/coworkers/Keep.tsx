@@ -35,9 +35,12 @@ export default function Keep({ jobId = '' }: { jobId?: string }) {
     setDraft(next); setGo(null); setSaid(null)
     void run(async () => setGo((await ask<{ go: WouldGo }>('keep', { what: 'try', times: next })).go))
   }
+  const holds = <Holds holds={data.holds} admin={data.admin} jobId={jobId} onChanged={load} />
   const save = () => void run(async () => { await ask('keep', { what: 'set', times, seen: go }); setDraft(null); setGo(null); setSaid('From now on it is kept this way. What is too old goes in the next hours.') })
   return (
     <>
+      {/* Opened from a talk: that talk is what the person came for. */}
+      {jobId && <div className="mb-9">{holds}</div>}
       <Quiet>What is older than this is deleted for good, a little every hour. A job that still runs, and what is kept on purpose, stays.</Quiet>
       <ul className="mt-2">
         {PARTS.map((p) => {
@@ -60,7 +63,7 @@ export default function Keep({ jobId = '' }: { jobId?: string }) {
       )}
       {said && <p role="status" className="mt-4 text-sm">{said}</p>}
       <Problem words={failed} />
-      <Holds holds={data.holds} admin={data.admin} jobId={jobId} onChanged={load} />
+      {!jobId && holds}
     </>
   )
 }

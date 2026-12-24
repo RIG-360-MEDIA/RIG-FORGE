@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { Query } from './db'
+import { FORGOT } from './memory-forget'
 import { cutOff } from './person-leaves'
 import { appendRecord } from './record'
 import { endSignIns } from './sign-in'
@@ -32,9 +33,12 @@ export async function applyAgain(q: Query, l: { org: string; kind: string; ref: 
     }
     case 'file': return some(await q(`DELETE FROM "CoworkerFile" WHERE "organizationId" = $1 AND "id" = $2 RETURNING 1 AS x`, org, ref))
     case 'note': {
-      if ((await q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, org, ref)).length === 0) return 'nothing'
-      await o.forget?.(q, org, ref, o.now)
-      await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, org, ref)
+      // Only what the person had forgotten is looked for in the talks too. An old version may have been tidied up by itself.
+      const forgotten = ref.startsWith(FORGOT)
+      const id = forgotten ? ref.slice(FORGOT.length) : ref
+      if ((await q(`SELECT 1 AS x FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, org, id)).length === 0) return 'nothing'
+      if (forgotten) await o.forget?.(q, org, id, o.now)
+      await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, org, id)
       return 'done'
     }
     case 'schedule': return some(await q(`DELETE FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2 RETURNING 1 AS x`, org, ref))

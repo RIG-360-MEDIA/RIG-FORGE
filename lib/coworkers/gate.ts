@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
-import { closeAside } from './aside'
+import { closeAside } from './card-aside'
 import { leftOpen, mayHaveOpen } from './left-open'
 import { ownWords } from './own-words'
 import { actionHash, canonicalJson, sha256Hex } from './canonical'
@@ -24,7 +24,7 @@ import { LOOK_AFTER_MS, newsText } from './look-back'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import { cleanWithModel, type AskAside } from './planted-check'
 import { appendRecord, cutText } from './record'
-import { lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
+import { houseWords, lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
 import { asTypedWords } from './typed-words'
@@ -118,6 +118,8 @@ export interface ActionRow {
   /** The card was set aside; `asideTold`: the coworker has heard how it ended. */
   asideAt?: Date | null
   asideTold?: Date | null
+  /** Words were taken out because the person had them forgotten: it is known by its step alone. */
+  wipedAt?: Date | null
   id: string
   organizationId: string
   jobId: string
@@ -162,7 +164,7 @@ const REQUEST_STATES = ['planning', 'working']
 const EXECUTE_STATES = ['queued', 'planning', 'working', 'waiting']
 
 const hasEffect = (r: Risk): boolean => r === 'C' || r === 'S' || r === 'X'
-const knownHash = (v: string): string => sha256Hex(`known.${v.trim()}`)
+export const knownHash = (v: string): string => sha256Hex(`known.${v.trim()}`)
 
 export class Gate {
   private readonly now: () => number
@@ -240,7 +242,8 @@ export class Gate {
       const [a] = await q<ActionRow>(`SELECT a.* FROM "CoworkerAction" a ${mine}`, ...who)
       if (a && !hasEffect(a.risk)) return inTalk(a)
       // An older row without it is compared further on, by its checked details.
-      if (a) return !a.asked ? null : a.asked === askedHash(req.tool, req.action, req.args) ? inTalk(a) : refusal(a.id, 'request-key-reused', 'That step id was already used for something else.')
+      // Words taken out because the person had them forgotten: its details no longer add up, it is known by its step.
+      if (a) return a.wipedAt ? inTalk(a) : !a.asked ? null : a.asked === askedHash(req.tool, req.action, req.args) ? inTalk(a) : refusal(a.id, 'request-key-reused', 'That step id was already used for something else.')
       const [r] = await q<{ why: string; message: string }>(`SELECT a."why", a."message" FROM "CoworkerRefused" a ${mine}`, ...who)
       return r ? refusal(null, r.why, r.message) : null
     })
@@ -269,7 +272,8 @@ export class Gate {
     const look = (key: string, a: typeof ask): ReturnType<typeof second.ask> => second.ask(c, `${key}:${req.requestKey}`, a, req.signal).catch(() => ({ ok: false as const, why: 'model-failed' as const, message: '' }))
     const said = await look('fits', ask)
     const again = lookAgain(said, ask)
-    return { noted, looked: readLook(again ? await look('fits2', again) : said, whole) }
+    const looked = readLook(again ? await look('fits2', again) : said, whole)
+    return { noted, looked: await this.cfg.db.tx((q) => houseWords(q, c.orgId, args, looked)) }
   }
 
   /** A check that fails never stops the work, and never goes unsaid. */
@@ -305,7 +309,7 @@ export class Gate {
       `SELECT * FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3`, c.orgId, c.jobId, req.requestKey,
     )
     if (seen) {
-      if (seen.hash !== hash && hasEffect(seen.risk)) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
+      if (seen.hash !== hash && !seen.wipedAt && hasEffect(seen.risk)) return { answer: refusal(seen.id, 'request-key-reused', 'That step id was already used for something else.') }
       return { answer: inTalk(seen) }
     }
     const stopped = await this.blockedState(q, job, req.tool, now, REQUEST_STATES)

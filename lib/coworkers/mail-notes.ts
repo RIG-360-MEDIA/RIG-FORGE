@@ -198,8 +198,8 @@ export class MailNotes {
     const empty = said === '' && below < 0 && ids.length === 0 && left.length === 0
     await this.cfg.db.tx(async (q) => {
       if (!(await this.keep(q, who, note, { id: mailId, at: mail.at, from }, 'taken', null, now))) return
-      // In this same step, so that a crash leaves either both or nothing.
-      const r: SayResult = empty ? { ok: false, why: 'empty' } : await say({ tx: (fn) => fn(q) }, who, note.jobId, text, now, ids)
+      // In this same step, so that a crash leaves either both or nothing. An email was not typed in Forge: nothing is remembered from it without a yes.
+      const r: SayResult = empty ? { ok: false, why: 'empty' } : await say({ tx: (fn) => fn(q) }, who, note.jobId, text, now, ids, [], null, [{ from: 0, to: text.length, how: 'pasted' }])
       if (!r.ok) {
         if (r.why === 'files-not-found') throw new Error('the files of an answer by email could not be joined to the job')
         await q(`UPDATE "CoworkerMailAnswer" SET "state" = 'refused', "why" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "mailId" = $3`, who.orgId, who.userId, mailId, r.why)

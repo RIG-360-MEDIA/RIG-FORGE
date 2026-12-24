@@ -36,6 +36,42 @@ test('every second week, counted from the week it began in, over a new year too'
   assert.equal(ruleSchema.safeParse({ every: 'happening' }).success, false, 'a coworker cannot set this')
 })
 
+test('every third month, the second Tuesday, the last working day: over the end of a year and in short months', () => {
+  const run = (r: Rule, after: string, many: number): string[] => { const out: string[] = []; for (let at = after; out.length < many;) { const t = next(r, at)!; out.push(t.slice(0, 10)); at = t.replace(' ', 'T') } return out }
+  const T_ = { every: 'month', time: '09:00' } as const
+  assert.deepEqual(run({ ...T_, date: 31, months: 3, from: '2026-11-30' }, '2026-12-01T00:00', 5), ['2027-02-28', '2027-05-31', '2027-08-31', '2027-11-30', '2028-02-29'])
+  assert.deepEqual(run({ ...T_, date: 1, months: 12, from: '2026-04-01' }, '2026-12-22T00:00', 2), ['2027-04-01', '2028-04-01'])
+  assert.deepEqual(run({ ...T_, date: 5, months: 5, from: '2027-01-05' }, '2026-10-06T00:00', 3), ['2027-01-05', '2027-06-05', '2027-11-05'], 'counted from a month that is still to come')
+  assert.deepEqual(run({ ...T_, nth: 'last', day: 'working' }, '2026-12-22T00:00', 6), ['2026-12-31', '2027-01-29', '2027-02-26', '2027-03-31', '2027-04-30', '2027-05-31'])
+  assert.deepEqual(run({ ...T_, nth: 1, day: 'working' }, '2026-12-22T00:00', 3), ['2027-01-01', '2027-02-01', '2027-03-01'])
+  assert.deepEqual(run({ ...T_, nth: 3, day: 'working' }, '2027-04-30T10:00', 2), ['2027-05-05', '2027-06-03'], 'a weekend in between is not counted')
+  assert.deepEqual(run({ ...T_, nth: 2, day: 2 }, '2026-12-22T00:00', 3), ['2027-01-12', '2027-02-09', '2027-03-09'])
+  assert.deepEqual(run({ ...T_, nth: 'last', day: 7 }, '2027-01-31T08:00', 3), ['2027-01-31', '2027-02-28', '2027-03-28'])
+  assert.deepEqual(run({ ...T_, nth: 4, day: 5, months: 6, from: '2026-12-25' }, '2026-12-25T09:00', 2), ['2027-06-25', '2027-12-24'])
+  assert.equal(next({ every: 'month', time: '01:00', nth: 1, day: 5 }, '2026-12-31T23:59'), '2027-01-01 01:00', 'early in the morning in India it is the day before in London')
+  // The same thing worked out the slow way, for ten years.
+  for (const day of [1, 2, 3, 4, 5, 6, 7] as const) for (const nth of [1, 2, 3, 4, 'last'] as const) {
+    let at = '2026-12-31T23:00'
+    for (let m = 0; m < 120; m++) {
+      const [y, mo] = [2027 + Math.floor(m / 12), m % 12]
+      const all = Array.from({ length: new Date(Date.UTC(y, mo + 1, 0)).getUTCDate() }, (_, i) => new Date(Date.UTC(y, mo, i + 1))).filter((d) => ((d.getUTCDay() + 6) % 7) + 1 === day)
+      const got = next({ ...T_, nth, day }, at)!
+      assert.equal(got.slice(0, 10), (nth === 'last' ? all.at(-1) : all[nth - 1])!.toISOString().slice(0, 10), `${nth} ${day}`)
+      at = got.replace(' ', 'T')
+    }
+  }
+})
+
+test('the new times read well, and halves of them are refused', () => {
+  const words: Array<[Rule, string]> = [
+    [{ every: 'month', nth: 2, day: 2, time: '09:00' }, 'On the second Tuesday of every month at 9 am'], [{ every: 'month', nth: 'last', day: 'working', time: '17:00' }, 'On the last working day (Monday to Friday) of every month at 5 pm'],
+    [{ every: 'month', date: 5, months: 3, from: '2027-01-05', time: '09:00' }, 'On day 5, every 3 months at 9 am, counted from January'], [{ every: 'month', date: 1, months: 12, from: '2026-04-01', time: '09:00' }, 'On day 1 of April, every year at 9 am'],
+    [{ every: 'month', date: 31, time: '09:00' }, 'On day 31 of every month at 9 am'],
+  ]
+  for (const [r, want] of words) { assert.equal(ruleInWords(r), want); assert.ok(ruleSchema.safeParse(r).success) }
+  for (const bad of [{}, { nth: 2 }, { day: 2 }, { date: 5, nth: 2, day: 2 }, { date: 5, day: 2 }, { nth: 5, day: 1 }, { nth: 1, day: 0 }, { nth: 1, day: 'holiday' }, { date: 5, months: 3 }, { date: 5, from: '2027-01-05' }, { date: 5, months: 1, from: '2027-01-05' }, { date: 5, months: 13, from: '2027-01-05' }]) assert.equal(ruleSchema.safeParse({ every: 'month', time: '09:00', ...bad }).success, false, JSON.stringify(bad))
+})
+
 test('for four years of days: always later, always the right clock time and weekday, never one skipped', () => {
   const rule: Rule = { every: 'week', days: [1, 3, 5], time: '09:30' }
   let at = new Date('2026-12-22T00:00:00+05:30')

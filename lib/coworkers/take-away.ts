@@ -66,6 +66,7 @@ export async function takeSteps(q: Query, orgId: string, root: string, now: Date
   for (const [name, r] of here(o.tables, (x) => x.steps !== undefined)) {
     await (r.steps === 'blank' ? q(`UPDATE ${quoted(name)} SET ${r.blanks!} WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[])`, orgId, ids) : q(`DELETE FROM ${quoted(name)} WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[])`, orgId, ids))
   }
+  await q(`UPDATE "CoworkerMessage" SET "extra" = NULL WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND "extra" IS NOT NULL`, orgId, ids)
   // The day it last changed stays as it was: it says how old the talk is.
   await q(`UPDATE "CoworkerJob" SET "stepsGoneAt" = COALESCE("stepsGoneAt", $3::timestamptz), "remembered" = NULL, "brought" = NULL, "shownBy" = NULL WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, orgId, ids, now.toISOString())
   return true

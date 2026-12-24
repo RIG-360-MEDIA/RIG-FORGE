@@ -17,18 +17,18 @@ const ALLOWED: Record<string, readonly string[]> = {
   'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-google-kit.ts': ['zod'], 'tools-mail-read.ts': ['zod'], 'tools-mail-sort.ts': ['zod'], 'tools-day.ts': ['zod'], 'tools-when.ts': ['zod'], 'tools-mail-watch.ts': ['zod'], 'mail-starts.ts': ['node:crypto'], 'mail-notes.ts': ['node:crypto'], 'reply-watch.ts': ['node:crypto'], 'tools-mail-write.ts': ['zod'],
   // Gmail's client comes in from google.ts: here only its types. Emails are taken apart and built in plain code.
   'google-mail.ts': ['zod'], 'mail-text.ts': ['htmlparser2'], 'mail-raw.ts': ['node:crypto'],
-  'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
+  'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'memory-forget.ts': ['node:crypto'], 'memory-trace.ts': ['node:crypto'], 'memory-when.ts': ['node:crypto'], 'memory-learn.ts': ['node:crypto', 'zod'], 'memory-habit.ts': ['node:crypto'], 'memory-week.ts': ['node:crypto'], 'memory-no.ts': ['node:crypto'], 'memory-again.ts': ['node:crypto'], 'memory-typed.ts': ['zod'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
   'undo.ts': ['node:crypto'], 'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Work that goes on by itself, and cards: made-up ids and checked details only.
-  'again.ts': ['node:crypto'], 'reminders.ts': ['node:crypto'], 'standing-round.ts': ['node:crypto'], 'library-learn.ts': ['node:crypto'], 'tools-library.ts': ['zod'], 'board.ts': ['node:crypto', 'zod'], 'skill-news.ts': ['node:crypto'], 'skill-pack.ts': ['jszip'], 'tools-board.ts': ['zod'], 'skill-files.ts': ['node:crypto'], 'skill-trial.ts': ['node:crypto'], 'remind-from.ts': ['zod'], 'offers.ts': ['node:crypto'], 'offer-work.ts': ['zod'], 'standing-set.ts': ['zod'], 'tools-standing.ts': ['zod'],
-  'made-files.ts': ['zod'], 'computers.ts': ['zod'], 'pc-back.ts': ['zod'], 'tools-undo.ts': ['zod'], 'tools-window.ts': ['zod'], 'tools-meeting.ts': ['zod'], 'voice-store.ts': ['node:crypto'], 'recordings.ts': ['node:crypto'], 'tools-computers.ts': ['zod'], 'right-when.ts': ['zod'], 'tools-tables.ts': ['zod'], 'table-store.ts': ['node:crypto'],
+  'again.ts': ['node:crypto'], 'aside.ts': ['node:crypto'], 'card-aside.ts': ['node:crypto', 'zod'], 'reminders.ts': ['node:crypto'], 'standing-round.ts': ['node:crypto'], 'library-learn.ts': ['node:crypto'], 'tools-library.ts': ['zod'], 'board.ts': ['node:crypto', 'zod'], 'skill-news.ts': ['node:crypto'], 'skill-pack.ts': ['jszip'], 'tools-board.ts': ['zod'], 'skill-files.ts': ['node:crypto'], 'skill-trial.ts': ['node:crypto'], 'remind-from.ts': ['zod'], 'offers.ts': ['node:crypto'], 'offer-work.ts': ['zod'], 'standing-set.ts': ['zod'], 'tools-standing.ts': ['zod'],
+  'made-files.ts': ['zod'], 'computers.ts': ['zod'], 'pc-back.ts': ['zod'], 'tools-undo.ts': ['zod'], 'tools-window.ts': ['zod'], 'tools-meeting.ts': ['zod'], 'voice-store.ts': ['node:crypto'], 'recordings.ts': ['node:crypto'], 'tools-computers.ts': ['zod'], 'right-when.ts': ['zod'], 'tools-tables.ts': ['zod'], 'table-store.ts': ['node:crypto'], 'said-settings.ts': ['zod'], 'step-seen.ts': ['zod'], 'meeting-notes.ts': ['zod'], 'dictation.ts': ['node:crypto'], 'dictation-run.ts': ['node:crypto'],
   // What an admin asked to be checked: the wish, the worker's side of it, and the one tool that tries a connection.
   'checks.ts': ['node:crypto'], 'check-run.ts': ['node:crypto'], 'tools-check.ts': ['zod'],
   // Signing in to a tool server: the rules, the page's side, and the worker's side that goes out by the checked way. Keys are locked with Forge's own lock.
   'oauth.ts': ['zod'], 'sign-in.ts': ['node:crypto', '@/lib/secret-box'], 'sign-in-run.ts': ['node:crypto', '@/lib/secret-box'],
   // Starts one program only: the locked-down document box.
-  'office.ts': ['node:child_process'], 'tools-change.ts': ['zod'], 'tools-unpack.ts': ['zod'], 'tools-remarks.ts': ['zod'], 'doc-parts.ts': ['zod'], 'file-kinds.ts': ['node:zlib'], 'library-words.ts': ['node:crypto'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'web-find.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
+  'office.ts': ['node:child_process'], 'tools-change.ts': ['zod'], 'tools-unpack.ts': ['zod'], 'tools-remarks.ts': ['zod'], 'doc-parts.ts': ['zod'], 'file-kinds.ts': ['node:zlib'], 'library-words.ts': ['node:crypto'], 'answer-back.ts': ['node:crypto'], 'record-ask.ts': ['zod'], 'rule-ask.ts': ['zod'], 'rules.ts': ['node:crypto'], 'chat.ts': ['node:crypto'], 'tools-browser.ts': ['zod'], 'tools-web.ts': ['zod'], 'web-check.ts': ['zod'], 'web-ask.ts': ['zod'], 'web-sums.ts': ['zod'], 'web-find.ts': ['zod'], 'tools-review.ts': ['zod'], 'watches.ts': ['node:crypto', 'zod'], 'tools-watch.ts': ['zod'], 'tools-apps.ts': ['zod'], 'page-text.ts': ['htmlparser2'],
   'approvals.ts': ['node:crypto'], 'canonical.ts': ['node:crypto'], 'desk.ts': ['node:crypto'], 'edit-card.ts': ['node:crypto'], 'gate.ts': ['node:crypto'], 'runner.ts': ['node:crypto'],
   'ticket.ts': ['node:crypto', 'zod'], 'team.ts': ['node:crypto', 'zod'], 'team-talk.ts': ['zod'], 'tools.ts': ['zod'], 'model-client.ts': ['zod'], 'model-settings.ts': ['zod'], 'model-hours.ts': ['zod'], 'model-admin.ts': ['node:crypto', '@/lib/secret-box'], 'model-change.ts': ['node:crypto'], 'money-page.ts': ['node:crypto'], 'compare.ts': ['node:crypto'], 'model-look.ts': ['@/lib/secret-box'], 'model-keys.ts': ['@/lib/secret-box'], 'model-exams.ts': ['node:crypto', 'zod'], 'service-list.ts': ['zod'], 'wire-claude.ts': ['zod'], 'wire-gemini.ts': ['zod'], 'wire-responses.ts': ['zod'], 'gives.ts': ['zod'], 'mcp.ts': ['zod'], 'model-door.ts': ['node:crypto', 'zod'],
   'passkeys.ts': ['node:crypto', '@simplewebauthn/server'],
@@ -45,7 +45,7 @@ const ALLOWED: Record<string, readonly string[]> = {
 }
 /** Names that reach the world, run code from text, or read settings. */
 const REACH = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'eval', 'Function', 'require', 'process', 'globalThis', 'global'])
-const REACH_ALLOWED: Record<string, readonly string[]> = { 'web.ts': ['process'] }
+const REACH_ALLOWED: Record<string, readonly string[]> = { }
 
 interface Facts { values: string[]; types: string[]; reach: string[]; dynamic: boolean }
 function read(file: string): Facts {
@@ -114,6 +114,11 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
     for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-change', 'tools-unpack', 'tools-remarks', 'scans', 'tools-pc', 'forge', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'social', 'tools-social', 'assemble', 'worker-settings', 'keep-run', 'person-wipe', 'firm-files', 'firm-gone', 'house', 'restore', 'restore-again']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
+})
+
+test('a card can make a task in Forge only when a person presses: one route, and nothing else, may use that file', () => {
+  assert.deepEqual(files.filter((f) => local(f).includes('offer-task.ts')), [])
+  assert.deepEqual(facts.get('offer-task.ts')!.values, ['./forge', './offer-take'])
 })
 
 test('this test would notice: planted ways round are found', () => {

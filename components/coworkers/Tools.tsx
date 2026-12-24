@@ -4,10 +4,13 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
 import { PLATFORMS } from '@/lib/coworkers/platforms'
+import type { SignInView } from '@/lib/coworkers/sign-in'
 
-import { api, type AddedTool } from './api'
+import { api, type AddedTool, type Sent } from './api'
 import css from './coworkers.module.css'
 import { Plain } from './Knows'
+import ReadyTools, { type Ready } from './ReadyTools'
+import { ToolHealth, ToolSignIn } from './ToolLink'
 
 type Risk = AddedTool['actions'][number]['risk']
 const RISK: Array<[Risk, string]> = [['R', 'Only looks'], ['C', 'Changes things (asks first)'], ['S', 'Sends or orders (asks with fingerprint)'], ['X', 'Deletes (asks with fingerprint)']]
@@ -23,27 +26,41 @@ const formOf = (needs: string): Record<string, unknown> => {
   return { type: 'object', properties: Object.fromEntries(names.map((n) => [n.replace(/\?$/, ''), { type: 'string' }])), required: names.filter((n) => !n.endsWith('?')), additionalProperties: false }
 }
 
+const NOTES: Record<AddedTool['notes'][number]['what'], string> = { cleaned: 'Hidden letters were taken out of its words.', 'hidden-in-name': 'Left out: its name holds letters nobody can see.', 'hidden-in-detail': 'Left out: one of its details holds letters nobody can see.', 'name-not-usable': 'Left out: Forge cannot use its name.', 'form-not-usable': 'Left out: Forge cannot check what it asks for.' }
+
 /** Tools the company adds itself. Only admins see this. */
-export default function Tools() {
+export default function Tools({ said }: { said?: string }) {
   const [tools, setTools] = useState<AddedTool[] | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const load = useCallback(() => api<{ tools: AddedTool[] }>('tools').then((d) => setTools(d.tools)), [])
-  const looking = tools?.some((t) => t.status === 'checking') ?? false
+  const [ready, setReady] = useState<Ready[]>([])
+  const [signIns, setSignIns] = useState<Record<string, Sent<SignInView>>>({})
+  const [asked, setAsked] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    const [d, s] = await Promise.all([api<{ tools: AddedTool[]; ready: Ready[] }>('tools'), api<{ signIns: Record<string, Sent<SignInView>> }>('tools/sign-in')])
+    setTools(d.tools)
+    setReady(d.ready)
+    setSignIns(s.signIns)
+  }, [])
+  const looking = (tools?.some((t) => t.status === 'checking' || t.health.state === 'trying') ?? false) || Object.values(signIns).some((s) => ['getting-ready', 'ready', 'finishing'].includes(s.state))
   useEffect(() => { load().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.')) }, [load])
   useEffect(() => {
     if (!looking) return
     const timer = setInterval(() => { void load().catch(() => {}) }, 3000)
     return () => clearInterval(timer)
   }, [looking, load])
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setError(null)
-    await fn().catch((e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.'))
+    setAsked(null)
+    let ok = true
+    await fn().catch((e: unknown) => { ok = false; setError(e instanceof Error ? e.message : 'Something went wrong.') })
     await load().catch(() => {})
     setBusy(false)
+    return ok
   }
+  const tryAll = () => void act(async () => { const r = await api<{ asked: number; without: string[] }>('tools/change', { what: 'try-all' }); setAsked(`${r.asked === 1 ? 'One tool is' : `${r.asked} tools are`} being tested.${r.without.length > 0 ? ` No test chosen yet: ${r.without.join(', ')}.` : ''}`) })
   const add = (d: Draft) => act(async () => {
     const base = { kind: d.kind, name: d.name }
     if (d.kind === 'social') await api('tools', { ...base, secret: d.secret, platform: d.platform, account: d.account })
@@ -54,11 +71,12 @@ export default function Tools() {
     <label className={css.label}>{label}<input className={css.field} value={draft[key]} placeholder={hint} maxLength={500} {...more} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>
-      <h2 className="text-[1.6rem] font-medium tracking-tight">Tools</h2>
-      <p className="mt-2 text-sm text-[color:var(--soft)]">Add a tool and every coworker allowed to use added tools can find it straight away. Its key stays locked in Forge.</p>
+    <div>
+      <p className="text-sm text-[color:var(--soft)]">Add a tool and every coworker allowed to use added tools can find it straight away. Its key stays locked in Forge.</p>
+      {said && <p role="status" className="mt-3 text-sm">{said === 'yes' ? 'Signed in. Forge now looks at what this service can do.' : 'The sign-in did not work. Its tool below says why.'}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{error}</p>}
-      {!draft && <button type="button" className={cn(css.pill, css.solid, 'mt-5')} onClick={() => setDraft(EMPTY)}>Add a tool</button>}
+      {asked && <p role="status" className="mt-3 text-sm text-[color:var(--soft)]"><Plain text={asked} /></p>}
+      {!draft && <span className="mt-5 flex flex-wrap gap-2"><button type="button" className={cn(css.pill, css.solid)} onClick={() => setDraft(EMPTY)}>Add a tool</button>{(tools?.length ?? 0) > 1 && <button type="button" className={css.pill} disabled={busy} onClick={tryAll}>Test all of them</button>}</span>}
       {draft && (
         <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); void add(draft) }}>
           <label className={css.label}>Kind<select className={css.field} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as Draft['kind'] })}>{KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
@@ -88,9 +106,10 @@ export default function Tools() {
         </form>
       )}
       <ul className="mt-4 flex flex-col">
-        {tools?.map((t) => <Tool key={`${t.id}-${t.fingerprint}`} tool={t} busy={busy} change={(b) => void act(() => api('tools/change', { id: t.id, ...b }))} />)}
+        {tools?.map((t) => <Tool key={`${t.id}-${t.fingerprint}`} tool={t} busy={busy} change={(b) => void act(() => api('tools/change', { id: t.id, ...b }))} act={act} signIn={signIns[t.id]} />)}
       </ul>
       {tools?.length === 0 && !draft && <p className="mt-6 text-[color:var(--soft)]">No tools added yet.</p>}
+      {!draft && <ReadyTools ready={ready} busy={busy} onAdd={(id, secret) => act(() => api('tools', { kind: 'ready', ready: id, secret }))} />}
     </div>
   )
 }
@@ -99,7 +118,7 @@ function RiskPick({ label, value, writes, onPick }: { label: string; value: Risk
   return <label className={css.label}>{label}<select className={css.field} value={value} onChange={(e) => onPick(e.target.value as Risk)}>{RISK.filter(([r]) => !(writes && r === 'R')).map(([r, n]) => <option key={r} value={r}>{n}</option>)}</select></label>
 }
 
-function Tool({ tool: t, busy, change }: { tool: AddedTool; busy: boolean; change: (b: object) => void }) {
+function Tool({ tool: t, busy, change, act, signIn }: { tool: AddedTool; busy: boolean; change: (b: object) => void; act: (fn: () => Promise<unknown>) => Promise<boolean>; signIn: Sent<SignInView> | undefined }) {
   const was = (name: string) => t.actions.find((a) => a.name === name)
   const [picks, setPicks] = useState(() => Object.fromEntries((t.seen ?? []).map((a) => [a.name, { risk: was(a.name)?.risk ?? ('S' as Risk), on: was(a.name)?.on ?? false }])))
   const words = (name: string): string | null => { const a = was(name); return a && t.status === 'changed' && a.describe !== t.seen?.find((s) => s.name === name)?.describe ? a.describe : null }
@@ -112,7 +131,10 @@ function Tool({ tool: t, busy, change }: { tool: AddedTool; busy: boolean; chang
         </div>
         {(t.status === 'on' || t.status === 'off') && <input type="checkbox" role="switch" aria-label={`${t.name} on`} className={css.switch} checked={t.status === 'on'} disabled={busy} onChange={(e) => change({ what: e.target.checked ? 'on' : 'off' })} />}
       </div>
-      {t.status === 'review' && !t.seen && <p className="mt-2 text-sm">{t.statusReason === 'key-refused' ? 'It did not accept the key.' : t.statusReason === 'nothing-to-use' ? 'It has nothing Forge can use safely.' : 'It did not answer. Check the address.'}</p>}
+      {t.notes.length > 0 && <ul aria-label="What Forge noticed" className="mt-1 text-[13px] text-[color:var(--soft)]">{t.notes.map((n, i) => <li key={i} className="break-words"><Plain text={n.action} />: {NOTES[n.what]}</li>)}</ul>}
+      {!t.seen && t.status !== 'checking' && t.actions.length > 0 && <ToolHealth tool={t} busy={busy} change={change} />}
+      <ToolSignIn tool={t} view={signIn} busy={busy} onDone={(fn) => void act(fn)} />
+      {t.status === 'review' && !t.seen && t.statusReason !== 'sign-in-needed' && <p className="mt-2 text-sm">{t.statusReason === 'key-refused' ? 'It did not accept the key.' : t.statusReason === 'nothing-to-use' ? 'It has nothing Forge can use safely.' : 'It did not answer. Check the address.'}</p>}
       {t.seen && (
         <div className={cn(css.card, css.wide, 'mt-3 flex flex-col gap-4')}>
           <p className="text-[13px] text-[color:var(--soft)]">These are its own words. Turn on only what you need, and say how careful to be.</p>

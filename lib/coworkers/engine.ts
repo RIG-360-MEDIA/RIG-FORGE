@@ -55,6 +55,8 @@ export interface EngineInput {
   goal: string
   /** What Forge adds to it: ways of working, what is remembered, the files. */
   more?: string
+  /** The firm's own rules, fixed when the job began. Repeated after each result. */
+  firmRules?: string
   /** Files the person gave with it. */
   files?: readonly Thing[]
   /** Who wrote the goal. A helper's task comes from another coworker, and never has the weight of the person's own words. */
@@ -223,6 +225,7 @@ class Run {
   private toldTo = 0
   private toldFinding = false
   private toldScript = false
+  private toldAnswer = false
   /** Sent back once, word for word. After that the one who asked is told which value is not in its form. */
   private toldMisfit = false
   private pieces: string[] = []
@@ -366,7 +369,7 @@ class Run {
     // After a result only. What Forge or the person said last must stay the last word.
     const last = this.lines.at(-1)
     const result = last !== undefined && (last.step !== undefined || last.m.role === 'tool')
-    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker')] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.mayDraw() ? null : this.jobLeft)] : [])].filter(Boolean).join('\n\n')
+    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker', this.input.firmRules)] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.mayDraw() ? null : this.jobLeft)] : [])].filter(Boolean).join('\n\n')
   }
 
   /** Finds the limits in what the person wrote. The word list always looks; in a long message the model looks too. */
@@ -520,6 +523,7 @@ class Run {
     this.toldNowhere = false
     this.toldFinding = false
     this.toldScript = false
+    this.toldAnswer = false
     this.reads = 0
     this.longer = 0
     this.answer = ''
@@ -607,6 +611,12 @@ class Run {
       this.empty += 1
       if (this.empty > EMPTY_LIMIT) return this.stop(turn, 'empty-answers')
       reply('Write the answer for the person as ordinary text in the same message, and call this again.')
+      return null
+    }
+    // "I'll flag it before finishing" beside the call is no answer, and it would be all the person gets.
+    if (!giveUp && !stays && !this.toldAnswer && answer === beside && isPromise(beside)) {
+      this.toldAnswer = true
+      reply('That says what you are about to do, and the person would read only that. Write the answer itself, whole, as ordinary text in the same message, and call this again.')
       return null
     }
     return this.ending(turn, answer, { giveUp, notDone, values }, (words) => reply(words ?? 'Noted.'))

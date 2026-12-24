@@ -16,7 +16,7 @@ after(async () => { if (!skip) await l.t.close() })
 interface Opened { table: string; columns: string[]; rows: number; first: unknown[][] }
 interface Join extends Opened { matched: number; leftAlone: Array<{ row: number; key: string; near?: string }>; rightAlone: Array<{ row: number; key: string; near?: string }>; manyRight: Array<{ key: string; rows: number[] }>; usedTwice: Array<{ key: string; times: number }> }
 const BILL = 'Code,Item,Qty\n101,Cement OPC,100\n102,ईंट Brick,2000\n12 mm bar,Steel bar,3.5\n205,Paint,40\n101,Cement for plaster,20\n900,Glass,\n,No code,1\nTotal,,2164.5\n'
-const RATES = 'Item no,Item,Rate\n101,Cement,"Rs 380"\n102,Brick,8.55\n102,Brick first class,9.10\n205,Paint,310.335\n12mm-bar,Bar,61000\n777,Sand,1500\n'
+const RATES = 'Item no,Item,Rate\n101,Cement,"Rs 380"\n102,Brick,8.55\n102,Brick first class,9.10\n205,Paint,310.335\n12mm-bar,Bar,61000\n777,Sand,1500\nTotal,,62500\n'
 const open = async (job: string, file: string): Promise<string> => (await l.done<Opened[]>(asha, job, 'tables.open', { file, only: null }))[0]!.table
 const start = async (): Promise<{ job: string; bill: string; rates: string }> => {
   const job = await l.begin(asha, [await l.put(asha, 'Bill.csv', BILL), await l.put(asha, 'Our rates.csv', RATES)])
@@ -56,6 +56,8 @@ test('a column worked out exactly, chained; empty cells, words and a division by
   assert.match(await l.failed(asha, job, 'tables.column', { table: bill, name: 'x', first: 1, way: 'times', second: 2, round: null }), /one of the two must be a column/)
   // The total row of the file gets no figure of its own, so nothing is counted twice.
   const twice = await l.done<Opened>(asha, job, 'tables.column', { table: bill, name: 'Twice', first: 'Qty', way: 'times', second: 2, round: null })
+  const total = await l.done<{ rows: unknown[][] }>(asha, job, 'tables.find', { table: twice.table, where: [{ column: 'Code', is: 'equals', value: 'Total' }], columns: [], sort: null, from: 0 })
+  assert.deepEqual([total.rows.length, total.rows[0]!.at(-1)], [1, null])
   assert.equal((await l.done<{ sums: Array<{ sum: number }> }>(asha, job, 'tables.sum', { table: twice.table, columns: ['Twice'], where: [], by: null })).sums[0]!.sum, 4329)
 })
 

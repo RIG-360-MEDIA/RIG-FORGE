@@ -7,8 +7,8 @@ export const dynamic = 'force-dynamic'
 
 /** The person's answer to a coworker's question. It allows nothing by itself. */
 export const POST = route(async (c, b) => {
-  const r = await c.approvals.answer(c.who.orgId, c.who.userId, b.id, b.answers)
+  const r = await c.approvals.answer(c.who.orgId, c.who.userId, b.id, b.answers, b.hash)
   if (!r.ok) return refused(r.why)
   await wakeAfterAnswer(c.db, c.who.orgId, b.id)
   return { answered: true }
-}, z.object({ id: z.string().max(200), answers: z.array(z.string().max(2000)).min(1).max(3) }).strict())
+}, z.object({ id: z.string().max(200), hash: z.string().max(200), answers: z.array(z.string().max(2000)).min(1).max(4) }).strict())
