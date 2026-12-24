@@ -210,6 +210,151 @@ test('parts of a page from the same and another site can be read, filled and pre
   assert.equal(portal.changes.length, 0, JSON.stringify(portal.changes))
 })
 
+test('lists that hang on each other: State, District, Taluka, chosen one by one, then the form; nothing typed gets out', { timeout: 150_000 }, async () => {
+  const w = worker()
+  const list = (name: string, next: string, options: string): string => `<label>${name} <select name=${name} ${next ? `onchange="fetch('/${next}?of='+encodeURIComponent(value)).then(r=>r.text()).then(h=>{document.getElementsByName('${next}')[0].innerHTML='<option value=\'\'>-</option>'+h})"` : ''}><option value="">-</option>${options}</select></label>`
+  portal.setPage('/District', '<option>Pune</option><option>Nagpur</option>')
+  portal.setPage('/Taluka', '<option>Haveli</option><option>Mulshi</option>')
+  portal.setPage('/place', `<form method=post action="/save?via=place"><label>Phone <input name=phone></label>${list('State', 'District', '<option>Goa</option><option>Maharashtra</option>')}${list('District', 'Taluka', '')}${list('Taluka', '', '')}<label>Digit <select name=digit><option value="">-</option><option>9</option><option>2026</option></select></label><button>Hand in</button></form>`)
+  portal.changes.length = 0; portal.reads.length = 0
+  await w.open('/place')
+  assert.match((await w.go('choose', { page: w.now().page, field: 'State', value: 'Maharashtra' })).text, /District = "" choices: Pune \/ Nagpur/)
+  assert.match((await w.go('choose', { page: w.now().page, field: 'District', value: 'Pune' })).text, /Taluka = "" choices: Haveli \/ Mulshi/)
+  assert.deepEqual(portal.reads.filter((r) => r.includes('of=')), ['/District?of=Maharashtra', '/Taluka?of=Pune'])
+  // Digit by digit a phone number would get out this way. A year may go.
+  const why = async (field: string, value: string): Promise<string | undefined> => ((await w.raw('choose', { page: w.now().page, field, value })).result as { why?: string }).why
+  assert.equal(await why('Digit', '9'), 'entry-needs-a-yes')
+  assert.equal(await why('Digit', '2026'), undefined)
+  await w.go('look')
+  assert.equal(await why('Phone', 'Pune'), 'not-a-list')
+  portal.reads.length = 0
+  await w.type({ Phone: '98200 12345', Taluka: 'Haveli' })
+  assert.equal(await why('State', 'Goa'), 'typed-text-waiting', 'once something is typed the page is shut')
+  assert.deepEqual([portal.reads, portal.changes], [[], []])
+  const n = (name: string): number => Number(new RegExp(`\\[(\\d+)(?: button| choice)?\\] ${name}`).exec(w.now().text)![1])
+  const card = (await w.raw('ready', { page: w.now().page, n: n('Hand in'), name: 'Hand in' })).result as Card
+  assert.deepEqual(card.values, { Phone: '98200 12345', State: 'Maharashtra', District: 'Pune', Taluka: 'Haveli', Digit: '2026' })
+  await w.send(card)
+  assert.equal(portal.changes.length, 1)
+})
+
+test('a list the site wants to be sent: stopped, shown on a card, and only this choice goes out after the yes', { timeout: 150_000 }, async () => {
+  const w = worker()
+  portal.setPage('/post-place', '<form method=post action="/save?via=state&to=/next-place"><label>Firm <input name=firm></label><label>State <select name=state onchange="this.form.submit()"><option value="">-</option><option>Goa</option><option>Kerala</option></select></label></form>')
+  portal.setPage('/next-place', '<p>Now choose the district</p>')
+  const n = (): number => Number(/\[(\d+) choice\] State/.exec(w.now().text)![1])
+  portal.changes.length = 0
+  await w.open('/post-place')
+  const chosen = await w.go('choose', { page: w.now().page, field: 'State', value: 'Goa' }) as unknown as { stopped?: { list: boolean; button: string } }
+  assert.deepEqual([chosen.stopped?.list, chosen.stopped?.button, portal.changes.length], [true, 'State', 0])
+  const card = (await w.raw('ready', { page: w.now().page, n: n(), name: 'State' })).result as Card & { list: boolean }
+  assert.deepEqual([card.list, card.button, card.values, portal.changes.length], [true, 'State', { State: 'Goa' }, 0])
+  await w.send(card)
+  assert.deepEqual(portal.changes.map((c) => c.body), ['firm=&state=Goa'])
+  assert.match((await w.go('look')).text, /Now choose the district/)
+  // With typed words on the page it is the same way, and the card shows them too.
+  portal.changes.length = 0
+  await w.open('/post-place')
+  const typed = await w.type({ Firm: 'Rao', State: 'Kerala' }) as unknown as { list?: { n: number; name: string } }
+  assert.deepEqual([typed.list?.name, portal.changes.length], ['State', 0])
+  const both = (await w.raw('ready', { page: w.now().page, n: typed.list!.n, name: 'State' })).result as Card
+  assert.deepEqual(both.values, { Firm: 'Rao', State: 'Kerala' })
+  await w.send(both)
+  assert.deepEqual(portal.changes.map((c) => c.body), ['firm=Rao&state=Kerala'])
+})
+
+test('lists the site draws itself, and a date box that only opens a calendar: chosen by pressing, and all of it on the card', { timeout: 240_000 }, async () => {
+  const w = worker()
+  portal.setPage('/drawn', `<style>.b{border:1px solid;width:220px;height:24px;cursor:pointer}.day{cursor:pointer;width:30px;height:24px}</style>
+<form method=post action="/save?via=drawn"><label>Firm <input name=firm></label>
+<p><span id=l1>State</span><div class=b id=a role=combobox tabindex=0 aria-labelledby=l1 onmousedown="open_(this,['Goa','Kerala'])">Select state</div></p>
+<div><div>Bank</div><div class=b id=b aria-haspopup=listbox tabindex=0>Choose</div></div>
+<div><div>Colour</div><div class=b id=c>Pick one</div></div>
+<label>Closing date <input name=closing id=closing class=datepicker readonly></label><label>Total <input name=total readonly value=100></label><button>Hand in</button></form><div id=pop></div><div id=cal></div>
+<script>const M=['January','February','March','April','May','June','July','August','September','October','November','December']
+function open_(box,all){const u=document.createElement('ul');for(const x of all){const l=document.createElement('li');l.textContent=x;l.style.cursor='pointer';l.addEventListener('click',()=>{box.textContent=x;pop.innerHTML=''});u.append(l)}pop.innerHTML='';pop.append(u)}
+b.addEventListener('click',()=>open_(b,['North Bank','South Bank']));c.addEventListener('click',()=>open_(c,['Red','Blue']))
+let y=2026,m=11;function draw(){const first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate(),before=new Date(y,m,0).getDate();let h='<table><tr><th class=prev>&lsaquo;<th colspan=5>'+M[m]+' '+y+'<th class=next>&rsaquo;<tr><th>Su<th>Mo<th>Tu<th>We<th>Th<th>Fr<th>Sa<tr>';for(let i=0;i<42;i++){const d=i-first+1;if(i&&i%7===0)h+='<tr>';h+='<td class="day'+(d<1||d>n?' old':'')+'">'+(d<1?before+d:d>n?d-n:d)}cal.innerHTML=h+'</table>'
+cal.querySelector('.prev').onclick=()=>{m--;if(m<0){m=11;y--}draw()};cal.querySelector('.next').onclick=()=>{m++;if(m>11){m=0;y++}draw()}
+for(const t of cal.querySelectorAll('td:not(.old)'))t.addEventListener('click',()=>{closing.value=String(t.textContent).padStart(2,'0')+'/'+String(m+1).padStart(2,'0')+'/'+y;cal.innerHTML=''})}
+closing.addEventListener('click',draw)</script>`)
+  portal.changes.length = 0
+  const p = await w.open('/drawn')
+  assert.match(p.text, /button\] State: Select state/)
+  assert.match(p.text, /button\] Bank: Choose/)
+  assert.match(p.text, /Closing date = "" \(opens a calendar\)/)
+  assert.match(p.text, /Total = "100" \(cannot be changed\)/)
+  await w.press('State: Select state'); await w.press('Kerala')
+  await w.press('Bank: Choose'); await w.press('South Bank')
+  await w.press('Pick one')
+  assert.match((await w.press('Blue')).text, /button\] Blue/)
+  const typed = await w.type({ Firm: 'Rao', 'Closing date': '15 March 2027' }) as unknown as { wrong: string[] }
+  assert.deepEqual(typed.wrong, [])
+  assert.match((await w.go('look')).text, /Closing date = "15\/03\/2027"/)
+  const card = await w.ready('Hand in')
+  assert.deepEqual(card.values, { Firm: 'Rao', 'Closing date': '15/03/2027', Total: '100', State: 'Kerala', Bank: 'South Bank' })
+  assert.equal(portal.changes.length, 0)
+  await w.send(card)
+  assert.deepEqual(portal.changes.map((c) => c.body), ['firm=Rao&closing=15%2F03%2F2027&total=100'])
+  // A date that is none is said so; a box that is only fixed stays as it is.
+  await w.open('/drawn')
+  await assert.rejects(w.type({ 'Closing date': 'soon' }), /write-the-date-like/)
+  await assert.rejects(w.type({ Total: '5' }), /field-cannot-change/)
+})
+
+test('Enter in a search field, Esc for a box over the page, a list that grows on scrolling, and waiting for a word', { timeout: 200_000 }, async () => {
+  const w = worker()
+  portal.setPage('/quick', '<form action="/found" onsubmit="if(!event.submitter&&!q.value)return false"><label>Find <input type=search name=q id=q></label></form><div id=over role=dialog style="position:fixed;inset:0;background:#fff">Our news of today</div><script>addEventListener("keydown",(e)=>{if(e.key==="Escape")over.remove()})</script>')
+  portal.setPage('/found', '<p>Three bridges found</p>')
+  portal.reads.length = 0; portal.changes.length = 0
+  const p = await w.open('/quick')
+  assert.match(p.text, /Our news of today/)
+  assert.doesNotMatch((await w.go('escape', { page: w.now().page })).text, /Our news of today/)
+  const n = Number(/\[(\d+) field\] Find/.exec(w.now().text)![1])
+  const found = await w.go('search', { page: w.now().page, values: { Find: 'bridge' }, n, name: 'Find' })
+  assert.match(found.text, /Three bridges found/)
+  assert.deepEqual(portal.reads.filter((r) => r.startsWith('/found')), ['/found?q=bridge'])
+  portal.setPage('/more', '<p>Row 21</p>')
+  portal.setPage('/grows', '<h1>All works</h1><div id=all></div><script>let n=0,busy=false;const add=()=>{for(let i=0;i<40;i++)all.insertAdjacentHTML("beforeend","<p>Work number "+(++n)+" of the town council</p>")};add();addEventListener("scroll",()=>{if(busy||n>=120||innerHeight+scrollY<document.body.scrollHeight-20)return;busy=true;fetch("/more?after="+n).then(()=>{setTimeout(()=>{add();busy=false},300)})})</script>')
+  const first = await w.open('/grows')
+  assert.match(first.text, /Work number 40 /)
+  const second = await w.go('next', { page: w.now().page })
+  assert.match(second.text, /Work number 80 /)
+  assert.doesNotMatch(second.text, /Work number 12 /)
+  assert.match((await w.go('next', { page: w.now().page })).text, /Work number 120 /)
+  assert.equal((await w.go('next', { page: w.now().page }) as unknown as { last?: boolean }).last, true)
+  portal.setPage('/report', '<p id=s>Your report is being made</p><script>setTimeout(()=>{s.textContent="Report ready for you"},6000)</script>')
+  await w.open('/report')
+  assert.match((await w.go('look', { until: 'report ready' })).text, /Report ready for you/)
+  assert.deepEqual(portal.changes, [])
+})
+
+test('a drawn plan: a picture with the password covered, what stands at a place, and a press exactly there', { timeout: 150_000 }, async () => {
+  const w = worker()
+  portal.setPage('/plan', '<body style="margin:0"><canvas id=c width=800 height=400></canvas><p id=got>no plot chosen</p><button>Print</button><label>Password <input type=password value="Lotus99" style="position:absolute;left:100px;top:430px;background:#0f0;width:300px;height:60px"></label><script>const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,800,400);g.fillStyle="#f00";g.fillRect(600,200,100,100);c.onclick=(e)=>{got.textContent=e.offsetX>600&&e.offsetX<700&&e.offsetY>200&&e.offsetY<300?"plot 7 chosen":"empty ground";fetch("/save?via=plan",{method:"POST",body:"x"})}</script>')
+  portal.changes.length = 0
+  await w.open('/plan')
+  const s = (await w.raw('see', { page: w.now().page })).result as { picture: string; spot: string }
+  const tab = (await kit.program.browsers.find(w.who))!.ctx.pages().find((p) => p.url().endsWith('/plan'))!
+  const got = await tab.evaluate(async (b64) => {
+    const p = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${b64}`)).blob())
+    const c = new OffscreenCanvas(p.width, p.height).getContext('2d')!
+    c.drawImage(p, 0, 0)
+    return { size: [p.width, p.height], dots: [[650, 250], [100, 100], [200, 460]].map(([x, y]) => [...c.getImageData(x!, y!, 1, 1).data].slice(0, 3)) }
+  }, s.picture)
+  assert.deepEqual(got.size, [1280, 800])
+  const [red, white, box] = got.dots as [number[], number[], number[]]
+  assert.ok(red[0]! > 200 && red[1]! < 60, String(red))
+  assert.ok(white.every((v) => v > 230), String(white))
+  assert.ok(box.every((v) => v < 90), `the password box is covered: ${String(box)}`)
+  const near = async (x: number, y: number) => (await w.raw('near', { page: w.now().page, spot: s.spot, x: Math.round((x / 1280) * 1000), y: Math.round((y / 800) * 1000) })).result as { n: number | null; name: string | null }
+  assert.equal((await near(650, 250)).n, null)
+  const pressed = await w.go('pressat', { page: w.now().page, spot: s.spot, x: Math.round((650 / 1280) * 1000), y: Math.round((250 / 800) * 1000) }, true)
+  assert.match(pressed.text, /plot 7 chosen/)
+  assert.equal(portal.changes.length, 0, 'what the press wanted to send was stopped')
+  assert.ok((pressed as unknown as { stopped?: object }).stopped)
+})
+
 test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {
   const w = worker()
   portal.setPage('/rows', '<form method=post action="/save?row=1"><label>Rate <input name=a></label><button>Save row</button></form><form method=post action="/save?row=2"><label>Rate <input name=b></label><button>Save row</button></form>')
