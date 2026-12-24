@@ -1,0 +1,48 @@
+/**
+ * Settings of a repeating job that a coworker makes: how far it may go, until when, its quiet hours. It may set them only
+ * from what the person said. The coworker names the person's words, and code looks whether they stand there and say this.
+ */
+import { z } from 'zod'
+
+import type { OwnWords } from './own-words'
+import { stands } from './say-proof'
+import { plainText, readDays, readLength } from './say-when'
+import { NO_EXTRAS, type Extras } from './standing-set'
+import { indiaDate } from './when'
+
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+export const settingsArgs = z.strictObject({
+  only: z.enum(['look', 'watch', 'prepare']).nullable().optional().describe('look: reads and puts cards. watch: reads and reports. prepare: makes drafts, sends and changes nothing'),
+  onlyIf: z.enum(['new-file', 'proposal-reply', 'question']).nullable().optional().describe('Runs only when this came in since the last time'),
+  lastDay: z.iso.date().nullable().optional().describe('No run after this day'),
+  quiet: z.strictObject({ from: clock, to: clock }).refine((h) => h.from !== h.to, 'the hours are the same').nullable().optional().describe('Hours in which it does not run, Indian time'),
+  times: z.int().min(1).max(999).nullable().optional().describe('So many runs, then it ends'),
+  until: z.string().trim().min(3).max(500).nullable().optional().describe('What is reached when it can end'),
+  said: z.array(z.string().trim().min(4).max(300)).min(1).max(6).describe('The person’s own words that ask for these settings, copied exactly'),
+})
+export type SaidSettings = z.infer<typeof settingsArgs>
+
+export const extrasFrom = (s: SaidSettings | null | undefined): Extras =>
+  (s ? { mode: s.only ?? null, onlyIf: s.onlyIf ?? null, endsOn: s.lastDay ?? null, quiet: s.quiet ?? null, times: s.times ?? null, doneWhen: s.until ?? null } : NO_EXTRAS)
+
+/** "9 pm", "21:00" and "रात 9 बजे" all name the hour of 21:00. */
+function namesHour(text: string, time: string): boolean {
+  const h = Number(time.slice(0, 2))
+  return [...plainText(text).matchAll(/\d+/g)].some((m) => Number(m[0]) === h || Number(m[0]) === (h % 12 || 12))
+}
+
+/** What is wrong, in words for the coworker; null when the person said all of it. */
+export function notSaid(own: readonly OwnWords[], s: SaidSettings | null | undefined): string | null {
+  if (!s) return null
+  const from = s.said.map((words) => ({ words, in: own.filter((o) => stands(words, o.text)) }))
+  const lost = from.find((f) => f.in.length === 0)
+  if (lost) return `the-person-did-not-write: "${lost.words.slice(0, 120)}". Leave the settings out, or ask the person`
+  const all = from.flatMap((f) => f.in.map((o) => ({ words: f.words, at: o.at })))
+  if (s.lastDay) {
+    const days = all.flatMap((a) => { const n = readLength(a.words)?.days; return [...readDays(a.words, a.at).flatMap((d) => d.days), ...(n ? [indiaDate(a.at.getTime() + (n - 1) * 86_400_000)] : [])] })
+    if (!days.includes(s.lastDay)) return `the-last-day-is-not-in-their-words: ${days.length > 0 ? `they say ${[...new Set(days)].join(' or ')}` : 'no day stands there'}. Ask the person for the day`
+  }
+  if (s.times && !all.some((a) => readLength(a.words)?.times === s.times)) return 'the-number-of-runs-is-not-in-their-words: leave it out, or ask the person'
+  if (s.quiet && ![s.quiet.from, s.quiet.to].every((t) => all.some((a) => namesHour(a.words, t)))) return 'the-quiet-hours-are-not-in-their-words: ask the person from when to when'
+  return null
+}

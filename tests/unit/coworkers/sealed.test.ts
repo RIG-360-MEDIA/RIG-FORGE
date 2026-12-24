@@ -17,7 +17,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   'tools-forge.ts': ['zod'], 'tools-google.ts': ['zod'], 'tools-google-kit.ts': ['zod'], 'tools-mail-read.ts': ['zod'], 'tools-mail-sort.ts': ['zod'], 'tools-day.ts': ['zod'], 'tools-when.ts': ['zod'], 'tools-mail-watch.ts': ['zod'], 'mail-starts.ts': ['node:crypto'], 'mail-notes.ts': ['node:crypto'], 'reply-watch.ts': ['node:crypto'], 'tools-mail-write.ts': ['zod'],
   // Gmail's client comes in from google.ts: here only its types. Emails are taken apart and built in plain code.
   'google-mail.ts': ['zod'], 'mail-text.ts': ['htmlparser2'], 'mail-raw.ts': ['node:crypto'],
-  'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
+  'tools-math.ts': ['zod'], 'tools-own.ts': ['zod'], 'when.ts': ['zod'], 'said-settings.ts': ['zod'], 'plan.ts': ['zod'], 'tools-person.ts': ['zod'], 'tools-results.ts': ['zod'], 'notes.ts': ['node:crypto'], 'notify.ts': ['node:crypto'], 'schedules.ts': ['node:crypto'], 'start.ts': ['node:crypto'], 'worker-settings.ts': ['node:crypto'],
   // Added tools: the list keeps keys locked with Forge's own lock; the client only goes out through the checked way.
   'undo.ts': ['node:crypto'], 'plugins.ts': ['node:crypto', '@/lib/secret-box', 'zod'], 'plugin-client.ts': ['zod'], 'tools-added.ts': ['zod'], 'social.ts': ['zod'], 'tools-social.ts': ['zod'], 'mates.ts': ['node:crypto'], 'shown.ts': ['node:crypto', 'zod'], 'tools-pictures.ts': ['zod'], 'speech.ts': ['zod'],
   // Work that goes on by itself, and cards: made-up ids and checked details only.
@@ -112,6 +112,11 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
     for (const bad of ['engine', 'worker', 'model-door', 'model-client', 'model-keys', 'model-look', 'model-passed', 'model-exams', 'service-list', 'wire-claude', 'wire-gemini', 'wire-responses', 'outbound', 'gate', 'ticket', 'queue', 'office', 'tools-files', 'tools-pc', 'forge', 'google', 'google-mail', 'tools-forge', 'tools-google', 'tools-mail', 'tools-mail-read', 'tools-mail-sort', 'tools-mail-write', 'tools-day', 'tools-when', 'tools-mail-watch', 'mail-look', 'plugin-client', 'tools-added', 'tools-check', 'check-run', 'check-tool', 'check-model', 'look-over', 'job-report-file', 'sign-in-run', 'social', 'tools-social', 'assemble', 'worker-settings']) assert.ok(!k.values.some((v) => v.endsWith(`coworkers/${bad}`)), `${r} uses ${bad}`)
     assert.equal(k.dynamic, false, r)
   }
+})
+
+test('a card can make a task in Forge only when a person presses: one route, and nothing else, may use that file', () => {
+  assert.deepEqual(files.filter((f) => local(f).includes('offer-task.ts')), [])
+  assert.deepEqual(facts.get('offer-task.ts')!.values, ['./forge', './offer-take'])
 })
 
 test('this test would notice: planted ways round are found', () => {

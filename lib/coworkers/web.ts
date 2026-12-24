@@ -171,5 +171,13 @@ async function bodyUpTo(request: NextRequest, max: number): Promise<Buffer | nul
   return Buffer.concat(parts)
 }
 
+/** A file to keep. Always saved, never shown inside Forge: it may come from anyone. */
+export const saved = (name: string, bytes: Buffer): Response => new Response(new Uint8Array(bytes), {
+  headers: {
+    'content-type': 'application/octet-stream', 'content-length': String(bytes.length), 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'",
+    'content-disposition': `attachment; filename="file"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+  },
+})
+
 /** "No" with a reason the page can explain. */
 export const refused = (why: string, status = 409): NextResponse => errorResponse(why, status)

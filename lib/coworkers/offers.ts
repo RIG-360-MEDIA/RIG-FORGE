@@ -9,7 +9,8 @@ import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 
-export type OfferKind = 'work' | 'goal-met' | 'skill' | 'skill-change' | 'skill-keep' | 'skill-unused' | 'wording' | 'book' | 'repeat' | 'own-word'
+export const OFFER_KINDS = ['work', 'goal-met', 'skill', 'skill-change', 'skill-keep', 'skill-unused', 'wording', 'book', 'repeat', 'own-word'] as const
+export type OfferKind = (typeof OFFER_KINDS)[number]
 export interface NewOffer {
   kind: OfferKind; jobId?: string | null; scheduleId?: string | null
   /** The thing it is about, so the same thing in other words is not offered twice. */

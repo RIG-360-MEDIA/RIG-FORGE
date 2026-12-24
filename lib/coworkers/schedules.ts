@@ -14,7 +14,7 @@ import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { notWorking, outcomeOf, type Outcome } from './standing-outcome'
-import { extrasOf, keepExtras, neverRead, NO_EXTRAS, type Extras } from './standing-set'
+import { extrasOf, keepExtras, neverRead, NO_EXTRAS, settingsFault, settingsInWords, type Extras } from './standing-set'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob } from './start'
 import { tryAgainNote } from './turns'
 import { watchSchema, whereOf, WATCH_KINDS, type Watch } from './watches'
@@ -31,11 +31,11 @@ const ONLINE_MS = 90_000
 const STEPS = [3, 1, 0]
 const MAX_DEADLINES = 15
 
-export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'too-many-schedules'
+export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'only-its-time' | 'too-many-schedules'
 export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; /** Empty: the usual one, looked up each time it starts. */ modelId?: string | null; projectId: string | null; rule: Rule; needsComputer: boolean; /** How far it may go, until when, quiet hours. */ extras?: Extras }
 export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines' | Watch['what']; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | LookRule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
-  extras: Extras; nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string; outcome: Outcome | null; why: string | null } | null
+  extras: Extras; /** The settings, one line each. */ settings: string[]; nextAt: Date | null; lastAt: Date | null; lastJob: { id: string; status: string; outcome: Outcome | null; why: string | null } | null
   /** Only for a watch: what is looked at, and the last things that were new. `line` holds outside text. */
   watch: { what: Watch['what']; where: string; title: string | null; words: string[]; then: Watch['then'] } | null; news: Array<{ at: Date; line: string; jobId: string | null }>
   /** Since when it does not work, and why. */
@@ -65,7 +65,7 @@ export class Schedules {
     return rows.map((s) => {
       const w = watchSchema.safeParse(s.watch).data ?? null
       const rule = ruleFor(s).safeParse(s.rule).data ?? null // one broken row must not hide the others
-      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? whenInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, extras: extrasOf(s), nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null,
+      return { id: s.id, kind: s.kind, goal: s.goal, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, when: rule ? whenInWords(rule) : 'It is not known when', rule, status: s.status, reason: s.statusReason, needsComputer: s.needsComputer, extras: extrasOf(s), settings: settingsInWords(extrasOf(s)), nextAt: s.status === 'on' ? s.nextAt : null, lastAt: s.lastAt, lastJob: s.jobId ? { id: s.jobId, status: s.jobStatus!, outcome: outcomeOf({ status: s.jobStatus!, statusReason: s.jobWhy, outcome: s.jobOutcome }), why: s.jobWhy } : null,
         watch: w && { what: w.what, where: whereOf(w), title: w.what === 'page' ? w.title || null : null, words: w.what === 'page' ? w.words : [], then: w.then }, news: (s.news ?? []).map((n) => ({ ...n, at: new Date(n.at) })), brokenSince: s.brokenSince, lastFault: s.fault }
     })
   }
@@ -74,8 +74,10 @@ export class Schedules {
     const goal = a.kind === 'deadlines' ? 'Prepare reminders before my deadlines' : a.goal.trim()
     if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
     const now = new Date(this.now())
-    const nextAt = nextWithin(a.rule, a.extras?.endsOn ?? null, now)
-    if (!nextAt || (a.rule.every === 'happening' && !a.extras?.onlyIf)) return { ok: false, why: 'never-comes' }
+    const extras = a.extras ?? NO_EXTRAS
+    const fault = settingsFault(a.kind, a.rule, extras, now)
+    const nextAt = nextWithin(a.rule, extras.endsOn, now)
+    if (fault || !nextAt) return { ok: false, why: fault ?? 'never-comes' }
     return this.cfg.db.tx(async (q) => {
       if (!(await coworkerFor(q, who, a.coworkerId))) return { ok: false as const, why: 'no-such-coworker' as const }
       await q(`SELECT pg_advisory_xact_lock(7209, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
@@ -89,7 +91,7 @@ export class Schedules {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::boolean,'on',$11::timestamptz,$12::timestamptz)`,
         id, who.orgId, who.userId, a.projectId, a.kind, a.kind === 'deadlines' ? 'w06' : a.coworkerId, a.modelId || null, goal, JSON.stringify(a.rule), a.needsComputer, nextAt.toISOString(), now.toISOString(),
       )
-      await keepExtras(q, who.orgId, id, a.extras ?? NO_EXTRAS, now)
+      await keepExtras(q, who.orgId, id, extras, now)
       await appendRecord(q, { orgId: who.orgId, event: 'schedule-made', jobId: null, actorId: who.userId, summary: `${ruleInWords(a.rule)}: ${goal}` }, now)
       return { ok: true as const, id, nextAt }
     })
