@@ -6,7 +6,7 @@ import { cornerOf, forHands, framesOf, lookIn } from './guard.js'
 import { secretBoxes } from './page-code.js'
 import { giveWheel, handsOf, takeWheel } from './site.js'
 
-const { send, stateOf } = forHands
+const { send, adopt, stateOf } = forHands
 const stop = (why) => Object.assign(new Error(why), { notDone: true })
 const BUTTONS = ['left', 'middle', 'right', 'none']
 const num = (v, most) => { const n = Number(v); if (!Number.isFinite(n) || n < -most || n > most) throw stop('bad-input'); return n }
@@ -56,12 +56,16 @@ chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId, url }) => {
   void askAgain(owner, url).catch(() => {})
 })
 async function askAgain(owner, url) {
-  const { id } = await chrome.tabs.create({ url: 'about:blank', active: false, openerTabId: owner })
-  // The guard makes it one of this job's windows first.
-  for (let i = 0; i < 20 && !stateOf(owner)?.kids?.includes(id); i++) await new Promise((r) => setTimeout(r, 100))
-  await front(owner)
-  const { errorText } = await send(id, 'Page.navigate', { url })
-  if (errorText) await chrome.tabs.remove(id)
+  const { id } = await chrome.tabs.create({ url: 'about:blank', active: false })
+  let page = false
+  try {
+    await adopt(stateOf(owner), id)
+    await front(owner)
+    page = !(await send(id, 'Page.navigate', { url })).errorText
+  } finally {
+    // The file is taken, or it cannot be had: nobody needs this window.
+    if (!page) await chrome.tabs.remove(id)
+  }
 }
 
 const MOST_FILE = 20 * 1024 * 1024
