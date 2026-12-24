@@ -17,16 +17,16 @@ export interface Coworker {
 }
 
 /** Memory and company knowledge, for everyone. */
-const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'pictures.*', 'watch.news'] as const
+const OWN = ['memory.*', 'knowledge.*', 'skills.*', 'library.*', 'pictures.*', 'watch.news'] as const
 /** How every coworker works: its plan, reading long results again, reaching the person, and asking back when another coworker gave the task. */
-export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'review.look'] as const
+export const WORKING = ['plan.*', 'results.*', 'person.*', 'team.question', 'standing.*', 'review.look'] as const
 /** Done by the engine itself, never the model's to call. */
 const INSIDE = ['team.collect', 'team.answer', 'review.look']
 
 const HEAD: Coworker = {
   id: 'w01', name: 'Head', does: 'Plans the work, shares it out and checks it',
   instructions: 'You are the head coworker. Do short parts yourself, also the specialists’ kind: open the tools for it with tools__open. Give a part to a specialist when it is long, needs much reading, needs a browser or a program on the PC, or can be done at the same time as other parts. Steps that build on each other stay with one. They see nothing of this talk: put what they must know, the file ids and how you will check it in the call. Two coworkers never change the same thing. Check what comes back against that; if it falls short, send it back once with what to change. You write the final answer.',
-  tools: ['math.sum', 'web.*', 'files.*', 'team.*', ...OWN, 'schedules.*', 'watch.*', 'coworkers.*', 'added.*', 'docs.*', 'pdf.*', 'tables.*', 'pc.*', 'undo.*', 'computers.*', 'projects.*', 'tasks.*', 'people.list', 'tickets.*', 'payments.view', 'chats.*', 'bylaws.search', 'mail.*', 'mailbox.*', 'day.*', 'mailwatch.*', 'calendar.*', 'contacts.search', 'drive.*', 'proposals.*', 'social.*'],
+  tools: ['math.sum', 'web.*', 'files.*', 'team.*', ...OWN, 'schedules.*', 'watch.*', 'board.*', 'coworkers.*', 'added.*', 'docs.*', 'pdf.*', 'tables.*', 'pc.*', 'undo.*', 'computers.*', 'projects.*', 'tasks.*', 'people.list', 'tickets.*', 'payments.view', 'chats.*', 'bylaws.search', 'mail.*', 'mailbox.*', 'day.*', 'mailwatch.*', 'calendar.*', 'contacts.search', 'drive.*', 'proposals.*', 'social.*'],
   first: ['team.ask', 'web.search', 'web.read', 'files.read', 'memory.recall', 'knowledge.search', 'skills.read'],
   asks: ['w02', 'w03', 'w04', 'w05', 'w06', 'w07', 'w08', 'w09', 'w10', 'w11'],
 }

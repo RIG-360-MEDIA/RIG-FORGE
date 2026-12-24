@@ -31,7 +31,7 @@ before(async () => {
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now()),('firm-b','B','b',now())`)
   for (const [id, org, role] of [['boss', 'firm-a', 'ADMIN'], ['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN'], ['leaver', 'firm-a', 'EMPLOYEE']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ($1,$2,$1,$3,'x',$4::"Role",false,now())`, id, org, `${id}@forge.test`, role)
   for (const [id, org, lead] of [['lake', 'firm-a', 'asha'], ['hill', 'firm-a', 'ravi'], ['b-one', 'firm-b', 'zoya']]) await t.q(`INSERT INTO "Project" ("id","organizationId","name","status","priority","leadId","updatedAt") VALUES ($1,$2,$1,'ACTIVE','MEDIUM',$3,now())`, id, org, lead)
-  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,0,0,true),('*','out','Outside','o','https://x',false,true,true,60000,4000,0,0,true)`)
+  await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,0,0,'{tools}',true),('*','out','Outside','o','https://x',false,true,true,60000,4000,0,0,'{tools}',true)`)
 })
 after(async () => { if (!skip) await t.close() })
 
@@ -201,6 +201,8 @@ test('repeating jobs: once only, limits, a leaver, a model that is gone, and fiv
   assert.deepEqual([(await only({ orgId: 'firm-a', userId: 'leaver' }, left.id)).status, (await jobsOf(left.id)).length], ['paused', 0])
   for (let i = 0; i < 6; i++) { await t.q(`UPDATE "CoworkerJob" SET "status" = 'failed' WHERE "scheduleId" = $1`, bad.id); now += 86_400_000; await s.startDue() }
   assert.deepEqual([(await only(ravi, bad.id)).reason, (await jobsOf(bad.id)).length], ['failed-many-times', 5])
+  // Paused, and told so once. Taken away again, so that the test of the bell below starts with an empty list.
+  assert.equal((await t.q(`DELETE FROM "Notification" WHERE "userId" = 'ravi' RETURNING "id"`)).length, 1)
   await t.q(`DELETE FROM "CoworkerSchedule"`)
   await finishAll()
 })
@@ -249,6 +251,7 @@ test('deadline drafts: each task once for each step, only this person’s, and o
     return goal === null ? null : [...goal.matchAll(/([\w-]+) \(due/g)].map((m) => m[1]!).sort()
   }
   assert.deepEqual(await run(), ['in-three', 'late', 'today'])
+  assert.deepEqual(await t.q(`SELECT "title" FROM "CoworkerJob" WHERE "scheduleId" = $1`, made.id), [{ title: 'Prepare reminders before my deadlines' }])
   assert.deepEqual(await run(), ['today'], 'now a day late; the others said nothing new')
   assert.deepEqual(await run(), ['in-three'], 'one day left')
   assert.deepEqual(await run(), ['in-three'], 'due today')

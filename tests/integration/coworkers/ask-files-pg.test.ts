@@ -98,7 +98,12 @@ test('files of another firm or job are out of reach, and a model outside never s
   const q = [{ ask: 'What is the fee?', words: [] }]
   const [row] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerFile" WHERE "jobId" = $1`, mine)
   for (const f of ['f1', row!.id]) assert.match(JSON.stringify(await ask(zoya, theirs, [f], q)), /no-such-file/)
-  assert.match(JSON.stringify(await ask(asha, await begin(asha, [['a.txt', 'The fee is 12 lakh rupees in all.']], 'away'), ['f1'], q)), /private-content/)
+  // With a file it is private from the start, so another model does it than the one outside that was picked.
+  const picked = await begin(asha, [['a.txt', 'The fee is 12 lakh rupees in all.']], 'away')
+  assert.equal((await t.q<{ modelId: string }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "id" = $1`, picked))[0]!.modelId, 'own')
+  // And were it to stand there all the same, the door does not let the words out.
+  await t.q(`UPDATE "CoworkerJob" SET "modelId" = 'away' WHERE "id" = $1`, picked)
+  assert.match(JSON.stringify(await ask(asha, picked, ['f1'], q)), /private-content/)
   assert.equal(asked.length, 0)
 })
 

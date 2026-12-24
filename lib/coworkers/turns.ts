@@ -14,11 +14,12 @@ type Job = Parameters<typeof bell>[1]
 const AGAIN_MIN = [5, 15, 30]
 const [MOST_PARTS, MOST_KNOWN, FORGET_MS] = [30, 100, 60 * 86_400_000]
 
-/** Called when a job ended or needs a yes. For a repeating job it decides whether the person has to hear it. */
-export async function turnEnded(q: Query, job: Job, what: 'done' | 'failed' | 'needs-a-yes', now: Date): Promise<void> {
-  if (!job.scheduleId || what === 'needs-a-yes') return bell(q, job, what, now)
-  const [s] = await q<{ kind: string; status: string; rule: { every?: string } | null; runFault: string | null; retries: number }>(
-    `SELECT "kind","status","rule","runFault","retries" FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 FOR UPDATE`, job.scheduleId, job.organizationId, job.userId)
+/** Called when a job ended or waits for the person. For a repeating job it decides whether the person has to hear it. */
+export async function turnEnded(q: Query, job: Job, what: Parameters<typeof bell>[2], now: Date): Promise<void> {
+  // A job that stands still has not ended: it says nothing about whether the repeating job works.
+  if (!job.scheduleId || what === 'needs-a-yes' || what === 'stands-still') return bell(q, job, what, now)
+  const [s] = await q<{ kind: string; status: string; rule: { every?: string } | null; runFault: string | null; retries: number; why: string | null }>(
+    `SELECT "kind","status","statusReason" AS "why","rule","runFault","retries" FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 FOR UPDATE`, job.scheduleId, job.organizationId, job.userId)
   if (!s) return bell(q, job, what, now)
   const did = await deeds(q, job)
   const fault = what === 'failed' ? await reasonOf(q, job) : did.tried > 0 && did.worked === 0 && !did.personSaidNo ? 'nothing-worked' : null
@@ -27,10 +28,12 @@ export async function turnEnded(q: Query, job: Job, what: 'done' | 'failed' | 'n
     return bell(q, job, 'done', now, s.runFault ? 'It works again. ' : '')
   }
   // A person who paused it, or whose job runs once and is over, is not surprised by a new start. "Once" may still be tried again.
-  const open = s.status === 'on' || (s.status === 'ended' && s.rule?.every === 'once')
+  // The same for the last of "only five times", and for the run on its last day.
+  const open = s.status === 'on' || (s.status === 'ended' && (s.rule?.every === 'once' || s.why === 'done-so-often' || s.why === 'its-last-day'))
   if (what === 'failed' && !did.began && s.kind === 'job' && open && s.retries < AGAIN_MIN.length) {
     const at = new Date(now.getTime() + AGAIN_MIN[s.retries]! * 60_000).toISOString()
-    await q(`UPDATE "CoworkerSchedule" SET "retries" = "retries" + 1, "status" = 'on', "statusReason" = 'trying-again', "nextAt" = LEAST("nextAt", $2::timestamptz), "dueAt" = NULL WHERE "id" = $1`, job.scheduleId, at)
+    await q(`UPDATE "CoworkerSchedule" SET "retries" = "retries" + 1, "status" = 'on', "statusReason" = 'trying-again', "nextAt" = LEAST("nextAt", $2::timestamptz), "dueAt" = NULL, "timesLeft" = "timesLeft" + 1 WHERE "id" = $1`, job.scheduleId, at)
+    await q(`UPDATE "CoworkerJob" SET "outcome" = 'tried-again' WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id)
     return
   }
   await q(`UPDATE "CoworkerSchedule" SET "runFault" = $2, "badRuns" = "badRuns" + 1, "retries" = 0 WHERE "id" = $1`, job.scheduleId, fault)

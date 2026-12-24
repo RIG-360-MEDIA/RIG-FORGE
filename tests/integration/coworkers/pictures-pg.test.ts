@@ -75,8 +75,10 @@ test('no picture ever goes outside, even when nothing else can see it', { skip }
     [[{ id: 'main', own: true, sees: false }, { id: 'eyes', own: false, sees: true, org: 'firm-b' }], null],
   ]
   for (const [i, [rows, want]] of cases.entries()) {
-    await models(...rows)
+    // The job begins while a model of ours is there; the list changes after that. (A job no model may read does not begin at all.)
+    await models({ id: 'main', own: true, sees: false })
     const j = await job()
+    await models(...rows)
     const a = await look(j)
     assert.deepEqual(got.splice(0).map((g) => g.model), want ? [want] : [], `case ${i}`)
     assert.equal(a.status, want ? 'done' : 'failed', `case ${i} ${JSON.stringify(a)}`)

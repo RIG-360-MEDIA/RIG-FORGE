@@ -205,8 +205,30 @@ test('done through somebody, told, gone out, dropped a line: noticed as well', (
   for (const s of ['Mail mein bata diya gaya hai ki rate badal gaya hai.', 'मेल में बता दिया गया है कि दर बदल गई है।', 'Client ne hall book karwa diya hai.', 'The rate has gone up.', 'I have written a mail for you; it is below.']) assert.equal(verdict([s]), 'quiet', s)
 })
 
+test('a reminder, a card on the board or a learned document is not a file, a meeting or a mail', () => {
+  const [remind, card, learn] = [ran('standing.remind', 'D'), ran('board.lay-out', 'D'), ran('library.learn', 'C')]
+  ok('I have set up a reminder for Friday.', [remind])
+  ok('I have scheduled the reminders.', [remind])
+  for (const step of [remind, card, learn]) {
+    bad('I have made the Excel file.', [step])
+    bad('I have booked the meeting.', [step])
+    bad('I sent the mail to the client.', [step])
+    // "Schedule" is also said of a reminder.
+    assert.equal(kindOf('Schedule the reminder for Friday')!.holds(step), step === remind)
+  }
+  // Small words of these three groups raise no doubt about a true sentence, not even one the model is asked about.
+  for (const s of ['I have updated the tracker again.', 'I have corrected the leads, more of them later.']) assert.deepEqual(weighClaims(s, [ran('tasks.update', 'C')]), { wrong: [], open: [] }, s)
+})
+
 test('a watch is shown by the step that made it, and shows nothing else', () => {
   const ran = [{ gateName: 'watch.page', risk: 'C' as const, state: 'done', about: 'http://a.example/list' }]
   for (const ok of ['I have set up a reminder that looks at the page each day.', 'I set up the watch, so you will be told about new events.']) assert.deepEqual(falseClaims(ok, ran), [], ok)
   for (const no of ['I have added the event to your calendar.', 'I have updated the due date.', 'I have made the report.']) assert.equal(falseClaims(no, ran).length, 1, no)
+})
+
+test('plain words such as "look", "wait" and "back" name no thing, so a true sentence stays true', () => {
+  const moved: Ran[] = [{ gateName: 'pc.move', risk: 'D', state: 'done', about: 'C:/work/a.pdf' }]
+  for (const s of ['I have corrected the leads, so you can look at them.', 'I have updated the leads. You can wait for the rest.', 'I have changed the leads back.', 'I have corrected the leads and will tell you more tomorrow.']) assert.deepEqual(weighClaims(s, moved, 0, 'Correct the leads').wrong, [], s)
+  // A thing that is named still needs a step that has to do with it.
+  for (const s of ['I have updated the calendar event, so you can look at it.', 'I have changed the watch on the portal.']) assert.equal(weighClaims(s, moved, 0, 'Do it').wrong.length + weighClaims(s, moved, 0, 'Do it').open.length, 1, s)
 })

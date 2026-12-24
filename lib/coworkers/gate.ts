@@ -14,6 +14,7 @@ import { restingSite } from './site-rest'
 import { askedHash, sameHash, whomHashes } from './same'
 import { guarded, proofLine, NOT_UNDONE, tellPerson, tellUndone, wayBackOf } from './undo'
 import { LABELS, labelRank, parseLabel, type Label } from './labels'
+import { ASKS, heldBack, type JobMode } from './job-mode'
 import { decide, type PolicyDecision } from './policy'
 import { LOST_MS } from './computers'
 import { LOOK_AFTER_MS, newsText } from './look-back'
@@ -64,7 +65,8 @@ export interface GateRequest {
 export type GateAnswer =
   // `at` is when it ended, as stored, so the engine may tell the time and still read the same on a second run.
   // `left`: how many more steps the job had after this one, as stored with it.
-  | { status: 'done'; actionId: string; result: unknown; cover?: Cover; at?: string; left?: number }
+  // `changed`: the person put other words on the card before they said yes. This is what went out.
+  | { status: 'done'; actionId: string; result: unknown; cover?: Cover; changed?: Readonly<Record<string, unknown>>; at?: string; left?: number }
   | { status: 'waiting'; actionId: string; why: string }
   /** `words`: what the person wrote with their no. */
   | { status: 'refused'; actionId: string | null; why: string; message: string; words?: string; at?: string; left?: number }
@@ -80,6 +82,9 @@ export interface JobRow {
   userId: string
   projectId: string | null
   parentJobId?: string | null
+  scheduleId?: string | null
+  /** What it may do at most, when nobody watches it. */
+  mode?: JobMode | null
   coworkerId: string
   status: string
   label: number
@@ -95,6 +100,8 @@ export interface JobRow {
 
 export interface ActionRow {
   asked?: string | null
+  /** The details the person changed on the card, by name. */
+  edited?: string[] | null
   stepsLeft?: number | null
   cover?: Cover | null
   undoes?: string | null
@@ -325,7 +332,7 @@ export class Gate {
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
     const toWhom = whomHashes(def, args)
-    const decision = (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const decision = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
@@ -721,6 +728,14 @@ const NO_ANSWER = { answer: null }
 const askedTheLead = async (q: Query, job: JobRow): Promise<number> =>
   Number((await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = 'team' AND "action" = 'question'`, job.organizationId, job.id))[0]!.n)
 
+/** Before every other rule: what a job that runs by itself may do at most, its helpers too, and that nobody is there to answer it. */
+async function nobodyWatches(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>): Promise<PolicyDecision | null> {
+  const [top] = job.parentJobId ? await q<Pick<JobRow, 'mode' | 'scheduleId'>>(`${JOB_FAMILY} SELECT "mode","scheduleId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" IN (SELECT "id" FROM root)`, job.organizationId, job.id) : [job]
+  const name = `${req.tool}.${req.action}`
+  const why = heldBack(top?.mode ?? null, def.risk, name) ?? ((top?.scheduleId || top?.mode) && ASKS.includes(name) ? 'nobody-there' as const : null)
+  return why ? { kind: 'refuse', why } : null
+}
+
 /** A question always goes to the person. While they wait to see the plan, only reading runs until they agree to it. */
 async function planOrQuestion(q: Query, job: JobRow, req: GateRequest, def: ActionDef<unknown>, args: unknown): Promise<PolicyDecision | null> {
   const ask = (why: 'question' | 'plan'): PolicyDecision => ({ kind: 'ask', why, needsStepUp: false, seniorUserId: null })
@@ -793,7 +808,7 @@ function shortIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: strin
 
 const saidOf = (r: unknown): { said?: string } => (r !== null && typeof r === 'object' && typeof (r as { said?: unknown }).said === 'string' ? { said: (r as { said: string }).said } : {})
 
-function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt' | 'fitWhy'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null; stepsLeft?: number | null }): GateAnswer {
+function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'words' | 'createdAt' | 'finishedAt' | 'fitWhy' | 'edited' | 'args'> & { cover?: Cover | null; told?: boolean; clearedAt?: Date | null; stepsLeft?: number | null }): GateAnswer {
   // What the coworker was told once stays so in its talk.
   if (a.told && a.clearedAt) return answerOf({ ...a, status: 'unsure', clearedAt: null })
   const why = a.reason ?? a.status
@@ -801,7 +816,7 @@ function answerOf(a: Pick<ActionRow, 'id' | 'status' | 'reason' | 'result' | 'wo
   const at = { ...(ended ? { at: ended.toISOString() } : {}), ...(typeof a.stepsLeft === 'number' ? { left: a.stepsLeft } : {}) }
   switch (a.status) {
     case 'done':
-      return { status: 'done', actionId: a.id, result: a.result, ...(a.cover ? { cover: a.cover } : {}), ...at }
+      return { status: 'done', actionId: a.id, result: a.result, ...(a.cover ? { cover: a.cover } : {}), ...(a.edited?.length ? { changed: Object.fromEntries(a.edited.map((k) => [k, (a.args as Record<string, unknown>)[k]])) } : {}), ...at }
     case 'waiting':
     case 'approved':
     case 'running':
