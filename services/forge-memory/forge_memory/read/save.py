@@ -13,6 +13,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from .cut import DIGITS, Piece, cut_rows_from_body
+from .leads import lead_of
 from .numbers import UNCLEAR
 from .paper import READER, READER_VERSION, Page
 
@@ -114,8 +115,9 @@ def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[
         con.execute("INSERT INTO recipe (step, name, version, settings_hash) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING", VIEW_RECIPE)
         recipe = con.execute("SELECT id FROM recipe WHERE (step, name, version, settings_hash) = (%s, %s, %s, %s)", VIEW_RECIPE).fetchone()[0]
         rows = con.execute(
-            "SELECT p.id, p.kind, coalesce(p.heading, ''), p.body, p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id) "
-            "FROM piece p JOIN reading r ON r.id = p.reading_id WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
+            "SELECT p.id, p.kind, coalesce(p.heading, ''), coalesce(f.body, p.body), p.lang, (SELECT min(page) FROM piece_place l WHERE l.piece_id = p.id) "
+            "FROM piece p JOIN reading r ON r.id = p.reading_id LEFT JOIN filled_table f ON f.piece_id = p.id WHERE r.hash = %s AND r.live ORDER BY p.seq", (file_hash,)).fetchall()
+        rows = with_leads(rows)
         entries = [(piece, kind, body, hashlib.sha256(body.encode("utf8")).hexdigest(), lang, recipe)
                    for row in rows for piece, kind, body, lang in _entries(row, labels)]
         there = {tuple(r) for r in con.execute(
@@ -128,6 +130,18 @@ def make_views(con: psycopg.Connection, file_hash: str, *, label: str | Mapping[
             cur.executemany("INSERT INTO view (piece_id, kind, body, body_hash, lang, recipe_id) VALUES (%s, %s, %s, %s, %s, %s) "
                             "ON CONFLICT DO NOTHING", entries)
     return len({entry[:2] + entry[3:4] for entry in entries})
+
+
+def with_leads(rows: Sequence[Sequence[Any]]) -> list[tuple[Any, ...]]:
+    """A table is searched together with the sentence above it: "corridor" may stand only there. A long table in several pieces has it in each."""
+    done, above = [], ""
+    for piece, kind, heading, body, lang, page in rows:
+        if kind == "table":
+            heading = "\n".join(part for part in (heading, lead_of(above, heading)) if part)
+        elif kind != "page":
+            above = body or ""
+        done.append((piece, kind, heading, body, lang, page))
+    return done
 
 
 def _entries(row: Sequence[Any], labels: Mapping[int, str]) -> Iterator[tuple[int, str, str, str]]:

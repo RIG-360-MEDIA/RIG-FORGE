@@ -114,9 +114,18 @@ def test_a_table_that_would_lose_a_figure_stays_as_it_was():
 
 
 def test_the_words_above_a_table_from_the_start_of_a_sentence_and_not_twice():
-    from forge_memory.search.find import last_lines
+    from forge_memory.read.leads import last_lines
 
     long = "An older sentence that is not wanted here at all. " * 12 + "To build two more floors with TDR, keep the setbacks given below:"
     got = last_lines(long, "Rule 167")
     assert got.endswith("keep the setbacks given below:") and got.startswith("An older sentence") and len(got) <= 420
     assert last_lines("Table 5\nParking in shops, as given below:", "Chapter 3 > Table 5") == "Parking in shops, as given below:"
+
+
+def test_a_table_is_searched_with_the_sentence_above_it():
+    from forge_memory.read.save import with_leads
+
+    rows = [(1, "clause", "Rule 6", "(15) The following widths shall be kept for each corridor:\nTABLE 9", "en", 1), (2, "table", "Rule 6", "| Hospital | 2.40 |", "en", 1), (3, "table", "Rule 6", "| Hall | 3.0 |", "en", 2),
+            (4, "clause", "Rule 7", "Every shop needs a door.", "en", 2), (5, "table", "Rule 7", "| a | b |", "en", 2)]
+    got = {row[0]: row[2] for row in with_leads(rows)}
+    assert "corridor" in got[2] and "corridor" in got[3] and got[5] == "Rule 7" and got[1] == "Rule 6"
