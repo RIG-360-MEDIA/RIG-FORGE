@@ -77,7 +77,7 @@ export class Browsers {
     let closed = 0
     for (const p of [...this.open.values()]) {
       const b = await p.catch(() => null)
-      if (b && !b.closed && !b.busy && now > b.heldUntil && now - b.lastUsed > this.s.limits.idleMinutes * 60_000) { await b.close('not-used'); closed++ }
+      if (b && !b.closed && !b.busy && now > b.quietUntil) { await b.close('not-used'); closed++ }
     }
     return closed
   }

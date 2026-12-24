@@ -245,6 +245,35 @@ test('text the coworker typed is asked about first: thrown away, or it becomes t
   assert.match((await j.say('look')).result.text, /Received/)
 })
 
+test('a page that waits for the person to sign in is still there an hour later; any other quiet page is closed after ten minutes', { timeout: 120_000 }, async () => {
+  const j = job({ userId: 'late-person' })
+  const later = (minutes: number): Promise<number> => kit.program.browsers.tidy(Date.now() + minutes * 60_000)
+  // Everybody else's browser may close here; only this person's counts.
+  const there = async (): Promise<boolean> => (await kit.program.browsers.find(j.who)) !== null
+  await j.open('/login')
+  await later(60)
+  assert.equal(await there(), true)
+  const l = await j.line('drive')
+  await j.take(l)
+  assert.match((await j.look(l)).address!, /\/login$/)
+  await j.hands(l, { do: 'give' })
+  // A second job of the same person reads something else: the first one's page stays.
+  const second = job({ userId: 'late-person' })
+  await second.open('/tenders')
+  await later(60)
+  assert.equal(await there(), true)
+  // The coworker went on to a page that needs nobody.
+  await j.open('/tenders')
+  await later(9)
+  assert.equal(await there(), true)
+  await later(11)
+  assert.equal(await there(), false)
+  // Two hours are the end of waiting too.
+  await j.open('/login')
+  await later(121)
+  assert.equal(await there(), false)
+})
+
 test('a box asking "are you sure?" and a new window are shown to the person who drives', { timeout: 120_000 }, async () => {
   const j = job()
   portal.changes.length = 0

@@ -28,7 +28,7 @@ It uses the Chromium that comes with Playwright (`playwright install --with-deps
 | `folder` | An empty folder for passing profiles. **Emptied at every start** |
 | `sandbox` | Chromium's own walls, on. Only `false` inside a container that has the walls below |
 | `timeZone`, `language` | `Asia/Kolkata`, `en-IN` |
-| `limits` | `browsers` 4 at once, `memoryMb` 1200 each, `idleMinutes` 10, `hours` 4, `connections` 150, `dataMb` 1000, `commandSeconds` 80 |
+| `limits` | `browsers` 4 at once, `memoryMb` 1200 each, `idleMinutes` 10, `hours` 4, `connections` 150, `dataMb` 1000, `commandSeconds` 80. A page that waits for a yes, or for the person to sign in, may be quiet for 2 hours |
 
 In Forge: the worker needs `COWORKERS_BROWSER_URL`; the web app needs `COWORKERS_BROWSER_URL` and `COWORKERS_BROWSER_WEB_KEY` (a P-256 key of its own, PKCS8, base64). With a certificate of your own, start Forge and the worker with `NODE_EXTRA_CA_CERTS`.
 

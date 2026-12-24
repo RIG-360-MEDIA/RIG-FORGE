@@ -152,7 +152,7 @@ test('the browser program goes away and comes back: the page is told so, nothing
   const names = (h: string): string[] | null => (h === 'tender.localhost' ? [OUTSIDE] : null)
   const own = await startKit(names)
   const port = own.program.port
-  const w = await newWorker(t, own, portal)
+  const w = await newWorker(t, own, portal, { over: { orgId: firm(), userId: 'asha' } })
   const who = { orgId: w.job.orgId, userId: w.job.userId }
   const v = new BrowserView({ db: t.db, door: own.web, signIns: signInsFor(t) })
   let back: Awaited<ReturnType<typeof startBrowserProgram>> | null = null

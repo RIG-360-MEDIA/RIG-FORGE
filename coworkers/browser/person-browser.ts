@@ -37,6 +37,8 @@ export class PersonBrowser {
   closed: string | null = null
   /** A page waits for the person's yes: this browser is not closed for being quiet. */
   heldUntil = 0
+  /** Jobs whose page asks for a sign-in, a code or a robot check. The person may come an hour later to do it, so quiet alone does not close it. */
+  private readonly forPerson = new Map<string, number>()
   /** Someone is or was signed in here, so what it shows may be private. */
   personal = false
   private readonly done = new Map<string, Promise<Outcome>>()
@@ -105,9 +107,20 @@ export class PersonBrowser {
     const late = new Promise<Outcome>((r) => setTimeout(() => r(lost('took-too-long')), this.s.limits.commandSeconds * 1000).unref())
     const work = this.guard.evaluate(([what, args, effect, job]) => (globalThis as unknown as { forgeOwn: { perform: (...a: unknown[]) => Promise<unknown> } }).forgeOwn.perform(what, args, effect, job), [c.what, c.args, c.hasEffect, jobId] as const)
       .then((o) => o as Outcome, () => lost(this.closed ?? 'browser-stopped'))
-      .then((o) => { if (o.status === 'done' && c.what === 'site.ready') this.heldUntil = Date.now() + HOLD_MS; else if (c.what === 'site.send') this.heldUntil = 0; return o })
+      .then((o) => { this.hold(jobId, c.what, o); return o })
     return Promise.race([work, late])
   }
+
+  private hold(jobId: string, what: string, o: Outcome): void {
+    if (o.status === 'done' && what === 'site.ready') this.heldUntil = Date.now() + HOLD_MS
+    else if (what === 'site.send') this.heldUntil = 0
+    const page = (o.result ?? {}) as { password?: unknown; code?: unknown; robot?: unknown }
+    if (page.password === true || page.code === true || page.robot === true) this.forPerson.set(jobId, Date.now() + HOLD_MS)
+    else if (typeof page.password === 'boolean' || what === 'site.close') this.forPerson.delete(jobId)
+  }
+
+  /** Until when being quiet is no reason to close it. It still gives its place when another person needs one, unless a card waits. */
+  get quietUntil(): number { return Math.max(this.heldUntil, this.lastUsed + this.s.limits.idleMinutes * 60_000, ...this.forPerson.values()) }
 
   /** The live picture and the person's hands. They never wait behind a command of the coworker. */
   hands(what: string, args: unknown): Promise<{ ok: true; result: unknown } | { ok: false; why: string }> {
