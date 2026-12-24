@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { utils, write } from 'xlsx'
 
 import type { CoworkerDb, Query } from './db'
+import { holdsFast } from './keep'
 import type { Person } from './passkeys'
 import { matching, sorted, type LiveRow, type Test } from './register-find'
+import { deleteRow } from './register-forget'
 import { hashOf, type How } from './register-plan'
 import { keepOld, putRows, touched, writeOver, type Done } from './register-put'
 import { changesOf, namesIn, rowsOf, type Names } from './register-read'
@@ -107,6 +109,18 @@ export class RegisterPage {
       await keepOld(q, r, [{ rowId: row.id, kind: a.state === row.state ? 'changed' : a.state === 'closed' ? 'closed' : 'reopened', before: row.cells, stateBefore: row.state, ver: row.ver + 1, source: null }], by, at)
       await touched(q, r, 0, by, at)
       return { ok: true, value: { ver: row.ver + 1 } }
+    })
+  }
+
+  /** One row for good, with every older value of it. For who may write there. The page asks "Are you sure?" before it calls this. */
+  deleteRow(who: Person, id: string, a: { rowId: string; ver: number }): Promise<PageAnswer<null>> {
+    return this.work(async (q) => {
+      // A hold that is being set just now counts too.
+      await holdsFast(q, who.orgId)
+      const r = await findRegister(q, who, id, { change: true })
+      if (await needsSenior(q, who, r, this.now())) return no('needs-senior')
+      const did = await deleteRow(q, who, r, a, this.now())
+      return did === 'done' ? { ok: true, value: null } : no(did)
     })
   }
 

@@ -18,18 +18,24 @@ const PROPOSE_BOARD = 'board.propose'
 const BOOK: readonly string[] = ['library.next', 'library.write']
 /** Its own plan, its own helpers and its own notes: nothing the person would see change. */
 const INSIDE = ['plan.', 'team.', 'standing.']
-/** The person's own lists: a repeating job that finds new tenders writes them down. Nobody else reads them, no row is lost, and it can be taken back. */
+/** The person's own lists: a repeating job that finds new tenders writes them down. It adds rows and nothing else; to change one it asks (see register-care.ts). */
 const OWN_LIST: readonly string[] = ['registers.make', 'registers.put']
+/** The way to ask for such a change. Always a card, and in these jobs only for the person's own register. */
+const ASK_LIST = 'registers.putshared'
 /** Drafts that stay in the job. Anything not named here is held back in a trial. */
 const TRIAL_MAKES = ['plan.', 'team.', 'docs.', 'pdf.', 'math.']
 const among = (name: string, list: readonly string[]): boolean => list.some((x) => name.startsWith(x))
 
-/** null: this mode does not mind; the usual rules decide. */
-export function heldBack(mode: JobMode | null, risk: Risk, name: string): HeldBack | null {
+/** A repeating job in its first two weeks: it only writes what it would do. */
+export const isTrying = (standing: unknown): boolean => typeof standing === 'object' && standing !== null && 'trying' in standing && standing.trying === true
+
+/** null: this mode does not mind; the usual rules decide. `trying`: see `isTrying`. */
+export function heldBack(mode: JobMode | null, risk: Risk, name: string, trying = false): HeldBack | null {
   if (mode === null || risk === 'R') return null
+  if (trying && name.startsWith('registers.')) return 'only-a-trial'
   if (mode === 'look') return name === SUGGEST || name === WORDING ? null : 'only-looking'
-  if (mode === 'watch') return name === SUGGEST || (risk === 'D' && (among(name, INSIDE) || OWN_LIST.includes(name))) ? null : 'only-watching'
-  if (mode === 'prepare') return risk === 'D' ? null : 'only-preparing'
+  if (mode === 'watch') return name === SUGGEST || name === ASK_LIST || (risk === 'D' && (among(name, INSIDE) || OWN_LIST.includes(name))) ? null : 'only-watching'
+  if (mode === 'prepare') return risk === 'D' || name === ASK_LIST ? null : 'only-preparing'
   if (mode === 'trial') return risk === 'D' && among(name, TRIAL_MAKES) ? null : 'only-a-trial'
   return 'only-looking'
 }

@@ -31,7 +31,7 @@ export async function offerSkills(db: CoworkerDb, job: OfferJob, tools: readonly
       `SELECT j."offered", j."books", j."registers", j."skillId", j."method", j."label", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
     if (!j) return ''
     const who: Person = { orgId: job.organizationId, userId: job.userId }
-    const books = `${await offerBooks(q, who, job.id, requestOf(job), j.offered !== null ? j.books ?? [] : null, tools)}${await offerRegisters(q, who, { id: job.id, scheduleId: job.scheduleId ?? null }, requestOf(job), j.offered !== null ? j.registers ?? [] : null, tools)}`
+    const books = `${await offerBooks(q, who, job.id, requestOf(job), j.offered !== null ? j.books ?? [] : null, tools)}${await offerRegisters(q, who, { id: job.id, scheduleId: job.scheduleId ?? null, label: j.label, own: j.own === true }, requestOf(job), j.offered !== null ? j.registers ?? [] : null, tools)}`
     if (j.offered !== null) return `${offerNote(j.offered)}${books}`
     // The person chose the way of working already: nothing else is put beside it.
     const best = j.method !== null || !tools.includes('skills.read') ? [] : pick(job, await skillsFor(q, who), tools, j)

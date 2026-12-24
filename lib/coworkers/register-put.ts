@@ -126,8 +126,9 @@ export async function putBack(q: Query, who: Person, a: Back, by: By, now: Date)
   const since = await sinceIn(q, r, did)
   if (since !== null) throw new NotDoneError(`nothing was taken back: ${since}`)
   const at = now.toISOString()
-  // What was put in goes out of sight; what was changed gets its old values and its old state.
-  await writeOver(q, r, did.map((d) => ({ id: d.rowId, cells: d.before ?? d.cells, state: d.stateBefore, source: 'taken back' })), by, at)
+  // What was put in goes out of sight; what was changed gets its old values and its old state. A key that was forgotten since stays as it is now.
+  const old = (d: Did): Cell[] => d.before?.map((v, k) => (v === null && r.columns[k]?.key ? d.cells[k] ?? null : v)) ?? d.cells
+  await writeOver(q, r, did.map((d) => ({ id: d.rowId, cells: old(d), state: d.stateBefore, source: 'taken back' })), by, at)
   await keepOld(q, r, did.map((d) => ({ rowId: d.rowId, kind: 'put-back', before: d.cells, stateBefore: d.state, ver: d.ver + 1, source: 'taken back' })), by, at)
   await touched(q, r, 0, by, at)
   return { register: r.name, rows: did.length }
