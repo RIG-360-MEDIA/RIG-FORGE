@@ -92,6 +92,8 @@ export interface ActionDef<A = unknown> {
   asksModel?: boolean
   /** It takes long text, in which `{{step:t3c0}}` may stand for the whole text of an earlier step. */
   longText?: boolean
+  /** A draft that lasts after the job, such as rows in the person's own register. It runs without a card, and the person may still take it back. Only counts for risk D. */
+  lasting?: true
   /** What the person should know before they say yes. It only reads, and runs once, before the card is made. */
   before?: (args: A, ctx: BeforeContext) => Promise<Noted>
   /** Details that only say where something stood at that moment, such as the number of a window. Two requests that differ only there are the same. */
