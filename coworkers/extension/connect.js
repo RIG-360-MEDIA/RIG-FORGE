@@ -6,7 +6,7 @@ async function show() {
   const { value: w } = await ask({ do: 'watching' })
   $('idle').hidden = !!w
   $('live').hidden = !w
-  if (w) $('count').textContent = `Watching ${w.place}. ${w.steps} ${w.steps === 1 ? 'step' : 'steps'} so far.${w.voice ? ' Listening to your reasons.' : ''}`
+  if (w) $('count').textContent = `Watching ${w.place}${w.tabs > 1 ? ` and ${w.tabs - 1} more ${w.tabs === 2 ? 'tab' : 'tabs'} opened from it` : ''}. ${w.steps} ${w.steps === 1 ? 'step' : 'steps'} so far.${w.voice ? ' Listening to your reasons.' : ''}`
   $('join').hidden = !!value
   $('on').hidden = !value
   if (value) $('where').textContent = `Connected to ${new URL(value.origin).host} as "${value.name}".`
@@ -27,6 +27,13 @@ $('begin').addEventListener('click', async () => {
   if (may === 'prompt') { await chrome.tabs.create({ url: 'voice.html#ask' }); return }
   const r = await ask({ do: 'begin', why: may === 'granted' })
   $('said').textContent = r.ok ? `${may === 'denied' ? 'The microphone is not allowed, so it only watches. ' : ''}Close this and do your work. Open it again to finish.` : WHY[r.why] ?? `Could not start: ${r.why}.`
+  await show()
+})
+$('because').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const r = await ask({ do: 'because', text: $('reason').value })
+  if (r.ok) $('reason').value = ''
+  $('said').textContent = r.ok ? 'Noted. Go on with your work.' : `Could not note it: ${r.why}.`
   await show()
 })
 for (const [id, keep] of [['finish', true], ['drop', false]]) $(id).addEventListener('click', async () => {
