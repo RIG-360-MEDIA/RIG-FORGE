@@ -85,6 +85,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerNews: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerScheduleNotes: { person: 'none', talk: 'stays', files: INSIDE },
   CoworkerDeadlineSeen: { person: 'gone', talk: 'none', files: INSIDE },
+  CoworkerScheduleFile: { person: 'step', talk: 'none', files: { not: 'It stands with the repeating job. Each run has its copy in the folder of its job.' }, bite: 5 },
   CoworkerSchedule: { person: 'step', talk: 'none', files: 'rows' },
   CoworkerHandOver: { person: 'step', talk: 'none', files: INSIDE },
   CoworkerReminderDate: { person: 'gone', talk: 'none', files: PRIVATE },

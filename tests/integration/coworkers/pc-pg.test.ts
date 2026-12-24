@@ -513,3 +513,35 @@ test('an older helper: what it knows works as before, what is new is refused wit
   assert.equal(pc.files.get(W('bill.txt'))!.data, 'old')
   assert.deepEqual((await link.computers(asha)).map((c) => c.old), [true])
 })
+
+test('words inside files: places and short parts come, from the allowed folder, and count as outside text', { skip }, async () => {
+  let args: Array<[string, unknown]> = []
+  const { w, pc, rows, through } = await world((h) => { const c = args[h.turn - 1]; return c ? [c] : 'Ready.' })
+  pc.put(W('offer.docx'), 'Offer for the school\nLift: सीमेंट 50 bags\nThank you'); pc.put(W('other.txt'), 'Nothing here')
+  const { jobId } = await w.job()
+  args = [['pc.search', { words: 'सीमेंट', inside: { folder: null } }], ['pc.search', { words: 'school lift', inside: { folder: 'C:\\Other' } }]]
+  await through()
+  const r = await rows(jobId)
+  assert.deepEqual(r.map((x) => [x.action, x.status, x.risk]), [['search', 'done', 'R'], ['search', 'done', 'R']])
+  const found = r[0]!.result as { files: Array<{ path: string; parts: Array<{ place: string; text: string }> }>; notLookedInto: string[] }
+  assert.deepEqual(found.files.map((f) => [f.path, f.parts]), [[W('offer.docx'), [{ place: 'line 2', text: 'Lift: सीमेंट 50 bags' }]]])
+  assert.deepEqual(found.notLookedInto, ['2 PDF files', '1 files that cannot be opened (a password, in use, or damaged)'])
+  assert.deepEqual((r[1]!.result as { files: unknown[] }).files, [])
+  const [j] = await t.q<{ label: number; sawOutsideText: boolean }>(`SELECT "label","sawOutsideText" FROM "CoworkerJob" WHERE "id" = $1`, jobId)
+  assert.deepEqual(j, { label: 2, sawOutsideText: true })
+  assert.deepEqual(pc.heard.map((h) => h.what), ['pc.inside', 'pc.inside'], 'no file is fetched for it')
+})
+
+test('words inside files: an older helper says so, and one that sends more than short parts is not believed', { skip }, async () => {
+  const { w, pc, rows, through } = await world((h) => (h.turn === 1 ? [['pc.search', { words: 'offer', inside: { folder: null } }]] : 'Ready.'))
+  pc.put(W('offer.txt'), 'the offer')
+  pc.version = 2; await pc.hello()
+  const one = await w.job(); await through()
+  assert.deepEqual((await rows(one.jobId)).map((x) => [x.status, x.reason]), [['failed', 'helper-too-old: on "Office PC"']])
+  pc.version = 3; await pc.hello()
+  for (const more of [{ whole: 'x' }, { parts: [{ place: 'line 1', text: 'x'.repeat(5000) }] }, { parts: Array.from({ length: 9 }, () => ({ place: 'line 1', text: 'x' })) }]) {
+    pc.tellsMore = more
+    const j = await w.job(); await through()
+    assert.deepEqual((await rows(j.jobId)).map((x) => [x.status, x.reason]), [['failed', 'unreadable-answer']], JSON.stringify(more).slice(0, 60))
+  }
+})

@@ -51,6 +51,7 @@ const counts = async (sql: string): Promise<number> => Number((await t.q<{ n: bi
 before(async () => {
   if (skip) return
   t = await freshDatabase()
+  await t.q(`ALTER TABLE "Project" ADD COLUMN "isActive" boolean DEFAULT true`)
   for (const [id, org, role] of [['boss', 'firm-a', 'ADMIN'], ['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN']]) await t.q(`INSERT INTO "User" ("id","organizationId","name","role","isActive") VALUES ($1,$2,$1,$3,true)`, id, org, role)
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","workAllowed","paidNoTraining","contextTokens","maxOutput","inMicros","outMicros","marks","enabled") VALUES ('*','qwen','Qwen','q','http://x',true,false,false,60000,4000,100,200,'{tools}',true)`)
   checks = new FirmChecks({ db: t.db, now })

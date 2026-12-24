@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { blanksIn } from '@/lib/coworkers/blanks'
+import { blanksIn, blanksOf } from '@/lib/coworkers/blanks'
 import { pinSkill, proposals, putBack, setState, skillShelf, versionsOf } from '@/lib/coworkers/skill-book'
 import { dropSkillFile, keepWithSkill, skillFiles } from '@/lib/coworkers/skill-files'
 import { startTrial, trialOf, useSkill } from '@/lib/coworkers/skill-trial'
@@ -15,12 +15,12 @@ export const GET = route(async (c, _body, _params, request) => c.db.tx(async (q)
   const all = await skillsFor(q, c.who)
   if (one !== null) {
     const s = all.find((x) => x.skillId === one)
-    return s ? { name: s.name, useWhen: s.useWhen, steps: s.steps, blanks: blanksIn(s.steps), versions: await versionsOf(q, c.who, one), files: await skillFiles(q, c.who, s.name) } : refused('not-found', 404)
+    return s ? { name: s.name, useWhen: s.useWhen, steps: s.steps, blanks: blanksIn(s.steps), fields: blanksOf(s.steps), versions: await versionsOf(q, c.who, one), files: await skillFiles(q, c.who, s.name) } : refused('not-found', 404)
   }
   const waiting = await proposals(q, c.who)
   const when = new Map(all.map((s) => [s.skillId, s]))
   return {
-    shelf: (await skillShelf(q, c.who)).map((s) => ({ ...s, useWhen: when.get(s.skillId)?.useWhen ?? '', coworker: when.get(s.skillId)?.coworker ?? null, blanks: blanksIn(when.get(s.skillId)?.steps ?? '') })),
+    shelf: (await skillShelf(q, c.who)).map((s) => ({ ...s, useWhen: when.get(s.skillId)?.useWhen ?? '', coworker: when.get(s.skillId)?.coworker ?? null, blanks: blanksIn(when.get(s.skillId)?.steps ?? ''), fields: blanksOf(when.get(s.skillId)?.steps ?? '') })),
     waiting: await Promise.all(waiting.map(async (p) => ({ ...p, trial: await trialOf(q, c.who, p.id) }))),
   }
 }))

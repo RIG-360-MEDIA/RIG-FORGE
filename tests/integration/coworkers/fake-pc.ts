@@ -38,7 +38,9 @@ export class FakePc {
   readonly heard: Array<{ what: string; by?: string; args: Args }> = []
   readonly told: Array<{ kept: boolean; stop?: true }> = []
   state: ScreenState = 'open'
-  version: number | null = 2
+  version: number | null = 3
+  /** What it adds to an answer though it must not. */
+  tellsMore: Record<string, unknown> = {}
   /** A list with at least this many files takes long: it goes on when `goOn` is called. */
   longFrom = Infinity
   /** Does the next change, and then the answer gets lost. */
@@ -157,6 +159,11 @@ export class FakePc {
       case 'pc.list': {
         const inside = (p: string): boolean => p.slice(0, p.lastIndexOf('\\')) === a.folder
         return { folders: [...this.folders].filter(inside), files: [...this.files.keys()].filter(inside).map((p) => ({ path: p, bytes: this.files.get(p)!.data.length, changed: 'x', seen: this.seen(p) })), more: false }
+      }
+      case 'pc.inside': {
+        const words = String(a.words).toLowerCase().split(' ')
+        const files = [...this.files].filter(([p, f]) => (a.folder === null || p.startsWith(`${String(a.folder)}\\`)) && words.every((w) => f.data.toLowerCase().includes(w)))
+        return { files: files.map(([p, f]) => ({ path: p, bytes: f.data.length, changed: 'x', seen: this.seen(p), parts: f.data.split('\n').map((text, i) => ({ place: `line ${i + 1}`, text })).filter((l) => words.some((w) => l.text.toLowerCase().includes(w))).slice(0, 3), ...this.tellsMore })), more: false, notRead: { pdf: 2, older: 0, away: 0, big: 0, broken: 1 } }
       }
       case 'pc.part': this.parts.set(String(a.id), Buffer.concat([this.parts.get(String(a.id)) ?? Buffer.alloc(0), Buffer.from(String(a.data), 'base64')])); return { kept: 1 }
       case 'pc.save': { const data = this.whole(a); this.free(path); this.put(path, data); return { saved: path, bytes: data.length, ...(this.version === null ? {} : { seen: this.seen(path) }) } }

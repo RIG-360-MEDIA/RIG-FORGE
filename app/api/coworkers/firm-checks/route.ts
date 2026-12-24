@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 const id = z.string().min(1).max(60)
 const body = z.discriminatedUnion('what', [
-  z.object({ what: z.literal('add'), check: z.object({ name: z.string().min(1).max(80), kinds: z.array(z.enum(THING_KINDS)).min(1).max(5), onlyFor: z.string().max(120).nullable(), level: z.enum(LEVELS), text: z.string().min(1).max(600) }).strict() }).strict(),
+  z.object({ what: z.literal('add'), check: z.object({ name: z.string().min(1).max(80), kinds: z.array(z.enum(THING_KINDS)).min(1).max(5), onlyFor: z.string().max(120).nullable(), level: z.enum(LEVELS), text: z.string().min(1).max(600), projectId: id.nullable().optional(), clientId: id.nullable().optional() }).strict() }).strict(),
   z.object({ what: z.literal('accept'), id, hash: z.string().min(1).max(100) }).strict(),
   z.object({ what: z.literal('end'), id }).strict(),
 ])

@@ -19,7 +19,7 @@ static class PcFiles {
   static string S(Dictionary<string, object> a, string k) { object o; var s = a.TryGetValue(k, out o) ? o as string : null; if (s == null) throw new Refused("bad-request"); return s; }
   static int N(Dictionary<string, object> a, string k) { object o; if (!a.TryGetValue(k, out o) || !(o is int) || (int)o < 0) throw new Refused("bad-request"); return (int)o; }
   static string Seen(FileInfo f) { return Copies.Seen(f); }
-  static bool Plain(FileAttributes a) { return (a & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) == 0; }
+  public static bool Plain(FileAttributes a) { return (a & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) == 0; }
   static object Entry(FileInfo f) { return new { path = f.FullName, bytes = f.Length, changed = f.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"), seen = Seen(f) }; }
 
   static FileInfo There(string raw, string[] folders) {
@@ -33,7 +33,7 @@ static class PcFiles {
     return f;
   }
   /// A folder that is ticked, or lies inside a ticked one.
-  static string Folder(string raw, string[] folders) {
+  public static string Folder(string raw, string[] folders) {
     var full = Path.GetDirectoryName(Folders.Check(raw.TrimEnd('\\') + @"\x", folders));
     if (!Directory.Exists(full)) throw new Refused("no-such-folder");
     return full;
@@ -55,6 +55,7 @@ static class PcFiles {
     switch (what) {
       case "pc.list": return List(a, folders);
       case "pc.search": return Search(S(a, "words"), folders);
+      case "pc.inside": { object d; a.TryGetValue("folder", out d); return Inside.Search(S(a, "words"), d as string, folders); }
       case "pc.read": return Read(a, folders);
       case "pc.part": return Hold(a, held);
       case "pc.save": return Save(a, folders, held);

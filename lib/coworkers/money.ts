@@ -7,7 +7,7 @@ import type { Query } from './db'
 import { JOB_FAMILY } from './job-family'
 
 export type Scope = 'job' | 'user' | 'firm'
-export interface Purse { scope: Scope; /** Whose: the root job, the person, or '*' for the firm. */ target: string; limit: bigint; used: bigint }
+export interface Purse { scope: Scope; /** Whose: the root job, the person, or '*' for the firm. */ target: string; limit: bigint; used: bigint; /** Of a repeating job: the person said that one run may cost no more. */ own?: true }
 export type Money = { ok: true; near: Purse[] } | { ok: false; scope: Scope | 'none'; purse: Purse | null }
 
 const RUPEE = 1_000_000
@@ -31,14 +31,18 @@ export async function purses(q: Query, f: For, now: Date): Promise<Purse[]> {
        AND (("scope" = 'job' AND ("target" = '*' OR "target" IN (SELECT "id" FROM root))) OR ("scope" = 'user' AND "target" IN ($3,'*')) OR ("scope" = 'firm' AND "target" = '*'))
      ORDER BY "scope", ("target" <> '*') DESC`, f.organizationId, f.id ?? '', f.userId)
   if (limits.length === 0) return []
-  const [spent] = await q<{ job: bigint; user: bigint; firm: bigint; root: string | null }>(
+  const [spent] = await q<{ job: bigint; user: bigint; firm: bigint; root: string | null; most: bigint | null }>(
     `${JOB_FAMILY} SELECT COALESCE(SUM(x) FILTER (WHERE "jobId" IN (SELECT "id" FROM family)), 0)::bigint AS "job",
             COALESCE(SUM(x) FILTER (WHERE "userId" = $3 AND "createdAt" >= $4::timestamptz), 0)::bigint AS "user",
-            COALESCE(SUM(x) FILTER (WHERE "createdAt" >= $4::timestamptz), 0)::bigint AS "firm", (SELECT "id" FROM root LIMIT 1) AS "root"
+            COALESCE(SUM(x) FILTER (WHERE "createdAt" >= $4::timestamptz), 0)::bigint AS "firm", (SELECT "id" FROM root LIMIT 1) AS "root", (SELECT j."mostMicros" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM root)) AS "most"
      FROM (SELECT "jobId","userId","createdAt", COALESCE("costMicros","reservedMicros") AS x FROM "CoworkerModelCall" WHERE "organizationId" = $1) s`,
     f.organizationId, f.id ?? '', f.userId, monthOf(now).toISOString())
   const target: Record<Scope, string> = { job: spent?.root ?? '', user: f.userId, firm: '*' }
-  return limits.map((l) => ({ scope: l.scope, target: target[l.scope], limit: BigInt(l.limitMicros), used: BigInt(spent?.[l.scope] ?? 0) }))
+  const all: Purse[] = limits.map((l) => ({ scope: l.scope, target: target[l.scope], limit: BigInt(l.limitMicros), used: BigInt(spent?.[l.scope] ?? 0) }))
+  // It only makes the limit smaller, whatever an admin allows for a job.
+  const most = spent?.most == null ? null : BigInt(spent.most)
+  if (most === null || all.some((p) => p.scope === 'job' && p.limit <= most)) return all
+  return [...all.filter((p) => p.scope !== 'job'), { scope: 'job', target: target.job, limit: most, used: BigInt(spent!.job), own: true }]
 }
 
 /** Is there anything left at all for a model that costs money? The door still looks at every single call. */

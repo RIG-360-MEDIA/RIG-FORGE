@@ -71,6 +71,8 @@ async function sayIn(q: Query, who: Person, jobId: string, raw: string, now: Dat
   await q(
     `UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "deadlineAt" = $4::timestamptz, "updatedAt" = $5::timestamptz,
        "status" = CASE WHEN $6::boolean THEN 'queued' ELSE "status" END, "statusReason" = CASE WHEN $6::boolean THEN NULL ELSE "statusReason" END,
+       -- Somebody watches from here on, so what the person set for a run by itself no longer ends it.
+       "mostMicros" = CASE WHEN $6::boolean THEN NULL ELSE "mostMicros" END, "mostMinutes" = CASE WHEN $6::boolean THEN NULL ELSE "mostMinutes" END,
        "answer" = CASE WHEN $6::boolean THEN NULL ELSE "answer" END, "shownBy" = CASE WHEN $6::boolean THEN NULL ELSE "shownBy" END, "maxSteps" = CASE WHEN $6::boolean THEN "steps" + $7::int ELSE GREATEST("maxSteps", "steps" + $8::int) END
      WHERE "organizationId" = $1 AND "id" = $2`,
     who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
@@ -78,6 +80,8 @@ async function sayIn(q: Query, who: Person, jobId: string, raw: string, now: Dat
   const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
   // It stands still for money or for its model. It looks again, and says so again when nothing changed.
   await wakeStanding(q, { orgId: who.orgId, jobIds: [jobId, ...team] }, now)
+  // The new words come first; the answer to them is read again before the job is done.
+  await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "statusReason" = NULL, "heldForCheck" = NULL WHERE "organizationId" = $1 AND "id" = $2 AND "status" = 'waiting' AND "statusReason" = 'being-checked'`, who.orgId, jobId)
   // After the helpers: one of them holds its own job while it waits for the record.
   await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
   await closeQuestions(q, who, [jobId, ...team], now)

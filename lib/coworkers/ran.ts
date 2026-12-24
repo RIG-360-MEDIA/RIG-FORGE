@@ -46,12 +46,14 @@ const BOOK = /book|reserve|schedul|postpone|prepone|tay\b|बुक|आरक्
 /** A draft in the mailbox is a letter that was written, but no file. */
 const DRAFTED = (r: Ran, words: string): boolean => r.gateName === 'mailbox.draft' && /letter|mail|draft|repl|notice/i.test(words) && !/excel|spreadsheet|\bword\b|\bpdf|slide|presentation/i.test(words)
 
+const endsReminder = (r: Ran, words: string): boolean => r.gateName === 'standing.change' && /remind/i.test(words)
+
 /** Can this step be what is claimed? `verb`: what is said to be done. `words`: the whole sentence, its things in English. */
 export function canShow(r: Ran, about: About, verb: string, words: string): boolean {
   if (about === 'sent') return (r.risk === 'S' && (!PAID.test(verb) || mayBeAny(r))) || (TO_DRIVE.test(verb) && changes(r) && groupOf(r) === 'drive')
-  if (about === 'deleted') return takesAway(r)
+  if (about === 'deleted') return takesAway(r) || endsReminder(r, words)
   if (about === 'file') return makesFile(r) || DRAFTED(r, words) || (/attach/i.test(verb) && r.risk === 'S')
-  if (CANCEL.test(verb)) return takesAway(r) || (r.gateName === 'mailwatch.stop' && fits(r, words))
+  if (CANCEL.test(verb)) return takesAway(r) || endsReminder(r, words) || (r.gateName === 'mailwatch.stop' && fits(r, words))
   // A reminder is set for a day too, but it books no meeting.
   if (BOOK.test(verb)) return books(r) && (groupOf(r) !== 'standing' || fits(r, words))
   return changes(r) && (fits(r, words) || !namesAThing(words))
