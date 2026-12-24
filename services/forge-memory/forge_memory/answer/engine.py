@@ -26,6 +26,8 @@ HINDI = re.compile(r"[\u0900-\u097f]")
 # Hindi words written in English letters that are no English words.
 HINGLISH = re.compile(r"\b(?:hai|hain|ki|ke|kitn[aie]|kya|kaise|mein|aur|liye|chahiye|sakt[aei]|hog[ai]|nahi|nahin|kar|karn[aei]|wal[aei]|kaun|kaunsa|kahan|kab|kyun|kyon|agar|toh|yeh|ye|woh|"
                       r"mer[aei]|hum|humein|apn[aei]|koi|hot[aei]|rakhn[aei]|chhodn[aei]|pad(?:ta|ti|ega|egi)|jagah|makaan|makan|zameen|rah[aei]|banan[aei]|bhi|sirf|kam|zyada|batao|dena|lagta|lagega)\b", re.I)
+# Which paper or edition counts is for us to know: nobody is asked that.
+OF_PAPERS = re.compile(r"\b(?:amend\w*|sources?|editions?|versions?|gazettes?|sansho?dhan\w*|srot\w*|(?:19|20)\d\d)\b|संशोधन|स्रोत|संस्करण|राजपत्र", re.I)
 LONG_ENOUGH = 5  # words of a question without any Hindi word that make it English for sure
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
@@ -296,9 +298,9 @@ class Answerer:
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
         if open_fact := self._undecided(asked, parts) if not once else "":
             cases = self._cases(asked, open_fact, language, used) or parts
-            return Reply("ask", language, say("ask", language, detail=open_fact), cases, open_fact, warnings, note, seconds=seconds, place=place), used
-        if verdict == "depends" and _really_differ(parts):
-            return Reply("ask", language, say("ask", language, detail=detail), parts, detail, warnings, note, seconds=seconds, place=place), used
+            return Reply("ask", language, say("ask", language, detail=open_fact.rstrip(" .।")), cases, open_fact, warnings, note, seconds=seconds, place=place), used
+        if verdict == "depends" and _really_differ(parts) and not OF_PAPERS.search(detail):
+            return Reply("ask", language, say("ask", language, detail=detail.rstrip(" .।")), parts, detail, warnings, note, seconds=seconds, place=place), used
         left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
         text = "\n\n".join(t for t in (_grouped(parts, language), _still_open(left[:1], language)) if t)
         return Reply("answered", language, text, parts, "", warnings, note, seconds=seconds, place=place, open=left[:1]), used
@@ -307,7 +309,7 @@ class Answerer:
     def _undecided(asked: _Asked, parts: Sequence[Part]) -> str:
         """The one fact that decides which figure counts and that the person did not say. Somebody who wants the whole list is not asked."""
         facts = [part.undecided for part in parts if part.source.origin == "law"]
-        return facts[0] if facts and all(facts) and "list" not in asked.needs else ""
+        return facts[0] if facts and all(facts) and "list" not in asked.needs and not OF_PAPERS.search(facts[0]) else ""
 
     def _cases(self, asked: _Asked, fact: str, language: str, hits: Sequence[Hit]) -> list[Part]:
         """The figures for the different cases, so that the person sees what hangs on the missing fact."""

@@ -226,3 +226,9 @@ def test_a_table_row_finds_its_newer_table_by_the_titles_of_the_columns():
     finder = StandFinder([replace(table(13), changes=())], [new])
     got = reply(finder, Careful(ROW, says("The minimum plot is 500 sqm.", "Nursing homes | 500 | 9", 2)), "Minimum plot of a nursing home?")
     assert [part.text for part in got.parts] == ["The minimum plot is 500 sqm."] and "Minimum area" in finder.asked[1].question
+
+
+@pytest.mark.parametrize("detail, status", [("the difference between the amendments of 2025 and 2026", "answered"), ("स्रोतों में संशोधनों का अंतर", "answered"), ("the width of the road", "ask")])
+def test_nobody_is_asked_which_paper_counts(detail, status):
+    two = {"verdict": "depends", "detail": detail, "parts": [{"words": "for small roads 3 m", "source": 1, "text": "3 m for small roads."}, {"words": "for wide roads 6 m", "source": 1, "text": "6 m for wide roads."}]}
+    assert reply(StandFinder([hit(1, "Setback for small roads 3 m, for wide roads 6 m.")]), Careful(two)).status == status
