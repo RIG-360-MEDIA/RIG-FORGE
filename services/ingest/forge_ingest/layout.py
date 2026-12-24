@@ -10,6 +10,7 @@ header rows. Cross-page stitching is in tables.py (Docling has none).
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 HEADING, TEXT, LIST, TABLE, CAPTION, FOOTNOTE = "heading", "text", "list", "table", "caption", "footnote"
@@ -72,7 +73,8 @@ def converter(threads: int):
     opts.table_structure_options.do_cell_matching = True
     opts.generate_page_images = False
     opts.generate_picture_images = False
-    opts.accelerator_options = AcceleratorOptions(num_threads=threads, device="cpu")
+    # The processor, unless the caller has a graphics card to itself: the same model, only faster.
+    opts.accelerator_options = AcceleratorOptions(num_threads=threads, device=os.environ.get("FORGE_LAYOUT_DEVICE", "cpu"))
     opts.document_timeout = 900
     conv = DocumentConverter(
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts, backend=PyPdfiumDocumentBackend)}

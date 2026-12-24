@@ -62,3 +62,6 @@ scripts/nas-connector/extract-cache/
 tests/suite/.results/
 .next-suite/
 .next-suite-dev-*/
+
+# built from dwgtext.c on the computer that reads
+*.so

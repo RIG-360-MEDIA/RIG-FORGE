@@ -48,7 +48,8 @@ class Small:
 
     @property
     def folder(self) -> str:
-        return folder_of(self.entry.server, self.entry.path)
+        """The place of the entry that decides who may see it: that of its folder, or the drawing or film it came out of."""
+        return folder_of(self.entry.server, self.entry.path) if self.entry.kind == "picture" else self.entry.place
 
 
 def folder_of(server: str, path: str) -> str:
@@ -114,6 +115,8 @@ def _whole(small: bytes) -> bytes:
 def allowed(rights: Rights, server: str, path: str, who: tuple[str, ...] | None = None) -> bool:
     """Our own rules, looked up now: the picture must have just the rights of its folder's entry, and the packet must not know better."""
     ours = rights.who(server, path)
+    if Entry(server, path, 1, 0).kind != "picture":  # the picture inside a drawing or a film hangs on the entry of that file itself
+        return bool(ours) and (who is None or strictest((ours, who)) == ours)
     folder = rights.rules.who(server, f"{path.rsplit('/', 1)[0]}/{PICTURES}")
     return bool(ours) and ours == folder and (who is None or strictest((ours, who)) == ours)
 

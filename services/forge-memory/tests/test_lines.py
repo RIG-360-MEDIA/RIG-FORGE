@@ -6,6 +6,7 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
+from forge_memory.read.filled import spread  # noqa: E402
 from forge_memory.read.lines import cells_of, fill, goes_on, grid_of, join, written  # noqa: E402
 
 XS, ROW = [20, 120, 240, 380, 520], 50
@@ -138,3 +139,13 @@ def test_the_title_printed_again_on_the_next_page_does_not_push_the_sentence_awa
             (4, "table", "", "| 750 | 3 |", "en", 2), (5, "clause", "", "Table-18 Heights", "en", 3), (6, "table", "", "| 15 | 3 |", "en", 3)]
     got = {row[0]: row[2] for row in with_leads(rows)}
     assert "substituted" in got[4] and "substituted" not in got[6] and "Table-18" in got[6]
+
+
+HEAD = "| No. | Areas | a | b | c |\n|---|---|---|---|---|\n"
+
+
+@pytest.mark.parametrize("row, want", [("| 1 | Big towns |  |  | 500 1000 2000 |", "| 1 | Big towns | 500 | 1000 | 2000 |"), ("| 1 | Big towns | 500 1,000 2000 |  |  |", "| 1 | Big towns | 500 | 1,000 | 2000 |"),
+                                       ("| 1 | Big towns |  | 500 1000 |  |", None), ("| 1 | Big towns | 7 | 500 1000 |  |", "| 1 | Big towns | 7 | 500 | 1000 |"), ("| 1 | Big towns |  | 500 to 1000 |  |", None),
+                                       ("| 1 | Big towns | 1 2 | 3 4 |  |", None)])
+def test_figures_crowded_into_one_cell_are_put_into_their_columns_only_when_the_count_fits(row, want):
+    assert spread(HEAD + row) == (HEAD + want if want else None)

@@ -24,6 +24,7 @@ UNIT_WORDS: list[tuple[str, str]] = [  # the longer names first
 _UNIT = [(name, re.compile(r"\s*[-)]?\s*(?:" + words + ")", re.I)) for name, words in UNIT_WORDS]
 _ON = re.compile(r"\s*(?:to|and|or|by|से|[-–x×])\s*", re.I)
 _MONEY = re.compile(r"(?:\brs\.?|₹|\binr|रु\.?|रुपये)\s*$", re.I)
+_MONEY_IN = re.compile(r"\brs\b|₹|\binr\b|rupees|रु|\bfees?\b|\bcharges?\b|\brates?\b|शुल्क|दर\b", re.I)
 _PER_AREA = re.compile(r"\s*(?:/-)?\s*(?:rs\.?|rupees|rupa?ye|रुपये|रु\.?)?\s*(?:(?:for\s+)?(?:each|every)|per|/|प्रति|har)\s*(?:(sq\.?\s*m|square\s*met|वर्ग\s*मी)|sq\.?\s*f|square\s*f|वर्ग\s*फ)", re.I)
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048}
 SQUARE = {"sqm": 1.0, "sqft": 0.09290304, "gaj": 0.83612736, "acre": 4046.8564224, "hectare": 10000.0}
@@ -177,6 +178,12 @@ def column_units(row: str, top: str) -> dict[str, set[str]]:
     """The units that the column headings give to the figures of a row."""
     out: dict[str, set[str]] = {}
     for cell, title in zip(_cells(row), _columns(top), strict=False):
+        rate = _PER_AREA.search(title) if _MONEY_IN.search(title) else None
+        if rate:  # "rate in Rs. per sq. m" is money, not an area
+            for _, _, value, own in _measures(cell):
+                if not own:
+                    out.setdefault(f"{value:g}", set()).update({"rs", "rs per sqm" if rate.group(1) else "rs per sqft"})
+            continue
         units = {name for name, words in _UNIT for m in [re.search(r"(?<![\w.])" + words.pattern.removeprefix(r"\s*[-)]?\s*"), title, re.I)] if m}
         units = units & set(SQUARE) or units & {"percent"} or units
         for _, _, value, own in _measures(cell):

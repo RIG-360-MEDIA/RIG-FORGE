@@ -3,6 +3,7 @@ readers say the same. If they do not, it stays in the text with a mark, and no e
 
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -54,13 +55,24 @@ def settle(first: str, second: str, third: Callable[[], str]) -> str:
     return f"{first.strip()} or {other}{UNCLEAR}" if other and numbers(second) else first.strip() + UNCLEAR
 
 
+def _card() -> dict[str, Any]:
+    if os.environ.get("FORGE_OCR_DEVICE", "cpu") != "cuda":
+        return {}
+    import onnxruntime
+
+    onnxruntime.preload_dlls()
+    engine = "EngineConfig.onnxruntime."
+    return {f"{engine}use_cuda": True, f"{engine}cuda_ep_cfg.arena_extend_strategy": "kSameAsRequested", f"{engine}cuda_ep_cfg.cudnn_conv_algo_search": "HEURISTIC"}
+
+
 class PictureReader:
-    """RapidOCR with its own small models, on the processor. Strong on Latin letters and digits; it knows no Hindi."""
+    """RapidOCR with its own small models. Strong on Latin letters and digits; it knows no Hindi.
+    It runs on the processor; with FORGE_OCR_DEVICE=cuda on the graphics card, where that build of its engine is installed."""
 
     def __init__(self) -> None:
         from rapidocr import RapidOCR
 
-        self._engine = RapidOCR(params={"Global.log_level": "error", "EngineConfig.onnxruntime.intra_op_num_threads": 2})
+        self._engine = RapidOCR(params={"Global.log_level": "error", "EngineConfig.onnxruntime.intra_op_num_threads": 2, **_card()})
 
     def lines(self, image: Any) -> list[Line]:
         import numpy

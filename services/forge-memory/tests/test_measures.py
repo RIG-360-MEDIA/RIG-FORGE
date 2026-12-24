@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from forge_memory.answer.measures import facts_of, misfit, parse_range, plot_from_sides, shorten_table, units_of
+from forge_memory.answer.measures import column_units, facts_of, misfit, parse_range, plot_from_sides, shorten_table, units_of
 
 TOP = "| Plot area (sq.m) | Front (m) | Rear (m) |\n|---|---|---|"
 
@@ -95,3 +95,9 @@ def test_no_way_of_writing_a_figure_breaks_the_reading():
         units_of(text), parse_range(text), bare_amounts(text), _figures(text)
     table = "| Plot (sq m) | Gap |\n|---|---|\n" + "\n".join(f"| {text.replace('|', '')} | 2 |" for text in texts[:300])
     shorten_table(table, 200, {"plot": 200.0}, "front gap")
+
+
+@pytest.mark.parametrize("title, units", [("rate in Rs. Per sq. m of built up area", {"rs", "rs per sqm"}), ("Fee per sq.ft", {"rs", "rs per sqft"}), ("Area in sq. m", {"sqm"}), ("Area per person in sq. m", {"sqm"})])
+def test_a_price_for_an_area_is_money(title, units):
+    top = f"| Town | {title} |"
+    assert column_units("| A | 1000 |", top) == {"1000": units}

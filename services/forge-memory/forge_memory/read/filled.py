@@ -18,7 +18,8 @@ from .lines import DPI, Grid, Rows, cells_of, fill, goes_on, grid_of, join, writ
 LABELS = (tuple("abcdefghijklmnopqrstuvwxyz"), tuple(str(n) for n in range(1, 27)), ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"))
 WORD = re.compile(r"[^\W_]+")
 log = logging.getLogger("forge.read.filled")
-WAY = "drawn lines 1"
+WAY, SPREAD = "drawn lines 1", "spread 1"
+FIGURES = re.compile(r"\d[\d.,]*(?: \d[\d.,]*)+")
 LONG = 160  # letters
 LARGEST = 60_000  # as in the database
 BETWEEN = 3  # a page number or a running title may lie between the two halves of a table
@@ -213,6 +214,31 @@ def _parts(whole: Whole, headings: Rows, rows: Rows, above: str, carried: bool) 
     return {} if lost else out  # not one figure may go missing: then the table stays as it was
 
 
+def spread(body: str) -> str | None:
+    """A row that has all its figures in one cell beside empty ones: "| | | 500 1000 2000 | " over three columns. When there are exactly as many
+    figures as columns they are put one into each, in their order. None when the table has no such row."""
+    lines, changed, inside = body.split("\n"), False, False
+    for n, line in enumerate(lines):
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if all(re.fullmatch(r":?-{2,}:?", cell) for cell in cells):
+            inside = True
+            continue
+        crowded = [c for c, cell in enumerate(cells) if FIGURES.fullmatch(cell)]
+        if not inside or len(crowded) != 1:
+            continue
+        first = last = crowded[0]
+        while first > 0 and not cells[first - 1]:
+            first -= 1
+        while last + 1 < len(cells) and not cells[last + 1]:
+            last += 1
+        figures = cells[crowded[0]].split()
+        if first > 0 and len(figures) == last - first + 1:
+            lines[n], changed = "| " + " | ".join([*cells[:first], *figures, *cells[last + 1:]]) + " |", True
+    return "\n".join(lines) if changed else None
+
+
 def _look(job: tuple[str, list[Part]]) -> tuple[dict[int, str], Counter[str]]:
     """One paper, in a process of its own: the PDF library is not made for two threads."""
     import pypdfium2 as pdfium
@@ -293,11 +319,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         with ProcessPoolExecutor(args.workers) as pool:
             for n, (parts, (done, count)) in enumerate(zip(papers.values(), pool.map(_look, papers.items(), chunksize=1), strict=True), 1):
                 total += count
-                con.execute("DELETE FROM filled_table WHERE piece_id = ANY(%s)", ([part.piece for part in parts if part.piece not in done],))  # from an older run
+                loose = {part.piece: body for part in parts if part.piece not in done and (body := spread(part.body))}
+                total["figures spread"] += len(loose)
+                con.execute("DELETE FROM filled_table WHERE piece_id = ANY(%s)", ([part.piece for part in parts if part.piece not in done and part.piece not in loose],))  # from an older run
                 total["pieces filled"] += len(done)
-                for piece, body in done.items():
+                for piece, body, way in [*((*one, WAY) for one in done.items()), *((*one, SPREAD) for one in loose.items())]:
                     con.execute("INSERT INTO filled_table (piece_id, body, way) VALUES (%s, %s, %s) ON CONFLICT (piece_id) DO UPDATE SET body = excluded.body, way = excluded.way, at = now()",
-                                (piece, body, WAY))
+                                (piece, body, way))
                 if n % 100 == 0:
                     print(f"{n} of {len(papers)} papers {dict(total)}", flush=True)
     print(f"FILLED {len(papers)} papers, {len(rows)} pieces: {dict(total)}", flush=True)
