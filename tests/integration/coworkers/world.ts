@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { z } from 'zod'
 
 import { Gate } from '../../../lib/coworkers/gate'
-import { ModelDoor, type ModelAsk, type ModelReply } from '../../../lib/coworkers/model-door'
+import { ModelDoor, type ModelAsk, type ModelCaller, type ModelReply } from '../../../lib/coworkers/model-door'
 import { ModelSizes } from '../../../lib/coworkers/model-size'
 import { Runner, type CoworkerDef } from '../../../lib/coworkers/runner'
 import { PLANTED_RULES } from '../../../lib/coworkers/planted-check'
@@ -46,6 +46,8 @@ export interface WorldOptions {
   /** Shows only these at the start; the rest is opened. The script gets what it sees as `tools`. */
   first?: readonly string[]
   hasMore?: (to: string, from: string) => boolean
+  /** Instead of the script: a real client, with a pretend service behind it. */
+  call?: ModelCaller
   /** Changes the words of a tool, as an update of Forge would. */
   words?: () => string
   /** Takes a tool away from everyone, as an admin or an update would. */
@@ -81,7 +83,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
   const door = new ModelDoor({
     ...(o.reads ? { sizes: new ModelSizes({ now, read: async () => o.reads!() }) } : {}),
     db: t.db, keys, now, onDrift: (_job, key) => { drifted.push(key) },
-    call: async (m, ask, signal) => {
+    call: o.call ?? (async (m, ask, signal) => {
       calls += 1
       o.saw?.(m.id, ask)
       await o.service?.(calls, signal)
@@ -91,7 +93,7 @@ export async function makeWorld(t: TestDb, script: Script, o: WorldOptions = {})
       h.rules = texts[0]
       heard.push(h)
       return say(h)
-    },
+    }),
   })
   await t.q(`DELETE FROM "CoworkerModel" WHERE "id" = 'qwen'`)
   await t.q(`INSERT INTO "CoworkerModel" ("organizationId","id","name","remoteModel","address","isPrivate","contextTokens","maxOutput","inMicros","outMicros","marks","enabled")

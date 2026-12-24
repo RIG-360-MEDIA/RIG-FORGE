@@ -9,13 +9,17 @@ import { z } from 'zod'
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { lockJob, type JobRow } from './gate'
-import { JOB_FAMILY } from './job-family'
-import { LABELS, modelMayRead } from './labels'
+import { LABELS } from './labels'
 import { opensAt, type Hours } from './model-hours'
-import { modelSettings, THINK, thinkingRoom, type ModelSettings } from './model-settings'
+import { findModel, type ListedModel, type ModelRow } from './model-list'
+import { movedAt, takeWish } from './model-moves'
+import { needsOf, WHY_NOT, whyNotModel, type ModelNo } from './model-rule'
+import { THINK, thinkingRoom } from './model-settings'
 import { cutShort, type ModelSizes } from './model-size'
+import { checkMoney, type Purse, type Scope } from './money'
 import { QueueFullError, type FairQueue, type QueueClass } from './queue'
 import { appendRecord } from './record'
+import { sideModel } from './side-models'
 import { verifyTicket, type TicketClaims, type TicketKeys } from './ticket'
 import { TITLE_KEY } from './title'
 
@@ -30,7 +34,7 @@ const message = z.discriminatedUnion('role', [
 const tool = z.object({ name: z.string().regex(/^[\w-]{1,64}$/), description: z.string().max(4000), parameters: z.record(z.string(), z.unknown()) }).strict()
 const hasPicture = (m: z.infer<typeof message>): boolean => m.role === 'user' && m.image !== undefined
 const askSchema = z
-  .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000), think: z.enum(THINK).default('normal'), /** The job is stuck: the stronger model may answer this one, if the person allowed one. */ strong: z.boolean().optional() })
+  .object({ messages: z.array(message).min(1).max(2000), tools: z.array(tool).max(128).default([]), maxOutput: z.number().int().min(1).max(100_000), think: z.enum(THINK).default('normal'), /** The job is stuck: the stronger model may answer this one, if the person allowed one. */ strong: z.boolean().optional(), /** The talk is made shorter for a model that reads less: the one before may still do that, if it is allowed. */ before: z.boolean().optional(), /** Help at the side, by the model the admin chose for it (see side-models.ts). */ side: z.enum(['meaning', 'tricks']).optional() })
   .strict()
   .refine((a) => a.messages.filter(hasPicture).length <= 1, 'one picture at a time')
 
@@ -38,24 +42,7 @@ export type ModelAsk = z.input<typeof askSchema>
 type Ask = z.output<typeof askSchema>
 export type ModelMessage = z.infer<typeof message>
 
-export interface ModelRow {
-  organizationId: string
-  id: string
-  name: string
-  remoteModel: string
-  address: string
-  keyRef: string | null
-  isPrivate: boolean
-  workAllowed: boolean
-  paidNoTraining: boolean
-  contextTokens: number
-  maxOutput: number
-  inMicros: bigint
-  outMicros: bigint
-  marks: string[]
-  backupId: string | null
-  settings: ModelSettings
-}
+export type { ModelRow } from './model-list'
 
 export interface ModelReply {
   text: string
@@ -74,12 +61,22 @@ export type ModelCaller = (model: ModelRow, ask: Ask, signal: AbortSignal, how?:
 export interface CallHow { once?: boolean; firstMs?: number }
 
 export type DoorRefusal =
-  | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'switched-off' | 'no-model-chosen' | 'model-not-available'
-  | 'not-tested-for-tools' | 'no-model-for-pictures' | 'identity-content' | 'private-content' | 'work-content-not-allowed' | 'too-long' | 'money-limit' | 'still-running'
+  | `ticket-${string}` | 'bad-request' | 'ticket-does-not-match-job' | 'job-not-active' | 'job-taken-over' | 'no-model-chosen'
+  | ModelNo | 'too-long' | 'money-limit' | 'still-running' | 'model-changed' | 'side-off' | 'no-side-model'
 export type DoorAnswer =
-  | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean }
+  | { ok: true; reply: ModelReply; modelId: string; /** Set when the chosen model failed and an allowed backup answered. */ movedFrom?: string; nearLimit: boolean; /** Limits of which most is used now. */ near?: Purse[] }
   /** `model-away`: it may answer later, so the job waits. `model-failed`: trying again would not help. */
-  | { ok: false; why: DoorRefusal | 'model-failed' | 'model-away'; message: string }
+  | {
+    ok: false; why: DoorRefusal | 'model-failed' | 'model-away'; message: string
+    /** With `model-changed`: from here on another model works, and its talk may take this much. Ask again under another key. */
+    room?: number
+    /** With `money-limit`: whose. */
+    scope?: Scope | 'none'
+    /** With `switched-off`: everything is, so another model would not help. */
+    all?: true
+  }
+/** `changes`: this question may be the first one for a model the person changed to. Only the engine knows what to do then. */
+export interface AskMore { changes?: boolean }
 
 /** Thrown by a caller that knows what kind of fault it was. Anything else is judged by its looks. */
 export class ModelFault extends Error {
@@ -117,9 +114,11 @@ const REST_MS = 10 * 60_000
 const MOST_REST_MS = 60 * 60_000
 /** The first question after a rest finds out only whether it is back. After that many times it gets its full time again: a slow start is not a fault. */
 const PROBE = { firstMs: 90_000, times: 3 }
-const WARN_AT = { part: BigInt(8), of: BigInt(10) }
 
+export const NO_LIMIT = 'Your firm has not set a spending limit yet, so no outside model is asked. An admin can set it.'
 const MESSAGES: Partial<Record<string, string>> = {
+  'side-off': 'An admin has switched this off.',
+  'no-side-model': 'No model on our own machines can do this now.',
   'private-content': 'This job holds private content, so only models on our own machines can be used.',
   'identity-content': 'This job holds an identity document. No model may read it.',
   'work-content-not-allowed': 'Your firm has not allowed this outside model for project content.',
@@ -127,7 +126,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   'too-long': 'This is more than the model can read at once.',
   'model-away': 'The model is not answering now.',
 }
-const no = (why: DoorRefusal | 'model-failed' | 'model-away'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? 'The model could not be used.' })
+const no = (why: DoorRefusal | 'model-failed' | 'model-away'): DoorAnswer & { ok: false } => ({ ok: false, why, message: MESSAGES[why] ?? (WHY_NOT as Partial<Record<string, string>>)[why] ?? 'The model could not be used.' })
 
 /**
  * The signs a model's own language uses for "here a new speaker begins" and the like. Some machines read them as real also
@@ -166,13 +165,15 @@ function costOf(m: ModelRow, tokensIn: number, tokensOut: number): bigint {
 const restKey = (m: ModelRow): string => `${m.organizationId}\n${m.id}`
 const FAULTS: readonly string[] = ['model-failed', 'model-away']
 const MOST_SPARES = 3
+/** The coworker that checks a model or a tool for an admin (see tools-check.ts). Nobody can start a job with it. */
+const CHECK_JOB = 'forge-check'
 
 interface Admitted {
   callId: string
   maxOutput: number
   model: ModelRow
   job: JobRow
-  nearLimit: boolean
+  near: Purse[]
   /** The stronger model, asked once. Its faults never count for the job's own model. */
   strong: boolean
   /** It stands in for the job's own model. That it reads less says nothing about the own one. */
@@ -202,14 +203,19 @@ export class ModelDoor {
   }
 
   /** `outer` ends the call early: the person pressed Stop, or another runner has the job. */
-  async ask(ticket: string, requestKey: string, input: unknown, kind: QueueClass = 'coworker', outer?: AbortSignal): Promise<DoorAnswer> {
+  async ask(ticket: string, requestKey: string, input: unknown, kind: QueueClass = 'coworker', outer?: AbortSignal, more: AskMore = {}): Promise<DoorAnswer> {
     const t = verifyTicket(ticket, 'model-door', this.cfg.keys, this.now())
     if (!t.ok) return no(`ticket-${t.reason}`)
     const parsed = askSchema.safeParse(input)
     if (!parsed.success || !/^[\w.:-]{1,200}$/.test(String(requestKey))) return no('bad-request')
 
-    if (parsed.data.strong) {
-      const helped = await this.askStrong(t.claims, requestKey, parsed.data, kind, outer)
+    if (more.changes) {
+      let moved = await this.moved(t.claims, requestKey, parsed.data)
+      if (moved && 'learn' in moved) { await this.cfg.sizes!.learn(moved.learn); moved = await this.moved(t.claims, requestKey, parsed.data) }
+      if (moved && 'room' in moved) return { ...no('model-changed'), room: moved.room }
+    }
+    for (const other of ['strong', 'before'] as const) {
+      const helped = parsed.data[other] ? await this.askOther(t.claims, requestKey, parsed.data, kind, other, outer) : null
       if (helped) return helped
     }
     let first = await this.admit(t.claims, requestKey, parsed.data, null)
@@ -249,9 +255,21 @@ export class ModelDoor {
     return away ? no('model-away') : answer
   }
 
-  /** Null when there is no stronger model for this, or it did not answer: then the job's own model does it, as always. */
-  private async askStrong(c: TicketClaims, requestKey: string, ask: Ask, kind: QueueClass, outer?: AbortSignal): Promise<DoorAnswer | null> {
-    const a = await this.admit(c, requestKey, ask, null, true)
+  /** M09: is this the question at which the model changes? A question that has its answer keeps it. */
+  private async moved(c: TicketClaims, requestKey: string, ask: Ask): Promise<{ learn: ListedModel } | { room: number } | null> {
+    return this.cfg.db.tx(async (q) => {
+      const job = await lockJob(q, c.orgId, c.jobId)
+      if (!job || job.userId !== c.userId || !ACTIVE.includes(job.status) || (c.run !== undefined && job.runs !== c.run)) return null
+      const room = await movedAt(q, job, requestKey)
+      if (room !== null) return { room }
+      const had = await q(`SELECT 1 AS x FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "jobId" = $2 AND "requestKey" = $3 AND ("status" IN ('done','running') OR "reason" = 'too-long') LIMIT 1`, c.orgId, job.id, requestKey)
+      return had.length > 0 ? null : takeWish(q, job, requestKey, ask.tools.map((t) => t.name), this.cfg.sizes, new Date(this.now()))
+    })
+  }
+
+  /** Null when there is no such other model, or it may not or did not answer: then the job's own model does it, as always. */
+  private async askOther(c: TicketClaims, requestKey: string, ask: Ask, kind: QueueClass, other: 'strong' | 'before', outer?: AbortSignal): Promise<DoorAnswer | null> {
+    const a = await this.admit(c, requestKey, ask, null, other)
     if ('rests' in a) return null
     if (!('callId' in a)) return a.ok ? a : null
     const said = await this.run(a, ask, kind, outer)
@@ -259,10 +277,11 @@ export class ModelDoor {
     return said.ok || said.why === 'job-not-active' ? said : null
   }
 
-  private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null, strong = false): Promise<Admitted | DoorAnswer | { rests: ModelRow }> {
+  private async admit(c: TicketClaims, requestKey: string, ask: Ask, failed: ModelRow | null, other: 'strong' | 'before' | null = null): Promise<Admitted | DoorAnswer | { rests: ModelRow }> {
+    const strong = other !== null
     return this.cfg.db.tx(async (q) => {
       const now = new Date(this.now())
-      const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null; strongModelId?: string | null }) | null
+      const job = (await lockJob(q, c.orgId, c.jobId)) as (JobRow & { modelId?: string | null; strongModelId?: string | null; modelBefore?: string | null }) | null
       if (!job || job.userId !== c.userId || job.projectId !== c.projectId || job.coworkerId !== c.coworkerId) return no('ticket-does-not-match-job')
       if (!(requestKey === TITLE_KEY ? FOR_TITLE : ACTIVE).includes(job.status) || now >= job.deadlineAt) return no('job-not-active')
       if (c.run !== undefined && job.runs !== c.run) return no('job-taken-over')
@@ -282,12 +301,20 @@ export class ModelDoor {
       if (seen?.status === 'running') return no('still-running')
 
       const sees = ask.messages.some(hasPicture)
-      const wanted = strong ? job.strongModelId : failed ? failed.backupId : sees ? await seeingModel(q, c.orgId, job.modelId ?? '') : job.modelId
-      if (!wanted) return no(sees ? 'no-model-for-pictures' : 'no-model-chosen')
-      const listed = await findModel(q, c.orgId, wanted)
-      const model = listed && this.cfg.sizes ? { ...listed, contextTokens: this.cfg.sizes.room(listed) } : listed
-      if (!model) return no('model-not-available')
-      if (await isOff(q, job, model.id)) return no('switched-off')
+      const help = other || failed ? undefined : sees ? 'pictures' as const : ask.side
+      const side = help && await sideModel(q, c, help, { label: LABELS[job.label] ?? 'identity', own: job.modelId ?? null, now })
+      if (side && 'no' in side) return no(LABELS[job.label] === 'identity' ? 'identity-content' : side.no === 'no-side-model' && sees ? 'no-model-for-pictures' : side.no)
+      const wanted = other === 'before' ? job.modelBefore : strong ? job.strongModelId : failed ? failed.backupId : side ? side.modelId : job.modelId
+      if (!wanted) return no('no-model-chosen')
+      const row = await findModel(q, c, wanted)
+      // Chosen by the admin for everybody's side work, whoever it is given to otherwise.
+      const found = row && side ? { ...row, forYou: true } : row
+      // Before a firm's new model is on, only its own check may ask it, and never for the content of a job.
+      const listed = found?.addedBy && job.coworkerId === CHECK_JOB && job.label === 0 ? { ...found, enabled: true, forYou: true, marks: ['chat', 'tools'] } : found
+      if (!listed?.enabled) return no('model-not-available')
+      const model = this.cfg.sizes ? { ...listed, contextTokens: this.cfg.sizes.room(listed) } : listed
+      const off = await isOff(q, job, model.id)
+      if (off) return { ...no('switched-off'), ...(off === 'all' ? { all: true as const } : {}) }
       if (!failed && this.rests(model, now.getTime())) return { rests: model }
 
       const why = refusalFor(job, model, ask, failed)
@@ -306,7 +333,7 @@ export class ModelDoor {
       const money = await checkMoney(q, job, reserve, now)
       if (!money.ok) {
         await appendRecord(q, { orgId: c.orgId, event: 'model-refused', jobId: job.id, actorId: c.coworkerId, summary: `${model.id}: money-limit (${money.scope})` }, now)
-        return no('money-limit')
+        return { ...no('money-limit'), scope: money.scope, ...(money.scope === 'none' ? { message: NO_LIMIT } : {}) }
       }
       const callId = randomUUID()
       // A failed try of the same step is replaced, but what it may have cost stays counted.
@@ -319,8 +346,8 @@ export class ModelDoor {
          VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8::bigint,$9::timestamptz)`,
         callId, c.orgId, job.id, job.userId, requestKey, requestHash, model.id, reserve, now.toISOString(),
       )
-      await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : strong ? ', the stronger one' : ''}`, contentHash: requestHash }, now)
-      return { callId, maxOutput, model, job, nearLimit: money.near, strong, spare: failed !== null }
+      await appendRecord(q, { orgId: c.orgId, event: 'model-asked', jobId: job.id, actionId: callId, actorId: c.coworkerId, summary: `${model.id} (${LABELS[job.label]})${failed ? `, backup for ${failed.id}` : other === 'strong' ? ', the stronger one' : other === 'before' ? ', the one before' : ''}`, contentHash: requestHash }, now)
+      return { callId, maxOutput, model, job, near: money.near, strong, spare: failed !== null }
     })
   }
 
@@ -356,7 +383,7 @@ export class ModelDoor {
       return no('too-long')
     }
     await this.settle(a, 'done', costOf(a.model, reply.tokensIn, reply.tokensOut), reply, null)
-    return { ok: true, reply, modelId: a.model.id, nearLimit: a.nearLimit }
+    return { ok: true, reply, modelId: a.model.id, nearLimit: a.near.length > 0, ...(a.near.length > 0 ? { near: a.near } : {}) }
   }
 
   private async settle(a: Admitted, status: 'done' | 'failed', cost: bigint | null, reply: ModelReply | null, reason: string | null): Promise<void> {
@@ -371,14 +398,14 @@ export class ModelDoor {
 
   /** How much the model really reads. Asks its machine when that is not known yet. */
   async reads(orgId: string, modelId: string): Promise<number | null> {
-    const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, orgId, modelId)) : null
-    return m && this.cfg.sizes!.learn(m)
+    const m = this.cfg.sizes ? await this.cfg.db.tx((q) => findModel(q, { orgId, userId: '' }, modelId)) : null
+    return m?.enabled ? this.cfg.sizes!.learn(m) : null
   }
 
   /** Is its machine off at this time of day? Then the name of the model, its hours, and when it comes on. */
   async off(orgId: string, modelId: string): Promise<{ name: string; hours: Hours; opens: Date } | null> {
-    const m = await this.cfg.db.tx((q) => findModel(q, orgId, modelId))
-    const opens = m?.settings.hours ? opensAt(m.settings.hours, new Date(this.now())) : null
+    const m = await this.cfg.db.tx((q) => findModel(q, { orgId, userId: '' }, modelId))
+    const opens = m?.enabled && m.settings.hours ? opensAt(m.settings.hours, new Date(this.now())) : null
     return m && opens ? { name: m.name, hours: m.settings.hours!, opens } : null
   }
 
@@ -412,74 +439,19 @@ function aborted(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }))
 }
 
-function refusalFor(job: JobRow, m: ModelRow, ask: Ask, failed: ModelRow | null): DoorRefusal | null {
+function refusalFor(job: JobRow, m: ListedModel, ask: Ask, failed: ModelRow | null): DoorRefusal | null {
   // A backup outside our machines never stands in for a private model, whatever the content (M08).
   if (failed?.isPrivate && !m.isPrivate) return 'private-content'
-  const read = modelMayRead(LABELS[job.label] ?? 'identity', m)
-  if (!read.ok) return read.reason
-  // Pictures of a screen can show anything, so they never go outside, whatever the job holds.
-  if (ask.messages.some(hasPicture) && !m.isPrivate) return 'private-content'
-  if (ask.messages.some(hasPicture) && !m.marks.includes('pictures')) return 'no-model-for-pictures'
-  if (ask.tools.length > 0 && !m.marks.includes('tools')) return 'not-tested-for-tools'
-  if (likelyTokens(ask) + Math.min(ask.maxOutput, LEAST_ANSWER) > m.contextTokens) return 'too-long'
-  return null
+  const why = whyNotModel(m, { label: LABELS[job.label] ?? 'identity', needs: needsOf(ask.tools.map((t) => t.name)), picture: ask.messages.some(hasPicture) })
+  if (why) return why
+  return likelyTokens(ask) + Math.min(ask.maxOutput, LEAST_ANSWER) > m.contextTokens ? 'too-long' : null
 }
 
-/** The firm's own entry wins over RIG's shared one. */
-async function findModel(q: Query, orgId: string, id: string): Promise<ModelRow | null> {
-  const rows = await q<ModelRow & { enabled: boolean }>(
-    `SELECT * FROM "CoworkerModel" WHERE "id" = $2 AND "organizationId" IN ($1, '*') ORDER BY ("organizationId" = $1) DESC LIMIT 1`, orgId, id,
-  )
-  if (!rows[0]?.enabled) return null
-  // A model with settings nobody can read is not used: wrong ones make a good model answer badly, without a word.
-  const settings = modelSettings.safeParse(rows[0].settings)
-  return settings.success ? { ...rows[0], settings: settings.data } : null
-}
-
-/** The job's own model if it can see, else another one on our own machines that can. */
-async function seeingModel(q: Query, orgId: string, own: string): Promise<string | null> {
-  const [m] = await q<{ id: string }>(
-    `SELECT "id" FROM (SELECT DISTINCT ON ("id") * FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC) m
-     WHERE "enabled" AND "isPrivate" AND 'pictures' = ANY("marks") ORDER BY ("id" = $2) DESC, "id" LIMIT 1`, orgId, own)
-  return m?.id ?? null
-}
-
-async function isOff(q: Query, job: JobRow, modelId: string): Promise<boolean> {
-  const rows = await q(
-    `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-       AND ("scope" = 'all' OR ("scope" = 'coworker' AND "target" = $2) OR ("scope" = 'tool' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+async function isOff(q: Query, job: JobRow, modelId: string): Promise<'all' | 'model' | null> {
+  const rows = await q<{ target: string }>(
+    `SELECT "target" FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
+       AND ("scope" = 'all' OR ("scope" = 'coworker' AND "target" = $2) OR ("scope" = 'tool' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) ORDER BY "target" = $3 LIMIT 1`,
     job.organizationId, job.coworkerId, `model:${modelId}`, job.userId,
   )
-  return rows.length > 0
-}
-
-type Money = { ok: true; near: boolean } | { ok: false; scope: string }
-
-async function checkMoney(q: Query, job: JobRow, reserve: bigint, now: Date): Promise<Money> {
-  if (reserve === BigInt(0)) return { ok: true, near: false }
-  // One at a time per firm, until this reservation is stored.
-  await q(`SELECT pg_advisory_xact_lock(hashtextextended($1, 7202))::text`, `coworker-money:${job.organizationId}`)
-  const limits = await q<{ scope: string; limitMicros: bigint }>(
-    `${JOB_FAMILY} SELECT DISTINCT ON ("scope") "scope", "limitMicros" FROM "CoworkerBudget" WHERE "organizationId" = $1
-       AND (("scope" = 'job' AND ("target" = '*' OR "target" IN (SELECT "id" FROM root))) OR ("scope" = 'user' AND "target" IN ($3,'*')) OR ("scope" = 'firm' AND "target" = '*'))
-     ORDER BY "scope", ("target" <> '*') DESC`,
-    job.organizationId, job.id, job.userId,
-  )
-  // No limit set means no paid model: spending is off until an admin decides.
-  if (!limits.some((l) => l.scope === 'firm')) return { ok: false, scope: 'no firm limit set' }
-  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
-  const [spent] = await q<{ job: bigint; user: bigint; firm: bigint }>(
-    `${JOB_FAMILY} SELECT COALESCE(SUM(x) FILTER (WHERE "jobId" IN (SELECT "id" FROM family)), 0)::bigint AS "job",
-            COALESCE(SUM(x) FILTER (WHERE "userId" = $3 AND "createdAt" >= $4::timestamptz), 0)::bigint AS "user",
-            COALESCE(SUM(x) FILTER (WHERE "createdAt" >= $4::timestamptz), 0)::bigint AS "firm"
-     FROM (SELECT "jobId","userId","createdAt", COALESCE("costMicros","reservedMicros") AS x FROM "CoworkerModelCall" WHERE "organizationId" = $1) s`,
-    job.organizationId, job.id, job.userId, month,
-  )
-  let near = false
-  for (const l of limits) {
-    const total = BigInt(spent?.[l.scope as 'job' | 'user' | 'firm'] ?? 0) + reserve
-    if (total > BigInt(l.limitMicros)) return { ok: false, scope: l.scope }
-    if (total * WARN_AT.of >= BigInt(l.limitMicros) * WARN_AT.part) near = true
-  }
-  return { ok: true, near }
+  return !rows[0] ? null : rows[0].target === `model:${modelId}` ? 'model' : 'all'
 }

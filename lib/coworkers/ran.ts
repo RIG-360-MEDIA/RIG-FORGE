@@ -24,8 +24,11 @@ const ABOUT: Readonly<Record<string, RegExp>> = {
 }
 /** Nobody can say from outside what such a step did, so it may be what is spoken of. */
 export const mayBeAny = (r: Ran): boolean => ANYTHING.includes(groupOf(r)) || !(groupOf(r) in ABOUT)
+/** These know their step by plain words such as "look", "wait" and "back", which stand in any sentence and name no thing. */
+const BY_PLAIN_WORDS: readonly string[] = ['watch', 'mailwatch', 'undo']
+const THINGS: readonly RegExp[] = [...Object.entries(ABOUT).filter(([group]) => !BY_PLAIN_WORDS.includes(group)).map(([, t]) => t), /\bwatch/i]
 /** Does the sentence name anything that Forge's own tools have to do with? */
-export const namesAThing = (words: string): boolean => Object.values(ABOUT).some((t) => t.test(words))
+export const namesAThing = (words: string): boolean => THINGS.some((t) => t.test(words))
 /** Has this step anything to do with the thing the words speak of? */
 export const fits = (r: Ran, words: string): boolean => mayBeAny(r) || ABOUT[groupOf(r)]!.test(words)
 

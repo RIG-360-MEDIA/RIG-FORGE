@@ -210,3 +210,10 @@ test('a watch is shown by the step that made it, and shows nothing else', () => 
   for (const ok of ['I have set up a reminder that looks at the page each day.', 'I set up the watch, so you will be told about new events.']) assert.deepEqual(falseClaims(ok, ran), [], ok)
   for (const no of ['I have added the event to your calendar.', 'I have updated the due date.', 'I have made the report.']) assert.equal(falseClaims(no, ran).length, 1, no)
 })
+
+test('plain words such as "look", "wait" and "back" name no thing, so a true sentence stays true', () => {
+  const moved: Ran[] = [{ gateName: 'pc.move', risk: 'D', state: 'done', about: 'C:/work/a.pdf' }]
+  for (const s of ['I have corrected the leads, so you can look at them.', 'I have updated the leads. You can wait for the rest.', 'I have changed the leads back.', 'I have corrected the leads and will tell you more tomorrow.']) assert.deepEqual(weighClaims(s, moved, 0, 'Correct the leads').wrong, [], s)
+  // A thing that is named still needs a step that has to do with it.
+  for (const s of ['I have updated the calendar event, so you can look at it.', 'I have changed the watch on the portal.']) assert.equal(weighClaims(s, moved, 0, 'Do it').wrong.length + weighClaims(s, moved, 0, 'Do it').open.length, 1, s)
+})

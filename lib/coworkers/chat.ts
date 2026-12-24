@@ -14,6 +14,7 @@ import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { WROTE_INSTEAD } from './tools-person'
 import { appendRecord } from './record'
+import { wakeStanding } from './stand-still'
 import { FINISHED, wake, wakeLead } from './wake'
 
 export const MAX_MESSAGE = 8000
@@ -61,6 +62,8 @@ export async function say(db: CoworkerDb, who: Person, jobId: string, raw: strin
       who.orgId, jobId, labelRank(files.length > 0 ? 'private' : labelOfTyped(text)), new Date(now.getTime() + JOB_DAYS * 86_400_000).toISOString(), now.toISOString(), reopened, MORE_STEPS, MORE_STEPS / 2,
     )
     const team = await tellHelpers(q, who.orgId, jobId, messageId, text, now, drops)
+    // It stands still for money or for its model. It looks again, and says so again when nothing changed.
+    await wakeStanding(q, { orgId: who.orgId, jobIds: [jobId, ...team] }, now)
     // After the helpers: one of them holds its own job while it waits for the record.
     await appendRecord(q, { orgId: who.orgId, event: 'person-said', jobId, actorId: who.userId, summary: text }, now)
     await closeQuestions(q, who, [jobId, ...team], now)

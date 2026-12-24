@@ -13,6 +13,7 @@ import type { Person } from '../../../lib/coworkers/passkeys'
 import { Leavers } from '../../../lib/coworkers/person-leaves'
 import { PersonWipe } from '../../../lib/coworkers/person-wipe'
 import { firmChain } from '../../../lib/coworkers/record-cut'
+import { Ear } from '../../../lib/coworkers/recordings'
 import { Restorer } from '../../../lib/coworkers/restore'
 import { turnOff } from '../../../lib/coworkers/switches'
 import { dropTalk } from '../../../lib/coworkers/take-away'
@@ -104,6 +105,21 @@ describe('an older copy is put back', { skip }, () => {
     for (const r of rows) assert.equal(r.nextAt.getTime() - w.now(), 2 * 3_600_000)
     for (const m of await w.q<{ since: Date }>(`SELECT "since" FROM "CoworkerMailStart"`)) assert.ok(m.since.getTime() > w.now() - 60_000, 'an email from before starts nothing')
     assert.equal(await w.count('CoworkerMailNote', 'firm-a'), 0, 'an answer to an older note is not taken again')
+  })
+
+  test('no recording is listened to while it is put right', async () => {
+    await w.put('CoworkerSound', { id: 'snd', organizationId: 'firm-a', userId: 'asha', name: 'Site visit', status: 'open', why: null, doneTo: 0, of: 0, text: '', tries: 0, lease: null, leaseUntil: null, fileId: null })
+    const row = async () => JSON.stringify(await w.q(`SELECT * FROM "CoworkerSound" WHERE "id" = 'snd'`))
+    const was = await row()
+    let [asked, may] = [0, false]
+    const ear = new Ear(w.db, { url: 'http://127.0.0.1:9', key: 'none' }, () => undefined, async () => { asked += 1; return may })
+    const round = ear.keepGoing(5)
+    const until = async (ok: () => Promise<boolean> | boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)) } assert.fail('it did not come') }
+    await until(() => asked >= 3)
+    assert.equal(await row(), was)
+    may = true
+    await until(async () => (await row()) !== was)
+    ear.stop(); await round
   })
 
   test('what was deleted since the copy is deleted again; what is older or was given back stays', async () => {

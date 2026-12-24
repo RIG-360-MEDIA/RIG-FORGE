@@ -17,7 +17,7 @@ import type { Tables } from './take-away'
 
 /** What each list holds, in words for the person who opens it. A test keeps this and the list of tables together. */
 export const LISTS: Readonly<Record<string, readonly [string, string]>> = {
-  CoworkerWord: ['words', 'Words the firm taught the program that writes down speech'], CoworkerModelUse: ['who used which model', 'How often each model was used, for what kind of work'], CoworkerModelExam: ['tests of models', 'How each model did in its tests'],
+  CoworkerWord: ['words', 'Words the firm taught the program that writes down speech'], CoworkerModelUse: ['who used which model', 'For whom a model of the list was, and whether it could read work'], CoworkerMoneyAsk: ['asked for more money', 'When someone asked an admin for more money for a job, and the answer'], CoworkerModelChoice: ['usual models', 'Which model the firm uses for what'], CoworkerModelExam: ['tests of models', 'How each model did in its tests'],
   CoworkerModelCall: ['model costs', 'Every time a model was used: when, for which job, how much, what it cost'], CoworkerCaller: ['addresses for other programs', 'Addresses other programs could start jobs with, without their keys'],
   CoworkerSchedule: ['repeating jobs', 'Jobs that started by themselves'], CoworkerNote: ['notes and skills', 'What coworkers knew about projects and the firm, and written ways of working. Private notes are not here'],
   CoworkerPlugin: ['connections', 'Tools and services the firm had added, without their keys'], CoworkerRight: ['what was closed', 'What an admin had closed for people'], CoworkerRule: ['rules for a yes', 'When a senior had to say yes, and what was allowed without asking'],
