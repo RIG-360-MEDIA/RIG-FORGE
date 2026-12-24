@@ -22,6 +22,7 @@ after(async () => { if (!skip) await t.close() })
 
 const notes = () => new Notes({ db: t.db, now: () => clock.ms })
 const week = () => new MemoryWeek({ db: t.db, notes: notes(), now: () => clock.ms })
+const say = async (...a: Parameters<MemoryWeek['answer']>): Promise<boolean> => (await week().answer(...a)).ok
 const fresh = async (): Promise<void> => { clock.ms = START; for (const table of ['CoworkerNote', 'CoworkerForgotten', 'CoworkerMemoryAsk', 'CoworkerPerson']) await t.q(`DELETE FROM "${table}"`) }
 const me = async (topic: string, text: string, who = asha): Promise<string> => { clock.ms += 1000; const r = await notes().write(who, { scope: 'me', projectId: null, topic, text }); assert.ok(r.ok, JSON.stringify(r)); return r.id }
 const THINGS = 'gate lift tiles pump ramp fence door window ladder paint cable drain switch basin shelf canopy railing mirror hinge skylight fan locker'.split(' ')
@@ -52,9 +53,9 @@ test('no question when there is nothing to ask; then at most three, the most nee
   assert.deepEqual(kinds(await week().card(asha)), kinds(a!))
   for (const who of [ravi, zoya]) {
     assert.deepEqual(await week().card(who), [])
-    assert.equal(await week().answer(who, a![0]!.id, 'forget'), false)
+    assert.equal(await say(who, a![0]!.id, 'forget'), false)
   }
-  assert.equal(await week().answer(asha, a![0]!.id, 'one'), false, 'not an answer to this question')
+  assert.equal(await say(asha, a![0]!.id, 'one'), false, 'not an answer to this question')
   assert.equal((await notes().list(asha)).length, THINGS.length + 5, 'nothing changed without a press')
   // Next week: what was not answered is not asked again, only what is new.
   clock.ms += 8 * DAY
@@ -73,14 +74,14 @@ test('each answer does what it says, once', { skip }, async () => {
   await notes().clean()
   const [w, e, s] = await week().card(asha)
   assert.deepEqual(s!.notes.map((n) => n.id), [newer, old], 'the newer one first')
-  assert.equal(await week().answer(asha, w!.id, 'keep'), true)
+  assert.equal(await say(asha, w!.id, 'keep'), true)
   assert.equal((await notes().list(asha)).find((n) => n.id === wrong)!.wrong, 0, 'then it is used again')
-  assert.deepEqual(await Promise.all([week().answer(asha, e!.id, 'still-true'), week().answer(asha, e!.id, 'still-true')]).then((r) => r.sort()), [false, true])
+  assert.deepEqual(await Promise.all([say(asha, e!.id, 'still-true'), say(asha, e!.id, 'still-true')]).then((r) => r.sort()), [false, true])
   const again = (await notes().list(asha)).find((n) => n.id === visit)!
   assert.deepEqual([again.status, again.trueUntil], ['kept', null])
   await notes().clean()
   assert.ok((await notes().list(asha)).some((n) => n.id === visit), 'and it does not end again the next night')
-  assert.equal(await week().answer(asha, s!.id, 'one'), true)
+  assert.equal(await say(asha, s!.id, 'one'), true)
   assert.deepEqual((await notes().list(asha)).filter((n) => /steel/i.test(n.topic)).map((n) => n.id), [newer])
   assert.equal((await notes().searchEnded({ ...asha, projectId: null }, ['me'], 'steel rate')).length, 1, 'the old one can still be looked up')
   assert.deepEqual(await week().card(asha), [])
@@ -95,7 +96,7 @@ test('an ended note can be forgotten for real from the card', { skip }, async ()
   assert.deepEqual([await notes().ended(ravi), await notes().ended(zoya)], [[], []])
   const [e] = await week().card(asha)
   assert.equal(e!.kind, 'ended', 'also when few notes are new')
-  assert.equal(await week().answer(asha, e!.id, 'forget'), true)
+  assert.equal(await say(asha, e!.id, 'forget'), true)
   assert.deepEqual([(await t.q(`SELECT 1 FROM "CoworkerNote"`)).length, (await t.q(`SELECT 1 FROM "CoworkerForgotten"`)).length], [0, 1])
   assert.deepEqual(await week().card(asha), [])
 })
@@ -135,14 +136,14 @@ test('notes of the firm and of a project are asked about too, but only to somebo
   const [b, ...more] = await week().card(boss)
   assert.deepEqual([b!.notes[0]!.id, b!.notes[0]!.scope, more.length], [holiday, 'firm', 0])
   assert.deepEqual(await week().card(chief), [], 'one of the two is enough')
-  assert.equal(await week().answer(chief, b!.id, 'still-true'), false)
-  assert.equal(await week().answer(boss, b!.id, 'still-true'), true)
+  assert.equal(await say(chief, b!.id, 'still-true'), false)
+  assert.equal(await say(boss, b!.id, 'still-true'), true)
   assert.equal((await notes().list(asha)).find((n) => n.id === holiday)?.trueUntil, null, 'true again for all')
   assert.deepEqual((await t.q<{ actorId: string }>(`SELECT "actorId" FROM "CoworkerRecord" WHERE "organizationId" = 'firm-a' AND "event" = 'note-kept' ORDER BY "seq" DESC LIMIT 1`)).map((x) => x.actorId), ['boss'], 'the record says who')
   // Ravi no longer leads the project: the question goes with the right.
   await t.q(`UPDATE "Project" SET "leadId" = 'asha' WHERE "id" = 'p1'`)
   assert.deepEqual(await week().card(ravi), [])
-  assert.equal(await week().answer(ravi, r!.id, 'still-true'), false)
+  assert.equal(await say(ravi, r!.id, 'still-true'), false)
 })
 
 test('the same words in the firm’s notes and in the person’s own are no double (PJ12)', { skip }, async () => {
@@ -157,6 +158,6 @@ test('the same words in the firm’s notes and in the person’s own are no doub
   for (const w of THINGS) await me(`The ${w}`, `${w} number ${THINGS.indexOf(w) + 100}`, boss)
   const card = await week().card(boss)
   assert.deepEqual(kinds(card), ['same: Rate of steel + Steel rate'])
-  assert.equal(await week().answer(boss, card[0]!.id, 'one'), true)
+  assert.equal(await say(boss, card[0]!.id, 'one'), true)
   assert.deepEqual((await notes().list(asha)).filter((n) => n.scope === 'firm').map((n) => n.topic), ['Rate of steel'])
 })

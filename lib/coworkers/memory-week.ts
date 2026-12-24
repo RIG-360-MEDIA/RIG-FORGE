@@ -17,6 +17,8 @@ export type WeekKind = 'wrong' | 'ended' | 'same' | 'unused'
 export type WeekAnswer = 'forget' | 'keep' | /** Only for `ended`: it is true again, without an end. */ 'still-true' | /** Only for `same`: the older one ends, the newer one stays. */ 'one'
 export interface WeekAsk { id: string; kind: WeekKind; question: string; notes: Array<{ id: string; scope: Scope; topic: string; text: string; saidOn: string; until: string | null }>; answers: WeekAnswer[] }
 
+export type Answered = { ok: true } | { ok: false; why: 'already-answered' | 'on-hold' }
+
 const DAY = 86_400_000
 const MOST = 3
 const UNUSED_DAYS = 180
@@ -59,7 +61,14 @@ export class MemoryWeek {
     })
   }
 
-  async answer(who: Person, id: string, answer: WeekAnswer): Promise<boolean> {
+  async answer(who: Person, id: string, answer: WeekAnswer): Promise<Answered> {
+    if (answer === 'forget') {
+      const [open] = await this.cfg.db.tx((q) => q<AskDb>(`SELECT * FROM "CoworkerMemoryAsk" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "answer" IS NULL`, who.orgId, who.userId, id))
+      if (!open || !ANSWERS[open.kind].includes(answer)) return { ok: false, why: 'already-answered' }
+      // First the note, then the question: while an admin keeps the note, the question stays open.
+      const r = await this.cfg.notes.forget(who, open.notes[0]!)
+      if (!r.ok && r.why === 'on-hold') return { ok: false, why: 'on-hold' }
+    }
     const ask = await this.cfg.db.tx(async (q) => {
       const [a] = await q<AskDb>(`SELECT * FROM "CoworkerMemoryAsk" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "answer" IS NULL FOR UPDATE`, who.orgId, who.userId, id)
       if (!a || !ANSWERS[a.kind].includes(answer)) return null
@@ -69,9 +78,9 @@ export class MemoryWeek {
       await q(`UPDATE "CoworkerMemoryAsk" SET "answer" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, answer)
       return a
     })
-    if (!ask) return false
+    if (!ask) return { ok: false, why: 'already-answered' }
     if (ask.kind === 'wrong' && answer === 'keep') await this.cfg.notes.markRight(who, ask.notes[0]!)
-    return answer === 'forget' ? this.cfg.notes.remove(who, ask.notes[0]!) : true
+    return { ok: true }
   }
 
   private async find(q: Query, who: Person, had: readonly AskDb[], since: Date, now: Date): Promise<Array<{ kind: WeekKind; notes: string[] }>> {
