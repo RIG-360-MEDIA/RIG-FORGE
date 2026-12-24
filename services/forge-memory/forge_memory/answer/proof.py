@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
@@ -37,6 +38,17 @@ LOOK = (
     "the question. A general duty is no answer to a question for a figure. Empty if the points give everything that was asked.")
 
 
+BOUGHT = re.compile(r"\bTDRs?\b|\btransfer(?:able|red|ring)?\s+(?:of\s+)?development\s+rights?\b|विकास\s+अधिकार", re.I)
+
+
+def bought_rights(part: Part, question: str) -> str:
+    """A table made for floors that are built with bought rights (TDR) looks just like the general one: only the title of a column says it. Code sees that every time."""
+    if part.source.origin != "law" or BOUGHT.search(question) or "|" not in part.words:
+        return ""
+    found = BOUGHT.search(table_top(part.source.body))
+    return f"floors built with {found[0]}" if found else ""
+
+
 def _passage(part: Part) -> str:
     source = part.source
     about = [source.paper, *([f"rule of {source.of_place}"] if source.of_place else []), *(["file of the office"] if source.origin not in ("law", "sum") else [])]
@@ -62,4 +74,6 @@ def proven(model: Model, parts: Sequence[Part], question: str) -> list[Part]:
         if id(part) in dropped:
             dropped_log.debug("LOOK question=%r point=%r words=%r says=%r", question, part.text, part.words, dropped[id(part)])
     seen = {id(part): look for part, look in zip(pages, looks, strict=False)}
-    return [replace(part, left_open=missing, undecided=undecided, **{name: seen.get(id(part), {}).get(name, "").strip() for name in ("only_for", "case_left")}) for part in parts if id(part) not in dropped]
+    kept = [part for part in parts if id(part) not in dropped]
+    said = {id(part): {name: seen.get(id(part), {}).get(name, "").strip() for name in ("only_for", "case_left")} for part in kept}
+    return [replace(part, left_open=missing, undecided=undecided, only_for=bought_rights(part, question) or said[id(part)]["only_for"], case_left=said[id(part)]["case_left"]) for part in kept]

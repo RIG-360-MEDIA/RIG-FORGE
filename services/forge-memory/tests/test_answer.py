@@ -363,6 +363,17 @@ def test_a_rule_for_a_special_case_alone_is_told_as_what_it_is():
     assert got.status == "answered" and any("special case: entrances for disabled people. I did not find" in line for line in got.warnings)
 
 
+def test_a_table_for_bought_rights_never_stands_for_the_general_one():
+    row = "| Above 36 and up to 48 | {} |"
+    bought = hit(1, "| Height of the building including TDR floor (m) | All round setback (m) |\n|---|---|\n" + row.format(8))
+    general = hit(2, "| Height of building (m) | All round open space (m) |\n|---|---|\n" + row.format(10))
+    eight, ten = says("The setback is 8 m.", "Above 36 and up to 48 | 8"), says("The open space is 10 m.", "Above 36 and up to 48 | 10")
+    got = reply(StandFinder([bought, general]), StandModel(eight, ten), "How much open space around a building 45 m high?")
+    assert got.parts[0].text == "The open space is 10 m." and any("TDR" in line for line in got.warnings)
+    got = reply(StandFinder([bought, general]), StandModel(eight), "How much open space around a building 45 m high with TDR floors?")
+    assert [part.text for part in got.parts] == ["The setback is 8 m."] and not any("special case" in line for line in got.warnings)
+
+
 @pytest.mark.parametrize("question, told, language", [("we want to put up a small nursing home in AP, what is the minimum plot size?", "hinglish", "en"), ("AP me kitna setback chhodna padega?", "en", "hinglish"),
                                                       ("सामने कितनी जगह छोड़नी है?", "en", "hi"), ("rear setback?", "hinglish", "hinglish")])
 def test_the_answer_comes_in_the_language_of_the_question(question, told, language):
