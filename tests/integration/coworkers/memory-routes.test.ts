@@ -6,14 +6,14 @@ import { after, before, beforeEach, describe, test } from 'node:test'
 import type { NextRequest, NextResponse } from 'next/server'
 
 import { lessonsGoal } from '../../../lib/coworkers/memory-lessons'
-import type { LessonsJob } from '../../../lib/coworkers/memory-lessons'
+import type { Lesson } from '../../../lib/coworkers/memory-lessons'
 import type { WeekAsk } from '../../../lib/coworkers/memory-week'
 import { Notes } from '../../../lib/coworkers/notes'
 import { Skills } from '../../../lib/coworkers/skills'
 import { freshDatabase, skip, type TestDb } from './harness'
 
 type Handler = (r: NextRequest, ctx?: { params: Record<string, string> }) => Promise<NextResponse>
-const PATHS = ['notes/week', 'notes/lessons', 'notes/remove', 'notes/undo', 'skills/change'] as const
+const PATHS = ['notes', 'notes/week', 'notes/lessons', 'notes/remove', 'notes/undo', 'skills/change'] as const
 type At = (typeof PATHS)[number]
 const PEOPLE = [['boss', 'firm-a', 'ADMIN'], ['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN']] as const
 const P = (userId: string, orgId = 'firm-a') => ({ orgId, userId })
@@ -63,24 +63,25 @@ describe('the addresses of memory', { skip }, () => {
   test('the small questions of the week are there by looking, only for the one they are about, and an answer counts once', async () => {
     const id = await write('asha', 'me', 'Coffee place', 'Meets clients at the corner cafe')
     for (let i = 0; i < 2; i++) await notes().markWrong(P('asha'), id)
-    const { data } = await ask<{ asks: WeekAsk[] }>('asha', 'notes/week')
-    assert.deepEqual(data.asks.map((a) => [a.kind, a.notes[0]!.topic]), [['wrong', 'Coffee place']])
+    const open = async (who = 'asha') => (await ask<{ week: WeekAsk[] }>(who, 'notes')).data.week
+    const asks = await open()
+    assert.deepEqual(asks.map((a) => [a.kind, a.notes[0]!.topic]), [['wrong', 'Coffee place']])
     for (const who of ['ravi', 'boss', 'zoya']) {
-      assert.deepEqual((await ask<{ asks: WeekAsk[] }>(who, 'notes/week')).data.asks, [], who)
-      assert.deepEqual([(await ask(who, 'notes/week', { id: data.asks[0]!.id, answer: 'forget' })).error, (await notes().list(P('asha'))).length], ['already-answered', 1], who)
+      assert.deepEqual(await open(who), [], who)
+      assert.deepEqual([(await ask(who, 'notes/week', { id: asks[0]!.id, answer: 'forget' })).error, (await notes().list(P('asha'))).length], ['already-answered', 1], who)
     }
     // An admin keeps things on purpose: it is said, and the question stays.
     await hold('person', 'asha')
-    assert.deepEqual(await ask('asha', 'notes/week', { id: data.asks[0]!.id, answer: 'forget' }), { status: 409, data: undefined, error: 'on-hold' })
-    assert.equal((await ask<{ asks: WeekAsk[] }>('asha', 'notes/week')).data.asks.length, 1)
+    assert.deepEqual(await ask('asha', 'notes/week', { id: asks[0]!.id, answer: 'forget' }), { status: 409, data: undefined, error: 'on-hold' })
+    assert.equal((await open()).length, 1)
     await endHolds()
-    assert.equal((await ask('asha', 'notes/week', { id: data.asks[0]!.id, answer: 'forget' })).status, 200)
-    assert.deepEqual([await notes().list(P('asha')), (await ask('asha', 'notes/week', { id: data.asks[0]!.id, answer: 'forget' })).error], [[], 'already-answered'])
+    assert.equal((await ask('asha', 'notes/week', { id: asks[0]!.id, answer: 'forget' })).status, 200)
+    assert.deepEqual([await notes().list(P('asha')), (await ask('asha', 'notes/week', { id: asks[0]!.id, answer: 'forget' })).error], [[], 'already-answered'])
   })
 
   test('learning from older letters: a job of its own with the files, and all it left is forgotten with one press', async () => {
     await t.q(`INSERT INTO "CoworkerFile" ("id","organizationId","userId","name","type","size","sha256","bytes","source","createdAt") VALUES ('f1','firm-a','asha','offer-1.pdf','pdf',1,'x','x','person',now()),('f2','firm-a','ravi','offer-2.pdf','pdf',1,'x','x','person',now())`)
-    const learn = (files: string[], forTheFirm = true) => ask<{ id: string }>('asha', 'notes/lessons', { what: 'learn', files, forTheFirm })
+    const learn = (files: string[], forTheFirm = true) => ask<{ id: string }>('asha', 'notes/lessons', { do: 'start', files, forTheFirm })
     assert.equal((await learn([])).status, 400)
     assert.equal((await learn(Array.from({ length: 11 }, (_, i) => `f${i}`))).status, 400)
     assert.deepEqual([(await learn(['f2'])).error, (await t.q(`SELECT 1 FROM "CoworkerJob"`)).length], ['files-not-found', 0], 'a file of somebody else')
@@ -89,19 +90,18 @@ describe('the addresses of memory', { skip }, () => {
     const [job] = await t.q<{ goal: string; coworkerId: string; label: number; how: string; files: number }>(`SELECT j."goal", j."coworkerId", j."label", j."goalParts"->0->>'how' AS how, (SELECT count(*)::int FROM "CoworkerFile" f WHERE f."jobId" = j."id") AS files FROM "CoworkerJob" j WHERE "id" = $1`, data.id)
     assert.deepEqual(job, { goal: lessonsGoal(true), coworkerId: 'w05', label: 2, how: 'link', files: 1 })
     assert.equal((await t.q(`SELECT 1 FROM "CoworkerKnownValue" WHERE "jobId" = $1`, data.id)).length, 0, 'Forge wrote these words, not the person')
-    const seen = async (who = 'asha') => (await ask<{ jobs: LessonsJob[] }>(who, 'notes/lessons')).data.jobs.map((j) => [j.status, j.lessons.map((l) => l.topic).sort()])
-    assert.deepEqual(await seen(), [['queued', []]])
+    const seen = async (who = 'asha') => (await ask<{ lessons: Lesson[] }>(who, 'notes/lessons', { do: 'list', jobId: data.id })).data.lessons.map((l) => l.topic).sort()
+    assert.deepEqual(await seen(), [])
     await t.q(`UPDATE "CoworkerJob" SET "status" = 'done'`)
-    assert.deepEqual(await seen(), [], 'nothing was found in them')
     for (const [id, scope, topic] of [['l1', 'me', 'Letter ending'], ['l2', 'firm', 'Offer validity']]) await t.q(`INSERT INTO "CoworkerNote" ("id","organizationId","scope","userId","topic","text","status","fromOutside","writtenBy","jobId","createdAt","changedAt") VALUES ($1,'firm-a',$2,'asha',$3,'Always so','proposed',true,'coworker',$4,now(),now())`, id, scope, topic, data.id)
-    assert.deepEqual(await seen(), [['done', ['Letter ending', 'Offer validity']]])
-    for (const who of ['ravi', 'zoya']) assert.deepEqual(await seen(who), [], who)
+    assert.deepEqual([await seen(), await seen('zoya')], [['Letter ending', 'Offer validity'], []])
+    assert.ok(!(await seen('ravi')).includes('Letter ending'), 'what is about one person is theirs')
     await hold('person', 'asha')
-    assert.deepEqual((await ask('asha', 'notes/lessons', { what: 'forget', jobId: data.id })).data, { forgotten: 0, left: 2, held: 1 }, 'the one of the firm is not theirs to delete')
+    assert.deepEqual((await ask('asha', 'notes/lessons', { do: 'forget', jobId: data.id })).data, { forgotten: 0, left: 2, held: 1 }, 'the one of the firm is not theirs to delete')
     await endHolds()
-    assert.deepEqual((await ask('zoya', 'notes/lessons', { what: 'forget', jobId: data.id })).data, { forgotten: 0, left: 0, held: 0 })
-    assert.deepEqual((await ask('asha', 'notes/lessons', { what: 'forget', jobId: data.id })).data, { forgotten: 1, left: 1, held: 0 })
-    assert.deepEqual(await seen(), [['done', ['Offer validity']]])
+    assert.deepEqual((await ask('zoya', 'notes/lessons', { do: 'forget', jobId: data.id })).data, { forgotten: 0, left: 0, held: 0 })
+    assert.deepEqual((await ask('asha', 'notes/lessons', { do: 'forget', jobId: data.id })).data, { forgotten: 1, left: 1, held: 0 })
+    assert.deepEqual(await seen(), ['Offer validity'])
   })
 
   test('while an admin keeps it, no way of deleting works, and each says so; the day after it does', async () => {
