@@ -238,6 +238,9 @@ test('before the job began it simply starts with the other one; waiting for a ma
   await w.drain()
   assert.deepEqual(w.by(), ['atlas', 'atlas'])
   assert.deepEqual(await w.wishes(first), [])
+  // Nothing remembered is given to this one, so it is not private and may go to a model outside.
+  const memory = (on: boolean) => t.q(`INSERT INTO "CoworkerPerson" ("organizationId","userId","memoryOn") VALUES ('firm-a','asha',$1::boolean) ON CONFLICT ("organizationId","userId") DO UPDATE SET "memoryOn" = $1::boolean`, on)
+  await memory(false)
   const second = await w.job('house')
   const real = w.door['cfg'].call
   w.door['cfg'].call = async (m, ask, signal) => { if (m.id === 'house') throw new ModelFault('away', 'off'); return real(m, ask, signal) }
@@ -246,6 +249,13 @@ test('before the job began it simply starts with the other one; waiting for a ma
   assert.equal((await w.change(second, 'auto')).modelId, 'atlas')
   await w.drain()
   assert.equal((await jobRow(t, second)).status, 'done')
+  // One that was told what the person did before is private from then on: it waits for our own machine.
+  await memory(true)
+  const third = await w.job('house')
+  await w.drain()
+  assert.match((await t.q<{ remembered: string }>(`SELECT "remembered" FROM "CoworkerJob" WHERE "id" = $1`, third))[0]!.remembered, /Write the site report/)
+  assert.deepEqual(await w.changes.ask(asha, third, 'atlas'), { ok: false, why: 'private-content' })
+  assert.equal((await w.change(third, 'auto')).modelId, 'house')
   w.good()
 })
 

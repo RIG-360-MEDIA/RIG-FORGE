@@ -42,10 +42,12 @@ export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<Te
   const name = `cw_${randomBytes(6).toString('hex')}`
   const admin = new PrismaClient({ datasourceUrl: PG_URL })
   await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`)
-  const url = PG_URL.replace(/\/[^/?]*(\?.*)?$/, `/${name}?connection_limit=20`)
+  const url = PG_URL.replace(/\/[^/?]*(?:\?(.*))?$/, (_all, more?: string) => `/${name}?connection_limit=20${more ? `&${more}` : ''}`)
   const cli = path.resolve('node_modules/prisma/build/index.js')
   if (o.withForge) {
-    const r = spawnSync(process.execPath, [cli, 'db', 'push', '--skip-generate', '--accept-data-loss'], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: url, DIRECT_URL: url } })
+    // The tables as one text, sent in one go. One by one they took five minutes on a database that is far away.
+    const script = spawnSync(process.execPath, [cli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const r = script.status === 0 ? spawnSync(process.execPath, [cli, 'db', 'execute', '--stdin', '--url', url], { encoding: 'utf8', input: script.stdout }) : script
     if (r.status !== 0) throw new Error(`Forge tables failed: ${r.stderr}`)
   }
   // Applied twice: the files promise to be safe to run again.
@@ -189,7 +191,7 @@ export async function setup(t: TestDb, opts: { toolTimeoutMs?: number; db?: Cowo
     t, gate, approvals, world, clock, shown, records,
     job: async (over = {}) => {
       const s: TicketSubject = {
-        orgId: over.orgId ?? 'firm-a', userId: over.userId ?? 'asha', projectId: over.projectId ?? 'p1', coworkerId: over.coworkerId ?? 'w03', jobId: over.jobId ?? randomUUID(),
+        orgId: over.orgId ?? 'firm-a', userId: over.userId ?? 'asha', projectId: over.projectId === undefined ? 'p1' : over.projectId, coworkerId: over.coworkerId ?? 'w03', jobId: over.jobId ?? randomUUID(),
       }
       const at = new Date(clock.ms)
       await t.q(

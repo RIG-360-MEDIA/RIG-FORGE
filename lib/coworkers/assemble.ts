@@ -14,9 +14,11 @@ import { Gate } from './gate'
 import type { GoogleDoor } from './google'
 import { KeptPages } from './kept'
 import { CommandSender } from './link'
-import { ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
+import { AskChanged, ModelDoor, type ModelAsk, type ModelCaller } from './model-door'
 import { ModelSizes, type SizeReader } from './model-size'
 import { Office } from './office'
+import { memoryCare } from './memory-care'
+import { forgetById } from './memory-forget'
 import { CallStarter } from './calls'
 import { ReportMaker } from './job-report-file'
 import { LookOver } from './look-over'
@@ -54,8 +56,9 @@ import { Skills } from './skills'
 import { staffOf } from './staff'
 import { wakeForNewMonth } from './stand-still'
 import { teamTool } from './team'
-import { issueTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
+import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { turnEnded } from './turns'
+import { withdrawAction } from './card-aside'
 import { ToolRegistry } from './tools'
 import { addedTools, lookAtNew } from './tools-added'
 import { CHECKER, CHECK_TOOL, checkTools } from './tools-check'
@@ -93,6 +96,7 @@ import { mailLook } from './tools-google'
 import { pageRefusal } from './refusals'
 import { Watches } from './watches'
 import { Worker } from './worker'
+import { weekOfWatching } from './would-have'
 
 export interface WorkerParts {
   db: CoworkerDb
@@ -120,7 +124,7 @@ export interface WorkerParts {
   strictLook?: boolean
   /** The list of deletions, outside the database. The real worker does not start without it. */
   book?: Book
-  /** Which build this is. Shown to RIG. */
+  /** Which build this is (see coworkers/worker/version.ts). Shown to RIG, and kept with each job. */
   version?: string
   /** Is one of our own model machines there? Without it only its failed answers are noticed. */
   ping?: AlertsConfig['ping']
@@ -133,7 +137,7 @@ export interface Crew { registry: ToolRegistry; workers: Worker[]; house: House;
 
 export function assemble(parts: WorkerParts): Crew {
   const alerts = new Alerts({ db: parts.db, ping: parts.ping })
-  const house: House = new House({ watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
+  const house: House = new House({ forget: forgetById, watch: () => alerts.look(), db: parts.db, book: parts.book, version: parts.version ?? 'unknown', canLook: (tool, action) => Boolean(registry.find(tool, action)?.check), onError: (part, e) => p.onError(part, e), onRestored: parts.onRestored })
   // Everything that goes wrong is counted on its way to the log.
   const p: WorkerParts = { ...parts, onError: (part, e) => { house.faults.note(part, e); parts.onError(part, e) } }
   const { db, keys } = p
@@ -161,7 +165,7 @@ export function assemble(parts: WorkerParts): Crew {
   const registry = new ToolRegistry([
     ...callTools({ db }), ...checkTools({ plugins, fetcher: p.fetcher, social: socialDoor(p.fetcher), withKey: signIns.withKey }),
     ...mathTools(), ...ownTools({ notes, schedules, skills: new Skills({ db }), mates, db }), ...watchTools({ watches, schedules, eyes, db, forgeHosts: p.forgeHosts }), ...webTools({ search: p.search, fetcher: p.fetcher, forgeHosts: p.forgeHosts, kept, readPdf, ask: askOpen, db }), ...browserTools(sender, p.forgeHosts), ...appTools(sender, windowActions({ db, sender, look })),
-    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool(suggestAction(db)), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
+    ...fileTools({ db, office, ask }), ...tableTools({ db, office }), ...pcTools({ db, sender }), ...undoTools({ db, sender }), ...computerTools({ db }), ...pictureTools({ db, look }), ...forgeTools(p.forge, db), ...googleTools(p.google, db, ask), ...dayTools({ google: p.google, db, ask, more: mailWatchParts({ db, starts }) }), ...mailWatchTools({ google: p.google, db, starts }), ...addedTools({ db, plugins, fetcher: p.fetcher, withKey: signIns.withKey }), ...socialTools({ plugins, social: socialDoor(p.fetcher), db }), teamTool(db, mayAsk, Date.now, nameOf, hasMore), planTool(db), personTool({ ...suggestAction(db), withdraw: withdrawAction(db) }), ...standingTools(db), ...libraryTools(db), ...boardTools(db), ...resultTools(db), reviewTool({ db, ask: askOpen, words: fileWords({ db, office }) }),
   ])
   const readsLines = (who: TicketSubject, key: string, ask: ModelAsk, signal?: AbortSignal) => door.ask(issueTicket(who, 'model-door', keys, Date.now()), key, ask, 'coworker', signal)
   const secondLook = { ask: readsLines, strict: p.strictLook ?? false }
@@ -170,10 +174,10 @@ export function assemble(parts: WorkerParts): Crew {
   const comparer = (): CoworkerDef => { const d = defOf({ id: COMPARER, name: 'Compare', does: '', instructions: COMPARE_RULES, tools: COMPARE_TOOLS, asks: [] }, registry); return { ...d, tools: d.tools.filter((x) => x.risk === 'R') } }
   const queueFor = machineLines(p.modelPlaces)
   const sizes = p.sizeOf && new ModelSizes({ read: p.sizeOf, onLess: (id, reads, listed) => p.onError(`model ${id} reads ${reads}, the list says ${listed}`, new Error('model reads less than the list says')) })
-  const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes })
+  const door = new ModelDoor({ db, keys, call: p.call, queueFor, sizes, version: p.version, onDrift: (jobId, step, fresh) => { if (fresh) p.onError(`job ${jobId}`, new AskChanged(step)) } })
   const workers = Array.from({ length: p.atOnce }, (_, i) => new Worker({
-    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), onError: p.onError,
-    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())) },
+    jobsOnly: i > 0, db, gate, door, schedules, watcher, mayWork: house.mayWork, standing: standingRound(db, stillHere, p.onError, Date.now, wordsFrom(db, office), house.mayWork), lookAtNew: () => lookAtNew(plugins, (x) => signIns.withKey(x, (key) => describePlugin(key, p.fetcher))), memory: memoryCare({ db, notes, ask: secondLook.ask }), onError: p.onError,
+    tidy: async () => { await notes.clean(); await starts.clean(); await mailNotes.clean(); await replies.clean(); await new Shown({ db }).clean(); await wipeOldPictures(db); await wipeRecordings(db); await new Offers({ db, take: {} }).clean(); await calls.clean(); await looks.clean(); await kept.clean(); await watches.clean(); await manners.clean(); await db.tx((q) => cleanSetups(q, new Date())); await db.tx((q) => wakeForNewMonth(q, new Date())); await weekOfWatching(db, new Date()) },
     runner: new Runner({ db, gate, door, keys, notify: async (q, job, what, now) => { if (job.coworkerId !== COMPARER) await turnEnded(q, job, what, now) }, review: true, coworker: async (orgId, id, userId, jobId) => { if (id === COMPARER) return comparer(); const c = await mates.inJob({ orgId, userId }, id, jobId); return c && defOf(c, registry) }, onError: (jobId, e) => p.onError(`job ${jobId}`, e) }),
   }))
   const checks = new CheckRunner({ db, stillHere, does: { tool: toolTest({ db, gate, keys, plugins }), model: modelTest({ db, keys, call: p.call, queueFor, sizeOf: p.sizeOf }) }, after: afterModelCheck })

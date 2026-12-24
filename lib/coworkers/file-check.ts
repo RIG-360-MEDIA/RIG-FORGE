@@ -26,6 +26,9 @@ const short = (s: string, most = 60): string => { const t = s.replace(/\s+/g, ' 
 const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
 const finish = (holds: string, faults: readonly string[]): Checked => { const all = [...new Set(faults)]; return { holds, faults: all.length > MOST_FAULTS ? [...all.slice(0, MOST_FAULTS), `and ${all.length - MOST_FAULTS} more`] : all } }
 
+/** The places nobody filled in, as they stand in the text. */
+export const openPlaces = (text: string): string[] => [...text.matchAll(OPEN)].map((m) => m[0])
+
 /** What nobody finished, and figures that are broken, in any text. */
 export function textFaults(text: string, where = ''): string[] {
   const at = where ? ` (${where})` : ''

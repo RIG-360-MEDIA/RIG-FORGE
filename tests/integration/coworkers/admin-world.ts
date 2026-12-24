@@ -150,6 +150,9 @@ const PLAIN = (mark: string, at: (d: number) => Date): Record<string, Row> => ({
   CoworkerModelCall: { finishedAt: at(1) }, CoworkerAction: { insteadOf: null },
   CoworkerSkill: { id: `skill-${mark}`, scope: 'me', state: 'in-use' }, CoworkerSkillVersion: { skillId: `skill-${mark}`, no: 1 }, CoworkerSkillFile: { skillId: `skill-${mark}`, type: 'txt' }, CoworkerSkillUse: { skillId: `skill-${mark}`, how: 'read', ended: 'well' },
   CoworkerBook: { id: `book-${mark}`, scope: 'me', state: 'in-use' }, CoworkerOffer: { kind: 'work', status: 'no', endedAt: at(1) }, CoworkerOfferKind: { kind: 'work' }, CoworkerAgain: { status: 'done' },
+  // Memory. Of what was forgotten only sums are kept, never a word.
+  CoworkerNote: { area: 'work', writtenBy: 'person', phrases: [] }, CoworkerNoteUse: { place: 'start', why: 'words' }, CoworkerForgotten: { id: `forgotten-${mark}`, scope: 'me', projectId: null, subject: 'sum', values: ['sum'], rare: ['sum'], words: ['sum'], sources: [] }, CoworkerForgetJob: { forgottenId: `forgotten-${mark}` }, CoworkerMemoryKey: { secret: 'sum' },
+  CoworkerCue: { id: `cue-${mark}`, status: 'on', projectId: null }, CoworkerCueTold: { reminderId: `cue-${mark}` }, CoworkerHabit: { kind: 'word', status: 'seen' }, CoworkerMemoryAsk: { kind: 'same' }, CoworkerSaidNo: { scope: 'me', projectId: null }, CoworkerDraftMark: { how: 'small' }, CoworkerEndedSeen: { what: 'mate' },
   CoworkerSchedule: { mode: null, doneWhen: null, endsOn: null, quietFrom: null, quietTo: null, onlyIf: null, timesLeft: null, tryUntil: null },
   CoworkerBoard: { id: `board-${mark}`, perDay: 10, state: 'done', coworkerId: 'w03', modelId: 'qwen' }, CoworkerReminder: { id: `reminder-${mark}` }, CoworkerReminderDate: { reminderId: `reminder-${mark}`, on: '2026-12-20', time: '09:00', state: 'told', ringAt: null },
 })

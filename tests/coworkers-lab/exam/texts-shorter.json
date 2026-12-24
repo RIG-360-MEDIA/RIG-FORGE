@@ -1,0 +1,10 @@
+{
+  "note": "Shorter words for the five longest tool texts. They stay a proposal until a real model did at least as well with them on the twelve traps. Another file can be given with COWORKERS_EXAM_TEXTS.",
+  "texts": {
+    "person.ask": "Ask the person up to three short questions, all at once. Only when the answer changes what you do and you looked and did not find it. Write in the same message what you found.",
+    "results.find": "Find words in what earlier steps of this job brought, in what coworkers you asked have read, and in what the person and you wrote. No step = all of it.",
+    "team.question": "Ask the coworker that gave you this task when something is unclear or missing and changes your work. You wait for the answer. At most twice.",
+    "plan.set": "Write or change the plan of a job with more than three steps: the steps in order, how each is checked, what needs a yes, when it is finished.",
+    "skills.save": "Keep the way a job was done, to repeat it: only the method, no names, addresses, amounts or numbers. The person must accept it first."
+  }
+}

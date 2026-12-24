@@ -3,6 +3,10 @@ import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
 import { GROUPS, type Mates } from './mates'
+import { lookInTalks, oldFile, ownTalk } from './memory-talks'
+import { Reminders } from './memory-when'
+import { keep, shortName } from './files'
+import { labelRank } from './labels'
 import { forTalk } from './model-choice'
 import type { Notes, NoteResult } from './notes'
 import type { Schedules, ScheduleView } from './schedules'
@@ -14,7 +18,7 @@ import { skillFiles, takeSkillFile } from './skill-files'
 import { mayLoad } from './skill-offer'
 import { repairFirst } from './skill-save'
 import { MAX_SAYS, skillFor, type Skills } from './skills'
-import { all, list, maybe, T, YES } from './gives'
+import { all, FILE, list, maybe, T, YES } from './gives'
 import { appeared } from './look-back'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
@@ -24,12 +28,19 @@ const text = z.string().min(1).max(4000)
 const words = z.string().max(300).describe('Words to look for, or empty for the newest')
 const mine = (result: unknown): ToolOutcome => ({ result, label: 'private', outsideText: false })
 
+/** Ten are enough to look through. */
+const SHOWN = 10
+const NOTHING = 'Nothing is stored about this. Say so, or ask. Do not guess.'
+
+const asked = (rows: Awaited<ReturnType<Notes['search']>>): object[] => rows.map((r) => ({ id: r.id, about: r.scope, topic: r.topic, text: r.text, source: r.source, date: r.changedAt.toISOString().slice(0, 10), until: r.until }))
+
 /** A note that came from outside text still counts as outside text when it is read again later. */
-const found = (rows: Awaited<ReturnType<Notes['search']>>): ToolOutcome => ({
-  result: { notes: rows.map((r) => ({ id: r.id, about: r.scope, topic: r.topic, text: r.text, source: r.source, date: r.changedAt.toISOString().slice(0, 10) })) }, label: 'private', outsideText: rows.some((r) => r.fromOutside),
-})
-function kept(r: NoteResult | { ok: false; why: string }): ToolOutcome {
-  if (!r.ok) throw new NotDoneError(r.why)
+const found = (live: Awaited<ReturnType<Notes['search']>>, ended: Awaited<ReturnType<Notes['search']>>): ToolOutcome => { const rows = [...live.slice(0, SHOWN), ...ended]; return {
+  result: { notes: asked(rows), note: rows.length === 0 ? NOTHING : null }, label: 'private', outsideText: rows.some((r) => r.fromOutside),
+} }
+function kept(r: NoteResult | { ok: false; why: string; free?: number }): ToolOutcome {
+  if (!r.ok && 'near' in r && r.near) return mine({ remembered: false, like: r.near, note: 'There is one like it, so nothing was saved. Save again with "replaces" and its id and topic, or with "other": true if yours is about something else.' })
+  if (!r.ok) throw new NotDoneError('free' in r && r.free ? `${r.why}: make it ${r.free} letters shorter` : r.why)
   return mine(r.status === 'kept' ? { remembered: true } : { remembered: false, note: 'Written down for a person to accept. It is not used until then.' })
 }
 
@@ -52,7 +63,7 @@ function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   return is.rest === was.rest ? null : 'its settings were changed.'
 }
 
-export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
+export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
   const jobOf = async (c: ToolContext): Promise<{ modelId: string | null; modelBy?: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null; modelBy: string | null }>(`SELECT "modelId","modelBy" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
   const scheduleOf = async (c: ToolContext, a: z.infer<typeof oneSchedule>): Promise<ScheduleView> => {
     const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)
@@ -64,24 +75,57 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'memory', name: 'Memory', about: 'what is remembered about this person and project',
       actions: {
-        recall: defineAction({ returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T }) }), risk: 'R', describe: 'Look up what is remembered about this person, and this project if the job has one.', args: z.strictObject({ words }), summary: () => 'Look in memory', run: async (a, c) => found(await o.notes.search(c, ['me', 'project'], a.words)) }),
+        recall: defineAction({
+          returns: all({ notes: list({ id: T, about: T, topic: T, text: T, date: T, until: maybe(T) }), jobs: list({ date: T, asked: T, answer: T, talk: z.array(T), files: list({ id: T, name: T }), left: z.array(T) }), here: z.array(T), note: maybe(T) }),
+          risk: 'R', describe: 'Look up what is remembered about this person and project, their older jobs, and what was said earlier in this job. "until": it is no longer true.', args: z.strictObject({ words }), summary: () => 'Look in memory',
+          run: async (a, c) => {
+            const [live, ended] = [await o.notes.search(c, ['me', 'project'], a.words), await o.notes.searchEnded(c, ['me', 'project'], a.words)]
+            const { old, thisTalk } = await o.db.tx(async (q) => ({ old: await lookInTalks(q, c, a.words), thisTalk: await ownTalk(q, c, a.words) }))
+            const rows = [...live.slice(0, SHOWN), ...ended]
+            return {
+              result: { notes: asked(rows), jobs: old.talks, here: thisTalk, note: rows.length + old.talks.length + thisTalk.length === 0 ? NOTHING : null },
+              label: old.label > labelRank('private') ? 'identity' : 'private', outsideText: old.outside || rows.some((r) => r.fromOutside),
+            }
+          },
+        }),
+        file: defineAction({
+          returns: FILE, risk: 'D', describe: 'Bring a file of one of this person’s older jobs into this job, by its id.', args: z.strictObject({ file: z.string().min(1).max(60) }), summary: () => 'Bring in a file of an older job',
+          run: async (a, c) => {
+            const f = await o.db.tx((q) => oldFile(q, c, a.file))
+            if (!f) throw new NotDoneError('not-found')
+            const k = await keep(o.db, { orgId: c.orgId, userId: c.userId, jobId: c.jobId, actionId: c.actionId }, 'coworker', f.name, f.bytes)
+            if (!k.ok) throw new NotDoneError(k.why)
+            return { result: { file: shortName(k.file), name: k.file.name, bytes: k.file.size }, label: 'private', outsideText: f.outside }
+          },
+        }),
+        remind: defineAction({
+          returns: all({ set: YES }), risk: 'D', describe: 'Set a reminder the person asked for: when one of these phrases comes up later, they are told. It does nothing else.',
+          args: z.strictObject({ when: z.array(z.string().min(1).max(120)).min(1).max(5).describe('What somebody would say then'), say: z.string().min(1).max(500), until: z.string().regex(/^\d{4}-\d\d-\d\d$/).optional().describe('Last day'), times: z.number().int().min(1).max(100).optional(), onlyThisProject: z.boolean().optional() }),
+          summary: () => 'Set a reminder',
+          run: async (a, c) => {
+            const r = await (o.reminders ?? new Reminders({ db: o.db })).fromCoworker(c, { phrases: a.when, say: a.say, until: a.until, times: a.times, projectId: a.onlyThisProject ? c.projectId : null })
+            if (!r.ok) throw new NotDoneError(r.why)
+            return mine(r.status === 'on' ? { set: true } : { set: false, note: 'Written down for the person to accept. It does nothing until then.' })
+          },
+        }),
         save: defineAction({
           returns: all({ remembered: YES }),
-          risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers.',
-          args: z.strictObject({ about: z.enum(['person', 'project']), topic, text }), summary: (a) => `Remember: ${a.topic}`,
+          risk: 'D', describe: 'Remember something for later jobs: how this person likes things done, or a fact about this project. Only what will matter again. Never passwords, codes or id numbers, a guess, or that something did not work.',
+          args: z.strictObject({ about: z.enum(['person', 'project']), topic, text, when: z.array(z.string().min(1).max(120)).max(5).optional().describe('2 to 5 phrases somebody would say when this matters'), replaces: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }).optional().describe('The note this takes the place of'), other: z.boolean().optional() }), // The summary goes into the firm's record, which admins read: a person's own note is not named there.
+          summary: (a) => (a.about === 'person' ? 'Remember something about you' : `Remember about this project: ${a.topic}`),
           run: async (a, c) => {
             if (a.about === 'project' && !c.projectId) throw new NotDoneError('this-job-has-no-project')
-            return kept(await o.notes.fromCoworker(c, { scope: a.about === 'person' ? 'me' : 'project', projectId: c.projectId, topic: a.topic, text: a.text, source: null }))
+            return kept(await o.notes.fromCoworker(c, { scope: a.about === 'person' ? 'me' : 'project', projectId: c.projectId, topic: a.topic, text: a.text, source: null, phrases: a.when, replaces: a.replaces, other: a.other }))
           },
         }),
         forget: defineAction({
           returns: all({ forgotten: YES }),
-          risk: 'X', describe: 'Forget one note.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }) }), summary: (a) => `Forget: ${a.note.topic}`,
+          risk: 'X', describe: 'Forget one note. With "over": true it is not lost: it was true until now, and is kept with its days.', args: z.strictObject({ note: z.strictObject({ id: z.string().max(60), topic: z.string().max(120) }), over: z.boolean().optional() }), summary: (a) => (a.over ? 'Write down that a note is over' : 'Forget a note'),
           run: async (a, c) => {
             const [n] = (await o.notes.list(c)).filter((x) => x.id === a.note.id && x.scope !== 'firm')
             if (!n) throw new NotDoneError('not-found')
             if (n.topic !== a.note.topic) throw new NotDoneError('name-does-not-match')
-            if (!(await o.notes.remove(c, n.id))) throw new NotDoneError('not-allowed')
+            if (!(await (a.over ? o.notes.end(c, n.id) : o.notes.remove(c, n.id)))) throw new NotDoneError('not-allowed')
             return mine({ forgotten: true })
           },
           check: async (a, c) => appeared(!(await o.notes.list(c)).some((x) => x.id === a.note.id), c),
@@ -91,7 +135,7 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'knowledge', name: 'Company knowledge', about: 'what the company knows, and putting something forward for it',
       actions: {
-        search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T }) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words)) }),
+        search: defineAction({ returns: all({ notes: list({ id: T, topic: T, text: T, source: maybe(T), date: T, until: maybe(T) }), note: maybe(T) }), risk: 'R', describe: 'Look up how this firm works: standards, templates, suppliers, past decisions. Each has its source and date.', args: z.strictObject({ words }), summary: () => 'Look in company knowledge', run: async (a, c) => found(await o.notes.search(c, ['firm'], a.words), await o.notes.searchEnded(c, ['firm'], a.words)) }),
         propose: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Suggest something the whole firm should know. An admin must accept it before any coworker uses it. Say where it comes from.',

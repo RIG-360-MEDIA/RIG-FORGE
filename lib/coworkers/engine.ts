@@ -43,7 +43,7 @@ export interface EngineTool {
   title?: string
 }
 /** `more`: what Forge adds to a message, such as its files. `from`: the coworker that gave the work, writing again. `drops`: limits the person takes back. */
-export interface Said { text: string; /** What the coworker had said when it stopped here, before they wrote. */ mine?: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed'; /** The person took it back. */ undone?: boolean; /** They put it back again after that. */ again?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
+export interface Said { text: string; /** What the coworker had said when it stopped here, before they wrote. */ mine?: string; more?: string; files?: readonly Thing[]; /** Forge found out later what became of a step. */ news?: { step: string | null; state: 'done' | 'failed' | 'unsure'; /** The person took it back. */ undone?: boolean; /** They put it back again after that. */ again?: boolean; aside?: boolean }; at?: Date; from?: 'coworker'; drops?: readonly string[] }
 
 /** How a coworker was set up from this place of its talk on: a tool was connected, or Forge was updated, while the job was there. */
 export interface LaterSetup { from: number; instructions: string; tools: readonly EngineTool[]; shelf?: Shelf; lacks?: Readonly<Record<string, Lack>> }
@@ -55,6 +55,8 @@ export interface EngineInput {
   goal: string
   /** What Forge adds to it: ways of working, what is remembered, the files. */
   more?: string
+  /** The firm's own rules, fixed when the job began. Repeated after each result. */
+  firmRules?: string
   /** Files the person gave with it. */
   files?: readonly Thing[]
   /** Who wrote the goal. A helper's task comes from another coworker, and never has the weight of the person's own words. */
@@ -104,7 +106,7 @@ export interface EngineDoors {
 
 export type EngineResult =
   | { state: 'done'; answer: string; place: number; values?: Record<string, string>; /** Something that was asked is not done. */ left?: true; /** Which step shows which line of "finished when". */ shownBy?: Array<{ what: string; step: string }> }
-  | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true }
+  | { state: 'waiting'; actionIds: string[]; /** For the coworker that leads, not for the person. */ lead?: true; /** Only cards that were set aside are left; the rest is done. */ beside?: true }
   | { state: 'waiting-helper'; jobIds: string[] }
   | { state: 'later'; why: 'model-away' }
   | { state: 'stopped'; why: Stuck | 'too-many-turns' | 'empty-answers' | 'job-out-of-steps' | 'stuck' | 'not-mine'; answer: string; place: number }
@@ -223,6 +225,7 @@ class Run {
   private toldTo = 0
   private toldFinding = false
   private toldScript = false
+  private toldAnswer = false
   /** Sent back once, word for word. After that the one who asked is told which value is not in its form. */
   private toldMisfit = false
   private pieces: string[] = []
@@ -366,7 +369,7 @@ class Run {
     // After a result only. What Forge or the person said last must stay the last word.
     const last = this.lines.at(-1)
     const result = last !== undefined && (last.step !== undefined || last.m.role === 'tool')
-    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker')] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.mayDraw() ? null : this.jobLeft)] : [])].filter(Boolean).join('\n\n')
+    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker', this.input.firmRules)] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.mayDraw() ? null : this.jobLeft)] : [])].filter(Boolean).join('\n\n')
   }
 
   /** Finds the limits in what the person wrote. The word list always looks; in a long message the model looks too. */
@@ -501,7 +504,7 @@ class Run {
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
-      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : s.news!.again ? { ...x, state: 'done', why: null } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
+      if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : s.news!.again ? { ...x, state: 'done', why: null } : s.news!.aside ? { ...x, state: s.news!.state, why: null } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
       if (s.news) continue
       // "Go on" asks for nothing new: what was done for the last wish still counts.
       if (s.files?.length || !onlyGoOn(s.text)) [this.since, this.wish] = [this.steps.length, s.text]
@@ -520,6 +523,7 @@ class Run {
     this.toldNowhere = false
     this.toldFinding = false
     this.toldScript = false
+    this.toldAnswer = false
     this.reads = 0
     this.longer = 0
     this.answer = ''
@@ -529,6 +533,14 @@ class Run {
   }
   /** Asked where the job would end. The messages themselves are read at the start of the next turn. */
   private willHear = async (turn: number, answer: string): Promise<boolean> => ((await this.doors.hear?.(before(turn + 1), answer)) ?? []).length > 0 || (await this.doors.wentOn?.(before(turn + 1))) === true
+
+  /** Everything else is done, and a card still waits. The person reads the answer now; the job ends when the last card has ended. */
+  private async beside(turn: number, answer: string): Promise<EngineResult | null> {
+    const open = this.steps.filter((s) => s.state === 'waiting')
+    if (open.length === 0) return null
+    if (this.input.from !== 'coworker') await this.doors.tell?.(before(turn + 1), answer)
+    return { state: 'waiting', actionIds: open.map((s) => s.step), beside: true }
+  }
 
   private timeNote(at: Date): string {
     if (this.told === 0 || at.getTime() - this.told < TELL_TIME_AFTER_MS) return ''
@@ -601,6 +613,12 @@ class Run {
       reply('Write the answer for the person as ordinary text in the same message, and call this again.')
       return null
     }
+    // "I'll flag it before finishing" beside the call is no answer, and it would be all the person gets.
+    if (!giveUp && !stays && !this.toldAnswer && answer === beside && isPromise(beside)) {
+      this.toldAnswer = true
+      reply('That says what you are about to do, and the person would read only that. Write the answer itself, whole, as ordinary text in the same message, and call this again.')
+      return null
+    }
     return this.ending(turn, answer, { giveUp, notDone, values }, (words) => reply(words ?? 'Noted.'))
   }
 
@@ -622,7 +640,8 @@ class Run {
     const wrong = await this.untrue(`c${turn}`, text)
     const promise = finish === null && this.tools.length > 0 && isPromise(text)
     const did = this.steps.filter(hasEffect)
-    const trouble = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName))
+    const waits = this.steps.filter((s) => s.state === 'waiting')
+    const trouble = this.steps.filter((s) => s.state !== 'done' && s.state !== 'waiting' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName))
     const all = asksAll(this.asked) || saysAll(text)
     const gap = this.cover.gap(all)
     const unread = [gap.closed.length + gap.partly.length > 0 ? this.cover.line(all) : null, this.cover.unseen()].filter(Boolean).join(' ') || null
@@ -646,7 +665,7 @@ class Run {
       const plain = this.steps.length <= SMALL_JOB && [open, wrong, missing, misfit, trouble, this.limits, later, this.assumed, differ, unproved, nowhere].every((x) => x.length === 0) && !promise && unread === null && script === null
       this.think = plain ? 'light' : 'deep'
       this.answer = text
-      goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), looked: this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, misfit, limits: this.limits, unread, uncounted: this.madeFile && this.points.size === 0 && this.input.from !== 'coworker' && this.byName.has(toModelName(`${COUNT.tool}.${COUNT.action}`)), later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; ${this.mayShow(u.kind)})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
+      goOn(closingCheck({ waits: waits.map(oneLine), open, ran: did.slice(-20).map(oneLine), looked: this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, misfit, limits: this.limits, unread, uncounted: this.madeFile && this.points.size === 0 && this.input.from !== 'coworker' && this.byName.has(toModelName(`${COUNT.tool}.${COUNT.action}`)), later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; ${this.mayShow(u.kind)})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
     let counted: ReturnType<typeof countFaults> | null = null
@@ -677,8 +696,10 @@ class Run {
       }
     }
     const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
-    const answer = withNotDone(text, left, wrong, [countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
+    const answer = withNotDone(text, left, wrong, [waitsLine(waits.length), countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
+    const beside = await this.beside(turn, answer)
+    if (beside) return beside
     const shownBy = this.shownBy()
     return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }
   }
@@ -726,7 +747,7 @@ class Run {
     }
     const wrong = words ? await this.untrue(`c${turn}last`, words) : []
     const answer = words && !isPromise(words) ? withNotDone(words, [], wrong, [this.cover.line(asksAll(this.asked)), this.away(), nowhereLine(this.nowhere(words))].filter(Boolean).join('\n\n') || null) : ownLastWords(why, this.steps.filter((s) => s.state === 'done').map(oneLine))
-    if (!(await this.willHear(turn, answer))) return { state: 'stopped', why, answer, place: before(turn + 1) }
+    if (!(await this.willHear(turn, answer))) return (await this.beside(turn, answer)) ?? { state: 'stopped', why, answer, place: before(turn + 1) }
     this.own(answer)
     return null
   }
@@ -750,6 +771,7 @@ class Run {
       return null
     }
     this.free = calls.length
+    this.shelf.nextMessage()
     const outs: StepOut[] = []
     // What it chose together with a question was chosen without knowing the answer.
     const question = calls.findIndex((c) => isQuestion(this.byName.get(c.name)?.gateName))
@@ -843,7 +865,7 @@ class Run {
       if (!tool || args === undefined || !['C', 'S', 'X'].includes(tool.risk ?? 'S')) break
       const [toolId, action] = tool.gateName.split('.') as [string, string]
       const got = await this.request(c.id, toolId, action, args, true)
-      if (got.status === 'waiting') ids.push(got.actionId)
+      if (got.status === 'waiting') { if (!got.aside) ids.push(got.actionId) }
       else if (got.status === 'refused' && got.why === 'not-asked') break
     }
     return ids
@@ -854,7 +876,7 @@ class Run {
     const noted = (text: string): StepOut => ({ line: line(text), note: () => this.watch.note(call.name, call.args, text, false) })
     if (call.name === FINISH_TOOL.name) return { line: line('Not yet: read the results of your other calls first, then finish on its own.') }
     const tool = this.byName.get(call.name)
-    if (call.name === OPEN) return noted(this.openGroup(call))
+    if (call.name === OPEN) { const o = this.openGroup(call); return { line: line(o.text), note: () => (o.group ? this.watch.opened(o.group, turn) : this.watch.note(call.name, call.args, o.text, false)) } }
     if (call.name === MANY_TOOL) return this.forMany(call, turn)
     if (!tool) return (await this.doneBefore(call, turn)) ?? noted(this.noSuchTool(call.name) ?? `There is no tool called "${call.name.slice(0, 80)}". Tools: ${this.tools.map((t) => t.name).join(', ')}`)
     this.shelf.use(tool)
@@ -870,7 +892,7 @@ class Run {
     if (tool.risk === 'R' || tool.risk === 'D') ({ args, notes } = shapeArgs(args, tool.parameters))
     const answer = await this.request(call.id, toolId, action, args)
     if (answer === NOT_BEGUN) return { line: line(NOT_BEGUN.message) }
-    if (answer.status === 'waiting') return { line: line(''), waiting: [answer.actionId] }
+    if (answer.status === 'waiting' && !answer.aside) return { line: line(''), waiting: [answer.actionId] }
     if (isJobStop(answer)) return { line: line(''), end: { state: 'blocked', why: answer.status === 'refused' ? answer.why : answer.status, message: answer.status === 'refused' ? answer.message : 'The job was stopped.' } }
     return this.outcome(call, tool, args, answer, notes)
   }
@@ -882,7 +904,7 @@ class Run {
     const args = parseArgs(call.args)
     const answer = await this.request(call.id, toolId, action, args)
     const line: Line = { m: { role: 'tool', callId: call.id, text: '' } }
-    if (answer.status === 'waiting') return { line, waiting: [answer.actionId] }
+    if (answer.status === 'waiting' && !answer.aside) return { line, waiting: [answer.actionId] }
     if (isJobStop(answer)) return { line, end: jobStopped(answer) }
     return this.outcome(call, { gateName: `${toolId}.${action}`, description: '', parameters: {} }, args, answer, [])
   }
@@ -950,7 +972,7 @@ class Run {
     for (let i = 0; i < work.length; i += size) {
       const part = work.slice(i, i + size)
       const answers = await together(part.map((w) => this.request(w.id, toolId, action, w.args)))
-      const held = answers.flatMap((a) => (a.status === 'waiting' ? [a.actionId] : []))
+      const held = answers.flatMap((a) => (a.status === 'waiting' && !a.aside ? [a.actionId] : []))
       if (held.length > 0) return { line: line(''), waiting: held }
       const stop = answers.find(isJobStop)
       if (stop) {
@@ -994,16 +1016,17 @@ class Run {
   private recount = false
   private madeFile = false
 
-  private openGroup(call: Call): string {
+  private openGroup(call: Call): { text: string; group?: string } {
     const args = parseArgs(call.args)
     const id = isRecord(args) && typeof args.group === 'string' ? args.group.trim().replace(/[._].*$/, '') : ''
-    if (!this.opener) return 'You already see all your tools.'
+    if (!this.opener) return { text: 'You already see all your tools.' }
     const got = this.shelf.openGroup(id)
-    if (!got) return `There is no group "${id.slice(0, 40)}". Groups: ${[...this.shelf.groups.keys()].join(', ')}`
+    if (!got) return { text: `There is no group "${id.slice(0, 40)}". Groups: ${[...this.shelf.groups.keys()].join(', ')}` }
+    if (got.beside) return { text: `Not opened: there is no room for it beside ${got.beside.join(' and ')}. Use those first, then open it.`, group: id }
     const names = got.now.map((t) => toModelName(t.gateName)).join(', ')
-    if (got.was) return `Already open: ${names}. Call the one you need.`
+    if (got.was) return { text: `Already open: ${names}. Call the one you need.`, group: id }
     const hidden = this.shelf.hidden.map(toModelName)
-    return `Open from your next step on: ${names}.${hidden.length > 0 ? ` Too many to show all at once: ${hidden.join(', ')} can still be called by name.` : ''}${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}.` : ''}`
+    return { group: id, text: `Open from your next step on: ${names}.${hidden.length > 0 ? ` Too many to show all at once: ${hidden.join(', ')} can still be called by name.` : ''}${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}.` : ''}` }
   }
 
   private outcome(call: Call, tool: EngineTool, args: unknown, answer: GateAnswer, notes: readonly string[], shown = this.shown): StepOut {
@@ -1018,6 +1041,7 @@ class Run {
     const went = answer.status === 'done' && answer.changed && isRecord(args) ? sortedJson({ ...args, ...answer.changed }) : about
     const did: Step = { step: call.id, gateName: tool.gateName, risk: tool.risk ?? 'S', state: byPerson ? 'done' : answer.status, about: `${middle(went, 160)}${byPerson ? ' (the person did it)' : ''}`, why: 'why' in answer ? answer.why : null, ...(tool.risk === 'S' ? { to: peopleIn(args) } : {}) }
     this.stepsLeft(answer)
+    if (answer.status === 'waiting') this.shelf.need('person.withdraw')
     if (helper && isRecord(args)) this.helpers.set(helper, { coworker: String(args.coworker), task: middle(String(args.task ?? args.change), 160), part: call.id })
     return {
       ...(answer.status === 'done' && !helper && tool.gateName !== 'skills.read' ? { shorter: (less: number) => this.outcome(call, tool, args, answer, notes, less) } : {}),
@@ -1190,6 +1214,8 @@ async function together<T>(work: ReadonlyArray<Promise<T>>): Promise<T[]> {
 }
 
 const hasEffect = (s: Step): boolean => s.risk !== 'R' && !/^(?:plan|memory|person|team|standing)\./.test(s.gateName)
+/** The person reads the answer while a card is open: it must not sound finished. */
+const waitsLine = (n: number): string | null => (n === 0 ? null : n === 1 ? 'One thing still waits for your yes. It is not done yet.' : `${n} things still wait for your yes. They are not done yet.`)
 const oneLine = (s: Step): string => `${s.gateName} ${s.about}: ${s.state}${s.why && s.state !== 'done' ? ` (${s.why})` : ''}`
 
 /** What stays undone, or was claimed without being so, is said by the program, whatever the model wrote. */

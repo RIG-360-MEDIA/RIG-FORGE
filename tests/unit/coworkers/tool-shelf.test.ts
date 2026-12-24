@@ -58,8 +58,8 @@ test('with any group open the list stays short, and every tool says what it is f
       const s = new ToolShelf(tools, d.shelf)
       s.need(...LATER)
       s.openGroup(g)
-      // The rarest case: a plan, a helper, a cut result and the largest group, all at the same time.
-      assert.ok(s.shown.length + 2 <= 28, `${c.name} with ${g}: ${s.shown.length + 2}`)
+      // The rarest case: a plan, a helper, a cut result, a card set aside and the largest group, all at the same time.
+      assert.ok(s.shown.length + 2 <= 29, `${c.name} with ${g}: ${s.shown.length + 2}`)
     }
   }
   for (const t of registry.list()) assert.ok(t.about && t.about.length <= 90, `${t.id} has no line that says what it is for`)
@@ -163,4 +163,32 @@ test('what a coworker has not is known by name, with the one it may ask for it',
   }
   assert.deepEqual(defOf(COWORKERS[0]!, registry).lacks!['apps.click'], { why: 'ask', who: 'w10 (Desktop)' })
   assert.deepEqual(defOf(COWORKERS[0]!, registry).lacks!['forms.submit'], { why: 'ask', who: 'w02 (Browser)' })
+})
+
+test('what is opened together in one message stays open together; what has no room is not opened, and says so', () => {
+  const s = new ToolShelf(many, { ...shelf, start: 5 })
+  s.openGroup('a')
+  s.nextMessage()
+  assert.deepEqual(s.openGroup('c')!.closed, [])
+  assert.deepEqual(s.openGroup('d')!.closed, ['a'], 'what was opened earlier goes first')
+  assert.deepEqual(s.openGroup('b')!.closed, [], 'more room for what is asked for together')
+  assert.deepEqual(s.openGroup('a')!.beside, ['c', 'd', 'b'])
+  assert.deepEqual(['c.t2', 'd.t1', 'b.t2', 'a.t2'].map((n) => names(s).includes(n)), [true, true, true, false])
+  s.nextMessage()
+  assert.equal(s.openGroup('a')!.beside, undefined, 'the next message may open it')
+  assert.ok(names(s).includes('a.t2') && names(s).length + 2 <= 11)
+})
+
+test('the real case: web, mail, contacts and files opened in one message are all there for the next one, and it is no circle', async () => {
+  for (const id of ['w01', 'w03']) {
+    const c = COWORKERS.find((x) => x.id === id)!
+    const d = defOf(c, registry)
+    const s = new ToolShelf(d.tools.filter((t) => t.gateName !== 'team.question'), d.shelf)
+    const want = ['web', 'mail', 'contacts', 'files'].filter((g) => s.groups.has(g))
+    s.nextMessage()
+    const got = want.map((g) => s.openGroup(g)!)
+    assert.ok(got.every((g) => g.closed.length === 0), id)
+    for (const [i, g] of got.entries()) if (!g.beside) for (const t of g.now) assert.ok(names(s).includes(t.gateName), `${id}: ${want[i]} was put away before it was used`)
+    assert.ok(names(s).length + 2 <= 34, `${id} sees ${names(s).length + 2}`)
+  }
 })

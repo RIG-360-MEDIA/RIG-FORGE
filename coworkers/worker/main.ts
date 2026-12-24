@@ -11,6 +11,7 @@ import * as React from 'react'
 import type { Book } from '../../lib/coworkers/book'
 import { readSettings } from '../../lib/coworkers/worker-settings'
 import { fileBook } from './book-file'
+import { programVersion } from './version'
 
 /** One line each, for the server's log. The kind of error only: messages can hold the content of a job. */
 const log = (what: string, more: Record<string, unknown> = {}): void => { process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), what, ...more })}\n`) }
@@ -37,8 +38,11 @@ async function main(): Promise<void> {
     import('../../lib/db'), import('../../lib/coworkers/assemble'), import('../../lib/coworkers/db'), import('../../lib/coworkers/forge'), import('../../lib/coworkers/google'),
     import('../../lib/coworkers/model-client'), import('../../lib/coworkers/outbound'), import('../../lib/coworkers/tools-web'), import('../../lib/coworkers/tools'), import('../../lib/coworkers/speech'), import('../../lib/coworkers/model-keys'),
   ])
+  // The number of the release, and a mark of the program itself: a number somebody forgot to raise would hide a change.
+  const version = `${(process.env.COWORKERS_VERSION || await ownVersion()).slice(0, 40)} ${programVersion()}`
   const keyFor = modelKeys({ db: prismaCoworkerDb(prisma as never), ofRig: s.modelKey })
   const crew = assemble({
+    version,
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
     call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),
     // Our own machines sit on inside addresses. Any answer at all means that the machine is there.
@@ -47,11 +51,11 @@ async function main(): Promise<void> {
     search: s.searchUrl ? searxng(s.searchUrl, (u, o) => outboundFetch(u, o, { allowAddress: () => true })) : async () => { throw new NotDoneError('search-not-set-up') },
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }),
     office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
-    book, version: process.env.COWORKERS_VERSION || await ownVersion(), afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
+    book, afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })
-  log('started', { firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null })
+  log('started', { version, firms: s.orgIds.length, atOnce: s.atOnce, tools: crew.registry.list().length, search: s.searchUrl !== null })
   await crew.run()
   await prisma.$disconnect()
   log('stopped')
