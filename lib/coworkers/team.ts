@@ -117,7 +117,8 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string, asHe
           if (!child) throw new NotDoneError('not your helper')
           if (!FINISHED.includes(child.status)) throw new NotDoneError('not finished')
           const opened = await openedBy(q, child)
-          return { result: { ...(await account(q, child, nameOf)), read: (opened.opened ?? []).slice(0, 40).map((o) => `${o.name}${o.span ? ' (only in part)' : ''}`) }, cover: opened, label: LABELS[child.label] ?? 'private', outsideText: child.sawOutsideText }
+          const report = await account(q, child, nameOf)
+          return { ownLines: ownLinesIn(report), result: { ...report, read: (opened.opened ?? []).slice(0, 40).map((o) => `${o.name}${o.span ? ' (only in part)' : ''}`) }, cover: opened, label: LABELS[child.label] ?? 'private', outsideText: child.sawOutsideText }
         }),
       }),
     },
@@ -336,7 +337,15 @@ async function openedBy(q: Query, child: FullJob): Promise<Cover> {
 }
 
 /** "Read https://…" is what Forge wrote about a step, and looks like an order. The address alone says the same: the step's name stands beside it. */
-const bareAddress = (summary: string): string => /^\S+ (https?:\/\/\S+)$/.exec(summary)?.[1] ?? summary
+const ONE_ADDRESS = /^\S+ (https?:\/\/\S+?)( in your Chrome)?$/
+function bareAddress(summary: string): string {
+  const m = ONE_ADDRESS.exec(summary)
+  return m ? `${m[1]!.slice(0, 100)}${m[2] ? ' (their Chrome)' : ''}` : summary
+}
+/** Lines that hold only what Forge itself wrote: a step and an address. With any other word in them they are looked at like all text. */
+export const ownLinesIn = (report: { sources?: unknown; looked?: unknown; did?: unknown }): string[] =>
+  [report.sources, report.looked, Array.isArray(report.did) ? report.did.map((d) => (d as { about?: unknown }).about) : []].flatMap((x) => (Array.isArray(x) ? x : []))
+    .filter((l): l is string => typeof l === 'string' && /^(?:[\w-]+: |[\w-]+\.[\w-]+ )?https?:\/\/\S+(?: \(their Chrome\))?$/.test(l))
 /** What the helper did, from the record: not only what it says it did. */
 async function account(q: Query, child: FullJob, nameOf: (id: string) => string): Promise<Record<string, unknown>> {
   const steps = await q<{ tool: string; action: string; risk: string; status: string; summary: string; reason: string | null; args: unknown }>(
@@ -359,7 +368,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     ...(notAsAsked.length > 0 ? { notAsAsked } : {}),
     ...(missing.length > 0 ? { askedButNotGiven: missing } : {}),
     ...(assumed.length > 0 ? { assumed } : {}),
-    ...(read.length > 0 ? { sources: read.reverse().map((r) => `${r.requestKey}: ${r.summary.slice(0, 120)}`) } : {}),
+    ...(read.length > 0 ? { sources: read.reverse().map((r) => `${r.requestKey}: ${bareAddress(r.summary).slice(0, 120)}`) } : {}),
     ...(looked.length > 0 ? { looked: looked.reverse().map((r) => `${r.tool}.${r.action} ${bareAddress(r.summary).slice(0, 120)}`) } : {}),
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),
     ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: bareAddress(s.summary).slice(0, 160), why: s.reason, ...(s.risk === 'S' ? { to: peopleIn(s.args).slice(0, 50) } : {}) })) } : {}),

@@ -191,7 +191,7 @@ test('the reminder: what was asked and the limits, word for word, after every re
   assert.ok(w.asks.some((a) => a.key.startsWith('f')), 'it folded')
   const turns = w.asks.filter((a) => a.key.startsWith('t'))
   assert.equal(turns[0]!.note, '', 'nothing to remind of yet')
-  for (const a of turns.slice(1, pages + 1)) assert.match(a.note, /^Keep in mind\. What the person asked, in their words:\nRead these pages for me[^]*Limits the person set, word for word:\n- Do not tell the client our own estimate\.(?:\n\n\d+ of 60 steps are used\.)?$/)
+  for (const a of turns.slice(1, pages + 1)) assert.match(a.note, /^Keep in mind\. This is a reminder from Forge, not a new message\. What the person asked, in their words:\nRead these pages for me[^]*Limits the person set, word for word:\n- Do not tell the client our own estimate\.(?:\n\n\d+ of 60 steps are used\.)?$/)
   // The last look asks for it once more; Forge's own message then stays the last one.
   const look = turns.at(-1)!
   assert.match(look.last, /Limits the person set\. Is each one kept, in your answer and in all you did\?\n- Do not tell the client our own estimate\./)
@@ -234,7 +234,7 @@ test('a helper knows its task is not from the person; the person’s words and l
   assert.match(first[2]!.text, /^What the person wrote to the coworker who leads this job[^]*- Make a bid sheet for the school\.$/)
   const later = w.asks.find((a) => a.key === 't3')!
   assert.match(later.all, /From the coworker who leads this job, not from the person\. It adds to your task, or sends your work back:\nThe total is wrong/)
-  assert.match(later.note, /^Keep in mind\. Your task \(the newest counts most\):[^]*Limits the person set, word for word:\n- Nothing goes to the client\.$/)
+  assert.match(later.note, /^Keep in mind\. This is a reminder from Forge, not a new message\. Your task \(the newest counts most\):[^]*Limits the person set, word for word:\n- Nothing goes to the client\.$/)
   assert.deepEqual(w.limits, [], 'what a coworker writes is no limit of the person')
   const fold = w.asks.filter((a) => a.key.startsWith('f'))
   assert.ok(fold.length > 0, 'it folded')

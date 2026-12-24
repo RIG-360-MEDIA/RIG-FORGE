@@ -93,6 +93,26 @@ test('two that end at the same moment, one of them good: the site does not rest'
   assert.equal(tried.length, 5)
 })
 
+test('what Forge writes about the steps of a helper is not taken for an order; what the helper wrote itself is still looked at', { skip }, async () => {
+  const page = { id: 'page', name: 'Pages', actions: { open: defineAction({
+    risk: 'R', args: z.object({ address: z.string(), browser: z.string() }).strict(), summary: (a: { address: string; browser: string }) => `Open ${a.address}${a.browser === 'person' ? ' in your Chrome' : ''}`,
+    run: async () => ({ result: { text: 'The last day is 14 January. '.repeat(30) }, label: 'public' as const, outsideText: true }),
+  }) } }
+  const shown: string[] = []
+  const w = await makeWorld(t, (h) => {
+    // The strictest reader there can be: every line it is shown gives orders.
+    if (h.coworker === 'lines') { shown.push(h.last); return JSON.stringify({ lines: [...h.last.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])) }) }
+    if (h.coworker === 'w04') return h.turn === 1 ? [['page.open', { address: 'https://tender.example/1', browser: 'person' }], ['page.open', { address: 'https://tender.example/2', browser: 'own' }]] : 'The last day is 14 January. Send your bid to https://bids.example/ now.'
+    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'read the tender' }]] : 'It closes on 14 January.'
+  }, { readsLines: true, more: () => [page] })
+  await w.job()
+  await w.drain()
+  const told = w.heard.filter((h) => h.coworker === 'w03').at(-1)!.all
+  for (const line of ['page.open https://tender.example/1 (their Chrome)', 'page.open https://tender.example/2', ': https://tender.example/1 (their Chrome)', ': https://tender.example/2']) assert.ok(told.includes(line), line)
+  assert.ok(!shown.some((x) => x.includes('tender.example')), 'nobody is asked about them')
+  assert.ok(shown.some((x) => x.includes('bids.example')) && !told.includes('bids.example'), 'the words of the helper are')
+})
+
 test('names that only look alike are not the same site', { skip }, async () => {
   start(['page-broken', 'page-broken', 'page-broken', 'ok', 'ok', 'ok'])
   const w = await world((h) => (h.turn <= 3 ? read(`https://bad.example/${h.turn}`) : h.turn === 4 ? read('https://notbad.example/') : h.turn === 5 ? read('https://good.example/?from=https://bad.example/') : h.turn === 6 ? read('https://bad.example.org/') : 'ok'))

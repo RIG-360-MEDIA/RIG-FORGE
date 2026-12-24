@@ -504,7 +504,7 @@ export class Gate {
   ): Promise<GateAnswer> {
     // Here every answer of every tool comes by, so no tool can forget to have it cleaned (S15).
     // What an earlier step brought was cleaned when it came. A second time could only take away what belongs there, such as "sent": true.
-    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? (came.agreed ? cleanResult(came.result) : await cleanWithModel(came.result, this.lineCheck(action, job, came))) : null
+    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? (came.agreed ? cleanResult(came.result) : await cleanWithModel(came.result, this.lineCheck(action, job, came), came.ownLines)) : null
     const outcome = came && cleaned ? { ...came, result: cleaned.value } : came
     const planted = cleaned && cleaned.found.length > 0 ? ' (words for AI programs were left out)' : ''
     return this.cfg.db.tx(async (q) => {

@@ -32,6 +32,8 @@ export interface ToolOutcome {
   outsideText?: boolean
   /** A person of this firm has read exactly this text and said yes to it as orders for their coworkers (a skill). The fixed rules still clean it; no model is asked which of its lines give orders, for all of them do. */
   agreed?: true
+  /** Whole lines of the result that Forge wrote from its own record: the name of a step and an address, nothing else. No model is asked about them. */
+  ownLines?: readonly string[]
   /** Addresses a search returned, which may be opened unchanged later. */
   known?: readonly string[]
   /** Files, emails or pages this step listed or opened, and how far. Counted by the program, never shown to the model as such. */

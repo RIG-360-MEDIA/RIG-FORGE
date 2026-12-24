@@ -29,7 +29,7 @@ import { ProgressWatch, readsText, type Stuck } from './watch'
 import { askedValue, keptValue, notGiven, wrongKinds } from './asked-values'
 import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
-import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, closingCheck, DEFAULT_ROOM, describe, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
+import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, closingCheck, DEFAULT_ROOM, describe, DO_AS_WRITTEN, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, notYoursWords, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, worthTelling, youAnswered, shorterTool } from './words'
 
 export interface EngineTool {
   /** `tool.action` as the gate knows it. */
@@ -373,7 +373,7 @@ class Run {
     // After a result only. What Forge or the person said last must stay the last word.
     const last = this.lines.at(-1)
     const result = last !== undefined && (last.step !== undefined || last.m.role === 'tool')
-    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker', this.input.firmRules)] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.mayDraw() ? null : this.jobLeft)] : [])].filter(Boolean).join('\n\n')
+    return [...(result ? [askedNote(this.asked, this.limits, this.input.from === 'coworker', this.input.firmRules, this.nos)] : []), ...(this.plan ? [planNote(this.plan)] : []), ...(result ? [stepsNote(this.rounds - this.left, this.rounds, this.mayDraw() ? null : this.jobLeft)] : [])].filter(Boolean).join('\n\n')
   }
 
   /** Finds the limits in what the person wrote. The word list always looks; in a long message the model looks too. */
@@ -506,8 +506,11 @@ class Run {
     for (const s of said) this.read.add([s.text, s.more ?? '', s.at ? stamp(s.at) : ''])
     const spoken = said.filter((s) => !s.news)
     this.asked = [...this.asked, ...spoken.map((s) => s.text)]
+    if (spoken.some((s) => !s.from)) this.nos = []
     this.cover.give(spoken.flatMap((s) => [...(s.files ?? []), ...pagesIn(s.text)]))
     for (const [i, s] of said.entries()) {
+      const refused = s.news?.no && !s.text.includes(DO_AS_WRITTEN) ? this.steps.find((x) => x.step === s.news!.step) : undefined
+      if (refused) this.saidNo(refused)
       if (s.news) this.steps = this.steps.map((x) => (x.step !== s.news!.step ? x : s.news!.undone ? { ...x, state: 'failed', why: 'taken-back' } : s.news!.again ? { ...x, state: 'done', why: null } : s.news!.aside ? { ...x, state: s.news!.state, why: s.news!.no ? 'rejected' : null } : x.state === 'unsure' ? { ...x, state: s.news!.state, why: s.news!.state === 'failed' ? 'did-not-happen' : null } : x))
       if (s.news) continue
       // "Go on" asks for nothing new: what was done for the last wish still counts.
@@ -594,6 +597,9 @@ class Run {
     return null
   }
 
+  /** A no without words stands until the person writes; it is told with every reminder. */
+  private nos: string[] = []
+  private saidNo(s: Step): void { this.nos = [...this.nos, `${toModelName(s.gateName)} ${s.about}`] }
   /** All that is not done is what the person said no to. Then the job is over as they wished, and nothing is stuck. */
   private onlyRefused(words: string): boolean {
     const open = this.steps.filter((s) => s.state !== 'done' && !this.steps.some((x) => x.state === 'done' && x.gateName === s.gateName && s.why !== 'rejected'))
@@ -1065,6 +1071,7 @@ class Run {
       note: () => {
         if (answer.status === 'done') { this.count(tool, call.id, args, answer, shown); if (tool.risk === 'R') this.readWith.add(`${tool.gateName}\n${about}`) }
         this.steps.push(did)
+        if (did.why === 'rejected' && !('words' in answer && answer.words) && !['plan', 'person', 'team'].includes(toolId!)) this.saidNo(did)
         if (answer.status === 'refused' && answer.why === 'does-not-fit' && ++this.unfit % 2 === 0) this.strong = true
         if (toolId === 'plan') { if (answer.status === 'done') { this.plan = planAfter(this.plan, action, args); this.shelf.need('plan.tick'); if (action === 'set' && (this.plan?.steps.length ?? 0) > LONG_PLAN) this.strong = true } return null }
         return this.watch.note(call.name, about, text.replace(/\(step \w+\)/, ''), answer.status === 'done', undefined, answer.status === 'done' && isRecord(answer.result) && typeof answer.result.sameAs === 'string')

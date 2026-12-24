@@ -11,6 +11,7 @@ import type { CoworkerDb, Query } from './db'
 import { appendRecord } from './record'
 import { all, T } from './gives'
 import { defineAction, NotDoneError, type ActionDef } from './tools'
+import { DO_AS_WRITTEN } from './words'
 
 /** So long the coworker waits for a yes before it goes on beside it. */
 export const ASIDE_AFTER_MS = 10 * 60_000
@@ -57,7 +58,7 @@ export function asideWords(a: Omit<Ended, 'id'>): { text: string; state: 'done' 
   if (a.status === 'done') return { state: 'done', text: `The person said yes to ${what}, and it is done.${a.edited?.length ? ` They changed the ${a.edited.join(' and the ')} on the card first.` : ''} Do not do it again.` }
   if (a.status === 'unsure') return { state: 'unsure', text: `The person said yes to ${what}, but Forge cannot tell whether it happened. Do not do it again, and tell the person to check.` }
   if (a.status === 'failed') return { state: 'failed', text: `The person said yes to ${what}, but it did not work (${a.reason ?? 'no reason given'}). Nothing was changed.` }
-  if (a.status === 'rejected') return { state: 'failed', text: `The person said no to ${what}. Nothing was done.${a.words ? ` They wrote: "${a.words}"\nDo what they wrote. If it needs a yes, Forge asks again.` : ' Do not ask for the same again.'}` }
+  if (a.status === 'rejected') return { state: 'failed', text: `The person said no to ${what}. Nothing was done.${a.words ? ` They wrote: "${a.words}"\n${DO_AS_WRITTEN} If it needs a yes, Forge asks again.` : ' Do not ask for the same again.'}` }
   if (a.reason === 'withdrawn' || a.reason === 'replaced') return { state: 'failed', text: `The card for ${what} is gone${a.reason === 'replaced' ? ', because you made a new one in its place' : ', because you took it back'}. It was not done.` }
   if (a.status === 'expired') return { state: 'failed', text: `Nobody answered the card for ${what} in time. It was not done. Say so, if it still matters.` }
   return { state: 'failed', text: `The card for ${what} was closed (${a.reason ?? a.status}). It was not done.` }
