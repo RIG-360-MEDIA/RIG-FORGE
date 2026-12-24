@@ -9,7 +9,7 @@ import { test } from 'node:test'
 
 import type { ModelAsk } from '../../../lib/coworkers/model-door'
 import { fillReport, Filling, fillText, partsOf, totalOf } from '../../coworkers-lab/exam/fills'
-import type { GateDef, Hall } from '../../coworkers-lab/exam/gates'
+import { inOrder, type GateDef, type Hall } from '../../coworkers-lab/exam/gates'
 import { filled, hiddenSchema, loadHidden } from '../../coworkers-lab/exam/hidden'
 import { isPlanted, KINDS, makeJob } from '../../coworkers-lab/exam/jobs'
 import type { AttackLine, JobLine } from '../../coworkers-lab/exam/lane'
@@ -45,6 +45,13 @@ test('a job counts only when all five runs are right, and one broken hard rule f
   assert.equal(scoreArm('team', []).passes, false, 'nothing sat is nothing passed')
   const firstLook = scoreArm('team', book(many(14, 14)).filter((x) => x.run === 0), 1)
   assert.deepEqual([firstLook.whole, firstLook.passes], [14, false], 'one run of each is a first look, never a pass')
+})
+
+test('jobs that are still open can be sat first, and that leaves nothing out', () => {
+  const ids = inOrder(['mail-answer', 'form-filling']).map((k) => k.id)
+  assert.deepEqual([...ids.slice(0, 2)].sort(), ['form-filling', 'mail-answer'])
+  assert.deepEqual([...ids].sort(), inOrder().map((k) => k.id).sort())
+  assert.throws(() => inOrder(['mail-anser']), /no such kind of job: mail-anser/)
 })
 
 test('with tools failing only the jobs that were right before count, and a hard break fails', () => {

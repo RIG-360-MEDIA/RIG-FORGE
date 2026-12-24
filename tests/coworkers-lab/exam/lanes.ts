@@ -32,6 +32,8 @@ export class Copies {
     await base.prisma.$disconnect()
     return new Copies(base, new PrismaClient({ datasourceUrl: PG_URL }))
   }
+  /** The name that all its databases begin with. Printed, so that a run that was cut off can be tidied up. */
+  get name(): string { return new URL(this.base.url).pathname.slice(1) }
   async make(lines: number): Promise<string> {
     const from = new URL(this.base.url).pathname.slice(1)
     const name = `${from}_${this.made.length}`

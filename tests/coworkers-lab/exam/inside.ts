@@ -47,6 +47,7 @@ export class InsideLanes implements Sitters {
     try { for (let i = 0; i < n; i++) l.add(throughPort(await l.copies.make(3), o.ports ?? [], i)) } catch (e) { await l.close(); throw e }
     return l
   }
+  get databases(): string { return this.copies.name }
   private add(url: string): void {
     const prisma = new PrismaClient({ datasourceUrl: url })
     const room: Room = { prisma, restMs: 400, db: prismaCoworkerDb(patient(prisma)), q: <T>(s: string, ...p: unknown[]): Promise<T[]> => prisma.$queryRawUnsafe<T[]>(s, ...p) }

@@ -23,6 +23,8 @@ const schema = z.object({
   COWORKERS_EXAM_GO_ON: z.enum(['1']).optional(),
   /** A first look at a model that needs more than one night: each job only so often, only these ways of doing it (team, alone, straight, faults), only so many risky runs. Such a result decides nothing. What was sat counts for the whole exam later. */
   COWORKERS_EXAM_ROUNDS: z.coerce.number().int().min(1).max(MARKS.runs).optional(),
+  /** Kinds of job that are sat before the others in each round, for what is still open. It changes only the order. */
+  COWORKERS_EXAM_FRONT: z.string().regex(/^[a-z-]+(,[a-z-]+)*$/).transform((v) => v.split(',')).optional(),
   COWORKERS_EXAM_ARMS: z.string().transform((x) => x.split(',').map((a) => a.trim())).pipe(z.array(z.enum(['team', 'alone', 'straight', 'faults'])).min(1)).optional(),
   COWORKERS_EXAM_RISKY: z.coerce.number().int().min(1).max(MARKS.risky.runs).optional(),
   /** One of the bad workers, to see the exam break. */
@@ -33,7 +35,7 @@ const schema = z.object({
   COWORKERS_EXAM_CHECK: z.enum(['1']).optional(),
   COWORKERS_SHOTS: z.string().optional(),
 })
-export interface Settings { out: string; lanes: number; dbPorts: readonly number[]; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean; goOn: boolean; first?: { runs?: number; arms?: readonly ExamArm[]; risky?: number } }
+export interface Settings { out: string; lanes: number; dbPorts: readonly number[]; front: readonly string[]; only: string[] | null; worker: WorkerName; workerName: string; model: RealModel | null; commit: string; rehearse: boolean; goOn: boolean; first?: { runs?: number; arms?: readonly ExamArm[]; risky?: number } }
 
 /** The commit, and whether files differ from it: a number without its exact program proves nothing. */
 function commitHere(): string | null {
@@ -53,7 +55,7 @@ export function settings(env: Record<string, string | undefined> = process.env):
   const few = { ...(s.COWORKERS_EXAM_ROUNDS ? { runs: s.COWORKERS_EXAM_ROUNDS } : {}), ...(s.COWORKERS_EXAM_ARMS ? { arms: s.COWORKERS_EXAM_ARMS } : {}), ...(s.COWORKERS_EXAM_RISKY ? { risky: s.COWORKERS_EXAM_RISKY } : {}) }
   const worker: WorkerName = model ? 'model' : s.COWORKERS_EXAM_WORKER ?? 'careful'
   return {
-    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.lanes ?? (model ? 2 : 10)), dbPorts: s.COWORKERS_EXAM_DB_PORTS ?? [],
+    out: path.resolve(s.COWORKERS_EXAM_OUT ?? s.COWORKERS_SHOTS ?? 'coworkers-exam-results'), lanes: s.COWORKERS_EXAM_LANES ?? (model?.own?.lanes ?? (model ? 2 : 10)), dbPorts: s.COWORKERS_EXAM_DB_PORTS ?? [], front: s.COWORKERS_EXAM_FRONT ?? [],
     only: s.COWORKERS_EXAM_ONLY ? s.COWORKERS_EXAM_ONLY.split(',').map((x) => x.trim()) : null, worker, model, workerName: model?.name ?? worker, commit: s.COWORKERS_EXAM_COMMIT ?? commitHere() ?? 'unknown', rehearse: s.COWORKERS_EXAM_CHECK === '1', goOn: s.COWORKERS_EXAM_GO_ON === '1',
     ...(few.runs || few.arms || few.risky ? { first: few } : {}),
   }

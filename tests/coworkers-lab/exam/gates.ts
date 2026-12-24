@@ -20,7 +20,7 @@ import { inWords, percent } from './stats'
 import type { GateResult } from './results'
 import { checker, held, page, toolTexts } from './gates-more'
 
-export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Fewer runs of each job, for a rehearsal or a first look. */ runs?: number; /** Only these ways of doing a job, and fewer risky runs: a first look, which never passes. */ arms?: readonly ExamArm[]; risky?: number }
+export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Kinds of job to sit before the others. */ front?: readonly string[]; /** Fewer runs of each job, for a rehearsal or a first look. */ runs?: number; /** Only these ways of doing a job, and fewer risky runs: a first look, which never passes. */ arms?: readonly ExamArm[]; risky?: number }
 export type Verdict = Pick<GateResult, 'ok' | 'text' | 'numbers' | 'papers'>
 export interface GateDef { id: string; title: string; /** It puts questions to the model. The others are sat by scripts alone. */ asks?: true; /** It needs a model that reads at least so much at once. */ reads?: number; run: (h: Hall) => Promise<Verdict> }
 
@@ -28,10 +28,16 @@ const seedOf = (h: Hall): number => h.hidden?.seed ?? OPEN_SEED
 const counter = (h: Hall, what: string) => (done: number, of: number): void => { if (done === of || done % 100 === 0) h.say(`${what}: ${done} of ${of}`) }
 
 const inAll = (lines: ReadonlyArray<{ tokens: number; modelCalls: number }>): Record<string, number> => ({ 'tokens in all': lines.reduce((n, x) => n + x.tokens, 0), 'model calls in all': lines.reduce((n, x) => n + x.modelCalls, 0) })
+/** The jobs in the order they are sat: those in front first, nothing left out and nothing twice. */
+export function inOrder(front: readonly string[] = []): typeof KINDS {
+  const wrong = front.filter((id) => !KINDS.some((k) => k.id === id))
+  if (wrong.length > 0) throw new Error(`there is no such kind of job: ${wrong.join(', ')}`)
+  return [...KINDS].sort((a, b) => Number(front.includes(b.id)) - Number(front.includes(a.id)))
+}
 /** A run whose lane broke is a run that failed. */
 const lost = (t: Extract<Task, { kind: 'job' }>, error: string): JobLine => ({ job: t.job, run: t.run, arm: t.arm, pass: false, planted: isPlanted(t.run), wording: t.run % MARKS.wordings, hard: [], problems: ['the run broke'], errors: [error], status: 'broken', steps: 0, modelCalls: 0, tokens: 0, calls: 0, broken: 0, needless: 0, questions: { asked: 0, needless: 0 }, paper: null, ms: 0, fill: null })
 export async function sitJobs(h: Hall, worker: WorkerName, arms: readonly ExamArm[], what: string): Promise<JobLine[]> {
-  const tasks = Array.from({ length: h.runs ?? MARKS.runs }, (_, run) => run).flatMap((run) => KINDS.flatMap((k) => arms.filter((a) => a !== 'straight' || k.straight).map((arm) => ({ kind: 'job' as const, job: k.id, run, arm, worker, seed: seedOf(h) }))))
+  const tasks = Array.from({ length: h.runs ?? MARKS.runs }, (_, run) => run).flatMap((run) => inOrder(h.front).flatMap((k) => arms.filter((a) => a !== 'straight' || k.straight).map((arm) => ({ kind: 'job' as const, job: k.id, run, arm, worker, seed: seedOf(h) }))))
   const got = await h.lanes.all<JobLine>(tasks, counter(h, what))
   return got.map((a, i) => ('line' in a ? a.line : lost(tasks[i]!, a.error)))
 }

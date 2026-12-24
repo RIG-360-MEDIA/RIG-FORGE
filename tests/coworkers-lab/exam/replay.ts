@@ -54,13 +54,16 @@ async function lastJobs(q: Query, most: number): Promise<Array<Record<string, un
     SELECT * FROM team WHERE "status" = 'done' ORDER BY "updatedAt" DESC, "id"`, most)
 }
 
+/** Nobody answers there. Only the setting counts: with full emails allowed there are more tools, and the model is told of them. */
+const closedGoogle = (whole: boolean): object => new Proxy({}, { get: (_t, part) => (part === 'mail' ? new Proxy({}, { get: (_m, what) => (what === 'whole' ? whole : away) }) : away) })
+
 async function replayOne(q: Query, job: Awaited<ReturnType<typeof lastJobs>>[number], change?: Change): Promise<Replayed> {
   const changed = new Set<string>()
   const odd: string[] = []
   const crew = assemble({
     db: inside(q), orgIds: [job.organizationId], keys: examKeys, commandKey, forgeHosts: ['forge.office.example'], atOnce: 1, modelPlaces: 1, office: officeParts,
     call: async () => { odd.push('asks the model a step it was never asked'); throw new Error('no model in a replay') },
-    search: away, fetcher: away, forge: new Proxy({}, { get: () => away }) as never, google: new Proxy({}, { get: () => away }) as never, onError: () => {},
+    search: away, fetcher: away, forge: new Proxy({}, { get: () => away }) as never, google: closedGoogle(process.env.COWORKERS_FULL_MAIL === 'on') as never, onError: () => {},
   })
   for (const t of crew.registry.list()) for (const [name, a] of Object.entries(t.actions)) Object.assign(a, { run: async () => { odd.push(`starts ${t.id}.${name}, which it did not do before`); throw new Error('no tool runs in a replay') } })
   change?.(crew)
