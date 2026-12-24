@@ -44,6 +44,8 @@ class Part:
     only_for: str = ""  # the special case that the rule is made for, when the question did not ask about it
     case_left: str = ""  # the special case that the question names and the rule does not speak of
     left_open: str = ""  # what the question asks for and no point of this reading gives
+    undecided: str = ""  # a fact the person did not say and that decides which of several figures counts
+    held: bool = False  # held against the later papers, whatever came out
     change_seen: bool = False  # read together with the later papers that change its clause, and it stayed
 
 

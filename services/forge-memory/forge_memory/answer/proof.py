@@ -12,7 +12,7 @@ from .check import Part, around
 from .measures import table_top
 
 dropped_log = logging.getLogger("forge.answer.dropped")  # only turned on for practice questions: it holds words of the question and the page
-FORM: dict[str, Any] = {"type": "object", "additionalProperties": False, "required": ["looks", "missing"], "properties": {"missing": {"type": "string", "maxLength": 120}, "looks": {"type": "array", "maxItems": 12, "items": {
+FORM: dict[str, Any] = {"type": "object", "additionalProperties": False, "required": ["looks", "missing", "undecided"], "properties": {"missing": {"type": "string", "maxLength": 120}, "undecided": {"type": "string", "maxLength": 80}, "looks": {"type": "array", "maxItems": 12, "items": {
     "type": "object", "additionalProperties": False, "required": ["says", "only_for", "case_left", "holds"], "properties": {
         "says": {"type": "string", "maxLength": 200}, "only_for": {"type": "string", "maxLength": 80}, "case_left": {"type": "string", "maxLength": 80}, "holds": {"type": "boolean"}}}}}}
 LOOK = (
@@ -30,7 +30,10 @@ LOOK = (
     "different, or if the point is about another thing than the question asks for (the front when the rear is asked). If the point says that a measure is enough, not "
     "enough, higher or lower, compare the figures yourself. A special case alone is no reason for false. A point in other words or in another language than the passage is fine, and so is a point that "
     "says less than the passage.\n"
-    "missing: comes last, for all points together. What the question asks to know (a figure, a limit, a yes or no) and none of the points that hold gives, in a few words in the language of "
+    "undecided: for all points together. One fact about the person's own building or plot (plot size, height, road width, use, kind of building) that the question does not say, and "
+    "for which these pages give different figures for the very thing that is asked, so that nobody can tell this person the one figure: name that fact in a few words in the language "
+    "of the question. Empty if the question says it, if it asks for the rule in general or for all cases, if one figure counts for everybody, or if only a rare special case differs.\n"
+    "missing: for all points together. What the question asks to know (a figure, a limit, a yes or no) and none of the points that hold gives, in a few words in the language of "
     "the question. A general duty is no answer to a question for a figure. Empty if the points give everything that was asked.")
 
 
@@ -53,10 +56,10 @@ def proven(model: Model, parts: Sequence[Part], question: str) -> list[Part]:
         got = model.ask(LOOK, f"The question was: {question}\n\n{asked}", FORM, longest=1200)
     except NoAnswer:
         return list(parts)
-    looks, missing = got["looks"], got.get("missing", "").strip()
+    looks, missing, undecided = got["looks"], got.get("missing", "").strip(), got.get("undecided", "").strip()
     dropped = {id(part): look["says"] for part, look in zip(pages, looks, strict=False) if not look["holds"]}
     for part in pages:
         if id(part) in dropped:
             dropped_log.debug("LOOK question=%r point=%r words=%r says=%r", question, part.text, part.words, dropped[id(part)])
     seen = {id(part): look for part, look in zip(pages, looks, strict=False)}
-    return [replace(part, left_open=missing, **{name: seen.get(id(part), {}).get(name, "").strip() for name in ("only_for", "case_left")}) for part in parts if id(part) not in dropped]
+    return [replace(part, left_open=missing, undecided=undecided, **{name: seen.get(id(part), {}).get(name, "").strip() for name in ("only_for", "case_left")}) for part in parts if id(part) not in dropped]

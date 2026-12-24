@@ -23,9 +23,10 @@ OLD_SAID = says("At least 3 m.", "front setback shall not be less than 3 m")
 class Careful(StandModel):
     """looks: what the second look says of a point that holds this text. covers: what is said about the place."""
 
-    def __init__(self, *answers, looks=(), covers=None, missing="", **more):
+    def __init__(self, *answers, looks=(), covers=None, missing="", undecided="", **more):
         super().__init__(*answers, **more)
         self.looks, self.covers, self.asked_covers, self.missing = dict(looks), covers, 0, missing
+        self.undecided = undecided
 
     def ask(self, system, question, form, *, longest=1500):
         keys = form["properties"]
@@ -33,7 +34,7 @@ class Careful(StandModel):
             self.asked_covers += 1
             return self.covers
         if "looks" in keys:
-            return {"missing": self.missing, "looks": [{"says": "", "holds": True, **next((more for text, more in self.looks.items() if text in point), {})} for point in question.split("\nPoint: ")[1:]]}
+            return {"missing": self.missing, "undecided": self.undecided, "looks": [{"says": "", "holds": True, **next((more for text, more in self.looks.items() if text in point), {})} for point in question.split("\nPoint: ")[1:]]}
         return super().ask(system, question, form, longest=longest)
 
 
@@ -168,3 +169,21 @@ def test_letters_of_a_broken_font_are_seen():
     assert garbled('भवन इन,B,4";B #  "5-,- () U N (  "    -d" #" ;< B    " <भवन के पूरा होने #$*g घ B f-g + सुिवधा ;b + #')
     assert not garbled("| Plot size | Setback |\n|---|---|\n| 200 - 300 | 1.0 |\n| 300 - 500 | 1.5 | ........................ for all roads")
     assert not garbled("36 मीटर से ऊपर और 48 मीटर तक की ऊँचाई वाली इमारत के लिए चारों ओर न्यूनतम 10 मीटर खुली जगह छोड़नी होगी।")
+
+
+def test_a_missing_deciding_fact_is_asked_for_and_the_cases_are_shown():
+    page = hit(1, "The staircase shall be 1.0 m wide in houses.\nThe staircase shall be 2.0 m wide in hospitals.")
+    one = says("At least 1.0 m.", "staircase shall be 1.0 m wide in houses")
+    both = {**one, "parts": [{"source": 1, "words": "staircase shall be 1.0 m wide in houses", "text": "Houses: 1.0 m."},
+                             {"source": 1, "words": "staircase shall be 2.0 m wide in hospitals", "text": "Hospitals: 2.0 m."}]}
+    got = reply(StandFinder([page]), Careful(one, both, undecided="use of the building"), "How wide must the staircase be?")
+    assert got.status == "ask" and "use of the building" in got.text and [part.text for part in got.parts] == ["Houses: 1.0 m.", "Hospitals: 2.0 m."]
+    alone = reply(StandFinder([page]), Careful(one, one, undecided="use of the building"), "How wide must the staircase be?")
+    assert alone.status == "ask" and len(alone.parts) == 1
+
+
+def test_an_old_point_never_stays_beside_the_new_one():
+    now = says("At least 4 m after the change.", "for the figure 3 m the figure 4 m shall be substituted", 2)
+    two = {**OLD_SAID, "parts": [*OLD_SAID["parts"], {**now["parts"][0]}]}
+    got = reply(StandFinder([OLD, NEW]), Careful(two, now))
+    assert [part.text for part in got.parts] == ["At least 4 m after the change."]
