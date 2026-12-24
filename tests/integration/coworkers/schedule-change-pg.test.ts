@@ -93,6 +93,7 @@ test('words nobody said, another hour, the job’s own task, nothing new, somebo
     ['Make it 8', 'change', { schedule: mine, rule: { every: 'day', time: '08:00' }, said: ['Make it 8'] }, /nothing-changes/, {}],
     ['Make it 9', 'change', { schedule: theirs, rule: nine, said: ['Make it 9'] }, /not-found/, {}],
     ['Make it 9', 'change', { schedule: { id, goal: 'Another task' }, rule: nine, said: ['Make it 9'] }, /name-does-not-match/, {}],
+    ['Stop the tender job', 'end', { schedule: { id, goal: 'Another task' }, said: ['Stop the tender job'] }, /name-does-not-match/, {}],
     ['Stop the tender job', 'end', { schedule: theirs, said: ['Stop the tender job'] }, /not-found/, {}],
     ['Look at the tender job', 'end', { schedule: mine, said: ['Look at the tender job'] }, /do not ask for its end/, {}],
     ["Don't stop the tender job", 'end', { schedule: mine, said: ["Don't stop the tender job"] }, /do not ask for its end/, {}],

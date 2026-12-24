@@ -686,7 +686,7 @@ class Run {
     }
     if (this.input.review && !finish?.giveUp && !this.reviewed && worthALook(this.steps, this.helpers.size)) {
       this.reviewed = true
-      const got = await this.doors.act(`t${turn}r`, REVIEW.tool, REVIEW.action, { answer: text })
+      const got = await this.doors.act(`t${turn}r`, REVIEW.tool, REVIEW.action, { answer: text, ...(finish?.notDone ? { open: finish.notDone } : {}) })
       if (isJobStop(got) && !outOfSteps(jobStopped(got))) return jobStopped(got)
       // A look that did not work holds nothing up.
       const faults = got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.faults) ? (got.result.faults as Fault[]) : []
@@ -1024,11 +1024,11 @@ class Run {
     if (!this.opener) return { text: 'You already see all your tools.' }
     const got = this.shelf.openGroup(id)
     if (!got) return { text: `There is no group "${id.slice(0, 40)}". Groups: ${[...this.shelf.groups.keys()].join(', ')}` }
-    if (got.beside) return { text: `Not opened: there is no room for it beside ${got.beside.join(' and ')}. Use those first, then open it.`, group: id }
+    if (got.beside) return { text: `Not opened: there is no room for it beside ${got.beside.join(' and ')}. Use those first, then open it. If you know one of its tools already, call it by its name: that works too.`, group: id }
     const names = got.now.map((t) => toModelName(t.gateName)).join(', ')
     if (got.was) return { text: `Already open: ${names}. Call the one you need.`, group: id }
     const hidden = this.shelf.hidden.map(toModelName)
-    return { group: id, text: `Open from your next step on: ${names}.${hidden.length > 0 ? ` Too many to show all at once: ${hidden.join(', ')} can still be called by name.` : ''}${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}.` : ''}` }
+    return { group: id, text: `Open from your next step on: ${names}.${hidden.length > 0 ? ` Too many to show all at once: ${hidden.join(', ')} can still be called by name.` : ''}${got.how ? `\nHow to work with them: ${got.how}` : ''}${got.closed.length > 0 ? `\nPut away again, because they were not used for longest: ${got.closed.join(', ')}. Do not open them again for a tool you have used before: call it by its name, that still works.` : ''}` }
   }
 
   private outcome(call: Call, tool: EngineTool, args: unknown, answer: GateAnswer, notes: readonly string[], shown = this.shown): StepOut {

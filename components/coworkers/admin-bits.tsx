@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/cn'
 
 import css from './admin.module.css'
 import { addDevice, api, ApiError } from './api'
+import { useLastWords } from './lastWords'
 
 /** Dates arrive as text. */
 export type Text<T> = T extends Date ? string : T extends Array<infer U> ? Array<Text<U>> : T extends object ? { [K in keyof T]: Text<T[K]> } : T
@@ -78,17 +79,18 @@ export async function takeFile(path: string, body: unknown): Promise<void> {
 /** What the server says, loaded again after each action and, when asked, every few seconds. */
 export function useLoad<T>(path: string, everyMs = 0): { data: T | null; error: string | null; load: () => Promise<void> } {
   const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const load = useCallback(() => ask<T>(path).then((d) => { setData(d); setError(null) }, (e: Error) => setError(e.message)), [path])
+  const [lost, setLost] = useState<string | null>(null)
+  const load = useCallback(() => ask<T>(path).then((d) => { setData(d); setLost(null) }, (e: Error) => setLost(e.message)), [path])
   useEffect(() => { void load() }, [load])
   useEffect(() => { if (everyMs === 0) return; const t = setInterval(() => void load(), everyMs); return () => clearInterval(t) }, [load, everyMs])
-  return { data, error, load }
+  return { data, error: lost, load }
 }
 
 /** One action at a time. Its problem stays in plain words until the next try. */
 export function useDo(after: () => unknown): { busy: boolean; error: string | null; run: (fn: () => Promise<unknown>) => Promise<boolean>; /** Takes the last refusal away, once the person corrects what it was about. */ calm: () => void } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  useLastWords(error)
   const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true); setError(null)
     try { await fn(); return true } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong. Nothing was done.'); return false } finally { setBusy(false); void after() }

@@ -1,11 +1,11 @@
 import { recordOf, wordsOf } from './asked'
 
 const NOBODY = 'We could not see which account is signed in'
-/** Rows for a register, without the mark by which the program knows how they stood. */
-export function rowsShown(details: unknown): Record<string, unknown> | null {
-  if (typeof details !== 'object' || details === null) return null
-  const { stand: _s, ...shown } = details as Record<string, unknown>
-  return shown
+/** The card of ready steps: which ones, on which website, with what. Null when the program did not put the name in. */
+export function stepsShown(details: unknown): Record<string, unknown> | null {
+  const d = recordOf(details)
+  if (wordsOf(d.steps) === '' || wordsOf(d.site) === '') return null
+  return { 'Ready steps': d.steps, Website: d.site, ...(Object.keys(recordOf(d.values)).length > 0 ? { 'What is filled in': d.values } : {}) }
 }
 
 /**

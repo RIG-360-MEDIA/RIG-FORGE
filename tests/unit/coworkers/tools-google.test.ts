@@ -45,7 +45,8 @@ test('everything another person will see needs a yes', () => {
 
 test('email: only real addresses, one-line subjects, and exactly the files on the card', async () => {
   for (const bad of [{ to: [] }, { to: ['not an address'] }, { to: ['a@x.test, b@x.test'] }, { to: ['a@x.test\nBcc: c@x.test'] }, { subject: 'x\r\nBcc: c@x.test' }, { subject: '' }, { bcc: ['c@x.test'] }]) assert.equal(ok('mail.send', { ...mail, ...bad }), false, JSON.stringify(bad))
-  await run('mail.send', { ...mail, files: [{ id: 'f1', name: 'plan.pdf' }] })
+  const said = await run('mail.send', { ...mail, files: [{ id: 'f1', name: 'plan.pdf' }] })
+  assert.deepEqual((said.result as { files: string[] }).files, ['plan.pdf'], 'the coworker hears what went along, and need not look')
   const sent = did.pop() as { attachments: Array<{ filename: string; mimeType: string }> }
   assert.deepEqual(sent.attachments.map((a) => [a.filename, a.mimeType]), [['plan.pdf', 'application/pdf']])
   await assert.rejects(run('mail.send', { ...mail, files: [{ id: 'f1', name: 'fees.pdf' }] }), /no-such-file/)
