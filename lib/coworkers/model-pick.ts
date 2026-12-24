@@ -49,6 +49,18 @@ export class ModelPicker {
   private readonly now: () => number
   constructor(private readonly cfg: { db: CoworkerDb; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
+  /**
+   * Before something is started: the words about its cost, when it costs so much that the person has to say yes first.
+   * Null: nothing to ask. The page asks too, but a yes about money must not depend on how fast a page is.
+   */
+  async costToAgree(who: Person, a: PickAsk, modelId: string | null | undefined): Promise<string | null> {
+    const v = await this.view(who, a)
+    const id = !modelId ? v?.now?.modelId : modelId === AUTO ? v?.auto?.modelId : modelId
+    const m = v?.models.find((x) => x.id === id)
+    // One that may not do this job is refused by the start itself, with that reason.
+    return m && !m.no && m.estimate?.big ? m.estimate.words : null
+  }
+
   view(who: Person, a: PickAsk): Promise<Picker | null> {
     return this.cfg.db.tx(async (q) => {
       const at = new Date(this.now())

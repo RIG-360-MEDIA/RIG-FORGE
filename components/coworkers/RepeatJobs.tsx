@@ -6,6 +6,7 @@ import { cn } from '@/components/ui/cn'
 
 import { api, type Choices, type Repeat } from './api'
 import { Plain, SOFT, Small, useShowOnce, type Loaded } from './bits'
+import CostAsk, { costIn, type Costly } from './CostAsk'
 import css from './coworkers.module.css'
 import Face from './Face'
 import { lastRun } from './lastRun'
@@ -36,16 +37,27 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
   useShowOnce(first, data !== null)
   const run = (id: string, asFirst: boolean) => void act(async () => { const r = await api<{ id: string }>('schedules/run', { id, first: asFirst }); setSaved(null); onJob(r.id) })
   const change = (id: string, what: Record<string, unknown>) => void act(() => api('schedules/change', { id, change: what }))
-  const save = async (d: Draft) => {
+  const [asked, setAsked] = useState(0)
+  const [costly, setCostly] = useState<Costly | null>(null)
+  /** There is no list of models beside this press, so a cost is asked for by itself. */
+  const deadlines = (mayCost = false): void => void act(async () => {
+    setCostly(null)
+    await api('schedules', { kind: 'deadlines', goal: '', coworkerId: 'w06', modelId: null, projectId: null, rule: { every: 'week', days: [1, 2, 3, 4, 5], time: '09:00' }, needsComputer: false, ...(mayCost ? { mayCost } : {}) }).catch((e: unknown) => {
+      const words = costIn(e)
+      if (!words) throw e
+      setCostly({ words, go: () => deadlines(true) })
+    })
+  })
+  const save = async (d: Draft, mayCost: boolean) => {
     const old = d.id === null ? null : jobs.find((s) => s.id === d.id)
     if (old) {
       const what = changed(d, draftOf(old))
       if (Object.keys(what).length === 0 || (await act(() => api('schedules/change', { id: d.id, change: what })))) setDraft(null)
       return
     }
-    if (await act(async () => setSaved((await api<{ id: string }>('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId || null, projectId: d.projectId || null, rule: ruleOf(d), needsComputer: d.needsComputer, extras: extrasOf(d), ...(files.length > 0 ? { files: files.map((f) => f.id) } : {}) })).id))) { setDraft(null); setFiles([]) }
+    if (await act(async () => setSaved((await api<{ id: string }>('schedules', { kind: 'job', goal: d.goal, coworkerId: d.coworkerId, modelId: d.modelId || null, projectId: d.projectId || null, rule: ruleOf(d), needsComputer: d.needsComputer, extras: extrasOf(d), ...(files.length > 0 ? { files: files.map((f) => f.id) } : {}), ...(mayCost ? { mayCost } : {}) }).catch((e: unknown) => { if (costIn(e)) setAsked((n) => n + 1); throw e })).id))) { setDraft(null); setFiles([]) }
   }
-  const form = (d: Draft) => <RepeatForm draft={d} choices={choices} busy={busy} onChange={setDraft} onSave={() => void save(d)} onCancel={() => { setDraft(null); setFiles([]) }}>{d.id === null && <NewFiles files={files} onChange={setFiles} />}</RepeatForm>
+  const form = (d: Draft) => <RepeatForm draft={d} choices={choices} busy={busy} onChange={setDraft} withFiles={files.length > 0} asked={asked} onSave={(mayCost) => void save(d, mayCost)} onCancel={() => { setDraft(null); setFiles([]) }}>{d.id === null && <NewFiles files={files} onChange={setFiles} />}</RepeatForm>
   const open = (id: string, what: 'notes' | 'runs' | 'files') => setUnder(under?.id === id && under.what === what ? null : { id, what })
   const row = (s: Repeat) => {
     if (draft?.id === s.id) return <li key={s.id} className="border-b border-[color:var(--line)] pb-4">{form(draft)}</li>
@@ -90,11 +102,12 @@ export default function RepeatJobs({ choices, list, first, start, onJob }: JobsP
       {!draft && <button type="button" className={cn(css.pill, css.solid, 'mt-5')} disabled={none} onClick={() => { setSaved(null); setDraft(empty()) }}>New repeating job</button>}
       {saved && !draft && <p role="status" className={cn(css.warn, 'items-start')}>Saved. You can let it run once now, to see how it does.<span className="flex gap-2"><button type="button" className={css.pill} disabled={busy} onClick={() => run(saved, true)}>Run it once now</button><button type="button" className={css.pill} onClick={() => setSaved(null)}>Not now</button></span></p>}
       {draft && draft.id === null && form(draft)}
+      {costly && <CostAsk costly={costly} onEnd={() => setCostly(null)} />}
       {data && !jobs.some((s) => s.kind === 'deadlines') && !draft && !none && (
         <div className="mt-6 flex items-center gap-3 border-b border-[color:var(--line)] pb-4">
           <Face id="w06" size={40} />
           <span className="min-w-0 flex-1"><strong className="block font-semibold">Drafts before deadlines</strong><span className="text-sm text-[color:var(--soft)]">Every weekday at 9 am, Projects looks for tasks due in 3 days, tomorrow, today or just late, and writes the reminders for you to check.</span></span>
-          <button type="button" className={css.pill} disabled={busy} onClick={() => void act(() => api('schedules', { kind: 'deadlines', goal: '', coworkerId: 'w06', modelId: null, projectId: null, rule: { every: 'week', days: [1, 2, 3, 4, 5], time: '09:00' }, needsComputer: false }))}>Turn on</button>
+          <button type="button" className={css.pill} disabled={busy} onClick={() => deadlines()}>Turn on</button>
         </div>
       )}
       <ul className="mt-2 flex flex-col">{jobs.map(row)}</ul>

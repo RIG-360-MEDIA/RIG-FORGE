@@ -15,11 +15,12 @@ function NewJob({ onJob }: { onJob: (id: string) => void }) {
   const [goal, setGoal] = useState('')
   const [model, setModel] = useState('')
   const [hold, setHold] = useState(false)
-  const start = async () => onJob((await api<{ id: string }>('jobs', { goal, coworkerId: 'w03', modelId: model || null })).id)
+  const [agreed, setAgreed] = useState(false)
+  const start = async () => onJob((await api<{ id: string }>('jobs', { goal, coworkerId: 'w03', modelId: model || null, ...(agreed ? { mayCost: true } : {}) })).id)
   return (
     <form className={css.box} onSubmit={(e) => { e.preventDefault(); void start() }}>
       <textarea aria-label="What should get done?" value={goal} onChange={(e) => setGoal(e.target.value)} />
-      <ModelPick coworkerId="w03" goal={goal} files={false} value={model} onPick={setModel} onHold={setHold} />
+      <ModelPick coworkerId="w03" goal={goal} files={false} value={model} onPick={setModel} onHold={setHold} onAgreed={setAgreed} />
       <button type="submit" className={css.pill} disabled={hold || goal.trim() === ''}>Start</button>
     </form>
   )

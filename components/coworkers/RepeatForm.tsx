@@ -76,17 +76,18 @@ function Begin({ onSentence, onReady }: { onSentence: (f: FormDraft) => void; on
   )
 }
 
-interface FormProps { /** Files for every run stand here while it is made. */ children?: ReactNode; draft: Draft; choices: Choices; busy: boolean; onChange: (d: Draft) => void; onSave: () => void; onCancel: () => void }
-export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, onCancel, children }: FormProps) {
+interface FormProps { /** Files for every run stand here while it is made. */ children?: ReactNode; draft: Draft; choices: Choices; busy: boolean; onChange: (d: Draft) => void; onSave: (mayCost: boolean) => void; onCancel: () => void; /** Files go along with every run. */ withFiles?: boolean; /** Goes up when the server asked for a yes to the cost. */ asked?: number }
+export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, onCancel, withFiles = false, asked = 0, children }: FormProps) {
   const [missing, setMissing] = useState<FormDraft['missing']>([])
   const [told, setTold] = useState<Pick<FormDraft, 'timeChoices' | 'tooOften'>>({ timeChoices: [], tooOften: false })
   const [hold, setHold] = useState(false)
+  const [agreed, setAgreed] = useState(false)
   const { next, why } = useNext(d)
   const set = (more: Partial<Draft>, answers?: FormDraft['missing'][number]) => { if (answers) setMissing((m) => m.filter((x) => x !== answers && x !== 'when')); onChange(withChange(d, more)) }
   const extra = d.mode !== '' || d.doneWhen !== '' || d.endsOn !== '' || d.times !== '' || d.quietFrom !== '' || d.rupees !== '' || d.minutes !== ''
   const long = d.goal.trim().length > MOST
   return (
-    <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); if (!long) onSave() }}>
+    <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); if (!long) onSave(agreed) }}>
       {d.id === null && <Begin
         onSentence={(f) => { setMissing(f.missing); setTold(f); onChange(ofSentence(d, f)) }}
         onReady={(r) => { setMissing([]); onChange({ ...d, ...ofRule(r.rule), ...ofExtras(r.extras), goal: r.goal, coworkerId: choices.coworkers.some((c) => c.id === r.coworkerId) ? r.coworkerId : d.coworkerId }) }} />}
@@ -127,7 +128,7 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
         </div>
       </details>
       {children}
-      {d.id === null && choices.models.length > 1 && <div className="flex flex-wrap items-center gap-2"><ModelPick coworkerId={d.coworkerId} goal={d.goal} files={false} value={d.modelId} onPick={(modelId) => set({ modelId })} onHold={setHold} /></div>}
+      {d.id === null && (choices.models.length > 1 || asked > 0) && <div className="flex flex-wrap items-center gap-2"><ModelPick coworkerId={d.coworkerId} goal={d.goal} files={withFiles} value={d.modelId} onPick={(modelId) => set({ modelId })} onHold={setHold} onAgreed={setAgreed} asked={asked} /></div>}
       {d.every === 'happening' && d.id === null && d.mode !== 'watch' && d.mode !== 'look' && <p className="text-[13px] text-[color:var(--soft)]">For the first two weeks it only writes what it would do. Nothing is sent or changed.</p>}
       {why && d.goal !== '' && <p role="status" className="text-[13px] text-[color:var(--bad)]">{explain(why)}</p>}
       {next.length > 0 && <p aria-live="polite" className="text-[13px] text-[color:var(--soft)]">Next: {next.map(at).join(' · ')}</p>}
