@@ -35,7 +35,7 @@ const body = z.discriminatedUnion('what', [
   z.object({ what: z.enum(['keep-file', 'drop-file']), id, fileId: id }).strict(),
 ])
 export const POST = route(async (c, b) => {
-  const said = (ok: boolean) => (ok ? { ok: true } : refused('not-allowed', 404))
+  const said = (ok: boolean) => (ok ? { ok: true } : refused('not-found', 404))
   if (b.what === 'state') return said(await c.db.tx((q) => setState(q, c.who, b.id, b.state, new Date())))
   if (b.what === 'pin') return said(await c.db.tx((q) => pinSkill(q, c.who, b.id, b.pinned)))
   if (b.what === 'drop-file') return said(await c.db.tx((q) => dropSkillFile(q, c.who, b.id, b.fileId)))

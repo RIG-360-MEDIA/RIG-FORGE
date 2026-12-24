@@ -7,6 +7,9 @@ import { forTalk } from './model-choice'
 import type { Notes, NoteResult } from './notes'
 import type { Schedules, ScheduleView } from './schedules'
 import { blanksIn } from './blanks'
+import { ownWords } from './own-words'
+import { extrasFrom, notSaid, settingsArgs } from './said-settings'
+import { settingsInWords, type Extras } from './standing-set'
 import { skillFiles, takeSkillFile } from './skill-files'
 import { mayLoad } from './skill-offer'
 import { repairFirst } from './skill-save'
@@ -36,6 +39,8 @@ const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().m
 /** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
 const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
   ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf]) })
+/** Is this the job that was asked for? How often it still runs goes down by itself, so it is not compared. */
+const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf])
 /** What somebody changed since the coworker's own change, or null. A watch only says that it was on. */
 function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   if (!s) return 'it is not there any more.'
@@ -154,21 +159,24 @@ export function ownTools(o: { notes: Notes; schedules: Schedules; skills: Skills
     {
       id: 'schedules', name: 'Repeating jobs', about: 'jobs that repeat by themselves',
       actions: {
-        list: defineAction({ returns: list({ id: T, goal: T, when: T, status: T, next: maybe(T) }), risk: 'R', describe: 'This person’s repeating jobs.', args: z.strictObject({}), summary: () => 'Look at repeating jobs', run: async (_a, c) => mine((await o.schedules.list(c)).map((s) => ({ id: s.id, goal: s.goal, when: s.when, status: s.status, next: s.nextAt?.toISOString() ?? null }))) }),
+        list: defineAction({ returns: list({ id: T, goal: T, when: T, settings: z.array(T), status: T, next: maybe(T) }), risk: 'R', describe: 'This person’s repeating jobs.', args: z.strictObject({}), summary: () => 'Look at repeating jobs', run: async (_a, c) => mine((await o.schedules.list(c)).map((s) => ({ id: s.id, goal: s.goal, when: s.when, settings: s.settings, status: s.status, next: s.nextAt?.toISOString() ?? null }))) }),
         create: defineAction({
           returns: all({ id: T, first: T }),
           risk: 'C', describe: 'Make a job start by itself. It still asks before anything is sent.',
-          args: z.strictObject({ goal: z.string().min(1).max(4000).describe('The full task, as if said new each time'), rule: ruleSchema, coworker: z.strictObject({ id: z.string().max(60), name: z.string().max(40) }).nullable().optional().describe('One of the person’s own coworkers that should do it, or null for yourself'), needsComputer: z.boolean().describe('True only if it needs a program or folder on the person’s own PC') }),
-          summary: (a) => `${ruleInWords(a.rule)}: ${a.goal.slice(0, 200)}`,
+          args: z.strictObject({ goal: z.string().min(1).max(4000).describe('The full task, as if said new each time'), rule: ruleSchema, coworker: z.strictObject({ id: z.string().max(60), name: z.string().max(40) }).nullable().optional().describe('One of the person’s own coworkers that should do it, or null for yourself'), needsComputer: z.boolean().describe('True only if it needs a program or folder on the person’s own PC'), settings: settingsArgs.nullable().optional().describe('Only what the person asked for in so many words: how far it may go, a last day, quiet hours, how many runs. Else null') }),
+          summary: (a) => [`${ruleInWords(a.rule)}: ${a.goal.slice(0, 200)}`, ...settingsInWords(extrasFrom(a.settings))].join('. '),
+          before: async (a, c) => ({ stop: notSaid(await ownWords(o.db, c), a.settings) ?? undefined, notes: [] }),
           run: async (a, c) => {
+            const unsaid = a.settings ? notSaid(await ownWords(o.db, c), a.settings) : null
+            if (unsaid) throw new NotDoneError(unsaid)
             const modelId = forTalk(await jobOf(c))
             if (a.coworker && (await o.mates.list(c)).find((m) => m.id === a.coworker!.id)?.name !== a.coworker.name) throw new NotDoneError('no-such-coworker')
-            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId, projectId: c.projectId })
+            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId, projectId: c.projectId, extras: extrasFrom(a.settings) })
             if (!r.ok) throw new NotDoneError(r.why)
             const made = { schedule: { id: r.id, goal: a.goal.trim() } }
             return { ...mine({ id: r.id, first: r.nextAt.toISOString() }), undo: { tool: 'schedules', action: 'pause', args: made, still: asItIs(await scheduleOf(c, made)) } }
           },
-          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule)), c),
+          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule) && sameSettings(s.extras, extrasFrom(a.settings))), c),
         }),
         pause: defineAction({
           returns: all({ paused: YES }),

@@ -9,7 +9,7 @@ import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob, type StartFailure } from './start'
 import { canTry, lastTryDay } from './trigger-try'
-import { anyRuleSchema, ruleInWords, type Rule } from './when'
+import { anyRuleSchema, clockInWords, dayInWords, ruleInWords, type Rule } from './when'
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const extrasSchema = z.strictObject({
@@ -34,6 +34,26 @@ export async function keepExtras(q: Query, orgId: string, id: string, x: Extras,
 export const extrasOf = (s: StandingRow): Extras => ({
   mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil,
 })
+
+export type SettingsFault = 'never-comes' | 'only-its-time'
+/** The one check of all settings: when it is made by hand, by a coworker, and when it is changed. */
+export function settingsFault(kind: string, rule: Rule, x: Extras, now: Date): SettingsFault | null {
+  // Reminders before a deadline have their own task: only their time can be set.
+  if (kind === 'deadlines' && x.onlyIf) return 'only-its-time'
+  return !nextWithin(rule, x.endsOn, now) || (rule.every === 'happening' && !x.onlyIf) ? 'never-comes' : null
+}
+
+const MODES: Readonly<Record<NonNullable<Extras['mode']>, string>> = { look: 'Only reads, and puts what it finds on cards', watch: 'Only reads and reports', prepare: 'Only prepares: nothing is sent or changed' }
+const ONLY_IF: Readonly<Record<NonNullable<Extras['onlyIf']>, string>> = { 'new-file': 'Only when a new file has come in', 'proposal-reply': 'Only when a proposal was answered', question: 'Only when somebody has asked a question' }
+const day = (d: string): string => dayInWords(new Date(`${d}T12:00:00+05:30`))
+/** Every setting as one line: on the card a person agrees to, and in the list. */
+export function settingsInWords(x: Extras): string[] {
+  return [
+    ...(x.mode ? [MODES[x.mode]] : []), ...(x.onlyIf ? [ONLY_IF[x.onlyIf]] : []), ...(x.quiet ? [`Not between ${clockInWords(x.quiet.from)} and ${clockInWords(x.quiet.to)}`] : []),
+    ...(x.times ? [x.times === 1 ? 'Runs once more, then it ends' : `Runs ${x.times} more times, then it ends`] : []), ...(x.endsOn ? [`Last day: ${day(x.endsOn)}`] : []), ...(x.doneWhen ? [`Until this is reached: ${x.doneWhen}`] : []),
+    ...(x.tryUntil ? [`Until ${day(x.tryUntil)} it only writes what it would do`] : []),
+  ]
+}
 
 /** The next dates, as they will really come: after quiet hours, and not after the last day. */
 export function nextDates(rule: Rule, x: Pick<Extras, 'endsOn' | 'quiet' | 'times'>, now: Date, many = 3): Date[] {
@@ -96,8 +116,9 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
   const x: Extras = { ...extrasOf(s), ...Object.fromEntries(Object.entries(e).filter(([k]) => k in extrasSchema.shape)) }
   // It becomes one that something in Forge starts: new again.
   if (e.tryUntil === undefined && !canTry(s) && canTry(x)) x.tryUntil = undefined
+  const fault = settingsFault(s.kind, rule, x, now)
   const next = nextWithin(rule, x.endsOn, now)
-  if (!next || (rule.every === 'happening' && !x.onlyIf)) return { ok: false, why: 'never-comes' }
+  if (fault || !next) return { ok: false, why: fault ?? 'never-comes' }
   const fresh = e.goal !== undefined || e.coworkerId !== undefined || e.modelId !== undefined
   await q(
     `UPDATE "CoworkerSchedule" SET "goal" = $2, "rule" = $3::jsonb, "coworkerId" = $4, "modelId" = $5, "projectId" = $6, "needsComputer" = COALESCE($7::boolean, "needsComputer"),

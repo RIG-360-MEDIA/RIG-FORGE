@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import * as board from '@/lib/coworkers/board'
 import { boards, boardView } from '@/lib/coworkers/board-view'
+import { usualModel } from '@/lib/coworkers/model-choice'
 import { refused, route } from '@/lib/coworkers/web'
 
 export const dynamic = 'force-dynamic'
@@ -16,6 +17,7 @@ export const GET = route(async (c, _body, _params, request) => {
 const id = z.string().min(1).max(100)
 const no = z.int().min(1).max(1000)
 const body = z.discriminatedUnion('what', [
+  z.strictObject({ what: z.literal('make'), ...board.boardSchema.shape, coworkerId: z.string().max(60), modelId: z.string().max(200).nullable().optional(), projectId: z.string().max(60).nullable().optional(), perDay: z.int().min(1).max(50).optional() }),
   z.object({ what: z.enum(['start', 'pause', 'stop', 'finish']), id }).strict(),
   z.object({ what: z.literal('pace'), id, perDay: z.int().min(1).max(50) }).strict(),
   z.object({ what: z.enum(['accept', 'again', 'drop']), id, no }).strict(),
@@ -26,6 +28,15 @@ const body = z.discriminatedUnion('what', [
 ])
 export const POST = route(async (c, b) => {
   const now = new Date()
+  // One the person lays out begins at once. One a coworker lays out waits for "start".
+  if (b.what === 'make') {
+    const { what: _what, ...given } = b
+    const made = await c.db.tx(async (q) => {
+      const modelId = given.modelId || (await usualModel(q, c.who, given.coworkerId, now))
+      return modelId ? board.makeBoard(q, c.who, { ...given, modelId }, now) : { ok: false as const, why: 'no-such-model' as const }
+    })
+    return made.ok ? { id: made.id } : refused(made.why)
+  }
   const r = b.what === 'back' ? await board.sendBack(c.db, c.who, b.id, b.no, b.words, now) : await c.db.tx((q) => {
     switch (b.what) {
       case 'start': return board.startBoard(q, c.who, b.id, now)
