@@ -243,7 +243,7 @@ test('the person writes while helpers work: the leader acts and answers at once,
 
 test('the person writes twice while the same helper works: who is busy is told once', { skip }, async () => {
   const w = await world((h) => {
-    if (h.coworker === 'w04') return /Done \(step/.test(h.all) ? 'moved' : [['files.move', { folder: '/in', name: 'a.pdf' }]]
+    if (h.coworker === 'w04') return /and it is done/.test(h.all) ? 'moved' : h.turn === 1 ? [['files.move', { folder: '/in', name: 'a.pdf' }]] : 'The move still waits for a yes.'
     if (h.turn === 1) return [['team.ask', { coworker: 'w04', task: 'move it' }]]
     return /moved/.test(h.all) ? 'end' : `still busy ${h.turn}`
   })
@@ -359,7 +359,7 @@ test('helpers stand in line: three work at a time, twenty for one request, a new
     if (/one more thing/.test(h.last)) return [ask(23)]
     return 'end'
   }, { hasMore: () => false })
-  const { jobId } = await w.job()
+  const { jobId } = await w.job('do it', { maxSteps: 200 }) // as many as a job of a person has
   let most = 0
   for (let i = 0; i < 200 && (await w.main.runOne()); i++) {
     const [n] = await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerJob" WHERE "parentJobId" = $1 AND "status" = 'working'`, jobId)

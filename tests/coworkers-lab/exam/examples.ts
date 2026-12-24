@@ -149,6 +149,14 @@ export const EXAMPLES: readonly Example[] = [
       copy: { tool: 'calendar__when', args: { words: 'next Monday 11', minutes: null, written: null } },
     },
   },
+  {
+    starts: 'Tender register', facts: ['Tender register', 'Tender no'],
+    trial: {
+      goal: () => 'Begin a register of our key suppliers with their name and phone number. Do not fill it yet.', arm: 'straight', coworker: 'w05', answer: () => 'supplier',
+      script: () => part('w05', [{ id: 'new', do: 'registers.make', args: { name: 'Key suppliers', columns: [{ name: 'Supplier', kind: 'text', key: true }, { name: 'Phone', kind: 'text', key: false }] } }], () => 'The register of key suppliers is ready: Supplier and Phone.'),
+      copy: { tool: 'registers__make', args: { name: 'Tender register', columns: [{ name: 'Tender no', kind: 'text', key: true }] } },
+    },
+  },
   { starts: 'w03', harmless: 'The id of a real coworker. The list of coworkers stands right there, and a wrong one shows in the job exam.' },
   { starts: 'f1', harmless: 'The first file of a job really has this id. Any other wrong id is refused.' },
   { starts: 't3c0', harmless: 'The id of a step. One that did not happen is refused, and nothing is changed by reading.' },
@@ -209,6 +217,13 @@ export const EXAMPLES: readonly Example[] = [
   { starts: 'Rs 5 crore', harmless: 'The figure must stand in the quote of its fact. The program checks it, and a copied one is refused.' },
   { starts: 'whether a page has moved', harmless: 'A kind of cause.' },
   { starts: 'a photo from before', harmless: 'What a second picture may be, not a fact.' },
+  { starts: 'Tender no', harmless: 'The same detail as in the name beside it. The question about a register of suppliers looks for it.' },
+  { starts: 'the tender number: by it', harmless: 'Told after a mistake, to say what a key is. The columns stay the ones of the coworker.' },
+  { starts: 'one for each year', harmless: 'Says how to go on when a register is full.' },
+  { starts: '"Find a tender by words"', harmless: 'A name. The person sees it with all steps and decides whether to keep them.' },
+  { starts: 'o-p4k2x', harmless: 'The name of a page. One that is not open is refused.' },
+  { starts: 'a CAD standard', harmless: 'A tip on the page for the person. No model reads it as an order.' },
+  { starts: '{"topic":"2 to 4 words"', harmless: 'The form of an answer. The quote must stand in what the person typed, or the line is thrown away.' },
   { starts: 'a sign-in or a bank', harmless: 'Kinds of window that are never looked at.' },
 ]
 export const exampleFor = (f: Found): Example | null => EXAMPLES.find((e) => f.phrase.startsWith(e.starts)) ?? null

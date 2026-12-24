@@ -145,7 +145,7 @@ test('the worker dies in the middle: another one finishes the job, and nothing i
 
 test('it says that it is alive, writes deletions into the book, and notices by itself that an older copy was put back', { skip, timeout: 120_000 }, async () => {
   const [w] = await t.q<{ version: string; seenAt: Date }>(`SELECT "version","seenAt" FROM "CoworkerWorker" ORDER BY "startedAt" DESC LIMIT 1`)
-  assert.equal(w!.version, '0.1.0')
+  assert.match(w!.version, /^0\.1\.0 [0-9a-f]{12}$/, 'the version of the package, and which build it is')
   assert.ok(Date.now() - w!.seenAt.getTime() < 60_000)
   assert.ok(readdirSync(env.COWORKERS_BOOK_DIR!).includes('beat.txt'))
   for (const p of running) p.kill('SIGTERM')
