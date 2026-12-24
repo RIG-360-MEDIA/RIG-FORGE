@@ -205,6 +205,8 @@ async function seal(tabId) {
   t.state = 'sealed'
 }
 
+/** Shuts the page before a date is chosen in its calendar, as before any typing. */
+export const shut = (tabId, said) => seal(tabId).then(() => active(tabId).typed.push(said))
 export async function typeText(tabId, selector, text) {
   const t = active(tabId)
   await seal(tabId)

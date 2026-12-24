@@ -3,6 +3,7 @@
  * coworker's own browser. Reading and going to the next page run freely. Whatever would change something on the site is
  * stopped at once by the guard, shown, and done afresh after the yes.
  */
+import { pickDate, sameDate } from './calendar.js'
 import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
 import * as guard from './guard.js'
 import { newLines, partOf } from './excerpt.js'
@@ -248,7 +249,7 @@ async function pressIt(s, item, quickMs) {
   await guard.lookIn(s.tab, item.frame, SAME_WINDOW.replace('N', String(item.n)))
   const same = await guard.lookIn(s.tab, item.frame, `(() => { const e = globalThis.forge.items.get(${item.n}); return !!e && e.isConnected && globalThis.forge.names.get(${item.n}) === ${JSON.stringify(item.name)} && !e.disabled })()`)
   if (!same) throw stop('page-moved')
-  return guard.press(s.tab, sel, 250, quickMs, isList(item))
+  return guard.press(s.tab, sel, 250, quickMs, item.type === 'choice')
 }
 
 /** After any press: where are we now, and was something stopped? */
@@ -288,7 +289,7 @@ function keepFiles(s, files) {
 export async function pressOn({ job, page, n, name, most }) {
   const s = await of(job, page)
   const item = itemOf(s, n, name)
-  if (item.kind === 'field') throw stop('this-is-a-field')
+  if (item.kind === 'field' && !item.opens) throw stop('this-is-a-field')
   if (item.off) throw stop('is-off')
   if (ACCEPTS_COOKIES.test(item.name)) throw stop('cookies-not-accepted')
   guard.takeNews(s.tab)
@@ -313,14 +314,21 @@ async function fill(s, values, openly) {
   for (const { f, value } of list) {
     if (f.secret) throw stop('person-fills-this')
     if (f.type === 'file') throw stop('use-attach')
-    if (f.fixed) throw stop('field-cannot-change')
+    if (f.fixed && !f.calendar) throw stop('field-cannot-change')
     if (f.type === 'choice' && !f.options.some((o) => squash(o) === squash(value))) throw stop(`no-such-choice: ${near(f.options, value).join(' / ')}`)
     if (f.type === 'tick' && !['yes', 'no'].includes(value)) throw stop('write-yes-or-no')
   }
   for (const { f, value } of list) {
+    if (f.calendar) { await byCalendar(s, f, value, openly); continue }
     const v = f.type === 'choice' ? f.options.find((o) => squash(o) === squash(value)) : value
     if (f.type !== 'tick' || f.value !== v) await (openly ? guard.setOpenly : guard.setField)(s.tab, { n: f.n, frame: f.frame }, v)
   }
+}
+/** The page is shut before the first press, unless these words may go to this site. */
+async function byCalendar(s, f, value, openly) {
+  const at = (n) => ({ n, frame: f.frame })
+  if (!openly) await guard.shut(s.tab, value)
+  await pickDate({ press: (n) => guard.press(s.tab, at(n), 250, 400), set: (n, v) => (openly ? guard.setOpenly : guard.setField)(s.tab, at(n), v), look: (code) => guard.lookIn(s.tab, f.frame, code) }, f.n, value)
 }
 const near = (options, value) => { const v = squash(value).toLowerCase(); const hit = options.filter((o) => o.toLowerCase().includes(v) || v.includes(o.toLowerCase())); return (hit.length > 0 ? hit : options).slice(0, 8) }
 
@@ -340,7 +348,7 @@ export async function typeInto({ job, page, values, most }) {
   // On a page that kept its form, the number is surer than the name.
   const fieldNow = (w) => (same ? s.items.get(w.n) : [...s.items.values()].find((i) => i.kind === 'field' && i.name === w.name))
   const valueOf = (w) => fieldNow(w)?.value
-  const wrong = wanted.filter((w) => plain(valueOf(w)) !== plain(w.v)).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`)
+  const wrong = wanted.filter((w) => plain(valueOf(w)) !== plain(w.v) && !(fieldNow(w)?.calendar && sameDate(valueOf(w), w.v))).map((w) => `${w.name} = "${valueOf(w) ?? 'gone'}"`)
   return { ...(same ? { page: s.page } : show(s, 0, most)), typed: wanted.map((w) => w.name), list: n.blocked.length > 0 ? wanted.map((w) => fieldNow(w)).filter((f) => f?.type === 'choice').map((f) => ({ n: f.n, name: f.name })).at(-1) : undefined, wrong, changed: !same, sendsWhileTyping: n.blocked.length > 0, said: n.said }
 }
 
@@ -395,6 +403,12 @@ async function cardOf(s, item) {
     let name = f.name
     for (let i = 2; Object.hasOwn(shown, name); i++) name = `${f.name} (${i})`
     shown[name] = f.value
+  }
+  // What was chosen in a list the site draws itself stands in no field.
+  for (const { drawn } of [...s.items.values()].filter((i) => i.drawn?.value)) {
+    let name = drawn.of
+    for (let i = 2; Object.hasOwn(shown, name); i++) name = `${drawn.of} (${i})`
+    shown[name] = drawn.value
   }
   const files = []
   for (const f of fields.filter((x) => x.type === 'file' && x.value !== '')) {

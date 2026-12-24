@@ -263,6 +263,45 @@ test('a list the site wants to be sent: stopped, shown on a card, and only this 
   assert.deepEqual(portal.changes.map((c) => c.body), ['firm=Rao&state=Kerala'])
 })
 
+test('lists the site draws itself, and a date box that only opens a calendar: chosen by pressing, and all of it on the card', { timeout: 240_000 }, async () => {
+  const w = worker()
+  portal.setPage('/drawn', `<style>.b{border:1px solid;width:220px;height:24px;cursor:pointer}.day{cursor:pointer;width:30px;height:24px}</style>
+<form method=post action="/save?via=drawn"><label>Firm <input name=firm></label>
+<p><span id=l1>State</span><div class=b id=a role=combobox tabindex=0 aria-labelledby=l1 onmousedown="open_(this,['Goa','Kerala'])">Select state</div></p>
+<div><div>Bank</div><div class=b id=b aria-haspopup=listbox tabindex=0>Choose</div></div>
+<div><div>Colour</div><div class=b id=c>Pick one</div></div>
+<label>Closing date <input name=closing id=closing class=datepicker readonly></label><label>Total <input name=total readonly value=100></label><button>Hand in</button></form><div id=pop></div><div id=cal></div>
+<script>const M=['January','February','March','April','May','June','July','August','September','October','November','December']
+function open_(box,all){const u=document.createElement('ul');for(const x of all){const l=document.createElement('li');l.textContent=x;l.style.cursor='pointer';l.addEventListener('click',()=>{box.textContent=x;pop.innerHTML=''});u.append(l)}pop.innerHTML='';pop.append(u)}
+b.addEventListener('click',()=>open_(b,['North Bank','South Bank']));c.addEventListener('click',()=>open_(c,['Red','Blue']))
+let y=2026,m=11;function draw(){const first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate(),before=new Date(y,m,0).getDate();let h='<table><tr><th class=prev>&lsaquo;<th colspan=5>'+M[m]+' '+y+'<th class=next>&rsaquo;<tr><th>Su<th>Mo<th>Tu<th>We<th>Th<th>Fr<th>Sa<tr>';for(let i=0;i<42;i++){const d=i-first+1;if(i&&i%7===0)h+='<tr>';h+='<td class="day'+(d<1||d>n?' old':'')+'">'+(d<1?before+d:d>n?d-n:d)}cal.innerHTML=h+'</table>'
+cal.querySelector('.prev').onclick=()=>{m--;if(m<0){m=11;y--}draw()};cal.querySelector('.next').onclick=()=>{m++;if(m>11){m=0;y++}draw()}
+for(const t of cal.querySelectorAll('td:not(.old)'))t.addEventListener('click',()=>{closing.value=String(t.textContent).padStart(2,'0')+'/'+String(m+1).padStart(2,'0')+'/'+y;cal.innerHTML=''})}
+closing.addEventListener('click',draw)</script>`)
+  portal.changes.length = 0
+  const p = await w.open('/drawn')
+  assert.match(p.text, /button\\] State: Select state/)
+  assert.match(p.text, /button\\] Bank: Choose/)
+  assert.match(p.text, /Closing date = "" \\(opens a calendar\\)/)
+  assert.match(p.text, /Total = "100" \\(cannot be changed\\)/)
+  await w.press('State: Select state'); await w.press('Kerala')
+  await w.press('Bank: Choose'); await w.press('South Bank')
+  await w.press('Pick one')
+  assert.match((await w.press('Blue')).text, /button\\] Blue/)
+  const typed = await w.type({ Firm: 'Rao', 'Closing date': '15 March 2027' }) as unknown as { wrong: string[] }
+  assert.deepEqual(typed.wrong, [])
+  assert.match((await w.go('look')).text, /Closing date = "15\\/03\\/2027"/)
+  const card = await w.ready('Hand in')
+  assert.deepEqual(card.values, { Firm: 'Rao', 'Closing date': '15/03/2027', Total: '100', State: 'Kerala', Bank: 'South Bank' })
+  assert.equal(portal.changes.length, 0)
+  await w.send(card)
+  assert.deepEqual(portal.changes.map((c) => c.body), ['firm=Rao&closing=15%2F03%2F2027&total=100'])
+  // A date that is none is said so; a box that is only fixed stays as it is.
+  await w.open('/drawn')
+  await assert.rejects(w.type({ 'Closing date': 'soon' }), /write-the-date-like/)
+  await assert.rejects(w.type({ Total: '5' }), /field-cannot-change/)
+})
+
 test('fields and buttons that share a name: the card shows every value, and the right button is pressed', { timeout: 90_000 }, async () => {
   const w = worker()
   portal.setPage('/rows', '<form method=post action="/save?row=1"><label>Rate <input name=a></label><button>Save row</button></form><form method=post action="/save?row=2"><label>Rate <input name=b></label><button>Save row</button></form>')
