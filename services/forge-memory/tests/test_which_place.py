@@ -150,3 +150,18 @@ def test_a_town_named_twice_is_one_place():
     finder, model = StandFinder([hit()]), StandModel(says("At least 3 m.", RULE), places=places)
     reply = Answerer(finder, model, PLACES.finder(None)).answer("seal", "front setback in Newtown (NTC)?", None)
     assert reply.status == "answered" and finder.asked[0].place == 3 and reply.place.not_held == "Newtown"
+
+
+def test_a_well_known_town_never_gets_the_rules_of_the_neighbour_state():
+    names = {"Khammam": {2: 9}}  # the papers of the first state name the town often, but it lies in the second
+    held = Known({1: ("India", None, 1), 2: ("Andhra Pradesh", 1, 5), 3: ("Telangana", 1, 0), 4: ("Vijayawada", 2, 1)}, names)
+    got = held.near("Khammam town")
+    assert (got.id, got.not_held) == (3, "Khammam town") and not held.holds(got)
+    assert held.near("Vijayawada").id == 4
+
+
+def test_names_that_two_states_share_belong_to_none():
+    from forge_memory.read.towns import STATE_OF, TWICE, state_of
+    from forge_memory.read.places import STATES
+    assert not TWICE & set(STATE_OF) and set(STATE_OF.values()) == set(STATES) - {"Chandigarh"}
+    assert state_of("Khammam district") == "Telangana" and state_of("Bilaspur") == "" and state_of("Farport") == ""

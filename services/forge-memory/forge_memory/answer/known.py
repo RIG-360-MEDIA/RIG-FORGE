@@ -11,6 +11,7 @@ import psycopg
 from rapidfuzz import fuzz
 
 from ..read.places import ALSO_CALLED, find_place, short_name
+from ..read.towns import state_of
 from .engine import Place
 
 
@@ -85,6 +86,10 @@ class Known:
 
     def near(self, name: str) -> Place | None:
         """The town whose name, or one spelt almost like it, stands in the papers of one state. Nothing when two states name it about as often."""
+        home = self.named(state_of(name)) if state_of(name) else None
+        if home is not None:  # its state is well known: the papers of another state may name it too, but its rules do not count there
+            number, _ = find_place(name, home.name, self.inside(home.id))
+            return self.place(number) if number is not None else self.place(home.id, not_held=name)
         proper, states = [], []
         for word in short_name(name).split():
             alike = [(fuzz.ratio(word.lower(), there.lower()), there) for there in self.names] if len(word) > 3 else []
