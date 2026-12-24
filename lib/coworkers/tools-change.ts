@@ -13,6 +13,7 @@ import { type OpenFile, shortName } from './files'
 import { all, list, maybe, N, T } from './gives'
 import { giveMade, type MadeAt } from './made-files'
 import type { Block, OfficeWork } from './office'
+import { ours } from './planted'
 import { Fault, type Sheet } from './sheet-math'
 import { tableFaults } from './table-check'
 import { worked, type RawTable } from './table-parts'
@@ -122,7 +123,7 @@ export function changeActions(cfg: ChangeConfig): Record<string, ActionDef<never
           result: {
             kind, text: text.slice(a.from, end), blanks: r.blanks.length, next: end < text.length ? end : null,
             emptyRows: r.rows.slice(0, 20).map((x) => `${x.table}: row ${x.from}${x.to > x.from ? ` to ${x.to}` : ''}`),
-            tip: r.blanks.length > 0 ? 'Fill the blanks with docs.fill. Use only what you were given or found; leave the others open and say which.' : 'Change places with docs.change.',
+            tip: r.blanks.length > 0 ? ours('Fill the blanks with docs.fill. Use only what you were given or found; leave the others open and say which.') : 'Change places with docs.change.',
           },
           label: 'private', outsideText: true, cover: { opened: [{ id: shortName(f), name: f.name, span: { from: a.from, to: end, of: text.length } }] },
         }

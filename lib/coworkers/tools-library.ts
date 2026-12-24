@@ -6,6 +6,7 @@ import { all, list, maybe, N, T, YES } from './gives'
 import { labelRank } from './labels'
 import { bookLabel, bookPage, chapterOf, findInBooks, type Point } from './library'
 import { learnDocument, MAX_POINTS, nextPart, writePart, type LearnFault } from './library-learn'
+import { ours } from './planted'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 
 const book = z.string().min(1).max(60).describe('Id of the document, from library__find')
@@ -13,7 +14,7 @@ const book = z.string().min(1).max(60).describe('Id of the document, from librar
 export const noFigures = (say: string): string => say.replace(/[\d०-९][\d०-९,]*(?:[./:-][\d०-९]+)*/g, '…')
 const shown = (p: readonly Point[]): Array<{ rule: string; page: number }> => p.map((x) => ({ rule: noFigures(x.say), page: x.page }))
 const FAULT: Readonly<Record<LearnFault, string>> = { empty: 'give it a name and one line about when to look in it', 'no-such-file': 'no-such-file', 'no-words-in-it': 'this kind of file has no words to learn', 'too-many': 'too many documents are being read already: try again later', 'no-such-model': 'the model of this job is switched off' }
-const HOW = 'Figures are left out here on purpose. Open the page with library__page before you state one.'
+const HOW = ours('Figures are left out here on purpose. Open the page with library__page before you state one.')
 
 export function libraryTools(db: CoworkerDb, now: () => number = Date.now): ToolDef[] {
   return [{

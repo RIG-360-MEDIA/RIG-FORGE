@@ -30,7 +30,7 @@ export function personTool(more: Record<string, ActionDef<never>> = {}): ToolDef
     actions: {
       ask: defineAction({
         risk: 'D', waitsForAnswer: true, planFirst: 'open', args: askArgs,
-        describe: 'Ask the person up to four short questions, when the answer changes what you do and you cannot find it yourself. Look first. Ask everything at once, and write in the same message what you found that the question is about.',
+        describe: 'Ask the person up to four short questions, when the answer changes what you do and you cannot find it yourself. Look first. Never ask here whether you may send, change or delete something: call that tool, and Forge asks them. Ask everything at once, and write in the same message what you found that the question is about.',
         summary: (a) => `Question: ${a.questions.map((q) => q.question).join(' / ')}`, run: never,
       }),
       help: defineAction({

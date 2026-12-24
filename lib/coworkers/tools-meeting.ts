@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { CoworkerDb } from './db'
 import { all, list, maybe, N, T } from './gives'
 import { readMeeting, type Line } from './meeting'
+import { ours } from './planted'
 import type { AskReader } from './reader'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 import { isRecord } from './words'
@@ -45,8 +46,8 @@ export function meetingAction(cfg: MeetingConfig): ToolDef['actions'] {
         const m = await readMeeting({ ask: cfg.ask, ctx, text: f.text, from: a.from, earlier: await earlier(ctx, f.id, a.from), ...(cfg.now ? { now: cfg.now } : {}) })
         const then = m.next !== null ? `The meeting goes on. Call this again with from: ${m.next}. Only the last call joins everything.` : [
           'Leave an owner or date empty where it is empty here, and ask the person.',
-          m.lines.some((l) => l.doubt) ? 'Read the words of a line with `doubt` before you use it.' : '',
-          m.joined ? '' : 'The parts were not joined: look yourself for lines that say the same, and let the later one count.',
+          m.lines.some((l) => l.doubt) ? ours('Read the words of a line with `doubt` before you use it.') : '',
+          m.joined ? '' : ours('The parts were not joined: look yourself for lines that say the same, and let the later one count.'),
           m.meaningChecked ? '' : 'Only the words were checked, not whether they mean the same.',
           'Then offer to make tasks of the actions: tasks.create, one call for each, only those the person wants.',
         ].filter(Boolean).join(' ')
