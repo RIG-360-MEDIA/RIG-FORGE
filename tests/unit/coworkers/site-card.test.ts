@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { siteShown } from '../../../components/coworkers/siteCard'
+import { siteShown, stepsShown } from '../../../components/coworkers/siteCard'
 import { stillOf } from '../../../lib/coworkers/desk-view'
 
 const card = { site: 'tenders.example', address: 'https://tenders.example/form', account: null, button: 'Submit', nth: 0, of: 1, method: 'POST', to: 'https://tenders.example/form', values: { Price: '42,000', Note: '' }, files: [{ field: 'Offer', name: 'offer.pdf', bytes: 12 }] }
@@ -20,6 +20,11 @@ test('a form that goes to another address says so, and one of many equal buttons
 test('a choice in a list that the site wants to be told at once is not called a button', () => {
   const s = siteShown({ card: { ...card, button: 'State', list: true } })!
   assert.deepEqual([s['Your choice in the list'], 'Button' in s], ['State', false])
+})
+test('ready steps are shown by their name and website, never by a number', () => {
+  const s = stepsShown({ recipe: 'r-319c89f5', steps: 'Open a tender', site: 'tenders.example', values: { Tender: 'Water tank 1' } })!
+  assert.deepEqual(s, { 'Ready steps': 'Open a tender', Website: 'tenders.example', 'What is filled in': { Tender: 'Water tank 1' } })
+  assert.equal(stepsShown({ recipe: 'r-319c89f5' }), null, 'without a name all of it is shown raw')
 })
 test('what cannot be read as such a card is not hidden: the page shows all of it', () => {
   for (const d of [null, {}, { card: null }, { card: { site: 'x' } }]) assert.equal(siteShown(d), null)

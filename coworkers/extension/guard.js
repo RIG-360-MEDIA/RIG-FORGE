@@ -734,13 +734,14 @@ let popupWait = 0
 export const closeWindowsAfter = (ms) => { popupWait = ms }
 
 /** Only for wheel.js, which shows the page and passes on the person's own hands. */
-export const forHands = { send, stateOf: (tabId) => tabs.get(tabId) }
+const adopt = (t, tabId) => { t.kids = [...(t.kids ?? []).filter((k) => k !== tabId), tabId]; return rules({ removeRuleIds: ids.all(tabId), addRules: [handsRule(tabId)] }) }
+export const forHands = { send, adopt, stateOf: (tabId) => tabs.get(tabId) }
 
 /** What a page opens by itself does not get a window of its own: it is closed at once, and its address noted. */
 async function onOpened(tabId, by, url) {
   const t = tabs.get(by)
   if (!t?.lasting || tabs.has(tabId)) return
-  if (t.state === 'hands') { t.kids = [...(t.kids ?? []), tabId]; await rules({ removeRuleIds: ids.all(tabId), addRules: [handsRule(tabId)] }); return }
+  if (t.state === 'hands') { await adopt(t, tabId); return }
   t.opened.push(url || '')
   await pause(popupWait)
   await chrome.tabs.remove(tabId).catch(() => {})

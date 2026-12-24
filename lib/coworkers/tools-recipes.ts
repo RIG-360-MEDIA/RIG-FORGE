@@ -16,6 +16,8 @@ import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './to
 
 const placesShape = z.object({ address: z.string(), found: z.array(z.object({ n: z.number().nullable(), count: z.number() })) })
 const typedShape = z.object({ page: z.string(), wrong: z.array(z.string()) })
+/** `steps` and `site`: put in by the program, for the person's card. */
+interface RunArgs { recipe: string; values?: Record<string, string>; browser?: Where; steps?: string; site?: string }
 const given = z.record(z.string().min(1).max(250), z.string().max(20_000)).refine((v) => Object.keys(v).length <= 100, 'at most 100').describe('Name → value, for everything it needs')
 const secret = (label: string): boolean => fieldKind({ label, type: 'text' }) !== 'ordinary'
 
@@ -68,13 +70,18 @@ export function recipeTools(p: { hands: BrowserHands; db: CoworkerDb; recipes: R
   return [{
     id: 'recipe', name: 'Ready steps', about: 'ready steps for a website you know', oneAtATime: true,
     actions: {
-      run: defineAction({
+      run: defineAction<RunArgs>({
         returns: PAGE_GIVES, risk: 'D', longText: true,
         args: z.strictObject({ recipe: z.string().min(3).max(60).describe('Its id, from site__open'), values: given.optional(), browser: z.enum(['own', 'person']).optional() }),
         describe: 'Go through ready steps the person kept for a website. It stops where the page has changed; then go on yourself. It never sends anything.',
-        summary: (a) => `Go through the ready steps ${a.recipe}${a.values ? ` with ${Object.keys(a.values).join(', ')}` : ''}`.slice(0, 400),
+        summary: (a) => `Go through the ready steps ${a.steps ? `"${a.steps}" on ${a.site}` : a.recipe}${a.values ? ` with ${Object.keys(a.values).join(', ')}` : ''}`.slice(0, 400),
         refuse: (a) => (Object.keys(a.values ?? {}).some(secret) ? 'N02' : null),
         outgoing: (a) => Object.values(a.values ?? {}).map((value) => ({ kind: 'search-words' as const, value })),
+        // When the person is asked, they read the name they kept them under, not a number.
+        prepare: async ({ recipe, values, browser }, ctx) => {
+          const [r] = await p.db.tx((q) => keptRecipes(q, ctx, { id: recipe }))
+          return { recipe, ...(values ? { values } : {}), ...(browser ? { browser } : {}), ...(r ? { steps: r.name, site: r.site } : {}) }
+        },
         run: async (a, ctx) => {
           const [r] = await p.db.tx((q) => keptRecipes(q, ctx, { id: a.recipe }))
           if (!r) throw new NotDoneError('no-such-recipe')
