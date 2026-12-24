@@ -323,8 +323,9 @@ test('what they know and repeating jobs: add, change, undo, delete, accept; othe
   await page.getByRole('button', { name: 'Correct it' }).click()
   await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Sign as A. Rao')
   await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor({ state: 'detached' })
   await page.getByText('Sign as A. Rao').waitFor()
-  if (await page.getByRole('button', { name: 'More about Letters' }).count()) await page.getByRole('button', { name: 'More about Letters' }).click()
+  await page.getByRole('button', { name: 'More about Letters' }).click()
   await page.getByRole('button', { name: 'Undo last change' }).click()
   await page.getByText('Sign as Ar. Asha').waitFor()
   // A coworker that had read outside text suggests something, with a hidden character in it.
