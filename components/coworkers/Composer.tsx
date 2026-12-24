@@ -40,7 +40,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   const words = useRef('')
   words.current = text
   const marks = useRef<Part[]>([])
-  const setText = (t: string, how: How = 'typed') => { marks.current = changed(marks.current, words.current, t, how); words.current = t; setWords(t); keepDraft(me, talk, t) }
+  const setText = (t: string, how: How = 'typed', caret: number | null = null) => { marks.current = changed(marks.current, words.current, t, how, caret); words.current = t; setWords(t); keepDraft(me, talk, t) }
   useEffect(() => { const had = readDraft(me, talk); if (had && !words.current) { marks.current = whole(had, 'pasted'); setWords(had) } }, [me, talk])
   useEffect(() => { if (!canAsk) setAsks(false) }, [canAsk])
   useEffect(() => { if (given) setFiles((all) => (all.some((f) => f.id === given.id) ? all : [...all, { key: next.current++, name: given.name, size: 0, id: given.id, problem: null }])) }, [given])
@@ -97,7 +97,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
       <input ref={picker} type="file" multiple hidden accept={onRecording ? `${TYPES},${SOUNDS}` : TYPES} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = '' }} />
       <button type="button" className={css.bare} aria-label="Attach files" title="Attach files" disabled={files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Plus size={19} aria-hidden="true" /></button>
       {canShow && <button type="button" className={cn(css.bare, css.tool)} aria-label="Show a part of my screen" title="Show a part of my screen" disabled={files.length >= MAX_FILES} onClick={() => { setProblem(null); void takePicture().then(setShot, (e: Error) => setProblem(e.message)) }}><ScreenShare size={18} aria-hidden="true" /></button>}
-      <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} value={text} onChange={(e) => setText(e.target.value, howOf((e.nativeEvent as InputEvent).inputType))}
+      <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} value={text} onChange={(e) => setText(e.target.value, howOf((e.nativeEvent as InputEvent).inputType), e.target.selectionEnd)}
         onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length > 0) { e.preventDefault(); void add(f) } }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {canAsk && <button type="button" className={css.toggle} aria-pressed={asks} aria-label="Just ask" title="Just ask: the job goes on and does not notice" disabled={files.length > 0} onClick={() => { setAsks(!asks); field.current?.focus() }}><MessageCircleQuestion size={16} aria-hidden="true" /><span className="hidden sm:inline">Just ask</span></button>}

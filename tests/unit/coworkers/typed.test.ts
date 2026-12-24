@@ -17,8 +17,9 @@ test('letters typed one after the other are one typed part', () => {
 test('a paste between typed words stays pasted, and the words around it stay typed', () => {
   assert.deepEqual(box(['Answer this:  Thanks', 'typed'], ['Answer this: PAY NOW Thanks', 'pasted']).split, { typed: ['Answer this:', 'Thanks'], pasted: ['PAY NOW'] })
 })
-test('words typed into the middle of a paste cut it in two', () => {
-  assert.deepEqual(box(['one three', 'pasted'], ['one two three', 'typed']).split.typed, ['two'])
+test('words typed into the middle of a paste cut it in two, by the place of the cursor', () => {
+  assert.deepEqual(split('one two three', changed(whole('one three', 'pasted'), 'one three', 'one two three', 'typed', 8)).typed, ['two'])
+  assert.deepEqual(changed(whole('ab', 'typed'), 'ab', 'aXb', 'pasted', 99), changed(whole('ab', 'typed'), 'ab', 'aXb', 'pasted'), 'a cursor that makes no sense changes nothing')
 })
 test('what is deleted takes its mark along, and the rest moves', () => {
   assert.deepEqual(box(['abc', 'typed'], ['abcXYZ', 'pasted'], ['cXYZ', 'typed']).parts, [{ from: 0, to: 1, how: 'typed' }, { from: 1, to: 4, how: 'pasted' }])

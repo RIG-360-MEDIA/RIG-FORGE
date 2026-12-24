@@ -8,7 +8,7 @@ import type { READY_JOBS } from '@/lib/coworkers/schedules-ready'
 import type { Extras } from '@/lib/coworkers/standing-set'
 import type { Rule } from '@/lib/coworkers/when'
 
-import { api, type Choices, TOO_LONG } from './api'
+import { api, type Choices, explain, TOO_LONG } from './api'
 import css from './coworkers.module.css'
 import { nextTimes } from './lastRun'
 import ModelPick from './ModelPick'
@@ -25,19 +25,20 @@ const NTH_DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturd
 export const at = (d: string): string => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** The next dates. Quiet hours move them, and only the server knows how; without them the page works them out at once. */
-function useNext(d: Draft): string[] {
+function useNext(d: Draft): { next: string[]; why: string | null } {
   const [rule, extras] = [ruleOf(d), extrasOf(d)]
   const quick = extras.quiet ? null : nextTimes(rule, new Date(), extras.endsOn ?? '', Math.min(3, extras.times || 3)).map((x) => x.toISOString())
-  const ask = JSON.stringify({ what: 'dates', rule, extras: { endsOn: extras.endsOn, quiet: extras.quiet, times: extras.times } })
-  const [next, setNext] = useState<string[]>([])
-  const slow = quick === null
+  const ask = JSON.stringify({ what: 'dates', rule, extras: { endsOn: extras.endsOn, quiet: extras.quiet, times: extras.times, onlyIf: extras.onlyIf } })
+  const [told, setTold] = useState<{ next: string[]; why: string | null }>({ next: [], why: null })
+  // When no date is left, the server says why it could not be saved.
+  const slow = quick === null || quick.length === 0
   useEffect(() => {
     if (!slow) return
     let over = false
-    const t = setTimeout(() => { api<{ next: string[] }>('schedules/form', JSON.parse(ask)).then((r) => { if (!over) setNext(r.next) }, () => { if (!over) setNext([]) }) }, 300)
+    const t = setTimeout(() => { api<{ next: string[]; why: string | null }>('schedules/form', JSON.parse(ask)).then((r) => { if (!over) setTold({ next: r.next, why: r.why }) }, () => { if (!over) setTold({ next: [], why: null }) }) }, 300)
     return () => { over = true; clearTimeout(t) }
   }, [slow, ask])
-  return quick ?? next
+  return slow ? told : { next: quick, why: null }
 }
 
 /** One sentence or a ready-made one fills in the form. Nothing is saved by it. */
@@ -79,7 +80,7 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
   const [missing, setMissing] = useState<FormDraft['missing']>([])
   const [told, setTold] = useState<Pick<FormDraft, 'timeChoices' | 'tooOften'>>({ timeChoices: [], tooOften: false })
   const [hold, setHold] = useState(false)
-  const next = useNext(d)
+  const { next, why } = useNext(d)
   const set = (more: Partial<Draft>, answers?: FormDraft['missing'][number]) => { if (answers) setMissing((m) => m.filter((x) => x !== answers && x !== 'when')); onChange(withChange(d, more)) }
   const extra = d.mode !== '' || d.doneWhen !== '' || d.endsOn !== '' || d.times !== '' || d.quietFrom !== '' || d.rupees !== '' || d.minutes !== ''
   const long = d.goal.trim().length > MOST
@@ -125,6 +126,7 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
       {children}
       {d.id === null && choices.models.length > 1 && <div className="flex flex-wrap items-center gap-2"><ModelPick coworkerId={d.coworkerId} goal={d.goal} files={false} value={d.modelId} onPick={(modelId) => set({ modelId })} onHold={setHold} /></div>}
       {d.every === 'happening' && d.id === null && d.mode !== 'watch' && d.mode !== 'look' && <p className="text-[13px] text-[color:var(--soft)]">For the first two weeks it only writes what it would do. Nothing is sent or changed.</p>}
+      {why && d.goal !== '' && <p role="status" className="text-[13px] text-[color:var(--bad)]">{explain(why)}</p>}
       {next.length > 0 && <p aria-live="polite" className="text-[13px] text-[color:var(--soft)]">Next: {next.map(at).join(' · ')}</p>}
       <span className="flex gap-2"><button type="submit" className={cn(css.pill, css.solid)} disabled={busy || hold || (d.every === 'week' && d.days.length === 0)}>Save</button><button type="button" className={css.pill} onClick={onCancel}>Cancel</button></span>
     </form>

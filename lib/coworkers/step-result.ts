@@ -1,4 +1,6 @@
 /** "See what came back": the start of what one step gave, for the person whose job it is. */
+import { z } from 'zod'
+
 import type { CoworkerDb } from './db'
 import { meetingNotes, type MeetingNotes } from './meeting-notes'
 import type { Person } from './passkeys'
@@ -7,7 +9,20 @@ import { labelOf } from './visible'
 import { isRecord, readable } from './words'
 
 const SHOWN = 2000
-export interface StepResult { text: string; more: boolean; hidden: boolean; /** Set when it is the notes of a meeting. */ meeting: MeetingNotes | null }
+export interface StepResult { text: string; more: boolean; hidden: boolean; /** Set when it is the notes of a meeting. */ meeting: MeetingNotes | null; /** Set when a file was changed in place. */ changes: FileChanges | null }
+/** What a step changed in a file: old beside new. `more`: so many changes are not in the list. */
+export interface FileChanges { rows: Array<{ place: string; was: string; now: string }>; more: number; open: string[] }
+const CELL = 400
+const cell = z.string().transform((s) => withoutCodes(cutText(s, CELL * 4)))
+const cutCell = cell.transform((s) => cutText(s, CELL))
+const changes = z.object({ changed: z.array(z.object({ place: cutCell, was: cutCell, now: cutCell })), changedInAll: z.number().int().optional(), stillOpen: z.array(cutCell).optional() })
+/** Null when this step changed no file. Tables have their own way of saying it, so only the exact form counts. */
+export function changesIn(result: unknown): FileChanges | null {
+  const r = changes.safeParse(result)
+  if (!r.success || r.data.changed.length + (r.data.stillOpen?.length ?? 0) === 0) return null
+  const rows = r.data.changed.slice(0, 60)
+  return { rows, more: Math.max(0, (r.data.changedInAll ?? r.data.changed.length) - rows.length), open: (r.data.stillOpen ?? []).slice(0, 40) }
+}
 
 const KEY = /-----BEGIN[^]*?(?:-----END[^-]*-----|$)|\b(?:sk|pk|ghp|gho|xox[abp]|AKIA|AIza|ya29)[-_A-Za-z0-9.]{12,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g
 /** The word stays, what follows it goes: "password: [hidden]". */
@@ -45,6 +60,6 @@ export async function stepResult(db: CoworkerDb, who: Person, stepId: string): P
     const full = inLines(a.result)
     // Cleaned before it is cut, or half a key could be left at the end.
     const clean = withoutCodes(cutText(full, SHOWN * 4))
-    return { text: cutText(clean, SHOWN), more: full.length > SHOWN * 4 || clean.length > SHOWN, hidden: clean.includes('[hidden]'), meeting: a.tool === 'files' && a.action === 'meeting' ? meetingNotes(a.result) : null }
+    return { text: cutText(clean, SHOWN), more: full.length > SHOWN * 4 || clean.length > SHOWN, hidden: clean.includes('[hidden]'), meeting: a.tool === 'files' && a.action === 'meeting' ? meetingNotes(a.result) : null, changes: changesIn(a.result) }
   })
 }

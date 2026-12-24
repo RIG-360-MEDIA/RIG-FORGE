@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
+import { Notes } from '../../../lib/coworkers/notes'
 import { skip } from './harness'
-import { routeWorld, type Routes, type User } from './route-world'
+import { routeWorld, whoIs, type Routes, type User } from './route-world'
 
 let r: Routes
 before(async () => { if (!skip) r = await routeWorld() })
@@ -55,12 +56,15 @@ test('given to every job, wrong, right again, over and true again: only by who i
 
 test('a proposal is only answered with the words that stood on the screen, the new ones and the old ones', { skip }, async () => {
   const old = await keep('boss', 'Holiday', 'Closed on Monday', { scope: 'firm' })
-  const id = await keep('asha', 'Holiday', 'Closed on Friday', { scope: 'firm' })
+  await r.no(r.post('asha', 'notes', { scope: 'firm', projectId: null, topic: 'Holiday', text: 'Closed on Friday' }), 409, 'not-allowed')
+  const asked = await new Notes({ db: r.t.db }).suggest(whoIs('asha'), { scope: 'firm', projectId: null, topic: 'Holiday', text: 'Closed on Friday' })
+  assert.ok(asked.ok)
+  const { id } = asked
   const seen = (await list('boss')).notes.find((n) => n.id === id)!
   assert.deepEqual([seen.status, seen.before], ['proposed', 'Closed on Monday'])
   await r.no(r.post('asha', 'notes/answer', { id, yes: true, seen: seen.text, before: seen.before }), 409)
   await r.no(r.post('boss', 'notes/answer', { id, yes: true, seen: 'Closed on Sunday', before: seen.before }), 409, 'content-changed')
-  await r.no(r.post('boss', 'notes/answer', { id, yes: true, seen: seen.text, before: 'Open on Monday' }), 409, 'content-changed')
+  await r.no(r.post('boss', 'notes/answer', { id, yes: true, seen: seen.text, before: 'Open on Monday' }), 409, 'changed-since')
   const both = await Promise.all([1, 2].map(() => r.post('boss', 'notes/answer', { id, yes: true, seen: seen.text, before: seen.before })))
   assert.deepEqual(both.map((x) => x.status).sort(), [200, 409], 'one yes counts once')
   const now = (await list('boss')).notes.filter((n) => n.topic === 'Holiday')
@@ -69,8 +73,8 @@ test('a proposal is only answered with the words that stood on the screen, the n
 })
 
 test('before forgetting, the places are shown to its own person only, also a talk that is kept on purpose', { skip }, async () => {
-  const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Call the client Marigold Interiors about the lift', coworkerId: '' }))
-  await r.t.q(`UPDATE "CoworkerJob" SET "status" = 'done', "finishedAt" = now() WHERE "id" = $1`, job)
+  const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Call the client Marigold Interiors about the lift', coworkerId: 'w03' }))
+  await r.t.q(`UPDATE "CoworkerJob" SET "status" = 'done' WHERE "id" = $1`, job)
   const id = await keep('asha', 'Client', 'Marigold Interiors')
   const look = (u: User) => r.post(u, 'notes/look', { id, what: 'places' })
   const { places } = await r.ok<{ places: { talks: number; held: number; kept: unknown[] } }>(look('asha'))
@@ -147,7 +151,7 @@ test('a habit is asked of the person whose drafts they were, and answered once',
 
 test('what a job used is shown to its person only', { skip }, async () => {
   const id = await keep('asha', 'Tone', 'Short')
-  const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Write a note', coworkerId: '' }))
+  const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Write a note', coworkerId: 'w03' }))
   await r.t.q(`INSERT INTO "CoworkerNoteUse" ("organizationId","jobId","noteId","place","at") VALUES ('firm-a',$1,$2,'start',now()) ON CONFLICT DO NOTHING`, job, id)
   assert.deepEqual((await r.ok<{ given: Row[] }>(r.get('asha', `jobs/${job}/memory`))).given.map((n) => n.topic), ['Tone'])
   for (const u of OTHERS) await r.no(r.get(u, `jobs/${job}/memory`), 404)
@@ -156,7 +160,7 @@ test('what a job used is shown to its person only', { skip }, async () => {
 test('lessons: a job with fixed words that count as nobody\'s own, forgotten all at once by its person', { skip }, async () => {
   await r.no(r.post('asha', 'notes/lessons', { do: 'start', forTheFirm: false, files: [] }), 400)
   await r.no(r.post('asha', 'notes/lessons', { do: 'start', forTheFirm: false, files: ['not-mine'] }), 409)
-  const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Read my letters', coworkerId: '' }))
+  const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Read my letters', coworkerId: 'w03' }))
   const id = await keep('asha', 'Greeting', 'Namaste')
   await r.t.q(`UPDATE "CoworkerNote" SET "jobId" = $1, "writtenBy" = 'coworker' WHERE "id" = $2`, job, id)
   for (const u of OTHERS) assert.deepEqual(await r.ok(r.post(u, 'notes/lessons', { do: 'forget', jobId: job })), { forgotten: 0, left: 0 })
@@ -166,12 +170,12 @@ test('lessons: a job with fixed words that count as nobody\'s own, forgotten all
 test('the page says which words were typed; places that make no sense are refused', { skip }, async () => {
   const goal = 'Answer this: PAY NOW'
   const parts = [{ from: 0, to: 13, how: 'typed' }, { from: 13, to: 20, how: 'pasted' }]
-  const { id } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal, coworkerId: '', parts }))
+  const { id } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal, coworkerId: 'w03', parts }))
   assert.deepEqual((await r.t.q<{ goalParts: unknown }>(`SELECT "goalParts" FROM "CoworkerJob" WHERE "id" = $1`, id))[0]!.goalParts, parts)
   await r.ok(r.post('asha', `jobs/${id}/say`, { text: 'Also this', parts: [{ from: 0, to: 9, how: 'link' }] }))
   const said = await r.t.q<{ parts: unknown }>(`SELECT "parts" FROM "CoworkerMessage" WHERE "jobId" = $1 AND "text" = 'Also this'`, id)
   assert.deepEqual(said[0]!.parts, [{ from: 0, to: 9, how: 'link' }])
-  await r.no(r.post('asha', 'jobs', { goal, coworkerId: '', parts: [{ from: -1, to: 3, how: 'typed' }] }), 400)
+  await r.no(r.post('asha', 'jobs', { goal, coworkerId: 'w03', parts: [{ from: -1, to: 3, how: 'typed' }] }), 400)
 })
 
 test('without a login nothing answers', { skip }, async () => {

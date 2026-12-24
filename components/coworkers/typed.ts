@@ -11,12 +11,14 @@ const joined = (parts: readonly Part[]): Part[] => parts.filter((p) => p.to > p.
 }, [])
 const cut = (parts: readonly Part[], from: number, to: number): Part[] => parts.map((p) => ({ ...p, from: Math.max(p.from, from), to: Math.min(p.to, to) })).filter((p) => p.to > p.from)
 
-/** After a change of the box: what stayed keeps its mark, what came in gets the new one. */
-export function changed(parts: readonly Part[], before: string, after: string, how: How): Part[] {
+/** After a change of the box: what stayed keeps its mark, what came in gets the new one. `caret`: where the cursor stands now, which is the end of what came in. */
+export function changed(parts: readonly Part[], before: string, after: string, how: How, caret: number | null = null): Part[] {
   const most = Math.min(before.length, after.length)
+  const rest = caret === null ? 0 : after.length - caret
+  const known = rest > 0 && rest <= most && before.endsWith(after.slice(after.length - rest)) ? rest : 0
   let head = 0
-  while (head < most && before[head] === after[head]) head++
-  let tail = 0
+  while (head < most - known && before[head] === after[head]) head++
+  let tail = known
   while (tail < most - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++
   const move = after.length - before.length
   return joined([...cut(parts, 0, head), { from: head, to: after.length - tail, how }, ...cut(parts, before.length - tail, before.length).map((p) => ({ ...p, from: p.from + move, to: p.to + move }))])
