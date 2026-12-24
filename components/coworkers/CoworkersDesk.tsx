@@ -17,6 +17,7 @@ import HandOvers from './HandOvers'
 import JobMenu from './JobMenu'
 import JobTitle from './JobTitle'
 import Knows from './Knows'
+import { useHearLastWords } from './lastWords'
 import Limits from './Limits'
 import { NOTHING, openedBy, type Opened } from './links'
 import MateForm from './MateForm'
@@ -101,6 +102,7 @@ export default function CoworkersDesk() {
   const [blanks, setBlanks] = useState<Record<string, string>>({})
   /** Why the last press did not work. It stays until the next press: a look at the server must not wipe it. */
   const [error, setError] = useState<string | null>(null)
+  useHearLastWords(setError)
   /** Why the page could not look at the server. The next good look ends it. */
   const [lost, setLost] = useState<string | null>(null)
   const [off, setOff] = useState(false)

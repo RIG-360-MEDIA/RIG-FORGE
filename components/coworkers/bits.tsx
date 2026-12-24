@@ -6,6 +6,7 @@ import { visible } from '@/lib/coworkers/visible'
 
 import { api } from './api'
 import css from './coworkers.module.css'
+import { useLastWords } from './lastWords'
 
 /** Hidden and direction-changing characters show as marks, and each value stands alone, so nothing reads as something else. */
 export function Plain({ text }: { text: string }) {
@@ -33,6 +34,7 @@ export function useReady(): boolean {
 export function useAct(onDone: () => void): { busy: boolean; error: string | null; act: (fn: () => Promise<unknown>) => Promise<boolean> } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  useLastWords(error)
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setError(null)
@@ -57,6 +59,7 @@ export function useLoad<T>(path: string): Loaded<T> {
   const [data, setData] = useState<T | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  useLastWords(error)
   const load = useCallback(() => api<T>(path).then(setData), [path])
   useEffect(() => { setData(null); setError(null); load().catch((e: unknown) => setError(wordsOf(e))) }, [load])
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => {

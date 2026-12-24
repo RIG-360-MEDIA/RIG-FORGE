@@ -141,4 +141,23 @@ test('a coworker changes a repeating job: the card shows the new time as a sente
   assert.deepEqual(app.problems, [])
 })
 
+test('a press that comes too late: the card is gone, and the reason stays until the next press', { skip, timeout: 400_000 }, async () => {
+  app.play = ({ turn }) => (turn === 0 ? { use: [['schedules.change', { schedule: { id: 's1', goal: 'Look for tenders' }, goal: null, rule: { every: 'day', time: '09:00' }, said: ['make it 9 am'] }]] } : 'Then not.')
+  const page = await come('asha')
+  await app.begin(page, 'Once more, make it 9 am')
+  const card = page.getByRole('region', { name: 'Needs your OK' })
+  await page.route('**/api/coworkers/no', async (r) => { await app.t.q(`UPDATE "CoworkerAction" SET "status" = 'expired' WHERE "status" = 'waiting'`); await r.continue() })
+  await card.getByRole('button', { name: "Don't", exact: true }).click()
+  await card.waitFor({ state: 'detached' })
+  const why = page.locator('footer').getByRole('alert')
+  await why.waitFor()
+  const words = await why.innerText()
+  assert.match(words, /^[A-Z].{8,}\.$/)
+  await page.waitForTimeout(6000)
+  assert.equal(await why.innerText(), words)
+  await app.shot(page, '137-too-late')
+  await page.getByRole('button', { name: 'New job' }).click()
+  await why.waitFor({ state: 'detached' })
+})
+
 test('nothing on these pages is too faint to read', { skip }, () => { assert.deepEqual([...new Set(app.faint)], []) })
