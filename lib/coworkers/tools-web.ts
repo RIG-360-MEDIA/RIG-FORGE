@@ -15,6 +15,7 @@ import { defineAction, NotDoneError, type ToolDef } from './tools'
 import { wasSeen } from './page-kind'
 import { askPageAction } from './web-ask'
 import { checkAction } from './web-check'
+import { copiesFrom, withCopies } from './web-copies'
 import { findAction } from './web-find'
 
 export { decodePage, type Fetcher } from './open-page'
@@ -29,6 +30,7 @@ const webAddress = z.string().max(2000).refine((v) => /^https?:\/\//i.test(v) &&
 
 const searxAnswer = z.object({
   results: z.array(z.object({ url: z.string(), title: z.string().nullish(), content: z.string().nullish(), publishedDate: z.string().nullish(), img_src: z.string().nullish() })),
+  unresponsive_engines: z.array(z.unknown()).nullish(),
 })
 const CATEGORY: Record<SearchKind, string> = { web: 'general', news: 'news', images: 'images' }
 
@@ -43,6 +45,8 @@ export function searxng(base: string, fetcher: Fetcher): SearchService {
     try { raw = JSON.parse(res.body.toString('utf8')) } catch { throw new NotDoneError('search-not-working') }
     const answer = searxAnswer.safeParse(raw)
     if (!answer.success) throw new NotDoneError('search-not-working')
+    // Nothing found because nobody could be asked is not "nothing found".
+    if (answer.data.results.length === 0 && (answer.data.unresponsive_engines?.length ?? 0) > 0) throw new NotDoneError('search-not-working')
     return answer.data.results.map((r) => ({ title: r.title ?? '', address: r.url, about: r.content ?? '', date: r.publishedDate ?? null }))
   }
 }
@@ -56,6 +60,8 @@ export interface WebToolsConfig {
   /** Keeps every page that was read. Without it nothing can be checked afterwards. */
   kept?: KeptPages
   readPdf?: PdfReader
+  /** The address of a service that keeps old pages. null: no copies. */
+  copiesUrl?: string | null
   /** The reader without tools. */
   ask?: AskReader
   /** For research in rounds: what earlier rounds of this job found. */
@@ -67,7 +73,8 @@ export interface WebToolsConfig {
 export function webTools(o: WebToolsConfig): ToolDef[] {
   if (o.forgeHosts.length === 0) throw new Error("Forge's own addresses are needed, so coworkers can be kept off them")
   const usable = (a: string): boolean => webAddress.safeParse(a).success && pageRefusal(a, o.forgeHosts) === null
-  const opener = pageOpener({ fetcher: o.fetcher, readPdf: o.readPdf, usable })
+  const live = pageOpener({ fetcher: o.fetcher, readPdf: o.readPdf, usable })
+  const opener = withCopies(live, o.copiesUrl ? copiesFrom({ base: o.copiesUrl, fetcher: o.fetcher, readPdf: o.readPdf, usable, now: o.kept?.now }) : null)
   /** What a search gives that may be opened, each address once. */
   const searched = async (words: string, kind: SearchKind, signal: AbortSignal): Promise<Array<{ title: string; address: string; about: string; date: string | null }>> => {
     const found = await o.search(words, kind, signal).catch((e: unknown) => { throw e instanceof OutboundError ? new NotDoneError('search-not-working') : e })
@@ -125,7 +132,7 @@ export function webTools(o: WebToolsConfig): ToolDef[] {
       }),
       ...(o.kept && o.ask ? { ask: askPageAction({ kept: o.kept, opener, ask: o.ask, webAddress, refuse: (a) => pageRefusal(a, o.forgeHosts) }) } : {}),
       ...(o.kept && o.ask && o.db ? { find: findAction({ db: o.db, kept: o.kept, opener, ask: o.ask, search: (words, signal) => searched(words, 'web', signal), readMs: o.findMs }) } : {}),
-      ...(o.kept ? { check: checkAction({ kept: o.kept, opener, ask: o.ask ?? null }) } : {}),
+      ...(o.kept ? { check: checkAction({ kept: o.kept, opener: live, ask: o.ask ?? null }) } : {}),
     },
   }]
 }

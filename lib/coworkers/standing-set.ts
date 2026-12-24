@@ -4,12 +4,13 @@ import { z } from 'zod'
 import type { Query } from './db'
 import { newThings } from './happenings'
 import { coworkerFor } from './mates'
+import { rupees } from './money'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
 import { MAX_GOAL, mayWorkOn, OPEN, startJob, type StartFailure } from './start'
 import { canTry, lastTryDay } from './trigger-try'
-import { anyRuleSchema, ruleInWords, type Rule } from './when'
+import { anyRuleSchema, clockInWords, dayInWords, ruleInWords, type Rule } from './when'
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const extrasSchema = z.strictObject({
@@ -23,17 +24,41 @@ export const extrasSchema = z.strictObject({
   times: z.int().min(1).max(999).nullable().optional(),
   /** For one that is started by something in Forge: until this day it only writes what it would do. Left out: two weeks. null: it works at once. */
   tryUntil: z.iso.date().nullable().optional(),
+  /** One run costs at most so many rupees, and works at most so many minutes; then it ends. */
+  mostRupees: z.number().min(1).max(100_000).nullable().optional(),
+  mostMinutes: z.int().min(1).max(600).nullable().optional(),
 })
 export type Extras = z.infer<typeof extrasSchema>
 export const NO_EXTRAS: Extras = { mode: null, doneWhen: null, endsOn: null, quiet: null, onlyIf: null, times: null }
 
 export async function keepExtras(q: Query, orgId: string, id: string, x: Extras, now: Date): Promise<void> {
-  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10 WHERE "organizationId" = $1 AND "id" = $2`,
-    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil)
+  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10, "mostMicros" = $11::bigint, "mostMinutes" = $12::int WHERE "organizationId" = $1 AND "id" = $2`,
+    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil, x.mostRupees ? Math.round(x.mostRupees * 1_000_000) : null, x.mostMinutes ?? null)
 }
 export const extrasOf = (s: StandingRow): Extras => ({
-  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil,
+  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil, mostRupees: s.mostMicros === null ? null : Number(s.mostMicros) / 1_000_000, mostMinutes: s.mostMinutes,
 })
+
+export type SettingsFault = 'never-comes' | 'only-its-time'
+/** The one check of all settings: when it is made by hand, by a coworker, and when it is changed. */
+export function settingsFault(kind: string, rule: Rule, x: Extras, now: Date): SettingsFault | null {
+  // Reminders before a deadline have their own task: only their time can be set.
+  if (kind === 'deadlines' && x.onlyIf) return 'only-its-time'
+  return !nextWithin(rule, x.endsOn, now) || (rule.every === 'happening' && !x.onlyIf) ? 'never-comes' : null
+}
+
+const MODES: Readonly<Record<NonNullable<Extras['mode']>, string>> = { look: 'Only reads, and puts what it finds on cards', watch: 'Only reads and reports', prepare: 'Only prepares: nothing is sent or changed' }
+const ONLY_IF: Readonly<Record<NonNullable<Extras['onlyIf']>, string>> = { 'new-file': 'Only when a new file has come in', 'proposal-reply': 'Only when a proposal was answered', question: 'Only when somebody has asked a question' }
+const day = (d: string): string => dayInWords(new Date(`${d}T12:00:00+05:30`))
+/** Every setting as one line: on the card a person agrees to, and in the list. */
+export function settingsInWords(x: Extras): string[] {
+  return [
+    ...(x.mode ? [MODES[x.mode]] : []), ...(x.onlyIf ? [ONLY_IF[x.onlyIf]] : []), ...(x.quiet ? [`Not between ${clockInWords(x.quiet.from)} and ${clockInWords(x.quiet.to)}`] : []),
+    ...(x.times ? [x.times === 1 ? 'Runs once more, then it ends' : `Runs ${x.times} more times, then it ends`] : []), ...(x.endsOn ? [`Last day: ${day(x.endsOn)}`] : []), ...(x.doneWhen ? [`Until this is reached: ${x.doneWhen}`] : []),
+    ...(x.mostRupees ? [`Each run costs at most ${rupees(x.mostRupees * 1_000_000)}`] : []), ...(x.mostMinutes ? [`Each run works at most ${x.mostMinutes === 1 ? 'one minute' : `${x.mostMinutes} minutes`}`] : []),
+    ...(x.tryUntil ? [`Until ${day(x.tryUntil)} it only writes what it would do`] : []),
+  ]
+}
 
 /** The next dates, as they will really come: after quiet hours, and not after the last day. */
 export function nextDates(rule: Rule, x: Pick<Extras, 'endsOn' | 'quiet' | 'times'>, now: Date, many = 3): Date[] {
@@ -96,8 +121,9 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
   const x: Extras = { ...extrasOf(s), ...Object.fromEntries(Object.entries(e).filter(([k]) => k in extrasSchema.shape)) }
   // It becomes one that something in Forge starts: new again.
   if (e.tryUntil === undefined && !canTry(s) && canTry(x)) x.tryUntil = undefined
+  const fault = settingsFault(s.kind, rule, x, now)
   const next = nextWithin(rule, x.endsOn, now)
-  if (!next || (rule.every === 'happening' && !x.onlyIf)) return { ok: false, why: 'never-comes' }
+  if (fault || !next) return { ok: false, why: fault ?? 'never-comes' }
   const fresh = e.goal !== undefined || e.coworkerId !== undefined || e.modelId !== undefined
   await q(
     `UPDATE "CoworkerSchedule" SET "goal" = $2, "rule" = $3::jsonb, "coworkerId" = $4, "modelId" = $5, "projectId" = $6, "needsComputer" = COALESCE($7::boolean, "needsComputer"),
@@ -135,6 +161,6 @@ export async function neverRead(q: Query, s: { id: string; organizationId: strin
 
 /** The page calls this when the person opens a job. */
 export async function markSeen(q: Query, who: Person, jobId: string, now: Date): Promise<void> {
-  await q(`UPDATE "CoworkerJob" SET "seenAt" = COALESCE("seenAt", $4::timestamptz) WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, jobId, now.toISOString())
+  await q(`UPDATE "CoworkerJob" SET "seenAt" = $4::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "seenAt" IS NULL`, who.orgId, who.userId, jobId, now.toISOString())
 }
 

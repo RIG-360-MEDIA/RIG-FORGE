@@ -10,7 +10,7 @@ export type RulePlace = { kind: 'project' | 'folder'; id: string }
 export interface StepPlace { tool: string; args: unknown; projectId: string | null }
 
 /** Every text in the details of a step, however deep. */
-function textsIn(v: unknown): string[] {
+export function textsIn(v: unknown): string[] {
   const out: string[] = []
   const rest: unknown[] = [v]
   while (rest.length > 0) {

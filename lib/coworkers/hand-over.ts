@@ -8,8 +8,10 @@ import type { CoworkerDb, Query } from './db'
 import { DAY_MS } from './keep'
 import { Mates, type MateFailure, type MateInput } from './mates'
 import type { Person } from './passkeys'
+import { rupees } from './money'
 import { nameOf } from './people'
 import { appendRecord } from './record'
+import { copyScheduleFiles, dropLeftFiles } from './schedule-files'
 import { Schedules, type ScheduleFailure, type ScheduleInput } from './schedules'
 import type { StandingRow } from './standing'
 import { extrasOf, type Extras } from './standing-set'
@@ -32,6 +34,7 @@ export function limitsInWords(x: Extras | undefined): string[] {
   return [
     ...(x.onlyIf ? [things[x.onlyIf], ...(x.mode === null || x.mode === 'prepare' ? ['In its first two weeks with you it only writes what it would do.'] : [])] : []), ...(x.mode ? [mode[x.mode]] : []),
     ...(x.doneWhen ? [`It is done when: ${x.doneWhen}`] : []), ...(x.quiet ? [`Not between ${x.quiet.from} and ${x.quiet.to}.`] : []), ...(x.endsOn ? [`Its last day is ${x.endsOn}.`] : []), ...(x.times ? [x.times === 1 ? 'It runs once more.' : `It runs ${x.times} more times.`] : []),
+    ...(x.mostRupees ? [`Each run costs at most ${rupees(x.mostRupees * 1_000_000)}.`] : []), ...(x.mostMinutes ? [`Each run works at most ${x.mostMinutes === 1 ? 'one minute' : `${x.mostMinutes} minutes`}.`] : []),
   ]
 }
 export interface OfferView { id: string; from: string; goal: string; when: string; limits: string[]; coworker: string; ownCoworker: { does: string; instructions: string } | null; project: string | null; needsComputer: boolean; until: Date }
@@ -54,7 +57,10 @@ export async function offer(q: Query, orgId: string, a: { scheduleId: string; to
 }
 
 /** What nobody answered in time is gone. */
-export const endOldOffers = (q: Query, orgId: string, now: Date): Promise<unknown> => q(`UPDATE "CoworkerHandOver" SET "status" = 'over', "job" = NULL, "answeredAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" = 'offered' AND "expiresAt" <= $2::timestamptz`, orgId, now.toISOString())
+export async function endOldOffers(q: Query, orgId: string, now: Date): Promise<void> {
+  await q(`UPDATE "CoworkerHandOver" SET "status" = 'over', "job" = NULL, "answeredAt" = $2::timestamptz WHERE "organizationId" = $1 AND "status" = 'offered' AND "expiresAt" <= $2::timestamptz`, orgId, now.toISOString())
+  await dropLeftFiles(q, orgId)
+}
 
 class Not extends Error { constructor(readonly why: OfferFailure) { super(why) } }
 
@@ -65,10 +71,10 @@ export class HandOvers {
   /** What colleagues who left would like this person to go on with. */
   forMe(who: Person): Promise<OfferView[]> {
     return this.cfg.db.tx(async (q) => {
-      const rows = await q<{ id: string; from: string | null; job: Offered; project: string | null; until: Date }>(
-        `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", h."expiresAt" AS "until"
+      const rows = await q<{ id: string; from: string | null; job: Offered; files: string[] | null; project: string | null; until: Date }>(
+        `SELECT h."id", (SELECT u."name" FROM "User" u WHERE u."id" = h."fromUserId" AND u."organizationId" = $1) AS "from", h."job", (SELECT p."name" FROM "Project" p WHERE p."id" = h."job"->>'projectId' AND p."organizationId" = $1) AS "project", (SELECT array_agg(f."name" ORDER BY lower(f."name")) FROM "CoworkerScheduleFile" f WHERE f."organizationId" = $1 AND f."scheduleId" = h."scheduleId") AS "files", h."expiresAt" AS "until"
          FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."toUserId" = $2 AND h."status" = 'offered' AND h."expiresAt" > $3::timestamptz ORDER BY h."createdAt", h."id"`, who.orgId, who.userId, new Date(this.now()).toISOString())
-      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), limits: limitsInWords(r.job.extras), coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
+      return rows.map((r) => ({ id: r.id, from: r.from ?? 'Someone who left', goal: r.job.goal, when: anyRuleInWords(r.job.rule), limits: [...limitsInWords(r.job.extras), ...(r.files ? [`These files go with every run: ${r.files.join(', ')}.`] : [])], coworker: r.job.mate?.name ?? nameOf(r.job.coworkerId), ownCoworker: r.job.mate ? { does: r.job.mate.does, instructions: r.job.mate.instructions } : null, project: r.project, needsComputer: r.job.needsComputer, until: r.until }))
     })
   }
 
@@ -97,7 +103,7 @@ export class HandOvers {
         const s = job.watch ? await new Watches(same).create(who, { watch: job.watch, state: null, task: job.watch.then === 'job' ? job.goal : '', rule: lookSchema.parse(job.rule), coworkerId, /** A watch always names one. */ modelId: job.modelId ?? '', projectId: job.projectId })
           : await new Schedules(same).create(who, { ...job, rule: anyRuleSchema.parse(job.rule), coworkerId })
         if (!s.ok) throw new Not(s.why)
-        await this.answer(q, who, id, 'accepted', s.id)
+        await this.answer(q, who, id, job.from, 'accepted', s.id)
         return { ok: true as const, scheduleId: s.id }
       })
     } catch (e) {
@@ -108,21 +114,23 @@ export class HandOvers {
 
   async refuse(who: Person, id: string): Promise<{ ok: true } | { ok: false; why: OfferFailure }> {
     try {
-      return await this.cfg.db.tx(async (q) => { await this.open(q, who, id); await this.answer(q, who, id, 'refused', null); return { ok: true as const } })
+      return await this.cfg.db.tx(async (q) => { const { from } = await this.open(q, who, id); await this.answer(q, who, id, from, 'refused', null); return { ok: true as const } })
     } catch (e) {
       if (e instanceof Not) return { ok: false, why: e.why }
       throw e
     }
   }
 
-  private async open(q: Query, who: Person, id: string): Promise<Offered> {
-    const [h] = await q<{ job: Offered }>(`SELECT "job" FROM "CoworkerHandOver" WHERE "organizationId" = $1 AND "toUserId" = $2 AND "id" = $3 AND "status" = 'offered' AND "expiresAt" > $4::timestamptz FOR UPDATE`, who.orgId, who.userId, id, new Date(this.now()).toISOString())
+  private async open(q: Query, who: Person, id: string): Promise<Offered & { from: string }> {
+    const [h] = await q<{ job: Offered; from: string }>(`SELECT "job","scheduleId" AS "from" FROM "CoworkerHandOver" WHERE "organizationId" = $1 AND "toUserId" = $2 AND "id" = $3 AND "status" = 'offered' AND "expiresAt" > $4::timestamptz FOR UPDATE`, who.orgId, who.userId, id, new Date(this.now()).toISOString())
     if (!h) throw new Not('not-found')
-    return h.job
+    return { ...h.job, from: h.from }
   }
-  private async answer(q: Query, who: Person, id: string, status: 'accepted' | 'refused', newId: string | null): Promise<void> {
+  private async answer(q: Query, who: Person, id: string, scheduleId: string, status: 'accepted' | 'refused', newId: string | null): Promise<void> {
     const now = new Date(this.now())
+    if (newId) await copyScheduleFiles(q, who.orgId, scheduleId, { userId: who.userId, scheduleId: newId })
     await q(`UPDATE "CoworkerHandOver" SET "status" = $3, "newId" = $4, "job" = NULL, "answeredAt" = $5::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, status, newId, now.toISOString())
+    await dropLeftFiles(q, who.orgId)
     await appendRecord(q, { orgId: who.orgId, event: `repeat-${status}`, actorId: who.userId, summary: status === 'accepted' ? 'took over a repeating job of someone who left' : 'did not take over a repeating job of someone who left' }, now)
   }
 }

@@ -12,8 +12,8 @@ export const GET = route(async (c) => {
   return { mine: await new Mates({ db: c.db }).list(c.who), groups: GROUPS.filter((g) => !g.tools.every((t) => closed.has(t.split('.')[0]!))).map(({ id, name }) => ({ id, name })) }
 })
 
-const save = z.object({ id: z.string().max(60).nullable(), name: z.string().min(1).max(40), does: z.string().min(1).max(160), instructions: z.string().min(1).max(6000), tools: z.array(z.string().max(20)).max(GROUPS.length) }).strict()
+const save = z.object({ id: z.string().max(60).nullable(), name: z.string().min(1).max(40), does: z.string().min(1).max(160), instructions: z.string().min(1).max(6000), tools: z.array(z.string().max(20)).max(GROUPS.length), /** The version this was changed from. */ seen: z.number().int().optional() }).strict()
 export const POST = route(async (c, b) => {
-  const r = await new Mates({ db: c.db }).save(c.who, b, b.id)
+  const r = await new Mates({ db: c.db }).save(c.who, b, b.id, b.seen ?? null)
   return r.ok ? { id: r.id } : refused(r.why)
 }, save)

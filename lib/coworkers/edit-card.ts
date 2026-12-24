@@ -46,7 +46,7 @@ export function editableIn(tool: string, action: string, args: unknown): string[
 export type EditFailure = 'not-found' | 'not-your-decision' | 'already-answered' | 'expired' | 'content-changed' | 'job-not-active' | 'cannot-be-changed' | 'nothing-changed' | 'empty' | 'too-long'
 export type EditResult = { ok: true; id: string; hash: string } | { ok: false; why: EditFailure }
 
-const ACTIVE = ['planning', 'working', 'waiting']
+const ACTIVE = ['queued', 'planning', 'working', 'waiting']
 const no = (why: EditFailure): EditResult => ({ ok: false, why })
 
 /** `hash`: the fingerprint of what stood on their screen. `changes`: the new words by the name of the detail. */
@@ -72,7 +72,7 @@ export async function editCard(db: CoworkerDb, who: Person, card: { id: string; 
       summary: EDITABLE[`${old.tool}.${old.action}`]!.summary?.(args) ?? old.summary,
     }
     await setStatus(q, old, 'cancelled', 'edited', now)
-    await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#was-' || "id" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, old.id)
+    await q(`UPDATE "CoworkerAction" SET "requestKey" = "requestKey" || '#was-' || "id", "asideTold" = CASE WHEN "asideAt" IS NOT NULL THEN "finishedAt" END WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, old.id)
     await putInstead(q, old, next)
     const typed = edited.map((k) => added(String((old.args as Args)[k]), String(args[k]))).join('\n')
     await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "updatedAt" = $4::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, job.id, labelRank(labelOfTyped(typed)), now.toISOString())
@@ -116,8 +116,8 @@ async function putInstead(q: Query, old: ActionRow, next: { id: string; args: Ar
   const notes = notesFor(old, next.args, next.edited)
   const text = JSON.stringify(next.args)
   const rows = await q(
-    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","fit","fitWhy","nowhere","asked","sameAs","toWhom","stepsLeft","notes","edited","insteadOf")
-     SELECT $3,"organizationId","jobId",$4,"tool","action","risk",$5::jsonb,$6,$7,'waiting',$8,"needsStepUp","seniorUserId","expiresAt","createdAt","fit","fitWhy",$9::text[],"asked",$10,"toWhom","stepsLeft",$11::jsonb,$12::text[],"id" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2 RETURNING "id"`,
+    `INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","reason","needsStepUp","seniorUserId","expiresAt","createdAt","fit","fitWhy","nowhere","asked","sameAs","toWhom","stepsLeft","notes","edited","insteadOf","asideAt")
+     SELECT $3,"organizationId","jobId",$4,"tool","action","risk",$5::jsonb,$6,$7,'waiting',$8,"needsStepUp","seniorUserId","expiresAt","createdAt","fit","fitWhy",$9::text[],"asked",$10,"toWhom","stepsLeft",$11::jsonb,$12::text[],"id","asideAt" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2 RETURNING "id"`,
     old.organizationId, old.id, next.id, old.requestKey, text, next.hash, next.summary, old.reason, (old.nowhere ?? []).filter((v) => text.includes(v)), sameHash(old.tool, old.action, next.args), notes.length > 0 ? JSON.stringify(notes) : null, next.edited,
   )
   if (rows.length !== 1) throw new Error('the changed request was not stored')

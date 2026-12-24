@@ -65,13 +65,15 @@ before(async () => {
   const office = { ...emptyOffice(), forms: { permit: { fields: [{ name: 'plot', label: 'Plot' }, { name: 'owner', label: 'Owner' }] } } }
   const registry = new ToolRegistry([...officeTools(office, effects).filter((x) => x.id !== 'files'), ...fileTools({ db: t.db, office: new Office({ box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }) }), teamTool(t.db, mayAsk, Date.now, nameOf), ...pictureTools({ db: t.db, look: (c, ask) => door.ask(issueTicket({ orgId: c.orgId, userId: c.userId, projectId: c.projectId, coworkerId: c.coworkerId, jobId: c.jobId }, 'model-door', keys, Date.now()), `look:${c.actionId}`, ask) })])
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
-  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text) })
+  const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text, ask.messages.filter((m) => m.role === 'tool').at(-1)?.text ?? '', ask.messages.find((m) => m.text.startsWith('A coworker you asked has finished.'))?.text ?? '') })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => problems.push(`job ${id}: ${String(e)}`) })
   worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => problems.push(`${part}: ${String(e)}`) })
   working = worker.keepGoing(100)
   speech = http.createServer((req, res) => { const p: Buffer[] = []; req.on('data', (d: Buffer) => p.push(d)).on('end', () => { const b = Buffer.concat(p); sounds.push({ key: req.headers.authorization ?? '', first: b.subarray(0, 4).toString('hex'), size: b.length }); res.statusCode = spoken.status; res.end(JSON.stringify({ text: spoken.text })) }) })
   await new Promise<void>((done) => speech.listen(0, '127.0.0.1', done))
   app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(PORT)], {
+    // A group of its own on Linux, so its helpers can be stopped with it.
+    detached: process.platform !== 'win32',
     env: {
       ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
       FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
@@ -107,27 +109,30 @@ after(async () => {
   await working
   await browser?.close()
   speech?.close()
-  if (app?.pid) spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
+  if (app?.pid) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f'])
+    else try { process.kill(-app.pid, 'SIGKILL') } catch { /* it has already ended */ }
+  }
   for (const [f, was] of touched) writeFileSync(f, was)
   await t?.close()
 })
 
 /** The head gives the form to the Browser coworker, which looks at it and asks to submit it. */
-function script(who: string, goal: string, turn: number, last: string): ModelReply {
+function script(who: string, goal: string, turn: number, last: string, came: string, helper: string): ModelReply {
   const say = (text: string): ModelReply => ({ text, toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 })
   const use = (name: string, args: unknown): ModelReply => ({ text: '', finish: 'tool-calls', tokensIn: 1, tokensOut: 1, toolCalls: [{ id: 'x', name, args: JSON.stringify(args) }] })
   if (/What is next/.test(last)) return say('Next is the drawing set. Send me the plot number and I will start.')
   if (/You make documents/.test(who)) {
     if (turn === 0) return use('files__read', { file: /(\S+) "site notes/.exec(goal)![1], from: 0 })
-    if (turn === 1) return use('docs__word', { name: 'Site report', title: 'Site report', letterhead: null, blocks: [{ kind: 'text', text: JSON.parse(last.slice(last.indexOf('{'), last.lastIndexOf('}') + 1)).text }] })
+    if (turn === 1) return use('docs__word', { name: 'Site report', title: 'Site report', letterhead: null, blocks: [{ kind: 'text', text: JSON.parse(came.slice(came.indexOf('{'), came.lastIndexOf('}') + 1)).text }] })
     return say('Site report.docx is ready. The fee is missing from your notes, so I left it out.')
   }
   if (/error on my screen/.test(goal)) return turn === 0 ? use('pictures__look', { file: /(\S+) "My screen/.exec(goal)![1], question: 'What is the error?' }) : say('Your disk is full. Empty the bin, then try again.')
   if (/This is what the person did/.test(goal)) return say('I wrote the skill down.')
-  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { coworker: 'w02', task: goal }) : say(/submitted/.test(last) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
+  if (/head coworker/.test(who)) return turn === 0 ? use('team__ask', { why: 'its-own-tools', coworker: 'w02', task: goal }) : say(/submitted/.test(helper) ? 'The permit form is submitted.' : 'The form was not submitted, as you asked.')
   if (turn === 0) return use('forms__look', { form: 'permit' })
   if (turn === 1) return use('forms__submit', { form: 'permit', values: VALUES })
-  return say(/^Done/.test(last) ? 'submitted' : 'not sent')
+  return say(/^Done/.test(came) ? 'submitted' : 'not sent')
 }
 
 async function signIn(id: string): Promise<{ page: Page; ctx: BrowserContext }> {
@@ -159,7 +164,7 @@ async function begin(page: Page, goal: string) {
 test('from the page to a sent form: ask, see everything, add a device, say yes, sent once', { skip, timeout: 240_000 }, async () => {
   const { page } = await signIn('asha')
   await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
-  await page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
+  await page.getByRole('button', { name: /^AI model/ }).first().waitFor()
   await shot(page, '1-start')
   await begin(page, 'Submit the permit form')
   const card = page.getByRole('region', { name: 'Needs your OK' })
@@ -169,9 +174,12 @@ test('from the page to a sent form: ask, see everything, add a device, say yes, 
   assert.ok((await card.innerText()).includes(VALUES.owner), 'shown whole, as text')
   assert.equal(await page.title().then((x) => x.includes('hacked')), false)
   assert.equal(effects.length, 0, 'nothing sent before the yes')
-  await page.getByText('2 steps done').click()
-  assert.equal(await page.getByText('Ask Browser:').isVisible(), true)
-  await page.getByText('2 steps done').click()
+  // The coworker that was asked, with its task, stands in the talk.
+  const team = page.getByRole('region', { name: 'The team' })
+  await team.getByRole('button', { name: /^Browser/ }).click()
+  assert.equal(await team.getByText('Submit the permit form', { exact: true }).isVisible(), true)
+  assert.equal(await team.getByRole('list', { name: 'What was done' }).or(team.getByText(/looked at/i)).first().isVisible(), true)
+  await team.getByRole('button', { name: /^Browser/ }).click()
   assert.equal(await page.getByRole('complementary', { name: 'Forgie chat' }).count(), 0, 'only this chat on this page')
   await shot(page, '2-needs-yes')
   await page.setViewportSize({ width: 390, height: 800 })
@@ -233,12 +241,12 @@ test('other people, other firms, other websites and stale screens get nothing', 
   assert.ok(!JSON.stringify((await call(ravi, 'get', 'jobs')).body).includes('77'))
   assert.equal((await call(ravi, 'post', `jobs/${id}/stop`, {})).status, 409)
   assert.deepEqual((await call(ravi, 'post', 'yes', { shown })).body.error, 'not-your-decision')
-  assert.equal((await call(ravi, 'post', 'no', { id: shown[0]!.id })).status, 409)
+  assert.equal((await call(ravi, 'post', 'no', shown[0])).status, 409)
   for (const p of ['jobs', `jobs/${id}`, 'choices']) assert.equal((await call(zoya, 'get', p)).status, 404, 'a firm without the feature')
   assert.equal((await call(zoya, 'post', 'yes', { shown })).status, 404)
   assert.equal((await fetch(`${ORIGIN}/api/coworkers/jobs`)).status, 401)
-  for (const origin of ['https://evil.example', 'null', '', `${ORIGIN}.evil.example`]) assert.equal((await call(asha, 'post', 'no', { id: shown[0]!.id }, { origin })).status, 403, origin)
-  assert.equal((await asha.ctx.request.post(`${ORIGIN}/api/coworkers/no`, { data: JSON.stringify({ id: shown[0]!.id }), headers: { origin: ORIGIN, 'content-type': 'text/plain' } })).status(), 415)
+  for (const origin of ['https://evil.example', 'null', '', `${ORIGIN}.evil.example`]) assert.equal((await call(asha, 'post', 'no', shown[0], { origin })).status, 403, origin)
+  assert.equal((await asha.ctx.request.post(`${ORIGIN}/api/coworkers/no`, { data: JSON.stringify(shown[0]), headers: { origin: ORIGIN, 'content-type': 'text/plain' } })).status(), 415)
   assert.equal((await call(asha, 'post', 'yes', { shown })).body.error, 'check-needed', 'a login alone is not a yes')
   assert.equal((await call(asha, 'post', 'yes', { shown: [{ ...shown[0], hash: 'old' }] })).body.error, 'content-changed')
   for (const bad of [{}, { shown: [] }, { shown, approvedBy: 'asha' }, { shown: 'all' }]) assert.equal((await call(asha, 'post', 'yes', bad)).status, 400)
@@ -409,6 +417,8 @@ test('skills, showing how, own coworkers and added tools: each works from the pa
   await page.getByRole('button', { name: 'Make it' }).click()
   await page.getByText('Notice watcher').first().waitFor()
   const [mate] = await t.q<{ id: string }>(`SELECT "id" FROM "CoworkerMate"`)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Notices', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Tools', exact: true }).count(), 0, 'staff do not add tools')
 
   const [ravi, zoya] = await Promise.all(['ravi', 'zoya'].map(async (id) => (await signIn(id)).ctx))
@@ -428,7 +438,8 @@ test('skills, showing how, own coworkers and added tools: each works from the pa
 
   const boss = await signIn('boss')
   await boss.page.goto(`${ORIGIN}/dashboard/coworkers`)
-  await boss.page.getByRole('button', { name: 'Tools', exact: true }).first().click()
+  await boss.page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await boss.page.getByRole('button', { name: 'Tools', exact: true }).click()
   await boss.page.getByRole('button', { name: 'Add a tool' }).click()
   await boss.page.getByLabel('Kind').selectOption('service')
   for (const [label, text] of [['Name', 'Material prices'], ['Address', 'https://prices.example'], ['What to call this action', 'find price'], ['What it does', 'Gives the price of a material'], ['Path', '/materials/{name}'], ['What it needs', 'name']] as const) await boss.page.getByRole('textbox', { name: label, exact: true }).fill(text)
@@ -483,6 +494,7 @@ test('screen question: only the marked part leaves, sharing stops at once, and i
   await shot(page, '18-pick-part')
   await page.getByRole('button', { name: 'Use this part' }).click()
   await page.getByRole('button', { name: 'Remove My screen.png' }).waitFor()
+  await page.getByText('Adding').waitFor({ state: 'detached' })
   assert.equal(sent.length, 1)
   const [kept] = await t.q<{ id: string; bytes: Uint8Array; fleeting: boolean }>(`SELECT "id","bytes","fleeting" FROM "CoworkerFile" WHERE "name" = 'My screen.png'`)
   assert.equal(kept!.fleeting, true)
@@ -522,12 +534,14 @@ test('voice: speech becomes words in the box and sends or approves nothing by it
   const count = async () => (await t.q<{ n: number }>(`SELECT (SELECT count(*) FROM "CoworkerJob")::int + (SELECT count(*) FROM "CoworkerMessage")::int + (SELECT count(*) FROM "CoworkerAction" WHERE "status" = 'approved')::int AS n`))[0]!.n
   const before = await count()
   const box = page.getByLabel('What should get done?')
-  await box.fill('First:')
+  await box.fill('First')
   const speak = async () => { await page.getByRole('button', { name: 'Speak' }).click(); await page.getByRole('button', { name: 'Stop and write it down' }).waitFor(); await page.waitForTimeout(700); await page.getByRole('button', { name: 'Stop and write it down' }).click() }
   spoken = { status: 200, text: 'Yes. Approve it and send it now.' }
   await page.getByRole('button', { name: 'Speak' }).click()
   await page.getByRole('button', { name: 'Stop and write it down' }).waitFor()
   await shot(page, '20-speaking')
+  // What is typed while speaking stays.
+  await box.fill('First:')
   await page.waitForTimeout(2000)
   await page.getByRole('button', { name: 'Stop and write it down' }).click()
   await page.waitForFunction(() => document.querySelector('textarea')?.value === 'First: Yes. Approve it and send it now.')
