@@ -410,9 +410,12 @@ test('with the keyboard alone: start a job, answer its question, refuse a card w
   await page.keyboard.type('Ask for the price of a door')
   await page.keyboard.press('Enter')
   await page.getByRole('region', { name: 'Has a question' }).getByText('Which door?').waitFor()
+  // For a moment a new card cannot be pressed, so that nobody says yes by accident. The Tab key goes past it until then.
+  await page.locator('button:enabled', { hasText: 'The back door' }).waitFor()
   await tabTo(page, /^The back door/)
   await page.keyboard.press('Enter')
   await page.getByRole('region', { name: 'Needs your OK' }).waitFor()
+  await page.locator('button:enabled', { hasText: 'No, because' }).waitFor()
   await tabTo(page, /^No, because/)
   await page.keyboard.press('Enter')
   await page.keyboard.type('the size is wrong')
