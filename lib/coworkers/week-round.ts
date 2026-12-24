@@ -83,7 +83,7 @@ const TIPS: ReadonlyArray<{ key: string; table: string; text: string; link: stri
   { key: 'tip:repeat', table: 'CoworkerSchedule', text: 'You have no repeating job yet. A coworker can do something every week by itself.', link: `${PLACE}?watch=1` },
   { key: 'tip:remind', table: 'CoworkerReminder', text: 'You have not used reminders yet. Say "remind me on Friday" to a coworker.', link: `${PLACE}?reminders=1` },
   { key: 'tip:await', table: 'CoworkerReplyWait', text: 'Forge can tell you when somebody answers an email. Say "tell me when Ravi answers".', link: `${PLACE}?awaited=1` },
-  { key: 'tip:book', table: 'CoworkerBook', text: 'Coworkers can learn a document, such as a CAD standard, and use its rules in every job.', link: `${PLACE}?document=1` },
+  { key: 'tip:book', table: 'CoworkerBook', text: 'Coworkers can learn a document and use its rules in every job: your CAD standard, or a contract.', link: `${PLACE}?document=1` },
 ]
 async function tip(q: Query, who: Person, said: readonly string[]): Promise<WeekLine[]> {
   for (const t of TIPS) {
