@@ -144,6 +144,9 @@ test('a turn left out because an old card waits rings once, says which run, and 
   const [b, ...more] = await bells()
   assert.deepEqual([more.length, b!.userId, b!.title, b!.linkTo], [0, 'asha', 'A repeating job is waiting for you', `/dashboard/coworkers?job=${one}`])
   assert.match(b!.body, /रोज़ की सूची भरो.*still waits for your answer.*no new run starts/)
+  await r.t.q(`UPDATE "Notification" SET "read" = true`)
+  assert.equal(await due(id), null)
+  assert.equal((await bells()).length, 1, 'they have read it: the next turn left out does not ring again')
   await status(one, 'done')
   const two = (await due(id))!
   await status(two, 'waiting', 'approval')
