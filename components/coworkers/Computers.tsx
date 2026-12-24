@@ -6,12 +6,17 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, type Computers as Data } from './api'
 import css from './coworkers.module.css'
 
+type One = Data['computers'][number]
+/** What stands in the way there, if anything does. */
+export const stateOf = (c: Pick<One, 'online' | 'state' | 'kind'>): string => (!c.online ? (c.kind === 'chrome' ? 'not open' : 'off or not connected') : { open: 'connected', locked: 'the screen is locked', permission: 'Windows is asking something there', paused: 'you paused it there' }[c.state])
+
 /** The person's own Chrome: whether a coworker can reach it now, a code to connect one, and Remove. */
 export default function Computers() {
   const [data, setData] = useState<Data | null>(null)
   const [open, setOpen] = useState(false)
   const [code, setCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [rename, setRename] = useState<{ id: string; name: string } | null>(null)
   const load = useCallback(() => api<Data>('computers').then(setData, () => {}), [])
   useEffect(() => {
     void load()
@@ -32,15 +37,18 @@ export default function Computers() {
     <div className="border-t border-[color:var(--line)] p-3">
       <button type="button" className={css.row} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Monitor size={18} aria-hidden="true" />
-        <span className="flex-1 text-sm">Your Chrome</span>
+        <span className="flex-1 text-sm">{data.computers.some((c) => c.kind === 'windows') ? 'Your computers' : 'Your Chrome'}</span>
         <span className="text-[13px] text-[color:var(--soft)]">{online > 0 ? 'Connected' : count > 0 ? 'Not open' : 'Connect'}</span>
       </button>
       {open && (
         <div className="flex flex-col gap-3 px-2.5 pb-1 pt-2 text-sm">
           {data.computers.map((c) => (
-            <div key={c.id} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate">{c.name}<span className="text-[color:var(--soft)]"> · {c.online ? 'connected' : 'not open'}</span></span>
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+              {rename?.id === c.id
+                ? <form className="flex min-w-0 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); void act(() => api('computers/rename', rename)).then(() => setRename(null)) }}><input autoFocus required maxLength={60} aria-label={`New name of ${c.name}`} className={css.field} value={rename.name} onChange={(e) => setRename({ id: c.id, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Escape') setRename(null) }} /><button type="submit" className={css.pill}>Save</button></form>
+                : <button type="button" className="min-w-0 flex-1 text-left" title="Give it another name" onClick={() => setRename({ id: c.id, name: c.name })}><span className="block truncate">{c.name}</span><span className="block text-[13px] text-[color:var(--soft)]">{stateOf(c)}</span></button>}
               <button type="button" className={css.pill} onClick={() => void act(() => api('computers/remove', { id: c.id }))}>Remove</button>
+              {c.old && <p className="w-full text-[13px]">Update Forge Helper on this PC.</p>}
             </div>
           ))}
           {code

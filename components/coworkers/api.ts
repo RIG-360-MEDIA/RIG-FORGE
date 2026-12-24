@@ -43,7 +43,7 @@ export interface Choices {
   welcome: Welcome | null
 }
 
-export interface Computers { canConnect: boolean; computers: Array<{ id: string; name: string; online: boolean }> }
+export interface Computers { canConnect: boolean; computers: Array<{ id: string; kind: 'chrome' | 'windows'; name: string; online: boolean; state: 'open' | 'locked' | 'permission' | 'paused'; /** Forge Helper there must be updated. */ old: boolean }> }
 
 export class ApiError extends Error {
   constructor(readonly why: string, readonly status: number) {

@@ -10,15 +10,16 @@ import css from './coworkers.module.css'
 import { keepDraft, readDraft } from './drafts'
 import { Waiting } from './FileCard'
 import Mic from './Mic'
+import { isSound, sendRecording, SOUNDS } from './Recordings'
 import ScreenPick, { takePicture } from './ScreenPick'
 
-interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; /** False while something must be settled first, such as what it costs. */ hold?: boolean; children?: ReactNode | ((typed: { text: string; files: boolean }) => ReactNode) }
+interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; /** False while something must be settled first, such as what it costs. */ hold?: boolean; /** A long recording was sent to be written down. */ onRecording?: () => void; /** A file that is here already, to go with the next message. */ given?: { id: string; name: string } | null; children?: ReactNode | ((typed: { text: string; files: boolean }) => ReactNode) }
 interface Added { key: number; name: string; size: number; id: string | null; problem: string | null }
 const MAX_FILES = 10
 const TYPES = '.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.xml,.png,.jpg,.jpeg'
 
 /** One line that grows. Enter sends; Shift and Enter starts a new line. Words and files stay if sending fails. */
-export default function Composer({ label, hint, max, disabled = false, canHear = false, onSend, start = null, me = null, talk, canAsk = false, hold = false, children }: ComposerProps) {
+export default function Composer({ label, hint, max, disabled = false, canHear = false, onSend, start = null, me = null, talk, canAsk = false, hold = false, onRecording, given = null, children }: ComposerProps) {
   const [text, setWords] = useState('')
   const [asks, setAsks] = useState(false)
   const [files, setFiles] = useState<Added[]>([])
@@ -37,6 +38,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   const setText = (t: string) => { setWords(t); keepDraft(me, talk, t) }
   useEffect(() => { const had = readDraft(me, talk); if (had) setWords((now) => now || had) }, [me, talk])
   useEffect(() => { if (!canAsk) setAsks(false) }, [canAsk])
+  useEffect(() => { if (given) setFiles((all) => (all.some((f) => f.id === given.id) ? all : [...all, { key: next.current++, name: given.name, size: 0, id: given.id, problem: null }])) }, [given])
   useEffect(() => {
     if (!start) return
     setWords(start.text)
@@ -52,7 +54,13 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   const loading = files.some((f) => f.id === null && f.problem === null)
   const can = !busy && !disabled && !hold && !loading && (text.trim() !== '' || ready.length > 0)
   const add = async (list: readonly File[], forget = false) => {
-    for (const f of list.slice(0, Math.max(0, MAX_FILES - files.length))) {
+    const sounds = onRecording ? list.filter((f) => isSound(f.name)) : []
+    if (sounds.length > 0) {
+      setProblem(null)
+      for (const f of sounds) await sendRecording(f).catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'Did not work.'))
+      onRecording?.()
+    }
+    for (const f of list.filter((x) => !sounds.includes(x)).slice(0, Math.max(0, MAX_FILES - files.length))) {
       const key = next.current++
       setFiles((all) => [...all, { key, name: f.name, size: f.size, id: null, problem: null }])
       const got = await sendFile(f, forget).catch((e: unknown) => ({ problem: e instanceof Error ? e.message : 'Did not work.' }))
@@ -76,7 +84,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
           {files.map((f) => <Waiting key={f.key} name={f.name} size={f.size} note={f.problem ?? (f.id ? undefined : 'Adding')} onRemove={() => setFiles((all) => all.filter((x) => x.key !== f.key))} />)}
         </div>
       )}
-      <input ref={picker} type="file" multiple hidden accept={TYPES} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = '' }} />
+      <input ref={picker} type="file" multiple hidden accept={onRecording ? `${TYPES},${SOUNDS}` : TYPES} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = '' }} />
       <button type="button" className={css.bare} aria-label="Attach files" title="Attach files" disabled={files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Plus size={19} aria-hidden="true" /></button>
       {canShow && <button type="button" className={cn(css.bare, css.tool)} aria-label="Show a part of my screen" title="Show a part of my screen" disabled={files.length >= MAX_FILES} onClick={() => { setProblem(null); void takePicture().then(setShot, (e: Error) => setProblem(e.message)) }}><ScreenShare size={18} aria-hidden="true" /></button>}
       <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} maxLength={max} value={text} onChange={(e) => setText(e.target.value)}

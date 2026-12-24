@@ -8,6 +8,7 @@ import { api, type Choices } from './api'
 import { useAct } from './bits'
 import css from './coworkers.module.css'
 import { QuietOffers } from './Offers'
+import MailNotes from './MailNotes'
 import { canNote, setNote, wantsNote } from './deskNote'
 
 const WAYS: Array<[Choices['notices'], string, string]> = [
@@ -41,6 +42,7 @@ export default function Notices({ choices, onChanged }: { choices: Choices; onCh
         </label>
       )}
       {refused && <p role="alert" className="mt-2 text-sm text-[color:var(--bad)]">Your browser does not allow notes from Forge. Allow them beside the address, then try again.</p>}
+      <MailNotes />
       <QuietOffers />
     </>
   )

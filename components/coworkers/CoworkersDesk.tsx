@@ -18,6 +18,7 @@ import Limits from './Limits'
 import { NOTHING, openedBy, type Opened } from './links'
 import MateForm from './MateForm'
 import NeedsYou from './NeedsYou'
+import Recordings, { MEETING } from './Recordings'
 import Offers from './Offers'
 import { ModelChange, StandsStill } from './ModelPick'
 import { JobOptions, WhenStuck, type Options } from './NewJob'
@@ -94,6 +95,9 @@ export default function CoworkersDesk() {
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
   const [boards, setBoards] = useState(0)
+  /** Counts what was sent to be written down, so its line shows at once. */
+  const [spoken, setSpoken] = useState(0)
+  const [given, setGiven] = useState<{ id: string; name: string } | null>(null)
   const latest = useRef(0)
   const quickUntil = useRef(0)
 
@@ -223,7 +227,8 @@ export default function CoworkersDesk() {
             <>
               {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}
               {skill && <SkillBlanks blanks={skill.blanks} values={blanks} onChange={setBlanks} />}
-              <Composer key="new" label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={hold || (skill?.blanks ?? []).some((b) => !blanks[b]?.trim())} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
+              {choices?.canHear && <Recordings again={spoken} onUse={(f) => { setGiven(f); setIdea({ text: MEETING }) }} />}
+              <Composer key="new" given={given} onRecording={choices?.canHear ? () => setSpoken((n) => n + 1) : undefined} label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={hold || (skill?.blanks ?? []).some((b) => !blanks[b]?.trim())} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
                 {(typed) => choices && who && <JobOptions choices={choices} value={options} coworkerId={who.id} typed={typed} skillId={skill?.id} onHold={setHold} onChange={setOptions} />}
               </Composer>
               <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.{choices && <WhenStuck choices={choices} value={options} onChange={setOptions} />}</p>
