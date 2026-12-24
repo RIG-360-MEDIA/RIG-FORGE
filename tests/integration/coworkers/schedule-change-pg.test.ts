@@ -98,11 +98,21 @@ test('words nobody said, another hour, the job’s own task, nothing new, somebo
     ["Don't stop the tender job", 'end', { schedule: mine, said: ["Don't stop the tender job"] }, /do not ask for its end/, {}],
     ['Read this', 'end', { schedule: mine, said: ['Stop the tender job'] }, /the-person-did-not-write/, {}],
   ] as const) {
-    const { step } = await talk(words, action, args, o)
+    // No card at all: the person is never asked about something that cannot be right.
+    const { step } = await talk(words, action, args, { ...o, yes: false })
     assert.equal(step.status, 'failed', words)
     assert.match(step.reason!, why, words)
   }
   assert.deepEqual([(await get(id)).when, (await get(id)).status, (await get(theirs.id, 'ravi')).when], ['Every day at 8 am', 'on', 'Every day at 8 am'])
+})
+
+test('a helper of a coworker may neither change nor end one: it never read the person’s words', { skip }, async () => {
+  const id = await make()
+  for (const [j, parent] of [['lead', null], ['help', 'lead']]) await r.t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","modelId","status","parentJobId","createdAt","updatedAt","deadlineAt") VALUES ($1,'firm-a','asha','w01','Stop the tender job','qwen','planning',$2,now(),now(),now() + interval '1 day')`, j, parent)
+  const actions = ownTools({ notes: new Notes({ db: r.t.db }), schedules: sch(), skills: new Skills({ db: r.t.db }), mates: new Mates({ db: r.t.db }), db: r.t.db }).find((x) => x.id === 'schedules')!.actions
+  const c = { orgId: 'firm-a', userId: 'asha', jobId: 'help', coworkerId: 'w01', projectId: null, now: new Date(NOW) }
+  const said = ['Stop the tender job']
+  for (const [name, more] of [['change', { rule: { every: 'day', time: '09:00' } }], ['end', {}]] as const) assert.match((await actions[name]!.before!({ schedule: { id, goal: GOAL }, said, ...more } as never, c as never)).stop!, /only the coworker that leads the job/, name)
 })
 
 test('one that has ended, and a watched page, are not changed by a coworker', { skip }, async () => {
