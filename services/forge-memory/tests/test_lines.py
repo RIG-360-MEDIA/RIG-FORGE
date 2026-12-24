@@ -111,3 +111,12 @@ def test_a_table_that_would_lose_a_figure_stays_as_it_was():
     whole = Whole((part,), [["Plot", "Front"]], [], ())
     assert 1 in _parts(whole, [["Plot", "Front"]], [["100", "2.50"], ["200", "3"]], "", False)
     assert _parts(whole, [["Plot", "Front"]], [["100", "2.50"], ["200", "4"]], "", False) == {}
+
+
+def test_the_words_above_a_table_from_the_start_of_a_sentence_and_not_twice():
+    from forge_memory.search.find import last_lines
+
+    long = "An older sentence that is not wanted here at all. " * 12 + "To build two more floors with TDR, keep the setbacks given below:"
+    got = last_lines(long, "Rule 167")
+    assert got.endswith("keep the setbacks given below:") and got.startswith("An older sentence") and len(got) <= 420
+    assert last_lines("Table 5\nParking in shops, as given below:", "Chapter 3 > Table 5") == "Parking in shops, as given below:"

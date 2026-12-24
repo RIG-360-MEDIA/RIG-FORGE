@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
 pytest.importorskip("rapidfuzz")
 
-from forge_memory.answer.engine import Answerer, Place
+from forge_memory.answer.engine import Answerer, Place, _source_text
 from forge_memory.read.ask import NoAnswer
 from forge_memory.search.found import Draft, Found, Hit
 
@@ -372,6 +373,16 @@ def test_a_table_for_bought_rights_never_stands_for_the_general_one():
     assert got.parts[0].text == "The open space is 10 m." and any("TDR" in line for line in got.warnings)
     got = reply(StandFinder([bought, general]), StandModel(eight), "How much open space around a building 45 m high with TDR floors?")
     assert [part.text for part in got.parts] == ["The setback is 8 m."] and not any("special case" in line for line in got.warnings)
+
+
+def test_the_sentence_above_a_table_is_told_and_says_what_the_table_is_for():
+    row = "| Up to 18 | {} |"
+    bought = replace(hit(1, "| Road (m) | Front setback (m) |\n|---|---|\n" + row.format("1.50"), kind="table"), lead="Two more floors with TDR, keeping the setbacks given below:")
+    general = hit(2, "| Road (m) | Front setback (m) |\n|---|---|\n" + row.format("3.0"), kind="table")
+    model = StandModel(says("The front setback is 1.50 m.", "Up to 18 | 1.50"), says("The front setback is 3.0 m.", "Up to 18 | 3.0"))
+    got = reply(StandFinder([bought, general]), model, "Front setback on a 10 m road?")
+    assert got.parts[0].text == "The front setback is 3.0 m."
+    assert "keeping the setbacks given below" in _source_text(1, bought, {})
 
 
 @pytest.mark.parametrize("question, told, language", [("we want to put up a small nursing home in AP, what is the minimum plot size?", "hinglish", "en"), ("AP me kitna setback chhodna padega?", "en", "hinglish"),

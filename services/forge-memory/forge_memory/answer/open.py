@@ -15,6 +15,7 @@ from ..index.run import open_store
 from ..read.ask import Model
 from ..search.find import Finder, Sorter
 from ..search.office import OfficeFinder, Person
+from ..search.pictures import BUILD, Eyes, PictureFinder
 from ..search.shelf import Shelf
 from .agent import Agent, Limits
 from .engine import Answerer, OfficeLook, Place, Reply
@@ -75,16 +76,22 @@ class Desk:
 class FirmDesk:
     """One worker's open connections to one firm's own files. The search model is shared with the library's desk."""
 
-    def __init__(self, database: str, build: str, embedder: OwnEmbedder, *, settings: Settings | None = None) -> None:
+    def __init__(self, database: str, build: str, embedder: OwnEmbedder, *, settings: Settings | None = None, eyes: Eyes | None = None) -> None:
+        """eyes: finds pictures by what they show, when somebody has looked at this firm's pictures (office/see.py)."""
         self.settings, self.database = settings or Settings.from_env(), database
         self.chat = login(self.settings, database, "chat", autocommit=True)
         self.app = login(self.settings, database, "app", autocommit=True)
         with login(self.settings, database, "worker", autocommit=True) as worker:
             self.store = open_store(worker, database, build)
+            shown = open_store(worker, database, BUILD) if eyes else None
             chosen = worker.execute("SELECT search_model FROM index_build WHERE name = %s", (build,)).fetchone()
         if chosen is None or chosen[0] != embedder.name:
             raise ValueError(f"build {build} of {database} was not made with the search model {embedder.name}")
         self.finder = OfficeFinder(self.chat, self.store, embedder)
+        self.pictures = None
+        if shown is not None and shown.client.collection_exists(shown.collection):
+            shown.check_home()
+            self.pictures = PictureFinder(self.chat, shown, eyes)
 
     def person(self, names: Sequence[str]) -> Person:
         return Person(self.app.execute("SELECT make_pass(%s, %s)", (list(names), PASS_MINUTES)).fetchone()[0], tuple(names))

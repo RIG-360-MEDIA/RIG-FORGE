@@ -91,6 +91,11 @@ def create_page(caller: Caller, groups: Sequence[str] = (), entry: str = "") -> 
             return JSONResponse(got.json(), headers={"Cache-Control": "no-store"})
         return Response(got.content, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
+    @app.get("/picture/{number}")
+    def small(number: int) -> Response:
+        got = caller.send("/v1/picture", {"readers": readers, "picture": number})
+        return Response(got.content, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+
     return app
 
 

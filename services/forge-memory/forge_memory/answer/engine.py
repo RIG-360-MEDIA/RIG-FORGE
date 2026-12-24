@@ -150,7 +150,7 @@ def _source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOUR
     if hit.origin != "law":
         about = [f"[{n}] OFFICE FILE: {hit.paper}", *([f"project {hit.project}"] if hit.project else []), f"page {hit.page}",
                  *([f"dated {hit.dated}"] if hit.dated else []), *([hit.state] if hit.state not in ("", "not checked") else [])]
-        return ", ".join(about) + f"\n{hit.heading}\n{body}".replace("====", "= = = =")
+        return ", ".join(about) + f"\n{hit.above}\n{body}".replace("====", "= = = =")
     top = [f"[{n}] {hit.paper}", *([f"rule of {hit.of_place}"] if hit.of_place else []), f"page {hit.page}"]
     if hit.dated:
         top.append(f"dated {hit.dated}")
@@ -160,7 +160,7 @@ def _source_text(n: int, hit: Hit, facts: dict[str, float], room: int = PER_SOUR
         top.append(f"counts only in {hit.only_in}")
     if hit.not_in:
         top.append(f"does not count in {hit.not_in}")
-    return ", ".join(top) + f"\n{hit.heading}\n{body}".replace("====", "= = = =")
+    return ", ".join(top) + f"\n{hit.above}\n{body}".replace("====", "= = = =")
 
 
 def _all_sources(hits: Sequence[Hit], facts: dict[str, float], about: str = "") -> str:

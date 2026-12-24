@@ -42,10 +42,10 @@ BOUGHT = re.compile(r"\bTDRs?\b|\btransfer(?:able|red|ring)?\s+(?:of\s+)?develop
 
 
 def bought_rights(part: Part, question: str) -> str:
-    """A table made for floors that are built with bought rights (TDR) looks just like the general one: only the title of a column says it. Code sees that every time."""
+    """A table made for floors that are built with bought rights (TDR) looks just like the general one: only the title of a column or the sentence above it says so. Code sees that every time."""
     if part.source.origin != "law" or BOUGHT.search(question) or "|" not in part.words:
         return ""
-    found = BOUGHT.search(table_top(part.source.body))
+    found = BOUGHT.search(f"{part.source.lead}\n{table_top(part.source.body)}")
     return f"floors built with {found[0]}" if found else ""
 
 
@@ -55,7 +55,7 @@ def _passage(part: Part) -> str:
     lines = around(part.words, source.body)
     top = table_top(source.body)
     top = "" if any(line.removeprefix(">> ") in top for line in lines.split("\n")) else top if ">> |" in lines else ""
-    return "\n".join(line for line in (", ".join(about), source.heading, top, lines) if line).replace("====", "= = = =")
+    return "\n".join(line for line in (", ".join(about), source.above, top, lines) if line).replace("====", "= = = =")
 
 
 def proven(model: Model, parts: Sequence[Part], question: str) -> list[Part]:

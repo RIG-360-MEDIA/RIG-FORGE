@@ -24,6 +24,10 @@
   .proof button { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; cursor:pointer }
   .proof button:hover, .proof button:focus-visible { border-color:var(--mark); outline:none }
   .proof small { display:block; color:var(--mark); font-weight:600 } .proof q { color:var(--soft); font-size:14px; quotes:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+  .pictures { margin-top:14px; display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px }
+  .pictures button { padding:0; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; cursor:pointer }
+  .pictures button:hover, .pictures button:focus-visible { border-color:var(--mark); outline:none }
+  .pictures img { width:100%; height:130px; object-fit:cover; display:block; background:#e4e3da } .pictures span { display:block; padding:6px 10px 8px; font-size:13px; color:var(--soft); overflow-wrap:anywhere }
   .note { margin-top:12px; font-size:13.5px; color:var(--soft) } .warn { margin-top:12px; font-size:14px; background:var(--mark-soft); border-radius:8px; padding:8px 12px }
   form { border-top:1px solid var(--line); padding:14px 24px 18px; background:var(--paper) }
   form > div { max-width:820px; margin:0 auto; display:flex; gap:10px; align-items:flex-end }
@@ -77,8 +81,23 @@ function show(source) {
   }).catch(() => { img.src = at })
 }
 
+function showPicture(one) {
+  document.body.classList.add('open'); $('which').textContent = one.name; const img = new Image(); img.alt = one.name; img.src = `picture/${one.picture}`
+  const lies = el('div', 'note', `${one.taken ? 'Taken' : 'Last changed'} ${one.day}. This is a small copy; the original (${one.wide} × ${one.high}) stays on the office drive.`)
+  lies.append(el('p', '', [one.file.server, ...one.file.path.split('/').filter(Boolean)].join('  ›  '))); $('sheet').replaceChildren(img, lies)
+}
+
 function answer(turn, reply) {
-  turn.append(el('div', 'answer', reply.text)); const seen = new Set(), proof = el('div', 'proof')
+  turn.append(el('div', 'answer', reply.text));
+  if (reply.pictures?.length) {
+    const strip = el('div', 'pictures')
+    for (const one of reply.pictures) {
+      const card = el('button'), img = new Image(); card.type = 'button'; img.loading = 'lazy'; img.alt = one.name; img.src = `picture/${one.picture}`
+      card.append(img, el('span', '', one.folder.split(' / ').slice(-2).join(' / '))); card.onclick = () => showPicture(one); strip.append(card)
+    }
+    turn.append(strip)
+  }
+   const seen = new Set(), proof = el('div', 'proof')
   for (const part of reply.parts) for (const source of part.source.origin === 'sum' ? part.based_on : [part.source]) {
     const key = `${source.piece}|${part.source.origin === 'sum' ? '' : part.words}`; if (seen.has(key) || (!source.page && source.origin === 'law')) continue; seen.add(key)
     const card = el('button'); card.type = 'button'; card.append(el('small', '', `${named(source)}${source.dated ? `, dated ${source.dated}` : ''}`))

@@ -23,6 +23,26 @@ SAID = {
         "hi": "आपके ऑफ़िस की फ़ाइलों में यह नहीं मिला।",
         "hinglish": "Aapke office ki files me yeh nahi mila.",
     },
+    "pictures_found": {
+        "en": "These pictures of your office look most like what you asked for.",
+        "hi": "आपके ऑफ़िस की ये तस्वीरें आपके सवाल से सबसे ज़्यादा मिलती हैं।",
+        "hinglish": "Aapke office ki yeh pictures aapke sawaal se sabse zyada milti hain.",
+    },
+    "pictures_too": {
+        "en": "I found no written paper that answers this. These pictures of your office look most like it.",
+        "hi": "इसका जवाब देने वाला कोई लिखा हुआ काग़ज़ नहीं मिला। आपके ऑफ़िस की ये तस्वीरें इससे सबसे ज़्यादा मिलती हैं।",
+        "hinglish": "Iska jawab dene wala koi likha hua paper nahi mila. Aapke office ki yeh pictures isse sabse zyada milti hain.",
+    },
+    "pictures_none": {
+        "en": "I found no picture in your office files that fits.",
+        "hi": "आपके ऑफ़िस की फ़ाइलों में इससे मिलती कोई तस्वीर नहीं मिली।",
+        "hinglish": "Aapke office ki files me isse milti koi picture nahi mili.",
+    },
+    "pictures_note": {
+        "en": "Picked by AI from how the pictures look and what their folders are called. Nobody has checked them.",
+        "hi": "AI ने तस्वीरों के रूप और फ़ोल्डर के नाम से चुनी हैं। किसी व्यक्ति ने जाँची नहीं हैं।",
+        "hinglish": "AI ne pictures ke look aur folder ke naam se chuni hain. Kisi vyakti ne check nahi ki hain.",
+    },
     "note_office": {
         "en": "Read by AI from your files. Open the page before you rely on a figure.",
         "hi": "यह AI ने आपकी फ़ाइलों से पढ़ा है। किसी आँकड़े पर भरोसा करने से पहले पन्ना खोलकर देखें।",

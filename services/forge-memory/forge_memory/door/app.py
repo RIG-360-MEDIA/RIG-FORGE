@@ -5,8 +5,10 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -19,10 +21,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .. import secrets_store
 from ..answer.engine import Place, Reply, Turn
 from ..answer.open import Desk, FirmDesk
+from ..answer.words import say
 from ..config import Settings
 from ..index.embed import OneAtATime, OwnEmbedder
 from ..read.ask import Model, OwnModel
 from ..search.found import Hit
+from ..search.office import Person
+from ..search.pictures import WANTED, Eyes, Picture, only_pictures
 from .rooms import Busy, FirmRoom, Plan, Pool
 from .sign import FIRM, Gate, Refused
 from .waiting import Tell, Told, TooMany, Waiting
@@ -79,6 +84,11 @@ class PageAsk(Strict):
     page: int | None = None
 
 
+class PictureAsk(Strict):
+    readers: list[Reader] = Field(min_length=1, max_length=30)
+    picture: int
+
+
 class Mark(Strict):
     reader: Reader
     answer: int
@@ -94,6 +104,19 @@ def _source(hit: Hit) -> dict[str, Any]:
             "clause": hit.clause, "project": hit.project, "standing": hit.words, "place": hit.of_place, "read_from": hit.how}
 
 
+def _shown(one: Picture) -> dict[str, Any]:
+    server, _, path = one.place.partition("/")
+    return {"picture": one.id, "name": one.name, "folder": one.folder, "day": (one.taken or one.changed).isoformat(), "taken": one.taken is not None, "wide": one.wide, "high": one.high,
+            "file": {"server": server, "path": f"/{path}"}}
+
+
+def _language(question: str) -> str:
+    """Good enough for one line of text, when no model reads the question."""
+    if re.search(r"[\u0900-\u097f]", question):
+        return "hi"
+    return "hinglish" if re.search(r"\b(dikhao|dikhaiye|dikha|bhejo|chahiye|mujhe|ki|ka|ke|wal[aie]|hai|hain)\b", question, re.I) else "en"
+
+
 def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
     place = reply.place
     return {"answer": number, "status": reply.status, "language": reply.language, "text": reply.text, "missing": reply.missing, "warnings": reply.warnings,
@@ -104,13 +127,14 @@ def _reply(reply: Reply, number: int | None) -> dict[str, Any]:
 
 
 class Door:
-    def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = (), waiting: Waiting | None = None) -> None:
+    def __init__(self, settings: Settings, plan: Plan, model: Model, embedder: Any, *, desks: int = 4, wait: float = 20, originals: Sequence[Path] = (), waiting: Waiting | None = None,
+                 eyes: Eyes | None = None) -> None:
         self.waiting = waiting or Waiting(desks)
         self.settings, self.plan, self.model = settings, plan, model
         self.originals = [folder.resolve() for folder in originals]
         self.gate = Gate(self._key)
         self.law = Pool(lambda: Desk(plan.law, plan.law_build, model, embedder=embedder, settings=settings), desks, wait)
-        self.firms = {key: Pool(lambda one=one: FirmDesk(one.database, one.build, embedder, settings=settings), desks, wait) for key, one in plan.firms.items()}
+        self.firms = {key: Pool(lambda one=one: FirmDesk(one.database, one.build, embedder, settings=settings, eyes=eyes), desks, wait) for key, one in plan.firms.items()}
 
     def _key(self, firm: str) -> str | None:
         room = self.plan.firms.get(firm)
@@ -144,10 +168,40 @@ class Door:
             if asked.project and project is None:
                 raise HTTPException(404, "this project is not known, or not everyone here may see it")
             here = self._here(law, asked.place)
+            pictures = self._pictures(own, readers, asked.question)
+            if pictures is not None and only_pictures(asked.question):
+                language = _language(asked.question)
+                reply = Reply("pictures" if pictures else "not_found", language, say("pictures_found" if pictures else "pictures_none", language), place=here,
+                              note=say("pictures_note", language) if pictures else "")
+                number = own.save(asked.readers[0].names(), asked.question, reply, "pictures")
+                return {**_reply(reply, number), "pictures": [_shown(one) for one in pictures], "held": law.places.holds(here)}
             answerer = law.answerer(here, lambda question, also: own.finder.find(readers, question, also, project=project))
             reply = answerer.answer(law.seal(room.in_house), asked.question, here, day=asked.day, tell=tell,
                                     before=[Turn(turn.question, turn.answer) for turn in asked.before])
-            return {**_reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name)), "held": law.places.holds(reply.place or here)}
+            if pictures and reply.status == "not_found":
+                reply = replace(reply, text=say("pictures_too", reply.language), note=say("pictures_note", reply.language))
+            return {**_reply(reply, own.save(asked.readers[0].names(), asked.question, reply, self.model.name)), "pictures": [_shown(one) for one in pictures or []],
+                    "held": law.places.holds(reply.place or here)}
+
+    @staticmethod
+    def _pictures(own: FirmDesk, readers: Sequence[Person], question: str) -> list[Picture] | None:
+        """None: not asked for, or not possible now. Trouble with pictures never costs the answer."""
+        if own.pictures is None or not WANTED.search(question):
+            return None
+        try:
+            return own.pictures.find(readers, question)
+        except psycopg.errors.RaiseException:
+            raise
+        except Exception:
+            log.exception("the pictures could not be searched")
+            return None
+
+    def picture(self, firm: str, asked: PictureAsk) -> bytes:
+        with self.firms[firm].desk() as own:
+            small = own.pictures and own.pictures.small([own.person(reader.names()) for reader in asked.readers], asked.picture)
+        if not small:
+            raise HTTPException(404, "no such picture for you")
+        return small
 
     @staticmethod
     def _here(law: Desk, where: Where | None) -> Place | None:
@@ -274,6 +328,12 @@ def create_app(door: Door) -> FastAPI:
         headers = {"Cache-Control": "private, no-store"}
         return JSONResponse(got, headers=headers) if isinstance(got, dict) else Response(got, media_type="image/png", headers=headers)
 
+    @app.post("/v1/picture")
+    async def picture(request: Request) -> Response:
+        """The small copy. The original stays on the office drive, and the app opens it there with its own rules."""
+        firm, asked = await _let_in(request, PictureAsk)
+        return Response(await _work(door.picture, firm, asked), media_type="image/jpeg", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
     @app.post("/v1/mark")
     async def mark(request: Request) -> dict[str, bool]:
         firm, given = await _let_in(request, Mark)
@@ -289,7 +349,15 @@ def from_env() -> FastAPI:
     settings, plan = Settings.from_env(), Plan.read(Path(os.environ["FORGE_DOOR_FILE"]))
     folders = [Path(p) for p in os.environ.get("FORGE_ORIGINALS", "").split(":") if p]
     embedder = OneAtATime(OwnEmbedder(os.environ.get("FORGE_SEARCH_MODEL", "e5-large")))
-    return create_app(Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders))
+    return create_app(Door(settings, plan, OwnModel.from_env(), embedder, desks=int(os.environ.get("FORGE_DOOR_DESKS", "4")), originals=folders, eyes=_eyes()))
+
+
+def _eyes() -> Eyes | None:
+    if not os.environ.get("FORGE_EYES_MODEL"):
+        return None
+    from ..index.eyes import Eyes as Own
+
+    return Own(device="cpu")
 
 
 __all__ = ["FIRM", "Door", "FirmRoom", "create_app", "from_env"]

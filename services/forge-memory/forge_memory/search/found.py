@@ -42,6 +42,12 @@ class Hit:
     origin: str = "law"  # law | office | project
     project: str = ""
     state: str = ""  # office files: how good this copy is
+    lead: str = ""  # the sentence above a table, which often is the only one that says what the table is for
+
+    @property
+    def above(self) -> str:
+        """What a reader of this passage must know before its first word."""
+        return f"{self.heading}\n{self.lead}" if self.lead else self.heading
 
 
 @dataclass(frozen=True)

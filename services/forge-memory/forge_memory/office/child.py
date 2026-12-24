@@ -47,6 +47,11 @@ class Reader:
         self._done = 0
 
     def read(self, kind: str, data: bytes) -> Read:
+        answer = self.ask(kind, data)
+        return answer if isinstance(answer, Read) else from_plain(json.loads(answer))
+
+    def ask(self, kind: str, data: bytes) -> bytes | Read:
+        """What the child wrote, or why there is nothing."""
         self._ready()
         try:
             self._line.send_bytes(kind.encode())
@@ -60,7 +65,7 @@ class Reader:
         self._done += 1
         if self._done >= FILES_EACH:
             self.close()
-        return from_plain(json.loads(answer))
+        return answer
 
     def _wait(self) -> bytes | Read:
         until = time.monotonic() + self.limits.seconds * 1.25 + 5  # the child stops by itself a little earlier and keeps what it has

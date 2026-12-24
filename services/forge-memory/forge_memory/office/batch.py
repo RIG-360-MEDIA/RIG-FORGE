@@ -49,8 +49,8 @@ def write_line(job: Job, file_hash: str, read: Read | None) -> str:
 class Writer:
     """Packets are readable by their owner only, and get their real name when they are complete."""
 
-    def __init__(self, folder: Path, mark: str) -> None:
-        self.folder, self.mark, self.count, self._file, self._part = folder, mark, 0, None, None
+    def __init__(self, folder: Path, mark: str, reader: tuple[str, str] = (READER, READER_VERSION)) -> None:
+        self.folder, self.mark, self.reader, self.count, self._file, self._part = folder, mark, reader, 0, None, None
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
         for left in folder.glob("batch-*.part"):  # of a run that was cut off; its files are read again
@@ -67,7 +67,7 @@ class Writer:
             self._part = self.folder / f"batch-{time.time_ns():020d}-{self.count:05d}.part"
             self._file = _gzip(self._part)
             self._reset()
-            self._file.write((json.dumps({"form": FORM, "reader": [READER, READER_VERSION], "rules": self.mark}) + "\n").encode())
+            self._file.write((json.dumps({"form": FORM, "reader": list(self.reader), "rules": self.mark}) + "\n").encode())
         self._file.write(line.encode() + b"\n")
         self.files, self.letters = self.files + 1, self.letters + len(line)
         if self.files >= FILES or self.letters >= LETTERS or time.monotonic() - self.since > 60 * MINUTES:

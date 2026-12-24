@@ -608,7 +608,7 @@ class _Run:
         """A passage as the model sees it: a long table with its headings and the rows that fit, and always said when something is left out."""
         body = shorten_table(hit.body, OPENED, self.facts, self.about)
         cut = "" if len(body) >= len(hit.body) or "left out here" in body else " (this passage goes on)"
-        return _clean(f"{hit.heading}\n{body}{cut}".strip())
+        return _clean(f"{hit.above}\n{body}{cut}".strip())
 
     def _sum(self, call: Mapping[str, Any]) -> str:
         try:
@@ -757,7 +757,7 @@ class Agent:
             hit, quotes = run.found.hits[number - 1], run.found.quotes.get(number, [])
             if quotes and number not in run.use:
                 top = table_top(hit.body) if any(part.words.strip().startswith("|") for part in quotes) else ""
-                body = _clean("\n".join(t for t in (hit.heading if hit.origin != "sum" else "", top, *dict.fromkeys(meant(part.shown or part.words, hit.body) for part in quotes),
+                body = _clean("\n".join(t for t in (hit.above if hit.origin != "sum" else "", top, *dict.fromkeys(meant(part.shown or part.words, hit.body) for part in quotes),
                                           *(f"means: {part.text}" for part in quotes if hit.origin != "sum")) if t))
             else:
                 body = run._body(hit)

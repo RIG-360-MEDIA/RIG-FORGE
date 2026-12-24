@@ -112,3 +112,28 @@ def test_the_names_in_the_papers_are_counted_and_only_real_names_come_out(lib, s
     assert all(word[0].isupper() and times > 0 for word, _, times in names)
     with pytest.raises(Exception, match="permission denied"), lib.login("chat") as con:
         con.execute("SELECT count_names()")
+
+
+def test_a_table_brings_the_sentence_above_it_but_not_from_a_paper_that_is_shut(lib, shelf):
+    def paper(who: str, *pieces: tuple[str, str]) -> list[int]:
+        name = f"leadpaper {who} {len(pieces)}"
+        with lib.login("loader") as con:
+            con.execute("INSERT INTO original (hash, place, media) VALUES (%s, 'x', 'pdf')", (name,))
+            item = con.execute("INSERT INTO item (type_id, title) VALUES ('rules.paper', %s) RETURNING id", (name,)).fetchone()[0]
+            con.execute("SELECT source_access(%s, %s)", (item, [who]))
+            con.execute("INSERT INTO item_version (item_id, hash) VALUES (%s, %s)", (item, name))
+        with lib.login("worker") as con, con.transaction():
+            reading = con.execute("INSERT INTO reading (hash, reader, reader_version, pages_in_file) VALUES (%s, 'r', '1', 1) RETURNING id", (name,)).fetchone()[0]
+            con.execute("INSERT INTO page (reading_id, n, how) VALUES (%s, 1, 'text')", (reading,))
+            ids = []
+            for n, (kind, body) in enumerate(pieces, 1):
+                ids.append(con.execute("INSERT INTO piece (reading_id, seq, kind, body) VALUES (%s, %s, %s, %s) RETURNING id", (reading, n, kind, body)).fetchone()[0])
+                con.execute("INSERT INTO piece_place (piece_id, page) VALUES (%s, 1)", (ids[-1],))
+            con.execute("SELECT use_reading(%s)", (reading,))
+        return ids
+
+    pieces = (("clause", "With bought rights two more floors may be built, with the setbacks given below:"), ("table", "| a | b |"), ("table", "| c | d |"),
+              ("clause", "Every shop needs a door."), ("table", "| e | f |"))
+    open_ids, shut = paper("group:everyone", *pieces), paper("group:nobody-here", *pieces)
+    got = {row[0]: row[1] for row in shelf.chat.execute("SELECT * FROM lead_ins(%s, %s)", (shelf.seal(), [*open_ids, *shut])).fetchall()}
+    assert set(got) == {open_ids[1], open_ids[2]} and got[open_ids[2]].startswith("With bought rights"), "also for the second part of the table; a plain sentence above is no title"

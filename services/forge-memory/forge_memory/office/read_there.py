@@ -150,8 +150,11 @@ class Run:
             self.finished.keep()
         return self.counts
 
+    def _reader(self) -> Reader:
+        return Reader(self.limits)
+
     def _work(self, queue: Iterator[Job]) -> None:
-        reader = Reader(self.limits)
+        reader = self._reader()
         try:
             while not self.stop.is_set():
                 self.pause.wait(self.stop)

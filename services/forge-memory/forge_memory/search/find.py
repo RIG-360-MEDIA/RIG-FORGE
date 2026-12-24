@@ -25,6 +25,7 @@ SAME_TEXT = 90  # out of 100
 MAYBE = re.compile(r"[\d.,०-९]+(?: or [^|\n]{1,40}?)?" + re.escape(UNCLEAR))
 SEATS = 4  # passages every level (town, state, country) gets at least, when it has them
 NUMBERED = re.compile(r"(?:\btable|\bannexure|\bschedule|तालिका|सारणी|अनुसूची)[\s.:–—-]*[0-9IVX]", re.I)
+LEAD = 420  # letters above a table
 SIGNS = re.compile(r"[#$*+;<>=\"^~`{}\\@]")
 CHANGES = 3  # passages of a later paper that a changed clause brings along
 
@@ -108,6 +109,15 @@ def filter_for(path: Sequence[int], place: int, day: date, today: date, *, stric
     return m.Filter(must=[here, m.FieldCondition(key="stage", match=m.MatchValue(value="final")), started, not_over])
 
 
+def last_lines(words: str, heading: str) -> str:
+    """The end of a passage, from the start of a line or a sentence. What the heading says already is not said twice."""
+    if len(words) > LEAD:
+        cut = words[-LEAD:]
+        start = re.search(r"\n|(?<=[.;:])\s", cut[:-60])
+        words = cut[start.end():] if start else cut.split(" ", 1)[-1]
+    return "\n".join(line.strip() for line in words.split("\n") if line.strip() and line.strip() not in heading)
+
+
 class Finder:
     def __init__(self, con: psycopg.Connection, store: IndexStore, embedder: QuestionEmbedder, sorter: Sorter | None = None) -> None:
         self.con, self.store, self.embedder, self.sorter = con, store, embedder, sorter
@@ -179,6 +189,8 @@ class Finder:
         every = [piece for piece, hit in kept.items() if hit.kind == "table"]
         for piece, body in self.con.execute("SELECT piece_id, body FROM filled_tables(%s, %s)", (seal, every)) if every else ():
             kept[piece] = replace(kept[piece], body=body)
+        for piece, words in self.con.execute("SELECT piece_id, words FROM lead_ins(%s, %s)", (seal, every)) if every else ():
+            kept[piece] = replace(kept[piece], lead=last_lines(words, kept[piece].heading))
         tables = [piece for piece, hit in kept.items() if hit.kind == "table" and not NUMBERED.search(f"{hit.heading} {hit.body[:120]}")]
         for piece, caption in self.con.execute("SELECT piece_id, caption FROM captions(%s, %s)", (seal, tables)) if tables else ():
             kept[piece] = replace(kept[piece], heading=f"{kept[piece].heading} > {caption}".strip(" >"))
