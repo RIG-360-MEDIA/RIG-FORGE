@@ -12,7 +12,7 @@ import { leftOver, putIn, valuesIn, type Value, type ValueKind } from './repeat-
 import { skillsFor } from './skills'
 import { MAX_GOAL, projectsOf, startJob, type StartFailure } from './start'
 
-interface First { id: string; goal: string; coworkerId: string; modelId: string; strongModelId: string | null; projectId: string | null; skillId: string | null; planFirst: string | null; createdAt: Date; label: number; sawOutsideText: boolean }
+interface First { id: string; goal: string; coworkerId: string; modelId: string; strongModelId: string | null; projectId: string | null; skillId: string | null; planFirst: string | null; ownPlan: boolean; createdAt: Date; label: number; sawOutsideText: boolean }
 /** What belongs in a field. `choices`: only these for a blank of a skill; for a project or a person they are only offered. */
 export interface RepeatField extends Omit<Blank, 'name'> { was: string }
 export interface RepeatForm { goal: string; values: Value[]; /** The same fields in the same order: what kind each is, choices, and what is usual. */ fields: RepeatField[]; projectId: string | null; project: string | null; skill: string | null; /** How many files the person gave then. They are not taken over. */ files: number }
@@ -26,7 +26,7 @@ function fieldOf(v: Value, known: { projects: readonly string[]; people: readonl
 }
 
 const firstJob = async (q: Query, who: Person, jobId: string): Promise<First | null> => (await q<First>(
-  `SELECT "id","goal","coworkerId","modelId","strongModelId","projectId","skillId","planFirst","createdAt","label","sawOutsideText" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL AND "status" = 'done' AND "mode" IS NULL`, who.orgId, jobId, who.userId))[0] ?? null
+  `SELECT "id","goal","coworkerId","modelId","strongModelId","projectId","skillId","planFirst","ownPlan","createdAt","label","sawOutsideText" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL AND "status" = 'done' AND "mode" IS NULL`, who.orgId, jobId, who.userId))[0] ?? null
 
 const knownNames = async (q: Query, who: Person): Promise<{ projects: string[]; people: string[] }> => {
   const people = await q<{ name: string }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 ORDER BY "name" LIMIT 2000`, who.orgId)
@@ -78,7 +78,7 @@ export async function repeatJob(q: Query, who: Person, jobId: string, a: RepeatI
   if (old.length > 0) return { ok: false, why: 'old-value-left', which: old }
   const skill = await skillOf(q, who, first)
   const r = await startJob(q, who, {
-    goal, coworkerId: first.coworkerId, modelId: first.modelId, strongModelId: first.strongModelId, projectId: a.projectId === undefined ? form.projectId : a.projectId, skillId: skill?.id ?? null, files: a.files ?? [], planFirst: first.planFirst !== null,
+    goal, coworkerId: first.coworkerId, modelId: first.modelId, strongModelId: first.strongModelId, projectId: a.projectId === undefined ? form.projectId : a.projectId, skillId: skill?.id ?? null, files: a.files ?? [], planFirst: first.planFirst !== null && !first.ownPlan,
     blanks: Object.fromEntries(pairs.filter((p) => p.kind === 'blank').map((p) => [p.was, p.now])),
   }, now)
   if (!r.ok) return r

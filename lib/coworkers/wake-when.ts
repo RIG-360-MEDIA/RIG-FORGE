@@ -62,14 +62,14 @@ export async function wakeWhen(q: Query, who: Person, jobId: string, a: WakeInpu
   return { ok: true, id, until }
 }
 
-interface Waits { id: string; organizationId: string; userId: string; jobId: string; why: string; at: Date; createdAt: Date; on: WakeOn; projectId: string | null; waitId: string | null; byPerson: boolean }
+interface Waits { id: string; organizationId: string; userId: string; jobId: string; why: string; at: Date; createdAt: Date; freshFrom: Date | null; on: WakeOn; projectId: string | null; waitId: string | null; byPerson: boolean }
 interface Came { text: string; label: Label }
 
 /** null: nothing yet. `given-up`: the person does not wait for it any more. */
 async function whatCame(q: Query, w: Waits): Promise<Came | 'given-up' | null> {
   const who = { orgId: w.organizationId, userId: w.userId }
   if (w.on !== 'mail') {
-    const things = await newThings(q, who, { id: w.id, projectId: w.projectId, createdAt: w.createdAt, freshFrom: null }, w.on)
+    const things = await newThings(q, who, { id: w.id, projectId: w.projectId, createdAt: w.createdAt, freshFrom: w.freshFrom }, w.on)
     return things.length === 0 ? null : { text: `This came, and you waited for it:\n${asData(things.map((t) => t.line).join('\n'))}`, label: 'work' }
   }
   const [m] = await q<{ state: string; name: string; about: string; sentence: string | null; mailId: string | null }>(`SELECT "state","name","about","sentence","mailId" FROM "CoworkerReplyWait" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3`, w.waitId, w.organizationId, w.userId)

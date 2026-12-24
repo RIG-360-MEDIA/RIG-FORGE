@@ -9,6 +9,7 @@ import type { CoworkerDb, Query } from './db'
 import { useBook, type BookRow, type PartRow, type Point } from './library'
 import { splitDocument, type Split } from './library-split'
 import { tell } from './notify'
+import { isOff } from './off'
 import { makeOffer, type Taker } from './offers'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
@@ -69,7 +70,7 @@ export type Words = (orgId: string, fileId: string) => Promise<{ ok: true; text:
 type StillHere = (q: Query, orgId: string, userId: string) => Promise<boolean>
 type Book = BookRow & { jobId: string | null; readTries: number }
 
-export async function bookRound(db: CoworkerDb, words: Words, stillHere: StillHere, now: Date): Promise<void> {
+export async function bookRound(db: CoworkerDb, words: Words, stillHere: StillHere, now: Date, mayWork: () => Promise<boolean> = async () => true): Promise<void> {
   for (let n = 0; n < 3; n++) {
     // Taken for ten minutes, so no other worker takes the words out at the same time, and a crash only costs that long.
     const [b] = await db.tx((q) => q<Book>(
@@ -80,6 +81,8 @@ export async function bookRound(db: CoworkerDb, words: Words, stillHere: StillHe
     const split = got.ok ? splitDocument(got.text) : got.why
     await db.tx((q) => putParts(q, b, split, now))
   }
+  // Taking the words out can take minutes.
+  if (!(await mayWork())) return
   const going = await db.tx((q) => q<{ id: string; organizationId: string }>(`SELECT "id","organizationId" FROM "CoworkerBook" WHERE "state" = 'reading' AND "pages" > 0 AND ("waitUntil" IS NULL OR "waitUntil" <= $1::timestamptz) ORDER BY "at", "id" LIMIT 200`, now.toISOString()))
   for (const b of going) await db.tx((q) => goOn(q, b.organizationId, b.id, now, stillHere))
 }
@@ -128,6 +131,8 @@ async function goOn(q: Query, orgId: string, id: string, now: Date, stillHere: S
   }
   const open = await q<{ no: number; chapter: string }>(`SELECT "no","chapter" FROM "CoworkerBookPart" WHERE "bookId" = $1 AND "state" = 'open' ORDER BY "no" LIMIT ${PARTS_A_JOB}`, id)
   if (open.length === 0) return finish(q, b, now)
+  // An admin stopped it: it goes on when they let it.
+  if (await isOff(q, orgId, b.coworkerId, b.userId)) return
   await q(`SELECT pg_advisory_xact_lock(7246, hashtext($1))::text`, orgId)
   if ((await q(`SELECT 1 AS x FROM "CoworkerBook" WHERE "organizationId" = $1 AND "id" <> $2 AND "state" = 'reading' AND "jobId" IS NOT NULL LIMIT 1`, orgId, id)).length > 0) return
   const r = await startJob(q, { orgId, userId: b.userId }, { goal: taskFor(b.name), coworkerId: b.coworkerId, modelId: b.modelId, notTyped: { label: 2, fromOutside: true } }, now)

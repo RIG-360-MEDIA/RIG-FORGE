@@ -15,6 +15,8 @@ export interface WorkerSettings {
   searchUrl2: string | null
   /** A service that keeps old pages, for pages that do not let us in. Null: no copies. */
   copiesUrl: string | null
+  /** A folder outside the database for the list of what was deleted. */
+  bookDir: string
   atOnce: number
   modelPlaces: number
   /** Read whole emails, write drafts and use labels. Only after Google gave Forge that wider permission. */
@@ -57,6 +59,8 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   need('COWORKERS_SEARCH_URL_2', !address2 || searchUrl2 === null || searchUrl !== null, 'needs COWORKERS_SEARCH_URL first')
   const copiesUrl = env.COWORKERS_COPIES_URL || null
   need('COWORKERS_COPIES_URL', copiesUrl === null || /^https:\/\/[^/@?#]+\/?$/.test(copiesUrl), 'is not an https address without a path')
+  const bookDir = env.COWORKERS_BOOK_DIR ?? ''
+  need('COWORKERS_BOOK_DIR', /^(\/|[A-Za-z]:[\\/])/.test(bookDir), 'is missing: a full path to a folder outside the database, for the list of what was deleted')
   const atOnce = count('COWORKERS_AT_ONCE', 4, 50)
   const modelPlaces = count('COWORKERS_MODEL_PLACES', 2, 50)
   const wholeMail = env.COWORKERS_FULL_MAIL === 'on'
@@ -65,7 +69,7 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
   return {
     ok: true,
     settings: {
-      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, atOnce, modelPlaces, wholeMail,
+      orgIds, forgeHosts, keys: { current, previous: previous.filter((k) => k !== null) }, commandKey, searchUrl, searchUrl2, copiesUrl, bookDir, atOnce, modelPlaces, wholeMail,
       modelKey: (ref) => (/^[a-z0-9-]{1,40}$/i.test(ref) ? env[`COWORKERS_KEY_${ref.toUpperCase().replace(/-/g, '_')}`] || (ref === DGX_KEY ? env.DGX_API_KEY : null) || null : null),
     },
   }

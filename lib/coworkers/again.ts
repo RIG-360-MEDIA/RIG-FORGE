@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { OPEN } from './start'
@@ -61,12 +62,12 @@ export async function dropAgain(q: Query, who: Person, id: string): Promise<bool
 
 export type StillHere = (q: Query, orgId: string, userId: string) => Promise<boolean>
 interface Sleeps { organizationId: string; userId: string; jobId: string }
-/** `never`: the person stopped the job, or is gone. `later`: it is still at work, or its person has twenty jobs open. */
+/** `never`: the person stopped the job, or is gone. `later`: it is still at work, its person has twenty jobs open, or the big stop is on. */
 export async function mayComeBack(q: Query, a: Sleeps, stillHere?: StillHere): Promise<'now' | 'later' | 'never'> {
-  const [job] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
+  const [job] = await q<{ status: string; coworkerId: string }>(`SELECT "status","coworkerId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 FOR UPDATE`, a.organizationId, a.jobId, a.userId)
   if (!job || job.status === 'stopped' || (stillHere && !(await stillHere(q, a.organizationId, a.userId)))) return 'never'
   const open = await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "parentJobId" IS NULL AND "status" = ANY($3::text[]) LIMIT 20`, a.organizationId, a.userId, OPEN)
-  return !FINISHED.includes(job.status) || open.length >= 20 ? 'later' : 'now'
+  return !FINISHED.includes(job.status) || open.length >= 20 || (await isOff(q, a.organizationId, job.coworkerId, a.userId)) ? 'later' : 'now'
 }
 /** The text stands in the talk as Forge's own, not as the person's words, and the job goes on with it. */
 export async function comeBack(q: Query, a: Sleeps, text: string, now: Date): Promise<void> {

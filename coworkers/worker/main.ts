@@ -1,15 +1,21 @@
 /**
  * Starts the coworkers worker: `node --import tsx coworkers/worker/main.ts`, from the project folder.
  * Settings are named in coworkers/worker/README.md. It stops cleanly on SIGTERM or SIGINT: running steps finish,
- * and any job cut short is picked up again by the next worker.
+ * and any job cut short is picked up again by the next worker. `--after-restore`: say it once, when an older copy of the
+ * database was put back. The worker notices that by itself too.
  */
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as React from 'react'
 
+import type { Book } from '../../lib/coworkers/book'
 import { readSettings } from '../../lib/coworkers/worker-settings'
+import { fileBook } from './book-file'
 
 /** One line each, for the server's log. The kind of error only: messages can hold the content of a job. */
 const log = (what: string, more: Record<string, unknown> = {}): void => { process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), what, ...more })}\n`) }
+
+const ownVersion = async (): Promise<string> => String((JSON.parse(await readFile(path.resolve('package.json'), 'utf8')) as { version?: unknown }).version ?? 'unknown')
 
 async function main(): Promise<void> {
   const read = readSettings(process.env)
@@ -19,6 +25,12 @@ async function main(): Promise<void> {
     return
   }
   const s = read.settings
+  const book = await fileBook(s.bookDir).catch((): Book | null => null)
+  if (!book) {
+    log('cannot start', { problem: 'COWORKERS_BOOK_DIR is not a folder that is there. Make it once, or connect its disk again' })
+    process.exitCode = 1
+    return
+  }
   // Forge's proposal page is written for Next's builder, which adds React by itself.
   Object.assign(globalThis, { React })
   const [{ prisma }, { assemble }, { prismaCoworkerDb }, { forgeDoor }, { makeGoogleDoor }, { openAiStyleCaller, sizeReader }, { outboundFetch }, { searxng }, { searchInTurn }, { speechFrom }, { modelKeys }] = await Promise.all([
@@ -29,11 +41,14 @@ async function main(): Promise<void> {
   const crew = assemble({
     db: prismaCoworkerDb(prisma as never), orgIds: s.orgIds, keys: s.keys, commandKey: s.commandKey, forgeHosts: s.forgeHosts, atOnce: s.atOnce, modelPlaces: s.modelPlaces,
     call: openAiStyleCaller({ keyFor }), sizeOf: sizeReader({ keyFor }),
+    // Our own machines sit on inside addresses. Any answer at all means that the machine is there.
+    ping: async (m) => { const key = m.keyRef ? s.modelKey(m.keyRef) : null; return (await outboundFetch(`${m.address.replace(/\/+$/, '')}/models`, { timeoutMs: 5000, maxRedirects: 0, maxBytes: 4 * 1024 * 1024, headers: key ? { authorization: `Bearer ${key}` } : {} }, { allowAddress: () => true })).status < 500 },
     // Our own search service may sit on an inside address; pages may not.
     search: searchInTurn([s.searchUrl, s.searchUrl2].filter((u) => u !== null).map((u) => searxng(u, (a, o) => outboundFetch(a, o, { allowAddress: () => true }))), { onFail: (which, e) => log('problem', { part: `search service ${which}`, kind: e instanceof Error ? e.name : 'unknown' }) }),
     copiesUrl: s.copiesUrl,
     fetcher: (u, o) => outboundFetch(u, o), forge: forgeDoor, google: makeGoogleDoor({ wholeMail: s.wholeMail }),
     office: { box: path.resolve('coworkers/office/box.mjs'), readable: ['coworkers/office', 'node_modules', 'lib/fonts'].map((p) => path.resolve(p, '*')) }, speech: speechFrom(process.env),
+    book, version: process.env.COWORKERS_VERSION || await ownVersion(), afterRestore: process.argv.includes('--after-restore'), onRestored: (r) => log('an older copy was put right', { ...r }),
     onError: (part, e) => log('problem', { part, kind: e instanceof Error ? e.name : 'unknown', code: (e as { code?: unknown }).code }),
   })
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => { log('stopping'); crew.stop() })

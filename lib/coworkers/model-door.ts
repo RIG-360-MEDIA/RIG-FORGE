@@ -463,8 +463,8 @@ function refusalFor(job: JobRow, m: ListedModel, ask: Ask, failed: ModelRow | nu
 async function isOff(q: Query, job: JobRow, modelId: string): Promise<'all' | 'model' | null> {
   const rows = await q<{ target: string }>(
     `SELECT "target" FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-       AND ("scope" = 'all' OR ("scope" = 'coworker' AND "target" = $2) OR ("scope" = 'tool' AND "target" = $3)) ORDER BY "target" = $3 LIMIT 1`,
-    job.organizationId, job.coworkerId, `model:${modelId}`,
+       AND ("scope" = 'all' OR ("scope" = 'coworker' AND "target" = $2) OR ("scope" = 'tool' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) ORDER BY "target" = $3 LIMIT 1`,
+    job.organizationId, job.coworkerId, `model:${modelId}`, job.userId,
   )
   return !rows[0] ? null : rows[0].target === `model:${modelId}` ? 'model' : 'all'
 }

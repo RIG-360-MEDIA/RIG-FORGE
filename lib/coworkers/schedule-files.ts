@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import type { Query } from './db'
 import { cleanName, typeOf, type FileProblem } from './files'
+import { HELD } from './keep'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { OPEN } from './start'
@@ -60,6 +61,15 @@ export async function scheduleFileBytes(q: Query, who: Person, id: string): Prom
   const [f] = await q<{ name: string; bytes: Buffer }>(`SELECT "name","bytes" FROM "CoworkerScheduleFile" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, id)
   return f ? { name: f.name, bytes: Buffer.from(f.bytes) } : null
 }
+
+/** A colleague goes on with the job of someone who left: a copy of its files goes along. The old ones are for `dropLeftFiles`. */
+export const copyScheduleFiles = (q: Query, orgId: string, from: string, to: { userId: string; scheduleId: string }): Promise<unknown> =>
+  q(`INSERT INTO "CoworkerScheduleFile" ("id","organizationId","userId","scheduleId","name","type","size","sha256","bytes","at")
+     SELECT gen_random_uuid()::text, "organizationId", $3, $4, "name", "type", "size", "sha256", "bytes", "at" FROM "CoworkerScheduleFile" WHERE "organizationId" = $1 AND "scheduleId" = $2`, orgId, from, to.userId, to.scheduleId)
+/** Files of jobs whose person left go, unless a colleague can still say yes to the job, or nothing of that person may be deleted now. */
+export const dropLeftFiles = (q: Query, orgId: string): Promise<unknown> =>
+  q(`DELETE FROM "CoworkerScheduleFile" f USING "CoworkerSchedule" s WHERE f."organizationId" = $1 AND s."organizationId" = $1 AND s."id" = f."scheduleId" AND s."status" = 'ended' AND s."statusReason" = 'person-left'
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."scheduleId" = s."id" AND h."status" = 'offered') AND NOT ${HELD('s')}`, orgId)
 
 /** Call in the step that starts the run: the job begins with its files or not at all. */
 export async function giveFiles(q: Query, s: { id: string; organizationId: string; userId: string }, jobId: string, now: Date): Promise<void> {

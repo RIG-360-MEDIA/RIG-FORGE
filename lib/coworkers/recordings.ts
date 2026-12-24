@@ -115,11 +115,11 @@ export async function hearNext(db: CoworkerDb, place: SpeechPlace, clock_: () =>
 /** The part of the worker that listens. It never holds up the jobs. */
 export class Ear {
   private stopping = new AbortController()
-  constructor(private readonly db: CoworkerDb, private readonly place: SpeechPlace | null, private readonly onError: (part: string, e: unknown) => void) {}
+  constructor(private readonly db: CoworkerDb, private readonly place: SpeechPlace | null, private readonly onError: (part: string, e: unknown) => void, /** False: nothing may run now. */ private readonly mayWork: () => Promise<boolean> = async () => true) {}
   stop(): void { this.stopping.abort() }
   async keepGoing(idleMs = 3000): Promise<void> {
     while (this.place && !this.stopping.signal.aborted) {
-      const did = await hearNext(this.db, this.place, Date.now, this.stopping.signal).catch((e: unknown) => { this.onError('recordings', e); return false })
+      const did = (await this.mayWork().catch(() => false)) && await hearNext(this.db, this.place, Date.now, this.stopping.signal).catch((e: unknown) => { this.onError('recordings', e); return false })
       if (!did) await new Promise((r) => setTimeout(r, idleMs))
     }
   }

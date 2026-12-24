@@ -58,6 +58,32 @@ test('on the page: a new file of the project wakes the talk once, as text from o
   assert.deepEqual([await look(), await state()], [0, ['done']])
 })
 
+test('while the big stop is on nothing wakes, and nothing is lost: it wakes when the stop is lifted', { skip }, async () => {
+  const id = await over('one')
+  await r.ok(wake('asha', id, { projectId: 'p1' }))
+  await file(Date.now() + 50, 'Plan.pdf')
+  for (const [scope, target] of [['all', '*'], ['coworker', 'w03'], ['person', 'asha']]) {
+    await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy") VALUES ('firm-a',$1,$2,'boss')`, scope, target)
+    assert.deepEqual([await look(), (await row(id)).status, await state()], [0, 'done', ['open']], scope)
+    await r.t.q(`DELETE FROM "CoworkerSwitch"`)
+  }
+  await r.t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy") VALUES ('firm-b','all','*','zoya')`)
+  assert.equal(await look(), 1, 'the stop of another firm is not ours')
+  await r.t.q(`DELETE FROM "CoworkerSwitch"`)
+})
+
+test('after an older copy was put back only what comes from then on wakes a talk', { skip }, async () => {
+  const id = await over('one')
+  await r.ok(wake('asha', id, { projectId: 'p1' }))
+  await file(Date.now() + 50, 'Old.pdf')
+  await r.t.q(`UPDATE "CoworkerAgain" SET "freshFrom" = now() + interval '1 second'`)
+  assert.equal(await look(), 0)
+  await file(Date.now() + 2000, 'New.pdf')
+  assert.equal(await look(), 1)
+  assert.match((await news(id))[0]!, /New\.pdf/)
+  assert.doesNotMatch((await news(id))[0]!, /Old\.pdf/)
+})
+
 test('somebody else’s talk is not there, somebody else’s project cannot be waited for, proposals are for admins', { skip }, async () => {
   const id = await over('one')
   for (const u of ['ravi', 'boss', 'zoya'] as const) await r.no(wake(u, id, {}), 404, 'no-such-job')

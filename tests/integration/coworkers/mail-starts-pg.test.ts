@@ -50,6 +50,21 @@ const bells = async (): Promise<string[]> => (await t.q<{ title: string; body: s
 /** Five minutes later. */
 const later = async (l = look()): Promise<number> => { now += 5 * 60_000 + 1; gmail.now = Math.max(gmail.now, now); return l.look() }
 
+test('while an older copy is put right, nobody looks at emails', { skip }, async () => {
+  await rule()
+  comes()
+  now += 5 * 60_000 + 1; gmail.now = now
+  let [asked, may] = [0, false]
+  const l = look([starts()], { mayWork: async () => { asked += 1; return may } })
+  const round = l.keepGoing(5)
+  const until = async (ok: () => Promise<boolean> | boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 10)) } assert.fail('it did not come') }
+  await until(() => asked >= 3)
+  assert.equal((await jobs()).length, 0)
+  may = true
+  await until(async () => (await jobs()).length === 1)
+  l.stop(); await round
+})
+
 test('a proven email from a listed sender starts one job: the person’s words and the number of the email, no word of the email itself', { skip }, async () => {
   const id = await rule()
   const m = comes()
@@ -212,6 +227,14 @@ test('paused, taken away, switched off, or the person has left: nothing starts; 
   await t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-a','tool','mail','asha',now())`)
   comes({ subject: 'While switched off' })
   await later()
+  assert.equal((await jobs()).length, 0)
+  await t.q(`DELETE FROM "CoworkerSwitch"`)
+  // Stopped for this one person: also when that happens while her emails are being looked at.
+  await t.q(`INSERT INTO "CoworkerSwitch" ("organizationId","scope","target","offBy","offAt") VALUES ('firm-a','person','asha','ravi',now())`)
+  const before = gmail.asked.length
+  await later()
+  assert.equal(gmail.asked.length, before, 'her emails are not even looked at')
+  await starts().lookFor(asha)
   assert.equal((await jobs()).length, 0)
   await t.q(`DELETE FROM "CoworkerSwitch"`)
   await t.q(`UPDATE "User" SET "isActive" = false WHERE "id" = 'asha'`)

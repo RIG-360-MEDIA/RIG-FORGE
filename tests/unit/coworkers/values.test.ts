@@ -76,3 +76,10 @@ test('nothing here is slow on a huge or strange text', () => {
   for (const s of ['1'.repeat(200_000), '1,'.repeat(100_000), '1.'.repeat(100_000), '15 jan '.repeat(30_000), ' '.repeat(200_000), 'न'.repeat(200_000)]) valuesIn(s)
   assert.ok(performance.now() - at < 5000, `${performance.now() - at} ms`)
 })
+
+test('a time without am or pm takes it from the end of its span', () => {
+  const same: Array<[string, string[]]> = [['3:30–4:30 pm', ['15:30', '16:30']], ['3:30 to 4:30 p.m.', ['15:30', '16:30']], ['11:30-12:30 pm', ['11:30', '12:30']], ['10 to 6 pm', ['10:00', '18:00']], ['11 – 1 am', ['23:00', '01:00']], ['9-10:30 am', ['09:00', '10:30']], ['12:15 – 1 pm', ['12:15', '13:00']], ['10 am – 6 pm', ['10:00', '18:00']]]
+  for (const [s, times] of same) assert.deepEqual(valuesIn(s).times, times, s)
+  assert.deepEqual(valuesIn('Plot 12 - 4 pm'), { dates: [], times: ['16:00'], numbers: [{ n: '12', unit: null }] })
+  assert.deepEqual(valuesIn('5 May 2027 - 4 pm').times, ['16:00'])
+})

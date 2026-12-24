@@ -6,6 +6,9 @@ const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
 export const hoursSchema = z.strictObject({ from: clock, to: clock }).refine((h) => h.from !== h.to, 'on and off at the same time')
 export type Hours = z.infer<typeof hoursSchema>
 
+/** From the settings of a model as they stand in the database. Null: it is always on, or they cannot be read. */
+export const hoursOf = (settings: unknown): Hours | null => z.object({ hours: hoursSchema.optional() }).safeParse(settings).data?.hours ?? null
+
 const OFFSET = 330
 const DAY = 24 * 60
 const minutes = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))

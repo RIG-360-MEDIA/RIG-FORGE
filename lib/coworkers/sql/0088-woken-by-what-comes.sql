@@ -6,4 +6,6 @@ ALTER TABLE "CoworkerAgain" ADD COLUMN IF NOT EXISTS "waitId" text REFERENCES "C
 -- True: "why" is what the person wrote, so it is a task. Else it is the coworker's own note.
 ALTER TABLE "CoworkerAgain" ADD COLUMN IF NOT EXISTS "byPerson" boolean NOT NULL DEFAULT false;
 ALTER TABLE "CoworkerAgain" ADD COLUMN IF NOT EXISTS "lookedAt" timestamptz;
+-- Set when an older copy of the database was put back: only what comes after it counts.
+ALTER TABLE "CoworkerAgain" ADD COLUMN IF NOT EXISTS "freshFrom" timestamptz;
 CREATE INDEX IF NOT EXISTS "CoworkerAgain_waits" ON "CoworkerAgain" ("lookedAt" NULLS FIRST, "id") WHERE "status" = 'open' AND "on" IS NOT NULL;
