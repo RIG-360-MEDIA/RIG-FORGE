@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react'
 
 import { ApiError } from './api'
+import { useLastWords } from './lastWords'
 
 /** What the model screens can be told, in plain words. Codes the page knows already keep its words. */
 const WORDS: Record<string, string> = {
@@ -45,6 +46,7 @@ export const say = (e: unknown): string => (e instanceof ApiError ? WORDS[e.why]
 export function useDo(): { busy: boolean; error: string | null; clear: () => void; go: (fn: () => Promise<unknown>) => Promise<boolean> } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  useLastWords(error)
   const go = useCallback(async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setError(null)
