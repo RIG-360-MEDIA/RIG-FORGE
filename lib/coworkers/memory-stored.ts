@@ -173,9 +173,9 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
     if (!same(had, next)) await q(`UPDATE "CoworkerMate" SET "name" = $2, "does" = $3, "instructions" = $4, "firstTask" = $5 WHERE "id" = $1`, c.id, ...next)
     await wipeMateVersions(q, who.orgId, c.id, all)
   }
-  for (const s of await q<{ id: string; goal: string; watch: unknown; lastFault: string | null; runFault: string | null; doneWhen: string | null; notes: string }>(`SELECT "id","goal","watch","lastFault","runFault","doneWhen","notes" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'repeat', now))) {
+  for (const s of await q<{ id: string; goal: string; watch: unknown; lastFault: string | null; runFault: string | null; doneWhen: string | null; notes: string; driveFolder: string | null }>(`SELECT "id","goal","watch","lastFault","runFault","doneWhen","notes","driveFolder" FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'repeat', now))) {
     // How it looked last and what was still open are only for the next look, and there is none.
-    await q(`UPDATE "CoworkerSchedule" SET "goal" = $2, "watch" = $3::jsonb, "state" = NULL, "openParts" = '{}', "lastFault" = $4, "runFault" = $5, "doneWhen" = $6, "notes" = $7 WHERE "id" = $1`, s.id, text(s.goal, all.own), json(form(s.watch, all.own, 'stored')), text(s.lastFault, all.read), text(s.runFault, all.read), text(s.doneWhen, all.own), text(s.notes, all.own))
+    await q(`UPDATE "CoworkerSchedule" SET "goal" = $2, "watch" = $3::jsonb, "state" = NULL, "openParts" = '{}', "lastFault" = $4, "runFault" = $5, "doneWhen" = $6, "notes" = $7, "driveFolder" = $8 WHERE "id" = $1`, s.id, text(s.goal, all.own), json(form(s.watch, all.own, 'stored')), text(s.lastFault, all.read), text(s.runFault, all.read), text(s.doneWhen, all.own), text(s.notes, all.own), text(s.driveFolder, all.own))
     await wipeNotesOfRepeat(q, who.orgId, s.id, all)
   }
   for (const c of await q<{ id: string; name: string; goal: string; fits: unknown; thing: string | null }>(`SELECT "id","name","goal","fits","thing" FROM "CoworkerCaller" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, await fresh(q, who, 'caller', now))) {
@@ -192,6 +192,7 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
   }
   await wipeWorkEnded(q, who, marks, { boards: await fresh(q, who, 'board', now), reminders: await fresh(q, who, 'reminder', now) }, now)
   for (const n of await q<{ id: string; body: unknown; line: string; at: Date }>(`SELECT "id","body","line","at" FROM "CoworkerNews" WHERE "organizationId" = $1 AND "userId" = $2 AND "jobId" IS NULL`, who.orgId, who.userId)) await wipeNews(q, n, marks(n.at))
+  await wipePassing(q, who, all)
   // The bell of a watch shows the first lines of what was new. That table is Forge's own.
   const [bell] = await q<{ there: boolean }>(`SELECT to_regclass('"Notification"') IS NOT NULL AS there`)
   if (bell?.there) for (const b of await q<{ id: string; title: string; body: string | null; at: Date }>(`SELECT "id","title","body","createdAt" AS "at" FROM "Notification" WHERE "organizationId" = $1 AND "userId" = $2 AND "linkTo" LIKE '/dashboard/coworkers%'`, who.orgId, who.userId)) {
@@ -200,10 +201,25 @@ export async function wipeEnded(q: Query, who: Who, marks: (since: Date | null) 
   }
 }
 
+/** Lines that only repeat for some days what stands elsewhere: the list of the week, and what Google had to tell. */
+async function wipePassing(q: Query, who: Who, m: Marks): Promise<void> {
+  const { text, form } = wiper(m.sum)
+  for (const w of await q<{ lines: unknown }>(`SELECT "lines" FROM "CoworkerWeekRound" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)) await q(`UPDATE "CoworkerWeekRound" SET "lines" = $3::jsonb WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, json(form(w.lines, m.own, 'stored')))
+  for (const n of await q<{ key: string; line: string; place: string | null }>(`SELECT "key","line","place" FROM "CoworkerGoogleNews" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)) {
+    const next = [n.line, n.place].map((v) => text(v, m.own))
+    if (!same(next, [n.line, n.place])) await q(`UPDATE "CoworkerGoogleNews" SET "line" = $4, "place" = $5 WHERE "organizationId" = $1 AND "userId" = $2 AND "key" = $3`, who.orgId, who.userId, n.key, ...next)
+  }
+  // The times stay, so that the same event is not taken for a new one. Its title goes.
+  for (const l of await q<{ events: Record<string, string> | null }>(`SELECT "events" FROM "CoworkerGoogleLook" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)) if (l.events) {
+    const kept = Object.entries(l.events).map(([id, e]) => { const [from, to, ...title] = e.split('|'); const t = title.join('|'); return [id, text(t, m.own) === t ? e : `${from}|${to}|`] })
+    await q(`UPDATE "CoworkerGoogleLook" SET "events" = $3::jsonb WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, JSON.stringify(Object.fromEntries(kept)))
+  }
+}
+
 export interface Repeat { id: string; goal: string; watch: unknown; state: unknown; openParts: unknown; lastFault: string | null; runFault: string | null; doneWhen: string | null; /** What the person wrote there themselves. What a run wrote is wiped, not shown. */ notes: unknown }
 const HANDED = `EXISTS (SELECT 1 FROM "CoworkerScheduleNotes" n WHERE n."scheduleId" = s."id" AND n."no" = s."notesNo" AND n."jobId" IS NOT NULL)`
 /** $1 the firm, $2 the person. */
-export const REPEATS = `SELECT s."id", s."goal", s."watch", s."state", s."openParts", s."lastFault", s."runFault", s."doneWhen", jsonb_build_array(CASE WHEN ${HANDED} THEN NULL ELSE s."notes" END, (SELECT jsonb_agg(n."text") FROM "CoworkerScheduleNotes" n WHERE n."scheduleId" = s."id" AND n."jobId" IS NULL)) AS "notes"
+export const REPEATS = `SELECT s."id", s."goal", s."watch", s."state", s."openParts", s."lastFault", s."runFault", s."doneWhen", jsonb_build_array(CASE WHEN ${HANDED} THEN NULL ELSE s."notes" END, (SELECT jsonb_agg(n."text") FROM "CoworkerScheduleNotes" n WHERE n."scheduleId" = s."id" AND n."jobId" IS NULL), s."driveFolder") AS "notes"
   FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."userId" = $2 AND s."status" <> 'ended'`
 /** What a repeating job or a watch does, how it looked last, what is still open and why it did not work. For the list of what stays. */
 export const wordsOfRepeat = (s: Repeat): unknown => [s.goal, s.watch, s.state, s.openParts, s.lastFault, s.runFault, s.doneWhen, s.notes]
