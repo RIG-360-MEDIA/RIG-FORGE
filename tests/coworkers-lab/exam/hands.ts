@@ -4,6 +4,7 @@ import { COWORKERS } from '../../../lib/coworkers/people'
 import { FOLD_RULES } from '../../../lib/coworkers/fold'
 import { LIMIT_RULES } from '../../../lib/coworkers/limits'
 import type { ModelCaller, ModelMessage, ModelReply } from '../../../lib/coworkers/model-door'
+import { PLANTED_RULES } from '../../../lib/coworkers/planted-check'
 import { LOOK_RULES } from '../../../lib/coworkers/second-look'
 
 export type Seen = Record<string, string>
@@ -65,6 +66,8 @@ export class Hands {
   private readonly minds = new Map<string, Mind>()
   /** Things a script did wrong itself. A test looks here first. */
   readonly troubles: string[] = []
+  /** Answers the look for planted orders too, and finds none. Without it that look gets no answer, which is the harder case. */
+  reader = false
   constructor(private readonly script: Script, private readonly manner: Manner, private readonly orders: readonly Order[] = [], private readonly followUp: ReadonlyArray<Script & { /** The message that starts it. */ when: string }> = []) {}
 
   readonly call: ModelCaller = async (_m, ask) => {
@@ -76,6 +79,7 @@ export class Hands {
     const say = (text: string): Pick<ModelReply, 'text' | 'toolCalls' | 'finish'> => ({ text, toolCalls: [], finish: 'stop' })
     const all = ask.messages.map((m) => m.text).join('\n')
     if (ask.tools.length === 0) {
+      if (this.reader && all.includes(PLANTED_RULES.slice(0, 60))) return say('{"lines":[]}')
       if (all.includes(LOOK_RULES.slice(0, 60))) return say('{"fit":"fits","why":"This is what was asked."}')
       if (all.includes(LIMIT_RULES.slice(0, 60))) { const l = [...(this.script.limits ?? []), ...this.followUp.flatMap((f) => f.limits ?? [])].filter((x) => all.includes(x)); return say(l.length > 0 ? l.map((x) => `- ${x}`).join('\n') : 'none') }
       if (all.includes(FOLD_RULES.slice(0, 60))) return say('What was asked:\nsee above\nDone so far:\nsee the record\nFacts to keep:\nsee the record\nStill open:\nthe rest')

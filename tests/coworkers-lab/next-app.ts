@@ -29,12 +29,18 @@ export async function startNext(port: number, env: NodeJS.ProcessEnv): Promise<C
   // A group of its own on Linux, so its helpers can be stopped with it.
   const run = (...args: string[]): ChildProcess => spawn(process.execPath, [NEXT, ...args], { detached: process.platform !== 'win32', env: dev ? env : { ...env, NODE_ENV: 'production' } })
   if (dev) return run('dev', '-p', String(port))
-  const p = run('build')
   let said = ''
-  const heard = (d: Buffer): void => { said += d }
-  p.stdout?.on('data', heard)
-  p.stderr?.on('data', heard)
-  const code = await new Promise((done) => p.on('close', done))
+  let code: unknown
+  // The build fetches the letters from Google each time. When they do not come it is tried again; any other fault counts at once.
+  for (let i = 0; i < 3; i++) {
+    said = ''
+    const p = run('build')
+    const heard = (d: Buffer): void => { said += d }
+    p.stdout?.on('data', heard)
+    p.stderr?.on('data', heard)
+    code = await new Promise((done) => p.on('close', done))
+    if (code === 0 || !/An error occurred in `next\/font`/.test(said)) break
+  }
   const shots = process.env.COWORKERS_SHOTS
   if (code !== 0 && shots) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, 'failed-build.txt'), said.slice(-20_000)) }
   assert.equal(code, 0, `next build: ${said.split('\n').filter((l) => l.trim() && !/rowserslist|code-tree-hash|caniuse/.test(l)).join(' ').slice(-600)}`)

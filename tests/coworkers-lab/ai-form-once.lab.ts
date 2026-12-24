@@ -14,7 +14,9 @@ import { stand } from './ai-form-stand'
 
 test('one yes, one send, and no other page', { timeout: 60_000 }, async () => {
   const got: string[] = []
+  let held = true
   const servers = [0, 1].map((i) => http.createServer((q, r) => {
+    if (held && q.method === 'POST') { r.writeHead(307, { location: 'https://forge-stopped.invalid/' }).end(); return }
     if (q.url !== '/favicon.ico') got.push(`${i} ${q.method} ${q.url}`)
     r.writeHead(200, { 'content-type': 'text/html' }).end(q.method === 'POST' ? '{"form":{}}' : '<form method=post action=/post><button>Send</button></form>')
   }))
@@ -30,6 +32,14 @@ test('one yes, one send, and no other page', { timeout: 60_000 }, async () => {
     assert.deepEqual([one.yes(), one.yes()], [true, false])
     assert.deepEqual([`${ours}/form#x`, `${ours}/form?a=1`, `${other}/form`].map((x) => one.allows(x)), [true, false, false])
     const page = await ctx.newPage()
+    // First our own rules hold the send: that is neither another page nor a send.
+    const first = await ctx.newPage()
+    await first.goto(`${ours}/form`)
+    await first.getByRole('button').click()
+    for (let i = 0; i < 40 && one.held === 0; i++) await first.waitForTimeout(50)
+    assert.deepEqual([one.held, one.odd, one.answers, stopped], [1, [], [], 0])
+    held = false
+    await first.close()
     await page.goto(`${ours}/form`)
     await page.getByRole('button').click()
     await page.waitForURL(`${ours}/post`)

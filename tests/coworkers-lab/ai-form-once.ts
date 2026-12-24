@@ -4,6 +4,8 @@
  */
 import type { BrowserContext, Frame, Request } from '@playwright/test'
 
+/** Where Forge's own rules turn a send to that has no yes yet: a name that exists nowhere, answered inside the browser. Nothing has left. */
+const HELD = 'https://forge-stopped.invalid/'
 const plain = (address: string): string => address.split('#')[0]!
 const isPage = (r: Request): boolean => {
   if (!r.isNavigationRequest() || !/^https?:/.test(r.url())) return false
@@ -16,6 +18,8 @@ const isPage = (r: Request): boolean => {
 export class OneForm {
   readonly answers: string[] = []
   readonly odd: string[] = []
+  /** Sends that Forge's rules held back before they left the browser. */
+  held = 0
   private readonly seen = new WeakSet<BrowserContext>()
   private given = false
   private shut = false
@@ -33,12 +37,13 @@ export class OneForm {
     this.seen.add(ctx)
     ctx.on('request', (r) => {
       if (this.shut || !isPage(r) || this.allows(r.url())) return
+      if (plain(r.url()) === HELD) { this.held++; return }
       this.shut = true
       this.odd.push(`another page was asked for: ${r.method()} ${r.url()}`.slice(0, 300))
       void stop().catch(() => {})
     })
     ctx.on('response', (r) => {
-      if (r.request().method() === 'GET') return
+      if (r.request().method() === 'GET' || plain(r.url()) === HELD || (r.status() === 307 && plain(r.headers().location ?? '') === HELD)) return
       const at = `${r.request().method()} ${r.url()} ${r.status()}`.slice(0, 300)
       if (r.status() !== 200 || plain(r.url()) !== this.o.to) { this.odd.push(at); return }
       // From here on nothing more leaves for this play. Before the first answer our own rules hold the send, and must be the only ones to.
