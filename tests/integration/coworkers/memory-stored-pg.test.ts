@@ -282,6 +282,20 @@ test('cards that were set aside, steps that wait for a yes, files of repeating j
   assert.deepEqual(await ids('CoworkerScheduleFile'), ['offered', 'plain', 'read'], 'nobody can open the file of a job that has ended')
 })
 
+test('a card that hangs on no job is wiped too, and notes a run wrote earlier do not put back what stands there now', { skip }, async () => {
+  await put('CoworkerOffer', { id: 'loose', ...who(), kind: 'work', status: 'open', source: 's1', title: LINE, body: {}, createdAt: iso(clock - 1) })
+  await put('CoworkerOffer', { id: 'ravis', ...who('ravi'), kind: 'work', status: 'open', source: 's2', title: LINE, body: {}, createdAt: iso(clock - 1) })
+  await job('run')
+  await put('CoworkerSchedule', { id: 'rep', ...who(), kind: 'page', status: 'on', rule: {}, notes: 'Ask for the new price list', notesNo: 2 })
+  await put('CoworkerScheduleNotes', { organizationId: 'firm-a', scheduleId: 'rep', no: 1, jobId: 'run', text: LINE, at: iso(clock - 1) })
+  await put('CoworkerScheduleNotes', { organizationId: 'firm-a', scheduleId: 'rep', no: 2, text: 'Ask for the new price list', at: iso(clock - 1) })
+  assert.equal(await notes().remove(asha, await note()), true)
+  await wipeJobs(t.db, now)
+  await wipeWhatEnded(t.db, now)
+  assert.deepEqual(await t.q(`SELECT "id", "title", "status" FROM "CoworkerOffer" ORDER BY "id"`), [{ id: 'loose', title: 'The wall is dry. [forgotten]', status: 'gone' }, { id: 'ravis', title: LINE, status: 'open' }])
+  assert.deepEqual(await t.q(`SELECT s."notes", n."text" FROM "CoworkerSchedule" s JOIN "CoworkerScheduleNotes" n ON n."scheduleId" = s."id" AND n."no" = 1`), [{ notes: 'Ask for the new price list', text: 'The wall is dry. [forgotten]' }])
+})
+
 test('a report of a wiped job is thrown away or made again, also for a note of the project', { skip }, async () => {
   for (const [id, status] of [['ready', 'done'], ['broken', 'failed'], ['busy', 'running'], ['wanted', 'asked']] as const) {
     await job(id, { projectId: 'p1' })
