@@ -22,6 +22,7 @@ export function openedBy(search: string): Opened {
   if (at.get('caller')) return { view: 'repeats', job: null, tab: 'programs', id: at.get('caller')! }
   if (at.get('board')) return { view: 'boards', job: null, id: at.get('board')! }
   if (at.get('document')) return { view: 'knows', job: null, tab: 'books', id: at.get('document')! }
+  if (at.get('week')) return { view: 'knows', job: null }
   if (at.get('register')) return { view: 'knows', job: null, tab: 'lists', id: at.get('register')! }
   if (at.get('models')) return { view: 'settings', job: null, tab: 'models' }
   if (at.get('signed-in')) return { view: 'settings', job: null, tab: 'tools', said: at.get('signed-in')! }

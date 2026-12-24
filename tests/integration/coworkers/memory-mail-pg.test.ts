@@ -34,6 +34,7 @@ test('an answer by email reaches the job, and does not bring back what was forgo
   gmail.now = START
   const at = new Date(START - 60 * MINUTES).toISOString()
   await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","maxSteps","steps","deadlineAt","createdAt","updatedAt") VALUES ('j-1','firm-a','asha','w05','Write the offer for the Lake House','waiting',60,3,$1::timestamptz,$2::timestamptz,$2::timestamptz)`, new Date(START + 9 * 86_400_000).toISOString(), at)
+  await t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","args","hash","risk","summary","status","createdAt","expiresAt") VALUES ('a-1','firm-a','j-1','k','mail','send','{}'::jsonb,repeat('a',64),'S','Send','waiting',$1::timestamptz,$1::timestamptz + interval '9 days')`, at)
   await t.db.tx((q) => bell(q, { id: 'j-1', organizationId: 'firm-a', userId: 'asha', coworkerId: 'w05', goal: 'Write the offer', scheduleId: null, createdAt: new Date(at) }, 'needs-a-yes', new Date(now)))
   await t.db.tx((q) => setNotes(q, asha, 'short', new Date(now)))
   const look = async (): Promise<void> => { now += 11 * MINUTES; gmail.now = now; await new MailNotes({ db: t.db, mail, host: 'forge.example', now: () => now }).lookFor(asha) }

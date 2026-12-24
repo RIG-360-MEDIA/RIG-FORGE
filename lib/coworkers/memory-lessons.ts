@@ -6,15 +6,19 @@
 import type { CoworkerDb } from './db'
 import { MINE, type NoteDb, type Notes } from './notes'
 import type { Person } from './passkeys'
+import type { StartInput } from './start'
 
 export const MOST_LESSONS = 8
 export const LESSON_FILES = 10
 
-/** The words of the job. The files go with it as usual: `startJob(q, who, { goal: lessonsGoal(true), files, … })`. */
+/** The words of the job. */
 export const lessonsGoal = (forTheFirm: boolean): string => `Read the files I give you with this. They are older letters and offers of ours.
 Find out how we write and what we always do: how we begin and end, our tone, what every offer says or leaves out, questions that come often.
 Write down at most ${MOST_LESSONS} lessons, one short sentence each, only what you found in two or more of the files. ${forTheFirm ? 'Suggest each one for company knowledge, with the names of the files as its source.' : 'Save each one in memory as about me.'}
 Leave out names, phone numbers, prices and dates of clients. Change and send nothing. Then tell me the lessons in a short list.`
+
+/** The coworker for documents reads them. Forge wrote the words of this job, not the person. */
+export const lessonsJob = (forTheFirm: boolean, files: string[]): Pick<StartInput, 'goal' | 'coworkerId' | 'files' | 'notTyped'> => ({ goal: lessonsGoal(forTheFirm), coworkerId: 'w05', files, notTyped: { label: 2, fromOutside: false } })
 
 export interface Lesson { id: string; scope: NoteDb['scope']; topic: string; text: string; source: string | null; status: 'kept' | 'proposed' }
 
@@ -25,10 +29,14 @@ export function lessonsOf(db: CoworkerDb, who: Person, jobId: string): Promise<L
   return db.tx((q) => q<Lesson>(`SELECT n."id", n."scope", n."topic", n."text", n."source", CASE WHEN n."status" = 'proposed' THEN 'proposed' ELSE 'kept' END AS status FROM "CoworkerNote" n WHERE ${MINE} AND ${FROM_JOB} ORDER BY n."createdAt", n."id" LIMIT 100`, who.orgId, who.userId, jobId))
 }
 
-/** Forgets all of it, waiting or accepted. `left`: those only an admin or the lead of the project can take away. */
-export async function forgetLessons(db: CoworkerDb, notes: Notes, who: Person, jobId: string): Promise<{ forgotten: number; left: number }> {
+/** Forgets all of it, waiting or accepted. `left`: those only an admin or the lead of the project can take away, or that an admin keeps on purpose (`held`). */
+export async function forgetLessons(db: CoworkerDb, notes: Notes, who: Person, jobId: string): Promise<{ forgotten: number; left: number; held: number }> {
   const all = await lessonsOf(db, who, jobId)
-  let forgotten = 0
-  for (const n of all) if (await notes.remove(who, n.id)) forgotten++
-  return { forgotten, left: all.length - forgotten }
+  let [forgotten, held] = [0, 0]
+  for (const n of all) {
+    const r = await notes.forget(who, n.id)
+    if (r.ok) forgotten++
+    else if (r.why === 'on-hold') held++
+  }
+  return { forgotten, left: all.length - forgotten, held }
 }

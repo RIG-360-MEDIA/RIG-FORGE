@@ -4,6 +4,7 @@
  * Forge or a private reminder of it. Nothing is ever made without the press.
  */
 import type { CoworkerDb, Query } from './db'
+import { split, type Part } from './memory-typed'
 import { makeOffer, type Taker } from './offers'
 import type { Person } from './passkeys'
 import { ENGLISH, HINDI, HINGLISH, isDeadline, MAYBE, NOT, OTHERS, sentencesOf } from './promise-words'
@@ -54,12 +55,13 @@ const DAY = 86_400_000
 const A_JOB = 3
 /** For the worker, once an hour. Only what a person wrote in a talk of their own. How many cards were made. */
 export async function noteOwnWords(db: CoworkerDb, now: Date, stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<number> {
-  const rows = await db.tx((q) => q<{ orgId: string; userId: string; jobId: string; text: string; at: Date; label: number }>(
-    `SELECT j."organizationId" AS "orgId", j."userId", j."id" AS "jobId", x."text", x."at", j."label" FROM "CoworkerJob" j
-     CROSS JOIN LATERAL (SELECT j."goal" AS "text", j."createdAt" AS "at" UNION ALL SELECT m."text", m."createdAt" FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'person') x
+  const rows = await db.tx((q) => q<{ orgId: string; userId: string; jobId: string; text: string; parts: Part[] | null; at: Date; label: number }>(
+    `SELECT j."organizationId" AS "orgId", j."userId", j."id" AS "jobId", x."text", x."parts", x."at", j."label" FROM "CoworkerJob" j
+     CROSS JOIN LATERAL (SELECT j."goal" AS "text", j."goalParts" AS "parts", j."createdAt" AS "at" UNION ALL SELECT m."text", m."parts", m."createdAt" FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'person') x
      WHERE j."parentJobId" IS NULL AND j."scheduleId" IS NULL AND j."mode" IS NULL AND j."standing" IS NULL AND j."updatedAt" > $1::timestamptz AND x."at" > $1::timestamptz ORDER BY x."at" LIMIT 5000`, new Date(now.getTime() - DAY).toISOString()))
   let made = 0
-  for (const r of rows) for (const w of ownWords(r.text, r.at)) if (await db.tx((q) => card(q, { orgId: r.orgId, userId: r.userId }, r, w, now, stillHere))) made += 1
+  // "I will send it Monday" in a mail they pasted is the promise of somebody else.
+  for (const r of rows) for (const w of split(r.text, r.parts).typed.flatMap((s) => ownWords(s, r.at))) if (await db.tx((q) => card(q, { orgId: r.orgId, userId: r.userId }, r, w, now, stillHere))) made += 1
   return made
 }
 

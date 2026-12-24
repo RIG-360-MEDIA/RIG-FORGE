@@ -10,12 +10,15 @@ import type { CoworkerDb, Query } from './db'
 import { dayOf, showDay } from './memory-dates'
 import { bringBack, endNote } from './memory-end'
 import { nearNotes, sameFact } from './memory-near'
+import { note } from './notify'
 import { memoryOn, TOO_WRONG, type NoteDb, type Notes, type Scope } from './notes'
 import type { Person } from './passkeys'
 
 export type WeekKind = 'wrong' | 'ended' | 'same' | 'unused'
 export type WeekAnswer = 'forget' | 'keep' | /** Only for `ended`: it is true again, without an end. */ 'still-true' | /** Only for `same`: the older one ends, the newer one stays. */ 'one'
 export interface WeekAsk { id: string; kind: WeekKind; question: string; notes: Array<{ id: string; scope: Scope; topic: string; text: string; saidOn: string; until: string | null }>; answers: WeekAnswer[] }
+
+export type Answered = { ok: true } | { ok: false; why: 'already-answered' | 'on-hold' }
 
 const DAY = 86_400_000
 const MOST = 3
@@ -38,7 +41,8 @@ const place = (n: NoteDb): string => `${n.scope} ${n.projectId ?? ''}`
 
 export class MemoryWeek {
   private readonly now: () => number
-  constructor(private readonly cfg: { db: CoworkerDb; notes: Notes; now?: () => number }) { this.now = cfg.now ?? Date.now }
+  /** `made`: called once for the questions of a week, in the same step that makes them. */
+  constructor(private readonly cfg: { db: CoworkerDb; notes: Pick<Notes, 'forget' | 'markRight'>; now?: () => number; made?: (q: Query, who: Person, now: Date) => Promise<void> }) { this.now = cfg.now ?? Date.now }
 
   /** The open questions of this week. The first call of a new week chooses them; no question is a normal answer. */
   async card(who: Person): Promise<WeekAsk[]> {
@@ -55,11 +59,19 @@ export class MemoryWeek {
         await q(`INSERT INTO "CoworkerMemoryAsk" ("id","organizationId","userId","kind","notes","at") VALUES ($1,$2,$3,$4,$5::text[],$6::timestamptz)`, id, who.orgId, who.userId, c.kind, c.notes, now.toISOString())
         made.push({ id, ...c, answer: null })
       }
+      if (made.length > 0) await this.cfg.made?.(q, who, now)
       return this.shown(q, who, made)
     })
   }
 
-  async answer(who: Person, id: string, answer: WeekAnswer): Promise<boolean> {
+  async answer(who: Person, id: string, answer: WeekAnswer): Promise<Answered> {
+    if (answer === 'forget') {
+      const [open] = await this.cfg.db.tx((q) => q<AskDb>(`SELECT * FROM "CoworkerMemoryAsk" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "answer" IS NULL`, who.orgId, who.userId, id))
+      if (!open || !ANSWERS[open.kind].includes(answer)) return { ok: false, why: 'already-answered' }
+      // First the note, then the question: while an admin keeps the note, the question stays open.
+      const r = await this.cfg.notes.forget(who, open.notes[0]!)
+      if (!r.ok && r.why === 'on-hold') return { ok: false, why: 'on-hold' }
+    }
     const ask = await this.cfg.db.tx(async (q) => {
       const [a] = await q<AskDb>(`SELECT * FROM "CoworkerMemoryAsk" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "answer" IS NULL FOR UPDATE`, who.orgId, who.userId, id)
       if (!a || !ANSWERS[a.kind].includes(answer)) return null
@@ -69,9 +81,9 @@ export class MemoryWeek {
       await q(`UPDATE "CoworkerMemoryAsk" SET "answer" = $3 WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, id, answer)
       return a
     })
-    if (!ask) return false
+    if (!ask) return { ok: false, why: 'already-answered' }
     if (ask.kind === 'wrong' && answer === 'keep') await this.cfg.notes.markRight(who, ask.notes[0]!)
-    return answer === 'forget' ? this.cfg.notes.remove(who, ask.notes[0]!) : true
+    return { ok: true }
   }
 
   private async find(q: Query, who: Person, had: readonly AskDb[], since: Date, now: Date): Promise<Array<{ kind: WeekKind; notes: string[] }>> {
@@ -103,6 +115,31 @@ export class MemoryWeek {
       if (notes.length < a.notes.length) return []
       return [{ id: a.id, kind: a.kind, question: QUESTION[a.kind], answers: ANSWERS[a.kind], notes: notes.map((n) => ({ id: n.id, scope: n.scope, topic: n.topic, text: n.text, saidOn: showDay(dayOf(n.saidAt ?? n.changedAt)), until: n.trueUntil ? showDay(dayOf(n.trueUntil)) : null })) }]
     })
+  }
+}
+
+const ACTIVE_DAYS = 3
+const HOUR = 3_600_000
+const AT_ONCE = 20
+/**
+ * The worker makes the questions for whoever was at work here in the last days, and the bell says so once. Somebody who is
+ * away is not asked: a question is only there for a week. It looks once an hour, and at each person once a day.
+ */
+export function weekRound(cfg: { db: CoworkerDb; notes: Pick<Notes, 'forget' | 'markRight'>; now: () => number }): () => Promise<void> {
+  const seen = new Map<string, number>()
+  let next = 0
+  const week = new MemoryWeek({ ...cfg, made: (q, who, now) => note(q, who, 'TASK_DONE', 'A small question about what coworkers remember', 'It takes one press.', '/dashboard/coworkers?week=1', now) })
+  return async () => {
+    const now = cfg.now()
+    if (now < next) return
+    const people = await cfg.db.tx((q) => q<Person>(
+      `SELECT DISTINCT j."organizationId" AS "orgId", j."userId" FROM "CoworkerJob" j JOIN "User" u ON u."id" = j."userId" AND u."organizationId" = j."organizationId" AND u."isActive"
+       WHERE j."createdAt" > $1::timestamptz AND j."parentJobId" IS NULL AND j."checkId" IS NULL AND NOT EXISTS (SELECT 1 FROM "CoworkerMemoryAsk" a WHERE a."organizationId" = j."organizationId" AND a."userId" = j."userId" AND a."at" > $2::timestamptz) ORDER BY 1, 2`,
+      new Date(now - ACTIVE_DAYS * DAY).toISOString(), new Date(now - 7 * DAY).toISOString()))
+    const key = (p: Person): string => `${p.orgId}\n${p.userId}`
+    const due = people.filter((p) => (seen.get(key(p)) ?? 0) <= now - DAY)
+    for (const p of due.slice(0, AT_ONCE)) { seen.set(key(p), now); await week.card(p) }
+    if (due.length <= AT_ONCE) next = now + HOUR
   }
 }
 

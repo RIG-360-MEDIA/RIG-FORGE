@@ -7,6 +7,7 @@ import { say } from '../../../lib/coworkers/chat'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { learnOnce } from '../../../lib/coworkers/memory-learn'
 import { Notes } from '../../../lib/coworkers/notes'
+import { workersOf } from '../../../lib/coworkers/board-view'
 import { Desk } from '../../../lib/coworkers/desk'
 import { startJob } from '../../../lib/coworkers/start'
 import { issueTicket } from '../../../lib/coworkers/ticket'
@@ -66,6 +67,7 @@ test('a while after the talk, what the person typed is kept with their words and
   const desk = new Desk({ db: t.db, now: () => x.w.s.clock.ms })
   assert.equal((await desk.jobs(asha)).length, 1)
   assert.doesNotMatch(JSON.stringify(await desk.job(asha, j.jobId)), /Learn from this talk/)
+  assert.equal((await t.db.tx((q) => workersOf(q, asha, j.jobId))).length, 1)
   // The person writes again: only the new words are looked at.
   await say(t.db, asha, j.jobId, 'and never use a red font in my letters', new Date(x.w.s.clock.ms))
   await x.w.drain()

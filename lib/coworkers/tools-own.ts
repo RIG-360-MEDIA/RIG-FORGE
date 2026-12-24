@@ -8,7 +8,9 @@ import { Reminders } from './memory-when'
 import { jobFiles, keep, shortName } from './files'
 import { labelRank } from './labels'
 import { forTalk } from './model-choice'
-import type { Notes, NoteResult } from './notes'
+import { FactChanges, type FactChange, type FactDone } from './memory-fact-change'
+import { HOLD_SAYS } from './memory-hold'
+import type { Gone, Notes, NoteResult } from './notes'
 import { changeActions } from './schedule-change'
 import type { Schedules, ScheduleView } from './schedules'
 import { blanksIn } from './blanks'
@@ -21,7 +23,7 @@ import { mayLoad } from './skill-offer'
 import { repairFirst } from './skill-save'
 import { MAX_SAYS, skillFor, type Skills } from './skills'
 import { all, FILE, list, maybe, T, YES } from './gives'
-import { appeared } from './look-back'
+import { appeared, several } from './look-back'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
 
@@ -66,7 +68,15 @@ function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   return is.rest === was.rest ? null : 'its settings were changed.'
 }
 
-export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
+/** A fact that changed: the same words in both tools, so what one gives is handed to the other as it is. */
+const fact = { about: z.string().min(1).max(120).describe('What it is about, in 2 to 5 words: "fee for small jobs"'), old: z.string().min(1).max(200).describe('The old words, with their unit'), new: z.string().min(1).max(300) }
+const place = z.strictObject({ id: z.string().max(70), name: z.string().max(120), was: z.string().min(1).max(8000), now: z.string().min(1).max(8000) })
+const factSchema = z.strictObject({ ...fact, places: z.array(place).min(1).max(30) })
+const PLACES = list({ id: T, name: T, was: T, now: T })
+const inWords = (list: ReadonlyArray<{ name: string }>): string => [...new Set(list.map((p) => p.name))].join(', ')
+const turned = (a: FactChange, d: FactDone): FactChange => ({ about: a.about, old: a.new, new: a.old, places: d.changed.map((p) => ({ id: p.id, name: p.name, was: p.now, now: p.was })) })
+
+export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb; now?: () => number }): ToolDef[] {
   const jobOf = async (c: ToolContext): Promise<{ modelId: string | null; modelBy?: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null; modelBy: string | null }>(`SELECT "modelId","modelBy" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
   /** The ids behind f1, f2 …; the name on the card must be the file's own. */
   const filesOf = async (c: Pick<ToolContext, 'orgId' | 'jobId'>, files: ReadonlyArray<{ file: string; name: string }> | null | undefined): Promise<string[] | typeof NO_FILE> => {
@@ -81,6 +91,7 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
     if (s.goal !== a.schedule.goal) throw new NotDoneError('name-does-not-match')
     return s
   }
+  const facts = new FactChanges({ db: o.db, now: o.now })
   return [
     {
       id: 'memory', name: 'Memory', about: 'what is remembered about this person and project',
@@ -135,7 +146,8 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
             const [n] = (await o.notes.list(c)).filter((x) => x.id === a.note.id && x.scope !== 'firm')
             if (!n) throw new NotDoneError('not-found')
             if (n.topic !== a.note.topic) throw new NotDoneError('name-does-not-match')
-            if (!(await (a.over ? o.notes.end(c, n.id) : o.notes.remove(c, n.id)))) throw new NotDoneError('not-allowed')
+            const r: Gone = a.over ? ((await o.notes.end(c, n.id)) ? { ok: true } : { ok: false, why: 'not-allowed' }) : await o.notes.forget(c, n.id)
+            if (!r.ok) throw new NotDoneError(r.why === 'on-hold' ? HOLD_SAYS : r.why)
             return mine({ forgotten: true })
           },
           check: async (a, c) => appeared(!(await o.notes.list(c)).some((x) => x.id === a.note.id), c),
@@ -151,6 +163,43 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
           risk: 'D', describe: 'Suggest something the whole firm should know. An admin must accept it before any coworker uses it. Say where it comes from.',
           args: z.strictObject({ topic, text, source: z.string().min(1).max(500).describe('The file, page or person it comes from') }), summary: (a) => `Suggest for company knowledge: ${a.topic}`,
           run: async (a, c) => kept(await o.notes.fromCoworker(c, { scope: 'firm', projectId: null, ...a })),
+        }),
+        places: defineAction({
+          returns: all({ change: PLACES, unsure: PLACES, more: YES, note: T }),
+          risk: 'R', describe: 'Something the firm goes by has changed, such as a fee, a name or an address: find every note, skill and repeating job of this person that still says the old. Do this first, then knowledge.change.',
+          args: z.strictObject(fact), summary: (a) => `Look where “${a.old}” still stands`,
+          run: async (a, c) => {
+            const r = await facts.look(c, a)
+            if (!r.ok) throw new NotDoneError(r.why)
+            const bare = (list: typeof r.change): object[] => list.map(({ id, name, was, now }) => ({ id, name, was, now }))
+            const note = r.change.length + r.unsure.length === 0 ? 'The old words stand nowhere. To keep the new fact, save it or put it forward as a note.' : 'Hand the items of `change` to knowledge.change as they are, in one call. `unsure` holds the same words but may mean something else: add one only if it is the same fact.'
+            return { result: { change: bare(r.change), unsure: bare(r.unsure), more: r.more, note }, label: 'private', outsideText: [...r.change, ...r.unsure].some((p) => p.fromOutside) }
+          },
+        }),
+        change: defineAction({
+          returns: all({ changed: PLACES, waiting: PLACES, note: maybe(T) }),
+          risk: 'C', describe: 'Change a fact in all its places with one yes. `places`: the items knowledge.places gave, exactly as they are. Where the person may not decide, it becomes a suggestion.',
+          args: factSchema, summary: (a) => `Change “${a.old}” to “${a.new}” in ${a.places.length === 1 ? 'one place' : `${a.places.length} places`}: ${inWords(a.places)}`.slice(0, 600),
+          before: (a, c) => facts.before(a, c),
+          run: async (a, c) => {
+            const d = await facts.change(c, a)
+            const undo = d.changed.length === 0 ? {} : { undo: { tool: 'knowledge', action: 'back', args: turned(a, d), still: d.still } }
+            return { ...mine({ changed: d.changed, waiting: d.suggested, note: d.suggested.length === 0 ? null : `These wait for an admin or the project’s lead, and still count as they were: ${inWords(d.suggested)}` }), ...undo }
+          },
+          changedSince: (still, a, c) => facts.since(c, still, a),
+          check: async (a, c) => several(a.places.map((p) => p.name), await facts.stands(c, a, 'change'), c),
+        }),
+        back: defineAction({
+          returns: all({ changed: PLACES }),
+          risk: 'C', describe: 'Put a changed fact back in one or more places. From `changed` of knowledge.change take the items, with `was` and `now` turned round, and `old` and `new` too.',
+          args: factSchema, summary: (a) => `Put “${a.new}” back in place of “${a.old}”: ${inWords(a.places)}`.slice(0, 600),
+          before: async (a) => facts.beforeBack(a),
+          run: async (a, c) => {
+            const d = await facts.back(c, a)
+            return { ...mine({ changed: d.changed }), undo: { tool: 'knowledge', action: 'change', args: turned(a, d), still: d.still } }
+          },
+          changedSince: (still, a, c) => facts.since(c, still, a),
+          check: async (a, c) => several(a.places.map((p) => p.name), await facts.stands(c, a, 'back'), c),
         }),
       },
     },

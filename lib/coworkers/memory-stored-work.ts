@@ -11,12 +11,6 @@ import { same, wipeAny, wipeText, type Sum, type Trace } from './memory-trace'
 type Who = { orgId: string; userId: string }
 const taken = (v: string | null, t: readonly Trace[], sum: Sum): string | null => (v === null ? null : wipeText(v, t, sum))
 
-/** The tables of the page part. They are asked for, because this part can be there without them. */
-export async function pageTables(q: Query): Promise<{ aside: boolean; mark: boolean; version: boolean }> {
-  const [r] = await q<{ aside: boolean; mark: boolean; version: boolean }>(`SELECT to_regclass('"CoworkerAside"') IS NOT NULL AS aside, to_regclass('"CoworkerMark"') IS NOT NULL AS mark, to_regclass('"CoworkerMateVersion"') IS NOT NULL AS version`)
-  return r!
-}
-
 // --- with a job --------------------------------------------------------------------------------------------------------
 
 interface Card { id: string; source: string; sourceLine: string | null; title: string; why: string; body: unknown; words: string | null; createdAt: Date }
@@ -61,14 +55,24 @@ export async function wipeWork(q: Query, orgId: string, jobId: string, m: Marks,
     const next = wipeAny(p.sent, m.own, m.sum, 'stored')
     if (!same(next, p.sent)) await q(`UPDATE "CoworkerProblem" SET "sent" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, p.id, JSON.stringify(next))
   }
-  const page = await pageTables(q)
-  if (page.aside) for (const c of ['question', 'answer']) await one('CoworkerAside', c, 1_000_000, await q(`SELECT "id", "${c}" AS text FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId))
-  if (page.mark) await one('CoworkerMark', 'words', 500, await q(`SELECT "messageId" AS id, "words" AS text FROM "CoworkerMark" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId), 'messageId')
+  for (const c of ['question', 'answer']) await one('CoworkerAside', c, 1_000_000, await q(`SELECT "id", "${c}" AS text FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId))
+  await one('CoworkerMark', 'words', 500, await q(`SELECT "messageId" AS id, "words" AS text FROM "CoworkerMark" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId), 'messageId')
+  await dropRecipes(q, await q<Suggested>(`${SUGGESTED} AND "jobId" = $2`, orgId, jobId), () => m)
+}
+
+/** Ready steps for a website that wait for a yes. One with a hole in it would do something else, so it goes whole. What the person kept is theirs. */
+interface Suggested { id: string; site: string; name: string; steps: unknown; inputs: unknown; createdAt: Date }
+const SUGGESTED = `SELECT "id","site","name","steps","inputs","createdAt" FROM "CoworkerRecipe" WHERE "organizationId" = $1 AND "status" = 'suggested'`
+async function dropRecipes(q: Query, all: readonly Suggested[], marks: (since: Date) => Marks): Promise<void> {
+  for (const r of all) {
+    const [m, had] = [marks(r.createdAt), [r.site, r.name, r.steps, r.inputs]]
+    if (!same(wipeAny(had, m.own, m.sum, 'loose'), had)) await q(`DELETE FROM "CoworkerRecipe" WHERE "id" = $1 AND "status" = 'suggested'`, r.id)
+  }
 }
 
 /** Parts of the search for jobs that may hold it. $1 the firm, $2 the person. `has` looks for the words in a text. */
-export const workIn = (has: (text: string) => string, page: { aside: boolean; mark: boolean }): string[] => [
-  `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND ${has(`concat_ws(' ', j."offered"::text, j."books"::text, j."standing"::text, j."handOn"::text)`)}`,
+export const workIn = (has: (text: string) => string): string[] => [
+  `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND ${has(`concat_ws(' ', j."offered"::text, j."books"::text, j."standing"::text, j."handOn"::text, j."registers"::text)`)}`,
   `SELECT o."jobId" FROM "CoworkerOffer" o WHERE o."organizationId" = $1 AND o."userId" = $2 AND o."jobId" IS NOT NULL AND ${has(`concat_ws(' ', o."source", o."sourceLine", o."title", o."why", o."body"::text, o."words")`)}`,
   `SELECT n."jobId" FROM "CoworkerScheduleNotes" n JOIN "CoworkerSchedule" s ON s."id" = n."scheduleId" AND s."organizationId" = $1 AND s."userId" = $2 WHERE n."organizationId" = $1 AND n."jobId" IS NOT NULL AND ${has('n."text"')}`,
   `SELECT a."jobId" FROM "CoworkerAgain" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has('a."why"')}`,
@@ -76,8 +80,9 @@ export const workIn = (has: (text: string) => string, page: { aside: boolean; ma
   `SELECT x.j FROM "CoworkerCompare" c CROSS JOIN LATERAL (VALUES (c."leftJob"), (c."rightJob")) x(j) WHERE c."organizationId" = $1 AND c."userId" = $2 AND ${has('c."question"')}`,
   `SELECT p."jobId" FROM "CoworkerProblem" p WHERE p."organizationId" = $1 AND p."userId" = $2 AND ${has(`concat_ws(' ', p."sent"::text, p."reply")`)}`,
   `SELECT h."target" FROM "CoworkerHold" h JOIN "CoworkerJob" j ON j."id" = h."target" AND j."organizationId" = $1 AND j."userId" = $2 WHERE h."organizationId" = $1 AND h."scope" = 'job' AND ${has('h."why"')}`,
-  ...(page.aside ? [`SELECT a."jobId" FROM "CoworkerAside" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has(`concat_ws(' ', a."question", a."answer")`)}`] : []),
-  ...(page.mark ? [`SELECT k."jobId" FROM "CoworkerMark" k WHERE k."organizationId" = $1 AND k."userId" = $2 AND ${has('k."words"')}`] : []),
+  `SELECT a."jobId" FROM "CoworkerAside" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has(`concat_ws(' ', a."question", a."answer")`)}`,
+  `SELECT k."jobId" FROM "CoworkerMark" k WHERE k."organizationId" = $1 AND k."userId" = $2 AND ${has('k."words"')}`,
+  `SELECT r."jobId" FROM "CoworkerRecipe" r JOIN "CoworkerJob" j ON j."id" = r."jobId" AND j."organizationId" = $1 AND j."userId" = $2 WHERE r."organizationId" = $1 AND r."status" = 'suggested' AND ${has(`concat_ws(' ', r."site", r."name", r."steps"::text, r."inputs"::text)`)}`,
 ]
 
 // --- the person's own --------------------------------------------------------------------------------------------------
@@ -94,6 +99,19 @@ export const WORK_KEPT: readonly string[] = [
      FROM "CoworkerBoard" b WHERE b."organizationId" = $1 AND b."userId" = $2 AND NOT b."state" IN ('done','stopped')`,
   `SELECT 'reminder', r."id", r."title", jsonb_build_array(r."title", r."draft", r."waitPerson", r."waitSubject", (SELECT jsonb_agg(jsonb_build_array(d."what", d."quote", d."changeQuote")) FROM "CoworkerReminderDate" d WHERE d."reminderId" = r."id"))
      FROM "CoworkerReminder" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND EXISTS (SELECT 1 FROM "CoworkerReminderDate" d WHERE d."reminderId" = r."id" AND d."state" IN ('open','told'))`,
+  // Nobody reads the file itself here, but what a run read out of its copy says what is in it.
+  `SELECT 'repeat-file', f."id", f."name", jsonb_build_array(f."name", (SELECT c."text" FROM "CoworkerFile" c WHERE c."organizationId" = $1 AND c."scheduleFile" = f."id"
+       AND EXISTS (SELECT 1 FROM (SELECT lower(c."text") AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0) LIMIT 1))
+     FROM "CoworkerScheduleFile" f JOIN "CoworkerSchedule" s ON s."id" = f."scheduleId" AND s."organizationId" = $1 AND s."status" <> 'ended' WHERE f."organizationId" = $1 AND f."userId" = $2`,
+  // Lists that live on after a job. In one that others read too, only what this person's own jobs wrote counts, and what stood there before.
+  `SELECT 'register', r."id", r."name", jsonb_build_array(CASE WHEN r."userId" = $2 THEN jsonb_build_array(r."name", r."nameKey", r."columns") END,
+       (SELECT jsonb_agg(jsonb_build_array(t."cells", t."source", t."changedSource")) FROM "CoworkerRegisterRow" t WHERE t."organizationId" = $1 AND t."registerId" = r."id" AND (r."scope" = 'me' OR $2 IN (t."byUserId", t."changedByUserId"))
+         AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', t."cells"::text, t."source", t."changedSource")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)),
+       (SELECT jsonb_agg(jsonb_build_array(c."before", c."source")) FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND (r."scope" = 'me' OR c."byUserId" = $2)
+         AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', c."before"::text, c."source")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)))
+     FROM "CoworkerRegister" r WHERE r."organizationId" = $1 AND (r."userId" = $2 OR (r."scope" <> 'me' AND EXISTS (SELECT 1 FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND c."byUserId" = $2)))`,
+  `SELECT 'recipe', r."id", r."name", jsonb_build_array(r."site", r."name", r."steps", r."inputs") FROM "CoworkerRecipe" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."status" = 'kept'`,
+  `SELECT 'sign-in', i."site", i."site", jsonb_build_array(i."site") FROM "CoworkerSiteSignIn" i WHERE i."organizationId" = $1 AND i."userId" = $2`,
 ]
 
 /** Over: nothing of it happens any more. */
@@ -109,6 +127,7 @@ export async function wipeWorkEnded(q: Query, who: Who, marks: (since: Date | nu
   for (const o of await q<Card>(`${CARD} WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)) { const m = marks(o.createdAt); await wipeCard(q, o, m.own, m.sum, now) }
   // What a run wrote, never what the person wrote there: that is theirs, and they are told.
   for (const n of await q<Handed>(`SELECT n."scheduleId", n."no", n."text", n."at" FROM "CoworkerScheduleNotes" n JOIN "CoworkerSchedule" s ON s."id" = n."scheduleId" AND s."organizationId" = $1 AND s."userId" = $2 WHERE n."organizationId" = $1 AND n."jobId" IS NOT NULL`, who.orgId, who.userId)) { const m = marks(n.at); await wipeHanded(q, who.orgId, n, m.own, m.sum) }
+  await dropRecipes(q, await q<Suggested>(`${SUGGESTED} AND "userId" = $2`, who.orgId, who.userId), marks)
   // A try-out of a skill keeps the earlier requests it was tried on.
   for (const r of await q<{ id: string; chosen: unknown; at: Date }>(`SELECT "id","chosen","at" FROM "CoworkerSkillTrial" WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)) {
     const m = marks(r.at)
@@ -130,11 +149,14 @@ export async function wipeWorkEnded(q: Query, who: Who, marks: (since: Date | nu
 
 /** Older texts of a coworker the person made and has taken away. */
 export async function wipeMateVersions(q: Query, orgId: string, mateId: string, m: Marks): Promise<void> {
-  if (!(await pageTables(q)).version) return
   for (const v of await q<{ no: number; name: string; does: string; instructions: string }>(`SELECT "no","name","does","instructions" FROM "CoworkerMateVersion" WHERE "organizationId" = $1 AND "mateId" = $2`, orgId, mateId)) {
     const [had, next] = [[v.name, v.does, v.instructions], [v.name, v.does, v.instructions].map((x) => taken(x, m.own, m.sum))]
     if (!same(had, next)) await q(`UPDATE "CoworkerMateVersion" SET "name" = $4, "does" = $5, "instructions" = $6 WHERE "organizationId" = $1 AND "mateId" = $2 AND "no" = $3::int`, orgId, mateId, v.no, ...next)
   }
+}
+/** The files of a repeating job that has ended: nobody can open them any more. Those a colleague may still take over stay until then. */
+export async function dropFilesOfRepeat(q: Query, orgId: string, scheduleId: string): Promise<void> {
+  await q(`DELETE FROM "CoworkerScheduleFile" f WHERE f."organizationId" = $1 AND f."scheduleId" = $2 AND NOT EXISTS (SELECT 1 FROM "CoworkerHandOver" h WHERE h."organizationId" = $1 AND h."scheduleId" = f."scheduleId" AND h."status" = 'offered')`, orgId, scheduleId)
 }
 /** All that was ever written in the notes of a repeating job that has ended, by whom it may be. */
 export async function wipeNotesOfRepeat(q: Query, orgId: string, scheduleId: string, m: Marks): Promise<void> {

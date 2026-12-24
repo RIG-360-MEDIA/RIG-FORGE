@@ -11,6 +11,8 @@ import { knownHash } from './gate'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { isRecord } from './words'
+import type { Part } from './memory-typed'
+import { knownFrom } from './typed-known'
 import { typedWords } from './typed-words'
 
 /** The job stood still since the answer. `j`: its job, `a`: the question. */
@@ -55,7 +57,7 @@ async function forget(q: Query, orgId: string, jobId: string, result: unknown): 
   const typed = (text: string): string[] => [...typedAddresses(text), ...typedWords(text)]
   const out = typed(given)
   if (out.length === 0) return
-  const said = await q<{ text: string }>(`SELECT "goal" AS "text" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION ALL SELECT "text" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, orgId, jobId)
-  const still = new Set(typed(said.map((s) => s.text).join('\n')).map(knownHash))
+  const said = await q<{ text: string; parts: Part[] | null }>(`SELECT "goal" AS "text", "goalParts" AS "parts" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 UNION ALL SELECT "text", "parts" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" = 'person'`, orgId, jobId)
+  const still = new Set(said.flatMap((s) => knownFrom(s.text, s.parts)).map(knownHash))
   await q(`DELETE FROM "CoworkerKnownValue" WHERE "organizationId" = $1 AND "jobId" = $2 AND "valueHash" = ANY($3::text[])`, orgId, jobId, out.map(knownHash).filter((h) => !still.has(h)))
 }

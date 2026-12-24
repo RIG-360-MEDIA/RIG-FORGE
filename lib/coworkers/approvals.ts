@@ -6,11 +6,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
-import { typedAddresses } from './coverage'
 import { lockAction, lockJob, rememberKnown, setStatus, type ActionRow, type JobRow } from './gate'
 import { labelOfTyped, labelRank } from './labels'
 import { answerFor, type Answered } from './tools-person'
-import { typedWords } from './typed-words'
+import { knownFrom } from './typed-known'
 import { appendRecord } from './record'
 
 export interface ShownAction {
@@ -172,7 +171,7 @@ export class Approvals {
 /** What a person typed counts like what they typed in the job: it may make the job private, and addresses in it are known. */
 async function typed(q: Query, job: JobRow, text: string): Promise<void> {
   await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint) WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, labelRank(labelOfTyped(text)))
-  await rememberKnown(q, job.organizationId, job.id, [...typedAddresses(text), ...typedWords(text)])
+  await rememberKnown(q, job.organizationId, job.id, knownFrom(text, null))
 }
 
 /** The asker decides, unless a senior is named: then only that senior, and never the asker. */
