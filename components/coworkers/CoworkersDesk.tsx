@@ -132,6 +132,8 @@ export default function CoworkersDesk() {
 
   // Again each time the first page comes back: a step of the first visit may be done by now.
   useEffect(() => { if (!chosen) void loadChoices() }, [chosen, loadChoices])
+  // Without them nothing can be sent, so a slow or broken first answer is asked for again.
+  useEffect(() => { if (choices || off) return; const t = setInterval(() => void loadChoices(), 5000); return () => clearInterval(t) }, [choices, off, loadChoices])
   // The bell in Forge links straight to a job.
   useEffect(() => {
     const o = openedBy(window.location.search)
@@ -238,7 +240,7 @@ export default function CoworkersDesk() {
               {skill && <p className="flex justify-center pb-2"><button type="button" className={css.idea} aria-label={`Without the skill ${skill.name}`} onClick={() => setSkill(null)}>Skill: {skill.name}<X size={14} aria-hidden="true" className="ml-1.5 inline" /></button></p>}
               {skill && <SkillBlanks fields={skill.fields} values={blanks} onChange={setBlanks} />}
               {choices?.canHear && <Recordings again={spoken} onUse={(f) => { setGiven(f); setIdea({ text: MEETING }) }} />}
-              <Composer key="new" given={given} onRecording={choices?.canHear ? () => setSpoken((n) => n + 1) : undefined} label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={hold || stillOpen(skill?.fields ?? [], blanks)} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
+              <Composer key="new" given={given} onRecording={choices?.canHear ? () => setSpoken((n) => n + 1) : undefined} label="What should get done?" hint={who ? `Message ${who.name}` : ''} max={MAX_TEXT} canHear={choices?.canHear} hold={!choices || hold || stillOpen(skill?.fields ?? [], blanks)} disabled={choices?.models.length === 0} onSend={start} start={idea} me={choices?.me} talk="new">
                 {(typed) => choices && who && <JobOptions choices={choices} value={options} coworkerId={who.id} typed={typed} skillId={skill?.id} onHold={setHold} onChange={setOptions} />}
               </Composer>
               <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-center text-xs text-[color:var(--faint)]">Nothing is sent, submitted or deleted until you say yes.{choices && <WhenStuck choices={choices} value={options} onChange={setOptions} />}{choices && choices.models.length > 0 && <button type="button" className={css.text} onClick={() => { setAt(NOTHING); setView('boards') }}>Too big for one job?</button>}</p>
