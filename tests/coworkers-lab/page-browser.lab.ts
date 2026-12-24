@@ -111,8 +111,9 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   for (const words of ['tender.localhost', 'Asha Rao', 'Rao & Sons']) await card.getByText(words).first().waitFor()
   assert.equal(portal.changes.length, 0, 'nothing was sent before the yes')
   await app.shot(page, 'b3-yes-to-a-form', { at: card })
+  await page.getByRole('button', { name: 'Add this device' }).click()
   await page.getByRole('button', { name: 'Send it' }).click()
-  await page.getByText('All done.').waitFor()
+  await page.getByLabel('Conversation').getByText('All done.').waitFor()
   assert.deepEqual(portal.changes.map((c) => [c.path, c.body, c.user]), [['/save?via=form', 'firm=Rao+%26+Sons', 'asha']])
   const files = await app.t.q<{ name: string }>(`SELECT "name" FROM "CoworkerFile"`)
   assert.deepEqual(files.map((f) => f.name), ['T-106 papers.pdf'], 'the file of the site is in the job')
@@ -145,7 +146,7 @@ test('the next job: still signed in with a new browser, the ready steps run afte
     (a) => (/Welcome, asha/.test(a.all) && /Tender T-103/.test(a.all) ? 'It is there, and signed in.' : `It is not there: ${a.last.slice(0, 300)}`),
   ])
   await app.begin(page, `Open the tender for the water tank on ${at('/')}`, 'Browser')
-  await page.getByText('It is there, and signed in.').waitFor()
+  await page.getByLabel('Conversation').getByText('It is there, and signed in.').waitFor()
   // Watching without taking over.
   await page.getByRole('button', { name: 'Watch', exact: true }).click()
   await page.getByRole('img', { name: /^What the coworker sees/ }).waitFor()
@@ -174,5 +175,5 @@ test('the browser program is away: the page says so, and the question can still 
   await page.getByText(/browser does not answer just now/).first().waitFor()
   await app.shot(page, 'b8-away')
   await page.getByRole('button', { name: 'I did it', exact: true }).click()
-  await page.getByText('I go on without it.').waitFor()
+  await page.getByLabel('Conversation').getByText('I go on without it.').waitFor()
 })

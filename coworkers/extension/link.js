@@ -66,6 +66,9 @@ export const sendShown = (shown) => ask('shown', shown)
 /** What the person said while showing it, as text. It does not wait behind the long question that asks for work. */
 export const hearWhy = (sound) => send('why', { sound }, 1_000)
 
+/** The person's open jobs, to pick one from. */
+export const jobs = async () => (await send('jobs', {}, 1_000)).jobs
+
 let line = Promise.resolve()
 let sentAt = 0
 /** Numbers a request, signs it and sends it off, one after another. `gap`: long enough after the last, so they also arrive in order. */

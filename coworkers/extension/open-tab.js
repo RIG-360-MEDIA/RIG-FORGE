@@ -11,11 +11,12 @@ const stop = (why) => Object.assign(new Error(why), { notDone: true })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const offered = async () => (await chrome.storage.session.get('offered')).offered ?? null
 
-/** Pressed in the add-on's own window, by the person alone. */
-export async function offer() {
+/** Pressed in the add-on's own window, by the person alone. `job`: the one they picked there. No other one ever gets the page. */
+export async function offer(job) {
+  if (typeof job !== 'string' || job === '') throw new Error('no-job')
   const [tab] = (await chrome.tabs.query({ active: true, lastFocusedWindow: true })).concat(await chrome.tabs.query({ active: true })).filter((t) => t.url && !t.url.startsWith(chrome.runtime.getURL('')))
   if (!tab || !/^https?:/.test(tab.url) || isNever(tab.url)) throw new Error('never-here')
-  await chrome.storage.session.set({ offered: { tabId: tab.id, until: Date.now() + OFFER_MS } })
+  await chrome.storage.session.set({ offered: { tabId: tab.id, job, until: Date.now() + OFFER_MS } })
 }
 
 /** Lines that no rule can close, and helpers that could hold one. A page with these is not taken as it stands. */
@@ -56,9 +57,16 @@ async function worldsOf(tabId) {
   return worlds
 }
 
-/** The offered tab, guarded. It is offered once: after that it is this job's until the job lets it go. */
-export async function takeOffered(alone) {
+let taking = Promise.resolve()
+/** The offered tab, guarded. It is offered once, to one job: whoever takes it keeps it, and for anybody else it is gone. */
+export function takeOffered(job, alone) {
+  const mine = taking.then(() => takeNow(job, alone))
+  taking = mine.catch(() => {})
+  return mine
+}
+async function takeNow(job, alone) {
   const o = await offered()
+  if (o && o.until > Date.now() && (!job || o.job !== job)) throw stop('page-is-for-another-job')
   const tab = o && o.until > Date.now() ? await chrome.tabs.get(o.tabId).catch(() => null) : null
   if (!tab?.url || isNever(tab.url)) throw stop('no-page-offered')
   if (guard.status(tab.id)) throw stop('site-busy-with-another-job')

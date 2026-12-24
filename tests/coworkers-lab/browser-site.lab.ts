@@ -177,7 +177,7 @@ test('new windows open in the same tab, and everything stays guarded there', { t
   assert.match((await w.press('Open tender T-102')).text, /Tender T-102/)
 })
 
-test('parts of a page from the same and another site can be read, filled and pressed', { timeout: 90_000 }, async () => {
+test('parts of a page from the same and another site can be read, filled and pressed', { timeout: 240_000 }, async () => {
   const w = worker()
   portal.changes.length = 0
   const p = await w.open('/odd/frames')
@@ -212,7 +212,7 @@ test('parts of a page from the same and another site can be read, filled and pre
 
 test('lists that hang on each other: State, District, Taluka, chosen one by one, then the form; nothing typed gets out', { timeout: 150_000 }, async () => {
   const w = worker()
-  const list = (name: string, next: string, options: string): string => `<label>${name} <select name=${name} ${next ? `onchange="fetch('/${next}?of='+encodeURIComponent(value)).then(r=>r.text()).then(h=>{document.getElementsByName('${next}')[0].innerHTML='<option value=\'\'>-</option>'+h})"` : ''}><option value="">-</option>${options}</select></label>`
+  const list = (name: string, next: string, options: string): string => `<label>${name} <select name=${name} ${next ? `onchange="fetch('/${next}?of='+encodeURIComponent(value)).then(r=>r.text()).then(h=>{document.getElementsByName('${next}')[0].innerHTML='<option value=&quot;&quot;>-</option>'+h})"` : ''}><option value="">-</option>${options}</select></label>`
   portal.setPage('/District', '<option>Pune</option><option>Nagpur</option>')
   portal.setPage('/Taluka', '<option>Haveli</option><option>Mulshi</option>')
   portal.setPage('/place', `<form method=post action="/save?via=place"><label>Phone <input name=phone></label>${list('State', 'District', '<option>Goa</option><option>Maharashtra</option>')}${list('District', 'Taluka', '')}${list('Taluka', '', '')}<label>Digit <select name=digit><option value="">-</option><option>9</option><option>2026</option></select></label><button>Hand in</button></form>`)

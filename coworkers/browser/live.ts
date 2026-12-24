@@ -105,9 +105,12 @@ export class Live {
   }
 }
 
+/** So long a page that is still loading may hold up its picture. */
+const DRAWN_MS = 3_000
+const tooLong = (): Promise<never> => new Promise((_, no) => { setTimeout(() => no(new LiveError('not-drawn')), DRAWN_MS).unref() })
 /** While a page is changing it cannot always be drawn. That is no closed page: then what is known goes without a picture. */
 const pictureOf = (b: PersonBrowser, job: string): Promise<Picture> =>
-  hands<Picture>(b, 'picture', { job }).catch(() => hands<Picture>(b, 'state', { job })).catch((): Picture => ({ open: false }))
+  Promise.race([hands<Picture>(b, 'picture', { job }), tooLong()]).catch(() => hands<Picture>(b, 'state', { job })).catch((): Picture => ({ open: false }))
 
 async function hands<T>(b: PersonBrowser, what: string, args: unknown): Promise<T> {
   const r = await b.hands(what, args)

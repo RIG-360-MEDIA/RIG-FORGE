@@ -148,7 +148,7 @@ chrome.runtime.onMessage.addListener((m, from) => {
 })
 /** A tab that came out of one they show belongs to it. */
 const follow = (from, tabId) => { if (from !== undefined && tabId !== undefined) void change((w) => (w.tabs.includes(from) && !w.tabs.includes(tabId) && w.tabs.length < MAX_TABS ? { ...w, tabs: [...w.tabs, tabId] } : null)) }
-chrome.tabs.onCreated.addListener((tab) => follow(tab.openerTabId, tab.id))
+// Not by the opener alone: Chrome gives one to every new tab, also to one the person opened for something else.
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => follow(sourceTabId, tabId))
 // As soon as the new page is there, so a quick press on it is not missed.
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url }) => {

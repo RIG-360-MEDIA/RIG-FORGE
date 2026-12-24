@@ -20,8 +20,17 @@ $('join').addEventListener('submit', async (e) => {
 })
 $('off').addEventListener('click', async () => { await ask({ do: 'disconnect' }); $('said').textContent = 'Disconnected.'; await show() })
 $('offer').addEventListener('click', async () => {
-  const r = await ask({ do: 'offer' })
-  $('said').textContent = r.ok ? 'Now tell your coworker in Forge what to do on this page. What you filled in stays. Nothing is sent before you say yes. Keep this tab open.' : 'Not on this page. Open a normal website first.'
+  $('said').textContent = 'Looking for your jobs…'
+  const r = await ask({ do: 'jobs' })
+  $('job').replaceChildren(...(r.ok ? r.value : []).map((j) => new Option(j.title, j.id)))
+  $('for').hidden = !r.ok || r.value.length === 0
+  $('said').textContent = !r.ok ? `Could not ask Forge: ${r.why}.` : r.value.length === 0 ? 'You have no open job. Tell a coworker in Forge what to do on this page, then press this again.' : ''
+})
+$('for').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const r = await ask({ do: 'offer', job: $('job').value })
+  $('for').hidden = r.ok
+  $('said').textContent = r.ok ? 'This job can use the page now, for half an hour. What you filled in stays. Nothing is sent before you say yes. Keep this tab open.' : 'Not on this page. Open a normal website first.'
 })
 const WHY = { 'never-here': 'Not on this page. Open a normal website first.', 'nothing-shown': 'Nothing was noted, so nothing was sent.', full: 'You have 20 of these in Forge already. Delete some there first.' }
 $('begin').addEventListener('click', async () => {
