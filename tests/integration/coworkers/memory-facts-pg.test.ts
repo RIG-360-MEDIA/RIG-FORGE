@@ -301,3 +301,21 @@ test('their own memory switched off is not looked through, and no words are foun
   await notes(w).setMemory(asha, true)
   assert.match(((await facts.look(asha, { ...FACT, old: '8' })) as { why: string }).why, /^say-more-of-the-old/)
 })
+
+test('an amount in lakh is changed however it stands in the notes, another amount stays, and all is put back to the letter', { skip }, async () => {
+  const LAKHS = { about: 'fee for a house', old: '1.5 lakh', new: '1.75 lakh' }
+  const w = await world((h) => (h.turn === 1 ? [['knowledge.places', LAKHS]] : h.turn === 2 ? [['knowledge.change', { ...LAKHS, places: given(h, 'change') }]] : 'Done.'))
+  const old = { 'House fee': 'Our fee for a house is Rs. 1,50,000/- plus GST.', 'House fee, short': 'Fee for a house: 1.5 L', 'House fee, plain': 'Fee for a house 150000', 'घर की फीस': 'house fee १.५ लाख है', 'House fee, large': 'Fee for a house above 500 sqm is 15 lakh', 'House fee, larger': 'Fee for a house of a kind is 1.5 crore' }
+  for (const [name, text] of Object.entries(old)) await firm(w, name, text)
+  const j = await w.job('Our fee for a house is Rs 1,75,000 now, not 1.5 lakh', { userId: 'boss' })
+  await w.drain()
+  const [card] = await steps(j.jobId)
+  assert.equal(card!.status, 'waiting', card?.reason)
+  await yes(w)
+  assert.deepEqual(await says(boss, w), { ...old, 'House fee': 'Our fee for a house is Rs. 1,75,000/- plus GST.', 'House fee, short': 'Fee for a house: 1.75 L', 'House fee, plain': 'Fee for a house 175000', 'घर की फीस': 'house fee 1.75 लाख है' })
+  const u = await askUndo(t.db, boss, card!.id, new Date(w.s.clock.ms))
+  assert.ok(u.ok, JSON.stringify(u))
+  await yes(w)
+  assert.deepEqual(await says(boss, w), old)
+  assert.deepEqual([w.faults, w.drifted], [[], []])
+})

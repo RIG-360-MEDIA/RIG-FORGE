@@ -1,9 +1,9 @@
 import { noHidden } from './letters'
 
 /** Figures as they stand in tables here: "₹ 4,50,000.00", "4.5 lakh", "(1,200)", "12%", "१,२००". Read and written the Indian way. */
-const TIMES: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, 'हज़ार': 1e3, 'हजार': 1e3, l: 1e5, lac: 1e5, lacs: 1e5, lakh: 1e5, lakhs: 1e5, 'लाख': 1e5, cr: 1e7, crore: 1e7, crores: 1e7, 'करोड़': 1e7 }
+export const SIZES: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, hazar: 1e3, hazaar: 1e3, million: 1e6, billion: 1e9, 'हज़ार': 1e3, 'हजार': 1e3, l: 1e5, lac: 1e5, lacs: 1e5, lakh: 1e5, lakhs: 1e5, 'लाख': 1e5, karod: 1e7, cr: 1e7, crs: 1e7, crore: 1e7, crores: 1e7, 'करोड़': 1e7 }
 const MONEY = '(?:₹|rs\\.?|inr|रु\\.?|रुपये)'
-const WHOLE = new RegExp(`^(\\()?\\s*(-|−|–)?\\s*${MONEY}?\\s*(-|−)?\\s*(\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)\\s*(%|${Object.keys(TIMES).join('|')})?\\s*(?:/-|/=)?\\s*${MONEY}?\\s*\\.?\\s*(\\))?$`, 'iu')
+const WHOLE = new RegExp(`^(\\()?\\s*(-|−|–)?\\s*${MONEY}?\\s*(-|−)?\\s*(\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)\\s*(%|${Object.keys(SIZES).join('|')})?\\s*(?:/-|/=)?\\s*${MONEY}?\\s*\\.?\\s*(\\))?$`, 'iu')
 
 const plain = (s: string): string => noHidden(s.normalize('NFKC')).replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 0x966)).trim()
 
@@ -13,7 +13,7 @@ export function amountOf(cell: string): number | null {
   if (!m || (m[1] === undefined) !== (m[6] === undefined) || badCommas(m[4]!)) return null
   // "45,200.00 Cr" in a bank statement is money that came in, not crores. Not guessed.
   if (/^cr$/i.test(m[5] ?? '') && /\.\d\d$/.test(m[4]!) && m[4]!.length > 6) return null
-  const n = Number(m[4]!.replace(/,/g, '')) * (TIMES[m[5]?.toLowerCase() ?? ''] ?? 1)
+  const n = Number(m[4]!.replace(/,/g, '')) * (SIZES[m[5]?.toLowerCase() ?? ''] ?? 1)
   return m[1] || m[2] || m[3] ? -near(n) : near(n)
 }
 const near = (n: number): number => Number(n.toPrecision(15))
