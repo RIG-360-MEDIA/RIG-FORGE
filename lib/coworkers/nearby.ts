@@ -36,6 +36,12 @@ export function nearest<T>(word: string, all: readonly T[], names: (t: T) => rea
     .map(({ it, score }) => ({ it, score }))
 }
 
+/**
+ * Why a coworker has not got a tool that Forge has. `ask`: `who` has it and can be asked. `other`: `who` has it and cannot be
+ * asked from here. `closed`: an admin closed it for this person. `off`: nobody has it.
+ */
+export interface Lack { why: 'ask' | 'other' | 'closed' | 'off'; who?: string }
+
 const SURELY = 0.85
 /** A tool Forge has and this coworker has not, when that is surely what was meant: nearer than any of its own. */
 export function notYours(name: string, own: readonly string[], others: readonly string[]): string | null {

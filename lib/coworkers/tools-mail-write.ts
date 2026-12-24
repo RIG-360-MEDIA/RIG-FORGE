@@ -62,7 +62,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
   }
   const send = defineAction({
     returns: all({ id: maybe(T), to: T, subject: T }),
-    risk: 'S', describe: 'Send an email from the person’s Gmail. To answer an email, give it as `replyTo` and keep its subject. Files are files of this job.',
+    risk: 'S', once: true, describe: 'Send an email from the person’s Gmail. To answer an email, give it as `replyTo` and keep its subject. Files are files of this job.',
     args: z.strictObject({ to: z.array(email).min(1).max(20), cc: z.array(email).max(20), subject: line(300).min(1), text: z.string().min(1).max(50_000), files, replyTo }),
     summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [...a.to, ...a.cc].map((value) => ({ kind: 'address' as const, value })),
     before: async (a, c) => {
@@ -139,7 +139,7 @@ export function mailWriting(g: GoogleDoor, db: CoworkerDb): { send: Actions; box
   }
   const sendDraft = defineAction({
     returns: all({ id: maybe(T), to: T, subject: T }), longText: true,
-    risk: 'S', describe: 'Send a draft that stands in the person’s mailbox. The person must see all of it: read it first with mail__read, then give every address, the subject, the whole text and the names of its files exactly as they are.',
+    risk: 'S', once: true, describe: 'Send a draft that stands in the person’s mailbox. The person must see all of it: read it first with mail__read, then give every address, the subject, the whole text and the names of its files exactly as they are.',
     args: z.strictObject({ draft: draftRef, to: z.array(email).max(50), cc: z.array(email).max(50), bcc: z.array(email).max(50), subject: line(300), text: z.string().max(100_000), files: z.array(z.string().max(200)).max(20).describe('Names of its attachments') }).refine((a) => a.to.length + a.cc.length + a.bcc.length > 0, 'a draft without an address cannot be sent'),
     summary: (a) => `Send the draft "${a.subject || '(no subject)'}" to ${[...a.to, ...a.cc, ...a.bcc].join(', ')}`, outsideFirm: () => true, outgoing: (a) => [...a.to, ...a.cc, ...a.bcc].map((value) => ({ kind: 'address' as const, value })),
     run: async (a, c) => {

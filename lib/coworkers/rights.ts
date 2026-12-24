@@ -48,7 +48,7 @@ export function less(c: Coworker, without: readonly string[]): Coworker | null {
   if (without.includes(`coworker:${c.id}`)) return null
   const closed = closedTools(without)
   const open = (p: string): boolean => !closed.has(toolOf(p))
-  return { ...c, tools: c.tools.filter(open), asks: c.asks.filter((a) => !without.includes(`coworker:${a}`)), ...(c.first ? { first: c.first.filter(open) } : {}) }
+  return { ...c, without, closed: [...closed], tools: c.tools.filter(open), asks: c.asks.filter((a) => !without.includes(`coworker:${a}`)), ...(c.first ? { first: c.first.filter(open) } : {}) }
 }
 
 /**

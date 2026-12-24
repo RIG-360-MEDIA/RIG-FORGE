@@ -11,7 +11,7 @@ import { all, maybe, T, YES } from './gives'
 import { LABELS } from './labels'
 import { appendRecord } from './record'
 import { giveBack, STOPPED_BY_LEAD, stopTree } from './stop'
-import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 import { FINISHED, wake } from './wake'
 
 const line = (max: number) => z.string().trim().min(1).max(max)
@@ -51,13 +51,12 @@ export function talkActions(db: CoworkerDb, now: () => number, nameOf: (id: stri
     }),
     stop: defineAction({
       returns: all({ stopped: YES }),
-      risk: 'D', args: z.strictObject({ coworker: line(100).describe('Its id, such as w03') }),
+      risk: 'D', args: z.strictObject({ coworker: line(100).describe('Its id, such as w03'), part: PART }),
       describe: 'Stop a coworker you asked, when its part is no longer needed or is wrong.',
       summary: (a) => `Stops ${nameOf(a.coworker)}`,
       run: async (a, ctx) => db.tx(async (q) => {
         await lockJob(q, ctx.orgId, ctx.jobId)
-        const open = await openHelper(q, ctx.orgId, ctx.jobId, a.coworker)
-        if (!open) throw new NotDoneError('that coworker is not working')
+        const open = await helperOf(q, ctx, a, 'open')
         await stopTree(q, ctx.orgId, open, { reason: STOPPED_BY_LEAD, by: ctx.coworkerId, now: new Date(now()) })
         await giveBack(q, ctx.orgId, open)
         return { result: { stopped: true }, label: 'public', outsideText: false }
@@ -66,10 +65,28 @@ export function talkActions(db: CoworkerDb, now: () => number, nameOf: (id: stri
   }
 }
 
-async function openHelper(q: Query, orgId: string, jobId: string, coworker: string): Promise<string | null> {
-  const [r] = await q<{ id: string }>(`SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "coworkerId" = $3 AND NOT "status" = ANY($4::text[]) ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`, orgId, jobId, coworker, FINISHED)
-  return r?.id ?? null
+/** Three of the same kind may work side by side, so the name alone does not say which one is meant. */
+export const PART = z.string().regex(/^t\d{1,4}[ch]\d{1,3}$/).optional().describe('Which part of it, such as t3c0, when you asked it more than once')
+
+/** The helper that is meant. More than one it could be: nothing is done on a guess. */
+export async function helperOf(q: Query, ctx: Pick<ToolContext, 'orgId' | 'jobId'>, a: { coworker: string; part?: string }, want: 'open' | 'finished'): Promise<string> {
+  const all = await q<{ id: string; status: string; parts: string[] | null; task: string }>(
+    `SELECT j."id", j."status", left(split_part(j."goal", E'\\n', 1), 80) AS "task",
+            (SELECT array_agg(x."requestKey" ORDER BY x."createdAt", x."requestKey") FROM "CoworkerAction" x WHERE x."organizationId" = $1 AND x."jobId" = $2 AND x."tool" = 'team' AND x."action" IN ('ask','again','collect') AND COALESCE(x."result"->>'jobId', x."args"->>'jobId') = j."id") AS "parts"
+     FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."parentJobId" = $2 AND j."coworkerId" = $3 ORDER BY j."createdAt", j."id"`, ctx.orgId, ctx.jobId, a.coworker)
+  const fits = (r: { status: string }): boolean => FINISHED.includes(r.status) === (want === 'finished')
+  if (a.part !== undefined) {
+    const one = all.find((r) => r.parts?.includes(a.part!))
+    if (!one) throw new NotDoneError(`no-such-part: ${a.part} is no part you gave to this coworker${all.length > 0 ? `. Its parts: ${named(all)}` : ''}`)
+    if (!fits(one)) throw new NotDoneError(want === 'open' ? 'that coworker is not working' : 'that coworker is still working')
+    return one.id
+  }
+  const meant = all.filter(fits)
+  if (meant.length > 1) throw new NotDoneError(`which-part: this coworker has more than one part. Say which with "part": ${named(meant)}`)
+  if (meant[0]) return meant[0].id
+  throw new NotDoneError(all.length === 0 ? 'that coworker has not worked on this job. Ask it first' : want === 'open' ? 'that coworker is not working' : 'that coworker is still working')
 }
+const named = (rows: ReadonlyArray<{ parts: string[] | null; task: string }>): string => rows.map((r) => `${r.parts?.[0] ?? '?'} (${r.task})`).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).join('; ')
 
 /** What a helper took for true because nobody answered. It stands in its account, whatever it writes itself. */
 export async function assumedBy(q: Query, orgId: string, jobId: string): Promise<Array<{ question: string; guess: string }>> {

@@ -3,6 +3,11 @@ const SAME = { hint: 2, stop: 4 }
 const STALE = { hint: 4, stop: 8 }
 const LATELY = 5
 const ONLY_FINDS = /__(?:search|find|list)$/
+/** These look something up and bring the text itself. Other words often bring the same text again, so only text not seen yet counts. */
+export const BRINGS_TEXT: readonly string[] = ['web__find', 'bylaws__search', 'tables__find', 'library__find', 'knowledge__search']
+const SHORTEST = 12
+/** Does the name alone say that it reads, and does not only look for something to read? */
+export const readsText = (name: string): boolean => !ONLY_FINDS.test(name) || BRINGS_TEXT.includes(name)
 
 export type Stuck = 'going-in-circles' | 'no-progress'
 
@@ -11,6 +16,8 @@ export class ProgressWatch {
   /** The same, but counted only since something new was last found: a rate list read again after thirty good rounds is no circle. */
   private readonly row = new Map<string, number>()
   private readonly results = new Set<string>()
+  /** The lines that tools which look something up have brought. */
+  private readonly lines = new Set<string>()
   private circles = false
   private stale = 0
   /** Steps that brought something new. Another list of finds is not that by itself: new words always find something. */
@@ -20,8 +27,18 @@ export class ProgressWatch {
   /** Two of the last five did: it is worth going on. */
   get gettingOn(): boolean { return this.lately.filter(Boolean).length >= 2 }
 
-  /** A result that changes counts as progress. Returns a hint for the model, or null. */
-  note(name: string, args: string, result: string, ok: boolean): string | null {
+  /** Something not seen before. At least a third of its lines must be new: the same rule comes back under many words. */
+  private isNew(name: string, result: string): boolean {
+    if (!ONLY_FINDS.test(name)) return true
+    if (!BRINGS_TEXT.includes(name)) return false
+    const lines = [...new Set(result.split(/\\n|[\n.;|]/).map((l) => l.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()).filter((l) => l.length >= SHORTEST))]
+    const fresh = lines.filter((l) => !this.lines.has(l))
+    for (const l of fresh) this.lines.add(l)
+    return fresh.length > 0 && fresh.length * 3 >= lines.length
+  }
+
+  /** A result that changes counts as progress. `each`: what one call for many things brought, one by one. Returns a hint for the model, or null. */
+  note(name: string, args: string, result: string, ok: boolean, each?: ReadonlyArray<{ name: string; result: string }>): string | null {
     const same = `${name}\n${args}\n${result}`
     const times = (this.seen.get(same) ?? 0) + 1
     this.seen.set(same, times)
@@ -31,10 +48,11 @@ export class ProgressWatch {
     this.row.set(same, (this.row.get(same) ?? 0) + 1)
     if (this.row.get(same)! >= SAME.stop) this.circles = true
     this.stale = fresh ? 0 : this.stale + 1
-    const found = fresh && !ONLY_FINDS.test(name)
-    if (found) this.gained += 1
-    this.lately.push(found)
-    if (this.lately.length > LATELY) this.lately.shift()
+    const found = each ? each.map((e) => this.first(`${e.name}\n${e.result}`) && this.isNew(e.name, e.result)) : [fresh && this.isNew(name, result)]
+    if (found.some(Boolean)) this.gained += 1
+    // What brought something stands last: in one call for many things the order says nothing.
+    this.lately.push(...(each ? [...found].sort((a, b) => Number(a) - Number(b)) : found))
+    this.lately.splice(0, Math.max(0, this.lately.length - LATELY))
     if (times >= SAME.hint) {
       return ok
         ? `You already did exactly this ${times - 1} time${times > 2 ? 's' : ''} and got the same. Use what you have, take another step, or finish.`
@@ -42,6 +60,8 @@ export class ProgressWatch {
     }
     return this.stale === STALE.hint || this.stale === STALE.stop - 1 ? `The last ${this.stale} steps brought nothing new. Stop and think what is really missing. Take a different way, or finish and say what blocks you.` : null
   }
+
+  private first(result: string): boolean { const had = this.results.has(result); this.results.add(result); return !had }
 
   verdict(): Stuck | null {
     if (this.circles) return 'going-in-circles'
