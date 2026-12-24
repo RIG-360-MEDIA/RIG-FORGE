@@ -13,5 +13,5 @@ test('an answer is not a yes, and the words under it say how the person can give
 })
 
 test('the tool for questions says that a yes for sending is not asked there', () => {
-  assert.match(personTool().actions.ask!.describe, /Never ask here whether you may send, change or delete something: call that tool/)
+  assert.match(personTool().actions.ask!.describe ?? '', /Never ask here whether you may send, change or delete something: call that tool/)
 })
