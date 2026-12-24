@@ -72,17 +72,17 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   const form = (v: unknown, t: readonly Trace[], how: Form): string | null => (v === null || v === undefined ? null : JSON.stringify(wipeAny(v, t, sum, how)))
   const mine = [orgId, jobId] as const
 
-  const [j] = await q<{ goal: string; title: string | null; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown; shownBy: unknown; offered: unknown; books: unknown; standing: unknown; handOn: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
+  const [j] = await q<{ goal: string; title: string | null; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown; shownBy: unknown; offered: unknown; books: unknown; registers: unknown; standing: unknown; handOn: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
   if (!j) return
   const goal = wipeText(j.goal, own, sum)
   let typed = goal !== j.goal
   await q(
-    `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[], "title" = $11, "shownBy" = $12::jsonb, "offered" = $13::jsonb, "books" = $14::jsonb, "standing" = $15::jsonb, "handOn" = $16::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
+    `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[], "title" = $11, "shownBy" = $12::jsonb, "offered" = $13::jsonb, "books" = $14::jsonb, "standing" = $15::jsonb, "handOn" = $16::jsonb, "registers" = $17::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
     ...mine, goal, text(j.statusReason, own), text(j.answer, own), text(j.remembered, all), text(j.method, read), form(j.fields, own, 'stored'), form(j.brought, own, 'stored'), j.give?.map((g) => wipeText(g, own, sum)) ?? null,
     // A title is one short thought: with a word of it gone, the first words of the request are its title.
     j.title === null || wipeText(j.title, own, sum) === j.title ? j.title : firstWords(goal), form(j.shownBy, own, 'stored'),
-    // Skills and documents that were offered to it, what the repeating job told it, and what it hands on to the next run.
-    ...[j.offered, j.books, j.standing, j.handOn].map((v) => form(v, own, 'stored')))
+    // Skills, documents and registers that were offered to it, what the repeating job told it, and what it hands on to the next run.
+    ...[j.offered, j.books, j.standing, j.handOn, j.registers].map((v) => form(v, own, 'stored')))
   await dropSetups(q, orgId, jobId, (words) => wipeText(words, own, sum) !== words)
 
   for (const m of await q<{ id: string; text: string; drops: string[] | null; extra: string | null }>(`SELECT "id","text","drops","extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {

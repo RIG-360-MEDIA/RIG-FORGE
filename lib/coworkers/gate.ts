@@ -22,6 +22,7 @@ import { decide, type PolicyDecision } from './policy'
 import { LOST_MS } from './computers'
 import { LOOK_AFTER_MS, newsText } from './look-back'
 import type { DoorAnswer, ModelAsk } from './model-door'
+import { cleanResult } from './planted'
 import { cleanWithModel, type AskAside } from './planted-check'
 import { appendRecord, cutText } from './record'
 import { houseWords, lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
@@ -501,7 +502,7 @@ export class Gate {
   ): Promise<GateAnswer> {
     // Here every answer of every tool comes by, so no tool can forget to have it cleaned (S15).
     // What an earlier step brought was cleaned when it came. A second time could only take away what belongs there, such as "sent": true.
-    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? await cleanWithModel(came.result, this.lineCheck(action, job, came)) : null
+    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? (came.agreed ? cleanResult(came.result) : await cleanWithModel(came.result, this.lineCheck(action, job, came))) : null
     const outcome = came && cleaned ? { ...came, result: cleaned.value } : came
     const planted = cleaned && cleaned.found.length > 0 ? ' (words for AI programs were left out)' : ''
     return this.cfg.db.tx(async (q) => {
@@ -520,7 +521,7 @@ export class Gate {
            WHERE "organizationId" = $1 AND "id" = $2`,
           orgId, job.id, labelRank(parseLabel(outcome.label)), outcome.outsideText ?? true, now.toISOString(),
         )
-        const back = status === 'done' ? wayBackOf(this.cfg.tools, action.risk, outcome.undo) : null
+        const back = status === 'done' ? wayBackOf(this.cfg.tools, action.risk === 'D' && this.cfg.tools.find(action.tool, action.action)?.lasting ? 'C' : action.risk, outcome.undo) : null
         await q(`UPDATE "CoworkerAction" SET "outside" = $3::boolean, "cover" = $4::jsonb, "proof" = $5, "wayBack" = $6::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, action.id, outcome.outsideText ?? true,
           outcome.cover ? JSON.stringify(outcome.cover) : null, status === 'done' ? proofLine(outcome.proof) : null, back ? JSON.stringify(back) : null)
         await rememberKnown(q, orgId, job.id, outcome.known ?? [])

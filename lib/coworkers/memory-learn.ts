@@ -39,7 +39,7 @@ const MOST_IN_DAY = 15
 const TALK_CHARS = 24_000
 
 /** Somebody has work for the model, or had a moment ago. */
-const WAITS = `SELECT 1 AS x FROM "CoworkerJob" w WHERE NOT w."quiet" AND ((w."status" = 'queued' AND (w."notBefore" IS NULL OR w."notBefore" <= $1::timestamptz)) OR (w."status" = 'working' AND w."leaseUntil" > $1::timestamptz)) UNION ALL SELECT 1 FROM "CoworkerAction" WHERE "status" = 'approved' LIMIT 1`
+export const WAITS = `SELECT 1 AS x FROM "CoworkerJob" w WHERE NOT w."quiet" AND ((w."status" = 'queued' AND (w."notBefore" IS NULL OR w."notBefore" <= $1::timestamptz)) OR (w."status" = 'working' AND w."leaseUntil" > $1::timestamptz)) UNION ALL SELECT 1 FROM "CoworkerAction" WHERE "status" = 'approved' LIMIT 1`
 
 /** Looks at one talk, if there is one and the model is free. Returns how many things were kept or asked about, or null. */
 export async function learnOnce(cfg: LearnConfig): Promise<number | null> {
@@ -76,14 +76,28 @@ export async function learnOnce(cfg: LearnConfig): Promise<number | null> {
   return kept + asked
 }
 
-/** One at a time in the whole house. The small job under the talk is what the model door needs. */
-async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string } | null> {
+/** One quiet question at a time in the whole house, and only while nobody waits for the model. Holds the turn until this step ends. */
+export async function modelIsFree(q: Query, now: Date): Promise<boolean> {
   await q(`SELECT pg_advisory_xact_lock(7210)::text`)
   // One that was cut off by a crash is closed, and its talk is taken again.
   await q(`UPDATE "CoworkerJob" SET "status" = 'failed', "statusReason" = 'cut off', "updatedAt" = $1::timestamptz WHERE "quiet" AND "status" = 'planning' AND "createdAt" < $2::timestamptz`, now.toISOString(), new Date(now.getTime() - STUCK_MS).toISOString())
-  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "quiet" AND "status" = 'planning' LIMIT 1`)).length > 0) return null
-  if ((await q(WAITS, now.toISOString())).length > 0) return null
-  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE NOT "quiet" AND "updatedAt" > $1::timestamptz LIMIT 1`, new Date(now.getTime() - QUIET_MS).toISOString())).length > 0) return null
+  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "quiet" AND "status" = 'planning' LIMIT 1`)).length > 0) return false
+  if ((await q(WAITS, now.toISOString())).length > 0) return false
+  return (await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE NOT "quiet" AND "updatedAt" > $1::timestamptz LIMIT 1`, new Date(now.getTime() - QUIET_MS).toISOString())).length === 0
+}
+
+/** The small job under the talk is what the model door needs. Always private: so the door lets no model outside our own machines read it, not even as a stand-in. */
+export async function quietJob(q: Query, talk: Omit<Talk, 'upTo'>, goal: string, now: Date): Promise<string> {
+  const id = randomUUID()
+  await q(
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","modelId","createdAt","updatedAt","deadlineAt","quiet") VALUES ($1,$2,$3,$4,$5,$6,$7,'planning',$8::smallint,$9,$10::timestamptz,$10::timestamptz,$11::timestamptz,true)`,
+    id, talk.organizationId, talk.userId, talk.projectId, talk.coworkerId, talk.id, goal, Math.max(talk.label, labelRank('private')), talk.modelId, now.toISOString(), new Date(now.getTime() + STUCK_MS).toISOString())
+  return id
+}
+
+/** The newest state of a talk is taken first come, first served. */
+async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string } | null> {
+  if (!(await modelIsFree(q, now))) return null
   const [talk] = await q<Talk>(
     `SELECT j."id", j."organizationId", j."userId", j."projectId", j."coworkerId", j."modelId", j."label", l."upTo" FROM "CoworkerJob" j LEFT JOIN "CoworkerLearn" l ON l."jobId" = j."id" LEFT JOIN "CoworkerPerson" p ON p."organizationId" = j."organizationId" AND p."userId" = j."userId",
        LATERAL (SELECT GREATEST(CASE WHEN j."scheduleId" IS NULL AND j."mailStartId" IS NULL AND NOT ${NOT_TYPED} AND NOT EXISTS (SELECT 1 FROM "CoworkerCall" x WHERE x."organizationId" = j."organizationId" AND x."jobId" = j."id") THEN j."createdAt" END, (SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'person')) AS at) s
@@ -93,11 +107,7 @@ async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string 
        AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = j."id")
      ORDER BY s.at, j."id" LIMIT 1 FOR UPDATE OF j`, FINISHED, new Date(now.getTime() - AFTER_MS).toISOString(), new Date(now.getTime() - OLDEST_MS).toISOString())
   if (!talk) return null
-  const quietId = randomUUID()
-  // Always private: so the model door lets no model outside our own machines read it, not even as a stand-in.
-  await q(
-    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","modelId","createdAt","updatedAt","deadlineAt","quiet") VALUES ($1,$2,$3,$4,$5,$6,'Learn from this talk','planning',$7::smallint,$8,$9::timestamptz,$9::timestamptz,$10::timestamptz,true)`,
-    quietId, talk.organizationId, talk.userId, talk.projectId, talk.coworkerId, talk.id, Math.max(talk.label, labelRank('private')), talk.modelId, now.toISOString(), new Date(now.getTime() + STUCK_MS).toISOString())
+  const quietId = await quietJob(q, talk, 'Learn from this talk', now)
   return { talk, quietId }
 }
 

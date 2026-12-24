@@ -18,6 +18,15 @@ export function eventNow(e: RawEvent): EventNow {
   }
 }
 
+/** An event as the look for changes needs it. */
+export interface EventSeen { id: string; /** One event that repeats is one thing, however many days it has. */ series: string | null; title: string; start: string; end: string; cancelled: boolean; created: string; updated: string }
+export interface SeenAtGoogle extends RawEvent { id?: string | null; recurringEventId?: string | null; created?: string | null; updated?: string | null }
+export const eventSeen = (e: SeenAtGoogle): EventSeen => ({
+  id: e.id ?? '', series: e.recurringEventId ?? null, title: e.summary || '(no title)', start: e.start?.dateTime ?? e.start?.date ?? '', end: e.end?.dateTime ?? e.end?.date ?? '',
+  cancelled: e.status === 'cancelled', created: e.created ?? '', updated: e.updated ?? '',
+})
+export interface FileSeen { id: string; name: string; at: string; folder: string | null; by: string | null }
+
 const moment = (s: string): string => (Number.isFinite(Date.parse(s)) ? new Date(s).toISOString() : s)
 /** How an event stands, in small plain values: two of these can be compared later. The notes may be long, so only their mark is kept. */
 export const leftAs = (e: EventNow): Record<string, string> => ({

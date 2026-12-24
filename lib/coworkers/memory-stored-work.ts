@@ -72,7 +72,7 @@ async function dropRecipes(q: Query, all: readonly Suggested[], marks: (since: D
 
 /** Parts of the search for jobs that may hold it. $1 the firm, $2 the person. `has` looks for the words in a text. */
 export const workIn = (has: (text: string) => string): string[] => [
-  `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND ${has(`concat_ws(' ', j."offered"::text, j."books"::text, j."standing"::text, j."handOn"::text)`)}`,
+  `SELECT j."id" FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND ${has(`concat_ws(' ', j."offered"::text, j."books"::text, j."standing"::text, j."handOn"::text, j."registers"::text)`)}`,
   `SELECT o."jobId" FROM "CoworkerOffer" o WHERE o."organizationId" = $1 AND o."userId" = $2 AND o."jobId" IS NOT NULL AND ${has(`concat_ws(' ', o."source", o."sourceLine", o."title", o."why", o."body"::text, o."words")`)}`,
   `SELECT n."jobId" FROM "CoworkerScheduleNotes" n JOIN "CoworkerSchedule" s ON s."id" = n."scheduleId" AND s."organizationId" = $1 AND s."userId" = $2 WHERE n."organizationId" = $1 AND n."jobId" IS NOT NULL AND ${has('n."text"')}`,
   `SELECT a."jobId" FROM "CoworkerAgain" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has('a."why"')}`,
@@ -103,6 +103,13 @@ export const WORK_KEPT: readonly string[] = [
   `SELECT 'repeat-file', f."id", f."name", jsonb_build_array(f."name", (SELECT c."text" FROM "CoworkerFile" c WHERE c."organizationId" = $1 AND c."scheduleFile" = f."id"
        AND EXISTS (SELECT 1 FROM (SELECT lower(c."text") AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0) LIMIT 1))
      FROM "CoworkerScheduleFile" f JOIN "CoworkerSchedule" s ON s."id" = f."scheduleId" AND s."organizationId" = $1 AND s."status" <> 'ended' WHERE f."organizationId" = $1 AND f."userId" = $2`,
+  // Lists that live on after a job. In one that others read too, only what this person's own jobs wrote counts, and what stood there before.
+  `SELECT 'register', r."id", r."name", jsonb_build_array(CASE WHEN r."userId" = $2 THEN jsonb_build_array(r."name", r."nameKey", r."columns") END,
+       (SELECT jsonb_agg(jsonb_build_array(t."cells", t."source", t."changedSource")) FROM "CoworkerRegisterRow" t WHERE t."organizationId" = $1 AND t."registerId" = r."id" AND (r."scope" = 'me' OR $2 IN (t."byUserId", t."changedByUserId"))
+         AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', t."cells"::text, t."source", t."changedSource")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)),
+       (SELECT jsonb_agg(jsonb_build_array(c."before", c."source")) FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND (r."scope" = 'me' OR c."byUserId" = $2)
+         AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', c."before"::text, c."source")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)))
+     FROM "CoworkerRegister" r WHERE r."organizationId" = $1 AND (r."userId" = $2 OR (r."scope" <> 'me' AND EXISTS (SELECT 1 FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND c."byUserId" = $2)))`,
   `SELECT 'recipe', r."id", r."name", jsonb_build_array(r."site", r."name", r."steps", r."inputs") FROM "CoworkerRecipe" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."status" = 'kept'`,
   `SELECT 'sign-in', i."site", i."site", jsonb_build_array(i."site") FROM "CoworkerSiteSignIn" i WHERE i."organizationId" = $1 AND i."userId" = $2`,
 ]

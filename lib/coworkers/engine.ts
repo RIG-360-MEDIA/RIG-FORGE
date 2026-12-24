@@ -247,6 +247,8 @@ class Run {
   private pending: string[] = []
   /** What each helper was asked, for the model to read. */
   private readonly helpers = new Map<string, { coworker: string; task: string; part: string }>()
+  /** What the helpers looked at, from the record, each with the name of the one who did. */
+  private helpersLooked = new Map<string, string[]>()
   private assumed: string[] = []
   /** The values each helper gave back one by one, to see where they differ. */
   private readonly gave = new Map<string, Told[]>()
@@ -665,7 +667,7 @@ class Run {
       const plain = this.steps.length <= SMALL_JOB && [open, wrong, missing, misfit, trouble, this.limits, later, this.assumed, differ, unproved, nowhere].every((x) => x.length === 0) && !promise && unread === null && script === null
       this.think = plain ? 'light' : 'deep'
       this.answer = text
-      goOn(closingCheck({ waits: waits.map(oneLine), open, ran: did.slice(-20).map(oneLine), looked: this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, misfit, limits: this.limits, unread, uncounted: this.madeFile && this.points.size === 0 && this.input.from !== 'coworker' && this.byName.has(toModelName(`${COUNT.tool}.${COUNT.action}`)), later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; ${this.mayShow(u.kind)})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
+      goOn(closingCheck({ waits: waits.map(oneLine), open, ran: did.slice(-20).map(oneLine), looked: [...[...this.helpersLooked.values()].flat().slice(-10), ...this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine)], trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, misfit, limits: this.limits, unread, uncounted: this.madeFile && this.points.size === 0 && this.input.from !== 'coworker' && this.byName.has(toModelName(`${COUNT.tool}.${COUNT.action}`)), later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; ${this.mayShow(u.kind)})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
     let counted: ReturnType<typeof countFaults> | null = null
@@ -1143,7 +1145,8 @@ class Run {
       if (got.status === 'done') this.cover.take(got.cover, step)
       // The same helper asked again gives a new answer in place of its old one.
       if (got.status === 'done' && isRecord(got.result)) this.gave.set(jobId, toldBy(got.result.values, `${String(got.result.name ?? 'a coworker')}, asked: ${(this.helpers.get(jobId)?.task ?? '').replace(/\s+/g, ' ').slice(0, 80)}`))
-      if (got.status === 'done' && isRecord(got.result)) this.read.add({ ...got.result, did: null })
+      if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.looked)) this.helpersLooked.set(jobId, (got.result.looked as string[]).map((l) => `${String((got.result as { name?: unknown }).name ?? 'your coworker')}, for you: ${l}: done`))
+      if (got.status === 'done' && isRecord(got.result)) this.read.add({ ...got.result, did: null, looked: null })
       if (got.status === 'done' && isRecord(got.result) && Array.isArray(got.result.sources)) this.shelf.need('results.read', 'results.find')
       const text = describe(got, { step, gateName: 'team.collect', parameters: {}, canRead: this.canRead, shown: this.shown })
       this.push({ m: { role: 'user', text: `A coworker you asked has finished.\n${text}${'at' in got && got.at ? this.timeNote(new Date(got.at)) : ''}` }, step, tool: 'team.collect' })

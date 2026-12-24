@@ -1,14 +1,15 @@
 /**
  * Things that happen inside Forge and can start a standing job: a file put into a project's talk, an answer to a
- * proposal, a question from a site. Found with plain SQL, no model; only what this person may see in Forge anyway; each
+ * proposal, a question from a site; and what google-look.ts saw in the person's calendar and Drive. Found with plain SQL, no model; only what this person may see in Forge anyway; each
  * thing is given to a job once, and again only when that run broke.
  */
 import type { Query } from './db'
 import type { Person } from './passkeys'
+import { GOOGLE_KINDS } from './google-look'
 import { cutText } from './record'
 
-export type Happening = 'new-file' | 'proposal-reply' | 'question'
-export interface Thing { key: string; line: string }
+export type Happening = 'new-file' | 'proposal-reply' | 'question' | 'event' | 'drive-file'
+export interface Thing { key: string; line: string; /** It came from the person's own Google: private, and written by others. */ outside?: true }
 
 /** For one run. The rest comes with the next. */
 const MOST = 20
@@ -21,7 +22,15 @@ const SINCE = `> ($3::timestamptz AT TIME ZONE 'UTC')`
 const MEMBER = `p."organizationId" = $1 AND p."isActive" AND ($4::text IS NULL OR p."id" = $4) AND (${ADMIN} OR p."leadId" = $2 OR EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = p."id" AND m."userId" = $2))`
 const ME = `JOIN "User" u ON u."id" = $2 AND u."organizationId" = $1 AND u."isActive"`
 
+/** Written down by google-look.ts, for this person alone. What a coworker did itself in the last moments is no news to it. */
+const fromGoogle = (kind: 'event' | 'drive-file', tool: string): string => `SELECT n."key", n."line", n."at" FROM "CoworkerGoogleNews" n
+    WHERE n."organizationId" = $1 AND n."userId" = $2 AND ($4::text IS NULL OR true) AND n."kind" = '${kind}' AND n."at" > $3::timestamptz AND NOT EXISTS (
+      SELECT 1 FROM "CoworkerAction" x JOIN "CoworkerJob" xj ON xj."organizationId" = x."organizationId" AND xj."id" = x."jobId" WHERE x."organizationId" = $1 AND xj."userId" = $2 AND x."tool" = '${tool}' AND x."risk" <> 'R' AND x."status" IN ('done','running','unsure')
+        AND (x."status" <> 'done' OR n."ref" IN (x."result"->>'id', x."args"->'event'->>'id')) AND n."at" BETWEEN x."startedAt" - interval '1 minute' AND COALESCE(x."finishedAt", now()) + interval '2 minutes')`
+
 const FOUND: Readonly<Record<Happening, string>> = {
+  event: fromGoogle('event', 'calendar'),
+  'drive-file': `${fromGoogle('drive-file', 'drive')} AND ((SELECT s."driveFolder" FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5) IS NULL OR lower((SELECT s."driveFolder" FROM "CoworkerSchedule" s WHERE s."organizationId" = $1 AND s."id" = $5)) = lower(n."place"))`,
   'new-file': `SELECT 'file:' || m."id" AS "key", 'New file "' || m."fileName" || '" in the project ' || p."name" || COALESCE(', task "' || k."title" || '"', '') || ', from ' || w."name" AS "line", m."createdAt" AS "at"
     FROM "ThreadMessage" m ${ME} JOIN "User" w ON w."id" = m."authorId" LEFT JOIN "ProjectThread" pt ON pt."id" = m."projectThreadId" LEFT JOIN "TaskThread" tt ON tt."id" = m."taskThreadId" LEFT JOIN "Task" k ON k."id" = tt."taskId"
       JOIN "Project" p ON p."id" = COALESCE(pt."projectId", k."projectId") AND ${MEMBER}
@@ -46,7 +55,8 @@ export async function newThings(q: Query, who: Person, s: { id: string; projectI
        SELECT 1 FROM "CoworkerHappened" h LEFT JOIN "CoworkerJob" j ON j."organizationId" = h."organizationId" AND j."id" = h."jobId"
        WHERE h."organizationId" = $1 AND h."scheduleId" = $5 AND h."key" = f."key" AND (j."status" IS DISTINCT FROM 'failed' OR h."tries" >= ${TRIES}))
      ORDER BY f."at", f."key" LIMIT ${MOST}`, who.orgId, who.userId, since.toISOString(), s.projectId, s.id)
-  return rows.map((r) => ({ key: r.key, line: cutText(r.line.replace(/\s+/g, ' ').trim(), 400) }))
+  const outside = GOOGLE_KINDS.some((k) => k === what)
+  return rows.map((r) => ({ key: r.key, line: cutText(r.line.replace(/\s+/g, ' ').trim(), 400), ...(outside ? { outside: true as const } : {}) }))
 }
 
 /** In the same step that starts the job, so a thing is never given twice and never lost. */

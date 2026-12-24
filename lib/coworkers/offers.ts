@@ -35,10 +35,16 @@ const OFF_SHARE = 0.7
 /** These answer something the person set up, so they do not have to earn their place. */
 const ALWAYS: readonly OfferKind[] = ['goal-met', 'book']
 
+/** What the person promised: a no to one says nothing about the next, so this kind is never quiet by itself. Only the person turns it off. */
+const NEVER_QUIET: readonly OfferKind[] = ['own-word']
+/** So begins the reason when a kind went off by itself. */
+export const BY_ITSELF = 'Shown '
+
 /** May a card of this kind be put before this person now? The same rows always give the same answer. */
 export async function mayOffer(q: Query, who: Person, kind: OfferKind, now: Date): Promise<NotOffered | null> {
   if (ALWAYS.includes(kind)) return null
-  const [set] = await q<{ offAt: Date | null; freshFrom: Date | null }>(`SELECT "offAt","freshFrom" FROM "CoworkerOfferKind" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = $3`, who.orgId, who.userId, kind)
+  const [set] = await q<{ offAt: Date | null; offWhy: string | null; freshFrom: Date | null }>(`SELECT "offAt","offWhy","freshFrom" FROM "CoworkerOfferKind" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = $3`, who.orgId, who.userId, kind)
+  if (NEVER_QUIET.includes(kind)) return set?.offAt && !(set.offWhy ?? '').startsWith(BY_ITSELF) ? 'switched-off' : null
   if (set?.offAt) return 'switched-off'
   const past = (await q<{ status: string; createdAt: Date; endedAt: Date | null }>(
     `SELECT "status","createdAt","endedAt" FROM "CoworkerOffer" WHERE "organizationId" = $1 AND "userId" = $2 AND "kind" = $3 AND "createdAt" > COALESCE($4::timestamptz, '-infinity') ORDER BY "createdAt" DESC, "id" DESC LIMIT 20`,
@@ -48,7 +54,7 @@ export async function mayOffer(q: Query, who: Person, kind: OfferKind, now: Date
   if (past.length >= OFF_AFTER && past.every((o) => o.end !== 'yes') && unwanted / past.length >= OFF_SHARE) {
     const no = past.filter((o) => o.end === 'no').length
     await q(`INSERT INTO "CoworkerOfferKind" ("organizationId","userId","kind","offWhy","offAt") VALUES ($1,$2,$3,$4,$5::timestamptz) ON CONFLICT ("organizationId","userId","kind") DO UPDATE SET "offWhy" = $4, "offAt" = $5::timestamptz`,
-      who.orgId, who.userId, kind, `Shown ${past.length} times, never taken: ${no} times no, ${unwanted - no} times not answered.`, now.toISOString())
+      who.orgId, who.userId, kind, `${BY_ITSELF}${past.length} times, never taken: ${no} times no, ${unwanted - no} times not answered.`, now.toISOString())
     return 'switched-off'
   }
   const last = past[0]

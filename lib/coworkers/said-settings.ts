@@ -13,7 +13,8 @@ import { indiaDate } from './when'
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const settingsArgs = z.strictObject({
   only: z.enum(['look', 'watch', 'prepare']).nullable().optional().describe('look: reads and puts cards. watch: reads and reports. prepare: makes drafts, sends and changes nothing'),
-  onlyIf: z.enum(['new-file', 'proposal-reply', 'question']).nullable().optional().describe('Runs only when this came in since the last time'),
+  onlyIf: z.enum(['new-file', 'proposal-reply', 'question', 'event', 'drive-file']).nullable().optional().describe('Runs only when this came in since the last time. new-file: in a project of Forge. event: made, moved or cancelled in their Google calendar. drive-file: new in Google Drive'),
+  folder: z.string().trim().min(1).max(200).nullable().optional().describe('For drive-file: only this folder, by its name'),
   lastDay: z.iso.date().nullable().optional().describe('No run after this day'),
   quiet: z.strictObject({ from: clock, to: clock }).refine((h) => h.from !== h.to, 'the hours are the same').nullable().optional().describe('Hours in which it does not run, Indian time'),
   times: z.int().min(1).max(999).nullable().optional().describe('So many runs, then it ends'),
@@ -25,10 +26,10 @@ export const settingsArgs = z.strictObject({
 export type SaidSettings = z.infer<typeof settingsArgs>
 
 export const extrasFrom = (s: SaidSettings | null | undefined): Extras =>
-  (s ? { mode: s.only ?? null, onlyIf: s.onlyIf ?? null, endsOn: s.lastDay ?? null, quiet: s.quiet ?? null, times: s.times ?? null, doneWhen: s.until ?? null, mostRupees: s.mostRupees ?? null, mostMinutes: s.mostMinutes ?? null } : NO_EXTRAS)
+  (s ? { mode: s.only ?? null, onlyIf: s.onlyIf ?? null, endsOn: s.lastDay ?? null, quiet: s.quiet ?? null, times: s.times ?? null, doneWhen: s.until ?? null, mostRupees: s.mostRupees ?? null, mostMinutes: s.mostMinutes ?? null, folder: s.folder ?? null } : NO_EXTRAS)
 
 /** "9 pm", "21:00" and "रात 9 बजे" all name the hour of 21:00. */
-function namesHour(text: string, time: string): boolean {
+export function namesHour(text: string, time: string): boolean {
   const h = Number(time.slice(0, 2))
   return [...plainText(text).matchAll(/\d+/g)].some((m) => Number(m[0]) === h || Number(m[0]) === (h % 12 || 12))
 }
@@ -54,6 +55,8 @@ export function notSaid(own: readonly OwnWords[], s: SaidSettings | null | undef
   if (s.times && !all.some((a) => readLength(a.words)?.times === s.times)) return 'the-number-of-runs-is-not-in-their-words: leave it out, or ask the person'
   if (s.mostMinutes && !all.some((a) => holdsNumber(a.words, s.mostMinutes!, 60))) return 'the-minutes-are-not-in-their-words: leave them out, or ask the person'
   if (s.mostRupees && !all.some((a) => holdsNumber(a.words, s.mostRupees!, 1))) return 'the-rupees-are-not-in-their-words: leave them out, or ask the person'
+  if (s.folder && (s.onlyIf ?? 'drive-file') !== 'drive-file') return 'a-folder-is-only-for-drive-file: leave it out'
+  if (s.folder && !all.some((a) => plainText(a.words).includes(plainText(s.folder!)))) return 'the-folder-is-not-in-their-words: leave it out, or ask the person'
   if (s.quiet && ![s.quiet.from, s.quiet.to].every((t) => all.some((a) => namesHour(a.words, t)))) return 'the-quiet-hours-are-not-in-their-words: ask the person from when to when'
   return null
 }

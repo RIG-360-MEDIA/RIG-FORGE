@@ -17,18 +17,28 @@ import { NotDoneError } from './tools'
 export interface OwnWord { quote: string; /** What is to be done, without the day. */ what: string; on: string; time: string | null; /** It must be finished by that time. */ due: boolean }
 const MOST_LOOKED = 4000
 
+/** A sentence that may be a promise for one day: no question, no "if", not somebody else's words. */
+function forADay(s: string, said: Date): OwnWord | null {
+  const plain = plainText(s).replace(/[.!।]+$/u, '')
+  if (plain.endsWith('?') || NOT.test(plain) || MAYBE.test(plain) || OTHERS.test(plain)) return null
+  const days = readDays(s, said)
+  // Two days, or one that can be two: nobody guesses here.
+  if (days.length !== 1 || days[0]!.days.length !== 1) return null
+  const time = readTime(s)
+  return { quote: s, what: s, on: days[0]!.days[0]!, time: time?.times.length === 1 ? time.times[0]! : null, due: time?.times.length === 1 && isDeadline(s) }
+}
+const sentences = (text: string): string[] => sentencesOf(text.slice(0, MOST_LOOKED)).filter((x) => x.length > 5 && x.length <= 300)
+/** Sentences with one day in which code sees no promise by itself: only these are worth asking a model about. */
+export const perhapsOwnWords = (text: string, said: Date): OwnWord[] => sentences(text).flatMap((s) => { const w = forADay(s, said); return w && ownWords(s, said).length === 0 ? [w] : [] })
+
 export function ownWords(text: string, said: Date): OwnWord[] {
   const out: OwnWord[] = []
-  for (const s of sentencesOf(text.slice(0, MOST_LOOKED)).filter((x) => x.length > 5 && x.length <= 300)) {
+  for (const s of sentences(text)) {
     const plain = plainText(s).replace(/[.!।]+$/u, '')
-    if (plain.endsWith('?') || NOT.test(plain) || MAYBE.test(plain) || OTHERS.test(plain)) continue
     const english = ENGLISH.exec(plain)
     if (!english && !HINGLISH.test(plain) && !HINDI.test(plain)) continue
-    const days = readDays(s, said)
-    // Two days, or one that can be two: nobody guesses here.
-    if (days.length !== 1 || days[0]!.days.length !== 1) continue
-    const time = readTime(s)
-    out.push({ quote: s, what: english ? doing(english[1]!, days[0]!.words, time?.words ?? null) : s, on: days[0]!.days[0]!, time: time?.times.length === 1 ? time.times[0]! : null, due: time?.times.length === 1 && isDeadline(s) })
+    const w = forADay(s, said)
+    if (w) out.push(english ? { ...w, what: doing(english[1]!, readDays(s, said)[0]!.words, readTime(s)?.words ?? null) } : w)
   }
   return out
 }
@@ -55,7 +65,7 @@ export async function noteOwnWords(db: CoworkerDb, now: Date, stillHere: (q: Que
   return made
 }
 
-async function card(q: Query, who: Person, r: { jobId: string; label: number }, w: OwnWord, now: Date, stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<boolean> {
+export async function card(q: Query, who: Person, r: { jobId: string; label: number }, w: OwnWord, now: Date, stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>): Promise<boolean> {
   const source = `${r.jobId}:${w.on}:${w.quote}`.slice(0, 500)
   if (new Date(`${w.on}T${w.time ?? '23:59'}:00+05:30`).getTime() <= now.getTime() || !(await stillHere(q, who.orgId, who.userId))) return false
   // Once is enough, whatever became of the card. A coworker may also have made a reminder of it already.

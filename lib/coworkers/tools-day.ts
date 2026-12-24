@@ -11,6 +11,8 @@ import { all, ANY, list, T } from './gives'
 import type { GoogleDoor } from './google'
 import { inTime } from './in-time'
 import { LIST_MAX } from './look-back'
+import { clashLines, daysOf, timesNamed, type Booked } from './mail-clash'
+import type { Sortable } from './mail-sort'
 import { outside, rows } from './tools-google-kit'
 import { lineOf, plural, sortNew, type AskModel } from './tools-mail-sort'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
@@ -26,6 +28,9 @@ const WAIT = 15_000
 const MAIL_WAIT = 100_000
 const MOST_WAITING = 20
 const MOST_TASKS = 30
+/** So many days of the calendar are read for times that stand in emails, and so many lines are shown. */
+const CLASH_DAYS = 6
+const MOST_CLASHES = 5
 
 /** Said in words of our own: a fault may hold text from outside. */
 function whyNot(name: string, e: unknown): string {
@@ -35,14 +40,31 @@ function whyNot(name: string, e: unknown): string {
   return `${name}: could not be read just now.`
 }
 
+/** Times in the emails that need the person, held against the calendar. When Google does not give it, that is said. */
+async function mailAgainstCalendar(cfg: DayConfig, c: ToolContext, mails: readonly Sortable[], { now, zone }: { now: number; zone: string }): Promise<string[]> {
+  const found = mails.map((mail) => ({ mail, times: timesNamed(mail, now, zone) })).filter((f) => f.times.length > 0)
+  if (found.length === 0) return []
+  try {
+    const days = await inTime(Promise.all(daysOf(found, zone).slice(0, CLASH_DAYS).map((d) => cfg.google.calendar.list(c, { ...d, words: null }))), cfg.waitMs ?? WAIT)
+    const me = await cfg.google.mail.me(c).catch(() => '')
+    const events = days.flatMap((d) => rows(d)).filter((e) => String(e.start).includes('T') && !rows(e.attendees).some((a) => me !== '' && String(a.email).toLowerCase() === me && a.status === 'declined'))
+    const booked = events.map((e): Booked => ({ title: String(e.title), from: Date.parse(String(e.start)), to: Date.parse(String(e.end)), guests: rows(e.attendees).map((a) => String(a.email).toLowerCase()).filter((a) => a !== me) }))
+    return clashLines(found, booked, zone).slice(0, MOST_CLASHES)
+  } catch {
+    return ['Some emails name a day and a time. They could not be held against your calendar just now.']
+  }
+}
+
 const mailPart = (cfg: DayConfig, hours: number): BriefPart => ({
   name: 'New emails', ms: cfg.mailMs ?? MAIL_WAIT,
   read: async (c, at) => {
     const r = await sortNew(cfg.google, cfg.db, cfg.ask, c, { since: new Date(at.now - hours * 3_600_000), now: cfg.now ?? Date.now, forMs: (cfg.mailMs ?? MAIL_WAIT) * 0.7 })
     const wait = r.sorted.filter((s) => s.sort === 'can-wait')
+    const needs = new Set(r.sorted.filter((s) => s.sort === 'needs-you').map((s) => s.id))
+    const clashes = await mailAgainstCalendar(cfg, c, r.mails.filter((m) => needs.has(m.id)), at)
     return {
       fields: { needsYou: r.sorted.filter((s) => s.sort === 'needs-you').map(lineOf), canWait: wait.slice(0, MOST_WAITING).map(lineOf) },
-      notes: [...(r.total === 0 ? [`No new emails in the last ${hours} hours.`] : []), ...r.notes, ...(wait.length > MOST_WAITING ? [`${wait.length} emails can wait. ${MOST_WAITING} of them are listed.`] : [])],
+      notes: [...(r.total === 0 ? [`No new emails in the last ${hours} hours.`] : []), ...clashes, ...r.notes, ...(wait.length > MOST_WAITING ? [`${wait.length} emails can wait. ${MOST_WAITING} of them are listed.`] : [])],
     }
   },
 })

@@ -80,6 +80,24 @@ test('a full morning: each part in its place, days and times in words, own tasks
   assert.deepEqual((await brief({}, { jobId: 'j-1' })).waitingForYes, [], 'not the job that asks')
 })
 
+test('an email names a time that is taken: one line with both quotes; booked already, or no time: none', { skip }, async () => {
+  const put = (subject: string, text: string): void => { gmail.put(plainMail({ from: 'Ravi <ravi@build.example>', subject, text })) }
+  const clash = async (): Promise<string[]> => (await brief()).notes.filter((n) => / writes "|held against/.test(n))
+  put('Slab', 'Can we meet on Tuesday at 11?')
+  events = [{ title: 'Site visit', start: '2027-01-19T10:30:00+05:30', end: '2027-01-19T12:00:00+05:30' }]
+  assert.deepEqual(await clash(), ['Ravi writes "Can we meet on Tuesday at 11?", but you have "Site visit" then: Tuesday 19 January 2027, 10:30 to 12:00.'])
+  assert.deepEqual(asked.at(-1), { from: '2027-01-18T18:30:00.000Z', to: '2027-01-19T18:30:00.000Z' }, 'only that day is read')
+  events = [{ title: 'Meeting', start: '2027-01-19T11:00:00+05:30', end: '2027-01-19T12:00:00+05:30', attendees: [{ email: 'ravi@build.example', status: 'accepted' }] }]
+  assert.deepEqual(await clash(), [])
+  events = [{ title: 'Site visit', start: '2027-01-19T10:30:00+05:30', end: '2027-01-19T12:00:00+05:30', attendees: [{ email: gmail.own, status: 'declined' }] }]
+  assert.deepEqual(await clash(), [], 'the person said no to that one')
+  calendar = async () => { throw new Error('broken') }
+  assert.deepEqual(await clash(), ['Some emails name a day and a time. They could not be held against your calendar just now.'])
+  gmail.mails = []; put('News of the week', 'Can we meet on Tuesday at 11?'); calendar = async () => events
+  asked.length = 0
+  assert.deepEqual([await clash(), asked.length], [[], 1], 'an email that can wait is not held against it')
+})
+
 test('the calendar fails, or never answers: the brief still comes, and says so', { skip, timeout: 30_000 }, async () => {
   mail('Slab')
   for (const [bad, line] of [[async () => { throw new Error('secret words from outside') }, /^Calendar: could not be read just now\.$/], [() => new Promise(() => {}), /^Calendar: could not be read just now\.$/], [async () => { throw new NotDoneError('google-calendar-not-connected') }, /^Calendar: not connected, so it was not looked at\.$/]] as const) {
