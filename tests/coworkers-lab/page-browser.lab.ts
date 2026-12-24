@@ -75,7 +75,8 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   ])
   const { page, ctx } = await app.signIn('asha')
   await app.call({ ctx }, 'post', 'welcome', {})
-  await app.begin(page, 'Get the papers and hand in the form', 'Browser')
+  // The person names the pages. An address the coworker makes up by itself after reading something private would need a yes.
+  await app.begin(page, `Get the papers from ${at('/tenders')} and hand in the form ${at('/form')}`, 'Browser')
 
   // The question opens the picture by itself.
   const picture = page.getByRole('img', { name: /^What the coworker sees/ })
@@ -143,7 +144,7 @@ test('the next job: still signed in with a new browser, the ready steps run afte
     (a) => ({ use: [['recipe.run', { recipe: /"recipe":"([^"]+)"/.exec(a.all)?.[1] ?? 'none', values: { Tender: 'Water tank 1' } }]] }),
     (a) => (/Welcome, asha/.test(a.all) && /Tender T-103/.test(a.all) ? 'It is there, and signed in.' : `It is not there: ${a.last.slice(0, 300)}`),
   ])
-  await app.begin(page, 'Open the tender for the water tank', 'Browser')
+  await app.begin(page, `Open the tender for the water tank on ${at('/')}`, 'Browser')
   await page.getByText('It is there, and signed in.').waitFor()
   // Watching without taking over.
   await page.getByRole('button', { name: 'Watch', exact: true }).click()

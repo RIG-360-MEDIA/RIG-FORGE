@@ -41,7 +41,7 @@ chrome.debugger.onEvent.addListener((from, method, p) => {
   if (t?.state === 'hands') t.wants = { at: { tabId: from.tabId, ...(from.sessionId ? { sessionId: from.sessionId } : {}) }, node: p.backendNodeId, many: p.mode === 'selectMultiple', parts: [], files: [] }
 })
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => {
-  if (stateOf(sourceTabId)?.state === 'hands') setTimeout(() => void front(sourceTabId).catch(() => {}), 0)
+  if (owners.has(sourceTabId) && stateOf(sourceTabId)?.state === 'hands') setTimeout(() => void front(sourceTabId).catch(() => {}), 0)
 })
 
 const MOST_FILE = 20 * 1024 * 1024
