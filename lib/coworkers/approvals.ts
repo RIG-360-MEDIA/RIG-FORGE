@@ -109,7 +109,7 @@ export class Approvals {
       const [a] = found.actions
       // What coworkers ask each other is not a card for the person.
       if (!a || a.tool === 'team' || !(mayDecide(a, found.job, userId) || found.job.userId === userId)) return { ok: false, why: 'not-your-decision' }
-      if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      if (a.status !== 'waiting') return { ok: false, why: a.status === 'expired' ? 'expired' : 'already-answered' }
       if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
       await setStatus(q, a, 'rejected', did ? 'done-by-person' : 'rejected', now)
       const said = words?.trim().slice(0, MAX_WORDS)
@@ -130,7 +130,7 @@ export class Approvals {
       if (!found.ok) return found
       const [a] = found.actions
       if (!a || a.tool !== 'person' || found.job.userId !== userId) return { ok: false, why: 'not-your-decision' }
-      if (a.status !== 'waiting') return { ok: false, why: 'already-answered' }
+      if (a.status !== 'waiting') return { ok: false, why: a.status === 'expired' ? 'expired' : 'already-answered' }
       if (shownHash !== undefined && a.hash !== shownHash) return { ok: false, why: 'content-changed' }
       const result = answerFor(a.args, answers)
       if (!result) return { ok: false, why: 'answer-missing' }

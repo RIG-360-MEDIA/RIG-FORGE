@@ -198,7 +198,7 @@ test('a press that comes too late: the card is gone, and the reason stays until 
   const why = page.locator('footer').getByRole('alert')
   await why.waitFor()
   const words = await why.innerText()
-  assert.match(words, /^[A-Z].{8,}\.$/)
+  assert.equal(words, 'This waited too long and has ended. Nothing was sent.')
   await page.waitForTimeout(6000)
   assert.equal(await why.innerText(), words)
   await app.shot(page, '137-too-late')

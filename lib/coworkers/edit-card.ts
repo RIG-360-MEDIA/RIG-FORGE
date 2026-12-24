@@ -59,7 +59,7 @@ export async function editCard(db: CoworkerDb, who: Person, card: { id: string; 
     if (!job || !old) return no('not-found')
     // It goes out in the asker's name. A senior says yes or no to it, and never writes it for them.
     if (job.userId !== who.userId) return no('not-your-decision')
-    if (old.status !== 'waiting') return no('already-answered')
+    if (old.status !== 'waiting') return no(old.status === 'expired' ? 'expired' : 'already-answered')
     if (old.expiresAt !== null && now >= old.expiresAt) return no('expired')
     if (!ACTIVE.includes(job.status)) return no('job-not-active')
     if (old.hash !== card.hash) return no('content-changed')

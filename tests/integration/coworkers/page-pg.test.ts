@@ -282,3 +282,12 @@ test('writing again wakes the job; what was asked but not answered stays in the 
   await w.drain()
   assert.deepEqual((await seen(w, j.jobId)).messages.map((m) => m.text), ['Which site?', 'forget it', 'end'])
 })
+
+test('a no to a card that ran out of time says so, and does not claim that somebody answered it', { skip }, async () => {
+  const w = await world((h) => (h.turn === 1 ? [['mail.send', { to: 'c@example.com', text: 'fee 12 lakh' }]] : 'end'))
+  const j = await w.job('write to c@example.com')
+  await w.drain()
+  const [card] = (await seen(w, j.jobId)).waiting
+  await t.q(`UPDATE "CoworkerAction" SET "status" = 'expired' WHERE "id" = $1`, card!.id)
+  assert.deepEqual(await w.approvals.reject('firm-a', 'asha', card!.id, undefined, false, card!.hash), { ok: false, why: 'expired' })
+})
