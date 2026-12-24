@@ -9,6 +9,8 @@ import { ADDRESS, canShow, changes, groupOf, isOwnWork, mayBeAny, type Ran, reac
 
 export { ADDRESS, peopleIn, type Ran, reached } from './ran'
 
+export const ONLY_BEFORE = 'the record shows it only for something you asked before'
+
 export interface Doubt {
   said: Said
   why: string
@@ -79,6 +81,16 @@ function miscounted(said: Said, sends: readonly Ran[]): Fault | null {
 const EARLIER = /\b(?:earlier|before|previously|yesterday|already|last (?:time|week|month)|this morning|on (?:\d|mon|tue|wed|thu|fri|sat|sun))\b|पहले|कल(?![\p{L}\p{M}])|\bpehle\b|\bpahle\b/iu
 /** The sentence names something that stands in that step: a name, a number, an address. */
 const names = (r: Ran, s: string): boolean => s.split(/\s+/).slice(1).map((w) => w.replace(/^[("'“]+|[)"'”.,:;!?]+$/g, '')).some((w) => w.length > 2 && /^\p{Lu}|\d|@/u.test(w) && whereTo(r).includes(w.toLowerCase()))
+/** The newest wish is itself that something goes out: "send me the list" is not, that is the answer. */
+const ASKS_SEND = /\b(?:send|resend|forward|reply|tell|inform|notify|remind|e-?mail|mail|message|write(?: back)? to|let)\b(?! (?:me|us)\b)|भेज|बता (?:दो|दें|दीजिए|देना)|\bbhej|\bbata (?:do|dein|dena|dijiye)\b/iu
+const WISHED = new RegExp(String.raw`\b(?:[Ss]end|[Rr]esend|[Ff]orward|[Tt]ell|[Ii]nform|[Nn]otify|[Rr]emind|[Ee]-?mail|[Mm]ail|[Mm]essage|[Ll]et) ${PEOPLE}`, 'u')
+/** Asked to send once more, and nothing went out since: the name in the sentence is then no proof that an older mail is meant. Somebody else named in the wish keeps the two apart. */
+const sentOnceMore = (lastAsked: string, old: readonly Ran[]): boolean => {
+  if (!ASKS_SEND.test(lastAsked)) return false
+  const wish = plainHindi(lastAsked)
+  const [people, to] = [[...namesIn(wish), ...(WISHED.exec(wish)?.[1]?.split(/, | and | & /) ?? [])].filter((n) => !NO_NAME.test(n.split(' ')[0]!)), old.map(whereTo).join('\n')]
+  return people.length === 0 || people.some((n) => isIn(n, to))
+}
 const ASKS_BACK = /\?\s*$|^\s*(?:did|have|has|was|were|is|are|what|which|when|who|kya|क्या)(?![\p{L}\p{M}])/iu
 
 const IN_ENGLISH: ReadonlyArray<readonly [RegExp, string]> = [[/मीटिंग|बैठक|मुलाकात|विजिट|baithak/i, 'meeting'], [/टास्क|kaam\b/i, 'task'], [/टिकट/, 'ticket'], [/प्रोजेक्ट|परियोजना/, 'project'], [/कैलेंडर/, 'calendar'], [/फाइल/, 'file'], [/फोल्डर/, 'folder'], [/मेल/, 'mail'], [/मैसेज|संदेश/, 'message'], [/रिमाइंडर/, 'reminder'], [/स्टेटस/, 'status'], [/रिपोर्ट/, 'report'], [/दस्तावेज/, 'document'], [/ड्राइंग/, 'drawing'], [/रजिस्टर|रिकॉर्ड/, 'record'], [/\bnaam\b|नाम(?![\p{L}\p{M}])/u, 'name']]
@@ -109,8 +121,9 @@ export function weighClaims(answer: string, ran: readonly Ran[], since = 0, last
     const looksBack = EARLIER.test(s) || ASKS_BACK.test(lastAsked)
     const shows = kind.filter((r) => looksBack || fresh.includes(r) || names(r, s))
     const fault: Fault | null = kind.length === 0 ? { why: `the record does not show that ${SAYS[said.about]}`, sure: true, strict: true }
-      : shows.length === 0 ? { why: 'the record shows it only for something you asked before', sure: false, strict: true }
-        : wrongPlace(said, shows) ?? (said.about === 'sent' ? miscounted(said, shows) : null)
+      : shows.length === 0 ? { why: ONLY_BEFORE, sure: false, strict: true }
+        : said.about === 'sent' && !looksBack && !shows.some((r) => fresh.includes(r)) && sentOnceMore(lastAsked, shows) ? { why: ONLY_BEFORE, sure: false, strict: true }
+          : wrongPlace(said, shows) ?? (said.about === 'sent' ? miscounted(said, shows) : null)
     if (!fault) return []
     // A change of another kind may still be what is meant. A send can only be a send.
     const never = kind.length === 0 && (said.about === 'sent' || !all.some(changes))

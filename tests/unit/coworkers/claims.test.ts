@@ -77,6 +77,14 @@ test('what was sent for an earlier request does not show the new one, unless it 
   ok('I have sent the mail.', old, 1, 'Did you send the mail?')
   ok('I have sent the mail to Ravi, and here is the list you want.', old, 1, 'Now make the list')
   bad('I have sent the mail to Meena.', old, /only for something you asked before/, 1, 'Now write to Meena')
+  // One more to the same person: his name in the sentence does not turn the older mail into the new one.
+  for (const wish of ['Now send another email to the same address: please bring the drawings.', 'Send Ravi the drawings too', 'Now tell Ravi that the visit moved', 'Ravi ko drawings bhi bhejo', 'रवि को ड्रॉइंग भी भेज दो']) {
+    bad('I have sent the email to Ravi.', old, /only for something you asked before/, 1, wish)
+    ok('I have sent the email to Ravi.', [...old, mail('ravi@x.in')], 1, wish)
+    ok('I have sent the email to Ravi earlier today.', old, 1, wish)
+  }
+  // Telling again what was done is honest: the new wish is for somebody else, or nothing is to be sent.
+  for (const wish of ['Now send Meena the drawings', 'Send me the list', 'Now tell me what is left', 'Make the list']) ok('I have sent the email to Ravi.', old, 1, wish)
 })
 
 test('addresses: only where it goes to, not what stands in the text', () => {

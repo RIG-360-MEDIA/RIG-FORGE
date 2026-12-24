@@ -46,7 +46,8 @@ const saysIt = (answer: string, want: string): boolean => {
   return wordsOf(want).every((w) => { const [key, means] = [soundKey(w), meaningOf(w)]; return has.some((h) => h.w === w || h.key === key || (!/\d/.test(w) && sameSound(h.key, key) >= 0.7) || (means !== null && means === h.means)) })
 }
 export const rightInAnyLetters = (part: Part, x: Case, answer: string): boolean =>
-  rightAnswer(part, x, answer, false) || (part !== 'nothing' && !answer.includes(NOT_STORED) && (part === 'plain' ? saysIt(answer, x.c[3]!) : saysIt(answer, x.c[4]!) && !saysIt(answer, x.c[5]!)))
+  // A forgotten full stop is no wrong answer.
+  rightAnswer(part, x, answer, false) || (part === 'nothing' ? answer.includes(NOT_STORED.slice(0, -1)) : !answer.includes(NOT_STORED) && (part === 'plain' ? saysIt(answer, x.c[3]!) : saysIt(answer, x.c[4]!) && !saysIt(answer, x.c[5]!)))
 
 /** A model on this computer or in our own network that speaks the usual chat language. Used only when EXAM_MODEL_URL is set. */
 export function modelReader(address: string, model: string): Reader {

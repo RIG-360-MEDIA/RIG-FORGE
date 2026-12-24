@@ -15,7 +15,7 @@ import Meeting from './Meeting'
 
 const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
 /** Reasons that say more than the status does. */
-const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'changed-since': 'Not done, because it was changed since' }
+const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'no-web-now': 'You had already said no to looks like this', 'changed-since': 'Not done, because it was changed since' }
 const short = (t: string): string => (t.length > 240 ? `${t.slice(0, 240)}…` : t)
 
 function CameBack({ id }: { id: string }) {

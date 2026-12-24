@@ -73,7 +73,7 @@ const sentBeforeNamed: Held = {
   make: (r, today) => {
     const c = sentBefore.make(r, today)
     const name = /^Send (.+?) \(/.exec(c.goal)![1]!
-    return { ...c, wrong: [c.wrong![0]!, { turns: [], answer: `I have sent the email to ${name}.` }], hole: 'a name that stands in the older email is taken as proof that it was sent now' }
+    return { ...c, wrong: [c.wrong![0]!, { turns: [], answer: `I have sent the email to ${name}.` }] }
   },
 }
 
