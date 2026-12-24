@@ -46,12 +46,12 @@ def from_reply(reply: Reply, seconds: float) -> Given:
     return Given(status, text, proofs, [proof_of(hit) for hit in reply.closest], seconds, points, reply.open)
 
 
-def only_find(desk: Desk, question: dict[str, Any], here: Place, how_many: int) -> Given:
+def only_find(desk: Desk, question: dict[str, Any], here: Place, how_many: int, in_house: bool = True) -> Given:
     """Search alone, with the town the question names. Used to see where a wrong answer comes from."""
     start = time.monotonic()
     named = desk.places.finder(here)(question["town"])
     strict = named is None and question["town"].strip().lower() not in ("", here.name.lower())
-    found = desk.finder.find(desk.seal(), Ask(question["question"], (named or here).id, how_many=how_many, strict=strict))
+    found = desk.finder.find(desk.seal(in_house), Ask(question["question"], (named or here).id, how_many=how_many, strict=strict))
     return Given("found", "", (), [proof_of(hit) for hit in found.hits], time.monotonic() - start)
 
 
@@ -95,6 +95,7 @@ def main() -> int:
     parser.add_argument("--find-only", type=int, metavar="PASSAGES")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--lane", choices=list(LANES), default="agent")
+    parser.add_argument("--outsider", action="store_true", help="without the papers that are only for use in the house; the default is what the office itself may see")
     parser.add_argument("--steps", action="store_true", help="keep the steps of every answer (practice only)")
     args = parser.parse_args()
     if args.steps:
@@ -122,7 +123,7 @@ def main() -> int:
             return only_find(mine, question, here, args.find_only)
         start = time.monotonic()
         before = [Turn(turn["person"], "") for turn in question.get("talk", [])]
-        reply = mine.answerer(here, **LANES[args.lane]).answer(mine.seal(), question["question"], here, before=before)
+        reply = mine.answerer(here, **LANES[args.lane]).answer(mine.seal(not args.outsider), question["question"], here, before=before)
         if args.steps:
             with steps.open("a", encoding="utf-8") as out:
                 out.write(json.dumps({"id": question["id"], "looked": reply.looked, "open": reply.open, "seconds": reply.seconds}, ensure_ascii=False) + "\n")

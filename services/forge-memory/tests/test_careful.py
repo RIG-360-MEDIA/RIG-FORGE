@@ -114,3 +114,15 @@ def test_a_plain_question_about_a_place_we_hold_costs_no_extra_look():
                                              ("support for a wall", False)])
 def test_which_questions_are_in_doubt(question, doubt):
     assert bool(AREA.search(question)) is doubt and in_doubt(Place(7, "Sample State"), question) is doubt and not in_doubt(None, question)
+
+
+def test_a_change_that_can_not_be_shown_is_told_to_the_reader():
+    from dataclasses import replace as put
+
+    from test_answer import hit
+
+    from forge_memory.answer.engine import Answerer, Part
+
+    page = put(hit(1, "a basement is 3 metres deep"), unseen_change=True)
+    lines = Answerer._about([Part("3 metres", "3 metres deep", page)], [page], "en")
+    assert any("a later paper changes the rule" in line for line in lines)

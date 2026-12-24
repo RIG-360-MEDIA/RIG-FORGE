@@ -38,6 +38,7 @@ class Hit:
     of_place: str = ""
     not_in: str | None = None  # towns the paper itself leaves out
     changes: tuple[int, ...] = ()  # pieces it is changed by
+    unseen_change: bool = False  # a later paper changes it, and that paper can not be shown to this reader here
     origin: str = "law"  # law | office | project
     project: str = ""
     state: str = ""  # office files: how good this copy is

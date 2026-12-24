@@ -124,6 +124,12 @@ SAID = {
         "hi": "बाद का एक काग़ज़ इस नियम को बदलता है: {paper}, पन्ना {page}।",
         "hinglish": "Baad ka ek paper is niyam ko badalta hai: {paper}, page {page}.",
     },
+    "unseen_change": {
+        "en": "Careful: a later paper changes the rule on page {page}, and I can not show it here (it may be for office use only, or not count in this place). This may be the old rule. Check it before you use it.",
+        "hi": "सावधान: बाद का एक काग़ज़ पन्ना {page} के नियम को बदलता है, और वह काग़ज़ मैं यहाँ नहीं दिखा सकता (हो सकता है वह सिर्फ़ दफ़्तर के लिए हो, या इस जगह लागू न हो)। यह पुराना नियम हो सकता है। इस्तेमाल से पहले जाँच लें।",
+        "hinglish": "Savdhan: baad ka ek paper page {page} ke niyam ko badalta hai, aur woh paper main yahan nahi dikha sakta (ho sakta hai woh sirf "
+                    "office ke liye ho, ya is jagah lagu na ho). Yeh purana niyam ho sakta hai. Istemal se pehle jaanch lein.",
+    },
     "changed_seen": {
         "en": "A later paper changes this clause too, but as far as I can see not this point: {paper}, page {page}.",
         "hi": "बाद का एक काग़ज़ भी इस नियम को बदलता है, पर जहाँ तक मैं देख सका, इस बात को नहीं: {paper}, पन्ना {page}।",

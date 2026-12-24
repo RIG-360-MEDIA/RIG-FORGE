@@ -210,6 +210,21 @@ def test_a_person_who_decides_keeps_the_town_left_out(world, crowd):
     assert kept == 1
 
 
+def test_a_change_the_reader_may_not_open_is_never_dropped_in_silence(world):
+    state = world.lib.place("Closed change state")
+    rule = world.rule(state, "closed rules", "main", "2024-01-01", "a basement is 3 metres deep")
+    change = world.rule(state, "closed rules", "change", "2025-01-01", "the depth becomes 4 metres", touches=[{"clause": "1", "action": "replace", "page": 1}])
+    with world.lib.login("loader") as con:
+        con.execute("SELECT source_access(i.id, %s) FROM item i WHERE i.title = %s", (["group:in-house"], change))
+    Worker(world.con, world.store, WordEmbedder(), world.build).run_until_quiet()
+    with world.lib.login("app") as con:
+        office = con.execute("SELECT make_pass('{user:1,group:everyone,group:in-house}', 5)").fetchone()[0]
+    ask = Ask("basement depth metres", place=state)
+    outside, inside = ({hit.file: hit for hit in world.finder.find(seal, ask).hits} for seal in (world.seal(), office))
+    assert set(outside) == {rule} and outside[rule].unseen_change, "the reader must hear that a change exists"
+    assert set(inside) == {rule, change} and inside[rule].changes and not inside[rule].unseen_change
+
+
 # ---- looking through a paper keeps the same rules as a search
 
 def shelf_of(world):

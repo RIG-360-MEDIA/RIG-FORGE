@@ -569,6 +569,7 @@ class Answerer:
         if parts and all(part.case_left for part in parts):
             lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
         for page in pages:
+            lines += [say("unseen_change", language, page=page.page)] if page.unseen_change else []
             changed: dict[str, list[int]] = {}
             for change in page.changes:
                 if change not in used and change in by_piece:

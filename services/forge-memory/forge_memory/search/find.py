@@ -191,8 +191,9 @@ class Finder:
         done: dict[int, Hit] = {}
         for hit in hits:
             changes = tuple(c for c in links.get(hit.piece, ()) if c in extra)
+            unseen = any(c not in extra for c in links.get(hit.piece, ()))
             changes = changes if rank is None else _best_changes(changes, extra, rank, {h.piece for h in hits})
-            done[hit.piece] = replace(hit, changes=changes)
+            done[hit.piece] = replace(hit, changes=changes, unseen_change=unseen)
             for change in changes:
                 done.setdefault(change, extra[change])
         return list(done.values())
