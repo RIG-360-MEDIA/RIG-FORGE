@@ -49,9 +49,10 @@ export interface ChatDeps {
 const LONGEST_QUESTION = 4000 // the door refuses more
 /** Never worded like "not found": nobody knows yet whether it is in the papers. */
 export const NOT_WORKING = 'Something is not working right now, so I could not look this up. Please try again in a few minutes.'
-const OUTCOME: Record<'answered' | 'ask' | 'not_found', QueryOutcome> = { answered: 'answered', ask: 'clarify', not_found: 'not_found' }
+const OUTCOME: Record<'answered' | 'ask' | 'not_found' | 'pictures', QueryOutcome> = { answered: 'answered', pictures: 'answered', ask: 'clarify', not_found: 'not_found' }
 
 function onlyOfficialPapers(reply: DoorReply): boolean {
+  if (reply.pictures.length > 0 || reply.status === 'pictures') return false
   const sources = reply.parts.flatMap((p) => p.source.origin === 'sum' ? p.based_on : [p.source, ...p.based_on])
   return sources.length > 0 && sources.every((s) => s.origin === 'law')
 }

@@ -92,3 +92,32 @@ test('an answer read back from the talk is the plain text, without the sources',
   assert.ok(back.startsWith(text), back)
   assert.ok(!back.includes('Sources') && !back.includes('/api/'))
 })
+
+const picture = (more: Record<string, unknown> = {}) => ({ picture: 5, name: 'IMG_0042.jpg', folder: 'Work / Lake villa / Site photos', day: '2025-03-02', taken: true, wide: 4000, high: 3000, file: { server: 'DRIVE1', path: '/Work/Lake villa (new)/IMG_0042.jpg' }, ...more })
+const found = (more: Record<string, unknown> = {}) => made({ status: 'pictures', text: 'These pictures fit best.', parts: [], note: '', ...more })
+
+test('photos are shown as pictures of this site and lead to the file on the drive', () => {
+  const md = formatReply(found({ pictures: [picture(), picture({ picture: 6, name: 'plan_A.dwg' })] }))
+  const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], skipHtml: true, children: md }))
+  assert.match(html, /<a href="\/api\/nas\/download\?server=DRIVE1&amp;path=%2FWork%2FLake%20villa%20%28new%29%2FIMG_0042\.jpg&amp;inline=1"><img src="\/api\/forge-door\/picture\?picture=5" alt="Lake villa \/ Site photos \(2025-03-02\)"/)
+  assert.equal(html.match(/<img /g)?.length, 2)
+  assert.ok(shown(md).includes('plan_A.dwg (2025-03-02)'))
+})
+
+test('files found by their words are listed once, without those that have a picture', () => {
+  const file = (piece: number, paper: string) => source({ origin: 'office', piece, paper, page: null, dated: null, clause: null })
+  const md = formatReply(found({ pictures: [picture({ name: 'plan.dwg' })], closest: [file(7, 'plan.dwg'), file(8, 'section.dwg'), file(9, 'section.dwg')] }))
+  assert.equal(md.match(/section\.dwg/g)?.length, 1)
+  assert.match(md, /- \[section\.dwg\]\(\/api\/forge-door\/page\?origin=office&piece=8\)/)
+  assert.ok(!md.includes('piece=7'))
+})
+
+test('plain text names the pictures and links the files; no picture signs', () => {
+  const text = formatReply(found({ pictures: [picture()] }), { style: 'plain', site: 'https://app.example/' })
+  assert.match(text, /- Lake villa \/ Site photos \(2025-03-02\)\nhttps:\/\/app\.example\/api\/nas\/download\?server=DRIVE1/)
+  assert.ok(!text.includes('!['))
+})
+
+test('an answer with papers does not list the closest ones', () => {
+  assert.ok(!formatReply(made({ closest: [source({ piece: 99, paper: 'Another paper' })] })).includes('Another paper'))
+})

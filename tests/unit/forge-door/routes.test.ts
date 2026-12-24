@@ -48,7 +48,7 @@ const prisma = new Proxy({}, {
 })
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-let NextRequest: any, signToken: any, page: any, message: any, whatsapp: any
+let NextRequest: any, signToken: any, page: any, picture: any, message: any, whatsapp: any
 
 before(async () => {
   Object.assign(process.env, {
@@ -69,6 +69,7 @@ before(async () => {
   ;({ NextRequest } = await import('next/server'))
   ;({ signToken } = await import('../../../lib/auth'))
   page = await import('../../../app/api/forge-door/page/route')
+  picture = await import('../../../app/api/forge-door/picture/route')
   message = await import('../../../app/api/assistant/message/route')
   whatsapp = await import('../../../lib/assistant/whatsapp-handler')
 })
@@ -116,6 +117,23 @@ test('page: the picture for the person and firm of the session, private and not 
   assert.equal((await res.arrayBuffer()).byteLength, 4)
   assert.equal(door.seen[0]!.firm, 'firm_one', 'a firm in the link counts for nothing')
   assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], origin: 'office', piece: 41, page: 12 })
+})
+
+test('picture: only for a person of the firm; the engine is told who looks', async () => {
+  const open = (query: string, headers: Record<string, string> = {}): Promise<Response> => picture.GET(new NextRequest(`https://app.example/api/forge-door/picture?${query}`, { headers }))
+  assert.equal((await open('picture=5')).status, 401)
+  assert.equal((await open('picture=5', { cookie: cookie('org-c') })).status, 403)
+  assert.equal((await open('picture=5', { cookie: cookie('org-a', { isExternal: true }) })).status, 403)
+  for (const bad of ['', 'picture=-1', 'picture=5;6']) assert.equal((await open(bad, { cookie: cookie('org-a') })).status, 400)
+  assert.equal(door.seen.length, 0)
+  const res = await open('picture=5&firm=firm_two', { cookie: cookie('org-a') })
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'image/jpeg')
+  assert.equal(res.headers.get('cache-control'), 'private, no-store')
+  assert.equal(door.seen[0]!.firm, 'firm_one')
+  assert.deepEqual(door.seen[0]!.body, { readers: [{ user: 'u-1', groups: ['staff'] }], picture: 5 })
+  door = fakeDoor(undefined, { '/v1/picture': () => new Response('{"detail":"inner words"}', { status: 404 }) })
+  assert.equal((await open('picture=5', { cookie: cookie('org-a') })).status, 404)
 })
 
 test('page: a file that stays on the office drive is opened by the route of the drive, at its page', async () => {

@@ -4,8 +4,8 @@
  * markdown would eat or turn into something else ("10 * 5 * 2", "~3 m",
  * "<15 m") are only marked, so the person reads exactly what the door said.
  */
-import { pageLink } from './pages'
-import { PAGE_ORIGINS, type DoorReply, type DoorSource, type PageOrigin } from './reply'
+import { fileLink, pageLink, pictureLink } from './pages'
+import { PAGE_ORIGINS, type DoorPicture, type DoorReply, type DoorSource, type PageOrigin } from './reply'
 
 export interface FormatOptions {
   /** markdown: the web chat. plain: WhatsApp, which shows markdown signs as they are. */
@@ -68,12 +68,37 @@ function plainSources(proofs: Proof[], site: string): string {
     `${i + 1}. ${nameOf(source)}${source.clause ? `, clause ${oneLine(source.clause)}` : ''}${site ? `\n${site}${pageLink(source)}` : ''}`).join('\n')
 }
 
+/** Brackets in a file name must not end the link early. */
+const inLink = (address: string): string => address.replace(/\(/g, '%28').replace(/\)/g, '%29')
+const PHOTO = /\.(?:jpe?g|jfif|png|heic|heif|tiff?|bmp|webp|nef|cr2|arw|dng)$/i
+/** Photos are called IMG_0042; their folder says more. A drawing or a film is known by its name. */
+const titleOf = (one: DoorPicture): string => oneLine(`${PHOTO.test(one.name) && one.folder ? one.folder.split(' / ').slice(-2).join(' / ') : one.name}${one.day ? ` (${one.day})` : ''}`)
+
+function picturesOf(reply: DoorReply, plain: boolean, site: string): string {
+  if (plain) return reply.pictures.map((one) => `- ${titleOf(one)}${site ? `\n${site}${inLink(fileLink(one.file))}` : ''}`).join('\n')
+  return reply.pictures.map((one) => {
+    const [title, file] = [literal(titleOf(one)), inLink(fileLink(one.file))]
+    return `[![${title}](${pictureLink(one)})](${file})\n\n[${title}](${file})`
+  }).join('\n\n')
+}
+
+/** Files that were found by their words and have no picture in the reply, each once. */
+function filesOf(reply: DoorReply, plain: boolean, site: string): string {
+  if (reply.status !== 'pictures') return ''
+  const seen = new Set(reply.pictures.map((one) => one.name))
+  return reply.closest.filter(hasPage).filter((s) => !seen.has(s.paper) && Boolean(seen.add(s.paper))).map((s) => {
+    const name = oneLine(`${s.paper}${s.dated ? ` (${s.dated})` : ''}`)
+    return plain ? `- ${name}${site ? `\n${site}${pageLink(s)}` : ''}` : `- [${literal(name)}](${pageLink(s)})`
+  }).join('\n')
+}
+
 export function formatReply(reply: DoorReply, options: FormatOptions = {}): string {
   const plain = options.style === 'plain'
   const text = (t: string): string => plain ? t : withBreaks(literal(t))
+  const site = (options.site ?? '').replace(/\/+$/, '')
   const proofs = proofsOf(reply)
-  const blocks = [text(reply.text), reply.warnings.map((w) => `- ${text(oneLine(w))}`).join('\n'), text(reply.note)]
-  return blocks.filter((b) => b.trim()).join('\n\n') + (plain ? plainSources(proofs, (options.site ?? '').replace(/\/+$/, '')) : markdownSources(proofs))
+  const blocks = [text(reply.text), picturesOf(reply, plain, site), filesOf(reply, plain, site), reply.warnings.map((w) => `- ${text(oneLine(w))}`).join('\n'), text(reply.note)]
+  return blocks.filter((b) => b.trim()).join('\n\n') + (plain ? plainSources(proofs, site) : markdownSources(proofs))
 }
 
 /** An earlier answer as it was said: no list of sources, no marks. For the talk that is sent along. */

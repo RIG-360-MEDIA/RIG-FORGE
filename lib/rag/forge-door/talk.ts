@@ -89,6 +89,16 @@ export function answersBack(content: string): boolean {
   return c.length > 0 && c.length <= 200 && !OTHER_BUSINESS.test(c)
 }
 
+const SHOWN = /\b(?:show|find|give|send|get|share|see|look(?:ing)? for|dikhao|dikhaiye|dikha|bhejo|chahiye)\b|दिखा|भेजो|चाहिए/i
+const OF_THE_OFFICE = /\b(?:photos?|photographs?|pictures?|pics?|images?|renders?|renderings?|tasveer(?:en)?|videos?|walk ?throughs?|recordings?|drawings?|dwgs?|dxf|autocad|naksh[ae]|(?:floor|site|working|structural|electrical|plumbing) plans?|elevations?|revit|rvt|sketchup|skp|3 ?d models?)\b|फ़?ोटो|फोटो|तस्वीर|वीडियो|नक्श/i
+const TO_DO = /\b(?:upload|delete|remove|create|make|draw|generate|design|add|assign|tasks?|tickets?|profile|e-?mails?)\b/i
+
+/** "Show me photos of the lake villa": the engine finds photos, drawings, models and films of the office. */
+export function wantsFiles(content: string): boolean {
+  const c = content.trim()
+  return c.length <= 300 && SHOWN.test(c) && OF_THE_OFFICE.test(c) && !TO_DO.test(c)
+}
+
 export interface DoorPlan {
   source: RagSource
   /** The question with what it takes over from the one before, for the present search if the next turn falls back. */
@@ -103,7 +113,7 @@ export function planFor(content: string, earlier: readonly StoredTurn[]): DoorPl
   // The door answers from the rules and the office files in one go.
   const route = documentRoute(content, previous, { bylaws: true, nas: true })
   const goesOn = previous !== null && doorTurnFrom(earlier[0]?.toolCalls)?.asked === true && answersBack(content)
-  const source = route.source ?? (goesOn ? previous.source : null)
+  const source = route.source ?? (goesOn ? previous.source : wantsFiles(content) ? 'nas' : null)
   if (!source) return null
   const continuing = previous !== null && previous.source === source && (route.followUp || goesOn)
   return { source, query: searchQueryFor(source, content, continuing ? previous.query : null), before: turnsOf(earlier), place: placeOf(earlier) }

@@ -32,6 +32,7 @@ export interface DoorQuestion {
 }
 
 export interface PageAsk { readers: DoorReader[]; origin: PageOrigin; piece: number; page?: number }
+export interface PictureAsk { readers: DoorReader[]; picture: number }
 export interface MarkGiven { reader: DoorReader; answer: number; good: boolean; why?: string }
 
 export type StartResult = { kind: 'started'; ticket: string } | DoorTrouble
@@ -45,11 +46,12 @@ export interface Door {
   start(question: DoorQuestion): Promise<StartResult>
   look(user: string, ticket: string): Promise<LookResult>
   page(ask: PageAsk): Promise<PageResult>
+  picture(ask: PictureAsk): Promise<PageResult>
   mark(given: MarkGiven): Promise<MarkResult>
 }
 
 // Longest wait for one call. A page may have to be drawn first; the connector gives up after 90 s.
-const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, mark: 15_000 } as const
+const LIMIT_MS = { start: 20_000, look: 15_000, page: 90_000, picture: 20_000, mark: 15_000 } as const
 const FAILED: DoorTrouble = { kind: 'failed' }
 
 function fileOf(raw: unknown): PageResult | null {
@@ -115,6 +117,13 @@ export function openDoor(access: DoorAccess, fetchFn: DoorFetch = fetch): Door {
       if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
       if (res.headers.get('content-type')?.startsWith('application/json')) return fileOf(await res.json().catch(() => null)) ?? FAILED
       if (!res.body || !res.headers.get('content-type')?.startsWith('image/png')) return FAILED
+      return { kind: 'page', picture: res.body }
+    },
+
+    async picture(ask) {
+      const res = await send('picture', ask)
+      if (!isResponse(res)) return res.code === 404 ? { kind: 'missing' } : res
+      if (!res.body || !res.headers.get('content-type')?.startsWith('image/jpeg')) return FAILED
       return { kind: 'page', picture: res.body }
     },
 

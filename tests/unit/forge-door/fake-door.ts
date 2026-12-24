@@ -63,6 +63,7 @@ export function fakeDoor(answers: unknown[] = [{ state: 'done', steps: [], reply
       return json(200, answers[Math.min(looks++, answers.length - 1)])
     }
     if (path === '/v1/page') return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { 'content-type': 'image/png' } })
+    if (path === '/v1/picture') return new Response(new Uint8Array([255, 216, 255]), { status: 200, headers: { 'content-type': 'image/jpeg' } })
     if (path === '/v1/mark') return json(200, { kept: true })
     return json(404, { detail: 'not found' })
   }

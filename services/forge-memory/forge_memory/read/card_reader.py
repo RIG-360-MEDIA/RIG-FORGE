@@ -11,13 +11,14 @@ import http.client
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .numbers import Line, PictureReader
 
 MOST = 400_000_000  # bytes of one picture
-PATIENCE = 240
+PATIENCE, SLOW = 240, 3
 
 
 def to_plain(lines: list[Line]) -> list:
@@ -66,12 +67,16 @@ def serve(port: int, engines: int) -> ThreadingHTTPServer:
                     with lock:
                         reader = free.pop()
                     try:
+                        start = time.monotonic()
                         body, status = json.dumps(to_plain(reader.here(pixels))).encode(), 200
+                        if time.monotonic() - start > SLOW:
+                            print(f"slow: {high} x {wide} dots, {time.monotonic() - start:.1f}s", flush=True)
                     finally:
                         with lock:
                             free.append(reader)
             except Exception as problem:  # noqa: BLE001  the one who asks reads the page itself
                 body, status = type(problem).__name__.encode(), 500
+                print(f"not read: {type(problem).__name__}", flush=True)
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

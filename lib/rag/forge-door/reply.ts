@@ -26,20 +26,34 @@ const PART = z.object({
 
 export const PLACE = z.object({ number: z.number().int(), name: z.string(), not_held: z.string().default('') })
 
+/** A small picture of a photo, a drawing, a model or a film of the office. The original stays on the office drive. */
+const PICTURE = z.object({
+  picture: z.number().int().positive(),
+  name: z.string().min(1),
+  folder: z.string().default(''),
+  day: z.string().default(''),
+  file: z.object({ server: z.string().min(1), path: z.string().startsWith('/') }),
+})
+
 const REPLY = z.object({
   answer: z.number().int().nullish(),
-  status: z.enum(['answered', 'ask', 'not_found', 'no_model']),
+  /** pictures: photos or files that were asked for, without a written answer. */
+  status: z.enum(['answered', 'ask', 'not_found', 'no_model', 'pictures']),
   text: z.string().min(1),
   warnings: z.array(z.string()).default([]),
   note: z.string().default(''),
   place: PLACE.nullish(),
   parts: z.array(PART).default([]),
+  pictures: z.array(PICTURE).default([]),
+  /** With "pictures": files found by their name and the words in them. */
+  closest: z.array(SOURCE).default([]),
   /** false: the library does not hold the state the question is about yet. */
   held: z.boolean().nullish().transform((v) => v !== false),
 })
 
 export type DoorSource = z.infer<typeof SOURCE>
 export type DoorPlace = z.infer<typeof PLACE>
+export type DoorPicture = z.infer<typeof PICTURE>
 export type DoorReply = z.infer<typeof REPLY>
 
 export function parseReply(raw: unknown): DoorReply | null {

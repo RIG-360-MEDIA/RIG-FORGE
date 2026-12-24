@@ -7,7 +7,7 @@ import { toolCallsForStorage } from '../../../lib/privacy/tool-call-log'
 import { askDoor, NOT_WORKING, type ChatDeps, type ChatQuestion } from '../../../lib/rag/forge-door/chat'
 import { doorFor } from '../../../lib/rag/forge-door/config'
 import { openDoor } from '../../../lib/rag/forge-door/client'
-import { answersBack, type StoredTurn } from '../../../lib/rag/forge-door/talk'
+import { answersBack, wantsFiles, type StoredTurn } from '../../../lib/rag/forge-door/talk'
 import { previousSearchFrom } from '../../../lib/rag/understand'
 import { historyCarriesNas } from '../../../lib/llm/egress'
 import { ENV, fakeDoor, QUESTION, reply, source, type FakeDoor } from './fake-door'
@@ -195,4 +195,17 @@ test('what is stored lets the present search go on, and marks office text as off
   const fromSum = [{ text: 'x', words: 'y', unclear: false, source: source({ origin: 'sum', piece: 0 }), based_on: [source({ origin: 'project' })] }]
   const sum = (await askDoor(Q, deps(fakeDoor([{ state: 'done', steps: [], reply: reply({ parts: fromSum }) }]))))!
   assert.equal(historyCarriesNas([{ provider: sum.provider, model: sum.model }]), true)
+})
+
+test('asking for photos, drawings, models or films of the office goes to the door, and the talk then holds office text', async () => {
+  const picture = { picture: 5, name: 'plan.dwg', folder: 'Work / Lake villa', day: '2025-03-02', file: { server: 'DRIVE1', path: '/Work/Lake villa/plan.dwg' } }
+  for (const question of ['show me photos of the lake villa', 'send the dwg of the pump room', 'lake villa ka naksha dikhao', 'find the walkthrough video of the school', 'लेक विला की फोटो दिखाओ']) {
+    assert.ok(wantsFiles(question), question)
+    const door = fakeDoor([{ state: 'done', steps: [], reply: reply({ status: 'pictures', text: 'These files fit best.', parts: [], pictures: [picture] }) }])
+    const got = await askDoor({ ...Q, question }, deps(door))
+    assert.ok(got, question)
+    assert.ok(got.text.includes('/api/forge-door/picture?picture=5'))
+    assert.deepEqual([got.outcome, got.model], ['answered', 'nas-forge-door'])
+  }
+  for (const question of ['create a drawing task for the lake villa and show it', 'show my profile picture', 'show my open tasks', 'thanks for the photos']) assert.ok(!wantsFiles(question), question)
 })
