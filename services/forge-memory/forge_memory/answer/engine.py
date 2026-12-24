@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from ..read.ask import Model, NoAnswer
 from ..search.found import Ask, Draft, Found, Hit
 from .agent import DETAILS, Agent, Looked, Task
-from .careful import NotThere, in_doubt, newest, not_covered, special_first
+from .careful import NotThere, in_doubt, newest, no_places, not_covered, special_first
 from .check import Part, _figures, check, limits_left_out, misprinted
 from .measures import facts_of, plot_from_sides, shorten_table, weight
 from .place import Place
@@ -65,6 +65,7 @@ class Reply:
     place: Place | None = None  # where the rules were looked up; the next question of the talk starts from here
     open: list[str] = field(default_factory=list)  # what was asked and is not proven
     looked: list[str] = field(default_factory=list)  # the steps of a question that needed several
+    stopped: bool = False  # the paper itself says that it does not count there: looking on would only find its other rules
 
 
 SEVERAL = ("more_rules", "more_places", "sum", "check", "list")  # what the second gear is for
@@ -92,7 +93,8 @@ UNDERSTAND = (
     "language: en, hi (Hindi letters) or hinglish (Hindi in English letters).\n"
     "english: the full question in English, in the words a building rule would use (setback / open space, floor area ratio, ground coverage, "
     "means of access, parking ...). Keep every figure. Hindi words of building: munder = parapet, chhajja = sunshade or projection, aangan = courtyard, zeena = staircase, "
-    "tehkhana = basement, kursi = plinth, manzil = storey, chaardeewari = boundary wall, roshandaan = ventilator, naksha = building plan, gali = lane, chhat = roof or terrace.\n"
+    "tehkhana = basement, kursi = plinth, manzil = storey, chaardeewari = boundary wall, roshandaan = ventilator, naksha = building plan, gali = lane, chhat = roof or terrace. "
+    "'kitne area pe ek' or 'har kitne par' = one for every how much (a rate: how many square metres or beds for one parking space), never the size of the thing itself.\n"
     "other_words: up to two short searches with other words a rule might use for the same thing.\n"
     "places: every town, city, village, authority or state that the question names, spelled in English; empty only if it names none. "
     "'parking for a school in Nagpur' names Nagpur in Maharashtra, 'height of a house in Kerala' names Kerala in Kerala. state: the Indian state it "
@@ -249,7 +251,7 @@ class Answerer:
         reply, seen = self._fast(asked, warnings, seconds, started)
         if self.agent is None or reply.status == "no_model":
             return reply
-        if self.agent.limits.second_look and asked.rule and reply.status == "not_found" and not asked.village:
+        if self.agent.limits.second_look and asked.rule and not asked.village and (reply.open or reply.status == "not_found" and not reply.stopped):
             return self._deep(asked, lambda: (reply, seen), warnings, started)
         return reply
 
@@ -282,14 +284,16 @@ class Answerer:
         if stop and place:
             return Reply("not_found", language, say("not_covered", language, name=place.not_held or place.name, paper=_name(stop.page), page=stop.page.page, words=stop.words),
                          warnings=[w for w in warnings if w != say("other_place", language, name=place.not_held, place=place.name)], note=_note(place, files, language),
-                         closest=[stop.page], seconds=seconds, place=place), used
+                         closest=[stop.page], seconds=seconds, place=place, stopped=True), used
         warnings = warnings + self._about(parts, used, language, asked.said) + drafts
         if asked.rule and all(part.source.origin != "law" for part in parts):
             warnings.append(say("only_office", language))
         note = _note(place if any(part.source.origin == "law" for part in parts) else None, files, language)
         if verdict == "depends" and _really_differ(parts):
             return Reply("ask", language, say("ask", language, detail=detail), parts, detail, warnings, note, seconds=seconds, place=place), used
-        return Reply("answered", language, _grouped(parts, language), parts, "", warnings, note, seconds=seconds, place=place), used
+        left = list(dict.fromkeys(part.left_open for part in parts)) if all(part.left_open for part in parts) else []  # one full reading is enough
+        text = "\n\n".join(t for t in (_grouped(parts, language), _still_open(left[:1], language)) if t)
+        return Reply("answered", language, text, parts, "", warnings, note, seconds=seconds, place=place, open=left[:1]), used
 
     def _wider(self, asked: _Asked, ask: Ask, seen: Sequence[Hit], language: str = "") -> tuple[str, list[Part], str, Sequence[Hit]] | None:
         known = {hit.piece for hit in seen}
@@ -304,7 +308,9 @@ class Answerer:
         def once(question: str, said: str, tongue: str, hits: Sequence[Hit]) -> tuple[str, list[Part], str]:
             return self._read_once(question, said, tongue, hits, (), repair=True)[:3]
 
-        read = newest(once, ask.question, asked.said, language, self._general_first(asked, ask, language, read))
+        names = [name for place in (asked.place, *(place for _, place in asked.places)) if place for name in (place.name, place.not_held, place.state)] + [name for name, _ in asked.places]
+        verdict, parts, detail, used = newest(once, ask.question, asked.said, language, self._general_first(asked, ask, language, read))
+        read = (verdict, no_places(parts, names), detail, used)
         read = special_first(once, lambda more: self._rules(asked.seal, more, asked.village)[1], ask, asked.said, language, read)
         return self._with_meanings(asked, ask, language, read)
 
@@ -563,9 +569,12 @@ class Answerer:
         if parts and all(part.case_left for part in parts):
             lines += [say("general_only", language, words=case) for case in dict.fromkeys(part.case_left.rstrip(". ") for part in parts)]
         for page in pages:
+            changed: dict[str, list[int]] = {}
             for change in page.changes:
                 if change not in used and change in by_piece:
-                    lines.append(say("changed_by", language, paper=_name(by_piece[change]), page=by_piece[change].page))
+                    changed.setdefault(_name(by_piece[change]), []).append(by_piece[change].page)
+            seen = any(part.change_seen and part.source is page for part in parts)
+            lines += [say("changed_seen" if seen else "changed_by", language, paper=paper, page=", ".join(map(str, sorted(set(numbers))))) for paper, numbers in changed.items()]
             if "not sorted for sure" in page.words:  # the database holds another paper of this law and could not place it
                 lines.append(say("maybe_newer", language, paper=_name(page)))
             if WARNING in page.words:  # what was written down about the paper itself, for example that a court has stopped a part of it

@@ -28,8 +28,8 @@ LANES: dict[str, dict[str, Any]] = {
     "fast": {"agent": False},  # one search, one reading
     "bare": {"agent": False, "second_look": False},  # the same without the second look at every point
     "plan": {"limits": Limits(rounds=1, tools=("rules", "sum"), second_look=False)},  # one plan of look-ups and sums made by code, no hunting
-    "agent": {"limits": Limits()},  # all tools, up to four rounds
-    "agent-all": {"limits": Limits(second_look=True)},  # also for a simple question that found nothing
+    "agent": {"limits": Limits()},  # all tools, up to four rounds, also for a simple question that found nothing
+    "agent-once": {"limits": Limits(second_look=False)},  # a simple question that found nothing stays not found
 }
 
 

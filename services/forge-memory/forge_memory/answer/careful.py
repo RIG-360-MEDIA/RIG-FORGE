@@ -55,8 +55,14 @@ def newest(read_once: ReadOnce, question: str, said: str, language: str, read: R
     for n, part in enumerate(parts):
         changes = [by_piece[c] for c in part.source.changes if c in by_piece and c not in used][:MOST_CHANGES] if n < MOST_PARTS else []
         again = read_once(AFTER.format(question=question, text=part.text), said, language, [part.source, *changes])[1] if changes else []
-        out += again if any(new.source.piece != part.source.piece for new in again) else [part]
+        out += again if any(new.source.piece != part.source.piece for new in again) else [replace(part, change_seen=bool(again))]
     return verdict, list({(part.text, part.source.piece): part for part in out}.values()), detail, hits
+
+
+def no_places(parts: Sequence[Part], names: Sequence[str]) -> list[Part]:
+    """A town or a state is no special case: where a rule counts is known from the paper."""
+    known = [name.lower() for name in names if name]
+    return [replace(part, case_left="") if any(name in part.case_left.lower() or part.case_left.lower() in name for name in known) else part for part in parts]
 
 
 def special_first(read_once: ReadOnce, look_for: LookFor, ask: Ask, said: str, language: str, read: Read) -> Read:

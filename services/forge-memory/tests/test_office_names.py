@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 pytest.importorskip("forge_ingest")
@@ -13,7 +15,8 @@ from forge_memory.index.worker import Worker  # noqa: E402
 from forge_memory.office import load, names  # noqa: E402
 from forge_memory.office.listing import PICTURES, Entry  # noqa: E402
 from forge_memory.office.names import CAMERA, told, told_of_pictures  # noqa: E402
-from forge_memory.search.office import FILE_WANTED, OfficeFinder  # noqa: E402
+from forge_memory.search.found import Hit  # noqa: E402
+from forge_memory.search.office import FILE_WANTED, OfficeFinder, _one_of_each, own_work_first  # noqa: E402
 from test_office_load import Loader, one  # noqa: E402, F401
 from test_search import WordEmbedder  # noqa: E402
 
@@ -117,6 +120,27 @@ def test_the_order_of_passages_and_names():
     assert mix([1, 2, 3, 4], [9, 8], "where is the drawing", 4)[:3] == [1, 9, 8]
     assert mix(list(range(8)), [90, 80], "how thick", 8)[:8] == [0, 1, 2, 3, 4, 5, 6, 90]
     assert mix([1], [9, 8], "how thick", 8) == [1, 9, 8] and mix([], [9], "how thick", 8) == [9]
+
+
+def _file(piece: int, paper: str, folder: str = "Work", file: str = "", dated: str = "2025-01-01") -> Hit:
+    return Hit(piece, file or paper, 1, [], paper, date.fromisoformat(dated), "", None, "name", f"Model: {paper}\nFolder: {folder}", None, "office", "", None, False)
+
+
+def test_older_savings_of_one_model_are_told_once():
+    saved = [_file(1, "Tower.0031.rvt"), _file(2, "Tower.0030.rvt"), _file(3, "Tower.rvt"), _file(4, "Tower.0031.rvt", "Archive"), _file(5, "Tower 2.rvt"), _file(6, "Plan (2).dwg")]
+    assert _one_of_each(saved) == [3, 4, 5, 6]
+    assert _one_of_each([_file(1, "A.0001.rvt", dated="2024-01-01"), _file(2, "A.0002.rvt", dated="2025-01-01")]) == [2]
+
+
+def test_general_books_come_behind_the_own_work_unless_they_are_asked_for():
+    found = [_file(1, "NBC_2016 volume 1.pdf"), _file(2, "fee offer.docx"), _file(3, "DSR 2023.pdf"), _file(4, "minutes.pdf")]
+    assert [hit.piece for hit in own_work_first(found, "what did we offer the client?")] == [2, 4, 1, 3]
+    assert [hit.piece for hit in own_work_first(found, "what does the NBC say on lifts?")] == [1, 2, 3, 4]
+
+
+def test_one_thick_file_does_not_fill_the_list():
+    found = [*(_file(n, "report.pdf", file="r") for n in range(6)), _file(9, "minutes.pdf")]
+    assert [hit.piece for hit in own_work_first(found, "how thick is the slab?")] == [0, 1, 2, 9, 3, 4, 5]
 
 
 def test_the_entry_of_a_folder_is_a_picture_entry():

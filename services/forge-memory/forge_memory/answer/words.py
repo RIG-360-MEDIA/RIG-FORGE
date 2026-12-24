@@ -124,6 +124,11 @@ SAID = {
         "hi": "बाद का एक काग़ज़ इस नियम को बदलता है: {paper}, पन्ना {page}।",
         "hinglish": "Baad ka ek paper is niyam ko badalta hai: {paper}, page {page}.",
     },
+    "changed_seen": {
+        "en": "A later paper changes this clause too, but as far as I can see not this point: {paper}, page {page}.",
+        "hi": "बाद का एक काग़ज़ भी इस नियम को बदलता है, पर जहाँ तक मैं देख सका, इस बात को नहीं: {paper}, पन्ना {page}।",
+        "hinglish": "Baad ka ek paper bhi is niyam ko badalta hai, par jahan tak dikha is baat ko nahi: {paper}, page {page}.",
+    },
     "maybe_newer": {
         "en": "Careful: we hold another paper of this law that is not sorted for sure. It may be newer than {paper}.",
         "hi": "ध्यान दें: इस क़ानून का एक और काग़ज़ हमारे पास है जिसकी छँटाई पक्की नहीं है। वह {paper} से नया हो सकता है।",

@@ -19,6 +19,11 @@ NAMES = 5  # how many files we only know by name may stand among the passages
 CARD = "card"  # the kind of a search entry that only says that a file is there
 FILE_WANTED = re.compile(r"\b(files?|folders?|drawings?|dwg|cad|autocad|revit|rvt|sketchup|skp|models?|photos?|photographs?|pictures?|pics?|images?|renders?|renderings?|videos?|recordings?|"
                          r"kmz|kml|where (?:is|are)|find|locate|latest version|kahan|kaha|naksha|tasveer|foto)\b|नक्श|फ़ाइल|फाइल|फोटो|तस्वीर|वीडियो|कहाँ|कहां", re.I)
+PER_FILE = 3  # passages of one file: a thick book must not fill the whole list
+# Books that every office has. They say nothing about this office's own work, so they come behind it unless the question names one.
+BOOK = re.compile(r"\b(national building code|nbc|dsr|csr|ssr|schedules? of rates|rate analysis|is[ _:\-]?\d{3,5}|astm|ashrae|neufert|time.?saver|catalogues?|catalogs?|brochures?|"
+                  r"bye?.?laws|building (?:rules|regulations|code)|hand ?book|text ?book|e-?books?)\b", re.I)
+SAVED_AGAIN = re.compile(r"(?:\.\d{4}|[ _]*\(\d{1,2}\)|[ _-]+(?:copy|backup|recovery|recovered))+(?=\.\w{2,4}$)", re.I)  # copies that a program or a second click makes by itself
 NEVER = ("withdrawn", "clause removed")  # not shown as an answer at all
 
 
@@ -38,12 +43,14 @@ class OfficeFinder:
         """Only what every reader may see: in a group, the one with the fewest rights decides."""
         if not readers:
             raise ValueError("who is asking?")
-        ids = self._with_names(self._all(readers, question, also, None, how_many), self._all(readers, question, also, None, how_many, names=True), question, how_many)
+        passages, names = self._all(readers, question, also, None, how_many), self._all(readers, question, also, None, how_many, names=True)
+        opened = self._open(readers, names)
+        ids = self._with_names(passages, _one_of_each([opened[i] for i in names if i in opened]), question, how_many)
         if project is not None:  # the project comes first, but the rest of the office is never left out
             own = self._all(readers, question, also, project, how_many)
             ids = [*own, *(i for i in ids if i not in own)]
         opened = self._open(readers, ids[:POOL * 2])
-        found = [opened[i] for i in ids if i in opened]
+        found = own_work_first([opened[i] for i in ids if i in opened], question)
         if project is None:
             return found[:how_many]
         inside = set(own)
@@ -84,3 +91,26 @@ class OfficeFinder:
             ids = [row[0] for row in rows]
         return {row[0]: Hit(*row[:11], code="office", words=row[11], only_in=None, by_person=False, state=row[11], project=row[13],
                             origin="project" if row[12].endswith(".project") else "office") for row in rows if row[11] not in NEVER}
+
+
+def _one_of_each(files: Sequence[Hit]) -> list[int]:
+    """A drawing program keeps many older savings of one file (tower.0031.rvt). One of them is enough: the real one, else the youngest."""
+    best: dict[tuple[str, str], Hit] = {}
+    for hit in files:
+        folder = hit.body.split("\n")[1] if "\n" in hit.body else ""
+        key = (SAVED_AGAIN.sub("", hit.paper).casefold(), folder)
+        there = best.get(key)
+        if there is None or (not SAVED_AGAIN.search(hit.paper), str(hit.dated or "")) > (not SAVED_AGAIN.search(there.paper), str(there.dated or "")):
+            best[key] = hit  # a dict keeps the place of the first one
+    return [hit.piece for hit in best.values()]
+
+
+def own_work_first(found: Sequence[Hit], question: str) -> list[Hit]:
+    """At most a few passages of one file at the front, and general books behind the office's own papers. Nothing is thrown away."""
+    seen: dict[str, int] = {}
+    front, books, more = [], [], []
+    wanted = bool(BOOK.search(question))
+    for hit in found:
+        seen[hit.file] = seen.get(hit.file, 0) + 1
+        (books if not wanted and BOOK.search(re.sub(r"[_.]+", " ", hit.paper)) else more if seen[hit.file] > PER_FILE else front).append(hit)
+    return [*front, *more, *books]

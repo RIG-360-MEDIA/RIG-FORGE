@@ -9,21 +9,23 @@ pytest.importorskip("rapidfuzz")
 from dataclasses import replace  # noqa: E402
 
 from forge_memory.answer.careful import AREA, in_doubt  # noqa: E402
+from forge_memory.answer.check import Part  # noqa: E402
 from forge_memory.answer.engine import Answerer, Place  # noqa: E402
 from test_answer import NOTHING, StandFinder, StandModel, hit, says  # noqa: E402
 
 TOWN = Place(7, "Sample State", "Lakeside")
 OLD = replace(hit(1, "5. The front setback shall not be less than 3 m."), changes=(2,))
 NEW = hit(2, "In clause 5 for the figure 3 m the figure 4 m shall be substituted.", code="change", paper="Sample Building (Amendment) Rules")
+PART = Part("At least 3 m.", "front setback shall not be less than 3 m", OLD)
 OLD_SAID = says("At least 3 m.", "front setback shall not be less than 3 m")
 
 
 class Careful(StandModel):
     """looks: what the second look says of a point that holds this text. covers: what is said about the place."""
 
-    def __init__(self, *answers, looks=(), covers=None, **more):
+    def __init__(self, *answers, looks=(), covers=None, missing="", **more):
         super().__init__(*answers, **more)
-        self.looks, self.covers, self.asked_covers = dict(looks), covers, 0
+        self.looks, self.covers, self.asked_covers, self.missing = dict(looks), covers, 0, missing
 
     def ask(self, system, question, form, *, longest=1500):
         keys = form["properties"]
@@ -31,7 +33,7 @@ class Careful(StandModel):
             self.asked_covers += 1
             return self.covers
         if "looks" in keys:
-            return {"looks": [{"says": "", "holds": True, **next((more for text, more in self.looks.items() if text in point), {})} for point in question.split("\nPoint: ")[1:]]}
+            return {"missing": self.missing, "looks": [{"says": "", "holds": True, **next((more for text, more in self.looks.items() if text in point), {})} for point in question.split("\nPoint: ")[1:]]}
         return super().ask(system, question, form, longest=longest)
 
 
@@ -48,7 +50,7 @@ def test_a_figure_that_a_later_paper_changes_is_read_again_with_it():
 
 def test_a_change_of_something_else_leaves_the_point():
     got = reply(StandFinder([OLD, NEW]), Careful(OLD_SAID, OLD_SAID))
-    assert [part.text for part in got.parts] == ["At least 3 m."] and any("later paper changes this clause" in line for line in got.warnings)
+    assert [part.text for part in got.parts] == ["At least 3 m."] and any("not this point" in line for line in got.warnings)
     assert [part.text for part in reply(StandFinder([OLD, NEW]), Careful(OLD_SAID, NOTHING)).parts] == ["At least 3 m."]
 
 
@@ -63,6 +65,25 @@ def test_the_rule_for_the_special_case_comes_instead_of_the_general_one():
 def test_a_general_rule_is_told_as_one_when_no_special_one_is_found():
     got = reply(StandFinder([hit(1)], [hit(3, "Doors open outwards.")]), Careful(OLD_SAID, looks={"At least 3 m": {"case_left": "corner shop"}}), "How much front setback for a corner shop?")
     assert got.status == "answered" and any("general rule. I found no special rule for corner shop" in line for line in got.warnings)
+
+
+def test_a_town_is_no_special_case():
+    model = Careful(OLD_SAID, looks={"At least 3 m": {"case_left": "Lakeside town"}})
+    finder = StandFinder([hit(1)])
+    got = reply(finder, model, here=TOWN)
+    assert got.status == "answered" and len(finder.asked) == 1 and not any("general rule" in line for line in got.warnings)
+
+
+def test_a_change_that_nobody_looked_at_is_told_once_with_all_its_pages():
+    old = replace(OLD, changes=(2, 4))
+    lines = Answerer._about([replace(PART, source=old)], [old, NEW, replace(NEW, piece=4, page=NEW.page + 3)], "en")
+    assert len([line for line in lines if "later paper changes this clause" in line and f"page {NEW.page}, {NEW.page + 3}" in line]) == 1
+
+
+def test_what_an_answer_leaves_out_is_said():
+    got = reply(StandFinder([hit(1)]), Careful(OLD_SAID, missing="the rear setback"), "How much front and rear setback?")
+    assert got.status == "answered" and got.open == ["the rear setback"] and "the rear setback" in got.text
+    assert reply(StandFinder([hit(1)]), Careful(OLD_SAID)).open == []
 
 
 LEFT_OUT = hit(9, "1. (2) These rules shall apply to all municipal areas but not to the Cantonment of Lakeside.")

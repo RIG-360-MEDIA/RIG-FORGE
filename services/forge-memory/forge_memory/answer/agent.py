@@ -46,7 +46,7 @@ class Limits:
     stale: int = 2  # searching rounds in a row that bring no new page
     places: int = 12  # at most in one look-up; what is left out is said
     looks: int = 12  # look-ups of one step, every rule in every place counted
-    second_look: bool = False  # also for a simple rule question that found nothing
+    second_look: bool = True  # also for a simple rule question that found nothing
     tools: tuple[str, ...] = ()  # only these, to measure what each one brings; empty means all
 
 
