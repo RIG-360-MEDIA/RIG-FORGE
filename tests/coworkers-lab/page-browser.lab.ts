@@ -5,8 +5,11 @@
 import './plain-ok'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { cpus, loadavg } from 'node:os'
+import path from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 
 import { BrowserHands } from '../../lib/coworkers/browser-hands'
 import { Recipes } from '../../lib/coworkers/browser-recipes'
@@ -54,6 +57,19 @@ async function pressIn(page: Page, selector: string): Promise<void> {
   const shown = (await page.getByRole('dialog', { name: 'You have the browser' }).getByLabel(/^The website\./).boundingBox())!
   await page.mouse.click(shown.x + ((there.x + there.width / 2) / 1280) * shown.width, shown.y + ((there.y + there.height / 2) / 800) * shown.height)
 }
+/** How long each request took while the person had the browser. Only the sort of each is kept, never what was typed. */
+function clock(page: Page): { stop: () => Record<string, { n: number; middle: number; slowest: number }> } {
+  const took: Record<string, number[]> = {}
+  const heard = (r: Request): void => {
+    const at = new URL(r.url()).pathname.split('/coworkers/browser/')[1]
+    if (!at) return
+    const kinds = at === 'hands' ? [...(r.postData() ?? '').matchAll(/"kind":"(\w+)","type":"(\w+)"/g)].map((m) => `${m[1]} ${m[2]}`) : []
+    const what = at !== 'hands' ? at : kinds.length === 0 ? 'hands other' : kinds.some((k) => k.startsWith('key')) ? 'hands type' : kinds.some((k) => k !== 'mouse move') ? 'hands press' : 'hands move'
+    ;(took[what] ??= []).push(Math.round(r.timing().responseEnd))
+  }
+  page.on('requestfinished', heard)
+  return { stop: () => { page.off('requestfinished', heard); return Object.fromEntries(Object.entries(took).map(([k, all]) => { const s = all.sort((a, b) => a - b); return [k, { n: s.length, middle: s[Math.floor(s.length / 2)]!, slowest: s.at(-1)! }] })) } }
+}
 const settingsOf = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('group', { name: 'Which settings' }).getByRole('button', { name: 'Devices' }).click()
@@ -98,6 +114,8 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   await page.getByRole('button', { name: 'Take over' }).click()
   const mine = page.getByRole('dialog', { name: 'You have the browser' })
   await mine.waitFor()
+  const times = clock(page)
+  const before = loadavg()[0]!
   await pressIn(page, 'input[name=user]')
   await page.keyboard.type('asha')
   await pressIn(page, 'input[name=password]')
@@ -112,6 +130,12 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   await page.keyboard.type(portal.codes())
   await page.keyboard.press('Enter')
   assert.ok(await until(async () => new URL((await inside()).url()).pathname === '/', 20_000), 'signed in')
+  const box = (await mine.getByLabel(/^The website\./).boundingBox())!
+  for (let i = 0; i < 60; i++) { await page.mouse.move(box.x + 40 + i * 8, box.y + 60 + (i % 9) * 20); await page.waitForTimeout(50) }
+  const took = times.stop()
+  const shots = process.env.COWORKERS_SHOTS
+  if (shots) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, 'failed-times.txt'), JSON.stringify({ millisecondsPerRequest: took, load: [before, loadavg()[0]], processors: cpus().length }, null, 1)) }
+  for (const [what, t] of Object.entries(took)) assert.ok(t.middle < 2000, `${what} takes ${t.middle} ms`)
   await mine.getByLabel(/^Stay signed in to tender\.localhost/).check()
   await mine.getByRole('button', { name: 'Give it back' }).click()
   await mine.waitFor({ state: 'detached' })

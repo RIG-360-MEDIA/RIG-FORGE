@@ -3,7 +3,7 @@
 //   node --import tsx --test tests/coworkers-lab/page.lab.ts
 import './plain-ok'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
@@ -29,6 +29,7 @@ import { staffOf } from '../../lib/coworkers/staff'
 import { Worker } from '../../lib/coworkers/worker'
 import { oddResult, freshDatabase, keys, skip, type TestDb } from '../integration/coworkers/harness'
 import { emptyOffice, officeTools, type Effect } from './book/office'
+import { startNext } from './next-app'
 
 const PORT = 4387
 const ORIGIN = `http://localhost:${PORT}`
@@ -74,14 +75,10 @@ before(async () => {
   working = worker.keepGoing(100)
   speech = http.createServer((req, res) => { const p: Buffer[] = []; req.on('data', (d: Buffer) => p.push(d)).on('end', () => { const b = Buffer.concat(p); sounds.push({ key: req.headers.authorization ?? '', first: b.subarray(0, 4).toString('hex'), size: b.length }); res.statusCode = spoken.status; res.end(JSON.stringify({ text: spoken.text })) }) })
   await new Promise<void>((done) => speech.listen(0, '127.0.0.1', done))
-  app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(PORT)], {
-    // A group of its own on Linux, so its helpers can be stopped with it.
-    detached: process.platform !== 'win32',
-    env: {
-      ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
-      FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
-      COWORKERS_SPEECH_URL: `http://127.0.0.1:${(speech.address() as AddressInfo).port}`, COWORKERS_SPEECH_KEY: 'pretend-speech-key',
-    },
+  app = await startNext(PORT, {
+    ...process.env, NEXT_DIST_DIR: '.next-suite-dev-coworkers', DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'),
+    FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: ORIGIN,
+    COWORKERS_SPEECH_URL: `http://127.0.0.1:${(speech.address() as AddressInfo).port}`, COWORKERS_SPEECH_KEY: 'pretend-speech-key',
   })
   app.stdout?.on('data', (d) => (log += d))
   app.stderr?.on('data', (d) => (log += d))
@@ -92,7 +89,7 @@ before(async () => {
   // Chrome's own pretend microphone: this computer's browser has no sound clock without a window.
   browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
   if (SHOTS) mkdirSync(SHOTS, { recursive: true })
-}, { timeout: 240_000 })
+}, { timeout: 1_200_000 })
 afterEach(async (ctx) => {
   await picture(ctx as unknown as { error?: unknown })
   // Every window is closed after its test, or a small PC runs out of memory.

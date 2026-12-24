@@ -2,7 +2,7 @@
 // service (a small internet on this machine), our own machines, and all names. No real call, no real key.
 import './plain-ok'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -23,6 +23,7 @@ import { afterModelCheck } from '../../lib/coworkers/model-passed'
 import { freshDatabase, keys, type TestDb } from '../integration/coworkers/harness'
 import { wholeWorker, type Whole } from '../integration/coworkers/whole-worker'
 import { GROQ_LIST, OPENROUTER_LIST, pretendChat, pretendInternet, type Internet, type Script } from '../unit/coworkers/pretend-services'
+import { startNext } from './next-app'
 import { hardToRead } from './readable'
 
 export const GOOD_KEY = 'pretend-key-groq'
@@ -71,11 +72,7 @@ export class ModelsApp {
     const checks = new CheckRunner({ db: t.db, stillHere: async () => true, does: { model: modelTest({ db: t.db, keys, call, queueFor: () => null }) }, after: afterModelCheck })
     this.errands = new Errands([{ name: 'look', go: () => looks.runOne() }, { name: 'check', go: () => checks.runOne('model') }], (part, e) => this.problems.push(`${part}: ${String(e)}`))
     this.working = Promise.all([this.errands.keepGoing(80), ...this.whole.crew.workers.map((w) => w.keepGoing(80))])
-    this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
-      // A group of its own on Linux, so its helpers can be stopped with it.
-      detached: process.platform !== 'win32',
-      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64') },
-    })
+    this.app = await startNext(this.port, { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64') })
     this.app.stdout?.on('data', (d) => (this.log += d))
     this.app.stderr?.on('data', (d) => (this.log += d))
     for (let i = 0; i < 400; i++) {

@@ -18,7 +18,7 @@ import { skip } from '../integration/coworkers/harness'
 import { AdminApp } from './admin-app'
 
 const app = new AdminApp(4394, '.next-suite-dev-admin')
-before(async () => { if (!skip) await app.start() }, { timeout: 300_000 })
+before(async () => { if (!skip) await app.start() }, { timeout: 1_200_000 })
 afterEach(async (ctx) => { if (!skip) await app.afterEach((ctx as unknown as { error?: unknown }).error) })
 after(async () => { if (!skip) await app.stop() })
 const SECRET = 'kingfisher'

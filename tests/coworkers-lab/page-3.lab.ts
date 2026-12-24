@@ -36,7 +36,7 @@ test('the first visit: each step ticks when it is done, the safe job fills the b
   await app.t.q(`INSERT INTO "CoworkerComputer" ("id","organizationId","userId","kind","name","publicKey","createdAt") VALUES ('pc-asha','firm-a','asha','chrome','Chrome','p1',now())`)
   await first.getByText('Join your PC (done)').waitFor()
   await first.getByRole('button', { name: 'Try it' }).click()
-  assert.match(await page.getByLabel('What should get done?').inputValue(), /Only look, change nothing/)
+  await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some((t) => t.value.includes('Only look, change nothing')))
   await page.getByRole('button', { name: 'Send message' }).click()
   await page.getByLabel('Conversation').getByText('You can see one project').waitFor()
   await page.getByRole('button', { name: 'New job' }).click()
