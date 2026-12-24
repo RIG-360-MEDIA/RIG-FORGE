@@ -4,7 +4,7 @@ const STALE = { hint: 4, stop: 8 }
 const LATELY = 5
 const ONLY_FINDS = /__(?:search|find|list)$/
 /** These look something up and bring the text itself. Other words often bring the same text again, so only text not seen yet counts. */
-export const BRINGS_TEXT: readonly string[] = ['web__find', 'bylaws__search', 'tables__find', 'library__find', 'knowledge__search']
+export const BRINGS_TEXT: readonly string[] = ['web__find', 'bylaws__search', 'tables__find', 'library__find', 'registers__find', 'knowledge__search']
 const SHORTEST = 12
 /** Does the name alone say that it reads, and does not only look for something to read? */
 export const readsText = (name: string): boolean => !ONLY_FINDS.test(name) || BRINGS_TEXT.includes(name)

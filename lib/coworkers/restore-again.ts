@@ -41,6 +41,7 @@ export async function applyAgain(q: Query, l: { org: string; kind: string; ref: 
       await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2`, org, id)
       return 'done'
     }
+    case 'register': return some(await q(`DELETE FROM "CoworkerRegister" WHERE "organizationId" = $1 AND "id" = $2 RETURNING 1 AS x`, org, ref))
     case 'schedule': return some(await q(`DELETE FROM "CoworkerSchedule" WHERE "organizationId" = $1 AND "id" = $2 RETURNING 1 AS x`, org, ref))
     case 'schedule-end': return some(await q(`UPDATE "CoworkerSchedule" SET "status" = 'ended', "statusReason" = 'restored', "nextAt" = NULL, "dueAt" = NULL WHERE "organizationId" = $1 AND "id" = $2 AND "status" <> 'ended' RETURNING 1 AS x`, org, ref))
     case 'mate': return some(await q(`UPDATE "CoworkerMate" SET "removedAt" = $3::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "removedAt" IS NULL RETURNING 1 AS x`, org, ref, at))

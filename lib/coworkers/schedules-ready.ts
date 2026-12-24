@@ -21,7 +21,7 @@ export const READY_JOBS: readonly ReadyJob[] = [
   {
     id: 'r01', name: 'New tenders in the morning', what: 'Looks for new tenders of your kind and tells you only the new ones.', coworkerId: 'w03', rule: weekdays('08:30'), extras: { mode: 'watch' }, needs: 'nothing',
     asks: [{ key: 'pages', ask: 'On which pages?', example: 'https://tenders.example.gov.in' }, { key: 'kind', ask: 'What kind of work, and where?', example: 'consultancy for schools in Punjab' }],
-    goal: 'Look for new tenders on these pages: {pages}\nOnly this kind: {kind}\nFor each new one give: name, who invites, number, last date and time, value or fee if it is given, page address. Leave out what your notes already name. Do not guess a date: if it is not on the page, say so. Check each last date once more on the page itself before you write it.',
+    goal: 'Look for new tenders on these pages: {pages}\nOnly this kind: {kind}\nFor each new one give: name, who invites, number, last date and time, value or fee if it is given, page address. Do not guess a date: if it is not on the page, say so. Check each last date once more on the page itself before you write it.\nKeep them in my register "Tender register" with registers__put (key: the tender number; also name, who invites, last date, value, page address, applied yes or no). If it is not there yet, begin it. Tell me only those it names as new.',
   },
   {
     id: 'r02', name: 'Changes to a tender', what: 'Watches one tender for corrigenda, new dates and new papers until it closes.', coworkerId: 'w03', rule: weekdays('10:00'), extras: { mode: 'watch', doneWhen: 'the tender has closed or was cancelled' }, needs: 'nothing',
