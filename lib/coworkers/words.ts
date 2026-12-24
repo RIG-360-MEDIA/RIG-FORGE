@@ -153,6 +153,8 @@ const NEXT: ReadonlyArray<[RegExp, string]> = [
   [/^which-computer/, 'More than one of their computers is on. If the person said which one, ask for it with computers.use. If not, ask them.'],
   [/^pc-is-locked/, 'Their PC is locked, and Forge does nothing on a locked PC. Do what needs no PC, and say what is left until they unlock it.'],
   [/^windows-asks-something/, 'Windows is asking the person for permission on their screen. Only they can answer that. Do the rest and tell them.'],
+  [/^program-not-allowed/, 'This program is not ticked in Forge Helper on that PC. Say so: the person ticks it there, and when it is not in the list an admin adds it first, under Settings, Programs.'],
+  [/^not-allowed-in-this-program/, 'Places in the picture of this program may not be pressed. Say which button the person should press.'],
   [/^runs-as-administrator/, 'This program runs as administrator, and Forge Helper leaves those alone. Ask the person to start it in the normal way.'],
   [/^(?:paused|stopped)-by-person/, 'The person stopped this on their PC. Do nothing more there until they write to you.'],
   [/^person-took-over/, 'The person is using this program now, so leave it to them. Say how far you came. Go on there only after they write.'],

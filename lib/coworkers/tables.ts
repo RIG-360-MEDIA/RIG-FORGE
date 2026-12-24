@@ -137,6 +137,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerRight: { person: 'step', talk: 'none', files: 'rows' },
   CoworkerRule: { person: 'step', talk: 'none', files: 'rows' },
   CoworkerFirmCheck: { person: 'firm', talk: 'none', files: 'rows' },
+  CoworkerProgram: { person: 'firm', talk: 'none', files: 'rows' },
   CoworkerBudget: { person: 'firm', talk: 'none', files: 'rows' },
   CoworkerMoneyNote: { person: 'none', talk: 'none', files: INSIDE },
   CoworkerModelLook: { person: 'gone', talk: 'none', files: KEYS },
