@@ -70,6 +70,9 @@ function levelOf(levels: readonly string[], think: Think): string | null {
   return levels[think === 'light' || think === 'off' ? 0 : think === 'deep' ? levels.length - 1 : Math.floor((levels.length - 1) / 2)]!
 }
 
+/** The level for one step, or null when it has none or answers without thinking. */
+export const effortOf = (s: ModelSettings, think: Think): string | null => (thinks(s, think) ? levelOf(s.thinking!.levels, think) : null)
+
 const NAMES: ReadonlyArray<[keyof Warmth, string]> = [['temperature', 'temperature'], ['topP', 'top_p'], ['topK', 'top_k'], ['minP', 'min_p'], ['presencePenalty', 'presence_penalty'], ['repetitionPenalty', 'repetition_penalty']]
 
 /** The part of the request that says how to answer. */
@@ -78,7 +81,7 @@ export function wireSettings(s: ModelSettings, think: Think): Record<string, unk
   const w = (on ? s.thinking!.warmth : s.plain) ?? {}
   const out: Record<string, unknown> = Object.fromEntries(NAMES.flatMap(([ours, theirs]) => (w[ours] === undefined ? [] : [[theirs, w[ours]]])))
   if (!s.thinking) return out
-  const level = on ? levelOf(s.thinking.levels, think) : null
+  const level = effortOf(s, think)
   if (level) out.reasoning_effort = level
   const switches = { enable_thinking: on, ...(on ? { preserve_thinking: s.thinking.keep } : {}) }
   if (s.thinking.told === 'template') out.chat_template_kwargs = switches

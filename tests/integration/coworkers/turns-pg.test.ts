@@ -120,6 +120,19 @@ test('a run in which everything was refused counts as failed; the person’s own
   assert.ok(all.some((b) => b.title === 'A repeating job has stopped' && /five times in a row/.test(b.body)))
 })
 
+test('a run that stands still for want of money rings each time, and is no fault of the repeating job', { skip }, async () => {
+  const id = await make('Read the portal')
+  await t.q(`DELETE FROM "Notification"`)
+  for (let i = 1; i <= 2; i++) {
+    await due(id)
+    const job = (await jobs(id)).at(-1)!
+    await t.q(`DELETE FROM "Notification"`)
+    await t.db.tx((q) => turnEnded(q, { ...(job as unknown as Parameters<typeof turnEnded>[1]) }, 'stands-still', new Date(now)))
+    assert.deepEqual([(await bells()).map((b) => b.title), (await row(id)).runFault, (await row(id)).badRuns, (await row(id)).retries], [['Research cannot go on without you'], null, 0, 0])
+    await end(id, 'done', null, [['done', true]])
+  }
+})
+
 test('five daily runs with one broken site: each result names it with the day since when, and the next run is told to try again', { skip }, async () => {
   const [good, bad] = [site.at('/good'), site.at('/bad')]
   site.pages.set('/good', html('Good', '<p>Tender 14: school hall, last date 15.01.2027</p>'))

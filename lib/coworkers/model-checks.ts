@@ -1,6 +1,7 @@
 /**
  * "Check this model", for an admin: five small questions, each with its time and what came of it in plain words. The page
- * only writes the wish down; check-model.ts asks the questions. Nothing here or there changes a setting.
+ * only writes the wish down; check-model.ts asks the questions. A model a firm added goes on
+ * once all went well (model-passed.ts); no other setting is changed.
  */
 import { askCheck, lastChecks } from './checks'
 import type { CoworkerDb } from './db'
@@ -16,9 +17,9 @@ export const PART_NAMES: Readonly<Record<PartId, string>> = { plain: 'A short an
 
 export interface ModelView { id: string; name: string; own: boolean; tools: boolean; pictures: boolean; reads: number; checking: boolean; last: { at: Date; ok: boolean; words: string; parts: Array<PartResult & { name: string }>; costMicros: number } | null }
 interface Row { id: string; name: string; isPrivate: boolean; marks: string[]; contextTokens: number }
-const LIST = `SELECT * FROM (SELECT DISTINCT ON ("id") * FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC) m WHERE "enabled"`
+const LIST = `SELECT * FROM (SELECT DISTINCT ON ("id") * FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') ORDER BY "id", ("organizationId" = $1) DESC) m WHERE "removedAt" IS NULL AND ("enabled" OR "addedBy" IS NOT NULL)`
 
-const overall = (r: ModelChecked): string => {
+export const overall = (r: ModelChecked): string => {
   if (r.why === 'not-allowed') return 'Only an admin can check a model.'
   if (r.why) return 'The check could not be done. Try again later.'
   const bad = r.parts.filter((p) => p.state === 'bad')

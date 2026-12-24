@@ -17,6 +17,9 @@ import { rootJob, shortName } from './files'
 import { middle } from './fold'
 import { lockJob, type JobRow } from './gate'
 import { LABELS } from './labels'
+import { coworkerFor } from './mates'
+import { chooseModel, forTalk } from './model-choice'
+import { wishedModel } from './model-moves'
 import { limitsIn, limitsOf, withMore } from './limits'
 import { copiedRun } from './quotes'
 import { appendRecord } from './record'
@@ -45,7 +48,7 @@ const PERSON_MESSAGES = 4
 /** Enough to hold every page a job can have read lately, and quick to look through. */
 const MOST_OUTSIDE = 5_000_000
 
-type FullJob = JobRow & { heard: number; goal: string; brought: Brought | null; parentJobId: string | null; modelId: string | null; strongModelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; again: number; createdAt: Date }
+type FullJob = JobRow & { heard: number; goal: string; brought: Brought | null; parentJobId: string | null; modelId: string | null; modelBy: string | null; strongModelId: string | null; answer: string | null; statusReason: string | null; fields: Record<string, string> | null; again: number; createdAt: Date }
 
 const line = (max: number) => z.string().trim().min(1).max(max)
 const askArgs = z.strictObject({
@@ -134,15 +137,30 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
   if (Number(busy?.asked ?? 0) >= HELPERS_PER_REQUEST) throw new NotDoneError('too many helpers')
   const id = randomUUID()
   const at = new Date(now())
+  const model = await modelFor(q, parent, a.coworker, at)
   const steps = await takeSteps(q, parent, MAX_HELPER_STEPS)
   await q(
-    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","strongModelId","createdAt","updatedAt","deadlineAt","give","brought")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12,$13::timestamptz,$13::timestamptz,$14::timestamptz,$15::text[],$16::jsonb)`,
-    id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, parent.modelId, parent.strongModelId ?? null, at.toISOString(), parent.deadlineAt.toISOString(), [...new Set(a.give ?? [])],
-    JSON.stringify({ ...(await fromPerson(q, parent)), files: await wantedFiles(q, parent, a.files ?? []), ...(a.checks?.length ? { checks: a.checks } : {}) }),
+    `INSERT INTO "CoworkerJob" ("id","organizationId","userId","projectId","coworkerId","parentJobId","goal","status","label","sawOutsideText","maxSteps","modelId","strongModelId","createdAt","updatedAt","deadlineAt","give","brought","modelBy","modelWhy")
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8::smallint,$9::boolean,$10::int,$11,$12,$13::timestamptz,$13::timestamptz,$14::timestamptz,$15::text[],$16::jsonb,$17,$18)`,
+    id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, model.id, parent.strongModelId ?? null, at.toISOString(), parent.deadlineAt.toISOString(), [...new Set(a.give ?? [])],
+    JSON.stringify({ ...(await fromPerson(q, parent)), files: await wantedFiles(q, parent, a.files ?? []), ...(a.checks?.length ? { checks: a.checks } : {}) }), model.by, model.why,
   )
+  const root = (await rootJob(q, ctx.orgId, parent.id)) ?? parent.id
+  for (const line of model.fell) await addMessage(q, ctx.orgId, root, 'note', line, null, at)
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked', jobId: id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${a.coworker}: ${a.task}` }, at)
   return id
+}
+
+/** The model of the talk, when the person chose it for this talk; else the usual one of this coworker. */
+async function modelFor(q: Query, parent: FullJob, coworkerId: string, now: Date): Promise<{ id: string | null; by: string | null; why: string | null; fell: string[] }> {
+  const who = { orgId: parent.organizationId, userId: parent.userId }
+  const c = await coworkerFor(q, who, coworkerId)
+  if (!c) return { id: parent.modelId, by: 'talk', why: null, fell: [] }
+  // The person just changed the model of this job, and it counts from the next step: also for who starts now.
+  const talk = (await wishedModel(q, parent.organizationId, parent.id)) ?? forTalk(parent)
+  const m = await chooseModel(q, who, { coworkerId: c.id, tools: c.tools, label: LABELS[parent.label] ?? 'identity', talk, now })
+  if (!m.ok) throw new NotDoneError('no AI model may do this part. Tell the person that an admin has to allow one')
+  return { id: m.modelId, by: m.by, why: m.why, fell: m.fell.map((l) => `${l} ${m.name} does the part of ${c.name}.`) }
 }
 
 /** The same helper goes on in its own talk, with all it has read and done. */

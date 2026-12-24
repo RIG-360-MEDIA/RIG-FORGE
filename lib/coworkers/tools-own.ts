@@ -5,12 +5,17 @@ import type { CoworkerDb } from './db'
 import { GROUPS, type Mates } from './mates'
 import { lookInTalks, oldFile, ownTalk } from './memory-talks'
 import { Reminders } from './memory-when'
-import type { Notes, NoteResult } from './notes'
-import type { Schedules } from './schedules'
-import { skillFor, type Skills } from './skills'
 import { keep, shortName } from './files'
-import { all, FILE, list, maybe, T, YES } from './gives'
 import { labelRank } from './labels'
+import { forTalk } from './model-choice'
+import type { Notes, NoteResult } from './notes'
+import type { Schedules, ScheduleView } from './schedules'
+import { blanksIn } from './blanks'
+import { skillFiles, takeSkillFile } from './skill-files'
+import { mayLoad } from './skill-offer'
+import { repairFirst } from './skill-save'
+import { MAX_SAYS, skillFor, type Skills } from './skills'
+import { all, FILE, list, maybe, T, YES } from './gives'
 import { appeared } from './look-back'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
@@ -36,8 +41,31 @@ function kept(r: NoteResult | { ok: false; why: string; free?: number }): ToolOu
   return mine(r.status === 'kept' ? { remembered: true } : { remembered: false, note: 'Written down for a person to accept. It is not used until then.' })
 }
 
+/** Id and task together, so that a mixed-up id is noticed. */
+const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) }) })
+
+/** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
+const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
+  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf]) })
+/** What somebody changed since the coworker's own change, or null. A watch only says that it was on. */
+function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
+  if (!s) return 'it is not there any more.'
+  const [was, is] = [still as Partial<ReturnType<typeof asItIs>>, asItIs(s)]
+  if (is.status !== was.status) return is.status === 'on' ? 'it is switched on already.' : is.status === 'paused' ? 'it stands still already.' : 'it has ended.'
+  if (was.task === undefined) return null
+  if (is.task !== was.task) return `its task is now "${is.task.slice(0, 120)}".`
+  if (is.when !== was.when) return `it now runs ${is.when.slice(0, 1).toLowerCase()}${is.when.slice(1)}.`
+  return is.rest === was.rest ? null : 'its settings were changed.'
+}
+
 export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb }): ToolDef[] {
-  const jobOf = async (c: ToolContext): Promise<{ modelId: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null }>(`SELECT "modelId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
+  const jobOf = async (c: ToolContext): Promise<{ modelId: string | null; modelBy?: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null; modelBy: string | null }>(`SELECT "modelId","modelBy" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
+  const scheduleOf = async (c: ToolContext, a: z.infer<typeof oneSchedule>): Promise<ScheduleView> => {
+    const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)
+    if (!s) throw new NotDoneError('not-found')
+    if (s.goal !== a.schedule.goal) throw new NotDoneError('name-does-not-match')
+    return s
+  }
   return [
     {
       id: 'memory', name: 'Memory', about: 'what is remembered about this person and project',
@@ -120,20 +148,35 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
           run: async (a, c) => ({ result: { skills: (await o.skills.find(c, a.words)).slice(0, 8).map((s) => ({ id: s.id, name: s.name, useWhen: s.useWhen })) }, label: 'work', outsideText: false }),
         }),
         read: defineAction({
-          returns: all({ name: T, steps: T }),
+          returns: all({ name: T, steps: T, files: z.array(T), blanks: z.array(T) }),
           risk: 'R', describe: 'Read one skill, then work that way as far as your tools and the person’s words allow.', args: z.strictObject({ skill: z.strictObject({ id: z.string().max(60), name: topic }) }), summary: (a) => `Read the skill: ${a.skill.name}`,
           run: async (a, c) => {
             const s = await o.db.tx((q) => skillFor(q, c, a.skill.id))
             if (!s) throw new NotDoneError('not-found')
             if (s.name !== a.skill.name) throw new NotDoneError('name-does-not-match')
-            return { result: { name: s.name, steps: s.steps }, label: s.label, outsideText: s.fromOutside }
+            if (!(await o.db.tx((q) => mayLoad(q, c, c, s, new Date())))) throw new NotDoneError('three-skills-are-the-most: more at once make the work worse. Go on with those you have')
+            const files = s.from === 'forge' ? [] : await o.db.tx((q) => skillFiles(q, c, s.name))
+            return { result: { name: s.name, steps: s.steps, files: files.map((f) => f.name), blanks: blanksIn(s.steps) }, label: s.label, outsideText: s.fromOutside }
+          },
+        }),
+        file: defineAction({
+          returns: all({ file: T, name: T }),
+          risk: 'R', describe: 'Take a file that belongs to a skill, such as a form or a letterhead. You get your own copy in this job, to open or fill in.', args: z.strictObject({ skill: topic.describe('Name of the skill'), file: z.string().min(1).max(200).describe('Name of the file, as the skill lists it') }), summary: (a) => `Take the file ${a.file} of the skill ${a.skill}`,
+          run: async (a, c) => {
+            const f = await takeSkillFile(o.db, c, a.skill, a.file)
+            if (typeof f === 'string') throw new NotDoneError(f)
+            return { result: f, label: 'private', outsideText: false }
           },
         }),
         save: defineAction({
           returns: all({ remembered: YES }),
           risk: 'D', describe: 'Write down how a job was done so it can be repeated. Only the method: no names, addresses, amounts or numbers of this job. The person must accept it before it is used.',
-          args: z.strictObject({ name: topic, useWhen: z.string().min(1).max(300).describe('One line: when this fits'), steps: z.string().min(1).max(8000).describe('Numbered steps: what to look at, in what order, what to check, when to ask') }),
-          summary: (a) => `Suggest a skill: ${a.name}`, run: async (a, c) => kept(await o.skills.fromCoworker(c, a)),
+          args: z.strictObject({ name: topic, useWhen: z.string().min(1).max(300).describe('One line: when this fits'), steps: z.string().min(1).max(8000).describe('Numbered steps: what to look at, in what order, what to check, when to ask'), says: z.array(z.string().min(1).max(80)).max(MAX_SAYS).optional().describe('What people say when they want this, in the languages this person uses') }),
+          summary: (a) => `Suggest a skill: ${a.name}`, run: async (a, c) => {
+            const first = await o.db.tx((q) => repairFirst(q, c, a))
+            if (first) throw new NotDoneError(first)
+            return kept(await o.skills.fromCoworker(c, a))
+          },
         }),
       },
     },
@@ -162,27 +205,40 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
           args: z.strictObject({ goal: z.string().min(1).max(4000).describe('The full task, as if said new each time'), rule: ruleSchema, coworker: z.strictObject({ id: z.string().max(60), name: z.string().max(40) }).nullable().optional().describe('One of the person’s own coworkers that should do it, or null for yourself'), needsComputer: z.boolean().describe('True only if it needs a program or folder on the person’s own PC') }),
           summary: (a) => `${ruleInWords(a.rule)}: ${a.goal.slice(0, 200)}`,
           run: async (a, c) => {
-            const { modelId } = await jobOf(c)
+            const modelId = forTalk(await jobOf(c))
             if (a.coworker && (await o.mates.list(c)).find((m) => m.id === a.coworker!.id)?.name !== a.coworker.name) throw new NotDoneError('no-such-coworker')
-            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId: modelId ?? '', projectId: c.projectId })
+            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId, projectId: c.projectId })
             if (!r.ok) throw new NotDoneError(r.why)
-            return mine({ id: r.id, first: r.nextAt.toISOString() })
+            const made = { schedule: { id: r.id, goal: a.goal.trim() } }
+            return { ...mine({ id: r.id, first: r.nextAt.toISOString() }), undo: { tool: 'schedules', action: 'pause', args: made, still: asItIs(await scheduleOf(c, made)) } }
           },
-          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal && s.when === ruleInWords(a.rule)), c),
+          check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule)), c),
         }),
         pause: defineAction({
           returns: all({ paused: YES }),
-          risk: 'C', describe: 'Pause a repeating job.', args: z.strictObject({ schedule: z.strictObject({ id: z.string().max(60), goal: z.string().max(8000) }) }), summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,
+          risk: 'C', describe: 'Pause a repeating job.', args: oneSchedule, summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,
           run: async (a, c) => {
-            const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)
-            if (!s) throw new NotDoneError('not-found')
-            if (s.goal !== a.schedule.goal) throw new NotDoneError('name-does-not-match')
+            const s = await scheduleOf(c, a)
+            // It stood still already: there is nothing to take back.
+            if (s.status !== 'on') return mine({ paused: true })
             await o.schedules.turn(c, s.id, false)
-            return mine({ paused: true })
+            return { ...mine({ paused: true }), undo: { tool: 'schedules', action: 'resume', args: a, still: asItIs(await scheduleOf(c, a)) } }
           },
-          // Pausing takes back a repeat or a watch that was just made. There is nothing to take back when it is off already.
-          changedSince: async (_still, a, c) => { const s = (await o.schedules.list(c)).find((x) => x.id === a.schedule.id); return !s ? 'It is not in the list any more.' : s.status !== 'on' ? 'It is switched off already.' : null },
+          changedSince: async (still, a, c) => sinceThen(still, (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)),
           check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status !== 'on', c),
+        }),
+        resume: defineAction({
+          returns: all({ on: YES, next: maybe(T) }),
+          risk: 'C', describe: 'Switch a paused repeating job on again. It goes on from now; what it missed stays missed.', args: oneSchedule, summary: (a) => `Switch on again: ${a.schedule.goal.slice(0, 200)}`,
+          run: async (a, c) => {
+            const s = await scheduleOf(c, a)
+            const was = s.status
+            if (was !== 'on' && !(await o.schedules.turn(c, s.id, true))) throw new NotDoneError('its-last-day-is-over: change its last day first, or make a new one')
+            const now = await scheduleOf(c, a)
+            return { ...mine({ on: true, next: now.nextAt?.toISOString() ?? null }), ...(was === 'on' ? {} : { undo: { tool: 'schedules', action: 'pause', args: a, still: asItIs(now) } }) }
+          },
+          changedSince: async (still, a, c) => sinceThen(still, (await o.schedules.list(c)).find((x) => x.id === a.schedule.id)),
+          check: async (a, c) => appeared((await o.schedules.list(c)).find((x) => x.id === a.schedule.id)?.status === 'on', c),
         }),
       },
     },

@@ -16,12 +16,19 @@ import { labelRank } from './labels'
 import type { ModelDoor } from './model-door'
 import { atStart, firmRulesIn, momentNote } from './memory-moment'
 import { offNow } from './model-hours'
+import { takeBack } from './model-moves'
+import { offerSkills } from './skill-offer'
+import { fits, type JobMode } from './job-mode'
+import { standingNote } from './standing'
+import { withFixedReads } from './fixed-reads'
+import { keepOutcome } from './standing-outcome'
 import { keepSetup } from './setup-kept'
 import { appendRecord } from './record'
 import { withOpenParts } from './turns'
 import { giveBack, LEAD_ENDED, stopJob, stopTree } from './stop'
 import { FINISHED, helperQuestions, helperState, leadCanGoOn, nothingWaits, wake, wakeLead } from './wake'
 import { SHOWN_AT_START, type Shelf } from './tool-shelf'
+import { standsFor, standStill, tellNear, type Stands } from './stand-still'
 import { issueTicket, type TicketKeys, type TicketSubject } from './ticket'
 import { firstWords, needsTitle, readTitle, titleAsk, TITLE_KEY } from './title'
 import { tellPerson } from './undo'
@@ -51,14 +58,14 @@ export interface RunnerConfig {
   /** Told when something on our side broke while a job ran. The job is tried again by itself. */
   onError?: (jobId: string, error: unknown) => void
   /** Tells the person outside the page: it finished, could not finish, or needs a yes. */
-  notify?: (q: Query, job: Pick<Job, 'id' | 'organizationId' | 'userId' | 'coworkerId' | 'goal' | 'scheduleId' | 'createdAt'>, what: 'done' | 'failed' | 'needs-a-yes', now: Date) => Promise<void>
+  notify?: (q: Query, job: Pick<Job, 'id' | 'organizationId' | 'userId' | 'coworkerId' | 'goal' | 'scheduleId' | 'createdAt'>, what: 'done' | 'failed' | 'needs-a-yes' | 'stands-still', now: Date) => Promise<void>
   /** How often a running job is looked at for the person's Stop. */
   watchMs?: number
   /** One look by a fresh reader at finished work (see fresh-look.ts). Needs the tool review.look. */
   review?: boolean
 }
 
-type Job = JobRow & { goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
+type Job = JobRow & { mode: JobMode | null; standing: unknown; handOn: unknown; goal: string; title: string | null; review: boolean; titleBy: string | null; parentJobId: string | null; runs: number; leaseBy: string | null; scheduleId: string | null; remembered: string | null; skillId: string | null; method: string | null; createdAt: Date; modelId: string | null; room: number | null; toolsAtOnce: number | null; awaySince: Date | null; awayTries: number; idleRuns: number; runMark: number; planFirst: 'asked' | 'agreed' | null; give: string[] | null; brought: Brought | null }
 
 const DEFAULT_LEASE_MS = 60_000
 /** Runs in a row that brought nothing: no step, no answer of the model, no message. A talk of months has many runs, and each of them brings something. */
@@ -106,10 +113,11 @@ export class Runner {
     try {
       await this.cfg.gate.closeInterrupted(job.organizationId, job.id)
       await this.cfg.door.closeInterrupted(job.organizationId, job.id)
-      const result = await this.engine(job, stop.signal)
-      await this.finish(job, claim, result)
-      // After the person has the answer: they never wait for a title.
-      if (!job.parentJobId && job.titleBy !== 'person' && job.titleBy !== 'model' && result.state !== 'later' && result.state !== 'blocked' && !this.left) await this.title(job).catch((e) => this.cfg.onError?.(job.id, e))
+      const run: { stands: Stands | null } = { stands: null }
+      const result = await this.engine(job, stop.signal, run)
+      await this.finish(job, claim, result, run.stands)
+      // After the person has the answer: they never wait for a title. What Forge starts by itself has a good one already.
+      if (!job.parentJobId && job.standing === null && job.titleBy !== 'person' && job.titleBy !== 'model' && result.state !== 'later' && result.state !== 'blocked' && !this.left) await this.title(job).catch((e) => this.cfg.onError?.(job.id, e))
     } catch (error) {
       if (error instanceof Leaving) {
         clearInterval(beat)
@@ -197,7 +205,7 @@ export class Runner {
     return (await this.cfg.db.tx((q) => q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "leaseBy" = $3 AND "status" = 'working'`, job.organizationId, job.id, claim))).length > 0
   }
 
-  private async engine(job: Job, signal: AbortSignal): Promise<EngineResult> {
+  private async engine(job: Job, signal: AbortSignal, run: { stands: Stands | null }): Promise<EngineResult> {
     const def = await this.cfg.coworker(job.organizationId, job.coworkerId, job.userId, job.id)
     if (!def) return { state: 'blocked', why: 'no-such-coworker', message: 'This coworker is not available.' }
     if (!(await this.cfg.gate.personMayWork(job.organizationId, job.userId))) return { state: 'blocked', why: 'person-left', message: 'The person this job belongs to can no longer use coworkers.' }
@@ -206,28 +214,31 @@ export class Runner {
     const remembered = await this.remembered(job)
     const contextTokens = await this.room(job)
     const set = await this.cfg.db.tx((q) => keepSetup(q, job.organizationId, job.id, {
-      instructions: def.instructions, tools: def.tools.filter((t) => job.parentJobId || t.gateName !== 'team.question'), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
+      instructions: def.instructions, tools: def.tools.filter((t) => (job.parentJobId || t.gateName !== 'team.question') && fits(job, t.gateName, t.risk)), shelf: def.shelf && { ...def.shelf, start: job.toolsAtOnce ?? undefined },
     }, new Date(this.now())))
     const input: EngineInput = {
       firmRules: firmRulesIn(remembered), ...set.first, later: set.later, askedAt: job.createdAt, contextTokens,
       goal: job.goal, from: job.parentJobId ? 'coworker' : 'person', brought: job.brought, files: await this.cfg.db.tx((q) => givenFiles(q, job.organizationId, job.id, null)), give: job.give ?? undefined, planFirst: job.planFirst !== null, review: this.cfg.review && job.review && !job.parentJobId,
-      more: methodNote(job) + momentNote(remembered) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
+      more: methodNote(job) + standingNote(job) + (await offerSkills(this.cfg.db, job, def.tools.map((t) => t.gateName), new Date(this.now()))) + momentNote(remembered) + (await this.cfg.db.tx((q) => filesNote(q, job.organizationId, job.id, null))) + (job.planFirst ? PLAN_FIRST : ''),
     }
     return runEngine(input, {
       // A fresh short ticket for each step: a job may take days, a ticket never lives longer than minutes.
       askModel: async (key, ask) => {
         if (this.left) throw new Leaving()
-        const said = await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask, 'coworker', AbortSignal.any([signal, this.leaving.signal]))
+        const said = await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), key, ask, 'coworker', AbortSignal.any([signal, this.leaving.signal]), { changes: true })
         if (!said.ok && this.leaving.signal.aborted) throw new Leaving()
         if (said.ok && said.movedFrom) await this.sayMoved(job, said.movedFrom, said.modelId)
-        // Somebody else is just asking the same: the answer will be there on the next run. Never a reason to fail.
-        return !said.ok && said.why === 'still-running' ? { ...said, why: 'model-away' as const } : said
+        if (said.ok && said.near) await this.cfg.db.tx((q) => tellNear(q, job, said.near!, new Date(this.now())))
+        run.stands = standsFor(said)
+        // Somebody else is just asking the same: the answer will be there on the next run. Or the person has to choose first. Never a reason to fail.
+        return !said.ok && (said.why === 'still-running' || run.stands) ? { ...said, why: 'model-away' as const } : said
       },
       act: async (requestKey, tool, action, args, onlyAsk) => {
         if (this.left) throw new Leaving()
         return this.cfg.gate.request({ ticket: issueTicket(who, 'gate', this.cfg.keys, this.now()), requestKey, tool, action, args, onlyAsk, signal })
       },
       begun: (turn) => this.cfg.db.tx((q) => begunIn(q, job.organizationId, job.id, turn)),
+      stay: (key) => this.cfg.db.tx((q) => takeBack(q, job, key, new Date(this.now()))),
       hear: (place, answer) => hear(this.cfg.db, job.organizationId, job.id, place, answer, new Date(this.now())),
       wentOn: (place) => this.cfg.db.tx((q) => wentOn(q, job.organizationId, job.id, place)),
       keepLimits: (limits) => this.cfg.db.tx(async (q) => keepLimits(q, job.organizationId, (await rootJob(q, job.organizationId, job.id)) ?? job.id, limits, new Date(this.now()))),
@@ -278,7 +289,7 @@ export class Runner {
   private async remembered(job: Job): Promise<string> {
     const text = await this.cfg.db.tx(async (q) => {
       const [j] = await q<{ remembered: string | null; own: boolean | null }>(
-        `SELECT j."remembered", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
+        `SELECT j."remembered", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') ORDER BY (m."organizationId" = $1) DESC LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
       if (!j || j.remembered !== null) return j?.remembered ?? ''
       const { text: found, outside, label } = j.own ? await atStart(q, job, new Date(this.now())) : { text: '', outside: false, label: 0 }
       await q(`UPDATE "CoworkerJob" SET "remembered" = $3, "label" = GREATEST("label", $4::smallint), "sawOutsideText" = "sawOutsideText" OR $5::boolean WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id, found, label, outside)
@@ -287,7 +298,7 @@ export class Runner {
     return text
   }
 
-  private async finish(job: Job, claim: string, r: EngineResult): Promise<void> {
+  private async finish(job: Job, claim: string, r: EngineResult, stands: Stands | null): Promise<void> {
     await this.cfg.db.tx(async (q) => {
       // Always the asking job before its helper: Stop and messages lock them in this order too.
       if (job.parentJobId) await lockAbove(q, job.organizationId, job.id)
@@ -302,10 +313,18 @@ export class Runner {
         await q(`UPDATE "CoworkerJob" SET "status" = 'queued', "leaseBy" = NULL, "leaseUntil" = NULL WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id)
         return
       }
+      if (r.state === 'later' && stands) {
+        await standStill(q, mine, stands, new Date(this.now()))
+        return this.cfg.notify?.(q, await rootOf(q, mine), 'stands-still', new Date(this.now()))
+      }
       if (r.state === 'later') return this.waitForModel(q, mine)
       if (r.state === 'done' || r.state === 'stopped') {
-        const answer = mine.parentJobId ? r.answer : await withOpenParts(q, mine, await withSources(q, mine.organizationId, mine.id, r.answer), new Date(this.now()))
-        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, new Date(this.now()))
+        const at = new Date(this.now())
+        const { answer: own, gaps } = r.state === 'done' ? await withFixedReads(q, mine, r.answer) : { answer: r.answer, gaps: false }
+        const sourced = mine.parentJobId ? own : await withSources(q, mine.organizationId, mine.id, own)
+        const answer = mine.parentJobId ? sourced : await withOpenParts(q, mine, sourced, at)
+        await addMessage(q, mine.organizationId, mine.id, 'coworker', answer, r.place, at)
+        if (r.state === 'done') await keepOutcome(q, mine, r.left === true || gaps, at, answer, answer !== sourced)
         if (r.state === 'done' && r.values) await q(`UPDATE "CoworkerJob" SET "fields" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, JSON.stringify(r.values))
         await q(`UPDATE "CoworkerJob" SET "shownBy" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, mine.organizationId, mine.id, r.state === 'done' && r.shownBy ? JSON.stringify(r.shownBy) : null)
         return this.end(q, mine, r.state, r.state === 'done' ? null : REASONS[r.why] ?? r.why, answer)

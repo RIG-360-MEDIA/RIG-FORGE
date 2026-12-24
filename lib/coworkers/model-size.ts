@@ -29,6 +29,12 @@ export async function readSize(m: Pick<ModelRow, 'address' | 'remoteModel' | 'is
   return fromLoaded(await get(`${root}/api/ps`), m.remoteModel) ?? fromList(await get(`${base}/models`), m.remoteModel) ?? fromProps(await get(`${root}/props`))
 }
 
+/** What the talk of a job may take: the thinking of the model needs a part of what it reads. `reads`: what its machine says. */
+export function workRoom(m: Pick<ModelRow, 'contextTokens' | 'settings'>, reads: number | null = null): number {
+  const most = Math.min(m.contextTokens, reads ?? m.contextTokens)
+  return Math.floor(Math.max(most - (m.settings.thinking?.room ?? 0), most / 2))
+}
+
 const FRESH_MS = 10 * 60_000
 /** A machine that says nothing (yet): Ollama only knows once the model is loaded. */
 const ASK_AGAIN_MS = 60_000
@@ -44,6 +50,7 @@ export class ModelSizes {
   private now = (): number => (this.cfg.now ?? Date.now)()
   private key = (m: ModelRow): string => `${m.address} ${m.remoteModel}`
 
+  asked = (m: ModelRow): boolean => this.said.has(this.key(m))
   known = (m: ModelRow): number | null => this.said.get(this.key(m))?.reads ?? null
   /** The smaller of the two numbers. */
   room = (m: ModelRow): number => Math.min(m.contextTokens, this.known(m) ?? m.contextTokens)

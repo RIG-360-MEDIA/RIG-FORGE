@@ -19,20 +19,24 @@ const ABOUT: Readonly<Record<string, RegExp>> = {
   mail: /mail|draft/i, mailbox: /mail|draft|letter|repl|label/i, mailwatch: /mail|answer|repl|\bwait/i, calendar: /calendar|event|meeting|invit|remind|call|visit|appointment/i, schedules: /schedul|remind|repeat/i, tasks: /task|status|due date|deadline|remind|name|record|\bas (?:done|complete|closed)/i, projects: /project|status|deadline|due date|name|record/i,
   tickets: /ticket|status|record|\bas (?:done|complete|closed)/i, proposals: /proposal|status|file|pdf|document|letter|record|\bas sent/i, chats: /messag|chat/i, social: /post|repl|comment|draft/i, contacts: /contact|name|record/i, drive: /file|folder|document|drawing|name|drive/i,
   files: /file|folder|document|name|report/i, pc: /file|folder|document|drawing|photo|name|report/i, docs: /file|document|sheet|workbook|excel|word|pdf|presentation|slide|deck|letter|report/i, pdf: /file|document|pdf|letter|report|presentation/i,
+  standing: /remind|note|schedul/i, board: /\bboard|\bcards?\b/i, library: /\blearn/i,
   tables: /table|list|sheet|workbook|excel|file/i, undo: /file|folder|document|name|version|back/i, computers: /computer|pc\b/i,
   watch: /\bwatch|remind|repeat|\blook|\btell|notif|\bpages?\b/i, skills: /skill/i, knowledge: /knowledge|note|record/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
 }
 /** Nobody can say from outside what such a step did, so it may be what is spoken of. */
 export const mayBeAny = (r: Ran): boolean => ANYTHING.includes(groupOf(r)) || !(groupOf(r) in ABOUT)
+/** These know their step by plain words such as "look", "wait" and "back", which stand in any sentence and name no thing. */
+const BY_PLAIN_WORDS: readonly string[] = ['watch', 'mailwatch', 'undo']
+const THINGS: readonly RegExp[] = [...Object.entries(ABOUT).filter(([group]) => !BY_PLAIN_WORDS.includes(group)).map(([, t]) => t), /\bwatch/i]
 /** Does the sentence name anything that Forge's own tools have to do with? */
-export const namesAThing = (words: string): boolean => Object.values(ABOUT).some((t) => t.test(words))
+export const namesAThing = (words: string): boolean => THINGS.some((t) => t.test(words))
 /** Has this step anything to do with the thing the words speak of? */
 export const fits = (r: Ran, words: string): boolean => mayBeAny(r) || ABOUT[groupOf(r)]!.test(words)
 
 const TAKES_AWAY = /\.(?:[\w-]*(?:delete|remove|bin|cancel|archive|trash|clear)[\w-]*)$/
 export const takesAway = (r: Ran): boolean => r.risk === 'X' || (r.risk === 'C' && (TAKES_AWAY.test(r.gateName) || mayBeAny(r)))
 export const makesFile = (r: Ran): boolean => changes(r) && r.risk !== 'X' && fits(r, 'file document')
-export const books = (r: Ran): boolean => changes(r) && (['calendar', 'schedules'].includes(groupOf(r)) || mayBeAny(r))
+export const books = (r: Ran): boolean => changes(r) && (['calendar', 'schedules', 'standing'].includes(groupOf(r)) || mayBeAny(r))
 
 const PAID = /\bpa(?:id|y)\b|payment|भुगतान|पेमेंट/i
 const TO_DRIVE = /upload|share|अपलोड|शेयर|साझा/i
@@ -48,7 +52,8 @@ export function canShow(r: Ran, about: About, verb: string, words: string): bool
   if (about === 'deleted') return takesAway(r)
   if (about === 'file') return makesFile(r) || DRAFTED(r, words) || (/attach/i.test(verb) && r.risk === 'S')
   if (CANCEL.test(verb)) return takesAway(r) || (r.gateName === 'mailwatch.stop' && fits(r, words))
-  if (BOOK.test(verb)) return books(r)
+  // A reminder is set for a day too, but it books no meeting.
+  if (BOOK.test(verb)) return books(r) && (groupOf(r) !== 'standing' || fits(r, words))
   return changes(r) && (fits(r, words) || !namesAThing(words))
 }
 
