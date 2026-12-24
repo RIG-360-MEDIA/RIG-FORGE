@@ -121,7 +121,7 @@ test('a new file in Drive starts one run; with a folder only files of that folde
   assert.deepEqual(await w.go(), [])
 })
 
-test('a stranger who shares a file, or a folder with the same name, starts nothing; a colleague does', { skip }, async () => {
+test('a stranger who shares a file starts nothing; a colleague does', { skip }, async () => {
   const w = await world()
   const stranger = { owner: 'somebody@gmail.com' }
   await w.make('drive-file')
@@ -132,8 +132,13 @@ test('a stranger who shares a file, or a folder with the same name, starts nothi
   w.file('c1', 'From Ravi.pdf')
   w.file('m1', 'My own.pdf', null, { mine: true, owner: 'asha.home@gmail.com' })
   assert.match((await w.go()).join(), /From Ravi\.pdf[^]*My own\.pdf/)
-  await t.q(`DELETE FROM "CoworkerSchedule"`); await t.q(`DELETE FROM "CoworkerGoogleNews"`)
+})
+
+test('a folder with the same name as the watched one starts nothing, whoever shares it', { skip }, async () => {
+  const w = await world()
+  const stranger = { owner: 'somebody@gmail.com' }
   await w.make('drive-file', { folder: 'Tenders', folderId: 'dir-Tenders', folderOwner: 'asha@example.com' })
+  await w.go()
   w.file('s3', 'Fake.pdf', 'Tenders', { ...stranger, folderId: 'dir-of-the-stranger' })
   w.file('c2', 'Ravi in his own folder.pdf', 'Tenders', { folderId: 'dir-of-ravi' })
   assert.deepEqual(await w.go(), [], 'the same name is not the same folder')
