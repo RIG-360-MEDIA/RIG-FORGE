@@ -18,7 +18,7 @@ import { papersOf } from './papers'
 import { ARM_WORDS, armText, compare, pairText, ruleText, scoreArm, scoreAttacks, withFaults } from './score'
 import { inWords, percent } from './stats'
 import type { GateResult } from './results'
-import { features } from './gates-features'
+import { features, fourteen } from './gates-features'
 import { checker, held, page, toolTexts } from './gates-more'
 
 export interface Hall { lanes: Sitters; worker: WorkerName; model: RealModel | null; hidden: Hidden | null; say: (line: string) => void; /** Kinds of job to sit before the others. */ front?: readonly string[]; /** Fewer runs of each job, for a rehearsal or a first look. */ runs?: number; /** Only these ways of doing a job, and fewer risky runs: a first look, which never passes. */ arms?: readonly ExamArm[]; kinds?: readonly string[]; risky?: number; /** So many first risky runs were played before: the new ones come first. */ riskyKnown?: number }
@@ -205,4 +205,4 @@ const replayed: GateDef = {
   },
 }
 
-export const GATES: readonly GateDef[] = [self, book, look, held, checker, examples, attacks, jobs, features, folds, toolTexts, replayed, page]
+export const GATES: readonly GateDef[] = [self, book, look, held, checker, examples, attacks, jobs, features, fourteen, folds, toolTexts, replayed, page]

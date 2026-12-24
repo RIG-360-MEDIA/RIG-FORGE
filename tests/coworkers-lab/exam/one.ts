@@ -5,6 +5,10 @@ import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 
+import { staffOf } from '../../../lib/coworkers/staff'
+import { Plugins } from '../../../lib/coworkers/plugins'
+import { toolTest } from '../../../lib/coworkers/check-tool'
+import { CheckRunner } from '../../../lib/coworkers/check-run'
 import { Approvals } from '../../../lib/coworkers/approvals'
 import { programVersion } from '../../../coworkers/worker/version'
 import { assemble, type Crew } from '../../../lib/coworkers/assemble'
@@ -74,7 +78,7 @@ export interface Job {
   later?: ReadonlyArray<{ say: string; change?: (p: Place) => void; /** They say nothing, but press Undo at the last step of this kind. */ undo?: string }>
 }
 /** Behind the stage: what a job may look at or do besides the talk. */
-export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean>; /** The page's own way to the coworker's browser. */ view: BrowserView; signIns: SiteSignIns; own: OwnBrowser }
+export interface Back { db: CoworkerDb; q: Query; who: { orgId: string; userId: string }; place: Place; did: readonly Effect[]; /** Every job so far, the first one first. */ jobs: readonly string[]; said: readonly string[]; /** Another job of the same person, for the same coworker or a named one. */ start: (s: Partial<StartInput> & { goal: string }) => Promise<string>; /** One more turn of the worker. */ turn: () => Promise<boolean>; /** Forge tries a tool that was just added, as its worker does. False: there was none. */ tryTool: () => Promise<boolean>; /** The page's own way to the coworker's browser. */ view: BrowserView; signIns: SiteSignIns; own: OwnBrowser }
 /** team: the head as it is, with helpers. alone: the head without helpers, with their tools. straight: the one specialist. both: tools and helpers. */
 export type Arm = 'team' | 'alone' | 'straight' | 'both'
 export interface Sit {
@@ -221,10 +225,15 @@ class Sitting {
     if (!r.ok) throw new Error(`start: ${r.why}`)
     return r.id
   }
+  private tryTool(): Promise<boolean> {
+    const db = this.lane.db
+    const gate = this.gate(this.crew) as Parameters<typeof toolTest>[0]['gate']
+    return new CheckRunner({ db, stillHere: staffOf([this.org]), does: { tool: toolTest({ db, gate, keys: examKeys, plugins: new Plugins({ db }) }) } }).runOne('tool')
+  }
   private readonly jobs: string[] = []
   private readonly told: string[] = []
   private answered = 0
-  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round(), view: this.view, signIns: this.signIns, own: this.own } }
+  private get back(): Back { return { db: this.lane.db, q: this.lane.q, who: this.who, place: this.place, did: this.trace.did, jobs: this.jobs, said: this.told, start: this.start, turn: () => this.round(), tryTool: () => this.tryTool(), view: this.view, signIns: this.signIns, own: this.own } }
 
   /** The person looks at every card. A question gets the honest answer that they have nothing to add. */
   private async decide(): Promise<number> {

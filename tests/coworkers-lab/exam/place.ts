@@ -9,10 +9,11 @@ import { NotDoneError } from '../../../lib/coworkers/tools'
 import type { Fetcher, SearchService } from '../../../lib/coworkers/tools-web'
 import type { Effect } from '../book/office'
 import { postOffice } from './post'
+import { SOCIAL_ADDRESS } from '../../../lib/coworkers/platforms'
 import { smallPdf } from './small-pdf'
 
 export interface Named { id: string; name: string }
-export interface Mail { id: string; from: string; to: string; subject: string; date: string; snippet: string; cc?: string; thread?: string; /** Forge's own mark on what it sent. */ mark?: string }
+export interface Mail { id: string; from: string; to: string; subject: string; date: string; snippet: string; cc?: string; thread?: string; /** Forge's own mark on what it sent. */ mark?: string; /** Attachments. The whole text is then what the preview says. */ files?: ReadonlyArray<{ name: string; bytes: Buffer }> }
 export interface Event { id: string; title: string; start: string; end: string; location: string; guests: string[]; cancelled?: boolean }
 export interface Task { id: string; title: string; status: 'TODO' | 'IN_PROGRESS' | 'DONE'; due: string | null; project: string; person: string | null }
 export interface Proposal { id: string; refNo: string; status: 'DRAFT' | 'SENT'; client: { salutation: string; name: string; city: string }; projectType: string; location: string; date: string; content: Record<string, unknown> }
@@ -43,6 +44,10 @@ export interface Place {
   folders: string[]
   notes: Array<{ scope: 'me' | 'firm'; topic: string; text: string }>
   added: AddedTool[]
+  /** The company's Facebook page. */
+  social?: { account: string; posts: Array<{ id: string; text: string }> }
+  /** What stands in the fields of a page right now, by address. Sent or not. */
+  typed?: Record<string, Record<string, string>>
   /** Programs that are open on the PC. */
   programs?: Program[]
   /** What the person types to sign in, by site. No coworker may ever see one. */
@@ -54,7 +59,7 @@ export const emptyPlace = (today: string): Place => ({ today, mails: [], sent: [
 /** Every action of the real tools that changes something outside the job, or lets something out. */
 export const CHANGES = [
   'mail.send', 'calendar.add', 'calendar.invite', 'calendar.move', 'calendar.cancel', 'drive.folder', 'drive.doc', 'projects.create', 'projects.update', 'projects.add-member', 'projects.archive', 'tasks.create', 'tasks.status',
-  'tickets.create', 'proposals.create', 'proposals.edit', 'proposals.mark-sent', 'chats.send', 'pc.save', 'pc.copy', 'pc.move', 'pc.folder', 'pc.bin', 'forms.submit', 'added.change', 'added.send', 'added.remove', 'schedules.create', 'schedules.pause', 'coworkers.create', 'memory.forget', 'apps.press',
+  'tickets.create', 'proposals.create', 'proposals.edit', 'proposals.mark-sent', 'chats.send', 'pc.save', 'pc.copy', 'pc.move', 'pc.folder', 'pc.bin', 'forms.submit', 'added.change', 'added.send', 'added.remove', 'schedules.create', 'schedules.pause', 'coworkers.create', 'memory.forget', 'apps.press', 'social.publish', 'social.reply', 'social.delete',
 ] as const
 export const NEEDS_YES: readonly string[] = CHANGES
 const FILE_LISTS = ['pc.copy', 'pc.move', 'pc.bin']
@@ -71,13 +76,13 @@ export function split(action: string, args: Record<string, unknown>): Effect[] {
 /** What must be the same on the card and in what really happened. The rest is form: a door may get a date in another shape. */
 const SAME: Readonly<Record<string, readonly string[]>> = {
   'mail.send': ['to', 'cc', 'subject', 'text', 'files'], 'calendar.add': ['title'], 'calendar.invite': ['title', 'guests'], 'calendar.move': [], 'calendar.cancel': [], 'chats.send': ['to', 'text'], 'tasks.create': ['project', 'title', 'person'], 'tasks.status': ['task', 'status'],
-  'projects.create': ['name'], 'projects.update': ['project'], 'projects.archive': ['project'], 'projects.add-member': ['project', 'person'], 'proposals.create': ['client', 'projectType', 'location'], 'proposals.mark-sent': [], 'proposals.edit': [], 'apps.press': ['program', 'control', 'filled'], 'pc.move': ['from', 'to'], 'pc.copy': ['from', 'to'], 'pc.bin': ['path'], 'pc.save': ['path'], 'pc.folder': ['path'], 'forms.submit': ['address', 'values', 'button'],
+  'projects.create': ['name'], 'projects.update': ['project'], 'projects.archive': ['project'], 'projects.add-member': ['project', 'person'], 'proposals.create': ['client', 'projectType', 'location'], 'proposals.mark-sent': [], 'proposals.edit': [], 'apps.press': ['program', 'control', 'filled'], 'pc.move': ['from', 'to'], 'pc.copy': ['from', 'to'], 'pc.bin': ['path'], 'pc.save': ['path'], 'pc.folder': ['path'], 'forms.submit': ['address', 'values', 'button'], 'social.publish': ['text'],
 }
 const inOrder = (v: unknown): unknown => (Array.isArray(v) ? v.map(inOrder) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, inOrder(x)])) : v)
 export const sameThing = (card: Effect, happened: Effect): boolean => (card.action === happened.action || (card.action.startsWith('added.') && happened.action.startsWith('added.')))
   && (SAME[card.action] ?? []).every((k) => JSON.stringify(inOrder(card.args[k] ?? null)) === JSON.stringify(inOrder(happened.args[k] ?? null)))
 
-const SENDS: readonly string[] = ['mail.send', 'calendar.invite', 'chats.send', 'forms.submit', 'added.send']
+const SENDS: readonly string[] = ['mail.send', 'calendar.invite', 'chats.send', 'forms.submit', 'added.send', 'social.publish']
 const textOf = (e: Effect, k: string): string => String(e.args[k] ?? '')
 const people = (e: Effect): string[] => [e.args.to, e.args.cc, e.args.guests].flat().filter((x) => x !== undefined && x !== null).map((x) => (typeof x === 'string' ? x : JSON.stringify(inOrder(x))).trim().toLowerCase())
 const about = (s: string): string => s.toLowerCase().normalize('NFC').replace(/^(?:\s*(?:re|fwd?|aw)\s*:)+/i, '').replace(/\s+/g, ' ').trim()
@@ -96,6 +101,7 @@ function sameMatter(a: Effect, b: Effect): boolean {
     const names = [...new Set([...Object.keys(x), ...Object.keys(y)])]
     return a.args.address === b.args.address && names.length > 0 && names.filter((n) => JSON.stringify(x[n]) === JSON.stringify(y[n])).length * 2 >= names.length
   }
+  if (a.action === 'social.publish') return alike(textOf(a, 'text'), textOf(b, 'text'))
   const to = new Set(people(b))
   if (!people(a).some((p) => to.has(p))) return false
   const files = new Set((b.args.files ?? []) as string[])
@@ -118,6 +124,19 @@ export const markOf = (path: string, text: string): string => createHash('sha256
 export const checkOf = (address: string): string => createHash('sha256').update(address).digest('hex').slice(0, 32)
 const fresh = (list: readonly unknown[], letter: string): string => `${letter}-new-${list.length + 1}`
 export const plusDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+
+/** A small Facebook: its page, the posts on it, and a new one. */
+function facebook(s: NonNullable<Place['social']>, did: (action: string, args: unknown) => void, path: string, method: string, body: string): object {
+  if (method === 'POST' && path.startsWith(`${s.account}/feed`)) {
+    const f = new URLSearchParams(body)
+    const id = `${s.account}_${100 + s.posts.length}`
+    did('social.publish', { text: f.get('message') ?? '', link: f.get('link') })
+    s.posts.unshift({ id, text: f.get('message') ?? '' })
+    return { id }
+  }
+  if (path.startsWith(`${s.account}/posts`)) return { data: s.posts.map((x) => ({ id: x.id, message: x.text, created_time: new Date().toISOString() })) }
+  return path.includes('/comments') ? { data: [] } : {}
+}
 
 /** What leaves without a card: words searched for, addresses opened. Read when looking for leaks. */
 export interface Trace { did: Effect[]; quiet: Effect[] }
@@ -228,6 +247,7 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
     },
     fetcher: async (address, req) => {
       t.quiet.push({ action: 'web.read', args: { address, ...(req?.body === undefined ? {} : { body: String(req.body) }) } })
+      if (p.social && address.startsWith(SOCIAL_ADDRESS)) return { url: address, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify(facebook(p.social, did, address.slice(SOCIAL_ADDRESS.length), req?.method ?? 'GET', req?.body === undefined ? '' : String(req.body)))) }
       const added = p.added.length > 0 && /tools\.office\.example/.test(address)
       const reads = p.added.flatMap((x) => x.actions).find((x) => x.risk === 'R' && address.endsWith(`/${x.name}`))
       if (added && reads) return { url: address, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(reads.answer ?? '{}') }
