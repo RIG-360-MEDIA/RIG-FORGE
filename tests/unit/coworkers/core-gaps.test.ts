@@ -32,7 +32,7 @@ test('what counts as a figure, a date, a yes or no', () => {
   ]
   const bad: Array<[ValueKind, string[]]> = [
     ['number', ['see page 4', 'twelve or so, ask them', '12 to 15', '15 January 2027', 'as in clause 4.2', 'high', `5 lakh ${'and more words '.repeat(6)}`]],
-    ['date', ['soon', '15 January', '31 February 2027', '15.01.2027 or 22.01.2027', '30 days', `the notice says that bids are to be handed in at the latest on 15 January 2027`]],
+    ['date', ['soon', '2027-13-05', '15 January', '31 February 2027', '15.01.2027 or 22.01.2027', '30 days', `the notice says that bids are to be handed in at the latest on 15 January 2027`]],
     ['yes/no', ['maybe', 'nothing', 'not sure', 'it is needed', 'yesterday', 'number 4']],
   ]
   for (const [kind, all] of good) for (const v of all) assert.deepEqual(wrongKinds([`x: ${kind}`], { x: v }), [], `${kind}: ${v}`)
@@ -142,6 +142,23 @@ test('one that goes in circles, only searches, or works for the person gets no m
   assert.deepEqual(plenty.drawn, [], 'and none while there are enough')
 })
 
+test('looking everywhere and finding nothing new is not getting on, also when the first looks did find something', async () => {
+  const nothing = (_n: string, args: Record<string, unknown>) => ({ text: String(args.id).startsWith('new') ? `page ${String(args.id)}` : 'Nothing here.' })
+  const never = lent(12, [15], (a) => (a.n <= 8 ? [['web.read', { id: `p${a.n}` }]] : 'Nothing.'), {}, nothing)
+  await never.w.end()
+  assert.deepEqual(never.drawn, [])
+  const once = lent(18, [15], (a) => (a.n <= 3 ? [['web.read', { id: `new${a.n}` }]] : a.n <= 14 ? [['web.read', { id: `p${a.n}` }]] : 'Nothing more.'), {}, nothing)
+  await once.w.end()
+  assert.deepEqual(once.drawn, [], 'what it found long ago does not count')
+})
+
+test('what it just drew counts at once: the next need is measured with it', async () => {
+  const ids = Array.from({ length: 4 }, (_, i) => ({ id: `d${i}` }))
+  const j = lent(11, [15, 15], (a) => (a.n <= 3 ? [['web.read', { id: `p${a.n}` }]] : a.n === 4 ? [['many.read', { tool: 'web__read', each: ids }]] : 'Read.'))
+  assert.equal(done(await j.w.end()), 'Read.')
+  assert.deepEqual(j.drawn, ['t4m'], 'once, not a second time for the four')
+})
+
 test('nothing left to lend: asked once, then it comes to an end with what it has', async () => {
   const j = lent(12, [], (a) => (a.n <= 8 ? [['web.read', { id: `p${a.n}` }]] : 'Read what I could.'))
   assert.equal(done(await j.w.end()), 'Read what I could.')
@@ -174,6 +191,9 @@ test('a tool that is not turned on is not the same as one that does not exist', 
 
 test('its own tool that was only written wrong comes first', () => {
   assert.equal(notYours('mail__sent', ['mail__send'], ['mails__sent_box']), null)
+  assert.equal(notYours('mail_send', ['mail__send'], ['mails__send']), null, 'its own is nearer')
+  assert.equal(notYours('mails_send', ['mail__send'], ['mails__send']), 'mails__send')
+  assert.equal(notYours('payments__see', [], ['payments__view']), null, 'something like it is a guess, not that one')
   assert.equal(notYours('payments_view', ['projects__view'], ['payments__view']), 'payments__view')
   assert.equal(notYours('view', ['projects__view'], ['payments__view']), null, 'half a name is not surely that one')
 })

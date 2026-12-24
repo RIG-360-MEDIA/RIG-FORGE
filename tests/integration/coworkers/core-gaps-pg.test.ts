@@ -72,10 +72,13 @@ test('only a helper whose lead still works gets steps; the same request twice gi
   assert.deepEqual([a.status, b.status], ['done', 'done'])
   assert.equal((await job(kid.jobId)).maxSteps, 25)
   assert.equal((await job(lead.jobId)).maxSteps, 185)
+  assert.equal((await ask(kid.jobId, 't3m')).status, 'done')
+  const third = await ask(kid.jobId, 't4m')
+  assert.deepEqual([third.status, 'why' in third && third.why], ['failed', 'it got more steps often enough'], 'also when the program that asks forgot how often it did')
   await t.q(`UPDATE "CoworkerJob" SET "status" = 'stopped' WHERE "id" = $1`, lead.jobId)
-  const late = await ask(kid.jobId, 't3m')
+  const late = await ask(kid.jobId, 't5m')
   assert.notEqual(late.status, 'done')
-  assert.equal((await job(kid.jobId)).maxSteps, 25)
+  assert.equal((await job(kid.jobId)).maxSteps, 40)
 })
 
 test('two helpers ask at the same moment while the lead works on: nobody is thrown out and the sum stays', { skip }, async () => {
