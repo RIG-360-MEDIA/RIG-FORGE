@@ -285,7 +285,10 @@ test('identity documents are withheld and nothing of them is stored', { skip }, 
   const r = await s.gate.request({ ticket: s.ticket(job), requestKey: 'a', tool: 'files', action: 'scan', args: {} })
   assert.equal(r.status === 'refused' && r.why, 'N07')
   const dump = JSON.stringify([await t.q(`SELECT * FROM "CoworkerAction" WHERE "jobId" = $1`, job.jobId), (await s.records(job.orgId)).map((x) => x.summary)])
-  assert.equal(dump.includes('5678'), false)
+  // Ids and sums are chance: about one row in nine hundred has these four digits in one of them.
+  const withoutIds = (v: string): string => v.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64}/g, '')
+  assert.equal(withoutIds(`${job.jobId} Aadhaar 1234 5678 9012`), ' Aadhaar 1234 5678 9012')
+  assert.equal(withoutIds(dump).includes('5678'), false)
 })
 
 test('narrow allow rules: right person, place and time only; never after outside text; never for deletes', { skip }, async () => {
