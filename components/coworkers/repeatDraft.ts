@@ -36,6 +36,12 @@ export function often(d: Draft, choice: string, now = new Date()): Partial<Draft
   const first = Number(each) > 1 && (one.every === 'month' || (one.every === 'week' && d.days.length > 0)) ? nextTime(ruleOf(one) as Exclude<Rule, { every: 'happening' }>, now) : null
   return { every: one.every, each: Number(each), from: Number(each) > 1 ? indiaDate((first ?? now).getTime()) : '' }
 }
+/** One change on the form. Another day means another first time, which "every 3 months" counts from. */
+export function withChange(d: Draft, more: Partial<Draft>, now = new Date()): Draft {
+  const next = { ...d, ...more }
+  const day = (['days', 'date', 'nth', 'nthDay'] as const).some((k) => k in more)
+  return day && next.each > 1 ? { ...next, ...often(next, oftenOf(next), now) } : next
+}
 export const oftenOf = (d: Draft): string => (d.each > 1 ? `${d.every}-${d.each}` : d.every)
 export function extrasOf(d: Draft): Extras {
   const once = d.every === 'once'

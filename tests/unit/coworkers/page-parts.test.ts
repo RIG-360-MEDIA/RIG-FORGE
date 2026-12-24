@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { explain } from '../../../components/coworkers/api'
 import { answerParts, withMarks } from '../../../components/coworkers/answerParts'
 import { openedBy } from '../../../components/coworkers/links'
 import { costOf } from '../../../components/coworkers/money'
 import { yesWords, type Offer } from '../../../components/coworkers/offerWords'
-import { cardsOf, cardWhy, detailsOf, howFar, isSound, madeBy, ownRuleOf as ownRule, reminderOf, stateOf, tasksOf } from '../../../components/coworkers/parts'
-import { changed, draftOf, EMPTY, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft } from '../../../components/coworkers/repeatDraft'
+import { cardsOf, cardWhy, detailsOf, howFar, isSound, madeBy, ownRuleOf as ownRule, reminderOf, stateOf, tableOf, tasksOf } from '../../../components/coworkers/parts'
+import { changed, draftOf, EMPTY, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft, withChange } from '../../../components/coworkers/repeatDraft'
 import { whyRepeat, whyWatch } from '../../../components/coworkers/repeatWords'
 import { broughtWords, countWords } from '../../../components/coworkers/skillWords'
 import { meetingNotes } from '../../../lib/coworkers/meeting-notes'
@@ -58,6 +59,9 @@ test('"how often" is one choice; the first week or month that comes is the one i
   assert.deepEqual(ruleOf(pick('month-3')), { every: 'month', date: 5, time: '09:00', months: 3, from: '2027-01-05' })
   assert.deepEqual(ruleOf(pick('month', pick('month-3'))), { every: 'month', date: 5, time: '09:00' })
   assert.deepEqual(ruleOf(pick('once', { ...pick('week-2'), on: '2027-01-02' })), { every: 'once', on: '2027-01-02', time: '09:00' })
+  // Another day afterwards counts from its own first time; other words leave everything as it was.
+  assert.deepEqual(ruleOf(withChange(pick('month-3'), { date: 28 }, now)), { every: 'month', date: 28, time: '09:00', months: 3, from: '2026-12-28' })
+  assert.equal(withChange(pick('month-3'), { goal: 'x' }, new Date('2027-06-01T10:00:00Z')).from, '2027-01-05')
   for (const c of ['day', 'week', 'week-2', 'month', 'month-6', 'month-12', 'once', 'happening']) assert.equal(oftenOf(pick(c)), c)
 })
 test('only what the person changed is sent, and a sentence fills in only what it says', () => {
@@ -124,6 +128,10 @@ test('a file is shown as made by the step that read it back, by name, also in a 
   assert.deepEqual([...madeBy(job)].map(([id, m]) => [id, m.faults]).sort(), [['new', []], ['old', ['old fault']]])
 })
 
+test('a value is shown as a table only when it is one', () => {
+  assert.deepEqual(tableOf('Maker | Price\nSharma | 42,000'), [['Maker', 'Price'], ['Sharma', '42,000']])
+  for (const v of ['42,000', 'a | b', 'Maker | Price\nSharma', 'one\ntwo', '']) assert.equal(tableOf(v), null, v)
+})
 test('money is never shown without the calls whose price nobody entered', () => {
   assert.equal(costOf({ rupees: 12.5, noPrice: 0 }), '₹12.50')
   assert.equal(costOf({ rupees: 12.5, noPrice: 1 }), '₹12.50 and 1 call without a price')
@@ -141,6 +149,12 @@ test('a reason of the program never stands on a card as a code', () => {
   assert.equal(cardWhy('Tried 3 times. The last time: closed-for-you'), 'Tried 3 times. The last time: an admin has closed this for you.')
   assert.equal(cardWhy('Tried 3 times. The last time: no-such-thing'), 'Tried 3 times. The last time: something went wrong.')
   assert.equal(cardWhy('The price is missing: ask the well-known maker'), 'The price is missing: ask the well-known maker')
+})
+test('a refusal is always a sentence, also one that nobody wrote words for yet', () => {
+  assert.equal(explain('some-new-code'), 'That did not work. Nothing was changed.')
+  assert.equal(explain('no-such-computer'), 'This computer is no longer joined.')
+  assert.equal(explain('values-missing: Client · Date').endsWith(': Client · Date'), true)
+  assert.equal(explain('The file is too big.'), 'The file is too big.')
 })
 test('parts of big work wait for the one above unless they may begin at once', () => {
   const r = (key: number, title: string, after: boolean) => ({ key, title, task: ` do ${title} `, after })

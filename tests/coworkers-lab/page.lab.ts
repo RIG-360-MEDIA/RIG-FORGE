@@ -164,7 +164,7 @@ async function begin(page: Page, goal: string) {
 test('from the page to a sent form: ask, see everything, add a device, say yes, sent once', { skip, timeout: 240_000 }, async () => {
   const { page } = await signIn('asha')
   await page.goto(`${ORIGIN}/dashboard/coworkers`, { timeout: 120_000 })
-  await page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
+  await page.getByRole('button', { name: /^AI model/ }).first().waitFor()
   await shot(page, '1-start')
   await begin(page, 'Submit the permit form')
   const card = page.getByRole('region', { name: 'Needs your OK' })

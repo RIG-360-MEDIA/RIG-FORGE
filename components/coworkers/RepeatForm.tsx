@@ -12,7 +12,7 @@ import { api, type Choices, TOO_LONG } from './api'
 import css from './coworkers.module.css'
 import { nextTimes } from './lastRun'
 import ModelPick from './ModelPick'
-import { extrasOf, MISSING, ofExtras, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft } from './repeatDraft'
+import { extrasOf, MISSING, ofExtras, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft, withChange } from './repeatDraft'
 import { HAPPENS, MODES } from './repeatWords'
 
 /** As much as a job may be told in one go. */
@@ -80,7 +80,7 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
   const [told, setTold] = useState<Pick<FormDraft, 'timeChoices' | 'tooOften'>>({ timeChoices: [], tooOften: false })
   const [hold, setHold] = useState(false)
   const next = useNext(d)
-  const set = (more: Partial<Draft>, answers?: FormDraft['missing'][number]) => { if (answers) setMissing((m) => m.filter((x) => x !== answers && x !== 'when')); onChange({ ...d, ...more }) }
+  const set = (more: Partial<Draft>, answers?: FormDraft['missing'][number]) => { if (answers) setMissing((m) => m.filter((x) => x !== answers && x !== 'when')); onChange(withChange(d, more)) }
   const extra = d.mode !== '' || d.doneWhen !== '' || d.endsOn !== '' || d.times !== '' || d.quietFrom !== ''
   const long = d.goal.trim().length > MOST
   return (

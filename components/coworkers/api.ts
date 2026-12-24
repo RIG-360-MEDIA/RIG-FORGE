@@ -174,9 +174,9 @@ const WORDS: Record<string, string> = {
   unreachable: 'Forge could not be reached. Check your connection.',
 }
 /** "values-missing: A · B" names the words that are meant. */
-const explain = (why: string): string => {
+export const explain = (why: string): string => {
   const [code, more] = why.split(/: ([^]*)/) as [string, string?]
-  return WORDS[why] ?? (more && WORDS[code] ? `${WORDS[code]!.replace(/\.$/, '')}: ${more}` : why)
+  return WORDS[why] ?? (more && WORDS[code] ? `${WORDS[code]!.replace(/\.$/, '')}: ${more}` : /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(why) ? 'That did not work. Nothing was changed.' : why)
 }
 
 interface JsonPasskeys {

@@ -49,7 +49,7 @@ test('the first visit: each step ticks when it is done, the safe job fills the b
   await his.getByRole('button', { name: 'Not now' }).click()
   await his.waitFor({ state: 'detached' })
   await ravi.page.reload()
-  await ravi.page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
+  await ravi.page.getByRole('button', { name: /^AI model/ }).first().waitFor()
   assert.equal(await his.count(), 0, 'it stays away')
   assert.deepEqual(app.problems, [])
 })

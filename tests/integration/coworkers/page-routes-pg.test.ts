@@ -133,6 +133,14 @@ test('what belongs to a job is not there for anybody else, and looks the same as
   await r.no(r.post('zoya', 'awaited', { stop: 'none' }), 404)
 })
 
+test('a helper shows what it was told later and the values it gave back, and never what the person said', { skip }, async () => {
+  const { id } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Compare two doors', coworkerId: 'w01' }))
+  await r.t.q(`INSERT INTO "CoworkerJob" SELECT (jsonb_populate_record(j, jsonb_build_object('id', 'helper-1', 'parentJobId', j."id", 'coworkerId', 'w03', 'goal', 'Find the price', 'fields', '{"Price":"42,000","Open":""}'::jsonb))).* FROM "CoworkerJob" j WHERE j."id" = $1`, id)
+  for (const [n, role, text] of [['m1', 'asks', 'Only makers in Pune'], ['m2', 'person', 'Hurry up'], ['m3', 'asks', 'And with the frame']] as const) await r.t.q(`INSERT INTO "CoworkerMessage" ("id","organizationId","jobId","role","text","createdAt") VALUES ($1,'firm-a','helper-1',$2,$3,now())`, n, role, text)
+  const { team } = await r.ok<{ team: Array<{ told: Array<{ words: string }>; values: unknown }> }>(r.get('asha', `jobs/${id}`))
+  assert.deepEqual([team[0]!.told.map((m) => m.words), team[0]!.values], [['Only makers in Pune', 'And with the frame'], [{ name: 'Price', value: '42,000' }]])
+})
+
 test('none of these answers without a login or from another website', { skip }, async () => {
   for (const at of ['own-rules', 'firm-checks', 'rights', 'costs', 'mail-notes', 'voice/words', 'voice/recordings', 'awaited', 'computers']) await r.no(r.get(null, at), 401)
   for (const [at, body] of [['own-rules', { what: 'end', id: 'x' }], ['firm-checks', { what: 'end', id: 'x' }], ['rights', { what: 'open', id: 'x' }], ['mail-notes', { mode: 'whole' }], ['voice/words', { drop: 'x' }], ['computers/rename', { id: 'x', name: 'y' }]] as const) {

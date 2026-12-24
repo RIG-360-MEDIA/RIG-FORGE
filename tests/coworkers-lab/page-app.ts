@@ -67,7 +67,7 @@ export class PageApp {
   private readonly touched = ['tsconfig.json', 'next-env.d.ts'].map((f) => [f, readFileSync(f)] as const)
   private readonly holds = new Map<string, { done: Promise<void>; open: () => void }>()
 
-  constructor(private readonly port: number, private readonly dist: string) { this.origin = `http://localhost:${port}` }
+  constructor(private readonly port: number, private readonly dist: string, private readonly settings: Readonly<Record<string, string>> = {}) { this.origin = `http://localhost:${port}` }
 
   /** The pretend model waits at `held(name)` until the test lets it go on, so a moment can be looked at. */
   hold(name: string): void { let open = (): void => {}; const done = new Promise<void>((r) => { open = r }); this.holds.set(name, { done, open }) }
@@ -133,7 +133,7 @@ export class PageApp {
     this.app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(this.port)], {
       // A group of its own on Linux, so its helpers can be stopped with it.
       detached: process.platform !== 'win32',
-      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64') },
+      env: { ...process.env, NEXT_DIST_DIR: this.dist, DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEY: randomBytes(32).toString('hex'), COWORKERS_ORG_IDS: 'firm-a,firm-b', COWORKERS_SITE_ID: 'localhost', COWORKERS_ORIGINS: this.origin, COWORKERS_COMMAND_PUBLIC_KEY: generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), ...this.settings },
     })
     this.app.stdout?.on('data', (d) => (this.log += d))
     this.app.stderr?.on('data', (d) => (this.log += d))
@@ -194,7 +194,7 @@ export class PageApp {
 
   async open(page: Page): Promise<void> {
     await page.goto(`${this.origin}/dashboard/coworkers`, { timeout: 120_000 })
-    await page.getByRole('option', { name: /Qwen/ }).waitFor({ state: 'attached' })
+    await page.getByRole('button', { name: /^AI model/ }).first().waitFor()
   }
   async begin(page: Page, goal: string, mate?: string): Promise<void> {
     await this.open(page)
