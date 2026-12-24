@@ -35,6 +35,22 @@ test('built: a job from the page to its answer, and "Make a task" makes one real
   assert.deepEqual(await app.t.q(`SELECT "title","projectId","organizationId" AS "org" FROM "Task"`), [{ title: 'Send Meera the door list', projectId: 'lake', org: 'firm-a' }])
 })
 
+test('built: a yes sends the email once, a no sends nothing, and the answer comes', { skip, timeout: 400_000 }, async () => {
+  const letter = (text: string) => ({ to: ['meera@build.example'], cc: [], subject: 'Slab thickness', text, files: [] })
+  app.play = ({ turn }) => (turn < 2 ? { use: [['mail.send', letter(turn === 0 ? 'Please send the slab thickness by Friday.' : 'One more question.')]] } : 'One went out.')
+  const { page } = await app.signIn('asha')
+  await app.begin(page, 'Ask meera@build.example for the slab thickness', 'Email and calendar')
+  const card = page.getByRole('region', { name: 'Needs your OK' })
+  await card.getByText('Please send the slab thickness by Friday.').waitFor()
+  assert.equal(app.sent.length, 0, 'nothing before the yes')
+  await card.getByRole('button', { name: 'Add this device' }).click()
+  await card.getByRole('button', { name: 'Send it' }).click()
+  await card.getByText('One more question.').waitFor()
+  await card.getByRole('button', { name: "Don't", exact: true }).click()
+  await page.getByLabel('Conversation').getByText('One went out.').waitFor()
+  assert.deepEqual(app.sent.map((s) => (s.args as { text: string }).text), ['Please send the slab thickness by Friday.'])
+})
+
 test('built: no text in the whole build lost a backslash on the way', { skip }, () => {
   // A doubled backslash and a letter must not come out as one backslash and the sign that letter stands for.
   const odd: string[] = []
