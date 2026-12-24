@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,6 +18,7 @@ from .scan import CellCheck, ScanPage, join, read_scans
 
 READER, READER_VERSION = "forge-pages", "3"
 WINDOW = 12  # pages given to the layout reader at once
+PAUSE = 20.0  # seconds before a window is tried again on a card that had no room
 HEADING_ONLY = 700  # typed letters; with a large picture on the page, fewer than this are only its heading or footer
 PICTURE = 0.25  # share of the page a picture must cover to hold the text itself
 HOW = {triage.KEEP: "text", triage.CONVERT: "font_fixed", triage.OCR: "scan_read"}
@@ -163,12 +166,33 @@ def _home(box: tuple, drawn: tuple[float, float], real: tuple[float, float], tur
     return (min(x0, x1), low, max(x0, x1), high) if box[1] <= box[3] else (min(x0, x1), high, max(x0, x1), low)
 
 
+def _give_back() -> None:
+    """The layout reader keeps every byte of the graphics card it ever touched. Others work there too, and a full card makes all of them crawl."""
+    if os.environ.get("FORGE_LAYOUT_DEVICE", "cpu") != "cpu":
+        import torch
+
+        torch.cuda.empty_cache()
+
+
+def _window(file: str, first: int, last: int, threads: int) -> object:
+    try:
+        return layout.convert_pdf_window(file, first, last, threads)
+    except Exception:  # on a shared card there may have been no room just now; a page must not lose its tables for that
+        if os.environ.get("FORGE_LAYOUT_DEVICE", "cpu") == "cpu":
+            raise
+        _give_back()
+        time.sleep(PAUSE)
+        return layout.convert_pdf_window(file, first, last, threads)
+    finally:
+        _give_back()
+
+
 def _laid_out(file: Path, wanted: list[int], plain: Callable[[int], str], cell_text: Callable | None, item_text: Callable | None,
               threads: int, problems: list[str]) -> list[Block]:
     blocks: list[Block] = []
     for run in pipeline._runs(wanted, WINDOW):
         try:
-            doc = layout.convert_pdf_window(str(file), run[0] + 1, run[-1] + 1, threads)
+            doc = _window(str(file), run[0] + 1, run[-1] + 1, threads)
             found = [block for block in layout.blocks_from_doc(doc, cell_text, item_text) if block.page - 1 in run]
         except Exception as problem:  # the pages keep their plain text, and the reason is kept with the reading
             problems.append(f"{file.name} pages {run[0] + 1}-{run[-1] + 1}: layout failed ({type(problem).__name__}), plain text used")
