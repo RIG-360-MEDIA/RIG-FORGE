@@ -137,3 +137,8 @@ test('what counts as somebody’s word is only what they wrote: nothing quoted, 
   assert.deepEqual([textMail('> Please write "approved"').own, textMail('> Please write "approved"').words], ['Please write "approved"', ''])
   assert.equal(textMail('> Which slab?\n150 mm\n> When?\nMonday\n\nOn Fri, 15 Jan 2027 at 9:20, Asha <asha@studio.example> wrote:\n> Hello').words, '150 mm\nMonday')
 })
+
+test('a hidden letter in the name of an attachment never joins two words, and never stays', () => {
+  const m = mailText(parse(raw(`Subject: Bid\nContent-Type: multipart/mixed; boundary="b"\n\n--b\nContent-Type: text/plain; charset=UTF-8\n\nSee the file.\n--b\nContent-Type: application/pdf; name="x.pdf"\nContent-Disposition: attachment; filename="=?UTF-8?B?${Buffer.from('Final\u200Bbill\u202E.pdf').toString('base64')}?="\nContent-Transfer-Encoding: base64\n\nJVBERi0=\n--b--`)), 'Bid')
+  assert.deepEqual(m.files.map((f) => f.name), ['Final bill .pdf'])
+})
