@@ -33,7 +33,7 @@ export function keeper(words, postal, autocomplete) {
       if (e.type === 'pointerdown' || (e.type === 'keydown' && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey)) globalThis.forgeByHand?.(e.type)
       return
     }
-    if (e.type === 'keydown') return
+    if (e.type === 'keydown' || x.key) return
     const path = e.composedPath()
     // A press on the button's own label or frame counts as on the button.
     if (x.el && (path.includes(x.el) || (path[0]?.contains?.(x.el) && path[0].closest?.('a,button,label,[role=button]')))) { if (e.type === 'click') f.heard = true; return }

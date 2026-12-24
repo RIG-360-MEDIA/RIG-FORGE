@@ -7,6 +7,7 @@ import { pickDate, sameDate } from './calendar.js'
 import { ACCEPTS_COOKIES, closeCookieBox, hideCookieFrames } from './cookies.js'
 import * as guard from './guard.js'
 import { newLines, partOf } from './excerpt.js'
+import { pressKey } from './keys.js'
 import { leave, takeOffered } from './open-tab.js'
 import { readSite, readTable, restOf } from './page-code.js'
 
@@ -204,10 +205,24 @@ export async function hereOn({ job, most, done }) {
   return look(s, most)
 }
 
-export async function lookSite({ job, page, from = 0, most, done }) {
+export async function lookSite({ job, page, from = 0, most, done, until }) {
   await handedBack(jobs.get(job), done)
+  if (until) return waitFor(await of(job), until, most)
   if (from > 0) return show(await of(job, page, true), from, most)
   return look(await of(job), most)
+}
+
+const LONGEST_WAIT_MS = 55_000
+/** Until some words stand on the page: a report that is still being made, a list that is still loading. */
+async function waitFor(s, words, most) {
+  const want = squash(words).toLowerCase()
+  let there = false
+  for (const end = Date.now() + LONGEST_WAIT_MS; !there && Date.now() < end;) {
+    await readAll(s).catch(() => {})
+    there = squash(s.text).toLowerCase().includes(want)
+    if (!there) await wait(1_000)
+  }
+  return look(s, most, { note: there ? undefined : 'These words did not come within a minute. This is the page now.' })
 }
 
 /** The numbered thing, when it is still what the coworker saw. */
@@ -291,7 +306,7 @@ async function after(s, item, tries, most) {
   // The numbers are new, so the button is looked up again by its name.
   const again = buttonAt(s, item.name, nth, isList(item))
   s.stopped = { name: item.name, nth, list: isList(item), request: { method: one.method, url: one.url, body: one.body } }
-  return { ...out, stopped: { list: isList(item), button: item.name, n: again?.n ?? null, method: one.method, to: one.url.split(/[?#]/)[0], changes: changes(one) } }
+  return { ...out, stopped: { list: item.type === 'choice', button: item.name, n: again?.n ?? null, method: one.method, to: one.url.split(/[?#]/)[0], changes: changes(one) } }
 }
 
 function keepFiles(s, files) {
@@ -383,8 +398,39 @@ export async function searchOn({ job, page, values, n, name, most }) {
   if (guard.status(s.tab).state === 'sealed') throw stop('typed-text-waiting')
   const item = itemOf(s, n, name)
   guard.takeNews(s.tab)
+  if (item.kind === 'field' && (item.secret || !/^(text|search)$/.test(item.type))) throw stop('this-is-a-field')
   await fill(s, values, true)
-  return after(s, item, await pressIt(s, item, 1_000), most)
+  // Many sites have no button for it: Enter in the field starts the search.
+  if (item.kind !== 'field') return after(s, item, await pressIt(s, item, 1_000), most)
+  await pressKey(s.tab, 'Enter', item)
+  return after(s, item, [], most)
+}
+
+/** Esc, for a box that lies over the page. */
+export async function escapeOn({ job, page, most }) {
+  const s = await of(job, page)
+  guard.takeNews(s.tab)
+  await pressKey(s.tab, 'Escape')
+  return after(s, { name: 'Esc', kind: 'button' }, [], most)
+}
+
+/** Some lists have no "next": they load more when one scrolls down. */
+async function scrolledOn(s, most) {
+  const before = s.text
+  await guard.lookIn(s.tab, (await guard.framesOf(s.tab))[0], `(() => { const boxes = [...document.querySelectorAll('*')].filter((e) => e.clientHeight > 150 && e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)); for (const b of [document.scrollingElement, ...boxes]) if (b) b.scrollTop = b.scrollHeight })()`)
+  for (let i = 0; i < 8; i++) {
+    await wait(500)
+    await rest(s.tab)
+    await readAll(s)
+    if (s.text.length > before.length + 20) break
+  }
+  s.page = pageName()
+  s.stopped = null
+  if (s.text.length <= before.length + 20) return { last: true, page: s.page }
+  // From where it differs, a line earlier: what was read before is not told again.
+  let i = 0
+  while (i < before.length && before[i] === s.text[i]) i++
+  return { ...show(s, Math.max(0, s.text.lastIndexOf('\n', i)), most), ...news(s), moved: true, note: 'More of the list was loaded. This is the new part.' }
 }
 
 /** Short entries without a letter could carry a secret out, digit by digit. A year is a year. */
@@ -516,7 +562,8 @@ export async function nextOn({ job, page, most }) {
     if (n !== null) { hit = s.items.get(n); break }
   }
   hit ??= all.find((i) => NEXT.test(squash(i.name).replace(/\s*\(\d+\)$/, '').replace(/^[^\p{L}\d>›»→]+|[^\p{L}\d>›»→]+$/gu, '')))
-  if (!hit || hit.off) return { last: true, page: s.page }
+  if (!hit) return scrolledOn(s, most)
+  if (hit.off) return { last: true, page: s.page }
   guard.takeNews(s.tab)
   const before = s.text
   const out = await after(s, hit, await pressIt(s, hit, 600), most)

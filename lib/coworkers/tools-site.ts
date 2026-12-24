@@ -72,10 +72,10 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         },
       }),
       look: defineAction({
-        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, from: z.number().int().min(0).max(1_000_000).optional().describe('Read on from here: the number "next", or the number before a heading') }),
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, from: z.number().int().min(0).max(1_000_000).optional().describe('Read on from here: the number "next", or the number before a heading'), wait_for: z.string().min(2).max(100).optional().describe('Wait up to a minute until these words stand on the page') }),
         describe: 'Look at the open page again, or read its next part. After the person used the browser, always look first.',
-        summary: (a) => `Look at the page${a.from ? ` from ${a.from}` : ' again'}`,
-        run: async (a, ctx) => see.go(ctx, whereOf(a.page), 'site.look', { ...(a.from ? { page: inside(a.page), from: a.from } : {}), ...(await see.back(ctx)) }),
+        summary: (a) => a.wait_for ? `Wait until the page says "${a.wait_for}"` : `Look at the page${a.from ? ` from ${a.from}` : ' again'}`,
+        run: async (a, ctx) => see.go(ctx, whereOf(a.page), 'site.look', { ...(a.wait_for ? { until: a.wait_for } : a.from ? { page: inside(a.page), from: a.from } : {}), ...(await see.back(ctx)) }),
       }),
       press: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, n, name }),
@@ -102,7 +102,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
       }),
       search: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page, values, n, name }),
-        describe: 'Search on this site: puts words into the search fields and presses the search button. For looking things up only.',
+        describe: 'Search on this site: puts words into the search fields and presses the search button. Without a button, give the number and name of the search field: then Enter is pressed. For looking things up only.',
         summary: (a) => `Search the site for ${Object.values(a.values).map((v) => `"${v}"`).join(', ')}`.slice(0, 400),
         refuse: (a) => controlRefusal({ text: a.name }) ?? (Object.keys(a.values).some(isSecret) ? 'N02' : null),
         outgoing: (a) => Object.values(a.values).map((value) => ({ kind: 'search-words' as const, value })),
@@ -117,8 +117,12 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.choose', { page: inside(a.page), field: a.field, value: a.entry }),
       }),
       next: defineAction({
-        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Go to the next page of a list. Says so when it was the last one.', summary: () => 'Go to the next page',
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Go to the next page of a list, or load more of one that grows on scrolling. Says so when it was the last one.', summary: () => 'Go to the next page',
         run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.next', { page: inside(a.page) }),
+      }),
+      escape: defineAction({
+        returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Close a box that lies over the page, like the Esc key.', summary: () => 'Close the box over the page',
+        run: (a, ctx) => see.go(ctx, whereOf(a.page), 'site.escape', { page: inside(a.page) }),
       }),
       back: defineAction({
         returns: PAGE_GIVES, risk: 'R', args: z.strictObject({ page }), describe: 'Go back one page. What was typed and not sent is lost.', summary: () => 'Go back one page',
