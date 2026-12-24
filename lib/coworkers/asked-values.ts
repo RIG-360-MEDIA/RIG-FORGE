@@ -44,7 +44,8 @@ function realDay(iso: string): boolean {
   const [, y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) ?? []
   if (!y) return false
   const at = new Date(Date.UTC(+y, +m! - 1, +d!))
-  return at.getUTCMonth() === +m! - 1 && at.getUTCDate() === +d!
+  // A day that does not exist rolls over into the next month, so it comes back as another day.
+  return at.getUTCDate() === +d!
 }
 
 const holds: Readonly<Record<ValueKind, (v: string) => boolean>> = {
