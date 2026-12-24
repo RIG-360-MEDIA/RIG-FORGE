@@ -97,6 +97,39 @@ def _any(key: str, values: Sequence[object]) -> m.FieldCondition:
     return m.FieldCondition(key=key, match=m.MatchAny(any=list(values)))
 
 
+# A paper with one of these in its title is made for one kind of project. Each stands for the words by which a question asks for it.
+SCHEMES: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = tuple((re.compile(title, re.I), re.compile(asked, re.I)) for title, asked in (
+    (r"transit.oriented|\btod\b", r"transit|\btod\b|metro|station|corridor|influence zone"),
+    (r"affordable|slum|\bews\b|economically weaker|pradhan mantri|\bpmay\b", r"affordable|slum|\bews\b|\blig\b|weaker|low.income|pradhan mantri|\bpmay\b|awas"),
+    (r"township", r"township"),
+    (r"cinema|multiplex", r"cinema|multiplex|theat(?:re|er)|film"),
+    (r"farm.?house", r"farm"),
+    (r"touris[mt]|resort|home.?stay", r"touris[mt]|resort|hotel|home.?stay|camp"),
+    (r"information technology|\bi\.?t\.? (?:park|policy|sector)|electronics|data cent(?:re|er)", r"\bIT\b|information technology|software|electronics|data cent(?:re|er)"),
+    (r"compounding|regulari[sz]ation|unauthori[sz]ed|deviations?", r"compound|regulari[sz]|unauthori[sz]ed|illegal|deviat|without (?:permission|approval|sanction)|violat"),
+    (r"high.?rise|multi.?stor", r"high.?rise|multi.?stor|tower|apartment|\b(?:1[5-9]|[2-9]\d|\d{3}) ?m(?:et(?:er|re)s?)?\b|height"),
+    (r"land pooling|town planning scheme", r"pooling|scheme"),
+    (r"telecom|mobile tower|communication tower", r"telecom|mobile|tower|antenna"),
+    (r"advertis|hoarding|signage", r"advertis|hoarding|sign"),
+))
+LEFT_IN = 2  # so many of them stay among the first passages all the same: the title may say less than the paper holds
+
+
+def general_first(pool: Sequence[Hit], asked: str, how_many: int) -> list[Hit]:
+    """The rules for everybody stand before those of a scheme that the question does not speak of. Nothing is thrown away."""
+    def of_a_scheme(hit: Hit) -> bool:
+        kinds = [words for title, words in SCHEMES if title.search(hit.paper)]
+        return bool(kinds) and not any(words.search(asked) for words in kinds)
+
+    schemes = [hit for hit in pool if of_a_scheme(hit)]
+    if not schemes or len(schemes) == len(pool):
+        return list(pool)
+    aside = {hit.piece for hit in schemes}
+    general = [hit for hit in pool if hit.piece not in aside]
+    seats = max(how_many - LEFT_IN, 1)
+    return [*general[:seats], *schemes[:LEFT_IN], *general[seats:], *schemes[LEFT_IN:]]
+
+
 def filter_for(path: Sequence[int], place: int, day: date, today: date, *, strict: bool = False, only: int | None = None) -> m.Filter:
     """only: rules of this one place. strict: nothing that counts only in a town inside the asked place."""
     inside = [] if strict else [m.FieldCondition(key="places", match=m.MatchValue(value=place))]
@@ -125,6 +158,7 @@ class Finder:
             ids = join_lists(ids, self._search(other, limits), keep_first=ask.how_many, at_most=OPEN_AT_MOST)
         opened = self.open(seal, ids[:OPEN_AT_MOST], ask, day)
         pool = once([opened[i] for i in ids if i in opened and not garbled(opened[i].body)])
+        pool = general_first(pool, " ".join([ask.question, *ask.also]), ask.how_many)
         chosen = self._choose(ask, pool)
         for level in path:  # a town's own papers never push out the rules of its state, nor the other way round
             chosen += self._more_of(level, seal, ask, chosen, pool, filter_for(path, ask.place, day, today, only=level), day)
