@@ -16,6 +16,7 @@ import { appendRecord } from './record'
 import { nextWithin } from './standing'
 import { hasBell } from './take-away'
 import { FINISHED } from './wake'
+import { mondayOf } from './week-round'
 import { anyRuleSchema, lookSchema, nextLook } from './when'
 
 export interface RestoreConfig {
@@ -139,6 +140,8 @@ export class Restorer {
     // The same for emails that start jobs: only those from now on. And an answer to an older note must not go into its job a second time.
     await q(`UPDATE "CoworkerMailStart" SET "since" = GREATEST("since", $2::timestamptz) WHERE "organizationId" = $1`, org, at)
     await q(`DELETE FROM "CoworkerMailNote" WHERE "organizationId" = $1`, org)
+    // What was still open in the copy may be settled long ago: the next look round is next week.
+    await q(`UPDATE "CoworkerWeekRound" SET "week" = $2 WHERE "organizationId" = $1`, org, mondayOf(now))
     return null
   }
 

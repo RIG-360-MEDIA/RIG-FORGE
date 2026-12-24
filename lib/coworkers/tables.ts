@@ -96,6 +96,7 @@ export const TABLES: Readonly<Record<string, TableRule>> = {
   CoworkerMailSeen: { person: 'gone', talk: 'stays', files: PRIVATE },
   CoworkerMailStart: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerMailLook: { person: 'gone', talk: 'none', files: INSIDE },
+  CoworkerWeekRound: { person: 'gone', talk: 'none', files: PRIVATE },
   CoworkerBoard: { person: 'gone', talk: 'none', files: 'rows' },
   // What coworkers know.
   CoworkerNote: { person: 'step', talk: 'stays', files: 'rows', only: `"scope" <> 'me'` },

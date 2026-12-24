@@ -103,6 +103,7 @@ const CAN: Readonly<Record<string, readonly string[]>> = {
   'see what a coworker will take up again': ['again#openAgain', 'again#dropAgain'],
   'let a talk go on when a file, an answer or an email comes': ['wake-when#wakeWhen'],
   'see which answers are late and have a reminder written': ['reply-watch#awaited', 'reply-watch#stopWaiting', 'nudge#writeNudge'],
+  'see what is still open this week, and switch that off': ['week-round#weekView', 'week-round#turnWeek'],
   'have read a result': ['standing-set#markSeen'],
   'see the versions of a skill and put one back': ['skill-book#versionsOf', 'skill-book#putBack'],
   'see how skills go, keep one, put one away': ['skill-book#skillShelf', 'skill-book#pinSkill', 'skill-book#setState'],
