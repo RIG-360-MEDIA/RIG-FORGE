@@ -103,8 +103,11 @@ export const Opening = ({ error }: { error: string | null }) => (error ? <Proble
 export const Row = ({ name, says, children }: { name: ReactNode; says?: ReactNode; children?: ReactNode }) => (
   <li className={css.line}><span className="min-w-[12rem] flex-1"><span className="block font-medium [overflow-wrap:anywhere]">{name}</span>{says && <span className="block text-[13px] text-[color:var(--soft)] [overflow-wrap:anywhere]">{says}</span>}</span>{children}</li>
 )
-export function Fold({ name, open, children }: { name: string; open?: boolean; children: ReactNode }) {
-  return <details className="mt-6" open={open}><summary className={css.fold}><ChevronRight size={16} aria-hidden="true" />{name}</summary><div className="mt-3">{children}</div></details>
+export function Fold({ name, open = false, children }: { name: string; open?: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(open)
+  // It opens by itself when something begins in there, and never closes under someone's hands.
+  useEffect(() => { if (open) setShown(true) }, [open])
+  return <details className="mt-6" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}><summary className={css.fold}><ChevronRight size={16} aria-hidden="true" />{name}</summary><div className="mt-3">{children}</div></details>
 }
 interface PickProps { label: string; value: string; first: string | null; from: ReadonlyArray<{ id: string; name: string }>; onPick: (id: string) => void }
 export const Pick = ({ label, value, first, from, onPick }: PickProps) => (

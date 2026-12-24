@@ -164,6 +164,8 @@ test('telling RIG: what stands on the screen is what is sent, and the answer com
 })
 
 test('RIG’s view: every firm in numbers, no word of a firm; a look at one job only when its admin allows it', { skip, timeout: 300_000 }, async () => {
+  // What Asha sent a moment ago with her own question in it is there for RIG to read. This is about what nobody sent.
+  await app.w.q(`DELETE FROM "CoworkerProblem"`)
   const id = await app.w.fill(asha, SECRET, { CoworkerRigAccess: { at: app.w.at(3), until: app.w.at(2), endedAt: null, byUserId: 'boss' }, CoworkerProblem: { status: 'closed', sent: { job: 'x' }, reply: null } })
   await app.w.fill(omar, SECRET, { CoworkerRigAccess: { at: app.w.at(3), until: app.w.at(2), endedAt: null, byUserId: 'zoya' }, CoworkerProblem: { status: 'closed', sent: { job: 'x' }, reply: null } })
   const rig = await app.open('rigo', '?part=rig')

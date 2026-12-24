@@ -18,6 +18,8 @@ import { hardToRead } from './readable'
 const FIRMS = [['firm-a', 'Asha & Sons'], ['firm-b', 'Zoya Builders'], ['firm-r', 'Rigo Works']] as const
 const PEOPLE = [['boss', 'firm-a', 'ADMIN'], ['asha', 'firm-a', 'EMPLOYEE'], ['ravi', 'firm-a', 'EMPLOYEE'], ['meera', 'firm-a', 'EMPLOYEE'], ['zoya', 'firm-b', 'ADMIN'], ['omar', 'firm-b', 'EMPLOYEE'], ['rigo', 'firm-r', 'ADMIN']] as const
 
+type DeviceKey = { credentialId: string; isResidentCredential: boolean; privateKey: string; signCount: number; rpId?: string; userHandle?: string }
+
 export class AdminApp {
   w!: AdminWorld
   browser!: Browser
@@ -26,6 +28,7 @@ export class AdminApp {
   readonly faint: string[] = []
   readonly origin: string
   private log = ''
+  private readonly devices = new Map<string, Map<string, DeviceKey>>()
   private app: ChildProcess | null = null
   private house: House | null = null
   private working: Promise<unknown> = Promise.resolve()
@@ -66,7 +69,7 @@ export class AdminApp {
   async afterEach(error: unknown): Promise<void> {
     if (error && this.shots) {
       for (const [i, p] of this.browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: path.join(this.shots, `failed-${i}.png`), fullPage: true }).catch(() => {})
-      writeFileSync(path.join(this.shots, 'failed.txt'), `${JSON.stringify(this.problems, null, 1)}\n${this.log.slice(-6000)}`)
+      writeFileSync(path.join(this.shots, 'failed.txt'), `${JSON.stringify(this.problems, null, 1)}\n${this.log.split('\n').filter((l) => !/prisma:query|^ {2,}(?:FROM|WHERE|SELECT|JOIN|AND|LEFT)/.test(l)).join('\n').slice(-12000)}`)
     }
     await Promise.all(this.browser.contexts().map((c) => c.close()))
   }
@@ -90,7 +93,12 @@ export class AdminApp {
     const page = await ctx.newPage()
     const cdp = await ctx.newCDPSession(page)
     await cdp.send('WebAuthn.enable')
-    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+    // The same person has the same device in every window.
+    const mine = this.devices.get(id) ?? new Map<string, DeviceKey>()
+    this.devices.set(id, mine)
+    for (const credential of mine.values()) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential })
+    for (const e of ['WebAuthn.credentialAdded', 'WebAuthn.credentialAsserted'] as const) cdp.on(e, ({ credential }: { credential: DeviceKey }) => { mine.set(credential.credentialId, credential) })
     const res = await ctx.request.post(`${this.origin}/api/auth/login`, { data: { email: `${id}@forge.test`, password: this.password }, headers: { origin: this.origin } })
     assert.equal(res.status(), 200, await res.text())
     page.on('pageerror', (e) => this.problems.push(`page: ${String(e)}`))
