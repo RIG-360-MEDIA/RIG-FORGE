@@ -51,6 +51,10 @@ export const allEnded = (j: string, done: string): string => `NOT EXISTS (WITH R
 const ANY_WORD = (text: string): string => `EXISTS (SELECT 1 FROM (SELECT lower(${text}) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)`
 
 /** What the note says and which jobs hold it. Reads only. `had`: what was found a moment ago in the same step. The pages somebody read are many, and are not searched twice for the same words. */
+/** Jobs that were only told the name of a note of the project or the firm: "there are also notes on …". $3 the name. */
+const saysName = (text: string): string => `(strpos(${text} || E'\\n', E'\\n- ' || $3::text || E'\\n') > 0 OR strpos(${text}, 'among them: ' || $3::text) > 0 OR strpos(${text}, '; ' || $3::text) > 0)`
+const NAMED_IN = `SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND ${saysName('"remembered"')} UNION SELECT "jobId" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "extra" IS NOT NULL AND ${saysName('"extra"')}`
+
 async function look(q: Query, n: NoteDb, versions: readonly NoteDb[], had: Read | null = null): Promise<Read> {
   const texts = [...versions.map((v) => v.text), ...versions.flatMap((v) => (v.quote ? [v.quote] : []))]
   const names = await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 UNION SELECT "name" FROM "Project" WHERE "organizationId" = $1`, n.organizationId)
@@ -58,7 +62,7 @@ async function look(q: Query, n: NoteDb, versions: readonly NoteDb[], had: Read 
   const marks = marksOf(n.topic, texts, known)
   const ids = versions.map((v) => v.id)
   const from = await q<{ id: string }>(
-    `SELECT "jobId" AS id FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[]) UNION SELECT "jobId" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "jobId" IS NOT NULL`, n.organizationId, ids)
+    `SELECT "jobId" AS id FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[]) UNION SELECT "jobId" FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[]) AND "jobId" IS NOT NULL${n.scope === 'me' ? '' : ` UNION ${NAMED_IN}`}`, n.organizationId, ids, ...(n.scope === 'me' ? [] : [n.topic]))
   const linked = (await q<{ id: string }>(`${FAMILY} SELECT "id" FROM tree`, n.organizationId, from.map((f) => f.id))).map((r) => r.id)
   const all = [n.topic, ...texts].join('\n')
   const said = subjectOf(all).filter((w) => !known.has(wordMark(w)))
