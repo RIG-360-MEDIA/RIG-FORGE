@@ -25,7 +25,7 @@ async function found(sentences: readonly string[], say: (line: string) => void):
   const parts = Array.from({ length: Math.ceil(list.length / TEN) }, (_, i) => list.slice(i * TEN, (i + 1) * TEN))
   const picked = await Promise.all(parts.map(async (some) => {
     const ask = promiseAsk(some)
-    const r = await model.call(row as never, { ...ask, tools: [], maxOutput: ask.maxOutput + thinkingRoom(model.settings, ask.think) } as never, AbortSignal.timeout(5 * 60_000))
+    const r = await model.call(row as never, { ...ask, tools: [], maxOutput: ask.maxOutput + thinkingRoom(model.settings, ask.think ?? 'light') } as never, AbortSignal.timeout(5 * 60_000))
     const numbers = pickedIn(r.text, some.length)
     if (numbers === null) say(`an answer that is no list: ${r.text.slice(0, 200)}`)
     return (numbers ?? []).map((n) => some[n - 1]!.quote)
