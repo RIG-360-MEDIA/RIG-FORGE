@@ -11,6 +11,7 @@ export type HandsEvent =
   | { kind: 'key'; type: 'down' | 'up'; key: string; code?: string; number?: number; text?: string; modifiers?: number }
   | { kind: 'text'; text: string }
   | { kind: 'answer'; yes: boolean; text?: string }
+  | { kind: 'file'; cancel: true }
 
 interface Held { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
 export const modifiersOf = (e: Held): number => (e.altKey ? 1 : 0) + (e.ctrlKey ? 2 : 0) + (e.metaKey ? 4 : 0) + (e.shiftKey ? 8 : 0)

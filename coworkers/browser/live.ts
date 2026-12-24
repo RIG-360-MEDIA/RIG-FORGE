@@ -17,7 +17,7 @@ const LINE_MS = 15_000
 const SAY_MS = 2 * 60_000
 const MOST_LINES = 6
 
-export interface Picture { open: boolean; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; /** The person asked for the wheel and does not have it yet, and why. */ passing?: 'waiting' | 'typed-text-waiting' | null }
+export interface Picture { open: boolean; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; /** The page waits for a file of the person. */ wantsFile?: { many: boolean }; /** Files the site gave while the person drives: they go into the job. */ got?: Array<{ name: string; kept: boolean }>; /** The person asked for the wheel and does not have it yet, and why. */ passing?: 'waiting' | 'typed-text-waiting' | null }
 interface Line { who: Who; mode: LiveMode; asked: number }
 export class LiveError extends Error { constructor(readonly why: string) { super(why) } }
 

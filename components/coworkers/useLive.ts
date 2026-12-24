@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from './api'
 
 const AGAIN_MS = 10_000
-export interface Live { open: boolean; no: number; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; passing?: 'waiting' | 'typed-text-waiting' | null }
+export interface Live { open: boolean; no: number; picture?: string; title?: string; address?: string; hands?: 'person' | 'coworker'; asks?: { type: string; text: string } | null; passing?: 'waiting' | 'typed-text-waiting' | null; closesInSeconds?: number; wantsFile?: { many: boolean }; got?: Array<{ name: string; kept: boolean }> }
 interface Line { line: string; everyMs: number }
 /** `none`: this installation has no browser of its own, so nothing is shown at all. */
 export type BrowserState = 'unknown' | 'none' | 'away' | 'closed' | 'open'

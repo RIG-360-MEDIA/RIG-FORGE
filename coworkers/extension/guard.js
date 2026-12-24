@@ -432,7 +432,7 @@ export async function back(tabId) {
 
 async function onPaused(at, p) {
   const { tabId } = at
-  const t = tabs.get(tabId)
+  const t = tabs.get(tabId) ?? [...tabs.values()].find((x) => x.state === 'hands' && x.kids?.includes(tabId))
   const main = t && !at.sessionId && p.resourceType === 'Document' && !p.request.url.startsWith(DEAD_END) && p.frameId === t.mainFrame
   if (main && !t.gaveUp && (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined)) t.answer = answerIn(p, t.answer, filtered)
   // From here until the site answers, no new page has come.

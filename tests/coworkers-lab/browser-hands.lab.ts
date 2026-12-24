@@ -22,7 +22,7 @@ const open: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const c of open.splice(0)) await c().catch(() => {}) })
 
 interface Shown { page: string; text: string; address: string }
-interface Pic { closesInSeconds?: number; open: boolean; no: number; passing?: string | null; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
+interface Pic { closesInSeconds?: number; wantsFile?: { many: boolean }; got?: Array<{ name: string; kept: boolean }>; open: boolean; no: number; passing?: string | null; picture?: string; hands?: string; asks?: { type: string; text: string } | null; address?: string }
 const at = (path: string): string => `http://tender.localhost:${portal.port}${path}`
 const why = (e: unknown): string => (e as { why?: string }).why ?? String(e)
 const refusal = async (p: Promise<unknown>): Promise<string> => p.then(() => 'went through', why)
@@ -272,6 +272,32 @@ test('a page that waits for the person to sign in is still there an hour later; 
   await j.open('/login')
   await later(121)
   assert.equal(await there(), false)
+})
+
+test('while the person drives: a file from their own computer goes into the box they press, and a file the site gives is kept for the job', { timeout: 120_000 }, async () => {
+  portal.setPage('/upload', '<form method=post action="/save?via=files" enctype="multipart/form-data"><label>Receipt <input type=file name=receipt id=receipt></label><button>Hand in</button></form><p id=now></p><a href="/file/T-100.pdf" id=here>Papers</a> <a href="/file/T-100.pdf" target=_blank id=apart>Papers in a window</a><script>receipt.onchange=()=>{now.textContent=[...receipt.files].map(f=>f.name+":"+f.size).join()}</script>')
+  const j = job()
+  await j.open('/upload')
+  const input = (events: Array<Record<string, unknown>>) => j.hands(l, { do: 'input', events })
+  const l = await j.line('drive')
+  await j.take(l)
+  const p = await j.window()
+  await j.click(l, '#receipt')
+  assert.ok(await until(async () => (await j.look(l)).wantsFile !== undefined, 8_000), 'the page of the person hears that a file is wanted')
+  assert.deepEqual((await j.look(l)).wantsFile, { many: false })
+  const data = Buffer.from('a receipt of 10 rupees')
+  await input([{ kind: 'file', name: 'receipt.txt', type: 'text/plain', part: 0, parts: 2, data: data.subarray(0, 9).toString('base64') }])
+  await input([{ kind: 'file', name: 'receipt.txt', type: 'text/plain', part: 1, parts: 2, data: data.subarray(9).toString('base64') }])
+  assert.ok(await until(async () => (await p.locator('#now').innerText()) === `receipt.txt:${data.length}`, 8_000), await p.locator('#now').innerText())
+  assert.equal((await j.look(l)).wantsFile, undefined)
+  await j.click(l, '#here')
+  assert.ok(await until(async () => ((await j.look(l)).got)?.length === 1, 10_000), 'the file is told to the person')
+  await j.click(l, '#apart')
+  assert.ok(await until(async () => ((await j.look(l)).got)?.length === 2, 10_000), 'also one in a window of its own')
+  await j.hands(l, { do: 'give' })
+  const after = (await j.say('look')).result as unknown as { files: Array<{ name: string; size?: number }> }
+  assert.equal(after.files.length, 2)
+  assert.ok(after.files.every((f) => f.name.endsWith('.pdf') && f.size! > 0), JSON.stringify(after.files))
 })
 
 test('while the person drives an ordinary page it is not closed under their hands, and nobody else gets its place; the last two minutes are said', { timeout: 120_000 }, async (t) => {
