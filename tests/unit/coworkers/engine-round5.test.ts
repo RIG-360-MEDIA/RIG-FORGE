@@ -138,7 +138,10 @@ test('"it was sent" at the end is shown by a send only, and the job keeps which 
   const wrong = await w.end()
   assert.match(done(wrong), /Not proved by anything it did: The summary was sent to Ravi/)
   assert.deepEqual(wrong.state === 'done' && wrong.shownBy, [{ what: 'The date is checked', step: 't2c0' }])
-  assert.match(texts(w.asks.at(-1)!), /this needs a step that sends something; the record shows nothing that was sent/)
+  assert.match(texts(w.asks.at(-1)!), /this needs a step that sends something; these were done already: t2c1 \(mail\.send\)/)
+  const none = new World((a) => (a.n === 1 ? [['plan.set', plan]] : a.n === 2 ? [['web.read', { id: 'n' }], ['plan.tick', { step: 1, state: 'done' }]] : { text: 'It is ready.', calls: [['job.finish', { state: 'done', proof: [{ line: 1, step: 't2c0' }, { line: 2, step: 't2c0' }] }]] }))
+  await none.end()
+  assert.match(texts(none.asks.at(-1)!), /this needs a step that sends something; the record shows nothing that was sent/)
 })
 
 test('an undo that was itself taken back counts as done again', async () => {
