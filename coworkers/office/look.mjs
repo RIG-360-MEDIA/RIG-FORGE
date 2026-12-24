@@ -144,6 +144,11 @@ async function slides(parts) {
   return out
 }
 
+/** A number as Excel writes it. The library knows no formats with Indian commas, so those are written out here. */
+export function asShown(X, format, n) {
+  try { return (X.default ?? X).SSF.format(format, n) } catch { const after = /0\.(0+)/.exec(format)?.[1].length ?? 0; return n.toLocaleString('en-IN', { minimumFractionDigits: after, maximumFractionDigits: after }) }
+}
+
 /** Numbers that Excel shows as #### because their column is too narrow. */
 async function sheets(parts, bytes) {
   const X = await import('xlsx')
@@ -157,12 +162,12 @@ async function sheets(parts, bytes) {
     const bad = new Map()
     for (const at of Object.keys(w)) {
       const c = w[at]
-      if (at[0] === '!' || c.t !== 'n' || !c.z || c.z === 'General' || typeof c.w !== 'string') continue
+      if (at[0] === '!' || c.t !== 'n' || !c.z || c.z === 'General') continue
       const { r, c: k } = X.utils.decode_cell(at)
       const col = cols[k]
       const room = col?.hidden ? null : col?.width ?? col?.wch ?? usual
       if (room === null || merged.some((m) => r >= m.s.r && r <= m.e.r && k >= m.s.c && k <= m.e.c)) continue
-      const need = [...c.w.trim()].reduce((n, l) => n + (/[.,:; '-]/.test(l) ? 0.55 : 1), 0)
+      const need = [...asShown(X, c.z, c.v).trim()].reduce((n, l) => n + (/[.,:; '-]/.test(l) ? 0.55 : 1), 0)
       if (need > room + 0.3) bad.set(k, (bad.get(k) ?? 0) + 1)
     }
     for (const [k, n] of [...bad].slice(0, 4)) out.push(`column ${X.utils.encode_col(k)} of ${book.SheetNames.length > 1 ? `sheet ${book.SheetNames.indexOf(name) + 1}` : 'the sheet'} is too narrow: ${n} number${n === 1 ? ' shows' : 's show'} as ####`)
