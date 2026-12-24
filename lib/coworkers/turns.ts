@@ -14,9 +14,10 @@ type Job = Parameters<typeof bell>[1]
 const AGAIN_MIN = [5, 15, 30]
 const [MOST_PARTS, MOST_KNOWN, FORGET_MS] = [30, 100, 60 * 86_400_000]
 
-/** Called when a job ended or needs a yes. For a repeating job it decides whether the person has to hear it. */
-export async function turnEnded(q: Query, job: Job, what: 'done' | 'failed' | 'needs-a-yes', now: Date): Promise<void> {
-  if (!job.scheduleId || what === 'needs-a-yes') return bell(q, job, what, now)
+/** Called when a job ended or waits for the person. For a repeating job it decides whether the person has to hear it. */
+export async function turnEnded(q: Query, job: Job, what: Parameters<typeof bell>[2], now: Date): Promise<void> {
+  // A job that stands still has not ended: it says nothing about whether the repeating job works.
+  if (!job.scheduleId || what === 'needs-a-yes' || what === 'stands-still') return bell(q, job, what, now)
   const [s] = await q<{ kind: string; status: string; rule: { every?: string } | null; runFault: string | null; retries: number }>(
     `SELECT "kind","status","rule","runFault","retries" FROM "CoworkerSchedule" WHERE "id" = $1 AND "organizationId" = $2 AND "userId" = $3 FOR UPDATE`, job.scheduleId, job.organizationId, job.userId)
   if (!s) return bell(q, job, what, now)

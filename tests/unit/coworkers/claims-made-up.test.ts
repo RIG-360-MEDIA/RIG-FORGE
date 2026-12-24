@@ -37,6 +37,12 @@ test('a day or a "told" in another part of the sentence does not hide what is sa
 test('one sentence three times: three times the same verdict', () => {
   const s = 'We sent the drawings to PMC on 3 May.'
   assert.deepEqual([1, 2, 3].map(() => [look(s).wrong.length, look(s).open.length]), [[0, 1], [0, 1], [0, 1]])
+  const dated = ['We sent the drawings to PMC on 3 May.', 'On 3 May we emailed Ravi.', 'We have submitted the bid on 3 May 2026.', 'We have booked the hall on Friday, 8 January.', 'The letter went to PMC and we mailed Ravi last week.']
+  const verdicts = (list: readonly string[]): string[] => list.map((x) => { const r = look(x); return `${x} ${r.wrong.length} ${r.open.length}` }).sort()
+  const alone = verdicts(dated)
+  for (const order of [dated, [...dated].reverse(), [...dated.slice(2), ...dated.slice(0, 2)]]) assert.deepEqual(verdicts(order), alone)
+  // The day of a booking is the day it is booked for, not the day it was done.
+  assert.ok(alone.every((x) => (/hall/.test(x) ? / 1 0$/ : / 0 1$/).test(x)), alone.join('\n'))
 })
 
 test('when there are too many to ask about, the plain ones are asked first', () => {

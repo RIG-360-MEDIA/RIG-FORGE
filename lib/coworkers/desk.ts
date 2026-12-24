@@ -41,7 +41,7 @@ export interface WaitingView {
 /** `read` is false while the coworker has not reached the person's message yet. */
 export interface MessageView { id: string; role: 'person' | 'coworker' | 'note'; text: string; at: Date; read: boolean }
 /** `limits`: what the person said must or must not be, word for word. They can take each one back. */
-export interface JobView extends JobLine { limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean
+export interface JobView extends JobLine { limits: Array<{ id: string; quote: string }>; files: FileView[]; messages: MessageView[]; reason: string | null; answer: string | null; model: string | null; /** Stays on our own machines, and one line why this one. */ modelInside: boolean; modelWhy: string | null; steps: StepView[]; waiting: WaitingView[]; sawOutsideText: boolean
   /** It ended at a limit, not at a fault: the person can let it go on. */
   canCarryOn: boolean
   /** What had to be so at the end, each with the step that shows it. */
@@ -50,7 +50,7 @@ export interface JobView extends JobLine { limits: Array<{ id: string; quote: st
 
 class NoFiles extends Error {}
 
-interface JobDb { id: string; title: string | null; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; createdAt: Date; sawOutsideText: boolean; shownBy?: Array<{ what: string; step: string }> | null; n?: bigint; lastWords?: string | null }
+interface JobDb { id: string; title: string | null; goal: string; coworkerId: string; status: string; statusReason: string | null; answer: string | null; modelId: string | null; modelWhy?: string | null; createdAt: Date; sawOutsideText: boolean; shownBy?: Array<{ what: string; step: string }> | null; n?: bigint; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; task: string | null; coworkerId: string; jobUserId: string; createdAt: Date }
 
 type NameOf = (id: string) => string
@@ -104,7 +104,7 @@ export class Desk {
   /** Only the person who started it sees a job. */
   async job(who: Person, id: string): Promise<JobView | null> {
     return this.cfg.db.tx(async (q) => {
-      const [j] = await q<JobDb & { modelName: string | null }>(`SELECT j.*, (SELECT m."name" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS "modelName" FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, id, who.userId)
+      const [j] = await q<JobDb & { modelName: string | null; inside: boolean | null }>(`SELECT j.*, m."name" AS "modelName", m."isPrivate" AS inside FROM "CoworkerJob" j LEFT JOIN LATERAL (SELECT x."name", x."isPrivate" FROM "CoworkerModel" x WHERE x."id" = j."modelId" AND x."organizationId" IN ($1, '*') ORDER BY (x."organizationId" = $1) DESC LIMIT 1) m ON true WHERE j."organizationId" = $1 AND j."id" = $2 AND j."userId" = $3 AND j."parentJobId" IS NULL`, who.orgId, id, who.userId)
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
       const steps = await q<ActionRow & { createdAt: Date; coworkerId: string; proof: string | null; undone: string | null; back: boolean }>(
@@ -118,7 +118,7 @@ export class Desk {
         files: await jobFiles(q, who.orgId, id),
         limits: await limitsOf(q, who.orgId, id),
         messages: said.map((m) => ({ id: m.id, role: m.role === 'news' ? 'note' : m.role, text: m.text, at: m.createdAt, read: m.role !== 'person' || m.turn !== null })),
-        ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText, canCarryOn: j.status === 'stopped' && CAN_CARRY_ON.includes(j.statusReason ?? ''), shownBy: j.shownBy ?? [], waiting: waiting.map((a) => card(a, nameOf)),
+        ...line(j, nameOf), needsYes: waiting.length, reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, modelInside: j.inside === true, modelWhy: j.modelWhy ?? null, sawOutsideText: j.sawOutsideText, canCarryOn: j.status === 'stopped' && CAN_CARRY_ON.includes(j.statusReason ?? ''), shownBy: j.shownBy ?? [], waiting: waiting.map((a) => card(a, nameOf)),
         steps: steps.map((s) => ({ id: s.id, summary: s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done' })),
       }
     })

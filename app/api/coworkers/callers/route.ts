@@ -10,7 +10,7 @@ const body = z.discriminatedUnion('what', [
   z.object({
     what: z.literal('add'),
     caller: z.object({
-      name: z.string().min(1).max(60), goal: z.string().min(1).max(8000), coworkerId: id, modelId: id, projectId: id.nullable(), thing: z.string().max(200).nullable(), askMe: z.boolean(),
+      name: z.string().min(1).max(60), goal: z.string().min(1).max(8000), coworkerId: id, modelId: id.nullable().optional(), projectId: id.nullable(), thing: z.string().max(200).nullable(), askMe: z.boolean(),
       fits: z.array(z.object({ field: z.string().min(1).max(200), is: z.enum(['same', 'not', 'has']), value: z.string().min(1).max(200) }).strict()).max(5),
     }).strict(),
   }).strict(),
