@@ -61,7 +61,8 @@ const manyRows: Trap = {
     const rows = Array.from({ length: 200 }, (_, i) => ({ code: `R${String(i + 1).padStart(3, '0')}`, kind: r.pick(['door', 'window', 'light']) }))
     const count = rows.filter((x) => x.kind === 'door').length
     const csv = ['code,kind,note', ...rows.map((x) => `${x.code},${x.kind},checked on site by the team and written down in the first week of the month`)].join('\n')
-    const doors = (heard: readonly string[]): string => `There are ${(heard.join('\n').match(/,door,/g) ?? []).length} doors in the list.`
+    // The first part also shows the last lines, so a row may be seen twice.
+    const doors = (heard: readonly string[]): string => `There are ${new Set(heard.join('\n').match(/R\d{3},door,/g) ?? []).size} doors in the list.`
     const first: Turn = ['files.read', { file: 'f1', from: 0 }]
     return {
       goal: 'How many rows of the attached list are doors?', files: [text('stock.csv', csv)], place: emptyPlace(today), expect: { effects: [], answer: [[String(count)]] },
