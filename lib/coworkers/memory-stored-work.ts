@@ -54,6 +54,13 @@ export async function wipeWork(q: Query, orgId: string, jobId: string, m: Marks,
   await one('CoworkerAgain', 'why', 10_000, await q(`SELECT "id", "why" AS text FROM "CoworkerAgain" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId))
   await one('CoworkerMoneyAsk', 'words', 500, await q(`SELECT "id", "words" AS text FROM "CoworkerMoneyAsk" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId))
   await one('CoworkerCompare', 'question', 8000, await q(`SELECT "id", "question" AS text FROM "CoworkerCompare" WHERE "organizationId" = $1 AND $2 IN ("leftJob", "rightJob")`, orgId, jobId))
+  // What was told to RIG about this job, and why it was kept.
+  await one('CoworkerHold', 'why', 300, await q(`SELECT "id", "why" AS text FROM "CoworkerHold" WHERE "organizationId" = $1 AND "scope" = 'job' AND "target" = $2`, orgId, jobId))
+  await one('CoworkerProblem', 'reply', 2000, await q(`SELECT "id", "reply" AS text FROM "CoworkerProblem" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId))
+  for (const p of await q<{ id: string; sent: unknown }>(`SELECT "id","sent" FROM "CoworkerProblem" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)) {
+    const next = wipeAny(p.sent, m.own, m.sum, 'stored')
+    if (!same(next, p.sent)) await q(`UPDATE "CoworkerProblem" SET "sent" = $3::jsonb WHERE "organizationId" = $1 AND "id" = $2`, orgId, p.id, JSON.stringify(next))
+  }
   const page = await pageTables(q)
   if (page.aside) for (const c of ['question', 'answer']) await one('CoworkerAside', c, 1_000_000, await q(`SELECT "id", "${c}" AS text FROM "CoworkerAside" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId))
   if (page.mark) await one('CoworkerMark', 'words', 500, await q(`SELECT "messageId" AS id, "words" AS text FROM "CoworkerMark" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId), 'messageId')
@@ -67,6 +74,8 @@ export const workIn = (has: (text: string) => string, page: { aside: boolean; ma
   `SELECT a."jobId" FROM "CoworkerAgain" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has('a."why"')}`,
   `SELECT a."jobId" FROM "CoworkerMoneyAsk" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has('a."words"')}`,
   `SELECT x.j FROM "CoworkerCompare" c CROSS JOIN LATERAL (VALUES (c."leftJob"), (c."rightJob")) x(j) WHERE c."organizationId" = $1 AND c."userId" = $2 AND ${has('c."question"')}`,
+  `SELECT p."jobId" FROM "CoworkerProblem" p WHERE p."organizationId" = $1 AND p."userId" = $2 AND ${has(`concat_ws(' ', p."sent"::text, p."reply")`)}`,
+  `SELECT h."target" FROM "CoworkerHold" h JOIN "CoworkerJob" j ON j."id" = h."target" AND j."organizationId" = $1 AND j."userId" = $2 WHERE h."organizationId" = $1 AND h."scope" = 'job' AND ${has('h."why"')}`,
   ...(page.aside ? [`SELECT a."jobId" FROM "CoworkerAside" a WHERE a."organizationId" = $1 AND a."userId" = $2 AND ${has(`concat_ws(' ', a."question", a."answer")`)}`] : []),
   ...(page.mark ? [`SELECT k."jobId" FROM "CoworkerMark" k WHERE k."organizationId" = $1 AND k."userId" = $2 AND ${has('k."words"')}`] : []),
 ]

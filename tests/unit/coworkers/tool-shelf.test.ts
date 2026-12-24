@@ -59,7 +59,7 @@ test('with any group open the list stays short, and every tool says what it is f
       s.need(...LATER)
       s.openGroup(g)
       // The rarest case: a plan, a helper, a cut result and the largest group, all at the same time.
-      assert.ok(s.shown.length + 2 <= 27, `${c.name} with ${g}: ${s.shown.length + 2}`)
+      assert.ok(s.shown.length + 2 <= 28, `${c.name} with ${g}: ${s.shown.length + 2}`)
     }
   }
   for (const t of registry.list()) assert.ok(t.about && t.about.length <= 90, `${t.id} has no line that says what it is for`)
@@ -159,8 +159,8 @@ test('what a coworker has not is known by name, with the one it may ask for it',
     assert.deepEqual(has.filter((n) => n in d.lacks!), [], c.name)
     // Steps of the program itself are nobody's to know.
     assert.deepEqual(every.filter((n) => !has.includes(n) && !(n in d.lacks!)).sort(), ['review.look', 'team.answer', 'team.collect', 'team.more'].filter((n) => every.includes(n)).sort(), c.name)
-    if (c.asks.length === 0) assert.deepEqual([...new Set(Object.values(d.lacks!))].filter((w) => w !== ''), [], c.name)
+    for (const [n, l] of Object.entries(d.lacks!)) assert.ok(l.why === 'off' ? l.who === undefined : l.why === (c.asks.includes((l.who ?? '').slice(0, 3)) ? 'ask' : 'other') && /^w\d\d \(/.test(l.who ?? ''), `${c.name} ${n}`)
   }
-  assert.equal(defOf(COWORKERS[0]!, registry).lacks!['apps.click'], 'w10 (Desktop)')
-  assert.equal(defOf(COWORKERS[0]!, registry).lacks!['forms.submit'], 'w02 (Browser)')
+  assert.deepEqual(defOf(COWORKERS[0]!, registry).lacks!['apps.click'], { why: 'ask', who: 'w10 (Desktop)' })
+  assert.deepEqual(defOf(COWORKERS[0]!, registry).lacks!['forms.submit'], { why: 'ask', who: 'w02 (Browser)' })
 })

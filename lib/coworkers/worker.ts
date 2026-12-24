@@ -23,6 +23,8 @@ export interface WorkerConfig {
   tidy?: () => Promise<void>
   /** One of several workers of the same program: it only runs jobs, and leaves the rest to the first one. */
   jobsOnly?: boolean
+  /** Asked before anything is taken up. False while an older copy of the database is being put right. */
+  mayWork?: () => Promise<boolean>
   /** Called when one part fails; the worker goes on with the rest. */
   onError?: (part: string, error: unknown) => void
 }
@@ -55,10 +57,12 @@ export class Worker {
     return (await this.jobs()) || approved
   }
 
-  private jobs = async (): Promise<boolean> => (await this.guard('run', () => this.cfg.runner.runOne())) !== null
+  private may = async (): Promise<boolean> => !this.cfg.mayWork || (await this.guard('may it work', this.cfg.mayWork)) === true
+
+  private jobs = async (): Promise<boolean> => (await this.may()) && (await this.guard('run', () => this.cfg.runner.runOne())) !== null
 
   private chores = async (): Promise<boolean> => {
-    if (this.now() - this.lastSweep < SWEEP_EVERY_MS) return false
+    if (this.now() - this.lastSweep < SWEEP_EVERY_MS || !(await this.may())) return false
     this.lastSweep = this.now()
     await this.sweep()
     return false
@@ -66,7 +70,7 @@ export class Worker {
 
   /** Starts what people said yes to. Each action runs once, whoever else is trying: the gate decides. */
   private answers = async (): Promise<boolean> => {
-    if (this.inHand.size >= JOBS_IN_HAND) return false
+    if (this.inHand.size >= JOBS_IN_HAND || !(await this.may())) return false
     const wait = [...this.later].filter(([, l]) => l.until > this.now()).map(([jobId]) => jobId)
     const rows = await this.guard('find approved', () =>
       this.cfg.db.tx((q) => q<Approved & { jobId: string }>(

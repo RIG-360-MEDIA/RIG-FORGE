@@ -9,13 +9,15 @@ import { stillAlive, watchOver, WATCH_EVERY_MS } from './overseer'
 import { ringDue } from './reminders'
 import { HOURLY_MS, skillRound } from './skill-round'
 
-export function standingRound(db: CoworkerDb, stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>, onError: (part: string, error: unknown) => void, now: () => number = Date.now, words?: Words): () => Promise<void> {
+export function standingRound(db: CoworkerDb, stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>, onError: (part: string, error: unknown) => void, now: () => number = Date.now, words?: Words, mayWork: () => Promise<boolean> = async () => true): () => Promise<void> {
   const worker = randomUUID()
   // The first watch waits a little: after a restart much is late only because nothing ran.
   let watched = now()
   let hourly = 0
   let reading = false
   return async () => {
+    // After an older copy was put back nothing starts by itself until everything is right again.
+    if (!(await mayWork())) return
     const at = new Date(now())
     const parts: Array<[string, () => Promise<unknown>]> = [['alive', () => stillAlive(db, worker, at)], ['look again', () => wakeDue(db, at, stillHere)], ['reminders', () => ringDue(db, at, stillHere)], ['work boards', () => boardRound(db, at, stillHere)]]
     if (at.getTime() - watched >= WATCH_EVERY_MS) { watched = at.getTime(); parts.push(['watch', () => watchOver(db, at)]) }
@@ -23,7 +25,7 @@ export function standingRound(db: CoworkerDb, stillHere: (q: Query, orgId: strin
     // Taking the words out of a long file takes a while, and the other parts must not wait for it.
     if (words && !reading) {
       reading = true
-      void bookRound(db, words, stillHere, at).catch((e: unknown) => onError('documents', e)).finally(() => { reading = false })
+      void bookRound(db, words, stillHere, at, mayWork).catch((e: unknown) => onError('documents', e)).finally(() => { reading = false })
     }
     for (const [part, run] of parts) await run().catch((e: unknown) => onError(part, e))
   }

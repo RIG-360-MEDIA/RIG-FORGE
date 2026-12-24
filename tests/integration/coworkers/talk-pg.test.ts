@@ -221,7 +221,7 @@ test('the person writes while helpers work: the leader acts and answers at once,
   await w.drain()
   const head = w.heard.filter((h) => !['w04', 'w05'].includes(h.coworker))
   assert.equal(head.length, 3, 'it stopped one and answered, without waiting for the steel; then it waits')
-  assert.match(head[1]!.all, /The person wrote something new while these coworkers still work for you[^\n]*\n(?=[^]*- w04: price the steel\n)(?=[^]*- w05: price the tiles\n)[^]*If one/)
+  assert.match(head[1]!.all, /The person wrote something new while these coworkers still work for you[^\n]*\n(?=[^]*- w04, part t1c0: price the steel\n)(?=[^]*- w05, part t1c1: price the tiles\n)[^]*If one/)
   assert.match(head[1]!.last, /^Forget the tiles\. How far are you\?/, 'the person has the last word')
   assert.equal(head[2]!.all.match(/while these coworkers still work for you/g)!.length, 2, 'told again only because the list changed')
   const r1 = await job(jobId)
@@ -382,7 +382,7 @@ test('a big model may see more tools at once: the number stands in the model lis
     assert.equal((await job(jobId)).status, 'done')
     return w.heard.map((h) => h.tools!.length)
   }
-  assert.deepEqual(await see('{}'), [13, 13], 'thirteen tools fit, so nothing is put away')
+  assert.deepEqual(await see('{}'), [14, 14], 'fourteen tools fit, so nothing is put away')
   assert.deepEqual(await see('{"tools":10}'), [3, 5])
 })
 
@@ -397,8 +397,8 @@ test('the number of tools is fixed with the first run: a setting changed in the 
   const mine = w.heard.filter((h) => h.coworker === 'w03')
   assert.equal((await job(jobId)).status, 'done')
   assert.equal(mine.length, 2)
-  assert.ok(before < 13, `${before} tools at the start`)
-  assert.ok(mine[1]!.tools!.length <= before + 2, 'only what belongs to a helper it asked was added')
+  assert.ok(before < 14, `${before} tools at the start`)
+  assert.ok(mine[1]!.tools!.length <= before + 3, 'only what belongs to a helper it asked was added: stop, send back, pass word on')
   assert.deepEqual(w.drifted, [], 'no stored question was asked in another way')
 })
 

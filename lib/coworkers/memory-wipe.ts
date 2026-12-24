@@ -1,5 +1,7 @@
 /** The second half of forgetting: takes the words out of finished jobs, one job at a time, knowing them only by their sums. */
 import type { CoworkerDb, Query } from './db'
+import { JOB_FAMILY } from './job-family'
+import { HELD, holdsFast } from './keep'
 import { allEnded, cleanEnded, secretOf, type ForgottenDb } from './memory-forget'
 import { dropSetups } from './memory-setups'
 import { alsoWipeLooks, wipeStored, withEnded } from './memory-stored'
@@ -34,12 +36,18 @@ export async function wipeWhatEnded(db: CoworkerDb, now: () => number): Promise<
 const READY = `NOT EXISTS (SELECT 1 FROM "CoworkerCommand" c WHERE c."organizationId" = j."organizationId" AND c."jobId" = j."id" AND c."createdAt" > $3::timestamptz - interval '1 day' AND (c."status" NOT IN ('ready','done','failed','unsure','cancelled') OR (c."status" = 'ready' AND c."expiresAt" > $3::timestamptz)))`
 const CUT_OFF = `(j."checkId" IS NOT NULL AND j."deadlineAt" < $3::timestamptz)`
 
+/** Kept on purpose, it or the job it helps: it waits until that ends. */
+const KEPT = `EXISTS (WITH RECURSIVE up AS (SELECT j."id", j."parentJobId", j."userId" UNION SELECT p."id", p."parentJobId", p."userId" FROM "CoworkerJob" p JOIN up ON p."id" = up."parentJobId" WHERE p."organizationId" = j."organizationId") SELECT 1 FROM up WHERE ${HELD('up').replaceAll('$1', 'j."organizationId"')})`
+
 async function wipeNext(q: Query, now: () => number, orgId: string | null, not: readonly string[], at: { job: string | null }): Promise<boolean> {
   at.job = null
   const [next] = await q<{ jobId: string; organizationId: string }>(
-    `SELECT f."jobId", f."organizationId" FROM "CoworkerForgetJob" f JOIN "CoworkerJob" j ON j."id" = f."jobId" AND j."organizationId" = f."organizationId" WHERE ($1::text IS NULL OR f."organizationId" = $1) AND (${allEnded('j', '$2')} OR ${CUT_OFF}) AND ${READY} AND NOT f."jobId" = ANY($4::text[]) ORDER BY f."jobId" LIMIT 1 FOR UPDATE OF f SKIP LOCKED`, orgId, FINISHED, new Date(now()).toISOString(), not)
+    `SELECT f."jobId", f."organizationId" FROM "CoworkerForgetJob" f JOIN "CoworkerJob" j ON j."id" = f."jobId" AND j."organizationId" = f."organizationId" WHERE ($1::text IS NULL OR f."organizationId" = $1) AND (${allEnded('j', '$2')} OR ${CUT_OFF}) AND ${READY} AND NOT ${KEPT} AND NOT f."jobId" = ANY($4::text[]) ORDER BY f."jobId" LIMIT 1 FOR UPDATE OF f SKIP LOCKED`, orgId, FINISHED, new Date(now()).toISOString(), not)
   if (!next) return false
   at.job = next.jobId
+  // A hold that is being set just now counts too.
+  await holdsFast(q, next.organizationId)
+  if ((await q(`SELECT 1 AS x FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 AND ${KEPT}`, next.organizationId, next.jobId)).length > 0) return true
   const [job] = await q<{ status: string; cutOff: boolean }>(`SELECT "status", COALESCE("checkId" IS NOT NULL AND "deadlineAt" < $3::timestamptz, false) AS "cutOff" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, next.organizationId, next.jobId, new Date(now()).toISOString())
   // Written to again a moment ago: it waits for its end.
   if (!job || !(FINISHED.includes(job.status) || job.cutOff)) return false
@@ -67,6 +75,7 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   const [j] = await q<{ goal: string; title: string | null; statusReason: string | null; answer: string | null; remembered: string | null; method: string | null; give: string[] | null; fields: unknown; brought: unknown; shownBy: unknown; offered: unknown; books: unknown; standing: unknown; handOn: unknown }>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ...mine)
   if (!j) return
   const goal = wipeText(j.goal, own, sum)
+  let typed = goal !== j.goal
   await q(
     `UPDATE "CoworkerJob" SET "goal" = $3, "statusReason" = $4, "answer" = $5, "remembered" = $6, "method" = $7, "fields" = $8::jsonb, "brought" = $9::jsonb, "give" = $10::text[], "title" = $11, "shownBy" = $12::jsonb, "offered" = $13::jsonb, "books" = $14::jsonb, "standing" = $15::jsonb, "handOn" = $16::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
     ...mine, goal, text(j.statusReason, own), text(j.answer, own), text(j.remembered, all), text(j.method, read), form(j.fields, own, 'stored'), form(j.brought, own, 'stored'), j.give?.map((g) => wipeText(g, own, sum)) ?? null,
@@ -79,6 +88,7 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
   for (const m of await q<{ id: string; text: string; drops: string[] | null; extra: string | null }>(`SELECT "id","text","drops","extra" FROM "CoworkerMessage" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)) {
     const [words, drops] = [wipeText(m.text, own, sum), m.drops?.map((d) => wipeText(d, own, sum)) ?? null]
     const extra = text(m.extra, all)
+    typed ||= words !== m.text
     if (words !== m.text || extra !== m.extra || !same(drops, m.drops)) await q(`UPDATE "CoworkerMessage" SET "text" = $3, "drops" = $4::text[], "extra" = $5 WHERE "organizationId" = $1 AND "id" = $2`, orgId, m.id, words, drops, extra)
   }
   const refused = new Set((await q<{ k: string }>(`SELECT "requestKey" AS k FROM "CoworkerRefused" WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine)).map((r) => r.k))
@@ -101,6 +111,7 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
       // The way back would write the forgotten words again, so it goes whole. So do the proof and what was found out before the yes.
       proof: text(a.proof, t) === a.proof ? a.proof : null, wayBack: same(wipeAny(a.wayBack, t, sum, 'loose'), a.wayBack) ? a.wayBack : null, notes: same(wipeAny(a.notes, t, sum, 'loose'), a.notes) ? a.notes : null }
     if (same(next, { args: a.args, summary: a.summary, result: a.result, words: a.words, fitWhy: a.fitWhy, cover: a.cover, nowhere: a.nowhere, reason: a.reason, proof: a.proof, wayBack: a.wayBack, notes: a.notes })) continue
+    typed ||= t === own && !same([next.args, next.words], [a.args, a.words])
     // The guard wants a new time for each wiping, also when two things are forgotten in one moment.
     await q(
       `UPDATE "CoworkerAction" SET "args" = $3::jsonb, "summary" = $4, "result" = $5::jsonb, "words" = $6, "fitWhy" = $7, "cover" = $8::jsonb, "wipedAt" = GREATEST($9::timestamptz, "wipedAt" + interval '1 millisecond'), "nowhere" = $10::text[], "proof" = $11, "wayBack" = $12::jsonb, "reason" = $13, "notes" = $14::jsonb WHERE "organizationId" = $1 AND "id" = $2`,
@@ -118,6 +129,8 @@ async function wipeJob(q: Query, orgId: string, jobId: string, forgotten: Readon
     if (!same(card, c.card)) await q(`UPDATE "CoworkerJobCard" SET "card" = $3::jsonb, "sound" = NULL WHERE "organizationId" = $1 AND "jobId" = $2`, ...mine, JSON.stringify(card))
   }
   await wipeStored(q, orgId, jobId, { own, read, sum }, now)
+  // Plain sums of what was typed, word by word: anyone could try a word on them. Helpers got them all. From now on this talk asks once more before it sends something out.
+  if (typed) await q(`${JOB_FAMILY} DELETE FROM "CoworkerKnownValue" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family)`, ...mine)
   // The bell shows the first words of the task. That table is Forge's own.
   const [bell] = await q<{ there: boolean }>(`SELECT to_regclass('"Notification"') IS NOT NULL AS there`)
   if (bell?.there) for (const b of await q<{ id: string; body: string | null }>(`SELECT "id","body" FROM "Notification" WHERE "organizationId" = $1 AND "linkTo" = $2`, orgId, `/dashboard/coworkers?job=${encodeURIComponent(jobId)}`)) {

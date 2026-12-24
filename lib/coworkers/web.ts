@@ -18,16 +18,20 @@ import { Passkeys, type Person } from './passkeys'
 import { speechFrom, type SpeechPlace } from './speech'
 import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
+import { isRestoring } from './book'
 import type { StillHere, Taken } from './calls'
+import { firmGoing } from './firm-leaves'
+import { noticeSilence } from './alerts'
+import { onRigList } from './rig-view'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
 const MAX_RESULT_BODY = 1024 * 1024
 
-export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb; speech: SpeechPlace | null }
+export interface Coworkers { who: Person; email: string; desk: Desk; approvals: Approvals; passkeys: Passkeys; link: Link; canConnect: boolean; fresh: boolean; db: CoworkerDb; speech: SpeechPlace | null; /** On RIG's own list: sees numbers of every firm. */ rig: boolean; rigPeople: string[]; /** The firms that have coworkers on. */ orgs: string[] }
 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
-const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '' })
+const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '', rigPeople: list(process.env.COWORKERS_RIG_PEOPLE) })
 const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
 
 type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>, request: NextRequest) => Promise<NextResponse | unknown>
@@ -47,10 +51,19 @@ async function jsonBody<B>(request: NextRequest, schema?: z.ZodType<B>): Promise
   return { body: (parsed ? parsed.data : undefined) as B }
 }
 
+let lookedAt = 0
+/** A worker that stands still cannot say so itself. While somebody uses the page, the page looks for it: at most once a minute. */
+async function lookForWorker(db: CoworkerDb): Promise<void> {
+  if (Date.now() - lookedAt < 60_000) return
+  lookedAt = Date.now()
+  // The person's own request goes on, whatever comes of this.
+  await noticeSilence(db).catch((e: unknown) => console.error('[coworkers] could not look for the worker:', e instanceof Error ? e.name : 'unknown'))
+}
+
 /** Every Coworkers route goes through here, so none can forget a check. */
 export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>, bytesUpTo = 0) {
   return async (request: NextRequest, ctx?: { params?: Record<string, string> }): Promise<NextResponse> => {
-    const { orgs, siteId, origins, commandKey } = settings()
+    const { orgs, siteId, origins, commandKey, rigPeople } = settings()
     if (orgs.length === 0 || !siteId || origins.length === 0) return errorResponse('Not found', 404)
     const token = getTokenFromCookies(request)
     const claims = token ? verifyToken(token) : null
@@ -78,8 +91,13 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
     const fresh = Date.now() - signedInAt < FRESH_SIGN_IN_MS
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
-    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechFrom(process.env) }
+    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechFrom(process.env), orgs, rigPeople, rig: onRigList(rigPeople, { orgId, userId: claims.userId }) }
+    await lookForWorker(db)
     try {
+      // An older copy of the database is being put right: a yes given now could be for something done long ago.
+      if (request.method !== 'GET' && (await db.tx(isRestoring))) return refused('restoring', 503)
+      // While everything of a firm is being deleted nothing new may be written for it. Only the page about that still answers.
+      if (!request.nextUrl.pathname.startsWith('/api/coworkers/leave-firm') && (await db.tx((q) => firmGoing(q, orgId))) === 'deleting') return refused('firm-leaves')
       const out = await handler(c, body, ctx?.params ?? {}, request)
       const res = out instanceof Response ? (out as NextResponse) : successResponse(out)
       res.headers.set('cache-control', 'no-store')

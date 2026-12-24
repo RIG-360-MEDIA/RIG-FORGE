@@ -53,7 +53,7 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
         },
       }),
       find: defineAction({
-        returns: all({ found: N, places: list({ where: T, from: maybe(N), text: T }) }),
+        returns: all({ found: N, places: list({ where: T, from: maybe(N), text: T }), note: maybe(T) }),
         risk: 'R', args: z.strictObject({ step: step.optional(), words: z.string().trim().min(2).max(200) }),
         describe: 'Find words in what an earlier step of this job brought. Without a step it looks through everything from before: all results, also what coworkers you asked have read, what the person wrote and what you wrote yourself.',
         summary: (a) => `Look for "${a.words}" in ${a.step ? `step ${a.step}` : 'everything from before'}`,
@@ -61,7 +61,7 @@ export function resultTools(db: CoworkerDb): ToolDef[] {
           if (!a.step) return everywhere(db, ctx, a.words)
           const { text, reading, rest } = await load(ctx, a.step)
           const places = findPlaces(text, a.words)
-          return { result: { step: a.step, found: places.length, places: places.slice(0, MOST_PLACES).map((at) => ({ where: a.step!, from: Math.max(0, at - AROUND), text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })) }, ...rest, ...(reading ? { cover: { again: 'all' as const } } : {}) }
+          return { result: { step: a.step, found: places.length, places: places.slice(0, MOST_PLACES).map((at) => ({ where: a.step!, from: Math.max(0, at - AROUND), text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })), note: null }, ...rest, ...(reading ? { cover: { again: 'all' as const } } : {}) }
         },
       }),
     },
@@ -76,28 +76,42 @@ const MOST_SOURCES = 12
 async function everywhere(db: CoworkerDb, ctx: ToolContext, words: string): Promise<ToolOutcome> {
   const parts = [...new Set(words.toLowerCase().split(/[^\p{L}\p{M}\p{N}.,/-]+/u).filter((w) => w.length > 1))].slice(0, 6)
   const like = (parts.length > 0 ? parts : [words]).map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`)
+  const all = await placesOf(db, ctx, words, like, 'ALL')
+  // Nothing holds all the words: better places with some of them, marked so, than "there is nothing".
+  const long = like.filter((w) => w.length > (/[^\x00-\x7f]/.test(w) ? 4 : 5))
+  return all.count > 0 || like.length < 2 || long.length === 0 ? all.outcome(null) : (await placesOf(db, ctx, words, long, 'ANY')).outcome('No place holds all these words. These hold some of them.')
+}
+
+async function placesOf(db: CoworkerDb, ctx: ToolContext, words: string, like: readonly string[], how: 'ALL' | 'ANY'): Promise<{ count: number; outcome: (note: string | null) => ToolOutcome }> {
   return db.tx(async (q) => {
     const [job] = await q<{ label: number; outside: boolean }>(`SELECT "label", "sawOutsideText" AS outside FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, ctx.jobId)
     const rows = await q<{ where: string; value: unknown; reading: boolean }>(
       `SELECT * FROM (
          SELECT 'step ' || "requestKey" || ' (' || "tool" || '.' || "action" || ')' AS "where", "result" AS "value", ${READING} AS reading, "finishedAt" AS "at" FROM "CoworkerAction" a
-           WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "tool" NOT IN ('results','plan') AND "result"::text ILIKE ALL($3::text[])
+           WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "tool" NOT IN ('results','plan') AND "result"::text ILIKE ${how}($3::text[])
          UNION ALL SELECT 'step ' || a."requestKey" || ':' || b."requestKey" || ' (' || b."tool" || '.' || b."action" || ')', b."result", ${READING.replaceAll('a.', 'b.')}, b."finishedAt" FROM "CoworkerAction" a
            JOIN "CoworkerJob" c ON c."organizationId" = a."organizationId" AND c."id" = a."args"->>'jobId' AND c."parentJobId" = a."jobId"
            JOIN "CoworkerAction" b ON b."organizationId" = c."organizationId" AND b."jobId" = c."id" AND b."status" = 'done' AND b."tool" NOT IN ('results','plan','team')
-           WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."tool" = 'team' AND a."action" = 'collect' AND a."status" = 'done' AND b."result"::text ILIKE ALL($3::text[])
+           WHERE a."organizationId" = $1 AND a."jobId" = $2 AND a."tool" = 'team' AND a."action" = 'collect' AND a."status" = 'done' AND b."result"::text ILIKE ${how}($3::text[])
          UNION ALL SELECT CASE WHEN "role" = 'person' THEN 'the person wrote' ELSE 'you wrote to the person' END, to_jsonb("text"), "role" = 'person', "createdAt" FROM "CoworkerMessage"
-           WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','coworker') AND "text" ILIKE ALL($3::text[])
+           WHERE "organizationId" = $1 AND "jobId" = $2 AND "role" IN ('person','coworker') AND "text" ILIKE ${how}($3::text[])
          UNION ALL SELECT 'you wrote', "answer"->'text', false, "createdAt" FROM "CoworkerModelCall"
-           WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "requestKey" ~ '^t[0-9]+b?$' AND "answer"->>'text' ILIKE ALL($3::text[])
+           WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "requestKey" ~ '^t[0-9]+b?$' AND "answer"->>'text' ILIKE ${how}($3::text[])
        ) x ORDER BY "at" DESC LIMIT ${MOST_SOURCES}`,
       ctx.orgId, ctx.jobId, like,
     )
-    const found = rows.flatMap((r) => { const text = readable(r.value); return findPlaces(text, words).slice(0, 2).map((at) => ({ where: r.where, reading: r.reading, from: null, text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })) })
+    const found = rows.flatMap((r) => { const text = readable(r.value); return (how === 'ALL' ? findPlaces(text, words) : somePlaces(text, words)).slice(0, 2).map((at) => ({ where: r.where, reading: r.reading, from: null, text: text.slice(Math.max(0, at - AROUND), at + AROUND * 2) })) })
     const once = found.filter((f, i) => found.findIndex((g) => g.text === f.text) === i)
     const places = once.slice(0, MOST_PLACES)
-    return { result: { found: once.length, places: places.map(({ reading: _r, ...p }) => p) }, cover: { again: places.flatMap((p, i) => (p.reading ? [i] : [])) }, label: LABELS[job?.label ?? 0] ?? 'private', outsideText: job?.outside ?? true }
+    return { count: once.length, outcome: (note) => ({ result: { found: once.length, places: places.map(({ reading: _r, ...p }) => p), note: once.length > 0 ? note : null }, cover: { again: places.flatMap((p, i) => (p.reading ? [i] : [])) }, label: LABELS[job?.label ?? 0] ?? 'private', outsideText: job?.outside ?? true }) }
   })
+}
+
+/** Where the longest of the words stands: the short ones stand everywhere. */
+function somePlaces(text: string, words: string): number[] {
+  const parts = [...new Set(words.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > (/[^\x00-\x7f]/.test(w) ? 2 : 3)))].sort((a, b) => b.length - a.length)
+  for (const w of parts) { const at = findPlaces(text, w); if (at.length > 0) return at }
+  return []
 }
 
 /** Exact words first; when there are none, places where all the words stand close together. */

@@ -10,6 +10,7 @@ import { z } from 'zod'
 import type { CoworkerDb, Query } from './db'
 import { labelRank } from './labels'
 import { checkFact, CORRECTS, worthLearning, type Candidate, type SaidLine } from './memory-check'
+import { LEFT } from './memory-forget'
 import { NEVER_IN_WORDS } from './memory-never'
 import { NOT_TYPED, saidIn } from './memory-typed'
 import type { DoorAnswer, ModelAsk } from './model-door'
@@ -86,7 +87,7 @@ async function pick(q: Query, now: Date): Promise<{ talk: Talk; quietId: string 
   const [talk] = await q<Talk>(
     `SELECT j."id", j."organizationId", j."userId", j."projectId", j."coworkerId", j."modelId", j."label", l."upTo" FROM "CoworkerJob" j LEFT JOIN "CoworkerLearn" l ON l."jobId" = j."id" LEFT JOIN "CoworkerPerson" p ON p."organizationId" = j."organizationId" AND p."userId" = j."userId",
        LATERAL (SELECT GREATEST(CASE WHEN j."scheduleId" IS NULL AND j."mailStartId" IS NULL AND NOT ${NOT_TYPED} AND NOT EXISTS (SELECT 1 FROM "CoworkerCall" x WHERE x."organizationId" = j."organizationId" AND x."jobId" = j."id") THEN j."createdAt" END, (SELECT max(m."createdAt") FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'person')) AS at) s
-     WHERE j."parentJobId" IS NULL AND NOT j."quiet" AND j."checkId" IS NULL AND j."status" = ANY($1::text[]) AND j."label" < ${labelRank('identity')} AND s.at <= $2::timestamptz AND s.at > $3::timestamptz AND (l."upTo" IS NULL OR l."upTo" < s.at) AND COALESCE(l."tries", 0) < ${MOST_TRIES}
+     WHERE j."parentJobId" IS NULL AND NOT j."quiet" AND j."checkId" IS NULL AND NOT ${LEFT('j')} AND j."status" = ANY($1::text[]) AND j."label" < ${labelRank('identity')} AND s.at <= $2::timestamptz AND s.at > $3::timestamptz AND (l."upTo" IS NULL OR l."upTo" < s.at) AND COALESCE(l."tries", 0) < ${MOST_TRIES}
        AND COALESCE(p."memoryOn", true) AND COALESCE(p."learnOn", true)
        AND (SELECT m."isPrivate" AND m."enabled" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN (j."organizationId", '*') ORDER BY (m."organizationId" = j."organizationId") DESC LIMIT 1)
        AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = j."id")

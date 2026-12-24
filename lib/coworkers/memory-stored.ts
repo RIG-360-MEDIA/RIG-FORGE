@@ -159,7 +159,8 @@ export async function lookAgainAtEnded(q: Query, who: Who): Promise<void> {
 /** People who had something forgotten, and ended something since. */
 export async function withEnded(q: Query): Promise<Who[]> {
   const left = OVERS.map((what) => `EXISTS (SELECT 1 FROM (${OVER[what].replaceAll('$1', 'g."organizationId"').replaceAll('$2', 'g."userId"')}) o WHERE NOT EXISTS (SELECT 1 FROM "CoworkerEndedSeen" e WHERE e."organizationId" = g."organizationId" AND e."what" = '${what}' AND e."rowId" = o."id"))`)
-  return q<Who>(`SELECT g."organizationId" AS "orgId", g."userId" FROM (SELECT DISTINCT "organizationId", "userId" FROM "CoworkerForgotten" WHERE "scope" = 'me') g WHERE ${left.join(' OR ')} LIMIT 50`)
+  return q<Who>(`SELECT g."organizationId" AS "orgId", g."userId" FROM (SELECT DISTINCT "organizationId", "userId" FROM "CoworkerForgotten" WHERE "scope" = 'me') g WHERE (${left.join(' OR ')})
+    AND NOT EXISTS (SELECT 1 FROM "CoworkerHold" h WHERE h."organizationId" = g."organizationId" AND h."endedAt" IS NULL AND (h."scope" = 'firm' OR (h."scope" = 'person' AND h."target" = g."userId"))) LIMIT 50`)
 }
 
 /** What the person has ended themselves, and what came in and was never used: no job wipes it. `since`: only what was forgotten after that day. */

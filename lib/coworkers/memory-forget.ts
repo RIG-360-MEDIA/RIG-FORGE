@@ -7,6 +7,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 
 import type { Query } from './db'
+import { HELD, onHold } from './keep'
 import { capitals, contentMarks, isCommon, marksOf, plainValues, same, subjectMark, summer, wipeAny, wipeText, wordMark, type Sum, type Trace } from './memory-trace'
 import { subjectOf } from './memory-pick'
 import { jobsSetUpWith } from './memory-setups'
@@ -21,6 +22,8 @@ import { FINISHED } from './wake'
 export interface NotePlaces {
   /** Talks that will be cleaned at once, and jobs at work that are cleaned when they end. */
   talks: number; atWork: number
+  /** Of these, talks that are kept on purpose. They are cleaned when that ends. */
+  held: number
   /** These are left as they are: the person decides about each. */
   files: string[]; repeats: Array<{ id: string; goal: string }>; otherNotes: Array<{ id: string; topic: string }>; coworkers: string[]; pages: string[]; reminders: string[]
   /** Made by the person in other places: addresses that start jobs, calls that wait, "ask me first", words for the microphone, recordings, PCs, rules for emails, emails held back, awaited answers, skills, learned documents, boards, reminders with dates. */
@@ -97,6 +100,21 @@ export async function lockJobsOf(q: Query, n: NoteDb): Promise<Read> {
   return r
 }
 
+/** The person of this job left after it, or the firm is leaving: nothing is written down or learned from it any more. */
+export const LEFT = (j: string): string => `EXISTS (SELECT 1 FROM "CoworkerLeaving" l WHERE l."organizationId" = ${j}."organizationId" AND ((l."kind" = 'person' AND l."userId" = ${j}."userId" AND l."askedAt" >= ${j}."createdAt") OR (l."kind" = 'firm' AND l."status" <> 'called-off')))`
+
+/** Before the id of a note that was forgotten, in the list of what is gone. An old version that was only tidied up stands there without it: after a restore that must not make anybody forget the note of today. */
+export const FORGOT = 'forgotten:'
+
+/** For when a person leaves, and when it is done again after a restore. A skill has no copies to look for. */
+export async function forgetById(q: Query, orgId: string, noteId: string, now: Date): Promise<void> {
+  const find = async (lock: string): Promise<NoteDb | undefined> => (await q<NoteDb>(`SELECT * FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = $2 AND "kind" = 'fact' ${lock}`, orgId, noteId))[0]
+  const seen = await find('')
+  const found = seen && (await lockJobsOf(q, seen))
+  const n = found && (await find('FOR UPDATE'))
+  if (n) await forgetNote(q, n, now, null, found)
+}
+
 /** Inside the caller's transaction, with the note locked and the person's right checked. `byJob`: the job in which it was asked for. `had`: what `lockJobsOf` found. */
 export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string | null, had: Read | null): Promise<void> {
   const versions = await q<NoteDb>(`${VERSIONS} FOR UPDATE`, n.organizationId, n.id, n.scope, n.topic, n.projectId, n.userId)
@@ -123,6 +141,8 @@ export async function forgetNote(q: Query, n: NoteDb, now: Date, byJob: string |
   if (n.scope === 'me') await dropHabits(q, n, (v) => wipeText(v, [{ ...trace, linked: false }], sum) !== v)
   if (n.scope === 'me') { await lookAgainAtEnded(q, { orgId: n.organizationId, userId: n.userId }); await cleanEnded(q, { orgId: n.organizationId, userId: n.userId }, now) }
   await q(`DELETE FROM "CoworkerNoteUse" WHERE "organizationId" = $1 AND "noteId" = ANY($2::text[])`, n.organizationId, ids)
+  // Every version: an older copy of the database may hold only an old one. Before the notes go, so it is read first.
+  await q(`INSERT INTO "CoworkerGone" ("organizationId","kind","ref") SELECT $1, 'note', $3 || v FROM unnest($2::text[]) v`, n.organizationId, ids, FORGOT)
   await q(`DELETE FROM "CoworkerNote" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, n.organizationId, ids)
 }
 
@@ -134,6 +154,8 @@ async function dropHabits(q: Query, n: NoteDb, holds: (v: string) => boolean): P
 
 /** What the person has ended themselves holds nothing they had forgotten, before or after. */
 export async function cleanEnded(q: Query, who: Person, now: Date): Promise<void> {
+  // Kept on purpose. The worker comes back to it when that ends.
+  if (await onHold(q, who.orgId, { userId: who.userId })) return
   const rows = await q<ForgottenDb & { at: Date }>(`SELECT * FROM "CoworkerForgotten" WHERE "organizationId" = $1 AND "userId" = $2 AND "scope" = 'me'`, who.orgId, who.userId)
   const sum = await secretOf(q, who.orgId)
   await wipeEnded(q, who, (since) => { const t = rows.filter((g) => since === null || g.at >= since).map((g): Trace => ({ values: new Set(g.values), rare: new Set(g.rare), words: new Set(g.words), need: g.need, linked: false })); return { own: t, read: t, sum } }, now)
@@ -147,9 +169,9 @@ export async function placesOf(q: Query, n: NoteDb): Promise<NotePlaces> {
   const trace: Trace = { values: new Set(r.marks.values), rare: new Set(r.rare), words: new Set(r.marks.words), need: r.marks.need, linked: false }
   const holds = (text: string | null): boolean => text !== null && wipeText(text, [trace], plain) !== text
   const holdsAny = (v: unknown): boolean => !same(wipeAny(v, [trace], plain, 'loose'), v)
-  const jobs = await q<{ id: string; ended: boolean }>(`SELECT "id", ${allEnded('j', '$3')} AS ended FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "parentJobId" IS NULL AND "checkId" IS NULL AND "id" = ANY($2::text[])`, n.organizationId, [...r.linked, ...r.others], FINISHED)
+  const jobs = await q<{ id: string; ended: boolean; held: boolean }>(`SELECT "id", ${allEnded('j', '$3')} AS ended, ${HELD('j')} AS held FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "parentJobId" IS NULL AND "checkId" IS NULL AND "id" = ANY($2::text[])`, n.organizationId, [...r.linked, ...r.others], FINISHED)
   const record = await q<{ summary: string }>(`SELECT "summary" FROM "CoworkerRecord" WHERE "organizationId" = $1 AND "jobId" = ANY($2::text[]) AND ${ANY_WORD('"summary"')} LIMIT 5000`, n.organizationId, [...r.linked, ...r.others], r.raw)
-  const counted = { talks: jobs.filter((j) => j.ended).length, atWork: jobs.filter((j) => !j.ended).length, record: record.filter((x) => holds(x.summary)).length }
+  const counted = { talks: jobs.filter((j) => j.ended).length, atWork: jobs.filter((j) => !j.ended).length, held: jobs.filter((j) => j.held).length, record: record.filter((x) => holds(x.summary)).length }
   // A project's note is not looked for in anyone's own things.
   if (n.scope !== 'me') return { ...counted, files: [], repeats: [], otherNotes: [], coworkers: [], pages: [], reminders: [], kept: [] }
   const mine = [n.organizationId, n.userId, r.raw] as const

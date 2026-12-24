@@ -35,6 +35,8 @@ export const WIPED: Readonly<Record<string, readonly string[]>> = {
   CoworkerSkillTrial: ['chosen'],
   CoworkerAside: ['question', 'answer'],
   CoworkerMark: ['words'],
+  CoworkerProblem: ['sent', 'reply'],
+  CoworkerHold: ['why'],
 }
 
 /** `ends`: its words go when the person has ended it. The others are deleted when the person takes them away, or by themselves after a time. */
@@ -103,6 +105,25 @@ export const NO_WORDS: ReadonlyArray<{ why: string; columns: Readonly<Record<str
       CoworkerSignIn: ['status', 'why', 'said', 'redirectUri', 'resource', 'issuer', 'server', 'clientSecret', 'clientAuth', 'scope', 'wants', 'address', 'verifier', 'code', 'refresh', 'access'],
       CoworkerSignInClient: ['issuer', 'redirectUri', 'clientSecret', 'clientAuth', 'from'], CoworkerSite: ['site', 'rules'],
     },
+  },
+  {
+    why: 'who did what, when and how far, in ids, numbers and a few fixed words: keeping times, holds, leaving, alerts, faults, and the list of what is gone',
+    columns: {
+      CoworkerKeep: ['changedBy'], CoworkerHold: ['scope', 'target', 'endedBy'], CoworkerLeaving: ['kind', 'status', 'plan', 'counts', 'place', 'stuck', 'confirmedBy'], CoworkerGone: ['kind', 'ref'], CoworkerBeat: ['restorePlace'], CoworkerWorker: ['version'],
+      CoworkerFault: ['part', 'kind'], CoworkerAlert: ['kind', 'target', 'toldTo'], CoworkerProblem: ['status'], CoworkerHandOver: ['status'],
+    },
+  },
+  {
+    why: 'written by an admin when they let RIG look at one job: their own reason, for the firm to check later',
+    columns: { CoworkerRigAccess: ['why'] },
+  },
+  {
+    why: 'the firm’s work, offered to a colleague when somebody left. It is empty once they answered or its time is over',
+    columns: { CoworkerHandOver: ['job'] },
+  },
+  {
+    why: 'the files of a firm that leaves, and the written confirmation. The files go with the firm',
+    columns: { CoworkerExportPart: ['what', 'bytes', 'sha256'], CoworkerFirmGone: ['firm', 'byName', 'counts'] },
   },
   {
     why: 'keys, and names of computers',

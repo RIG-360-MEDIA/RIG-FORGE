@@ -103,7 +103,7 @@ test('a value that is not what was asked for is marked for the one that asked, i
   await w.drain()
   assert.equal((await job(jobId)).answer?.split('\n')[0], 'end')
   const helper = w.heard.filter(helps)
-  assert.match(helper[0]!.brief, /give these one by one as well: price \(one figure, written first[^)]*\); last date \(one full date with its year[^)]*\)\./)
+  assert.match(helper[0]!.brief, /give these one by one as well: price \(one figure, written first[^;]*\); last date \(one full date with its year[^)]*\)\./)
   assert.match(helper[1]!.last, /- price: "see page 4" is not one figure/)
   const lead = w.heard.find((h) => !helps(h) && h.turn === 2)!
   assert.match(lead.all, /notAsAsked[^\n]*price: \\?"see page 4/)
@@ -113,8 +113,8 @@ test('a value that is not what was asked for is marked for the one that asked, i
 test('what Forge has and this coworker has not is kept with the job', { skip }, async () => {
   const w = await makeWorld(t, () => 'Done.')
   const { jobId } = await w.job('x')
-  const kept = await t.db.tx((q) => keepSetup(q, 'firm-a', jobId, { instructions: 'x', tools: [], lacks: { 'apps.click': 'w10 (Desktop)' } }, new Date(w.s.clock.ms)))
-  assert.deepEqual(kept.first.lacks, { 'apps.click': 'w10 (Desktop)' })
+  const kept = await t.db.tx((q) => keepSetup(q, 'firm-a', jobId, { instructions: 'x', tools: [], lacks: { 'apps.click': { why: 'ask', who: 'w10 (Desktop)' } } }, new Date(w.s.clock.ms)))
+  assert.deepEqual(kept.first.lacks, { 'apps.click': { why: 'ask', who: 'w10 (Desktop)' } })
   const later = await t.db.tx((q) => keepSetup(q, 'firm-a', jobId, { instructions: 'x', tools: [], lacks: {} }, new Date(w.s.clock.ms)))
-  assert.deepEqual([later.first.lacks, later.later.map((l) => l.lacks)], [{ 'apps.click': 'w10 (Desktop)' }, [{}]], 'turned on meanwhile: that counts from the next place')
+  assert.deepEqual([later.first.lacks, later.later.map((l) => l.lacks)], [{ 'apps.click': { why: 'ask', who: 'w10 (Desktop)' } }, [{}]], 'turned on meanwhile: that counts from the next place')
 })

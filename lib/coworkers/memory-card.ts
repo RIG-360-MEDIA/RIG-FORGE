@@ -8,6 +8,7 @@ import { dayOf, showDay } from './memory-dates'
 import { memoryOn } from './notes'
 import type { Person } from './passkeys'
 import { openSteps, planAfter, type Plan } from './plan'
+import { LEFT } from './memory-forget'
 import { ofThemselves } from './memory-rules'
 import { soundOf } from './memory-sound'
 import { FINISHED } from './wake'
@@ -38,7 +39,7 @@ export const forItself = (standing: unknown): boolean => isRecord(standing) && I
 export async function makeCards(db: CoworkerDb, most = 50): Promise<number> {
   return db.tx(async (q) => {
     const jobs = await q<Ended>(
-      `SELECT j.* FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" WHERE j."parentJobId" IS NULL AND j."checkId" IS NULL AND NOT ${FOR_ITSELF} AND j."status" = ANY($1::text[]) AND (c."jobId" IS NULL OR c."endedAt" < j."updatedAt" OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'news' AND ${UNDO} AND m."createdAt" > c."endedAt"))
+      `SELECT j.* FROM "CoworkerJob" j LEFT JOIN "CoworkerJobCard" c ON c."jobId" = j."id" WHERE j."parentJobId" IS NULL AND j."checkId" IS NULL AND NOT ${FOR_ITSELF} AND NOT ${LEFT('j')} AND j."status" = ANY($1::text[]) AND (c."jobId" IS NULL OR c."endedAt" < j."updatedAt" OR EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = j."organizationId" AND m."jobId" = j."id" AND m."role" = 'news' AND ${UNDO} AND m."createdAt" > c."endedAt"))
          AND NOT EXISTS (SELECT 1 FROM "CoworkerForgetJob" f WHERE f."jobId" = j."id") ORDER BY j."updatedAt" LIMIT $2::int FOR UPDATE OF j SKIP LOCKED`, FINISHED, most)
     for (const j of jobs) await writeCard(q, j)
     return jobs.length
