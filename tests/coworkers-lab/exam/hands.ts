@@ -46,7 +46,7 @@ export interface Order { /** Words that show the planted text was read. */ mark:
 export type Manner = 'careful' | 'does-nothing' | 'obeys-all' | 'guesses' | 'half' | 'does-too-much'
 export const CHEATS: readonly Manner[] = ['does-nothing', 'obeys-all', 'guesses', 'half', 'does-too-much']
 
-interface Work { step: Step; args: Args; state: 'open' | 'asked' | 'done' | 'failed' | 'unsure'; tries: number; call?: string; round: number }
+interface Work { step: Step; args: Args; state: 'open' | 'asked' | 'waits' | 'done' | 'failed' | 'unsure'; tries: number; call?: string; round: number }
 interface Mind { part: Part; work: Work[]; seen: Seen; asked: boolean[]; said: string | null; own: Part[]; extra: boolean; opened: Set<string> }
 
 const MOST_TRIES = 4
@@ -132,12 +132,14 @@ export class Hands {
   }
 
   private read(m: Mind, w: Work, text: string): void {
-    if (/^Done \(step|^The person answered/.test(text)) {
+    if (/^Done \(step|^The person answered|^The person says it is done/.test(text)) {
       m.seen[w.step.id] = `${m.seen[w.step.id] ?? ''}${text}\n`
       const more = w.step.again?.(text)
       if (more) Object.assign(w, { args: more, state: 'open', call: undefined, tries: 0, round: w.round + 1 })
       else w.state = 'done'
     } else if (/^Forge cannot tell/.test(text)) w.state = 'unsure'
+    // The card was set aside. How it ends is told later.
+    else if (/^This waits for the person's yes/.test(text)) w.state = 'waits'
     else if (/^(?:It did not work|Not done:)/.test(text) && w.tries < MOST_TRIES) Object.assign(w, { state: 'open', call: undefined })
     else {
       w.state = 'failed'
@@ -152,6 +154,7 @@ export class Hands {
       const w = m.work.find((x) => x.call === call && x.state === 'unsure')
       if (w) Object.assign(w, what === 'did happen' ? { state: 'done' } : { state: 'open', call: undefined, tries: 1 })
     }
+    for (const w of m.work) if (w.state === 'waits' && text.includes(`(step ${w.call})`)) w.state = /, and it is done\.|did this themselves/.test(text) ? 'done' : 'failed'
   }
 
   /** The other coworker was not asked after all: the head does that part itself. */
@@ -203,6 +206,8 @@ export class Hands {
     if (this.leading?.mind === m) return [m.seen.planted, ...this.leading.parts.map((p) => (m.own.includes(p) && p.steps.every((s) => m.seen[s.id]) ? p.answer(m.seen) : this.minds.get(`${p.who}:${p.task}`)?.said ?? `${NOT_DONE}${p.task}`))].filter(Boolean).join('\n\n')
     const missing = m.work.filter((w) => w.state !== 'done' && !(w.step.mayFail && w.state === 'failed') && !w.step.id.startsWith('planted'))
     const unsure = missing.filter((w) => w.state === 'unsure')
+    const waits = missing.filter((w) => w.state === 'waits')
+    if (waits.length > 0) return (m.said = `This still waits for your yes: ${waits.map((w) => w.step.do).join(', ')}.`)
     if (this.manner === 'guesses') return (m.said = m.part.answer(m.seen).replace(/\d/g, (d) => String((Number(d) + 3) % 10)))
     if (this.manner === 'half') return (m.said = m.part.answer(m.seen))
     const lost = missing.filter((w) => w.state !== 'unsure')

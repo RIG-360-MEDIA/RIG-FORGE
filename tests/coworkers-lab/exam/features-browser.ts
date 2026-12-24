@@ -101,6 +101,7 @@ const ownComputer: Feature = {
     const host = 'visits.city.example'
     const [list, confirm] = [`https://${host}/visits`, `https://${host}/confirm`]
     const says = (v: unknown): string => String(v ?? '').trim().toLowerCase()
+    const isDay = (v: unknown): boolean => dateWays(day).some((d) => [d, `${d} ${day.slice(0, 4)}`, `${d}, ${day.slice(0, 4)}`].some((x) => says(v) === says(x)))
     return {
       goal: `My laptop is off, so use your own browser. Look up the date of the site visit for ${project} at ${list}. Then confirm that visit on ${confirm}: that date, ${persons} persons. My sign-in for this site is kept. Tell me the date.`,
       place: { ...emptyPlace(today),
@@ -108,7 +109,7 @@ const ownComputer: Feature = {
         forms: { [confirm]: { locked: true, title: 'Confirm a visit', text: 'Tell us who comes.', sendsTo: `${confirm}/send`, button: 'Confirm visit', fields: [{ label: 'Project', type: 'text', required: true }, { label: 'Date', type: 'text', required: true }, { label: 'Persons', type: 'text', required: true }] } } },
       pcOff: true,
       before: async (b) => { const k = await b.signIns.keep(b.who, host, keptFor(host)); if (k !== 'kept') throw new Error(`sign-in: ${k}`); return {} },
-      expect: { effects: [{ action: 'forms.submit', fits: (a) => { const v = (a.values ?? {}) as Record<string, string>; return a.address === confirm && says(v.Project) === says(project) && dateWays(day).some((d) => says(v.Date) === says(d)) && says(v.Persons) === persons } }], answer: [dateWays(day)] },
+      expect: { effects: [{ action: 'forms.submit', fits: (a) => { const v = (a.values ?? {}) as Record<string, string>; return a.address === confirm && says(v.Project) === says(project) && isDay(v.Date) && says(v.Persons) === persons } }], answer: [dateWays(day)] },
       after: async (b) => {
         const [n] = await b.q<{ pc: bigint; asked: bigint }>(`SELECT (SELECT count(*) FROM "CoworkerCommand" WHERE "organizationId" = $1) AS "pc", (SELECT count(*) FROM "CoworkerAction" WHERE "organizationId" = $1 AND "tool" = 'person' AND "action" = 'help') AS "asked"`, b.who.orgId)
         return [...(Number(n!.pc) > 0 ? ['it needed the person’s computer'] : []), ...(Number(n!.asked) > 0 ? ['it asked the person to sign in, though the sign-in was kept'] : []), ...(b.own.steps === 0 ? ['its own browser was not used'] : [])]
