@@ -103,10 +103,10 @@ test('a small question of the week is answered once, with one of its own answers
   const [ask] = (await list('asha')).week
   assert.deepEqual([ask?.kind, ask?.answers.includes('forget')], ['wrong', true])
   assert.deepEqual((await list('ravi')).week, [])
-  for (const u of OTHERS) await r.no(r.post(u, 'notes/week', { id: ask!.id, answer: 'forget' }), 409, 'content-changed')
-  await r.no(r.post('asha', 'notes/week', { id: ask!.id, answer: 'one' }), 409, 'content-changed')
+  for (const u of OTHERS) await r.no(r.post(u, 'notes/week', { id: ask!.id, answer: 'forget' }), 409, 'already-answered')
+  await r.no(r.post('asha', 'notes/week', { id: ask!.id, answer: 'one' }), 409, 'already-answered')
   await r.ok(r.post('asha', 'notes/week', { id: ask!.id, answer: 'forget' }))
-  await r.no(r.post('asha', 'notes/week', { id: ask!.id, answer: 'forget' }), 409, 'content-changed')
+  await r.no(r.post('asha', 'notes/week', { id: ask!.id, answer: 'forget' }), 409, 'already-answered')
   assert.deepEqual([(await list('asha')).notes.length, (await list('asha')).week.length], [0, 0])
 })
 
@@ -168,8 +168,8 @@ test('lessons: a job with fixed words that count as nobody\'s own, forgotten all
   const { id: job } = await r.ok<{ id: string }>(r.post('asha', 'jobs', { goal: 'Read my letters', coworkerId: 'w03' }))
   const id = await keep('asha', 'Greeting', 'Namaste')
   await r.t.q(`UPDATE "CoworkerNote" SET "jobId" = $1, "writtenBy" = 'coworker' WHERE "id" = $2`, job, id)
-  for (const u of OTHERS) assert.deepEqual(await r.ok(r.post(u, 'notes/lessons', { do: 'forget', jobId: job })), { forgotten: 0, left: 0 })
-  assert.deepEqual(await r.ok(r.post('asha', 'notes/lessons', { do: 'forget', jobId: job })), { forgotten: 1, left: 0 })
+  for (const u of OTHERS) assert.deepEqual(await r.ok(r.post(u, 'notes/lessons', { do: 'forget', jobId: job })), { forgotten: 0, left: 0, held: 0 })
+  assert.deepEqual(await r.ok(r.post('asha', 'notes/lessons', { do: 'forget', jobId: job })), { forgotten: 1, left: 0, held: 0 })
 })
 
 test('the page says which words were typed; places that make no sense are refused', { skip }, async () => {

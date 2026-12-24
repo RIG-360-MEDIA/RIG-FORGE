@@ -26,7 +26,9 @@ after(async () => { speech.close(); if (!skip) await app.stop() })
 
 interface Pretend { loud: (on: boolean) => void; said: string[]; stops: number; slow: boolean }
 /** The microphone gives a tone when somebody "speaks". The voice notes its text; `slow` makes it speak until it is stopped. */
-const pretend = async (page: Page): Promise<void> => { await page.addInitScript(() => {
+const pretend = async (page: Page): Promise<void> => {
+  await page.addInitScript('window.__name = (f) => f') // the test runner names functions with this; the page does not have it
+  await page.addInitScript(() => {
   const p = { loud: (_on: boolean) => {}, said: [] as string[], stops: 0, slow: false }
   ;(window as unknown as { pretend: typeof p }).pretend = p
   navigator.mediaDevices.getUserMedia = async () => {

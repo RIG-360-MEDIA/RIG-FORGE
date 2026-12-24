@@ -4,18 +4,20 @@ import { z } from 'zod'
 import type { CoworkerDb, Query } from './db'
 import { checkBook } from './file-check'
 import { all, list, maybe, N, T, YES } from './gives'
-import { labelRank, strictest, type Label } from './labels'
+import { strictest, type Label } from './labels'
 import { giveMade, MADE } from './made-files'
 import type { Office } from './office'
+import { asksToChange, careOf } from './register-care'
+import { beforePut, beforeShare, cut, named, registerToAsk, standOf } from './register-card'
 import { counted, matching, placeOf, sorted, type LiveRow } from './register-find'
-import { HOW, MOST_AT_ONCE, type PutAsk } from './register-plan'
-import { changesNothing, putBack, putRows, rowsSince, stepHappened, wouldPut, type Done } from './register-put'
+import { HOW, MOST_AT_ONCE } from './register-plan'
+import { putBack, putRows, rowsSince, stepHappened, wouldPut, type Done } from './register-put'
 import { namesIn, rowsOf } from './register-read'
 import { sheetOf } from './register-sheet'
 import { findRegister, labelOf, makeRegister, registersOf, whose, type By, type Register, type Scope } from './register-store'
 import { KINDS, shown, type Cell } from './register-values'
 import { NoColumn } from './table-work'
-import { defineAction, NotDoneError, type BeforeContext, type CardNote, type Noted, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
+import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 
 const MOST_SHOWN = 40
 /** Letters of rows in one answer. */
@@ -37,6 +39,8 @@ const put = z.strictObject({
   source: z.string().max(500).nullable().describe('Where these rows are from: a web address, a file, an email'),
 })
 type PutArgs = z.infer<typeof put>
+/** `stand`: how the rows stood when the card was made. The program puts it in, never the model. */
+type AskedArgs = PutArgs & { stand?: string }
 const back = z.strictObject({ register: z.string().max(60), name: z.string().max(120), step: z.string().max(100), rows: z.number().int() })
 type BackArgs = z.infer<typeof back>
 
@@ -44,32 +48,35 @@ const DONE = all({ register: T, added: N, changed: N, closed: N, new: z.array(T)
 const MAKES = all({ made: YES, register: T, id: T, columns: z.array(T) })
 
 export interface RegisterToolsConfig { db: CoworkerDb; office: Office; now?: () => number }
-const SHARED: readonly Scope[] = ['project', 'firm']
 const byOf = (c: ToolContext): By => ({ userId: c.userId, coworkerId: c.coworkerId, jobId: c.jobId, stepId: c.actionId })
 const names = (r: Pick<Register, 'columns'>): string[] => r.columns.map((c) => `${c.name} (${c.kind}${c.key ? ', key' : ''})`)
-const cut = (v: Cell): Cell => (typeof v === 'string' && v.length > 160 ? `${v.slice(0, 160)}…` : v)
 const read = (result: unknown, label: Label): ToolOutcome => ({ result, label, outsideText: true })
 const rowsWord = (n: number): string => (n === 1 ? '1 row' : `${n} rows`)
 const HOW_SAID: Readonly<Record<PutArgs['how'], string>> = { add: 'Add', change: 'Change', both: 'Add or change', close: 'Close', reopen: 'Open again' }
 const said = (a: PutArgs): string => `${HOW_SAID[a.how]} ${rowsWord(a.rows.length)} in the register "${a.register}"`
 
-/** A wrong name of a column is told with the right ones, so the next try fits. */
-async function named<X>(work: () => Promise<X>): Promise<X> {
-  try { return await work() } catch (e) {
-    if (e instanceof NoColumn) throw new NotDoneError(`no such column: "${e.want.slice(0, 60)}". There are: ${e.there.join(', ').slice(0, 600)}`)
-    throw e
-  }
-}
-
 export function registerTools(cfg: RegisterToolsConfig): ToolDef[] {
   const now = (): Date => new Date(cfg.now?.() ?? Date.now())
   const wayBack = (r: Register, c: ToolContext, rows: number): ToolOutcome['undo'] => ({ tool: 'registers', action: 'back', args: { register: r.id, name: r.name, step: c.actionId, rows }, still: { step: c.actionId } })
-  const doPut = (a: PutArgs, c: ToolContext, only: readonly Scope[]): Promise<ToolOutcome> => named(() => cfg.db.tx(async (q) => {
-    const r = await findRegister(q, c, a.register, { change: true, only })
+  /** `asked`: the person said yes to it. Everything is looked at while the register is held, so nothing slips in between. */
+  const doPut = (a: AskedArgs, c: ToolContext, asked: boolean): Promise<ToolOutcome> => named(() => cfg.db.tx(async (q) => {
+    const care = await careOf(q, c.orgId, c.jobId)
+    const r = asked ? await registerToAsk(q, c, a.register, care, true) : await findRegister(q, c, a.register, { change: true, only: ['me'] })
+    if (!(await stepHappened(q, c.orgId, c.actionId))) {
+      const plan = await wouldPut(q, r, a)
+      // Somebody changed one of these rows after the card was made: their change is not written over.
+      if (asked && a.stand !== standOf(r, a, plan)) throw new NotDoneError('changed-since-yes')
+      if (!asked && plan.updates.length > 0 && asksToChange(care)) throw new NotDoneError(`nothing was put in: ${rowsWord(plan.updates.length)} there would be changed, and this job ${care.outside ? 'has read text from outside' : 'only looks'}. New rows alone go in with how "add". For the changes use registers__putshared with the id ${r.id}: the person is asked first`)
+    }
     const done: Done = await putRows(q, r, a, byOf(c), now())
     const n = done.added + done.changed + done.closed + done.reopened
-    return { ...read(done, labelOf(r)), ...(n > 0 ? { undo: wayBack(r, c, n) } : {}) }
+    // In one's own register only a value that stood there already is news to the job. The rest it wrote itself.
+    return { result: done, label: labelOf(r), outsideText: r.scope !== 'me' || done.differs.length > 0, ...(n > 0 ? { undo: wayBack(r, c, n) } : {}) }
   }))
+  /** Null: it cannot be put in as it is. */
+  const standNow = async (a: PutArgs, c: ToolContext): Promise<string | null> => {
+    try { return await cfg.db.tx(async (q) => { const r = await registerToAsk(q, c, a.register, await careOf(q, c.orgId, c.jobId)); return standOf(r, a, await wouldPut(q, r, a)) }) } catch (e) { if (e instanceof NotDoneError || e instanceof NoColumn) return null; throw e }
+  }
   const make = (a: { name: string; columns: z.infer<typeof columns> }, scope: Scope, projectId: string | null, c: ToolContext): Promise<ToolOutcome> => cfg.db.tx(async (q) => {
     const { register: r, made } = await makeRegister(q, c, { name: a.name, columns: a.columns, scope, projectId }, byOf(c), now())
     const note = made ? (r.state === 'asked' ? { note: 'You can fill it already. Everybody in the firm sees it once an admin has agreed.' } : {}) : { note: 'It was there already, with these columns. Go on with it.' }
@@ -127,20 +134,25 @@ export function registerTools(cfg: RegisterToolsConfig): ToolDef[] {
         returns: MAKES,
         risk: 'C', describe: 'Begin a register that a whole project or the whole firm reads.', args: z.strictObject({ name, columns, for: z.enum(['project', 'firm']), project: z.string().max(60).nullable().describe('Id of the project. Null for the project of this job, or for the firm') }),
         summary: (a) => `Begin the register "${a.name}" for ${a.for === 'firm' ? 'the whole firm' : 'the project'}`,
-        before: async (a) => ({ notes: [{ kind: 'info', text: a.for === 'firm' ? 'Everybody in the firm can read it. An admin agrees first, unless you are one.' : 'Everybody with the project can read it.' }] }),
+        before: (a, c) => beforeShare(cfg.db, a, c),
         run: (a, c) => make(a, a.for, a.project ?? c.projectId, c),
         check: async (a, c) => ({ happened: (await cfg.db.tx((q) => q(`SELECT 1 AS x FROM "CoworkerRegister" WHERE "organizationId" = $1 AND "jobId" = $2 AND "scope" = $3 AND "name" = $4 LIMIT 1`, c.orgId, c.jobId, a.for, a.name))).length > 0 ? 'yes' : 'no' }),
       }),
       put: defineAction({
         returns: DONE, lasting: true,
         risk: 'D', describe: 'Put rows into the person’s own register, change or close them. A key that is there already is never put in twice. `new` names what is really new.', args: put, summary: said,
-        run: (a, c) => doPut(a, c, ['me']),
+        run: (a, c) => doPut(a, c, false),
       }),
       putshared: defineAction({
         returns: DONE,
-        risk: 'C', describe: 'The same for a register of a project or the firm. The person is asked first, so send all rows in one call.', args: put, summary: said,
-        before: (a, c) => beforeShared(cfg.db, a, c),
-        run: (a, c) => doPut(a, c, SHARED),
+        risk: 'C', describe: 'The same with a yes: for a register of a project or the firm, and for changes registers__put refused. The person is asked first, so send all rows in one call.', args: put as z.ZodType<AskedArgs>, summary: said,
+        passing: ['stand'],
+        told: ({ stand: _s, ...a }) => a,
+        // What is wrong with it is said by the look before the card.
+        prepare: async ({ stand: _s, ...a }, c) => { const stand = await standNow(a, c); return stand === null ? a : { ...a, stand } },
+        before: (a, c) => beforePut(cfg.db, a, c),
+        recheck: async (a, c) => ((await cfg.db.tx((q) => stepHappened(q, c.orgId, c.actionId))) || (await standNow(a, c)) === a.stand ? 'same' : 'changed'),
+        run: (a, c) => doPut(a, c, true),
         check: (_a, c) => cfg.db.tx(async (q) => ({ happened: (await stepHappened(q, c.orgId, c.actionId)) ? 'yes' : 'no' })),
       }),
       write: defineAction({
@@ -172,29 +184,4 @@ export function registerTools(cfg: RegisterToolsConfig): ToolDef[] {
       }),
     },
   }]
-}
-
-/** What the person should know before they say yes to rows that others read too. */
-async function beforeShared(db: CoworkerDb, a: PutAsk & { register: string }, c: BeforeContext): Promise<Noted> {
-  try {
-    return await named(() => db.tx(async (q): Promise<Noted> => {
-      const r = await findRegister(q, c, a.register, { only: SHARED })
-      const p = await wouldPut(q, r, a)
-      const wrong = p.notTaken.slice(0, 5).map((x) => `row ${x.row}: ${x.why}`).join('; ')
-      if (changesNothing(p)) return { stop: p.notTaken.length > 0 ? `nothing would be put in. ${wrong}` : p.notThere.length > 0 ? `these are not in the register: ${p.notThere.slice(0, 10).join('; ')}` : 'all of this stands in the register already, so there is nothing to do', notes: [] }
-      const [job] = await q<{ label: number }>(`SELECT "label" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)
-      const readers = r.scope === 'firm' ? 'Everybody in the firm' : `Everybody with the project ${r.projectName ?? ''}`.trim()
-      const over = p.updates.slice(0, 3).flatMap((u) => r.columns.flatMap((x, k) => (u.cells[k] !== (u.row.cells[k] ?? null) ? [`${x.name}: "${cut(shown(x.kind, u.row.cells[k] ?? null)) ?? ''}" becomes "${cut(shown(x.kind, u.cells[k]!)) ?? ''}"`] : []))).slice(0, 5)
-      const notes: CardNote[] = [
-        // A warning is asked about every time, whatever was allowed before.
-        (job?.label ?? 2) >= labelRank('private') ? { kind: 'warn', text: `${readers} will read these rows, and this job has private things before it. Look whether they may stand there.` } : { kind: 'info', text: `${readers} will read these rows.` },
-        { kind: 'info', text: `New: ${p.fresh.length}. Changed or closed: ${p.updates.length}. There already: ${p.same}.${p.notTaken.length > 0 ? ` Left out: ${p.notTaken.length} (${wrong}).` : ''}` },
-        ...(over.length > 0 ? [{ kind: 'info' as const, text: over.join('; ').slice(0, 600) }] : []),
-      ]
-      return { notes }
-    }))
-  } catch (e) {
-    if (e instanceof NotDoneError) return { stop: e.message, notes: [] }
-    throw e
-  }
 }

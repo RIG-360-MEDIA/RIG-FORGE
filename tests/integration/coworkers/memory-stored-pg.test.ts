@@ -7,11 +7,13 @@ import { makeCards, whereWeAre } from '../../../lib/coworkers/memory-card'
 import { memoryCare } from '../../../lib/coworkers/memory-care'
 import { forgetNote, lockJobsOf } from '../../../lib/coworkers/memory-forget'
 import { learnOnce } from '../../../lib/coworkers/memory-learn'
+import { withEnded } from '../../../lib/coworkers/memory-stored'
 import { wipeJobs, wipeWhatEnded } from '../../../lib/coworkers/memory-wipe'
 import { Notes, type NoteDb } from '../../../lib/coworkers/notes'
+import { RegisterPage } from '../../../lib/coworkers/register-page'
 import { findWords } from './find-words'
 import { freshDatabase, skip, type TestDb } from './harness'
-import { AT_ONCE, NO_WORDS, OWN, WIPED } from './word-columns'
+import { AT_ONCE, HISTORY, NO_WORDS, OWN, WIPED } from './word-columns'
 
 let t: TestDb
 const asha = { orgId: 'firm-a', userId: 'asha' }
@@ -95,7 +97,7 @@ const at = (found: readonly string[]): string[] => [...new Set(found.map((f) => 
 test('every place in the database that can hold words is on a list that says what forgetting does with it', { skip }, async () => {
   const cols = await t.q<{ n: string }>(`SELECT table_name || '.' || column_name AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'Coworker%' AND (data_type IN ('text','character varying','character','json','jsonb','bytea','xml','USER-DEFINED') OR data_type = 'ARRAY') ORDER BY 1`)
   assert.ok(cols.length > 300, `${cols.length} columns`)
-  const lists: Array<[string, Readonly<Record<string, readonly string[]>>]> = [['WIPED', WIPED], ['AT_ONCE', AT_ONCE], ['OWN', Object.fromEntries(Object.entries(OWN).map(([k, v]) => [k, v.columns]))], ...NO_WORDS.map((x): [string, Readonly<Record<string, readonly string[]>>] => [x.why, x.columns])]
+  const lists: Array<[string, Readonly<Record<string, readonly string[]>>]> = [['WIPED', WIPED], ['AT_ONCE', AT_ONCE], ['HISTORY', HISTORY], ['OWN', Object.fromEntries(Object.entries(OWN).map(([k, v]) => [k, v.columns]))], ...NO_WORDS.map((x): [string, Readonly<Record<string, readonly string[]>>] => [x.why, x.columns])]
   const listed = lists.flatMap(([, l]) => Object.entries(l).flatMap(([table, cs]) => cs.map((c) => `${table}.${c}`)))
   const byName = (n: string): boolean => /\.(?:id|\w*(?:Id|Hash|hash))$/.test(n)
   assert.deepEqual(cols.map((c) => c.n).filter((n) => !listed.includes(n) && !byName(n)), [], 'new places for words: put each on a list in word-columns.ts, and see to it that forgetting reaches it')
@@ -163,7 +165,6 @@ test('what the person made stays and is shown to them; once they have ended it, 
     CoworkerReminder: async (n) => { later.push(n); return {} },
     CoworkerReminderDate: async (n) => { await put('CoworkerReminder', { id: `of-${n}`, ...who() }); return { reminderId: `of-${n}`, state: 'told' } },
     CoworkerRegisterRow: async (n) => ({ ...(await register(n)), no: 1, keyHash: n, cells: [], byUserId: 'asha', changedByUserId: 'asha' }),
-    CoworkerRegisterChange: async (n) => ({ ...(await register(n)), rowId: n, stepId: 's', kind: 'changed', stateBefore: 'open', ver: 1, byUserId: 'asha' }),
     CoworkerMateVersion: async (n) => { await put('CoworkerMate', { id: `own-of-${n}`, ...who(), tools: [] }); return { mateId: `own-of-${n}`, no: 1, tools: [] } },
   }
   const later: string[] = []
@@ -202,7 +203,7 @@ test('what the person made stays and is shown to them; once they have ended it, 
   assert.equal(p.kept.find((x) => x.id === 'held')!.name, 'Tender site')
   assert.deepEqual(['skill', 'book', 'board', 'reminder'].map((k) => kinds(k).length), [['CoworkerSkill', 'CoworkerSkillVersion', 'CoworkerSkillFile'], ['CoworkerBook', 'CoworkerBookPart'], ['CoworkerBoard', 'CoworkerBoardCard'], ['CoworkerReminder', 'CoworkerReminderDate']].map((x) => x.reduce((n, table) => n + count(table), 0)))
   assert.deepEqual(['repeat-file', 'recipe', 'sign-in'].map((k) => kinds(k).length), ['CoworkerScheduleFile', 'CoworkerRecipe', 'CoworkerSiteSignIn'].map(count))
-  assert.equal(kinds('register').length, count('CoworkerRegister') + count('CoworkerRegisterRow') + count('CoworkerRegisterChange'))
+  assert.equal(kinds('register').length, count('CoworkerRegister') + count('CoworkerRegisterRow'))
   assert.ok(p.repeats.some((x) => x.id === 'both'))
 
   assert.equal(await notes().remove(asha, id), true)
@@ -477,7 +478,51 @@ test('a register others use too: only what this person put in is told to them, n
   await list('other-words', 'ravi', 'asha', 'The wall is dry')
   await list('his-row', 'asha', 'ravi', LINE)
   await list('his', 'ravi', 'ravi', LINE)
+  // Rows that say something else now. What was there before: hers, changed by a colleague, and a colleague's, changed by himself before she did.
+  const later = (id: string, ver: number, by: string, before: string): Promise<void> => put('CoworkerRegisterChange', { id: `c${ver}-${id}`, organizationId: 'firm-a', registerId: id, rowId: `r-${id}`, stepId: `s${ver}`, kind: 'changed', stateBefore: 'open', ver, byUserId: by, before: [before] })
+  await list('hers-before', 'ravi', 'asha', 'The wall is dry')
+  await later('hers-before', 2, 'ravi', LINE)
+  await list('his-before', 'ravi', 'ravi', 'The wall is dry')
+  await later('his-before', 2, 'ravi', LINE)
+  await later('his-before', 3, 'asha', 'The wall is dry')
   await put('CoworkerRegister', { id: 'his-own', ...who('ravi'), ...LIST, owner: 'ravi', name: 'Zorvex', nameKey: 'z' })
   const p = (await notes().places(asha, await note()))!
-  assert.deepEqual(p.kept.map((k) => `${k.kind}:${k.id}`), ['register:mine'])
+  assert.deepEqual(p.kept.map((k) => `${k.kind}:${k.id}`).sort(), ['register:mine'])
+  // What nobody is asked about is taken out: her words in a colleague's change. His own words stay his.
+  await notes().remove(asha, (await notes().list(asha)).find((n) => n.topic === 'Paint allergy')!.id)
+  const left = async (id: string) => (await t.q<{ before: unknown }>(`SELECT "before" FROM "CoworkerRegisterChange" WHERE "id" = $1`, id))[0]!.before
+  assert.deepEqual([await left('c2-hers-before'), await left('c2-his-before')], [[null], [LINE]])
+  assert.deepEqual((await t.q<{ cells: unknown }>(`SELECT "cells" FROM "CoworkerRegisterRow" WHERE "id" IN ('r-mine', 'r-his') ORDER BY "id"`)).map((r) => r.cells), [[LINE], [LINE]], 'a row that can be seen is hers to change')
+})
+
+test('what was forgotten leaves the history of a register: also when it goes there later, and with a row nobody can see', { skip }, async () => {
+  const COLS = [{ name: 'No', kind: 'text', key: true }, { name: 'Note', kind: 'text', key: false }, { name: 'Fee', kind: 'number', key: false }]
+  await put('CoworkerRegister', { id: 'mine', ...who(), ...LIST, columns: COLS, nameKey: 'quotes', changedAt: iso() })
+  const row = (id: string, cells: unknown[], over: Record<string, unknown> = {}): Promise<void> => put('CoworkerRegisterRow', { id, organizationId: 'firm-a', registerId: 'mine', no: 1, keyHash: id, cells, state: 'open', ver: 2, byUserId: 'asha', changedByUserId: 'asha', changedAt: iso(), ...over })
+  const change = (rowId: string, before: unknown[] | null, over: Record<string, unknown> = {}): Promise<void> => put('CoworkerRegisterChange', { id: `c-${rowId}`, organizationId: 'firm-a', registerId: 'mine', rowId, stepId: 's', kind: 'changed', stateBefore: 'open', ver: 2, byUserId: 'asha', at: iso(), before, ...over })
+  await row('seen', ['1', LINE, 7])
+  await row('changed', ['2', 'dry', 7], { source: 'an email about Zorvex', changedSource: 'https://a.example' })
+  await change('changed', ['2', LINE, 7], { source: 'Zorvex site' })
+  await row('hidden', ['3', LINE, 7], { state: 'gone' })
+  await change('hidden', null, { kind: 'added' })
+  const id = await note()
+  assert.deepEqual((await notes().places(asha, id))!.kept.map((k) => k.id), ['mine'], 'the row that can be seen')
+  await notes().remove(asha, id)
+  const history = async () => [await t.q(`SELECT "rowId", "before", "source" FROM "CoworkerRegisterChange" ORDER BY "rowId"`), await t.q(`SELECT "id", "cells", "source", "changedSource" FROM "CoworkerRegisterRow" ORDER BY "id"`)]
+  assert.deepEqual(await history(), [
+    [{ rowId: 'changed', before: ['2', null, 7], source: null }],
+    [{ id: 'changed', cells: ['2', 'dry', 7], source: null, changedSource: 'https://a.example' }, { id: 'seen', cells: ['1', LINE, 7], source: null, changedSource: null }],
+  ])
+  assert.deepEqual((await t.q<{ ref: string }>(`SELECT "ref" FROM "CoworkerGone" WHERE "kind" = 'register-row'`)).map((g) => g.ref), ['hidden'])
+  // They were told of the row, and change it by hand. The old value goes into the history, and out of it again.
+  clock += 3600_000
+  const page = new RegisterPage({ db: t.db, now })
+  const did = await page.change(asha, 'mine', { rowId: 'seen', ver: 2, cells: ['1', 'dry', 7], state: 'open' })
+  assert.ok(did.ok, JSON.stringify(did))
+  assert.equal((await stands()).length, 1)
+  await wipeWhatEnded(t.db, now)
+  assert.deepEqual(await stands(), [])
+  // Nothing new: nobody is looked at again.
+  assert.deepEqual(await t.db.tx(withEnded), [])
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerEndedSeen" WHERE "what" = 'register'`)).length, 1)
 })

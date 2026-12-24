@@ -10,6 +10,7 @@ import { holdsFast, onHold } from './keep'
 import { note } from './notify'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
+import { careOf } from './register-care'
 import { plainName, type Column } from './register-values'
 import { isAdmin } from './staff'
 import { hasBell } from './take-away'
@@ -20,7 +21,7 @@ export const MOST_COLUMNS = 60
 export const MOST_ROWS = 20_000
 
 export type Scope = 'me' | 'project' | 'firm'
-export interface Register { id: string; organizationId: string; userId: string; scope: Scope; projectId: string | null; name: string; state: 'asked' | 'in-use'; columns: Column[]; label: number; nextNo: number; usedBy: string[]; changedAt: Date; projectName: string | null }
+export interface Register { id: string; organizationId: string; userId: string; scope: Scope; projectId: string | null; name: string; state: 'asked' | 'in-use'; columns: Column[]; label: number; nextNo: number; usedBy: string[]; changedAt: Date; projectName: string | null; /** Made by a job that had read text from outside: its name and columns may hold somebody else's words. */ outside: boolean }
 export interface RegisterLine extends Register { open: number; closed: number; mayDelete: boolean }
 /** Who does it: a person on the page, or a coworker in a job for them. */
 export interface By { userId: string; coworkerId: string | null; jobId: string | null; stepId: string }
@@ -29,6 +30,7 @@ const ADMIN = `EXISTS (SELECT 1 FROM "User" u WHERE u."id" = $2 AND u."organizat
 /** With this project: its people, who leads it, and admins. `x`: where its number stands. */
 const WITH_PROJECT = (x: string): string => `EXISTS (SELECT 1 FROM "Project" p JOIN "User" u ON u."id" = $2 AND u."organizationId" = $1 AND u."isActive" WHERE p."id" = ${x} AND p."organizationId" = $1
     AND (u."role"::text IN ('ADMIN','SUPER_ADMIN') OR p."leadId" = $2 OR EXISTS (SELECT 1 FROM "ProjectMember" m WHERE m."projectId" = p."id" AND m."userId" = $2)))`
+export const isWithProject = async (q: Query, who: Person, projectId: string): Promise<boolean> => (await q(`SELECT 1 AS x WHERE ${WITH_PROJECT('$3')}`, who.orgId, who.userId, projectId)).length > 0
 /** What this person may read, and with a yes also change. `$1` firm, `$2` person. */
 const MINE = `r."organizationId" = $1 AND ((r."scope" = 'me' AND r."userId" = $2) OR (r."scope" = 'firm' AND (r."state" = 'in-use' OR r."userId" = $2 OR ${ADMIN})) OR (r."scope" = 'project' AND ${WITH_PROJECT('r."projectId"')}))`
 /** One's own; a project's by who leads it or made it; the firm's by an admin. */
@@ -48,14 +50,15 @@ export async function registersOf(q: Query, who: Person): Promise<RegisterLine[]
 
 const listed = (rs: readonly Register[]): string => rs.map((r) => `"${r.name}" (${whose(r)}, id ${r.id})`).join(', ')
 /**
- * The register somebody means: by its id or its name. `only`: the kinds this step may touch. Before something is changed the
+ * The register somebody means: by its id or its name. `only`: the kinds this step may touch. `first`: of two with one name, that kind. Before something is changed the
  * name must be right, and the register is held until the step has ended, so that two jobs come one after the other.
  */
-export async function findRegister(q: Query, who: Person, ref: string, o: { change?: boolean; only?: readonly Scope[] } = {}): Promise<Register> {
+export async function findRegister(q: Query, who: Person, ref: string, o: { change?: boolean; only?: readonly Scope[]; first?: Scope } = {}): Promise<Register> {
   const key = plainName(ref)
   const same = await q<Register>(`SELECT ${WHOLE} FROM "CoworkerRegister" r WHERE ${MINE} AND (r."id" = $3 OR r."nameKey" = $4) ORDER BY r."id" LIMIT 50`, who.orgId, who.userId, ref.trim(), key)
   const byId = same.filter((r) => r.id === ref.trim())
-  const fit = (byId.length > 0 ? byId : same).filter((r) => !o.only || o.only.includes(r.scope))
+  const all = (byId.length > 0 ? byId : same).filter((r) => !o.only || o.only.includes(r.scope))
+  const fit = all.some((r) => r.scope === o.first) ? all.filter((r) => r.scope === o.first) : all
   const near = same.length > 0 || key === '' ? [] : await q<Register>(`SELECT ${WHOLE} FROM "CoworkerRegister" r WHERE ${MINE} AND strpos(r."nameKey", $3) > 0 ORDER BY r."changedAt" DESC, r."id" LIMIT 6`, who.orgId, who.userId, key)
   if (fit.length > 1) throw new NotDoneError(`more than one register has this name: ${listed(fit)}. Say which one by its id`)
   if (fit.length === 0 && same.length > 0) throw new NotDoneError(`this register is ${whose(same[0]!)}: ${same[0]!.scope === 'me' ? 'use registers__put for it' : 'use registers__putshared for it; the person is asked first'}`)
@@ -88,7 +91,7 @@ export async function makeRegister(q: Query, who: Person, a: NewRegister, by: By
   const nameKey = plainName(a.name)
   if (nameKey === '') throw new NotDoneError('a register needs a name')
   const project = a.scope === 'project' ? a.projectId ?? null : null
-  if (a.scope === 'project' && (project === null || (await q(`SELECT 1 AS x WHERE ${WITH_PROJECT('$3')}`, who.orgId, who.userId, project)).length === 0)) throw new NotDoneError('no such project, or you are not with it')
+  if (a.scope === 'project' && (project === null || !(await isWithProject(q, who, project)))) throw new NotDoneError('no such project, or you are not with it')
   const owner = a.scope === 'me' ? who.userId : project ?? 'firm'
   // Two jobs that make the same one at the same moment: the second finds it.
   await q(`SELECT pg_advisory_xact_lock(7295, hashtext($1))::text`, `${who.orgId} ${a.scope} ${owner}`)
@@ -103,8 +106,8 @@ export async function makeRegister(q: Query, who: Person, a: NewRegister, by: By
   const columns = a.columns.map((c) => ({ name: c.name.trim(), kind: c.kind, key: c.key }))
   const id = randomUUID()
   await q(
-    `INSERT INTO "CoworkerRegister" ("id","organizationId","userId","scope","projectId","owner","name","nameKey","state","columns","label","coworkerId","jobId","createdAt","changedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::smallint,$12,$13,$14::timestamptz,$14::timestamptz)`,
-    id, who.orgId, who.userId, a.scope, project, owner, a.name.trim(), nameKey, state, JSON.stringify(columns), a.scope === 'me' ? labelRank('private') : labelRank('work'), by.coworkerId, by.jobId, now.toISOString())
+    `INSERT INTO "CoworkerRegister" ("id","organizationId","userId","scope","projectId","owner","name","nameKey","state","columns","label","coworkerId","jobId","createdAt","changedAt","outside") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::smallint,$12,$13,$14::timestamptz,$14::timestamptz,$15::boolean)`,
+    id, who.orgId, who.userId, a.scope, project, owner, a.name.trim(), nameKey, state, JSON.stringify(columns), a.scope === 'me' ? labelRank('private') : labelRank('work'), by.coworkerId, by.jobId, now.toISOString(), by.jobId !== null && (await careOf(q, who.orgId, by.jobId)).outside)
   if (a.scope !== 'me') await appendRecord(q, { orgId: who.orgId, event: 'register-made', jobId: by.jobId, actorId: who.userId, summary: `${a.scope}: ${a.name.trim()}` }, now)
   if (state === 'asked') await tellAdmins(q, who, id, a.name.trim(), now)
   const [r] = await q<Register>(`SELECT ${WHOLE} FROM "CoworkerRegister" r WHERE r."organizationId" = $1 AND r."id" = $2`, who.orgId, id)

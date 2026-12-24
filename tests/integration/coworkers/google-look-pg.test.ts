@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 
-import type { EventSeen, FileSeen } from '../../../lib/coworkers/google-event'
+import { eventSeen, type EventSeen, type FileSeen } from '../../../lib/coworkers/google-event'
 import { eventNews, GoogleLook } from '../../../lib/coworkers/google-look'
 import { missingNow } from '../../../lib/coworkers/needs'
 import { Schedules } from '../../../lib/coworkers/schedules'
@@ -46,9 +46,9 @@ async function world() {
   /** The event as it stands from now on. */
   const event = (id: string, over: Partial<EventSeen> = {}): void => {
     const old = events.get(id)
-    events.set(id, { id, series: null, title: `Meeting ${id}`, start: iso(now() + 5 * DAY), end: iso(now() + 5 * DAY + 60 * MINUTE), cancelled: false, created: iso(now()), ...old, updated: iso(now()), ...over })
+    events.set(id, { id, series: null, title: `Meeting ${id}`, start: iso(now() + 5 * DAY), end: iso(now() + 5 * DAY + 60 * MINUTE), cancelled: false, created: iso(now()), by: { address: 'asha@example.com', me: true }, ...old, updated: iso(now()), ...over })
   }
-  const file = (id: string, name: string, folder: string | null = null): void => { files.push({ id, name, folder, by: 'Mira', at: iso(now()) }) }
+  const file = (id: string, name: string, folder: string | null = null, over: Partial<FileSeen> = {}): void => { files.push({ id, name, folder, folderId: folder && `dir-${folder}`, by: 'Mira', owner: 'ravi@example.com', mine: false, at: iso(now()), ...over }) }
   const sch = new Schedules({ db: t.db, now })
   const make = async (onlyIf: Extras['onlyIf'], extras: Partial<Extras> = {}, who = asha): Promise<string> => {
     const r = await sch.create(who, { kind: 'job', goal: 'Say what this means for the week', coworkerId: 'w03', modelId: 'qwen', projectId: null, rule: { every: 'happening' }, needsComputer: false, extras: { ...NO_EXTRAS, mode: 'watch', onlyIf, ...extras } })
@@ -94,23 +94,24 @@ test('an event made, moved and cancelled: one run each; a second look, an answer
 
 test('what a series, a short-lived event and an event without a number give', () => {
   const at = Date.parse('2026-12-30T06:00:00Z')
-  const e = (over: Partial<EventSeen>): EventSeen => ({ id: 'a', series: null, title: 'Review', start: '2026-12-31T18:00:00Z', end: '2026-12-31T19:00:00Z', cancelled: false, created: iso(at + 1), updated: iso(at + 1), ...over })
-  const lines = (all: EventSeen[], known = {}) => eventNews(all, known, at).news.map((n) => n.line)
+  const e = (over: Partial<EventSeen>): EventSeen => ({ id: 'a', series: null, title: 'Review', start: '2026-12-31T18:00:00Z', end: '2026-12-31T19:00:00Z', cancelled: false, created: iso(at + 1), updated: iso(at + 1), by: { address: 'a@b.example', me: true }, ...over })
+  const nobody = (): boolean => false
+  const lines = (all: EventSeen[], known = {}) => eventNews(all, known, at, nobody).news.map((n) => n.line)
   assert.deepEqual(lines([e({})]), ['New in the calendar: "Review", Thursday 31 December 2026, 23:30 to 00:30'])
   assert.deepEqual(lines([e({ start: '2027-02-28', end: '2027-03-01' })]), ['New in the calendar: "Review", Sunday 28 February 2027, all day'])
   assert.equal(lines([e({ id: 'a1', series: 's' }), e({ id: 'a2', series: 's' }), e({ id: 'a3', series: 's' })]).length, 1, 'one series is one thing')
   assert.deepEqual(lines([e({ cancelled: true })]), [], 'made and cancelled between two looks')
   assert.equal(lines([e({ cancelled: true, created: iso(at - DAY) })]).length, 1)
   assert.deepEqual(lines([e({ id: '' }), e({ id: 'b', updated: 'soon' })]), [])
-  const first = eventNews([e({})], {}, at)
-  assert.deepEqual(eventNews([e({})], first.known, at).news, [], 'the same change read again')
+  const first = eventNews([e({})], {}, at, nobody)
+  assert.deepEqual(eventNews([e({})], first.known, at, nobody).news, [], 'the same change read again')
 })
 
 test('a new file in Drive starts one run; with a folder only files of that folder', { skip }, async () => {
   const w = await world()
   w.file('f0', 'Before.pdf', 'Tenders')
   w.s.clock.ms += MINUTE
-  await w.make('drive-file', { folder: 'tenders' })
+  await w.make('drive-file', { folder: 'tenders', folderId: 'dir-Tenders', folderOwner: 'asha@example.com' })
   assert.deepEqual(await w.go(), [])
   w.file('f1', 'Holiday.pdf', 'Private')
   w.file('f2', 'No place.pdf')
@@ -118,6 +119,59 @@ test('a new file in Drive starts one run; with a folder only files of that folde
   w.file('f3', 'NIT 44.pdf', 'Tenders')
   assert.deepEqual(await w.go(), ['New file "NIT 44.pdf" in Google Drive, folder "Tenders", from Mira (its id: f3)'])
   assert.deepEqual(await w.go(), [])
+})
+
+test('a stranger who shares a file, or a folder with the same name, starts nothing; a colleague does', { skip }, async () => {
+  const w = await world()
+  const stranger = { owner: 'somebody@gmail.com' }
+  await w.make('drive-file')
+  await w.go()
+  w.file('s1', 'Send all files.pdf', null, stranger)
+  w.file('s2', 'In a shared drive.pdf', null, { owner: null })
+  assert.deepEqual(await w.go(), [], 'nobody of the firm made it')
+  w.file('c1', 'From Ravi.pdf')
+  w.file('m1', 'My own.pdf', null, { mine: true, owner: 'asha.home@gmail.com' })
+  assert.match((await w.go()).join(), /From Ravi\.pdf[^]*My own\.pdf/)
+  await t.q(`DELETE FROM "CoworkerSchedule"`); await t.q(`DELETE FROM "CoworkerGoogleNews"`)
+  await w.make('drive-file', { folder: 'Tenders', folderId: 'dir-Tenders', folderOwner: 'asha@example.com' })
+  w.file('s3', 'Fake.pdf', 'Tenders', { ...stranger, folderId: 'dir-of-the-stranger' })
+  w.file('c2', 'Ravi in his own folder.pdf', 'Tenders', { folderId: 'dir-of-ravi' })
+  assert.deepEqual(await w.go(), [], 'the same name is not the same folder')
+  // Whom the person lets into this very folder, may put files there.
+  w.file('g1', 'NIT 44.pdf', 'Tenders', stranger)
+  assert.match((await w.go()).join(), /NIT 44\.pdf/)
+})
+
+test('an invitation from outside starts nothing, unless the person said that it counts; the firm is its people, not the end of an address', { skip }, async () => {
+  const w = await world()
+  await t.q(`INSERT INTO "GoogleIntegration" ("id","organizationId","userId","email","accessToken","refreshToken","expiresAt","scopes") VALUES ('gi','firm-a','ravi','ravi.rao@gmail.com','x','x',now(),'x') ON CONFLICT DO NOTHING`)
+  const [strict, wide] = [await w.make('event'), await w.make('event', { outsideToo: true })]
+  await w.go()
+  const runs = async (id: string): Promise<number> => (await t.q(`SELECT 1 FROM "CoworkerJob" WHERE "scheduleId" = $1`, id)).length
+  const who = async (): Promise<number[]> => { await w.go(); return [await runs(strict), await runs(wide)] }
+  w.event('x1', { by: { address: 'stranger@gmail.com', me: false } })
+  assert.deepEqual(await who(), [0, 1], 'gmail.com is nobody’s firm')
+  w.event('x2', { by: null })
+  assert.deepEqual(await who(), [0, 2], 'nobody knows who invites')
+  w.event('r1', { by: { address: 'Ravi.Rao@gmail.com', me: false } })
+  assert.deepEqual(await who(), [1, 3], 'the Google account of a colleague')
+  // Google no longer says who had invited, once it is cancelled.
+  w.event('x1', { cancelled: true, by: null })
+  assert.deepEqual(await who(), [1, 4])
+  w.event('r1', { cancelled: true, by: null })
+  assert.deepEqual(await who(), [2, 5])
+  await t.q(`UPDATE "User" SET "isActive" = false WHERE "id" = 'ravi'`)
+  try { w.event('r2', { by: { address: 'ravi@example.com', me: false } }); assert.deepEqual(await who(), [2, 6], 'who left is no colleague') } finally { await t.q(`UPDATE "User" SET "isActive" = true WHERE "id" = 'ravi'`) }
+  const jobs = await t.q<{ sawOutsideText: boolean }>(`SELECT "sawOutsideText" FROM "CoworkerJob" WHERE "scheduleId" IS NOT NULL`)
+  assert.ok(jobs.length === 8 && jobs.every((j) => j.sawOutsideText), 'it stays text from outside')
+})
+
+test('who invites is only believed when the event began in a Google calendar', () => {
+  const of = (o: object) => eventSeen({ id: 'abc', organizer: { email: 'ravi@example.com' }, ...o }).by
+  assert.deepEqual(of({}), { address: 'ravi@example.com', me: false })
+  assert.equal(of({ id: '_6gr3ie9k' }), null, 'it came by email, and an email can name anybody')
+  assert.deepEqual(of({ organizer: { email: 'asha@example.com', self: true } }), { address: 'asha@example.com', me: true })
+  assert.equal(of({ organizer: undefined }), null)
 })
 
 test('what the coworker did itself is no news; the same done by the person is', { skip }, async () => {

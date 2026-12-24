@@ -109,4 +109,16 @@ test('the guide leads to places of this page, and one person can be stopped: onl
   assert.deepEqual(app.problems, [])
 })
 
+test('when no worker is there the page says so, and stops saying it when one is back', { skip, timeout: 400_000 }, async () => {
+  const { page } = await app.signIn('asha')
+  await app.t.q(`UPDATE "CoworkerAlive" SET "at" = now() - interval '1 hour'`)
+  await app.open(page)
+  await page.getByText('Work is standing still for the moment. We are on it.').waitFor()
+  await app.shot(page, '96-standing-still')
+  await app.t.q(`UPDATE "CoworkerAlive" SET "at" = now() + interval '1 day'`)
+  await app.open(page)
+  assert.equal(await page.getByText('Work is standing still').count(), 0)
+  assert.deepEqual(app.problems, [])
+})
+
 test('nothing on these pages is too faint to read', { skip }, () => { assert.deepEqual([...new Set(app.faint)], []) })
