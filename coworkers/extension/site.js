@@ -197,9 +197,9 @@ export async function openSite({ job, address, most, done }) {
 }
 
 /** The tab the person offered, as it stands, with what they filled in. */
-export async function hereOn({ job, most, done }) {
+export async function hereOn({ job, picked, most, done }) {
   await handedBack(jobs.get(job), done)
-  const tab = await takeOffered((address) => alone(job, address))
+  const tab = await takeOffered(picked, (address) => alone(job, address))
   await drop(job)
   const s = { tab, files: new Map(), used: Date.now(), held: 0, lent: true }
   jobs.set(job, s)

@@ -14,6 +14,7 @@ import { recipients } from './browser-typed'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { all, maybe, N, T, YES } from './gives'
+import { satAt } from './offered-page'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 import { pictureActions, type Eyes } from './tools-site-picture'
@@ -68,9 +69,13 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
         describe: 'Go on in the page the person has open in their own Chrome and offered to you, with what they already filled in. Use it when they ask for help on their open page.',
         summary: () => 'Look at the page you offered in your Chrome',
         run: async (_a, ctx) => {
-          const out = await see.go(ctx, 'person', 'site.here', await see.back(ctx))
-          if (refusePage((out.result as { address: string }).address)) throw new NotDoneError('page-not-allowed')
-          return out
+          // The page may be signed in and half filled. Only a job the person sits at gets it, and only the one they picked for it.
+          const picked = await p.db.tx((q) => satAt(q, ctx.orgId, ctx.jobId))
+          if (!picked) throw new NotDoneError('nobody-sits-at-this-job')
+          const out = await see.go(ctx, 'person', 'site.here', { picked, ...(await see.back(ctx)) })
+          const { address } = out.result as { address: string }
+          if (refusePage(address)) throw new NotDoneError('page-not-allowed')
+          return { ...out, proof: `This job took over the page you offered in your Chrome, on ${siteOf(address)}` }
         },
       }),
       look: defineAction({

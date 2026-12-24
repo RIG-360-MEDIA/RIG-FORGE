@@ -10,6 +10,7 @@ import { canonicalJson, sha256Hex } from './canonical'
 import { computerFor, freeName, helloSchema, isOnline, renameComputer, screenState, type ComputerKind, type ScreenState, NEWEST_HELPER, TAKES_PROGRAMS } from './computers'
 import type { CoworkerDb, Query } from './db'
 import { namesFor } from './mates'
+import { jobsToPick, type JobToPick } from './offered-page'
 import { programsOf, type FirmProgram } from './programs'
 import { appendRecord } from './record'
 import { keepShown, type ShownIn } from './shown'
@@ -177,6 +178,11 @@ export class Link {
   /** Is this request really from a connected computer? For sound that is only turned into text. */
   async known(r: SignedRequest): Promise<boolean> {
     return (await this.signed(r, async () => true)) === true
+  }
+
+  /** The jobs that may get a page the person offers. Only their own, and only those they sit at. */
+  async jobs(r: SignedRequest): Promise<{ jobs: JobToPick[] } | null> {
+    return this.signed(r, async (q, c) => ({ jobs: await jobsToPick(q, { orgId: c.organizationId, userId: c.userId }) }))
   }
 
   /** What the person showed on this computer. They started it there; Forge cannot. */

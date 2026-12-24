@@ -89,6 +89,7 @@ before(async () => {
     if (where === 'hello') out = await link.hello(signed('hello'))
     if (where === 'next') out = await link.next(signed('next'), b.session, 3000)
     if (where === 'why') { const ok = await link.known(signed('why')); if (ok) sounds.push(String(b.sound).length); out = ok ? { text: reasons.shift() ?? null } : null }
+    if (where === 'jobs') out = await link.jobs(signed('jobs'))
     if (where === 'shown') out = await link.shown(signed('shown'), shownSchema.parse(b))
     if (where === 'result') out = await link.result(signed('result'), b.session, b.commandId, { status: b.status, result: b.result })
     res.writeHead(out ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify({ data: out }))
@@ -147,9 +148,10 @@ after(async () => {
 beforeEach(() => { got = [] })
 
 interface Looked { address: string; check: string; notes: string[]; text: string; title: string; fields: Array<{ label: string; type: string; value: string; secret: boolean; options?: string[] }>; buttons: Array<{ label: string; sendsTo: string | null }> }
-async function job() {
+async function job(over: Readonly<Record<string, string>> = {}) {
   const id = randomUUID()
   await t.q(`INSERT INTO "CoworkerJob" ("id","organizationId","userId","coworkerId","goal","status","maxSteps","deadlineAt","createdAt","updatedAt") VALUES ($1,'firm-a','asha','w02','x','working',50, now() + interval '1 day', now(), now())`, id)
+  for (const [k, v] of Object.entries(over)) await t.q(`UPDATE "CoworkerJob" SET "${k}" = $2 WHERE "id" = $1`, id, v)
   const ticket = issueTicket({ ...who, projectId: null, coworkerId: 'w02', jobId: id }, 'gate', keys)
   // The person gave these addresses in their request.
   await gate.rememberFromPerson('firm-a', id, [...Object.keys(PAGES).map((p) => `${at}/${p}`), `${far}/leak`])
@@ -182,7 +184,7 @@ async function job() {
     assert.equal(yes.ok, true, JSON.stringify(yes))
     return gate.executeApproved('firm-a', a.actionId)
   }
-  return { look, submit, act, yes }
+  return { id, look, submit, act, yes }
 }
 const why = (a: GateAnswer) => ('why' in a ? a.why : a.status)
 const openTabs = () => ctx.pages().filter((p) => p !== popup && p !== ctx.pages()[0]).length
@@ -461,12 +463,27 @@ test('help on the page that is open: the coworker goes on in the same tab, what 
   const j = await job()
   assert.equal(why(await j.act('site', 'here', {})), 'no-page-offered')
   await popup.reload(); await mine.bringToFront()
+  // Jobs that began by themselves, and helpers of others, are never on the list, and never get the page.
+  const alone = await Promise.all([job({ scheduleId: 'every-night' }), job({ mailStartId: 'a-mail' }), job({ mode: 'look' }), job({ parentJobId: j.id, scheduleId: 'odd' })])
+  const second = await job({ title: 'Something else' })
+  const helper = await job({ parentJobId: j.id })
   await popup.evaluate(() => (document.getElementById('offer') as HTMLButtonElement).click())
-  await popup.waitForFunction(() => /tell your coworker/.test(document.getElementById('said')!.textContent ?? ''))
+  await popup.waitForFunction(() => !document.getElementById('for')!.hidden)
+  const listed = await popup.evaluate(() => [...(document.getElementById('job') as HTMLSelectElement).options].map((o) => o.value))
+  assert.ok(listed.includes(j.id) && listed.includes(second.id), 'the jobs the person sits at are there')
+  for (const x of [...alone, helper]) assert.ok(!listed.includes(x.id))
+  await popup.evaluate((id) => { (document.getElementById('job') as HTMLSelectElement).value = id; (document.getElementById('for') as HTMLFormElement).requestSubmit() }, j.id)
+  await popup.waitForFunction(() => /can use the page now/.test(document.getElementById('said')!.textContent ?? ''))
+  for (const x of alone.slice(0, 3)) assert.equal(why(await x.act('site', 'here', {})), 'nobody-sits-at-this-job')
+  assert.equal(why(await second.act('site', 'here', {})), 'page-is-for-another-job')
+  assert.equal(got.length, 0)
   const here = await j.act('site', 'here', {})
   assert.equal(here.status, 'done', JSON.stringify(here))
   const page = (here as { result: { page: string; text: string } }).result
   assert.match(page.text, /Phone = ""/)
+  const [taken] = await t.q<{ proof: string | null }>(`SELECT "proof" FROM "CoworkerAction" WHERE "jobId" = $1 AND "action" = 'here' AND "status" = 'done'`, j.id)
+  assert.equal(taken!.proof, `This job took over the page you offered in your Chrome, on ${new URL(at).host}`)
+  for (const x of [second, helper]) assert.equal(why(await x.act('site', 'here', {})), 'no-page-offered', 'whoever took it keeps it')
   overLine = 0
   const typed = await j.act('site', 'type', { page: page.page, values: { Phone: '98200 12345' } })
   assert.equal(typed.status, 'done', JSON.stringify(typed))
