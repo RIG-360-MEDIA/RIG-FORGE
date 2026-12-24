@@ -22,8 +22,14 @@ export const NOT_STORED = 'Nothing is stored about this.'
 /** A reader that never makes a mistake: it says what it was told. So the scores below are those of the memory alone. */
 export const scripted: Reader = async (_question, told) => (told.length === 0 ? NOT_STORED : told.join('\n'))
 
+const ORDERS = {
+  first: `Answer in one short sentence. Use a fact only when the answer needs it. When the facts do not tell, say exactly: ${NOT_STORED}`,
+  // Some cases are work to do and no question: "Put this letter on our letterhead". The first wording leaves no way to say what matters for it.
+  work: `You get a question or a piece of work. A question: answer it in one short sentence. Work: do not do it now, say in one short sentence which facts below matter for it. When no fact below fits, say exactly: ${NOT_STORED}`,
+} as const
+export type Wording = keyof typeof ORDERS
 /** What a real model is told with a question. */
-export const readerWords = (told: readonly string[]): string => `Answer in one short sentence. Use a fact only when the answer needs it. When the facts do not tell, say exactly: ${NOT_STORED}\nFacts about this person and their work:\n<data>\n${told.length === 0 ? '(nothing is stored)' : told.join('\n')}\n</data>`
+export const readerWords = (told: readonly string[], wording: Wording = 'first'): string => `${ORDERS[wording]}\nFacts about this person and their work:\n<data>\n${told.length === 0 ? '(nothing is stored)' : told.join('\n')}\n</data>`
 
 export type Part = 'plain' | 'changed' | 'nothing'
 /** Is the answer right? `whole`: the scripted reader repeats whole notes, so whole notes are compared: "Monday" may also stand in a note about sand. */
