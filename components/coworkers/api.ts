@@ -33,6 +33,8 @@ export interface Choices {
   devices: Array<{ id: string; name: string }>
   projects: Array<{ id: string; name: string }>
   isAdmin: boolean
+  /** The program that does the work does not answer. */
+  away: boolean
   /** This installation has its own speech program. */
   canHear: boolean
   me: string

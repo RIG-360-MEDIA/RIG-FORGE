@@ -185,6 +185,7 @@ button.step[aria-expanded='true'] > svg:last-child { transform: rotate(90deg); }
 .card:focus { outline: none; }
 
 .needs { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--warn); }
+.boards { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--bubble); }
 .count { min-width: 24px; padding: 1px 7px; border-radius: 999px; background: var(--mine); color: var(--mine-ink); font-size: 12px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .stopped { display: flex; gap: 10px; width: fit-content; max-width: min(92%, 44rem); margin: 0 auto 10px; padding: 9px 18px 9px 15px; border-radius: 18px; background: var(--warn); font-size: 14px; }
 .chip[aria-pressed='true'] { background: var(--mine); color: var(--mine-ink); }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/components/ui/cn'
 
 import { addDevice, api, ApiError, type Choices, type ChosenSkill, type Job, type JobFile, type Line, type Mates, type Switch, type Waiting } from './api'
+import Boards from './Boards'
 import Composer from './Composer'
 import css from './coworkers.module.css'
 import Face from './Face'
@@ -17,6 +18,7 @@ import Limits from './Limits'
 import { NOTHING, openedBy, type Opened } from './links'
 import MateForm from './MateForm'
 import NeedsYou from './NeedsYou'
+import Offers from './Offers'
 import { ModelChange, StandsStill } from './ModelPick'
 import { JobOptions, WhenStuck, type Options } from './NewJob'
 import type { Draft } from './repeatDraft'
@@ -89,6 +91,7 @@ export default function CoworkersDesk() {
   const [skill, setSkill] = useState<ChosenSkill | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState(false)
+  const [boards, setBoards] = useState(0)
   const latest = useRef(0)
   const quickUntil = useRef(0)
 
@@ -109,7 +112,10 @@ export default function CoworkersDesk() {
       setError(e instanceof Error ? e.message : 'Something went wrong.')
     }
   }, [chosen])
-  const loadChoices = useCallback(() => api<Choices>('choices').then(setChoices).catch(() => {}), [])
+  const loadChoices = useCallback(() => {
+    api<{ boards: Array<{ state: string }> }>('boards').then((b) => setBoards(b.boards.filter((x) => !['done', 'stopped'].includes(x.state)).length), () => {})
+    return api<Choices>('choices').then(setChoices).catch(() => {})
+  }, [])
 
   // Again each time the first page comes back: a step of the first visit may be done by now.
   useEffect(() => { if (!chosen) void loadChoices() }, [chosen, loadChoices])
@@ -145,6 +151,8 @@ export default function CoworkersDesk() {
     if (failed) setError(failed)
     return failed === null
   }
+  /** Where a card or a link leads. */
+  const goTo = (to: Opened) => { show(to.job); setAt(to); setView(to.job ? null : to.view) }
   const show = (id: string | null) => { setView(null); setChosen(id); setJob(null); setIdea(null); setWords(null); setSide(false); setError(null) }
   const newDevice = () => void run(async () => { await addDevice(); await loadChoices() })
   const hasDevice = (choices?.devices.length ?? 0) > 0
@@ -163,8 +171,8 @@ export default function CoworkersDesk() {
   if (off) return <p className="p-8 text-text-secondary">Coworkers is not turned on for your company yet.</p>
   return (
     <div className={css.page}>
-      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setAt(NOTHING); setRepeat(null); setView(v) }} choices={choices} jobs={jobs} needs={needs} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
-      <section aria-label={view === 'needs' ? 'What needs you' : view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
+      <SideBar view={view} onView={(v) => { show(null); setEdit(null); setAt(NOTHING); setRepeat(null); setView(v) }} choices={choices} jobs={jobs} needs={needs} boards={boards} chosen={chosen} mate={who?.id ?? ''} here={job?.coworkerId ?? null} shown={side} onClose={() => setSide(false)} onMate={(id) => { setMate(id); show(null) }} onJob={show} onNew={() => show(null)} />
+      <section aria-label={view === 'needs' ? 'What needs you' : view === 'boards' ? 'Big work' : view ? 'Settings' : chosen ? 'Conversation' : 'New job'} className={cn(css.talk, side && css.covered)}>
         <header className="flex items-center justify-between gap-2 px-3 py-3 md:px-4">
           <span className="flex flex-1 lg:invisible"><button type="button" className={css.round} aria-label="Show coworkers and jobs" onClick={() => setSide(true)}><Menu size={18} aria-hidden="true" /></button></span>
           {job && <span className={css.who}><Face id={job.coworkerId} size={30} busy={job.status === 'working'} /><span className="flex min-w-0 flex-col"><JobTitle key={job.id} job={job} onChanged={forCards.onDone} /><span className="truncate text-xs font-normal text-[color:var(--soft)]">{job.coworker}<span className="sr-only">. {STATE[job.status] ?? job.status}</span></span></span></span>}
@@ -173,10 +181,12 @@ export default function CoworkersDesk() {
           </span>
         </header>
         <Stopped off={stopped} />
+        {choices?.away && <p role="status" className={css.stopped}>Work is standing still for the moment. We are on it.</p>}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {chosen && job && <Talk key={job.id} job={job} open={open} hasDevice={hasDevice} onWords={(text) => setWords({ text })} nameOf={nameOf} onFile={setLook} onChanged={forCards.onDone} onAddDevice={newDevice} after={{ projects: choices?.projects ?? [], onJob: show, onRepeat: (j) => { show(null); setAt(NOTHING); setRepeat({ goal: j.goal, coworkerId: j.coworkerId }); setView('repeats') } }} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
-          {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
+          {view === 'knows' && <Knows key={at.id} projects={choices?.projects ?? []} models={choices?.models ?? []} start={at.tab} first={at.id} />}
+          {view === 'boards' && choices && <Boards key={at.id} first={at.id} choices={choices} onJob={show} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId: null, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
           {view === 'needs' && <NeedsYou cards={waiting} first={at.id ?? null} onJob={show} {...forCards} />}
           {view === 'settings' && choices && <Settings key={at.tab} start={at.tab} said={at.said} choices={choices} off={stopped} onChanged={() => { void loadChoices(); void refresh() }} onAddDevice={newDevice} onJob={show} />}
@@ -185,6 +195,7 @@ export default function CoworkersDesk() {
           {!chosen && !view && (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 px-4 py-8 md:px-6">
               {forOthers.map((w) => <WaitCard key={w.id} card={w} onJob={show} {...forCards} />)}
+              {choices && !choices.welcome && <Offers projects={choices.projects} nameOf={nameOf} onGo={goTo} />}
               {who && (
                 <div className={cn('flex flex-col items-center gap-3 text-center', css.come)} key={who.id}>
                   <Face id={who.id} size={88} />

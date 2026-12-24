@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, Hand, ListChecks, Plus, Repeat2, Search, Settings2, X } from 'lucide-react'
+import { BookOpen, Hand, Layers, ListChecks, Plus, Repeat2, Search, Settings2, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { cn } from '@/components/ui/cn'
@@ -13,11 +13,11 @@ import Face from './Face'
 export const STATE: Record<string, string> = { queued: 'Starting', planning: 'Planning', working: 'Working', waiting: 'Waiting', paused: 'Paused', done: 'Finished', stopped: 'Stopped', failed: 'Could not finish', unsure: 'Please check' }
 export const isOpen = (status: string): boolean => ['queued', 'planning', 'working', 'waiting', 'paused'].includes(status)
 
-interface SideBarProps { view: View | null; onView: (v: View) => void; choices: Choices | null; jobs: Line[]; /** How many cards wait for this person. */ needs: number; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
+interface SideBarProps { view: View | null; onView: (v: View) => void; choices: Choices | null; jobs: Line[]; /** How many cards wait for this person. */ needs: number; /** Boards that are not over. */ boards: number; chosen: string | null; mate: string; here: string | null; shown: boolean; onClose: () => void; onMate: (id: string) => void; onJob: (id: string) => void; onNew: () => void }
 
 export type View = 'needs' | 'skills' | 'repeats' | 'knows' | 'settings' | 'mate' | 'boards'
 
-export default function SideBar({ view, onView, choices, jobs, needs, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
+export default function SideBar({ view, onView, choices, jobs, needs, boards, chosen, mate, here, shown, onClose, onMate, onJob, onNew }: SideBarProps) {
   const [find, setFind] = useState<string | null>(null)
   const words = (find ?? '').trim().toLowerCase()
   const list = jobs.filter((j) => `${j.title}\n${j.goal}`.toLowerCase().includes(words))
@@ -44,6 +44,7 @@ export default function SideBar({ view, onView, choices, jobs, needs, chosen, ma
       </div>
       <nav aria-label="Jobs" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {needs > 0 && <button type="button" className={cn(css.row, 'mb-1')} aria-current={view === 'needs'} onClick={() => onView('needs')}><span className={css.needs}><Hand size={18} aria-hidden="true" /></span><span className="flex-1 text-sm font-semibold">Needs you</span><span className={css.count}>{needs}</span></button>}
+        {boards > 0 && <button type="button" className={cn(css.row, 'mb-1')} aria-current={view === 'boards'} onClick={() => onView('boards')}><span className={css.boards}><Layers size={18} aria-hidden="true" /></span><span className="flex-1 text-sm font-semibold">Big work</span></button>}
         <ul className="flex flex-col gap-0.5">
           {list.map((j) => (
             <li key={j.id}>
