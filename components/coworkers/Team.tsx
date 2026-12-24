@@ -9,6 +9,7 @@ import { api, type Helper } from './api'
 import { Plain, useAct } from './bits'
 import css from './coworkers.module.css'
 import Face, { colourOf } from './Face'
+import { tableOf } from './parts'
 import Steps from './Steps'
 
 function Sign({ helper }: { helper: Helper }) {
@@ -21,10 +22,26 @@ function Sign({ helper }: { helper: Helper }) {
   return <span className={css.dot} aria-hidden="true" />
 }
 
+/** What came back under a name. A small table is shown as one. */
+function Values({ values }: { values: Helper['values'] }) {
+  return (
+    <dl className="flex flex-col gap-2">{values.map((v) => {
+      const table = tableOf(v.value)
+      return (
+        <div key={v.name}>
+          <dt className="text-[13px] text-[color:var(--faint)]"><Plain text={v.name} /></dt>
+          <dd className="whitespace-pre-wrap break-words">{table ? <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={v.name}><table className={css.table}><tbody>{table.map((r, y) => <tr key={y}>{r.map((c, x) => <td key={x}><Plain text={c} /></td>)}</tr>)}</tbody></table></div> : <Plain text={v.value} />}</dd>
+        </div>
+      )
+    })}</dl>
+  )
+}
+
 function Inside({ helper, lead, jobId, onChanged, onAsked }: { helper: Helper; lead: string; jobId: string; onChanged: () => void; onAsked: (card: string) => void }) {
   const { busy, error, act } = useAct(onChanged)
   return (
     <div className="flex flex-col gap-3 pb-3 pl-[42px] pr-1 text-sm">
+      {helper.told.map((m, i) => <p key={i} className="break-words"><span className="text-[color:var(--faint)]">{lead} to {helper.coworker}: </span><Plain text={m.words} /></p>)}
       {helper.questions.map((x) => (
         <div key={x.id}>
           <p><span className="text-[color:var(--faint)]">Asked {lead}: </span><Plain text={x.question} /></p>
@@ -33,6 +50,7 @@ function Inside({ helper, lead, jobId, onChanged, onAsked }: { helper: Helper; l
       ))}
       {helper.steps.length > 0 && <div className="-ml-[15px]"><Steps items={helper.steps.map((step) => ({ step }))} onAsked={onAsked} /></div>}
       {helper.answer && <div><p className="text-[13px] text-[color:var(--faint)]">What came back</p><p className="whitespace-pre-wrap break-words"><Plain text={helper.answer} /></p></div>}
+      {helper.values.length > 0 && <Values values={helper.values} />}
       {helper.open && <button type="button" className={cn(css.pill, 'self-start')} disabled={busy} onClick={() => void act(() => api(`jobs/${encodeURIComponent(jobId)}/stop-helper`, { helper: helper.id }))}>Stop {helper.coworker}</button>}
       {error && <p role="alert" className="text-[color:var(--bad)]">{error}</p>}
     </div>

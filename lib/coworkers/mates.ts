@@ -8,7 +8,7 @@ import type { CoworkerDb, Query } from './db'
 import { noHidden } from './letters'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
-import { findCoworker, nameOf, WORKING, type Coworker } from './people'
+import { asHelper, findCoworker, HEAD_ID, nameOf, WORKING, type Coworker } from './people'
 import { appendRecord } from './record'
 import { asItBegan, closedFor, less } from './rights'
 
@@ -88,7 +88,18 @@ export class Mates {
   }
   find(who: Person, id: string): Promise<Coworker | null> { return this.cfg.db.tx((q) => coworkerFor(q, who, id)) }
   /** For a job: its text, its tools and what was closed when it began stay the same when it is read again from its start. */
-  inJob(who: Person, id: string, jobId: string): Promise<Coworker | null> { return this.cfg.db.tx(async (q) => asItBegan(q, who, await coworkerInJob(q, who, id, jobId), jobId)) }
+  inJob(who: Person, id: string, jobId: string): Promise<Coworker | null> {
+    return this.cfg.db.tx(async (q) => {
+      const c = await asItBegan(q, who, await coworkerInJob(q, who, id, jobId), jobId)
+      if (!c) return null
+      const [job] = await q<{ parentJobId: string | null }>(`SELECT "parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, jobId)
+      if (job?.parentJobId) return asHelper(c)
+      if (id !== HEAD_ID) return c
+      // The head may give work to the coworkers this person made, too.
+      const others = (await q<MateView>(`SELECT * FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt","id" LIMIT ${MAX_MATES}`, who.orgId, who.userId)).map(toCoworker)
+      return { ...c, others, asks: [...c.asks, ...others.map((o) => o.id)] }
+    })
+  }
 
   /** The newest first. */
   async versions(who: Person, id: string): Promise<MateVersion[] | null> {

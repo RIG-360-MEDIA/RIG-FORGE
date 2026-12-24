@@ -22,7 +22,7 @@ type Calls = Array<[string, unknown]>
 export type Say = string | Calls | { text: string; calls: Calls }
 export type Script = (h: Heard) => Say | Promise<Say>
 
-const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'team.question', 'team.stop', 'odd.order', 'odd.look']
+const TOOLS = ['web.open', 'web.search', 'mail.read', 'mail.send', 'files.move', 'files.list', 'files.scan', 'team.ask', 'team.again', 'team.tell', 'team.question', 'team.stop', 'odd.order', 'odd.look']
 
 export interface WorldOptions {
   /** When the gate looks again after a lost answer. The first wait is real time. */

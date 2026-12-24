@@ -16,7 +16,7 @@ function FinishedWhen({ lines }: { lines: readonly string[] | undefined }) {
   return <div className="mt-3 text-sm"><p className="text-[color:var(--soft)]">Finished when</p><ul aria-label="Finished when" className="mt-1 flex flex-col gap-1">{lines.map((l, i) => <li key={i} className="flex gap-3"><span aria-hidden="true" className={css.point} /><span className="min-w-0 break-words"><Plain text={String(l)} /></span></li>)}</ul></div>
 }
 
-interface Wanted { steps: Array<{ what: string; check?: string; who?: string }>; needsYes?: string[]; why?: string | null; finishedWhen?: string[] }
+interface Wanted { steps: Array<{ what: string; check?: string; who?: string }>; needsYes?: string[]; why?: string | null; finishedWhen?: string[]; /** The coworker itself wants the yes, in the middle of its work. */ askFirst?: boolean }
 
 /** The plan before any work: read it, change it, or let them go ahead. */
 export function PlanCard({ card, nameOf, onDone }: { card: Waiting; nameOf: (id: string) => string; onDone: () => void }) {
@@ -30,6 +30,7 @@ export function PlanCard({ card, nameOf, onDone }: { card: Waiting; nameOf: (id:
   return (
     <>
       <h2 className="font-semibold">This is how I would do it</h2>
+      {plan?.askFirst === true && <p className="mt-0.5 text-sm">It wants your yes for this plan before it goes on.</p>}
       {plan?.why && <p className="mt-0.5 text-sm text-[color:var(--soft)]"><Plain text={plan.why} /></p>}
       <ol aria-label="The steps" className="mt-3 flex flex-col gap-2.5">
         {steps.map((s, i) => (

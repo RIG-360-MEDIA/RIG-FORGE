@@ -66,3 +66,10 @@ export function detailsOf(a: ToolAction, typed: Readonly<Record<string, string>>
     return [f, text]
   }))
 }
+
+/** A small table comes as text: one line for each row, its cells parted by " | ". Null: it is only text. */
+export function tableOf(value: string): string[][] | null {
+  const rows = value.trim().split('\n').map((l) => l.split(' | ').map((c) => c.trim()))
+  const wide = rows[0]?.length ?? 0
+  return rows.length > 1 && wide > 1 && rows.every((r) => r.length === wide) ? rows : null
+}

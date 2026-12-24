@@ -8,13 +8,15 @@ import type { READY_JOBS } from '@/lib/coworkers/schedules-ready'
 import type { Extras } from '@/lib/coworkers/standing-set'
 import type { Rule } from '@/lib/coworkers/when'
 
-import { api, type Choices } from './api'
+import { api, type Choices, TOO_LONG } from './api'
 import css from './coworkers.module.css'
 import { nextTimes } from './lastRun'
 import ModelPick from './ModelPick'
 import { extrasOf, MISSING, ofExtras, often, oftenOf, ofRule, ofSentence, ruleOf, type Draft } from './repeatDraft'
 import { HAPPENS, MODES } from './repeatWords'
 
+/** As much as a job may be told in one go. */
+const MOST = 8000
 type Ready = Pick<(typeof READY_JOBS)[number], 'id' | 'name' | 'what' | 'asks' | 'needs'>
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const EVERY: Array<[string, string]> = [['day', 'Every day'], ['week', 'Every week'], ['week-2', 'Every second week'], ['month', 'Every month'], ['month-2', 'Every second month'], ['month-3', 'Every 3 months'], ['month-6', 'Every 6 months'], ['month-12', 'Every year'], ['once', 'Once'], ['happening', 'When something new comes in']]
@@ -80,14 +82,16 @@ export default function RepeatForm({ draft: d, choices, busy, onChange, onSave, 
   const next = useNext(d)
   const set = (more: Partial<Draft>, answers?: FormDraft['missing'][number]) => { if (answers) setMissing((m) => m.filter((x) => x !== answers && x !== 'when')); onChange({ ...d, ...more }) }
   const extra = d.mode !== '' || d.doneWhen !== '' || d.endsOn !== '' || d.times !== '' || d.quietFrom !== ''
+  const long = d.goal.trim().length > MOST
   return (
-    <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); onSave() }}>
+    <form className={cn(css.card, css.wide, 'mt-5 flex flex-col gap-3')} onSubmit={(e) => { e.preventDefault(); if (!long) onSave() }}>
       {d.id === null && <Begin
         onSentence={(f) => { setMissing(f.missing); setTold(f); onChange(ofSentence(d, f)) }}
         onReady={(r) => { setMissing([]); onChange({ ...d, ...ofRule(r.rule), ...ofExtras(r.extras), goal: r.goal, coworkerId: choices.coworkers.some((c) => c.id === r.coworkerId) ? r.coworkerId : d.coworkerId }) }} />}
       {missing.length > 0 && <p role="status" className={css.warn}>Your sentence does not say {missing.map((m) => MISSING[m]).join(', or ')}. Please check it below.{told.tooOften && ' Every day is the most often it can be.'}</p>}
       {told.timeChoices.length > 0 && missing.includes('time') && <div role="group" aria-label="Which time?" className="flex flex-wrap items-center gap-2 text-sm">Which time?{told.timeChoices.map((t) => <button key={t} type="button" className={css.chip} onClick={() => set({ time: t }, 'time')}>{t}</button>)}</div>}
-      {d.kind === 'job' && <label className={css.label}>What should get done?<textarea autoFocus={d.id !== null} required rows={3} maxLength={8000} className={css.field} value={d.goal} placeholder="List late tasks in my projects and draft a reminder for each" onChange={(e) => set({ goal: e.target.value }, 'goal')} /></label>}
+      {d.kind === 'job' && <label className={css.label}>What should get done?<textarea autoFocus={d.id !== null} required rows={3} className={css.field} value={d.goal} placeholder="List late tasks in my projects and draft a reminder for each" onChange={(e) => set({ goal: e.target.value }, 'goal')} /></label>}
+      {long && <p role="alert" className="text-sm text-[color:var(--bad)]">{TOO_LONG}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {d.kind === 'job' && <label className={css.label}>Who<select className={css.field} value={d.coworkerId} onChange={(e) => set({ coworkerId: e.target.value })}>{choices.coworkers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
         {d.id === null && choices.projects.length > 0 && <label className={css.label}>Project<select className={css.field} value={d.projectId} onChange={(e) => set({ projectId: e.target.value })}><option value="">No project</option>{choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}

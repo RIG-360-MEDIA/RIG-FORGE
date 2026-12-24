@@ -181,7 +181,7 @@ export function middle(text: string, most: number): string {
   return `${text.slice(0, head)}\n[… ${text.length - most} characters left out …]\n${text.slice(text.length - (most - head))}`
 }
 
-const missingHeadings = (text: string): string[] => HEADINGS.filter((h) => !text.toLowerCase().includes(h.toLowerCase()))
+export const missingHeadings = (text: string): string[] => HEADINGS.filter((h) => !text.toLowerCase().includes(h.toLowerCase()))
 export const goodFold = (text: string): boolean => missingHeadings(text).length <= 2
 
 /** Long numbers as they are meant: "8,40,000" and "840000" are one. */
@@ -228,12 +228,13 @@ export function fadedLines(earlier: string, now: string): string[] {
 }
 
 /** The folded part, as one message. The model's account and the copied facts are data: outside text may be in them. */
-export function foldedLine(a: { account: string | null; /** Lines of earlier accounts that the newest has lost. */ faded?: readonly string[]; /** Figures the program could not find in the talk. */ strange?: readonly string[]; /** Everything from before can be searched. */ find?: boolean; facts: readonly string[]; done: readonly DoneStep[]; said: readonly string[]; skills?: readonly string[] }, room: Room): Line {
+export function foldedLine(a: { /** Headings the account left out. */ silent?: readonly string[]; account: string | null; /** Lines of earlier accounts that the newest has lost. */ faded?: readonly string[]; /** Figures the program could not find in the talk. */ strange?: readonly string[]; /** Everything from before can be searched. */ find?: boolean; facts: readonly string[]; done: readonly DoneStep[]; said: readonly string[]; skills?: readonly string[] }, room: Room): Line {
   const some = (room.most - room.fixed) * 0.04
   const faded = fit(a.faded ?? [], some)
   const account = a.account === null ? null : `${a.account}${faded ? `\n## Facts to keep, from earlier accounts. Where they differ from what stands above, what stands above counts\n${faded}` : ''}${a.strange?.length ? `\n(Forge could not find these figures in the talk, so do not use them: ${a.strange.join(', ')})` : ''}`
+  const silent = account !== null && a.silent?.length ? `\n(This account says nothing about: ${a.silent.join(', ')}. That does not mean there was nothing.)` : ''
   const data = [
-    account ?? 'No short account could be made. Use the lists below, and read a step again when you need it.',
+    account !== null ? account + silent : 'No short account could be made. Use the lists below, and read a step again when you need it.',
     '',
     '## Exact figures, copied by the program',
     fit(a.facts, some * 1.5) || '- none',
@@ -241,7 +242,8 @@ export function foldedLine(a: { account: string | null; /** Lines of earlier acc
     '## Steps that already ran, from Forge\'s own record. Do not do them again',
     fit(a.done.map((d) => `- ${d.step} ${d.tool}: ${d.about} → ${d.state}`), some * 1.5) || '- none',
   ].join('\n').replace(/<(\s*\/?\s*data\b)/gi, '‹$1')
-  const said = fit(a.said.map((s) => `- ${middle(s.replace(/\s+/g, ' '), 1200)}`), some * 1.5)
+  // The person's own words are worth more than any account of them: the newest whole, older ones shorter.
+  const said = fit(a.said.map((s, i) => `- ${middle(s.replace(/\s+/g, ' '), i >= a.said.length - 3 ? 6000 : 1500)}`), some * 3)
   const skills = (a.skills ?? []).map((k) => `\n\nA way of working you loaded, still in use:\n${k}`).join('')
   return { short: account ?? '', m: { role: 'user', text: `The older part of this talk was folded to save room. It continues below.\n<data>\n${data}\n</data>${said ? `\n\nWhat the person wrote, word for word, newest last:\n${said}` : ''}${skills}${a.find ? '\n\nTo look something up in all that came before, also in your own words, use results__find without a step.' : ''}\n\nCarry on from here.` } }
 }

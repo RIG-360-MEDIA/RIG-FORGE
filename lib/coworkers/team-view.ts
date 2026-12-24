@@ -19,6 +19,10 @@ export interface HelperView {
   line: string
   at: Date; again: number
   questions: HelperQuestionView[]
+  /** What the asking coworker added later, or why it sent the work back. */
+  told: Array<{ at: Date; words: string }>
+  /** The values it was asked for, by name. */
+  values: Array<{ name: string; value: string }>
   /** What it gave back, in full. */
   answer: string | null
   steps: StepView[]
@@ -28,7 +32,7 @@ export interface HelperView {
 /** A coworker that hands its own request on whole also copies Forge's note about the time. That is not for the person. */
 const taskOf = (h: { goal: string; task: string | null }): string => (h.task ?? h.goal.split('\n\n')[0]!).split('\n\n(Written on ')[0]!
 
-interface HelperDb { id: string; parentJobId: string; coworkerId: string; goal: string; status: string; statusReason: string | null; answer: string | null; again: number; createdAt: Date; task: string | null }
+interface HelperDb { id: string; parentJobId: string; coworkerId: string; goal: string; status: string; statusReason: string | null; answer: string | null; again: number; createdAt: Date; task: string | null; fields: unknown; told: Array<{ at: string; words: string }> | null }
 export interface TeamStep extends StepView { jobId: string; action: string; args: unknown }
 
 /** All helpers under the job, those asked first on top. The job must be the person's own. */
@@ -36,7 +40,8 @@ export async function teamRows(q: Query, who: Person, rootId: string): Promise<H
   return q<HelperDb>(
     `WITH RECURSIVE tree AS (SELECT "id" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3
        UNION SELECT c."id" FROM "CoworkerJob" c JOIN tree t ON c."parentJobId" = t."id" WHERE c."organizationId" = $1)
-     SELECT j."id", j."parentJobId", j."coworkerId", j."goal", j."status", j."statusReason", j."answer", j."again", j."createdAt",
+     SELECT j."id", j."parentJobId", j."coworkerId", j."goal", j."status", j."statusReason", j."answer", j."again", j."createdAt", j."fields",
+       (SELECT jsonb_agg(jsonb_build_object('at', m."createdAt", 'words', m."text") ORDER BY m."seq") FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'asks') AS "told",
        (SELECT a."args"->>'task' FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" = j."parentJobId" AND a."tool" = 'team' AND a."action" = 'ask' AND a."result"->>'jobId' = j."id" LIMIT 1) AS "task"
      FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" IN (SELECT "id" FROM tree) AND j."id" <> $2 ORDER BY j."createdAt", j."id"`, who.orgId, rootId, who.userId)
 }
@@ -51,6 +56,8 @@ function stateOf(h: HelperDb, running: TeamStep | undefined): [HelperState, stri
   return ['working', running ? doingNow(running) : 'Thinking']
 }
 
+const valuesOf = (fields: unknown): HelperView['values'] => (typeof fields === 'object' && fields !== null && !Array.isArray(fields) ? Object.entries(fields).flatMap(([name, value]) => (typeof value === 'string' && value.trim() !== '' ? [{ name, value }] : [])) : [])
+
 /** `steps` are all steps of the helpers, oldest first. */
 export function teamOf(rows: readonly HelperDb[], steps: readonly TeamStep[], questions: ReadonlyArray<HelperQuestionView & { jobId: string }>, nameOf: (id: string) => string): HelperView[] {
   return rows.map((h) => {
@@ -58,7 +65,7 @@ export function teamOf(rows: readonly HelperDb[], steps: readonly TeamStep[], qu
     const [state, text] = stateOf(h, own.findLast((s) => s.status === 'running'))
     return {
       id: h.id, parentId: h.parentJobId, coworkerId: h.coworkerId, coworker: nameOf(h.coworkerId), task: taskOf(h), state: h.statusReason === REASONS['not-mine'] ? 'not-mine' : state, line: text, at: h.createdAt, again: h.again,
-      questions: questions.filter((x) => x.jobId === h.id).map(({ jobId: _j, ...x }) => x), answer: h.answer, open: !FINISHED.includes(h.status),
+      questions: questions.filter((x) => x.jobId === h.id).map(({ jobId: _j, ...x }) => x), told: (h.told ?? []).map((m) => ({ at: new Date(m.at), words: m.words })), values: valuesOf(h.fields), answer: h.answer, open: !FINISHED.includes(h.status),
       steps: own.filter((s) => worthSeeing(s) && s.status !== 'waiting').map(({ jobId: _j, args: _g, ...s }) => s),
     }
   })

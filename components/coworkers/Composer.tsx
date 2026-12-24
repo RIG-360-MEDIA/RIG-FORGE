@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { cn } from '@/components/ui/cn'
 
-import { sendFile } from './api'
+import { sendFile, TOO_LONG } from './api'
 import css from './coworkers.module.css'
 import { keepDraft, readDraft } from './drafts'
 import { Waiting } from './FileCard'
@@ -71,6 +71,9 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   }
   const send = async () => {
     if (!can) return
+    // The words stay in the box: cutting them would lose what the person wrote.
+    if (text.trim().length > max) return setProblem(TOO_LONG)
+    setProblem(null)
     setBusy(true)
     const ok = await onSend(text.trim() || 'Look at the attached files.', ready.map((f) => f.id!), asks && ready.length === 0)
     setBusy(false)
@@ -88,12 +91,12 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
       <input ref={picker} type="file" multiple hidden accept={onRecording ? `${TYPES},${SOUNDS}` : TYPES} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = '' }} />
       <button type="button" className={css.bare} aria-label="Attach files" title="Attach files" disabled={files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Plus size={19} aria-hidden="true" /></button>
       {canShow && <button type="button" className={cn(css.bare, css.tool)} aria-label="Show a part of my screen" title="Show a part of my screen" disabled={files.length >= MAX_FILES} onClick={() => { setProblem(null); void takePicture().then(setShot, (e: Error) => setProblem(e.message)) }}><ScreenShare size={18} aria-hidden="true" /></button>}
-      <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} maxLength={max} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea ref={field} aria-label={label} placeholder={asks ? 'Ask something. The job goes on.' : hint} rows={1} value={text} onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length > 0) { e.preventDefault(); void add(f) } }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {canAsk && <button type="button" className={css.toggle} aria-pressed={asks} aria-label="Just ask" title="Just ask: the job goes on and does not notice" disabled={files.length > 0} onClick={() => { setAsks(!asks); field.current?.focus() }}><MessageCircleQuestion size={16} aria-hidden="true" /><span className="hidden sm:inline">Just ask</span></button>}
       {typeof children === 'function' ? children({ text, files: files.length > 0 }) : children}
-      {canHear && <Mic onText={(t) => { const had = words.current; setText(`${had}${had && !/\s$/.test(had) ? ' ' : ''}${t}`.slice(0, max)); field.current?.focus() }} onProblem={setProblem} />}
+      {canHear && <Mic onText={(t) => { const had = words.current; setText(`${had}${had && !/\s$/.test(had) ? ' ' : ''}${t}`); field.current?.focus() }} onProblem={setProblem} />}
       <button type="submit" className={css.send} disabled={!can} aria-label="Send message"><ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" /></button>
       {problem && <p role="alert" className="w-full pb-1 text-[13px] text-[color:var(--bad)]">{problem}</p>}
       {shot && <ScreenPick picture={shot} onUse={(f) => void add([f], true)} onClose={() => setShot(null)} />}

@@ -113,7 +113,7 @@ export function googleTools(g: GoogleDoor, db: CoworkerDb, ask?: AskReader): Too
         add: defineAction({ returns: all({ id: T, title: T, start: T, end: T }), risk: 'C', describe: 'Put an event in the person’s own calendar. Nobody is invited.', args: z.strictObject(eventArgs).refine(order, 'it ends before it starts'), summary: (a) => `Add "${a.title}" to your calendar`, before: async (a, c) => ({ notes: warnFirst(await dayNotes(g, db, c, a)) }), run: async (a, c) => { const made = await g.calendar.create(c, { ...a, guests: [] }); return { ...done(made), ...await wayOut(c, made.id) } }, check: inCalendar }),
         invite: defineAction({
           returns: all({ id: T, title: T, start: T, end: T }),
-          risk: 'S', describe: 'Create an event and send invitations.', args: z.strictObject({ ...eventArgs, guests: z.array(email).min(1).max(50) }).refine(order, 'it ends before it starts'),
+          risk: 'S', once: true, describe: 'Create an event and send invitations.', args: z.strictObject({ ...eventArgs, guests: z.array(email).min(1).max(50) }).refine(order, 'it ends before it starts'),
           summary: (a) => `Invite ${a.guests.length === 1 ? a.guests[0] : `${a.guests.length} people`} to "${a.title}"`, outsideFirm: () => true, outgoing: (a) => a.guests.map((value) => ({ kind: 'address' as const, value })),
           before: async (a, c) => ({ notes: warnFirst([...await dayNotes(g, db, c, a), ...whoNotes(a.guests, await knownOf(g, db, c, (await ownWords(db, c)).map((w) => w.text), a.guests, null))]) }),
           run: async (a, c) => { const made = await g.calendar.create(c, a); return { ...done(made), ...keptAs('Google Calendar', made.id) } }, check: inCalendar,
