@@ -17,6 +17,7 @@ export function openedBy(search: string): Opened {
   if (at.get('watch')) return { view: 'repeats', job: null, tab: 'jobs' }
   if (at.get('repeat')) return { view: 'repeats', job: null, id: at.get('repeat')!, news: at.get('news') === '1' }
   if (at.get('reminders')) return { view: 'repeats', job: null, tab: 'reminders' }
+  if (at.get('week')) return { view: 'repeats', job: null, tab: 'week' }
   if (at.get('held')) return { view: 'repeats', job: null, tab: 'emails' }
   if (at.get('awaited')) return { view: 'repeats', job: null, tab: 'answers', id }
   if (at.get('caller')) return { view: 'repeats', job: null, tab: 'programs', id: at.get('caller')! }

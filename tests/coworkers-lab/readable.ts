@@ -15,7 +15,8 @@ const LOOK = String.raw`(() => {
   for (const el of root.querySelectorAll('*')) {
     const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim()
     const hint = el.matches('input,textarea') && !el.value ? el.placeholder : ''
-    if (!text && !hint) continue
+    // Folded away: it has a size, but nobody sees it.
+    if ((!text && !hint) || !el.checkVisibility()) continue
     const s = getComputedStyle(el); const box = el.getBoundingClientRect()
     if (s.visibility !== 'visible' || box.width < 2 || box.height < 2 || el.closest('[aria-hidden="true"], .sr-only, option, :disabled, [aria-disabled="true"]')) continue
     let opacity = 1; for (let e = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity)

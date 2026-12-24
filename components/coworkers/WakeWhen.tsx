@@ -8,8 +8,10 @@ import { api } from './api'
 import { SOFT, Trouble, useAct, when } from './bits'
 import css from './coworkers.module.css'
 
-type On = 'new-file' | 'question' | 'proposal-reply' | 'mail'
-const ON: Array<[On, string]> = [['mail', 'An answer by email'], ['new-file', 'A new file in a project'], ['question', 'A question or answer from a site'], ['proposal-reply', 'An answer to a proposal']]
+type On = 'new-file' | 'question' | 'proposal-reply' | 'mail' | 'event' | 'drive-file'
+const ON: Array<[On, string]> = [['mail', 'An answer by email'], ['new-file', 'A new file in a project'], ['question', 'A question or answer from a site'], ['proposal-reply', 'An answer to a proposal'], ['event', 'A new, moved or cancelled event in my calendar'], ['drive-file', 'A new file in my Google Drive']]
+/** Only these belong to a project. */
+const IN_PROJECT: readonly On[] = ['new-file', 'question', 'proposal-reply']
 interface Draft { on: On; projectId: string; name: string; address: string; about: string; day: string; then: string }
 
 /** The talk rests until something comes in, and then goes on with what the person wants done with it. */
@@ -18,7 +20,7 @@ export default function WakeWhen({ jobId, projects, isAdmin, onClose }: { jobId:
   const [until, setUntil] = useState<string | null>(null)
   const { busy, error, act } = useAct(() => {})
   const save = () => void act(async () => {
-    const r = await api<{ until: string }>(`jobs/${encodeURIComponent(jobId)}/wake`, { on: d.on, projectId: d.on === 'mail' ? null : d.projectId || null, mail: d.on === 'mail' ? { name: d.name, address: d.address, about: d.about } : null, until: d.day ? `${d.day} 18:00` : null, then: d.then })
+    const r = await api<{ until: string }>(`jobs/${encodeURIComponent(jobId)}/wake`, { on: d.on, projectId: IN_PROJECT.includes(d.on) ? d.projectId || null : null, mail: d.on === 'mail' ? { name: d.name, address: d.address, about: d.about } : null, until: d.day ? `${d.day} 18:00` : null, then: d.then })
     setUntil(r.until)
   })
   if (until) return <p role="status" className={cn(css.warn, 'mb-2')}>It goes on by itself when that comes. If nothing comes until {when(until)}, it tells you.<button type="button" className={css.pill} onClick={onClose}>Good</button></p>
@@ -27,7 +29,7 @@ export default function WakeWhen({ jobId, projects, isAdmin, onClose }: { jobId:
       <h2 className="font-semibold">Go on when something comes</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={css.label}>What must come<select className={css.field} value={d.on} onChange={(e) => setD({ ...d, on: e.target.value as On })}>{ON.filter(([id]) => id !== 'proposal-reply' || isAdmin).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-        {d.on !== 'mail' && <label className={css.label}>Project<select className={css.field} value={d.projectId} onChange={(e) => setD({ ...d, projectId: e.target.value })}><option value="">Any of mine</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        {IN_PROJECT.includes(d.on) && <label className={css.label}>Project<select className={css.field} value={d.projectId} onChange={(e) => setD({ ...d, projectId: e.target.value })}><option value="">Any of mine</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
         {d.on === 'mail' && <label className={css.label}>From whom<input required minLength={2} maxLength={100} className={css.field} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></label>}
         {d.on === 'mail' && <label className={css.label}>Their email address<input required type="email" maxLength={254} className={css.field} value={d.address} onChange={(e) => setD({ ...d, address: e.target.value })} /></label>}
         {d.on === 'mail' && <label className={css.label}>About what<input required maxLength={200} className={css.field} value={d.about} onChange={(e) => setD({ ...d, about: e.target.value })} /></label>}

@@ -105,6 +105,16 @@ test('words nobody said, another hour, the job’s own task, nothing new, somebo
   assert.deepEqual([(await get(id)).when, (await get(id)).status, (await get(theirs.id, 'ravi')).when], ['Every day at 8 am', 'on', 'Every day at 8 am'])
 })
 
+test('one that has ended, and a watched page, are not changed by a coworker', { skip }, async () => {
+  const id = await make()
+  const nine = { schedule: { id, goal: GOAL }, rule: { every: 'day', time: '09:00' }, said: ['Make it 9'] }
+  await r.t.q(`UPDATE "CoworkerSchedule" SET "status" = 'ended', "nextAt" = NULL WHERE "id" = $1`, id)
+  assert.match((await talk('Make it 9', 'change', nine)).step.reason!, /it-has-ended/)
+  await r.t.q(`UPDATE "CoworkerSchedule" SET "status" = 'on', "kind" = 'page' WHERE "id" = $1`, id)
+  assert.match((await talk('Make it 9', 'change', nine)).step.reason!, /only its page can change this one/)
+  assert.equal((await get(id)).when, 'Every day at 8 am')
+})
+
 test('it is ended at the person’s word, in Hindi too, and goes on when that is taken back', { skip }, async () => {
   for (const words of ['Stop the tender job', 'Tender wala kaam band kar do', 'यह काम बंद कर दो', 'I no longer need it, cancel it']) {
     const id = await make()

@@ -34,6 +34,12 @@ test('limits of money and time go with a repeating job, empty means none, and th
   assert.ok(extrasSchema.safeParse(x).success)
   assert.deepEqual(extrasOf(draft(ofExtras(x))), x)
 })
+test('a folder goes along only for files of Google Drive', () => {
+  const d = draft({ every: 'happening', onlyIf: 'drive-file', folder: ' Tenders ' })
+  assert.deepEqual([extrasOf(d).onlyIf, extrasOf(d).folder], ['drive-file', 'Tenders'])
+  assert.ok(extrasSchema.safeParse(extrasOf(d)).success)
+  assert.ok(!('folder' in extrasOf({ ...d, onlyIf: 'event' })) && !('folder' in extrasOf({ ...d, every: 'day' })))
+})
 test('a job that runs once has no last day and no count, and quiet hours need both ends', () => {
   const x = extrasOf(draft({ every: 'once', endsOn: '2027-04-01', times: '4', quietFrom: '21:00' }))
   assert.deepEqual([x.endsOn, x.times, x.quiet], [null, null, null])
@@ -53,5 +59,6 @@ test('why a repeating job stands still is said in words, never as a code', () =>
 })
 test('a link to a list opens that list, and nothing else in the address leads anywhere', () => {
   assert.deepEqual(openedBy('?register=r1'), { view: 'knows', job: null, tab: 'lists', id: 'r1' })
+  assert.deepEqual(openedBy('?week=1'), { view: 'repeats', job: null, tab: 'week' })
   assert.deepEqual([openedBy('?open=__proto__').view, openedBy('?open=toString').view, openedBy('?go=//evil.example').view], [null, null, null])
 })
