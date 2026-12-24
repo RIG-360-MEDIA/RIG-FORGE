@@ -15,7 +15,7 @@ const LONGEST_MS = 60_000
 
 /** One thing that waits for emails. Says whether anything of it is still on. */
 export interface LookPart { name: string; /** The tool it belongs to: where an admin closed that, this part rests. */ tool: string; lookFor: (who: Person) => Promise<boolean>; /** Told to the person, on their list. */ trouble?: (who: Person, why: string | null) => Promise<void> }
-export interface LookConfig { db: CoworkerDb; parts: readonly LookPart[]; stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, e: unknown) => void; /** Shorter in tests. */ longestMs?: number }
+export interface LookConfig { db: CoworkerDb; parts: readonly LookPart[]; stillHere: (q: Query, orgId: string, userId: string) => Promise<boolean>; now?: () => number; onError?: (part: string, e: unknown) => void; /** Shorter in tests. */ longestMs?: number; /** False: nothing may run now. */ mayWork?: () => Promise<boolean> }
 
 /** From now on this person's emails are looked at. */
 export async function lookFrom(q: Query, who: Person, now: Date): Promise<void> {
@@ -43,7 +43,7 @@ export class MailLook {
   /** Its own round, next to the workers. */
   async keepGoing(idleMs = 30_000): Promise<void> {
     while (!this.stopped) {
-      try { await this.look() } catch (e) { this.cfg.onError?.('emails', e) }
+      try { if (!this.cfg.mayWork || (await this.cfg.mayWork())) await this.look() } catch (e) { this.cfg.onError?.('emails', e) }
       if (!this.stopped) await new Promise<void>((r) => { const t = setTimeout(r, idleMs); this.stopping = () => { clearTimeout(t); r() } })
     }
   }
@@ -82,9 +82,9 @@ export class MailLook {
     await this.cfg.db.tx((q) => q(`UPDATE "CoworkerMailLook" SET "lookAt" = $3::timestamptz WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, new Date(this.now() + ms).toISOString()))
   }
 }
-/** Why Forge may not look at emails for this tool now: turned off for the firm, or closed for this person. Null: it may. */
+/** Why Forge may not look at emails for this tool now: turned off for the firm or for this person, or closed for this person. Null: it may. */
 export async function offFor(q: Query, who: Person): Promise<(tool: string) => 'switched-off' | 'closed-for-you' | null> {
-  const switches = await q<{ target: string }>(`SELECT CASE "scope" WHEN 'all' THEN '*' ELSE "target" END AS "target" FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND "scope" IN ('all','tool')`, who.orgId)
+  const switches = await q<{ target: string }>(`SELECT CASE "scope" WHEN 'tool' THEN "target" ELSE '*' END AS "target" FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND ("scope" IN ('all','tool') OR ("scope" = 'person' AND "target" = $2))`, who.orgId, who.userId)
   const closed = closedTools(await closedFor(q, who))
   return (tool) => (switches.some((s) => ['*', 'mail', tool].includes(s.target)) ? 'switched-off' : closed.has('mail') || closed.has(tool) ? 'closed-for-you' : null)
 }

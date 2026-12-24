@@ -145,6 +145,11 @@ export class Approvals {
     return a.needsStepUp && !checked ? 'check-needed' : null
   }
 
+  /** The same check for something that is not a card, such as lifting a big stop. It counts once, for exactly what was shown. */
+  async confirm(orgId: string, userId: string, shown: readonly ShownAction[], check?: StepUpAnswer): Promise<boolean> {
+    return check !== undefined && this.useStepUp(orgId, userId, shown, check)
+  }
+
   private async useStepUp(orgId: string, userId: string, shown: readonly ShownAction[], check: StepUpAnswer): Promise<boolean> {
     const [row] = await this.cfg.db.tx((q) =>
       q<{ challenge: string; actionSetHash: string }>(

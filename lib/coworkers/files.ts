@@ -21,7 +21,7 @@ export type FileType = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'csv' | 'md' |
 export type FileProblem = 'empty' | 'too-big' | 'unknown-type' | 'old-or-locked' | 'has-macros' | 'too-many-files'
 export interface FileView { id: string; /** Its number in the job, from 1. Files in no job yet have none. */ no: number | null; name: string; type: string; size: number; source: 'person' | 'coworker' | 'computer'; messageId: string | null; at: Date; /** A picture of the screen, wiped after use. */ gone: boolean }
 interface FileDb { id: string; no: number | null; name: string; type: string; size: number; source: FileView['source']; messageId: string | null; createdAt: Date; gone: boolean }
-const COLUMNS = `"id","no","name","type","size","source","messageId","createdAt",("fleeting" AND octet_length("bytes") = 0) AS "gone"`
+const COLUMNS = `"id","no","name","type","size","source","messageId","createdAt",(("fleeting" OR "goneAt" IS NOT NULL) AND octet_length("bytes") = 0) AS "gone"`
 const view = (f: FileDb): FileView => ({ id: f.id, no: f.no, name: f.name, type: f.type, size: f.size, source: f.source, messageId: f.messageId, at: f.createdAt, gone: f.gone })
 
 /** What a coworker calls a file: `f1`, `f2` … Long random names are often copied wrong. It never changes and is never used again. */
@@ -157,7 +157,7 @@ export interface OpenFile { id: string; no: number | null; name: string; type: s
 export async function openFile(q: Query, orgId: string, jobId: string, id: string): Promise<OpenFile | null> {
   const root = await rootJob(q, orgId, jobId)
   if (!root) return null
-  const [f] = await q<OpenFile>(`SELECT "id","no","name","type","sha256","bytes","text","notes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND ("id" = $3 OR "no" = $4::int)`, orgId, root, id, numberOf(id))
+  const [f] = await q<OpenFile>(`SELECT "id","no","name","type","sha256","bytes","text","notes" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "goneAt" IS NULL AND ("id" = $3 OR "no" = $4::int)`, orgId, root, id, numberOf(id))
   return f ? { ...f, bytes: Buffer.from(f.bytes) } : null
 }
 
