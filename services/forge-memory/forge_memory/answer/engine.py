@@ -23,6 +23,10 @@ from .proof import proven
 from .words import say
 
 HINDI = re.compile(r"[\u0900-\u097f]")
+# Hindi words written in English letters that are no English words.
+HINGLISH = re.compile(r"\b(?:hai|hain|ki|ke|kitn[aie]|kya|kaise|mein|aur|liye|chahiye|sakt[aei]|hog[ai]|nahi|nahin|kar|karn[aei]|wal[aei]|kaun|kaunsa|kahan|kab|kyun|kyon|agar|toh|yeh|ye|woh|"
+                      r"mer[aei]|hum|humein|apn[aei]|koi|hot[aei]|rakhn[aei]|chhodn[aei]|pad(?:ta|ti|ega|egi)|jagah|makaan|makan|zameen|rah[aei]|banan[aei]|bhi|sirf|kam|zyada|batao|dena|lagta|lagega)\b", re.I)
+LONG_ENOUGH = 5  # words of a question without any Hindi word that make it English for sure
 VILLAGE = re.compile(r"\b(?:village|gaon|gaanv|gram panchayat|gram sabha)\b|गाँव|गांव|ग्राम", re.I)
 FOR_VILLAGES = re.compile(r"\b(?:villages?|rural|gram)\b|(?<!nagar )\bpanchayats?\b|ग्राम|गाँव|गांव|(?<!नगर )पंचायत", re.I)
 FIRST, MORE = 12, 24
@@ -545,8 +549,13 @@ class Answerer:
             understood = {**empty, **self.model.ask(system, asked, form, longest=700)}
         except NoAnswer:
             return {**empty, "failed": True}
-        if language == "hi" or understood["language"] == "hi":
-            understood["language"] = language  # the letters decide this, not the model
+        # the letters and the words decide the language, not the model; only a very short question leaves it to the model
+        if language == "hi":
+            understood["language"] = "hi"
+        elif HINGLISH.search(question):
+            understood["language"] = "hinglish"
+        elif understood["language"] == "hi" or len(question.split()) >= LONG_ENOUGH:
+            understood["language"] = "en"
         said = " ".join([question, *(turn.question for turn in before)])
         allowed = said if understood["same_case"] else question
         if not before or not understood["full"].strip() or not _figures(understood["full"]) <= _figures(allowed):

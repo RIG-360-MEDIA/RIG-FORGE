@@ -361,3 +361,10 @@ def test_a_rule_for_a_special_case_alone_is_told_as_what_it_is():
     ramp = hit(1, "The stairs near the entrance for the handicapped shall be 1.35 m wide.")
     got = reply(StandFinder([ramp, hit(3, "Doors open outwards.")]), Special(RAMP, NOTHING), "How wide is a staircase in a house?")
     assert got.status == "answered" and any("special case: entrances for disabled people. I did not find" in line for line in got.warnings)
+
+
+@pytest.mark.parametrize("question, told, language", [("we want to put up a small nursing home in AP, what is the minimum plot size?", "hinglish", "en"), ("AP me kitna setback chhodna padega?", "en", "hinglish"),
+                                                      ("सामने कितनी जगह छोड़नी है?", "en", "hi"), ("rear setback?", "hinglish", "hinglish")])
+def test_the_answer_comes_in_the_language_of_the_question(question, told, language):
+    model = StandModel(says("At least 3 m.", "front setback shall not be less than 3 m"), language=told)
+    assert Answerer(StandFinder([hit()]), model, lambda name: None).answer("seal", question, Place(7, "Sample State")).language == language
