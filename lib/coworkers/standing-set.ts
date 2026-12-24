@@ -20,8 +20,12 @@ export const extrasSchema = z.strictObject({
   endsOn: z.iso.date().nullable(),
   quiet: z.strictObject({ from: clock, to: clock }).refine((h) => h.from !== h.to, 'the hours are the same').nullable(),
   onlyIf: z.enum(['new-file', 'proposal-reply', 'question', 'event', 'drive-file']).nullable(),
-  /** For `drive-file`: only files of the folder with this name. */
+  /** For `drive-file`: only files of this folder. Its number at Google counts, its name and owner are for people (drive-folder.ts). */
   folder: z.string().trim().min(1).max(200).nullable().optional(),
+  folderId: z.string().regex(/^[\w-]{1,200}$/).nullable().optional(),
+  folderOwner: z.string().max(254).nullable().optional(),
+  /** For `event`: also invitations of people outside the firm. */
+  outsideToo: z.boolean().nullable().optional(),
   /** So many more runs by itself, then it ends. */
   times: z.int().min(1).max(999).nullable().optional(),
   /** For one that is started by something in Forge: until this day it only writes what it would do. Left out: two weeks. null: it works at once. */
@@ -33,19 +37,23 @@ export const extrasSchema = z.strictObject({
 export type Extras = z.infer<typeof extrasSchema>
 export const NO_EXTRAS: Extras = { mode: null, doneWhen: null, endsOn: null, quiet: null, onlyIf: null, times: null }
 
+const folderOf = (x: Extras): Array<string | null> => (x.onlyIf === 'drive-file' && x.folder ? [x.folder, x.folderId ?? null, x.folderOwner ?? null] : [null, null, null])
+
 export async function keepExtras(q: Query, orgId: string, id: string, x: Extras, now: Date): Promise<void> {
-  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10, "mostMicros" = $11::bigint, "mostMinutes" = $12::int, "driveFolder" = $13 WHERE "organizationId" = $1 AND "id" = $2`,
-    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil, x.mostRupees ? Math.round(x.mostRupees * 1_000_000) : null, x.mostMinutes ?? null, x.onlyIf === 'drive-file' ? x.folder ?? null : null)
+  await q(`UPDATE "CoworkerSchedule" SET "mode" = $3, "doneWhen" = $4, "endsOn" = $5, "quietFrom" = $6, "quietTo" = $7, "onlyIf" = $8, "timesLeft" = $9::int, "tryUntil" = $10, "mostMicros" = $11::bigint, "mostMinutes" = $12::int, "driveFolder" = $13, "driveFolderId" = $14, "driveFolderOwner" = $15, "outsideToo" = $16::boolean WHERE "organizationId" = $1 AND "id" = $2`,
+    orgId, id, x.mode, x.doneWhen, x.endsOn, x.quiet?.from ?? null, x.quiet?.to ?? null, x.onlyIf, x.times ?? null, !canTry(x) ? null : x.tryUntil === undefined ? lastTryDay(now) : x.tryUntil, x.mostRupees ? Math.round(x.mostRupees * 1_000_000) : null, x.mostMinutes ?? null, ...folderOf(x), x.onlyIf === 'event' && x.outsideToo === true)
 }
 export const extrasOf = (s: StandingRow): Extras => ({
-  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil, mostRupees: s.mostMicros === null ? null : Number(s.mostMicros) / 1_000_000, mostMinutes: s.mostMinutes, folder: s.driveFolder,
+  mode: s.mode as Extras['mode'], doneWhen: s.doneWhen, endsOn: s.endsOn, quiet: s.quietFrom && s.quietTo ? { from: s.quietFrom, to: s.quietTo } : null, onlyIf: s.onlyIf, times: s.timesLeft, tryUntil: s.tryUntil, mostRupees: s.mostMicros === null ? null : Number(s.mostMicros) / 1_000_000, mostMinutes: s.mostMinutes, folder: s.driveFolder, folderId: s.driveFolderId, folderOwner: s.driveFolderOwner, outsideToo: s.outsideToo ? true : null,
 })
 
-export type SettingsFault = 'never-comes' | 'only-its-time'
+export type SettingsFault = 'never-comes' | 'only-its-time' | 'which-folder'
 /** The one check of all settings: when it is made by hand, by a coworker, and when it is changed. */
 export function settingsFault(kind: string, rule: Rule, x: Extras, now: Date): SettingsFault | null {
   // Reminders before a deadline have their own task: only their time can be set.
   if (kind === 'deadlines' && x.onlyIf) return 'only-its-time'
+  // A name alone could be anybody's folder.
+  if (x.onlyIf === 'drive-file' && x.folder && !x.folderId) return 'which-folder'
   return !nextWithin(rule, x.endsOn, now) || (rule.every === 'happening' && !x.onlyIf) ? 'never-comes' : null
 }
 
@@ -55,7 +63,7 @@ const day = (d: string): string => dayInWords(new Date(`${d}T12:00:00+05:30`))
 /** Every setting as one line: on the card a person agrees to, and in the list. */
 export function settingsInWords(x: Extras): string[] {
   return [
-    ...(x.mode ? [MODES[x.mode]] : []), ...(x.onlyIf ? [`${ONLY_IF[x.onlyIf]}${x.onlyIf === 'drive-file' && x.folder ? `, in the folder "${x.folder}"` : ''}`] : []), ...(x.quiet ? [`Not between ${clockInWords(x.quiet.from)} and ${clockInWords(x.quiet.to)}`] : []),
+    ...(x.mode ? [MODES[x.mode]] : []), ...(x.onlyIf ? [`${ONLY_IF[x.onlyIf]}${x.onlyIf === 'drive-file' && x.folder ? `, in the folder "${x.folder}"${x.folderOwner ? ` of ${x.folderOwner}` : ''}` : ''}${x.onlyIf === 'event' && x.outsideToo ? ', also when somebody outside the firm invites' : ''}`] : []), ...(x.quiet ? [`Not between ${clockInWords(x.quiet.from)} and ${clockInWords(x.quiet.to)}`] : []),
     ...(x.times ? [x.times === 1 ? 'Runs once more, then it ends' : `Runs ${x.times} more times, then it ends`] : []), ...(x.endsOn ? [`Last day: ${day(x.endsOn)}`] : []), ...(x.doneWhen ? [`Until this is reached: ${x.doneWhen}`] : []),
     ...(x.mostRupees ? [`Each run costs at most ${rupees(x.mostRupees * 1_000_000)}`] : []), ...(x.mostMinutes ? [`Each run works at most ${x.mostMinutes === 1 ? 'one minute' : `${x.mostMinutes} minutes`}`] : []),
     ...(x.tryUntil ? [`Until ${day(x.tryUntil)} it only writes what it would do`] : []),
@@ -100,7 +108,7 @@ export const editSchema = z.strictObject({
   ...extrasSchema.shape,
 }).partial()
 export type Edit = z.infer<typeof editSchema>
-export type EditResult = { ok: true; when: string; next: Date[]; /** What the person set by hand, so the proposal left it alone. */ leftAlone: string[] } | { ok: false; why: 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'only-its-time' | 'is-a-watch' }
+export type EditResult = { ok: true; when: string; next: Date[]; /** What the person set by hand, so the proposal left it alone. */ leftAlone: string[] } | { ok: false; why: 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'only-its-time' | 'which-folder' | 'is-a-watch' }
 
 /**
  * The person's own change is the yes. A proposal of a coworker, once the person took it, never overwrites a field the
@@ -121,6 +129,8 @@ export async function editSchedule(q: Query, who: Person, id: string, wanted: Ed
   if (e.modelId !== undefined && (await q(`SELECT 1 AS x FROM "CoworkerModel" WHERE "organizationId" IN ($1, '*') AND "id" = $2 AND "enabled"`, who.orgId, e.modelId)).length === 0) return { ok: false, why: 'no-such-model' }
   if (e.projectId && !(await mayWorkOn(q, who, e.projectId))) return { ok: false, why: 'no-such-project' }
   const x: Extras = { ...extrasOf(s), ...Object.fromEntries(Object.entries(e).filter(([k]) => k in extrasSchema.shape)) }
+  // Another folder: the number and owner of the old one say nothing about it.
+  if (e.folder !== undefined && e.folderId === undefined && e.folder !== s.driveFolder) Object.assign(x, { folderId: null, folderOwner: null })
   // It becomes one that something in Forge starts: new again.
   if (e.tryUntil === undefined && !canTry(s) && canTry(x)) x.tryUntil = undefined
   const fault = settingsFault(s.kind, rule, x, now)
