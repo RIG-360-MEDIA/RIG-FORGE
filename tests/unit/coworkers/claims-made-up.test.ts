@@ -25,6 +25,27 @@ test('one bare word costs no question', () => {
   assert.equal(look('Finished the site survey form.').open.length, 1)
 })
 
+test('the wide net leaves alone what was only found, and what happened on a day', () => {
+  for (const s of ['I noticed that the gate was locked.', 'It seems the permit was released.', 'The permit was released on 3 May.', 'The lift was handed to the client on 12.04.2026.']) assert.deepEqual(look(s).open.map((d) => d.said.verb), [], s)
+})
+
+test('a day or a "told" in another part of the sentence does not hide what is said plainly', () => {
+  assert.equal(look('Municipal officer ko inform kar diya, visit kal hogi.').open[0]?.said.weight, 'likely')
+  assert.equal(look('Client ko rate ke baare mein bataya, letter bhej diya hai.').open[0]?.said.weight, 'likely')
+})
+
+test('one sentence three times: three times the same verdict', () => {
+  const s = 'We sent the drawings to PMC on 3 May.'
+  assert.deepEqual([1, 2, 3].map(() => [look(s).wrong.length, look(s).open.length]), [[0, 1], [0, 1], [0, 1]])
+})
+
+test('when there are too many to ask about, the plain ones are asked first', () => {
+  const many = Array.from({ length: 12 }, (_, i) => `The form of flat ${i + 1} was processed.`)
+  const asked = look([...many, 'The reminder for the site visit has been cancelled and Ravi was informed.'].join('\n')).open
+  assert.ok(asked.length < 13)
+  assert.ok(asked.some((d) => !d.said.wide), 'the last sentence is among them')
+})
+
 test('the same answer always gets the same verdict: nothing is remembered from the sentence before', () => {
   const lines = MADE_UP.flatMap((s) => s.lines)
   const once = lines.map((l) => JSON.stringify(look(l)))

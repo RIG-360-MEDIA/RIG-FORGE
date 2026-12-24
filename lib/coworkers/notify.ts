@@ -12,8 +12,8 @@ const TITLE = { done: 'finished', failed: 'could not finish', 'needs-a-yes': 'ne
 /** Forge has no kind of its own for this yet, and an unknown one would not show. */
 const KIND = { done: 'TASK_DONE', failed: 'TASK_OVERDUE', 'needs-a-yes': 'ADMIN_MESSAGE' } as const
 
-export async function bell(q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string; goal: string; scheduleId: string | null; createdAt: Date }, what: keyof typeof TITLE, now: Date, first = ''): Promise<void> {
-  if (!job.scheduleId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
+export async function bell(q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string; goal: string; scheduleId: string | null; mailStartId?: string | null; createdAt: Date }, what: keyof typeof TITLE, now: Date, first = ''): Promise<void> {
+  if (!job.scheduleId && !job.mailStartId && now.getTime() - job.createdAt.getTime() < LONG_MS) return
   // `first`: it did not work before and does now. Who heard the one hears the other, also when nothing is new.
   if (what === 'done' && first === '' && job.scheduleId && (await nothingNew(q, job.organizationId, job.id))) return
   // Forge started it for itself. If it found something, a card is there.

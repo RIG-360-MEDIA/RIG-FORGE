@@ -26,6 +26,7 @@ import { type Kind, kindOf, kindOfEnd, type Line as NeedsLine, neededFor, readNe
 import { OPEN_TOOL, ToolShelf, type Shelf } from './tool-shelf'
 import type { Risk } from './tools'
 import { ProgressWatch, type Stuck } from './watch'
+import { COUNT, countFaults, countLine, countNote, MOST_COUNTS } from './counted'
 import { freshNote, worthALook, type Fault } from './fresh-look'
 import { asData, askedNote, awayLine, CALL_CUT, CALL_IN_CIRCLES, closingCheck, DEFAULT_ROOM, describe, FINDING_FIRST, FINISH, FINISH_TOOL, finishTool, FROM_LEAD, GO_ON_LONGER, helperAsks, HOUSE_RULES, HOW_TO_WORK, IN_CIRCLES, isPromise, isRecord, lastWordsAsk, MISSING_ASK, missingNote, newTools, NOT_SHOWN, ownLastWords, personsWords, READ_LONG, readable, REASONS, shownFor, shownParts, sortedJson, stamp, stepsNote, stillWorking, toModelName, unprovedLine, youAnswered } from './words'
 
@@ -74,7 +75,7 @@ export interface EngineInput {
   review?: boolean
 }
 
-export interface Brought { said: string[]; limits: string[]; files?: Thing[] }
+export interface Brought { said: string[]; limits: string[]; files?: Thing[]; /** Points the program counts in the files before this helper is finished (right-when.ts). */ checks?: readonly unknown[] }
 
 export interface EngineDoors {
   askModel: (requestKey: string, ask: ModelAsk) => Promise<DoorAnswer>
@@ -229,6 +230,7 @@ class Run {
   private toldDiffer: string | null = null
   /** Finished work is looked at once by a reader that did not make it. */
   private reviewed = false
+  private counts = 0
   private readonly proof = new Map<number, string>()
   private toldUnproved = false
   /** The person wrote while helpers were at work and has no answer yet: it does not go back to waiting before it has spoken. */
@@ -442,6 +444,7 @@ class Run {
     this.empty = 0
     this.checks = 0
     this.reviewed = false
+    this.counts = 0
     this.toldUnread = null
     this.toldNowhere = false
     this.toldFinding = false
@@ -574,6 +577,19 @@ class Run {
       goOn(closingCheck({ open, ran: did.slice(-20).map(oneLine), looked: this.steps.filter((s) => s.risk === 'R' && s.state === 'done' && !OWN_READS.test(s.gateName)).slice(-10).map(oneLine), trouble: trouble.slice(-10).map(oneLine), false: wrong, promise, missing, limits: this.limits, unread, later, assumed: this.assumed, differ, script, unproved: unproved.map((u) => `${u.line}. ${u.what}${u.kind ? ` (this needs a step that ${u.kind.does}; the record shows ${u.kind.none})` : ''}`), nowhere: nowhere.slice(0, 12).map((x) => `${x.value}, in: ${middle(x.line, 200)}`) }))
       return null
     }
+    let counted: ReturnType<typeof countFaults> | null = null
+    if (this.input.brought?.checks?.length && !finish?.giveUp) {
+      const got = await this.doors.act(`t${turn}k`, COUNT.tool, COUNT.action, { checks: this.input.brought.checks })
+      if (isJobStop(got) && !outOfSteps(jobStopped(got))) return jobStopped(got)
+      counted = countFaults(got)
+      if (counted.wrong.length > 0 && this.counts < MOST_COUNTS) {
+        this.counts += 1
+        this.think = 'deep'
+        this.answer = text
+        goOn(countNote(counted.wrong))
+        return null
+      }
+    }
     if (this.input.review && !finish?.giveUp && !this.reviewed && worthALook(this.steps, this.helpers.size)) {
       this.reviewed = true
       const got = await this.doors.act(`t${turn}r`, REVIEW.tool, REVIEW.action, { answer: text })
@@ -588,7 +604,7 @@ class Run {
       }
     }
     const left = [...(finish?.notDone ? [finish.notDone] : []), ...open, ...impossibleSteps(this.plan)]
-    const answer = withNotDone(text, left, wrong, [this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
+    const answer = withNotDone(text, left, wrong, [countLine(counted), this.cover.line(all), this.away(), nowhereLine(nowhere), finish?.giveUp ? null : unprovedLine(unproved.map((u) => u.what)), assumedLine(this.assumed), differLine(differ)].filter(Boolean).join('\n\n') || null)
     if (await this.willHear(turn, answer)) { goOn(null); return null }
     const shownBy = this.shownBy()
     return finish?.giveUp ? { state: 'stopped', why: finish.giveUp, answer, place: before(turn + 1) } : { state: 'done', answer, place: before(turn + 1), ...(left.length > 0 ? { left: true as const } : {}), ...(shownBy.length > 0 ? { shownBy } : {}), ...(this.input.give?.length ? { values: finish?.values ?? {} } : {}) }

@@ -69,3 +69,9 @@ test('the model sees the field as one it may leave out, with its five words', ()
   assert.deepEqual(step.properties.needs?.enum, ['nothing', 'send', 'book', 'delete', 'file'])
   assert.match(step.properties.needs?.description ?? '', /must really happen/)
 })
+
+test('a draft in the mailbox is no file, and stopping to wait for an answer cancels no meeting', () => {
+  const step = (gateName: string) => ({ gateName, risk: 'C' as const, state: 'done' })
+  assert.equal(kindOf('Make the Excel file', 'file')!.holds(step('mailbox.draft')), false)
+  assert.equal(kindOf('Cancel the meeting')!.holds(step('mailwatch.stop')), false)
+})

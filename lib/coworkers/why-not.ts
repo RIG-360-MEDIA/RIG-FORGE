@@ -7,6 +7,7 @@ const WHY: Record<string, string> = {
   'page-broken': 'the site has a fault', 'page-too-large': 'the page has become too large', 'not-a-text-page': 'it is no longer a page with text', 'page-says-blank': 'the page came almost without words', 'page-is-empty': 'the page came without any text', 'page-looks-different': 'the page looks quite different from before',
   'page-says-session-expired': 'the site says that the session is over', 'page-says-sign-in': 'the site asks to sign in', 'page-says-robot-check': 'the site asks whether a person is there', 'page-says-not-working': 'the site says that it is not working',
   'folder-too-full': 'there are too many files in the folder', 'google-mail-not-connected': 'your Google mail is not connected', 'google-connect-again': 'your Google mail must be connected again',
+  'google-does-not-allow-this': 'Google does not allow Forge to see your mail', 'closed-for-you': 'an admin has closed this for you', 'switched-off': 'an admin has turned this off',
 }
 export const whyNot = (code: string): string => WHY[code] ?? 'something went wrong'
 /** "Tuesday, 22 December 2026", in India. */

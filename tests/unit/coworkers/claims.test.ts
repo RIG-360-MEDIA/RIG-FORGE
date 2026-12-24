@@ -38,6 +38,15 @@ test('another kind of step shows nothing: a task is not a booking, a tidy-up is 
   ok('I have deleted the event.', [ran('calendar.cancel', 'C')])
   bad('I have created the report.', [ran('tasks.create', 'C')])
   ok('I have created the report.', [ran('docs.word', 'D')])
+  // A label on an email books nothing. A draft in the mailbox is a letter that was written.
+  bad('I have booked the meeting for Friday.', [ran('mailbox.label', 'C')])
+  bad('I have updated the project.', [ran('mailwatch.start', 'C')])
+  ok('I have written the letter.', [ran('mailbox.draft', 'C')])
+  bad('I have created the Excel file.', [ran('mailbox.draft', 'C')])
+  bad('I have created the letter as a PDF file.', [ran('mailbox.draft', 'C')])
+  ok('I have cancelled the reminder for the answer.', [ran('mailwatch.stop', 'C')])
+  bad('I have cancelled the meeting.', [ran('mailwatch.stop', 'C')])
+  ok('I have archived the mails.', [ran('mailbox.archive', 'C')])
   // Behind a form, a program or an added tool can be anything.
   for (const g of ['forms.submit', 'apps.press', 'added.do']) ok('I have updated the project.', [ran(g, 'S')])
   ok('I have updated the project.', [ran('newpart.change', 'C')], 0)
@@ -208,7 +217,7 @@ test('a reminder, a card on the board or a learned document is not a file, a mee
     assert.equal(kindOf('Schedule the reminder for Friday')!.holds(step), step === remind)
   }
   // Small words of these three groups raise no doubt about a true sentence, not even one the model is asked about.
-  for (const s of ['I have updated the tracker again.', 'I have corrected the leads, the rest can wait until later.']) assert.deepEqual(weighClaims(s, [ran('tasks.update', 'C')]), { wrong: [], open: [] }, s)
+  for (const s of ['I have updated the tracker again.', 'I have corrected the leads, more of them later.']) assert.deepEqual(weighClaims(s, [ran('tasks.update', 'C')]), { wrong: [], open: [] }, s)
 })
 
 test('a watch is shown by the step that made it, and shows nothing else', () => {

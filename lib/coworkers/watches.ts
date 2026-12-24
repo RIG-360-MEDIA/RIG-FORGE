@@ -22,7 +22,8 @@ const then = z.enum(['tell', 'job'])
 export const watchSchema = z.discriminatedUnion('what', [
   z.object({ what: z.literal('page'), address: z.string(), title: z.string(), words: z.array(z.string()), then }),
   z.object({ what: z.literal('folder'), folder: z.string(), computer: z.string().optional(), then }),
-  z.object({ what: z.literal('mail'), from: z.string(), then }),
+  // Anybody can write any name into an email. A job starts from one only through mail-starts.ts, which asks who really sent it.
+  z.object({ what: z.literal('mail'), from: z.string(), then: z.literal('tell') }),
 ])
 export type Watch = z.infer<typeof watchSchema>
 /** What one look found. All of it is outside text. */

@@ -20,6 +20,9 @@ const NOT_THERE = 'Where the answer is empty, the text does not say it. Do not g
 const IN_PART = 'The text is long. Only the parts that fit the questions were read.'
 const notes = (r: { answers: ReadonlyArray<{ answer: string | null }>; whole: boolean }): string[] => [...(r.answers.some((a) => a.answer === null) ? [NOT_THERE] : []), ...(r.whole ? [] : [IN_PART])]
 
+/** Some of it was read, and how much cannot be said. */
+const PARTLY = { span: { from: 0, to: 1000, of: 2000 } }
+
 export interface WebAskConfig { kept: KeptPages; opener: PageOpener; ask: AskReader; webAddress: z.ZodType<string>; refuse: (address: string) => RefusalId | null }
 
 export function askPageAction(o: WebAskConfig): ActionDef<never> {
@@ -49,12 +52,13 @@ export function askPageAction(o: WebAskConfig): ActionDef<never> {
   })
 }
 
-export interface Mail { id: string; text: string; name: string }
-/** `read` gives one email as text: sender, subject, date and the short preview. The program never sees more of it. */
+/** `whole` false: only sender, subject, date and the short preview could be read. */
+export interface Mail { id: string; text: string; name: string; whole: boolean }
+/** `read` gives one email as text. */
 export function askMailAction(o: { read: (ctx: ToolContext, id: string) => Promise<Mail>; ask: AskReader }): ActionDef<never> {
   return defineAction({
     returns: all({ answers: list({ ask: T, answer: maybe(T), quote: maybe(T), message: maybe(T) }), read: N, notes: z.array(T) }),
-    asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about up to 10 emails. Gives short answers with their quotes and says from which email. It sees only sender, subject, date and short preview.',
+    asksModel: true, risk: 'R', describe: 'Ask up to 10 questions about up to 10 emails. Gives short answers with their quotes and says from which email. Where only the short previews could be read, it says so.',
     args: z.strictObject({ messages: z.array(z.string().min(1).max(200)).min(1).max(10).describe('Email ids, as listed'), questions }),
     summary: (a) => `Look up ${a.questions.length === 1 ? `"${a.questions[0]!.ask}"` : `${a.questions.length} things`} in ${a.messages.length} email${a.messages.length === 1 ? '' : 's'}`,
     run: async (a, ctx) => {
@@ -67,11 +71,12 @@ export function askMailAction(o: { read: (ctx: ToolContext, id: string) => Promi
         mails.push({ ...m, text: t.text })
       }
       const r = await readFor(o.ask, ctx, mails.map((m, i) => `Email ${i + 1}\n${m.text}`).join('\n\n'), a.questions)
+      const short = mails.filter((m) => !m.whole)
       const from = (quote: string | null): string | null => (quote === null ? null : mails.find((m) => quoteIn(quote, m.text))?.id ?? null)
       return {
         // A quote that runs over two emails belongs to neither, so its answer falls away.
-        result: { answers: r.answers.map((x) => { const message = from(x.quote); return message ? { ...x, message } : { ...x, answer: null, quote: null, message: null } }), read: mails.length, notes: [...notes(r), 'Only the short preview of each email was read.', ...(planted ? [PLANTED_NOTE] : [])] },
-        label: 'private', outsideText: true, cover: { opened: mails.map((m) => ({ id: m.id, name: m.name, kind: 'email' as const })) },
+        result: { answers: r.answers.map((x) => { const message = from(x.quote); return message ? { ...x, message } : { ...x, answer: null, quote: null, message: null } }), read: mails.length, notes: [...notes(r), ...(short.length > 0 ? [short.length === mails.length ? 'Only the short preview of each email was read.' : `Of ${short.length} of the ${mails.length} emails only the short preview was read.`] : []), ...(planted ? [PLANTED_NOTE] : [])] },
+        label: 'private', outsideText: true, cover: { opened: mails.map((m) => ({ id: m.id, name: m.name, kind: 'email' as const, ...(m.whole && r.whole ? {} : PARTLY) })) },
       }
     },
   })

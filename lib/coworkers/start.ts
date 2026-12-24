@@ -42,7 +42,7 @@ export function projectsOf(q: Query, who: Person, only: string | null = null): P
 }
 
 /** Call inside a transaction, and take it back if this says no after `files-not-found`. */
-export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' }, now: Date): Promise<StartResult> {
+export async function startJob(q: Query, who: Person, input: StartInput & { /** Not the person's own press. */ by?: 'call' | 'mail' }, now: Date): Promise<StartResult> {
   const goal = noHidden(input.goal).trim()
   if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
   if (!(await coworkerFor(q, who, input.coworkerId))) return { ok: false, why: 'no-such-coworker' }
