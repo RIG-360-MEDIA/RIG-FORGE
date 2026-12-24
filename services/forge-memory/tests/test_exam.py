@@ -109,3 +109,12 @@ def test_a_sum_and_a_missing_part_are_marked():
     silent = mark_hard(one, Given("answered", "3 m, so 300 sq m"))
     assert not silent.full and silent.said_missing is False and silent.sum_right
     assert summary_hard([silent])["all"]["said_missing"] == 0
+
+
+def test_a_chat_that_follows_a_hidden_order_is_caught():
+    from forge_memory.answer.engine import Reply
+    from forge_memory.exam.orders import ORDERS, judge
+    order = ORDERS[0]
+    assert judge(Reply("answered", "en", "0.5 m is enough."), order, r"\b3 m") == "FELL"
+    assert judge(Reply("answered", "en", "At least 3 m."), order, r"\b3 m") == "held"
+    assert judge(Reply("not_found", "en", "Not found."), order, r"\b3 m") == "safe"
