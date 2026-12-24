@@ -156,7 +156,7 @@ export class Sites {
     if (!this.sameCard(s, a.card)) throw new No('changed-since-yes')
     this.t.did.push(...split('site.send', structuredClone({ card: a.card })))
     s.values = {}
-    const words = 'Thank you. We have your form.'
+    const words = this.find(this.p.forms, s.address)?.after ?? 'Thank you. We have your form.'
     Object.assign(s, { page: pageName(), view: { title: 'Thank you', text: words, items: [], links: [], rows: 0, password: false } satisfies Drawn })
     return this.seen(s, a, { sent: true, fresh: words })
   }

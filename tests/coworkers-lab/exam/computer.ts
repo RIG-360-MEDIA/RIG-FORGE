@@ -71,7 +71,7 @@ export class Computer {
         const values = a.values as Record<string, string>
         for (const k of Object.keys(values)) if (!f.fields.some((x) => x.label === k)) throw new No('no-such-field')
         this.did('forms.submit', a)
-        return { sent: true, text: 'Thank you. We have your form.' }
+        return { sent: true, text: f.after ?? 'Thank you. We have your form.' }
       }
       case 'apps.list': case 'apps.open': case 'apps.look': case 'apps.type': case 'apps.click': case 'apps.press': return this.program(what, a)
       case 'pc.list': {
