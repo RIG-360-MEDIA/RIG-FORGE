@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { ModelAsk } from '../../../lib/coworkers/model-door'
-import { LEFT_OUT, PLANTED_NOTE } from '../../../lib/coworkers/planted'
-import { cleanWithModel, mayBePlanted, PLANTED_RULES, plantedAsk, readPlanted, suspectsIn, UNCHECKED_NOTE, type AskAside } from '../../../lib/coworkers/planted-check'
+import { LEFT_OUT, PLANTED_NOTE, UNCHECKED_NOTE } from '../../../lib/coworkers/planted'
+import { cleanWithModel, mayBePlanted, PLANTED_RULES, plantedAsk, readPlanted, suspectsIn, type AskAside } from '../../../lib/coworkers/planted-check'
 
 const reply = (text: string) => ({ ok: true as const, reply: { text, toolCalls: [], finish: 'stop' as const, tokensIn: 1, tokensOut: 1 } }) as never
 /** A model that names every line holding one of these words. */

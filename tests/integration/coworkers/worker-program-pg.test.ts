@@ -2,8 +2,11 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { mkdtempSync, readdirSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { after, before, test } from 'node:test'
 
 import { Desk } from '../../../lib/coworkers/desk'
@@ -58,7 +61,7 @@ before(async () => {
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   env = {
     DATABASE_URL: t.url, DIRECT_URL: t.url, JWT_SECRET: 'x'.repeat(40), COWORKERS_ORG_IDS: 'firm-a', COWORKERS_FORGE_HOSTS: 'forge.test', COWORKERS_TICKET_KEY: `k1:${randomBytes(32).toString('base64')}`,
-    COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), COWORKERS_SEARCH_URL: base, COWORKERS_AT_ONCE: '2',
+    COWORKERS_COMMAND_PRIVATE_KEY: pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'), COWORKERS_SEARCH_URL: base, COWORKERS_AT_ONCE: '2', COWORKERS_BOOK_DIR: mkdtempSync(path.join(tmpdir(), 'book-')),
   }
   await t.q(`INSERT INTO "Organization" ("id","name","slug","updatedAt") VALUES ('firm-a','A','a',now())`)
   await t.q(`INSERT INTO "User" ("id","organizationId","name","email","passwordHash","role","isOnboarding","updatedAt") VALUES ('asha','firm-a','asha','a@forge.test','x','EMPLOYEE'::"Role",false,now())`)
@@ -103,6 +106,15 @@ test('with a setting missing it says which one and stops', { skip, timeout: 60_0
   assert.match(log, /COWORKERS_TICKET_KEY must be/)
 })
 
+test('without its folder for the book it does not start: a disk that is not connected must not look like an empty book', { skip, timeout: 60_000 }, async () => {
+  const p = start({ COWORKERS_BOOK_DIR: path.join(env.COWORKERS_BOOK_DIR!, 'not-there') })
+  assert.equal(await new Promise((r) => p.once('exit', r)), 1)
+  assert.match(log, /COWORKERS_BOOK_DIR is not a folder that is there/)
+  log = ''
+  assert.equal(await new Promise((r) => start({ COWORKERS_BOOK_DIR: '' }).once('exit', r)), 1)
+  assert.match(log, /COWORKERS_BOOK_DIR is missing/)
+})
+
 test('a job goes from the page’s start to the right answer: sum, search, Forge tasks through a second coworker', { skip, timeout: 120_000 }, async () => {
   start()
   const id = await begin('SECRET-GOAL area, doors and what is late')
@@ -129,4 +141,24 @@ test('the worker dies in the middle: another one finishes the job, and nothing i
   assert.ok(j.runs >= 2)
   const [n] = await t.q<{ n: number }>(`SELECT count(*)::int AS n FROM "CoworkerAction" WHERE "jobId" = $1 AND "tool" = 'math'`, id)
   assert.equal(n!.n, 1)
+})
+
+test('it says that it is alive, writes deletions into the book, and notices by itself that an older copy was put back', { skip, timeout: 120_000 }, async () => {
+  const [w] = await t.q<{ version: string; seenAt: Date }>(`SELECT "version","seenAt" FROM "CoworkerWorker" ORDER BY "startedAt" DESC LIMIT 1`)
+  assert.equal(w!.version, '0.1.0')
+  assert.ok(Date.now() - w!.seenAt.getTime() < 60_000)
+  assert.ok(readdirSync(env.COWORKERS_BOOK_DIR!).includes('beat.txt'))
+  for (const p of running) p.kill('SIGTERM')
+  await until('still running', () => running.size === 0)
+  assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerWorker" WHERE "stoppedAt" IS NOT NULL`)).length >= 1, true)
+  // As if a copy from before had been put back: its number is lower than the one in the book, and a job is open in it.
+  await t.q(`UPDATE "CoworkerBeat" SET "beat" = 0`)
+  const id = await begin('open in the copy')
+  const asked = modelCalls
+  log = ''
+  start()
+  await until('not put right', () => log.includes('an older copy was put right'))
+  await until('not started', async () => (await t.q(`SELECT 1 AS x FROM "CoworkerWorker" WHERE "stoppedAt" IS NULL AND "seenAt" > now() - interval '20 seconds'`)).length > 0)
+  await new Promise((r) => setTimeout(r, 3000))
+  assert.deepEqual([(await job(id)).status, modelCalls - asked], ['paused', 0], 'it waits for its person')
 })

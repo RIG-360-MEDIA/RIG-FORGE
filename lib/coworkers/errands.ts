@@ -3,9 +3,10 @@ export interface Errand { name: string; /** True when there was something to do.
 
 export class Errands {
   private stopping = false
-  constructor(private readonly all: readonly Errand[], private readonly onError: (part: string, error: unknown) => void) {}
+  constructor(private readonly all: readonly Errand[], private readonly onError: (part: string, error: unknown) => void, /** False: nothing may run now. */ private readonly mayWork: () => Promise<boolean> = async () => true) {}
 
   async tick(): Promise<boolean> {
+    if (!(await this.mayWork())) return false
     const did = await Promise.all(this.all.map((e) => e.go().catch((error: unknown) => { this.onError(e.name, error); return false })))
     return did.includes(true)
   }

@@ -29,8 +29,8 @@ const WRITTEN: readonly Written[] = [
 2. If two files disagree on a fact, stop and show both; ask which is right.
 3. Ask Browser to look at the form and tell you its fields. Match each field to a fact. Units must match the field: convert feet to metres only if the form asks for metres, and say so.
 4. ${NEVER}
-5. Show the person a table: field, value, which file. Wait for them to say it is right.
-6. Then ask Browser to fill and send it. The person sees the filled form and gives the last yes.`,
+5. Ask Browser once to fill and send it, with every field and its value. Filling and sending is one step: Forge shows the person the filled form and asks for the yes. Do not ask for that yes in words before.
+6. In your answer give a table: field, value, which file.`,
   },
   {
     id: 'k02', name: 'Submission checklist and missing papers', useWhen: 'You need to know what is still missing before a submission', coworker: 'w05', uses: ['files.read', 'files.list', 'docs.word', 'knowledge.search'],
@@ -53,12 +53,12 @@ const WRITTEN: readonly Written[] = [
   {
     id: 'k04', name: 'Bylaw check for a plot', useWhen: 'You want to know if a plot or design follows the bylaws', coworker: 'w07', uses: ['bylaws.search', 'math.sum'],
     check: 'Each of the rules in step 2 has a line: passes, fails or "rule not found". Each figure from a rule has its document and row.',
-    steps: `1. You need: authority, plot size, road width, use, height or floors. Ask for all missing ones in one question.
+    steps: `1. Look in the bylaws first with what the person gave. Then ask, in one question, only for what the rows you found really depend on, such as the plot size, the use, the road width or the floors. Do not assume any of them.
 2. Look up each rule on its own: setbacks (front, back, sides), coverage, floor area ratio, height, parking, open space.
 3. For each: the rule as written, with document and row; the plot's figure; passes, fails or not found.
 4. Do every sum with the sum tool and show it.
 5. If no passage covers this exact plot size or road width, write "rule not found". Never work it out from a nearby row.
-6. End with: checked against these documents on this date; the authority has the last word.`,
+6. End with: checked against these documents on this date; an architect must confirm it before anyone builds; the authority has the last word.`,
   },
   {
     id: 'k05', name: 'Fee proposal from a past one', useWhen: 'A new proposal should follow an earlier one', coworker: 'w09', uses: ['proposals.list', 'proposals.read', 'proposals.create', 'math.sum'],
@@ -94,14 +94,14 @@ const WRITTEN: readonly Written[] = [
   },
   {
     id: 'k08', name: 'Late-task follow-up', useWhen: 'People should be reminded about late work', coworker: 'w06', uses: ['tasks.list', 'people.list', 'chats.send'], reads: { 'tasks.list': 'The tasks' },
-    check: 'Before you ask for the yes: no name stands twice, no message names somebody else’s work, and each task in a message is still open now.',
+    check: 'Before you send: no name stands twice, no message names somebody else’s work, and each task in a message is still open now.',
     steps: `1. List late tasks: task, project, who, days late. Leave out tasks that are done, on hold, or due only today.
 2. Match each name to one person in Forge. If two fit, ask.
 3. Put one person's tasks in one message, longest late first. Never write to someone twice for the same day.
 4. Kind and short: what is late, since when, and one question: when will it be done, or what is stopping it?
 5. Do not blame, and do not mention other people's late work.
-6. More than two weeks late: do not remind again, tell the person who asked you, so that they can call.
-7. Show every message before it is sent. Tasks with nobody on them go to the person in a separate list.`,
+6. More than two weeks late: do not remind again, tell the person who asked you, so that they can call. If they asked you to remind everyone, remind these too.
+7. Call chats.send for each message. Forge itself shows it to the person and asks for the yes: do not ask for it in words before. Tasks with nobody on them go to the person in a separate list.`,
   },
   {
     id: 'k09', name: 'Collect consultant drawings', useWhen: 'Drawings from consultants are in emails and should be filed', coworker: 'w01', uses: ['mail.search', 'files.list', 'team.ask'],
@@ -125,14 +125,14 @@ const WRITTEN: readonly Written[] = [
   },
   {
     id: 'k11', name: 'Price request emails', useWhen: 'Suppliers should be asked for a price', coworker: 'w08', uses: ['mail.send', 'mail.search', 'files.read'],
-    check: 'Before you ask for the yes, compare the emails with each other: product, size, quantity and answer date are the same in all. No email names a client, a budget or another supplier.',
+    check: 'Before you send, compare the emails with each other: product, size, quantity and answer date are the same in all. No email names a client, a budget or another supplier.',
     steps: `1. Every supplier gets the same facts: product, size, standard, quantity, site city, delivery date, and the date you need the answer by.
 2. Ask for: unit price, tax, delivery, time, how long the price holds, test certificate.
 3. One email for each supplier. Never show one supplier who else was asked.
 4. Leave out the client's name, the budget and other prices.
 5. Check addresses against their own page or earlier emails.
 6. If there is a drawing or a list of sizes, attach the same file to all.
-7. Show every email for a yes.`,
+7. Call mail.send for each email. Forge itself shows it to the person and asks for the yes: do not ask for it in words before.`,
   },
   {
     id: 'k12', name: 'Compare quotes', useWhen: 'Two or more quotes or tenders must be compared fairly', coworker: 'w05', uses: ['files.read', 'docs.excel', 'math.sum'],

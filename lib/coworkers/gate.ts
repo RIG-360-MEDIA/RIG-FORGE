@@ -24,8 +24,10 @@ import { appendRecord, cutText } from './record'
 import { lookAgain, lookAsk, nowhereIn, personDecides, readLook, wantedOf, type Fit, type Looked, type SecondLook } from './second-look'
 import { REFUSALS, type RefusalId } from './refusals'
 import { verifyTicket, type TicketClaims, type TicketKeys, type TicketSubject } from './ticket'
+import { asTypedWords } from './typed-words'
 import { DEFAULT_ROOM, isRecord, readable, shownFor } from './words'
-import { NotDoneError, StillGoing, ToolSaid, type ActionDef, type CardNote, type LookedBack, type Noted, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry } from './tools'
+import { NotDoneError, StillGoing, ToolSaid, type ActionDef, type CardNote, type LookedBack, type Noted, type Risk, type ToolContext, type ToolOutcome, type ToolRegistry, type OutgoingValue } from './tools'
+import { noteWouldHave } from './would-have'
 
 export interface GateConfig {
   /** Told when a tool gave something else than it says it gives. The work goes on. */
@@ -300,15 +302,17 @@ export class Gate {
       return { answer: refusal(null, stopped.why, stopped.message) }
     }
     const rules = await matchRules(q, c.orgId, c.userId, req.tool, req.action, def.place?.(args) ?? null, now)
+    const misfit = looked?.fit === 'no' && !(await personDecides(q, job.organizationId, job.id))
     const sameAs = sameHash(req.tool, req.action, args, [...(def.passing ?? []), ...(def.passingAfterNo ?? [])])
     const toWhom = whomHashes(def, args)
-    const decision = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
+    const decision = (await nobodyWatches(q, job, req, def)) ?? (await planOrQuestion(q, job, req, def, args)) ?? (await this.sentBack(q, job, looked)) ?? (await noHolds(q, job, req.tool, req.action, args, sameAs)) ?? (def.once ? await onceDone(q, job, req.tool, req.action, args, sameAs) : null) ?? ((await restingSite(q, { organizationId: c.orgId, id: job.id }, def, args)) ? { kind: 'refuse' as const, why: 'site-resting' as const } : null) ?? decide({
       risk: def.risk,
       refusal: def.refuse?.(args) ?? null,
       label: LABELS[job.label] ?? 'private',
       sawOutsideText: job.sawOutsideText,
       outsideFirm: def.outsideFirm?.(args) ?? false,
       unknownOutgoing: await countUnknown(q, job, (def.outgoing?.(args) ?? []).map((o) => o.value)),
+      ownWords: await onlyOwnWords(q, job, def.outgoing?.(args) ?? []),
       unknownPlaces: await countUnknown(q, job, (def.outgoing?.(args) ?? []).filter((o) => o.kind !== 'search-words').map((o) => o.value)),
       // A standing yes is for what the person asked for, nothing else.
       allowRule: rules.allow && (looked === null || looked.fit === 'fits') && !noted?.notes.some((n) => n.kind === 'warn'),
@@ -330,6 +334,8 @@ export class Gate {
       seniorUserId: decision.kind === 'ask' ? decision.seniorUserId : null,
       expiresAt: decision.kind === 'ask' && !mistake ? new Date(now.getTime() + (def.leadAnswers ? LEAD_ANSWER_MS : def.waitsForAnswer ? Math.max(this.approvalTtlMs, QUESTION_TTL_MS) : this.approvalTtlMs)) : null,
     })
+    // While the second look only warns, it is counted what it would have sent back.
+    if (misfit && decision.kind === 'ask' && !mistake) await noteWouldHave(q, { orgId: c.orgId, jobId: job.id, step: action.id, rule: 'second-look', would: 'refuse' }, now)
     const event = mistake ? 'refused' : decision.kind === 'allow' ? 'started' : decision.kind === 'ask' ? 'asked' : 'refused'
     await appendRecord(q, { orgId: c.orgId, event, jobId: job.id, actionId: action.id, actorId: c.coworkerId, summary: `${req.tool}.${req.action}: ${action.summary} (${mistake ?? decision.why})${looked ? `, second look: ${looked.fit}` : ''}`, contentHash: hash }, now)
     if (def.leadAnswers && decision.kind === 'ask' && (await askedTheLead(q, job)) > MOST_QUESTIONS) {
@@ -447,7 +453,8 @@ export class Gate {
     action: ActionRow, job: JobRow, status: 'done' | 'failed' | 'unsure' | 'refused', why: string | null, came: ToolOutcome | null,
   ): Promise<GateAnswer> {
     // Here every answer of every tool comes by, so no tool can forget to have it cleaned (S15).
-    const cleaned = came && (came.outsideText ?? true) ? await cleanWithModel(came.result, this.lineCheck(action, job, came)) : null
+    // What an earlier step brought was cleaned when it came. A second time could only take away what belongs there, such as "sent": true.
+    const cleaned = came && (came.outsideText ?? true) && action.tool !== 'results' ? await cleanWithModel(came.result, this.lineCheck(action, job, came)) : null
     const outcome = came && cleaned ? { ...came, result: cleaned.value } : came
     const planted = cleaned && cleaned.found.length > 0 ? ' (words for AI programs were left out)' : ''
     return this.cfg.db.tx(async (q) => {
@@ -669,8 +676,8 @@ export class Gate {
   private async switchedOff(q: Query, job: JobRow, tool: string): Promise<boolean> {
     return (await q(
       `SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*')
-         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3)) LIMIT 1`,
-      job.organizationId, tool, job.coworkerId,
+         AND ("scope" = 'all' OR ("scope" = 'tool' AND "target" = $2) OR ("scope" = 'coworker' AND "target" = $3) OR ("scope" = 'person' AND "target" = $4)) LIMIT 1`,
+      job.organizationId, tool, job.coworkerId, job.userId,
     )).length > 0
   }
 
@@ -712,6 +719,11 @@ async function planOrQuestion(q: Query, job: JobRow, req: GateRequest, def: Acti
   if (def.leadAnswers && !job.parentJobId) return { kind: 'refuse', why: 'only-for-helpers' }
   if (def.waitsForAnswer) return ask('question')
   if (job.planFirst === 'asked') return def.planFirst === 'the-plan' ? ask('plan') : def.risk === 'R' || def.planFirst === 'open' ? null : { kind: 'refuse', why: 'plan-first' }
+  // The coworker itself wants the person to see the plan. From here on nothing else runs, also not what it asked for beside it.
+  if (job.planFirst === null && def.planFirst === 'the-plan' && isRecord(args) && args.askFirst === true && !job.parentJobId && !job.scheduleId && !job.mode) {
+    await q(`UPDATE "CoworkerJob" SET "planFirst" = 'asked', "ownPlan" = true WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, job.id)
+    return ask('plan')
+  }
   if (job.planFirst !== 'agreed' || def.planFirst !== 'the-plan' || !def.newSince) return null
   const [last] = await q<{ args: unknown }>(`SELECT "args" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "tool" = $3 AND "action" = $4 AND "status" = 'done' ORDER BY "finishedAt" DESC LIMIT 1`, job.organizationId, job.id, req.tool, req.action)
   return last && !def.newSince(last.args, args) ? null : ask('plan')
@@ -868,6 +880,21 @@ async function noHolds(q: Query, job: JobRow, tool: string, action: string, args
   return no ? { kind: 'refuse', why: no.reason === 'done-by-person' ? 'done-by-person' : 'said-no' } : null
 }
 
+/**
+ * Exactly this was sent already in this job or by one of its helpers, and it worked. A coworker that lost sight of that
+ * asks again, and a person who trusts it says yes a second time. Once they write something new, or took it back, it is asked.
+ */
+async function onceDone(q: Query, job: JobRow, tool: string, action: string, args: unknown, sameAs: string): Promise<PolicyDecision | null> {
+  const [had] = await q(
+    `${JOB_FAMILY} SELECT 1 AS x FROM "CoworkerAction" a WHERE a."organizationId" = $1 AND a."jobId" IN (SELECT "id" FROM family) AND a."tool" = $3 AND a."action" = $4 AND (a."sameAs" = $6 OR a."args" = $5::jsonb)
+       AND a."status" = 'done' AND a."undoes" IS NULL
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerAction" u WHERE u."organizationId" = $1 AND u."undoes" = a."id" AND u."status" = 'done')
+       AND NOT EXISTS (SELECT 1 FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" IN (SELECT "id" FROM family) AND m."role" = 'person' AND m."createdAt" > a."finishedAt") LIMIT 1`,
+    job.organizationId, job.id, tool, action, JSON.stringify(args), sameAs,
+  )
+  return had ? { kind: 'refuse', why: 'done-already' } : null
+}
+
 /** How often this very step was begun and never came back. */
 const MOST_CUT_OFF = 3
 const cutOffBefore = async (q: Query, a: Pick<ActionRow, 'organizationId' | 'jobId' | 'requestKey'>): Promise<number> => (await q(
@@ -901,6 +928,19 @@ async function countUnknown(q: Query, job: JobRow, values: readonly string[]): P
     job.organizationId, job.id, hashes,
   )
   return hashes.length - known.length
+}
+
+/** So few that even their order or choice of words cannot carry much out. */
+const OWN_WORD_SEARCHES = 3
+/** Everything that leaves is a search of only words the person typed, and this job with its helpers has not done many of those. */
+async function onlyOwnWords(q: Query, job: JobRow, out: readonly OutgoingValue[]): Promise<boolean> {
+  if (out.length === 0 || out.length > OWN_WORD_SEARCHES) return false
+  for (const o of out) {
+    const words = o.kind === 'search-words' ? asTypedWords(o.value) : null
+    if (words === null || (await countUnknown(q, job, words)) > 0) return false
+  }
+  const [used] = await q<{ n: number }>(`${JOB_FAMILY} SELECT count(*)::int AS n FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" IN (SELECT "id" FROM family) AND "reason" = 'own-words'`, job.organizationId, job.id)
+  return used!.n < OWN_WORD_SEARCHES
 }
 
 export async function rememberKnown(q: Query, orgId: string, jobId: string, values: readonly string[]): Promise<void> {

@@ -22,6 +22,7 @@ export const planArgs = z.strictObject({
   needsYes: z.array(line(200)).max(10).optional().describe('What you will have to ask a yes for'),
   finishedWhen: z.array(line(200)).min(1).max(3).optional().describe('One to three things that are so when the job is finished, and that a step can show'),
   why: line(300).optional().describe('When you change the plan: why'),
+  askFirst: z.boolean().optional().catch(undefined).describe('true when the job changes, sends or deletes many things: the person sees the plan first, and nothing is done before they agree'),
 })
 export const tickArgs = z.strictObject({ step: z.number().int().min(1).max(20), state: z.enum(['doing', 'done', 'not-possible']), note: line(300).optional().describe('One line: what came out, or why not') })
 

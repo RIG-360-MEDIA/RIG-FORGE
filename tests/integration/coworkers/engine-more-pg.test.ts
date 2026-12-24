@@ -349,8 +349,8 @@ test('a helper gets a full brief: task, facts, files, how it is checked, and the
 
 test('the same brief twice is one job; work is sent back at most twice, and the helper still knows what it did', { skip }, async () => {
   const w = await world((h) => {
-    if (h.coworker === 'w04') return h.turn === 1 ? [['odd.look', {}]] : `version ${(h.all.match(/sends it back/g) ?? []).length} ${h.all.includes('{"files":0}')}`
-    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'write' }], ['team.ask', { coworker: 'w04', task: 'write' }]] : h.turn <= 4 ? [['team.again', { coworker: 'w04', change: `shorter ${h.turn}` }]] : `end`
+    if (h.coworker === 'w04') return h.turn === 1 ? [['odd.look', {}]] : `version ${(h.all.match(/sends your work back/g) ?? []).length} ${h.all.includes('{"files":0}')}`
+    return h.turn === 1 ? [['team.ask', { coworker: 'w04', task: 'write' }], ['team.ask', { coworker: 'w04', task: 'write' }]] : h.turn <= 4 ? [['team.again', { coworker: 'w04', part: 't1c1', change: `shorter ${h.turn}` }]] : `end`
   })
   const j = await w.job()
   await w.drain()

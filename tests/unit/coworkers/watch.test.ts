@@ -37,3 +37,17 @@ test('finding is not getting on: only what is done with it counts for a longer s
   w.note('web__read', 'page 3', 'broken', false)
   assert.equal(w.gained, 1)
 })
+
+test('opening tools is no step of the work: many in one message do not end a job, the same again and again does', () => {
+  const w = new ProgressWatch()
+  for (const g of ['web', 'mail', 'contacts', 'files', 'pc', 'tables', 'plan', 'day', 'board']) assert.equal(w.opened(g, 1), null)
+  assert.equal(w.verdict(), null)
+  assert.match(w.opened('web', 2)!, /opened these before/)
+  assert.equal(w.opened('mail', 2), null, 'one word about it for each message')
+  assert.equal(w.verdict(), null)
+  w.opened('web', 3); w.opened('web', 4)
+  assert.equal(w.verdict(), 'going-in-circles')
+  const used = new ProgressWatch()
+  for (let i = 0; i < 6; i++) { used.opened('web', i); used.note('web__read', `${i}`, `page ${i}`, true) }
+  assert.equal(used.verdict(), null, 'used in between: no circle')
+})

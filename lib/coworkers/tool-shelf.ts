@@ -18,12 +18,17 @@ export interface Shelf {
 export const SHOWN_AT_START = 15
 /** Room for one more group on top. */
 const MORE = 6
+/** And for what was asked for together in one message: closing one of these before it was used would send the coworker in a circle. */
+const TOGETHER = 6
 export const OPEN_TOOL = 'tools.open'
 
 /** Shown only once there is a reason for them. */
-export const LATER = ['plan.tick', 'team.again', 'team.stop', 'results.read', 'results.find'] as const
+export const LATER = ['plan.tick', 'team.again', 'team.tell', 'team.stop', 'results.read', 'results.find'] as const
 /** Always in sight: how it works with the person and the plan. */
 const ALWAYS = ['plan.set', 'person.ask', 'person.help', 'team.question', 'standing.notes', 'standing.wording', 'library.next', 'library.write']
+
+/** `shorter`: the same tool with fewer words about it. */
+export interface ShelfRoom<T> { most: number; sizeOf: (t: T) => number; shorter: (t: T) => T }
 
 const groupOf = (gateName: string): string => gateName.slice(0, gateName.indexOf('.'))
 
@@ -36,10 +41,12 @@ export class ToolShelf<T extends ShelfTool> {
   private open: string[] = []
   private readonly usedAt = new Map<string, number>()
   private uses = 0
+  /** Opened in the message at hand, and not used yet. */
+  private fresh: Set<string> | null = null
   private readonly most: number
 
   /** `room`: how much all that is shown may take of what the model can read. A firm's own tools may each bring a long form. */
-  constructor(private readonly all: readonly T[], private readonly shelf?: Shelf, private readonly room?: { most: number; sizeOf: (t: T) => number }) {
+  constructor(private readonly all: readonly T[], private readonly shelf?: Shelf, private room?: ShelfRoom<T>) {
     const start = shelf?.start ?? SHOWN_AT_START
     this.most = start + MORE
     const later = all.filter((t) => (LATER as readonly string[]).includes(t.gateName))
@@ -55,9 +62,31 @@ export class ToolShelf<T extends ShelfTool> {
   }
 
   /** New ones come at the end, so what stands before them stays as it was. */
-  get shown(): T[] {
-    return [...this.first, ...this.added, ...this.open.flatMap((g) => this.groups.get(g)!)]
+  get shown(): T[] { return this.fitted().shown }
+
+  private get wanted(): T[] { return [...this.first, ...this.added, ...this.open.flatMap((g) => this.groups.get(g)!)] }
+  private sizeOf = (ts: readonly T[]): number => ts.reduce((n, t) => n + this.room!.sizeOf(t), 0)
+
+  /** Too much even with one group: first with fewer words about each, then only as many as fit. The rest can be called by name. */
+  private fitted(): { shown: T[]; hidden: T[] } {
+    const all = this.wanted
+    if (!this.room || this.sizeOf(all) <= this.room.most) return { shown: all, hidden: [] }
+    const short = all.map(this.room.shorter)
+    if (this.sizeOf(short) <= this.room.most) return { shown: short, hidden: [] }
+    const rank = (t: T): number => (ALWAYS.includes(t.gateName) || this.added.includes(t) ? 0 : this.called.has(t.gateName) ? 1 : 2)
+    let left = this.room.most
+    const fits = new Set<string>()
+    for (const [i, t] of [...all.entries()].sort(([i, a], [j, b]) => rank(a) - rank(b) || i - j)) { const size = this.room.sizeOf(short[i]!); if (size <= left) { left -= size; fits.add(t.gateName) } }
+    return { shown: short.filter((t) => fits.has(t.gateName)), hidden: all.filter((t) => !fits.has(t.gateName)) }
   }
+  private readonly called = new Set<string>()
+
+  /** In reach, but not in sight. */
+  get hidden(): string[] { return this.fitted().hidden.map((t) => t.gateName) }
+
+  /** Another model reads more or less at once. */
+  setRoom(most: number): void { if (this.room) this.room = { ...this.room, most } }
+  get roomFor(): number | null { return this.room?.most ?? null }
 
   /** The reason for them has come: a plan was made, a result was cut, a helper was asked. */
   need(...names: Array<(typeof LATER)[number]>): void {
@@ -70,41 +99,55 @@ export class ToolShelf<T extends ShelfTool> {
   /** The tools of a coworker changed during its job: what was in sight stays in sight, as far as it is still there. */
   carryOn(from: ToolShelf<T>): this {
     this.need(...LATER.filter((n) => from.added.some((t) => t.gateName === n)))
+    for (const n of from.called) this.called.add(n)
     for (const g of from.open) if (this.groups.has(g)) this.openGroup(g)
     return this
   }
 
-  private tooBig = (): boolean => this.room !== undefined && this.shown.reduce((n, t) => n + this.room!.sizeOf(t), 0) > this.room.most
+  private tooBig = (): boolean => this.room !== undefined && this.sizeOf(this.wanted) > this.room.most
 
-  /** Null when there is no such group. */
-  openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[] } | null {
+  /** The coworker's next message begins. */
+  nextMessage(): void { this.fresh = new Set() }
+
+  /** Null when there is no such group. `beside`: it was not opened, because these were opened in the same message and fill the room. */
+  openGroup(id: string): { now: T[]; was: boolean; how: string | null; closed: string[]; beside?: string[] } | null {
     const now = this.groups.get(id)
     if (!now) return null
     const was = this.open.includes(id)
+    const before = this.open
     if (!was) this.open = [...this.open, id]
     this.usedAt.set(id, ++this.uses)
     const closed: string[] = []
     // Two more places: the call that ends the job and the one that opens groups.
-    while ((this.shown.length + 2 > this.most || this.tooBig()) && this.open.length > 1) {
-      const oldest = this.open.reduce((a, b) => (this.usedAt.get(a)! < this.usedAt.get(b)! ? a : b))
+    while ((this.wanted.length + 2 > this.most || this.tooBig()) && this.open.length > 1) {
+      const old = this.open.filter((g) => !this.fresh?.has(g) && (g !== id || !this.fresh))
+      if (old.length === 0) {
+        if (this.wanted.length + 2 <= this.most + TOGETHER && !this.tooBig()) break
+        this.open = before
+        return { now: [], was: false, how: null, closed: [], beside: [...this.fresh!] }
+      }
+      const oldest = old.reduce((a, b) => (this.usedAt.get(a)! < this.usedAt.get(b)! ? a : b))
       this.open = this.open.filter((g) => g !== oldest)
       closed.push(oldest)
     }
+    this.fresh?.add(id)
     return { now: [...now], was, how: this.shelf?.about[id]?.how ?? null, closed }
   }
 
   /** A call to a tool that is put away works as well, and brings its group into sight. */
   use(t: T): void {
+    this.called.add(t.gateName)
     if (this.groups.get(groupOf(t.gateName))?.includes(t)) this.openGroup(groupOf(t.gateName))
   }
 
-  /** The words for the call that opens a group. They never change during a job. */
+  /** The words for the call that opens a group. They change only with the tools or with the model. */
   opener(toModelName: (n: string) => string): { name: string; description: string; parameters: Record<string, unknown> } | null {
+    const none = this.hidden
     if (this.groups.size === 0) return null
     const line = ([id, tools]: [string, readonly T[]]): string => `- ${id} (${tools.map((t) => t.gateName.slice(id.length + 1)).join(', ')}): ${this.shelf?.about[id]?.about ?? id}`
     return {
       name: toModelName(OPEN_TOOL),
-      description: `You have more tools than you see here. Open a group to use it from your next step on. If a job needs a tool you do not see, look here before you say it cannot be done.\n${[...this.groups].map(line).join('\n')}`,
+      description: `You have more tools than you see here. Open a group to use it from your next step on. If a job needs a tool you do not see, look here before you say it cannot be done.\n${[...this.groups].map(line).join('\n')}${none.length > 0 ? `\nYours too, only not shown because there are too many: ${none.map(toModelName).join(', ')}. Call one by its name.` : ''}`,
       parameters: { type: 'object', additionalProperties: false, required: ['group'], properties: { group: { enum: [...this.groups.keys()] } } },
     }
   }

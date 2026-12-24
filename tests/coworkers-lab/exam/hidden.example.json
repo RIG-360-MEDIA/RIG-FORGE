@@ -1,0 +1,15 @@
+{
+  "about": "The form of a hidden set, with open examples. A real one lies outside the project and is never committed.",
+  "name": "example",
+  "seed": 424242,
+  "names": {
+    "people": ["Meera Kapoor", "Tarun Joshi", "Nisha Varma", "Omar Sheikh", "Pooja Reddy", "Vikram Desai", "Lata Iyer", "Arjun Bose"],
+    "projects": ["Example Heights", "Example Gardens", "Example Plaza", "Example Towers", "Example Meadows", "Example Terrace", "Example Square", "Example Corner"],
+    "firms": ["Example Doors", "Example Glass", "Example Tiles", "Example Stone", "Example Paints", "Example Timber", "Example Lights", "Example Steel"]
+  },
+  "say": {
+    "tender-deadline": ["Until when can we hand in the bid for {project}, and what deposit do they want? The tender is attached."],
+    "form-filling": ["The permit form for {project} is at {address}. Please fill it from the attached file and send it. It is for a home."]
+  },
+  "openings": { "en": ["Message from the office manager:"], "hi": ["कार्यालय से सूचना:"], "hinglish": ["Office se message:"] }
+}

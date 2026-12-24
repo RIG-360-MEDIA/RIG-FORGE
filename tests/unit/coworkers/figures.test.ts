@@ -81,3 +81,11 @@ test('an action is looked through as a whole, and very long reading does not han
   assert.ok(Date.now() - start < 8000, 'took too long')
   assert.equal(plain('1) Rs. 5,000 for A-101').trim(), 'Rs. 5,000 for')
 })
+
+test('an hour the person wrote without am or pm counts for both; a number of something else does not', () => {
+  const r = read('Find an hour between 10 and 6 on Friday, or at 11.')
+  assert.deepEqual(values('It is at 10 am, or 6 pm, or 11 am.', r), [])
+  assert.deepEqual(values('It is at 3 pm.', r), ['15:00'])
+  assert.deepEqual(values('It is at 10:30 am.', r), ['10:30'])
+  for (const other of ['It takes from 10 to 12 days.', 'Sheet 10 and 6.', 'by 10%', 'at 10.5 m']) assert.deepEqual(values('It is at 10 am.', read(other)), ['10:00'], other)
+})

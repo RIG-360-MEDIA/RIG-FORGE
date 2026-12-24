@@ -79,7 +79,7 @@ const WORDS: Record<string, string> = {
   'already-answered': 'This was already answered.',
   'cannot-be-changed': 'This part cannot be changed here. Say no and write what should be different.',
   'nothing-changed': 'Nothing was changed.',
-  'too-long': 'This is too long.',
+  'too-long': 'This is too long. Put the long part in a file and add the file.',
   expired: 'This waited too long and has ended. Nothing was sent.',
   'job-not-active': 'This job has ended, so nothing was sent.',
   'check-failed': 'Your device could not confirm it was you. Nothing was sent.',

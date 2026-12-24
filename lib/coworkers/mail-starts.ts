@@ -14,6 +14,7 @@ import { lookFrom } from './mail-look'
 import { answersItself, senderOf, type Sender } from './mail-proof'
 import { header } from './mail-text'
 import { tell } from './notify'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import { MAX_GOAL, mayWorkOn, startJob, type StartFailure } from './start'
@@ -164,7 +165,7 @@ export class MailStarts {
         await lock(q, who)
         // It may have been paused or taken away since the look began.
         if ((await q(`SELECT 1 AS x FROM "CoworkerMailStart" WHERE "id" = $1 AND "status" = 'on' FOR UPDATE`, rule.id)).length === 0) return
-        if ((await q(`SELECT 1 AS x FROM "CoworkerSwitch" WHERE "organizationId" IN ($1, '*') AND "scope" = 'coworker' AND "target" = $2 LIMIT 1`, who.orgId, rule.coworkerId)).length > 0) return
+        if (await isOff(q, who.orgId, rule.coworkerId, who.userId)) return
         const [today] = await q<{ n: number }>(`SELECT count(*)::int AS "n" FROM "CoworkerMailSeen" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" = 'started' AND "at" > $3::timestamptz`, who.orgId, who.userId, new Date(now.getTime() - DAY).toISOString())
         const why: HeldWhy | null = s.proven === null || !fits(rule, s.proven, subject) ? 'not-proven' : answersItself(m.payload) ? 'answers-itself' : (today?.n ?? 0) >= MOST_A_DAY ? 'too-many-today' : null
         const added = await q(

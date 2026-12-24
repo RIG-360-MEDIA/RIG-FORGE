@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
-import { ASKED_VALUE, askedOnce, askedValue, mustBe, wrongKinds } from './asked-values'
+import { ASKED_VALUE, askedOnce, askedValue, mustBe, notGiven, wrongKinds } from './asked-values'
 import { addMessage, readAt } from './chat'
 import { peopleIn } from './claims'
 import { Coverage, type Cover, type Thing } from './coverage'
@@ -19,14 +19,15 @@ import { middle } from './fold'
 import { lockJob, type JobRow } from './gate'
 import { LABELS } from './labels'
 import { coworkerFor } from './mates'
+import { opensFiles } from './people'
 import { chooseModel, forTalk } from './model-choice'
 import { wishedModel } from './model-moves'
 import { limitsIn, limitsOf, withMore } from './limits'
-import { copiedRun } from './quotes'
+import { asWritten, copiedRun } from './quotes'
 import { appendRecord } from './record'
 import { pointInWords, RIGHT_WHEN } from './right-when'
 import { STOPPED_BY_PERSON } from './stop'
-import { assumedBy, talkActions } from './team-talk'
+import { assumedBy, helperOf, PART, talkActions } from './team-talk'
 import { all, T, YES } from './gives'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 import { storedResult } from './tools-results'
@@ -56,18 +57,18 @@ const line = (max: number) => z.string().trim().min(1).max(max)
 const askArgs = z.strictObject({
   coworker: line(100).describe('Its id, such as w03'),
   why: z.enum(['same-time', 'much-reading', 'long-work', 'its-own-tools']).describe('Why you do not do it yourself: it can go on at the same time as another part, needs much reading, is long, or needs tools you do not have'),
-  task: line(8000).describe('What it must do, complete on its own'),
-  know: z.string().trim().max(30_000).optional().describe('Facts it needs: numbers, names, what you already found'),
+  task: line(8000).describe('What it must do, in your own words and complete on its own. Values and lines out of files, mails and pages go in `know`'),
+  know: z.string().trim().max(30_000).optional().describe('Facts it needs: numbers, names, values out of files, what you already found'),
   from: z.array(z.string().regex(/^(?:t\d{1,4}h\d{1,2}:)?t\d{1,4}[ch]\d{1,2}$/)).max(5).optional().describe('Steps of yours whose result it needs whole, such as t3c0. Better than writing figures out again'),
   files: z.array(line(60)).max(20).optional().describe('Files of this job it must use, such as f1'),
   doneWhen: z.array(line(300)).max(6).optional().describe('How both of you will see that it is right'),
   checks: z.array(RIGHT_WHEN).max(10).optional().describe('Points the program counts in the files it makes, before it may finish. Say in the task what each file must be called, and use that name here'),
-  give: z.array(ASKED_VALUE).max(12).optional().describe('Values you want back one by one: a name and what it must be (number, date, yes/no or text), such as "price: number", "last date: date", "site visit needed: yes/no"'),
+  give: z.array(ASKED_VALUE).max(12).optional().describe('Values you want back one by one: a name and what it must be (number, date, yes/no, text, one of some words, or a table), such as "price: number", "last date: date", "result: one of won, lost", "bidders: table of name, amount (number)"'),
 })
-const againArgs = z.strictObject({ coworker: line(100).describe('The one who did it before'), change: line(4000).describe('What is wrong or missing, and what to do about it') })
+const againArgs = z.strictObject({ coworker: line(100).describe('The one who did it before'), part: PART, change: line(4000).describe('What is wrong or missing, and what to do about it') })
 
 /** `mayAsk` says which coworkers can be asked by which; `nameOf` is what people see. */
-export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => boolean, now: () => number = Date.now, nameOf: (id: string) => string = (id) => id, hasMore: (to: string, from: string) => boolean = () => true): ToolDef {
+export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string, asHelper: boolean) => boolean, now: () => number = Date.now, nameOf: (id: string) => string = (id) => id, hasMore: (to: string, from: string) => boolean = () => true): ToolDef {
   return {
     id: 'team',
     name: 'Coworkers', about: 'ask another coworker',
@@ -79,9 +80,8 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
         describe: 'Give another coworker a part of the job that can be done on its own. It cannot see your talk, so give it everything it needs. Several can work at the same time.',
         summary: (a) => `Ask ${nameOf(a.coworker)}: ${a.task}`,
         run: async (a, ctx) => {
-          if (!mayAsk(ctx.coworkerId, a.coworker)) throw new NotDoneError('that coworker cannot be asked')
           if (a.why === 'its-own-tools' && !hasMore(a.coworker, ctx.coworkerId)) throw new NotDoneError('do-it-yourself: you can open every tool that coworker has')
-          return { result: { jobId: await db.tx((q) => start(q, a, ctx, now)) }, label: 'public', outsideText: false }
+          return { result: { jobId: await db.tx((q) => start(q, a, ctx, now, mayAsk)) }, label: 'public', outsideText: false }
         },
       }),
       again: defineAction({
@@ -90,6 +90,13 @@ export function teamTool(db: CoworkerDb, mayAsk: (from: string, to: string) => b
         describe: 'Send a coworker’s finished work back once more with what to change. It still knows what it did and read.',
         summary: (a) => `Ask ${nameOf(a.coworker)} again: ${a.change}`,
         run: async (a, ctx) => ({ result: { jobId: await db.tx((q) => sendBack(q, a, ctx, now)) }, label: 'public', outsideText: false }),
+      }),
+      tell: defineAction({
+        returns: all({ told: YES }),
+        risk: 'D', args: z.strictObject({ coworker: line(100).describe('Its id, such as w03'), part: PART, words: line(4000).describe('What it must know or do differently, complete on its own') }),
+        describe: 'Tell a coworker that is still working something new about its part. It reads it before its next step.',
+        summary: (a) => `Tells ${nameOf(a.coworker)}: ${a.words}`,
+        run: async (a, ctx) => ({ result: { told: await db.tx((q) => tell(q, a, ctx, now)) }, label: 'public', outsideText: false }),
       }),
       more: defineAction({
         returns: all({ steps: z.number() }),
@@ -122,8 +129,12 @@ async function asker(q: Query, ctx: ToolContext): Promise<FullJob> {
   return parent
 }
 
-async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now: () => number): Promise<string> {
+async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now: () => number, mayAsk: (from: string, to: string, asHelper: boolean) => boolean): Promise<string> {
   const parent = await asker(q, ctx)
+  if (!mayAsk(ctx.coworkerId, a.coworker, parent.parentJobId !== null)) throw new NotDoneError('that coworker cannot be asked')
+  const asked = await coworkerFor(q, { orgId: ctx.orgId, userId: parent.userId }, a.coworker)
+  if (!asked) throw new NotDoneError('that coworker is not available to this person. Do the part yourself if you can, or say in your answer that it is not done')
+  if (a.files?.length && !opensFiles(asked)) throw new NotDoneError('cannot-open-files: that coworker has no tool to read a file. Put what it needs in "know" or "from", or ask one that works with files')
   let depth = 1
   for (let up = parent.parentJobId; up; depth++) {
     const [row] = await q<{ parentJobId: string | null }>(`SELECT "parentJobId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, up)
@@ -154,6 +165,8 @@ async function start(q: Query, a: z.infer<typeof askArgs>, ctx: ToolContext, now
     id, ctx.orgId, parent.userId, parent.projectId, a.coworker, parent.id, goal, parent.label, parent.sawOutsideText, steps, model.id, parent.strongModelId ?? null, at.toISOString(), parent.deadlineAt.toISOString(), askedOnce(a.give ?? []),
     JSON.stringify({ ...(await fromPerson(q, parent)), files: await wantedFiles(q, parent, a.files ?? []), ...(a.checks?.length ? { checks: a.checks } : {}) }), model.by, model.why,
   )
+  // What the person typed, and the addresses found with it, are as well known to the helper as to the one that asks.
+  await q(`INSERT INTO "CoworkerKnownValue" ("organizationId","jobId","valueHash") SELECT "organizationId", $3, "valueHash" FROM "CoworkerKnownValue" WHERE "organizationId" = $1 AND "jobId" = $2 ON CONFLICT DO NOTHING`, ctx.orgId, parent.id, id)
   const root = (await rootJob(q, ctx.orgId, parent.id)) ?? parent.id
   for (const line of model.fell) await addMessage(q, ctx.orgId, root, 'note', line, null, at)
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked', jobId: id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: `${a.coworker}: ${a.task}` }, at)
@@ -175,8 +188,7 @@ async function modelFor(q: Query, parent: FullJob, coworkerId: string, now: Date
 /** The same helper goes on in its own talk, with all it has read and done. */
 async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext, now: () => number): Promise<string> {
   const parent = await asker(q, ctx)
-  const [child] = await q<FullJob>(`SELECT * FROM "CoworkerJob" WHERE "organizationId" = $1 AND "parentJobId" = $2 AND "coworkerId" = $3 ORDER BY "createdAt" DESC, "id" DESC LIMIT 1 FOR UPDATE`, ctx.orgId, parent.id, a.coworker)
-  if (!child) throw new NotDoneError('that coworker has not worked on this job. Ask it first')
+  const child = (await lockJob(q, ctx.orgId, await helperOf(q, ctx, a, 'finished'))) as FullJob
   if (!FINISHED.includes(child.status)) throw new NotDoneError('that coworker is still working')
   if (child.statusReason === STOPPED_BY_PERSON) throw new NotDoneError('the person stopped that coworker')
   if (child.again >= MAX_AGAIN) throw new NotDoneError('it was sent back often enough. Do the rest yourself, or say what is missing')
@@ -191,6 +203,19 @@ async function sendBack(q: Query, a: z.infer<typeof againArgs>, ctx: ToolContext
   )
   await appendRecord(q, { orgId: ctx.orgId, event: 'helper-asked-again', jobId: child.id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: a.change }, at)
   return child.id
+}
+
+/** Something new for a helper at work. It becomes as strict as the one that tells it, which may have read more by now. */
+async function tell(q: Query, a: { coworker: string; part?: string; words: string }, ctx: ToolContext, now: () => number): Promise<true> {
+  const parent = await asker(q, ctx)
+  const child = (await lockJob(q, ctx.orgId, await helperOf(q, ctx, a, 'open'))) as FullJob
+  if (FINISHED.includes(child.status)) throw new NotDoneError('that coworker has just finished. Read its answer, then use team__again')
+  await ownWords(q, parent, a.words)
+  const at = new Date(now())
+  await addMessage(q, ctx.orgId, child.id, 'asks', a.words, null, at)
+  await q(`UPDATE "CoworkerJob" SET "label" = GREATEST("label", $3::smallint), "sawOutsideText" = "sawOutsideText" OR $4::boolean, "updatedAt" = $5::timestamptz WHERE "organizationId" = $1 AND "id" = $2`, ctx.orgId, child.id, parent.label, parent.sawOutsideText, at.toISOString())
+  await appendRecord(q, { orgId: ctx.orgId, event: 'helper-told', jobId: child.id, actionId: ctx.actionId, actorId: ctx.coworkerId, summary: a.words }, at)
+  return true
 }
 
 /** A helper that still finds things near its last step. The job that asked is locked before the helper, as everywhere. */
@@ -238,7 +263,7 @@ async function brief(q: Query, a: z.infer<typeof askArgs>, parent: FullJob): Pro
     ...(a.doneWhen?.length ? [`It is right when:\n${a.doneWhen.map((d) => `- ${d}`).join('\n')}`] : []),
     // Headings and figures may come from a tender paper, so they stay information here too.
     ...(a.checks?.length ? [`The program counts this in your files before you can finish (use these file names):\n${asData(a.checks.map(pointInWords))}`] : []),
-    ...(a.give?.length ? [`When you finish, give these one by one as well: ${askedOnce(a.give).map(askedValue).map(({ name, kind }) => (kind === 'text' ? name : `${name} (${mustBe(kind)})`)).join('; ')}.`] : []),
+    ...(a.give?.length ? [`When you finish, give these one by one as well: ${askedOnce(a.give).map(askedValue).map((v) => { const must = mustBe(v); return must ? `${v.name} (${must})` : v.name }).join('; ')}.`] : []),
     'This is one part of a bigger job. Do only this part.',
   ].join('\n\n')
 }
@@ -286,7 +311,8 @@ async function ownWords(q: Query, parent: FullJob, text: string): Promise<void> 
   // The stored form writes line breaks as \\n: read them as breaks.
   const newest = pages.filter((p) => (room -= p.text.length) > 0).map((p) => p.text.replace(/\\[nrt"]/g, ' '))
   const copied = copiedRun(text, newest, said.map((s) => s.text))
-  if (copied) throw new NotDoneError(`copied-text: "${copied.slice(0, 120)}" stands in a page or file you read`)
+  const piece = copied && asWritten(text, copied)
+  if (copied) throw new NotDoneError(`copied-text: ${piece ? `"${piece.slice(0, 160)}"` : 'a part of it'} stands in a page or file you read`)
 }
 
 /** What the helper really opened, counted from the record. */
@@ -307,6 +333,8 @@ async function openedBy(q: Query, child: FullJob): Promise<Cover> {
   return { opened: c.opened(), used: c.usedOnly() }
 }
 
+/** "Read https://…" is what Forge wrote about a step, and looks like an order. The address alone says the same: the step's name stands beside it. */
+const bareAddress = (summary: string): string => /^\S+ (https?:\/\/\S+)$/.exec(summary)?.[1] ?? summary
 /** What the helper did, from the record: not only what it says it did. */
 async function account(q: Query, child: FullJob, nameOf: (id: string) => string): Promise<Record<string, unknown>> {
   const steps = await q<{ tool: string; action: string; risk: string; status: string; summary: string; reason: string | null; args: unknown }>(
@@ -315,6 +343,7 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     `SELECT f."id", f."no", f."name" FROM "CoworkerFile" f JOIN "CoworkerAction" a ON a."organizationId" = f."organizationId" AND a."id" = f."actionId" WHERE f."organizationId" = $1 AND a."jobId" = $2 ORDER BY f."no" LIMIT 50`, child.organizationId, child.id)
   const assumed = await assumedBy(q, child.organizationId, child.id)
   const notAsAsked = wrongKinds(child.give ?? [], child.fields ?? {})
+  const missing = notGiven(child.give ?? [], child.fields ?? {})
   // Long things it read can be read by the leader too, without asking or doing them again.
   const read = await q<{ requestKey: string; summary: string }>(
     `SELECT "requestKey","summary" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "jobId" = $2 AND "status" = 'done' AND "risk" = 'R' AND NOT "tool" IN ('plan','person','results','team','skills','memory') AND length("result"::text) > 400 ORDER BY "createdAt" DESC, length("requestKey") DESC, "requestKey" DESC LIMIT ${SHOWN_STEPS}`, child.organizationId, child.id)
@@ -323,10 +352,11 @@ async function account(q: Query, child: FullJob, nameOf: (id: string) => string)
     ...(child.status !== 'done' ? { whyNot: child.statusReason === STOPPED_BY_PERSON ? 'The person stopped it. Do not ask for the same again.' : child.statusReason ?? 'unknown' } : {}),
     ...(child.fields ? { values: child.fields } : {}),
     ...(notAsAsked.length > 0 ? { notAsAsked } : {}),
+    ...(missing.length > 0 ? { askedButNotGiven: missing } : {}),
     ...(assumed.length > 0 ? { assumed } : {}),
     ...(read.length > 0 ? { sources: read.reverse().map((r) => `${r.requestKey}: ${r.summary.slice(0, 120)}`) } : {}),
     ...(files.length > 0 ? { filesMade: files.map((f) => ({ id: shortName(f), name: f.name })) } : {}),
-    ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: s.summary.slice(0, 160), why: s.reason, ...(s.risk === 'S' ? { to: peopleIn(s.args).slice(0, 50) } : {}) })) } : {}),
+    ...(steps.length > 0 ? { did: steps.reverse().map((s) => ({ gateName: `${s.tool}.${s.action}`, risk: s.risk, state: s.status, about: bareAddress(s.summary).slice(0, 160), why: s.reason, ...(s.risk === 'S' ? { to: peopleIn(s.args).slice(0, 50) } : {}) })) } : {}),
     answer: child.answer ?? 'No answer.',
   }
 }

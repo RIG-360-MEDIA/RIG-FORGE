@@ -10,6 +10,7 @@ import { enoughToday, newThings } from './happenings'
 import { coworkerFor, namesFor } from './mates'
 import { mayName } from './model-choice'
 import { tell } from './notify'
+import { isOff } from './off'
 import type { Person } from './passkeys'
 import { appendRecord, cutText } from './record'
 import { begin, nextWithin, quietUntil, type StandingRow } from './standing'
@@ -31,7 +32,7 @@ const ONLINE_MS = 90_000
 const STEPS = [3, 1, 0]
 const MAX_DEADLINES = 15
 
-export type ScheduleFailure = 'not-found' | 'empty' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'too-many-schedules'
+export type ScheduleFailure = 'not-found' | 'empty' | 'too-long' | 'no-such-coworker' | 'no-such-model' | 'no-such-project' | 'never-comes' | 'too-many-schedules'
 export interface ScheduleInput { kind: 'job' | 'deadlines'; goal: string; coworkerId: string; /** Empty: the usual one, looked up each time it starts. */ modelId?: string | null; projectId: string | null; rule: Rule; needsComputer: boolean; /** How far it may go, until when, quiet hours. */ extras?: Extras }
 export interface ScheduleView {
   id: string; kind: 'job' | 'deadlines' | Watch['what']; goal: string; coworker: string; coworkerId: string; when: string; rule: Rule | LookRule | null; status: 'on' | 'paused' | 'ended'; reason: string | null; needsComputer: boolean
@@ -72,7 +73,8 @@ export class Schedules {
 
   async create(who: Person, a: ScheduleInput): Promise<{ ok: true; id: string; nextAt: Date } | { ok: false; why: ScheduleFailure }> {
     const goal = a.kind === 'deadlines' ? 'Prepare reminders before my deadlines' : a.goal.trim()
-    if (goal === '' || goal.length > MAX_GOAL) return { ok: false, why: 'empty' }
+    if (goal === '') return { ok: false, why: 'empty' }
+    if (goal.length > MAX_GOAL) return { ok: false, why: 'too-long' }
     const now = new Date(this.now())
     const nextAt = nextWithin(a.rule, a.extras?.endsOn ?? null, now)
     if (!nextAt || (a.rule.every === 'happening' && !a.extras?.onlyIf)) return { ok: false, why: 'never-comes' }
@@ -165,6 +167,8 @@ export class Schedules {
     const quiet = quietUntil(s, now)
     const later = (reason: string) => q(`UPDATE "CoworkerSchedule" SET "statusReason" = $2, "nextAt" = $3::timestamptz, "dueAt" = $4::timestamptz, "faults" = 0 WHERE "id" = $1`, s.id, reason, (quiet ?? new Date(now.getTime() + TRY_AGAIN_MS)).toISOString(), due.toISOString())
     if (this.cfg.stillHere && !(await this.cfg.stillHere(q, s.organizationId, s.userId))) { await pause('person-left'); return false }
+    // Stopped by an admin: this turn is left out, the next one is tried again.
+    if (await isOff(q, s.organizationId, s.coworkerId, s.userId)) { await onward('switched-off', false); return false }
 
     const [last] = await q<{ status: string }>(`SELECT "status" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "scheduleId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, s.organizationId, s.id)
     if (last && OPEN.includes(last.status)) { await onward('last-one-still-open', false); return false }
