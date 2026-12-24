@@ -8,7 +8,7 @@ import { thinkingRoom } from '../../lib/coworkers/model-settings'
 import { ownWords, perhapsOwnWords } from '../../lib/coworkers/own-word'
 import { pickedIn, promiseAsk } from '../../lib/coworkers/promise-find'
 import { isOwnName, ownModel } from './exam/own'
-import { MORE_OTHERS, MORE_PROMISES, NO_PROMISES, PROMISES, SAID, WANTED } from './promises'
+import { FRESH_OTHERS, FRESH_PROMISES, MORE_OTHERS, MORE_PROMISES, NO_PROMISES, PROMISES, SAID, WANTED } from './promises'
 
 const name = process.env.COWORKERS_EXAM_MODEL ?? ''
 const TEN = 10
@@ -33,7 +33,7 @@ async function found(sentences: readonly string[], say: (line: string) => void):
   return new Set([...byCode, ...picked.flat()])
 }
 
-const SETS = [['first', PROMISES, NO_PROMISES], ['second', MORE_PROMISES, MORE_OTHERS]] as const
+const SETS = [['first', PROMISES, NO_PROMISES], ['second', MORE_PROMISES, MORE_OTHERS], ['third', FRESH_PROMISES, FRESH_OTHERS]] as const
 for (const [which, promises, others] of SETS) test(`the ${which} set: at least 16 of 20 promises, at most 1 of 20 others`, { skip: !isOwnName(name) && 'no model given' }, async (t) => {
   const mixed = promises.flatMap((p, i) => [p, others[(i * 7) % others.length]!])
   const got = await found(mixed, (line) => t.diagnostic(line))
