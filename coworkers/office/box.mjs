@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { beside } from './beside.mjs'
 import { change, places, remarksOf, settle } from './change.mjs'
 import { COLOURS, putCharts } from './charts.mjs'
-import { looked } from './look.mjs'
+import { asShown, looked } from './look.mjs'
 import { no, openZip, Say } from './parts.mjs'
 import { READ, TABLES } from './read.mjs'
 import { pagePicture, upright } from './scan.mjs'
@@ -96,7 +96,7 @@ const MAKE = {
       }))
       w['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(s.rows.length - 1, 0), c: Math.max(cols - 1, 0) } })
       // As it is shown, not as it is given: 1250000 may stand there as ₹12,50,000.00, and a sum is longer than its parts.
-      const shown = (v) => { const n = typeof v === 'object' && v !== null ? v.number ?? v.value ?? '' : v ?? ''; return typeof n === 'number' && v.style ? (X.default ?? X).SSF.format(v.style, n) : typeof n === 'number' && typeof v === 'object' ? String(Math.round(n * 100) / 100) : String(n) }
+      const shown = (v) => { const n = typeof v === 'object' && v !== null ? v.number ?? v.value ?? '' : v ?? ''; return typeof n === 'number' && v.style ? asShown(X, v.style, n) : typeof n === 'number' && typeof v === 'object' ? String(Math.round(n * 100) / 100) : String(n) }
       w['!cols'] = Array.from({ length: cols }, (_, c) => ({ wch: Math.min(60, Math.max(9, ...s.rows.filter((_, i) => i < 500 || i >= s.rows.length - 20).map((r) => shown(r[c]).length + 2))) }))
       X.utils.book_append_sheet(book, w, s.name)
       wide.push({ cols, charts: s.charts })

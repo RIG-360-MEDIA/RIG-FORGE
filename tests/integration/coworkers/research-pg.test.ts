@@ -51,6 +51,19 @@ test('a page that was read gets a short name; the same words keep it, new words 
   assert.match((await c.kept.find({ ...asha, jobId: job }, site.at('/a')))!.text, /22\.01\.2027/, 'by address: the newest')
 })
 
+test('the one who checks a quote also sees whose page it stands on, so "we deliver" can be about the firm', { skip }, async () => {
+  const c = world()
+  const job = await c.start(asha, 'how long does Riverbed Stone take to deliver')
+  site.pages.set('/stone', html('Riverbed Stone delivery', '<p>We deliver 7 weeks after the order is confirmed in writing.</p>'))
+  ok<Page>(await c.act(asha, job, 'web.read', { address: site.at('/stone') }))
+  asked.length = 0
+  const r = ok<Checked>(await c.act(asha, job, 'web.check', { facts: [fact('delivery', 'Riverbed Stone delivers 7 weeks after the order', 'We deliver 7 weeks after the order is confirmed')] }))
+  assert.deepEqual([r.good, r.bad], [[1], []])
+  const shown = asked.find((a) => a.messages[0]!.text === AGREE_RULES)!.messages[1]!.text
+  assert.match(shown, /Riverbed Stone delivery/)
+  assert.match(shown, /"site":"tenders\.example"/)
+})
+
 test('reading on stays in the copy that was begun, although the page changes meanwhile', { skip }, async () => {
   const c = world()
   const job = await c.start(asha, 'read it all')

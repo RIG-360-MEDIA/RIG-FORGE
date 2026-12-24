@@ -23,7 +23,9 @@ import { mayLoad } from './skill-offer'
 import { repairFirst } from './skill-save'
 import { MAX_SAYS, skillFor, type Skills } from './skills'
 import { all, FILE, list, maybe, T, YES } from './gives'
+import { folderNote, folderStop, keptAs, type FolderEyes } from './drive-folder'
 import { appeared, several } from './look-back'
+import { ours } from './planted'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef, type ToolOutcome } from './tools'
 import { ruleInWords, ruleSchema } from './when'
 
@@ -34,7 +36,7 @@ const mine = (result: unknown): ToolOutcome => ({ result, label: 'private', outs
 
 /** Ten are enough to look through. */
 const SHOWN = 10
-const NOTHING = 'Nothing is stored about this. Say so, or ask. Do not guess.'
+const NOTHING = ours('Nothing is stored about this. Say so, or ask. Do not guess.')
 
 const asked = (rows: Awaited<ReturnType<Notes['search']>>): object[] => rows.map((r) => ({ id: r.id, about: r.scope, topic: r.topic, text: r.text, source: r.source, date: r.changedAt.toISOString().slice(0, 10), until: r.until }))
 
@@ -54,9 +56,9 @@ const oneSchedule = z.strictObject({ schedule: z.strictObject({ id: z.string().m
 
 /** How a repeating job stands, as far as somebody can change it. How often it still runs is not in it: that goes down by itself. */
 const asItIs = (s: ScheduleView): { task: string; when: string; status: string; rest: string } =>
-  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf, s.extras.mostRupees, s.extras.mostMinutes, s.extras.folder ?? null]) })
+  ({ task: s.goal, when: s.when, status: s.status, rest: JSON.stringify([s.coworkerId, s.extras.mode, s.extras.doneWhen, s.extras.endsOn, s.extras.quiet, s.extras.onlyIf, s.extras.mostRupees, s.extras.mostMinutes, s.extras.folderId ?? null, s.extras.outsideToo ?? false]) })
 /** Is this the job that was asked for? How often it still runs goes down by itself, so it is not compared. */
-const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf, a.mostRupees, a.mostMinutes, a.folder ?? null]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf, b.mostRupees, b.mostMinutes, b.folder ?? null])
+const sameSettings = (a: Extras, b: Extras): boolean => JSON.stringify([a.mode, a.doneWhen, a.endsOn, a.quiet, a.onlyIf, a.mostRupees, a.mostMinutes, a.folderId ?? null, a.outsideToo ?? false]) === JSON.stringify([b.mode, b.doneWhen, b.endsOn, b.quiet, b.onlyIf, b.mostRupees, b.mostMinutes, b.folderId ?? null, b.outsideToo ?? false])
 /** What somebody changed since the coworker's own change, or null. A watch only says that it was on. */
 function sinceThen(still: unknown, s: ScheduleView | undefined): string | null {
   if (!s) return 'it is not there any more.'
@@ -76,7 +78,7 @@ const PLACES = list({ id: T, name: T, was: T, now: T })
 const inWords = (list: ReadonlyArray<{ name: string }>): string => [...new Set(list.map((p) => p.name))].join(', ')
 const turned = (a: FactChange, d: FactDone): FactChange => ({ about: a.about, old: a.new, new: a.old, places: d.changed.map((p) => ({ id: p.id, name: p.name, was: p.now, now: p.was })) })
 
-export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb; now?: () => number }): ToolDef[] {
+export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Schedules; skills: Skills; mates: Mates; db: CoworkerDb; /** Looks up a folder of the person's Drive. */ folders?: FolderEyes; now?: () => number }): ToolDef[] {
   const jobOf = async (c: ToolContext): Promise<{ modelId: string | null; modelBy?: string | null }> => (await o.db.tx((q) => q<{ modelId: string | null; modelBy: string | null }>(`SELECT "modelId","modelBy" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2`, c.orgId, c.jobId)))[0] ?? { modelId: null }
   /** The ids behind f1, f2 …; the name on the card must be the file's own. */
   const filesOf = async (c: Pick<ToolContext, 'orgId' | 'jobId'>, files: ReadonlyArray<{ file: string; name: string }> | null | undefined): Promise<string[] | typeof NO_FILE> => {
@@ -269,22 +271,28 @@ export function ownTools(o: { notes: Notes; reminders?: Reminders; schedules: Sc
           args: z.strictObject({ goal: z.string().min(1).max(4000).describe('The full task, as if said new each time'), rule: ruleSchema, coworker: z.strictObject({ id: z.string().max(60), name: z.string().max(40) }).nullable().optional().describe('One of the person’s own coworkers that should do it, or null for yourself'), needsComputer: z.boolean().describe('True only if it needs a program or folder on the person’s own PC'), settings: settingsArgs.nullable().optional().describe('Only what the person asked for in so many words: how far it may go, a last day, quiet hours, how many runs. Else null'),
             files: z.array(z.strictObject({ file: z.string().max(60).describe('f1, f2 …'), name: z.string().max(120) })).max(SCHEDULE_FILES.many).nullable().optional().describe('Files of this job that every run needs, such as a price list. Each run gets a copy') }),
           summary: (a) => [`${ruleInWords(a.rule)}: ${a.goal.slice(0, 200)}`, ...settingsInWords(extrasFrom(a.settings)), ...(a.files && a.files.length > 0 ? [`With each run: ${a.files.map((f) => f.name).join(', ')}`] : [])].join('. '),
-          before: async (a, c) => ({ stop: notSaid(await ownWords(o.db, c), a.settings) ?? (typeof (await filesOf(c, a.files)) === 'string' ? NO_FILE : undefined), notes: [] }),
+          before: async (a, c) => {
+            const stop = notSaid(await ownWords(o.db, c), a.settings) ?? (typeof (await filesOf(c, a.files)) === 'string' ? NO_FILE : undefined)
+            const f = stop ? { folder: null } : await folderStop(o.db, o.folders ?? null, c, a.settings)
+            return 'stop' in f ? { stop: f.stop, notes: [] } : { stop, notes: f.folder ? [folderNote(f.folder)] : [] }
+          },
           run: async (a, c) => {
             const unsaid = a.settings ? notSaid(await ownWords(o.db, c), a.settings) : null
             if (unsaid) throw new NotDoneError(unsaid)
             const files = await filesOf(c, a.files)
             if (typeof files === 'string') throw new NotDoneError(files)
+            const f = await folderStop(o.db, o.folders ?? null, c, a.settings)
+            if ('stop' in f) throw new NotDoneError(f.stop)
             const modelId = forTalk(await jobOf(c))
             if (a.coworker && (await o.mates.list(c)).find((m) => m.id === a.coworker!.id)?.name !== a.coworker.name) throw new NotDoneError('no-such-coworker')
-            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId, projectId: c.projectId, extras: extrasFrom(a.settings), files })
+            const r = await o.schedules.create(c, { kind: 'job', goal: a.goal, rule: a.rule, needsComputer: a.needsComputer, coworkerId: a.coworker?.id ?? c.coworkerId, modelId, projectId: c.projectId, extras: { ...extrasFrom(a.settings), ...(f.folder ? keptAs(f.folder) : {}) }, files })
             if (!r.ok) throw new NotDoneError(r.why)
             const made = { schedule: { id: r.id, goal: a.goal.trim() } }
             return { ...mine({ id: r.id, first: r.nextAt.toISOString(), cannotRunYet: r.missing.length > 0 ? r.missing.map((m) => m.says) : null }), undo: { tool: 'schedules', action: 'pause', args: made, still: asItIs(await scheduleOf(c, made)) } }
           },
           check: async (a, c) => appeared((await o.schedules.list(c)).some((s) => s.status === 'on' && s.goal === a.goal.trim() && s.when === ruleInWords(a.rule) && sameSettings(s.extras, extrasFrom(a.settings))), c),
         }),
-        ...changeActions({ db: o.db, now: () => o.schedules.time(), scheduleOf, listOf: (c) => o.schedules.list(c), filesOf, asItIs, sinceThen }),
+        ...changeActions({ db: o.db, now: () => o.schedules.time(), scheduleOf, listOf: (c) => o.schedules.list(c), filesOf, folders: o.folders ?? null, asItIs, sinceThen }),
         pause: defineAction({
           returns: all({ paused: YES }),
           risk: 'C', describe: 'Pause a repeating job.', args: oneSchedule, summary: (a) => `Pause: ${a.schedule.goal.slice(0, 200)}`,

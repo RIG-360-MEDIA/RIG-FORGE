@@ -2,12 +2,14 @@ import '../../coworkers-lab/plain-ok'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { heldBack } from '../../../lib/coworkers/job-mode'
+import { heldBack, isTrying } from '../../../lib/coworkers/job-mode'
 import { counted, matching, sorted, type LiveRow, type Test } from '../../../lib/coworkers/register-find'
 import { fittingRegisters, registerNote } from '../../../lib/coworkers/register-offer'
 import { planOf, readRows, type PutAsk, type Standing } from '../../../lib/coworkers/register-plan'
 import { sheetNameOf, sheetOf } from '../../../lib/coworkers/register-sheet'
 import { columnTrouble, type RegisterLine } from '../../../lib/coworkers/register-store'
+import { standingNote } from '../../../lib/coworkers/standing'
+import { changeLine } from '../../../lib/coworkers/register-card'
 import { dayOf, keyOf, plainKey, readCell, shown, type Cell, type Column, type Kind } from '../../../lib/coworkers/register-values'
 
 const TENDERS: Column[] = [
@@ -120,7 +122,7 @@ test('in Excel a number with zeros in front stays, money is a figure, and nothin
   assert.equal(sheetNameOf('???'), 'Register')
 })
 
-const line = (id: string, name: string, usedBy: string[] = []): RegisterLine => ({ id, organizationId: 'f', userId: 'u', scope: 'me', projectId: null, name, state: 'in-use', columns: TENDERS, label: 2, nextNo: 1, usedBy, changedAt: new Date(0), projectName: null, open: 1, closed: 0, mayDelete: true })
+const line = (id: string, name: string, usedBy: string[] = []): RegisterLine => ({ id, organizationId: 'f', userId: 'u', scope: 'me', projectId: null, name, state: 'in-use', columns: TENDERS, label: 2, nextNo: 1, usedBy, changedAt: new Date(0), projectName: null, outside: false, open: 1, closed: 0, mayDelete: true })
 test('a coworker is told of the register that fits by its name, and always of the one its repeating job uses', () => {
   const all = [line('a', 'Tender register'), line('b', 'Drawing register'), line('c', 'Visitors', ['s1'])]
   const ids = (goal: string, s: string | null = null) => fittingRegisters(goal, all, s).map((r) => r.id)
@@ -131,8 +133,25 @@ test('a coworker is told of the register that fits by its name, and always of th
   assert.deepEqual(ids('Look for new tenders', 's2'), ['a'])
   assert.match(registerNote(fittingRegisters('x', all, 's1')), /never begin a new one/)
   assert.equal(registerNote([]), '')
+  const hidden = registerNote([{ id: 'c', name: '', whose: '', columns: [], used: true, private: true }])
+  assert.match(hidden, /private register[^]*registers__list/)
+  assert.doesNotMatch(hidden, /<data>/)
 })
 
-test('a job that only watches may write into the person’s own list and nowhere else', () => {
-  assert.deepEqual([heldBack('watch', 'D', 'registers.put'), heldBack('watch', 'D', 'registers.make'), heldBack('watch', 'D', 'registers.write'), heldBack('watch', 'C', 'registers.putshared'), heldBack('look', 'D', 'registers.put'), heldBack('trial', 'D', 'registers.put')], [null, null, 'only-watching', 'only-watching', 'only-looking', 'only-a-trial'])
+test('a job that only watches may write into the person’s own list and nowhere else, and a try-out nowhere at all', () => {
+  assert.deepEqual([heldBack('watch', 'D', 'registers.put'), heldBack('watch', 'D', 'registers.make'), heldBack('watch', 'D', 'registers.write'), heldBack('watch', 'C', 'registers.putshared'), heldBack('look', 'D', 'registers.put'), heldBack('trial', 'D', 'registers.put')], [null, null, 'only-watching', null, 'only-looking', 'only-a-trial'])
+  assert.deepEqual(['make', 'put', 'putshared', 'share', 'write'].map((a) => heldBack('watch', a === 'make' || a === 'put' || a === 'write' ? 'D' : 'C', `registers.${a}`, true)), Array(5).fill('only-a-trial'))
+  assert.deepEqual([heldBack('watch', 'R', 'registers.find', true), heldBack('watch', 'C', 'registers.share'), heldBack('look', 'C', 'registers.putshared')], [null, 'only-watching', 'only-looking'])
+  assert.deepEqual([isTrying({ kind: 'run', trying: true }), isTrying({ kind: 'run' }), isTrying(null)], [true, false, false])
+  const told = (trying: boolean) => standingNote({ mode: 'watch', parentJobId: null, standing: { kind: 'run', due: '2027-01-01T03:30:00Z', started: '2027-01-01T03:30:00Z', first: false, doneWhen: null, notes: '', notesNo: 0, lastGoodAt: null, hidden: [], ...(trying ? { trying } : {}) } })
+  assert.match(told(true), /put nothing into a register/)
+  assert.doesNotMatch(told(true), /You may add rows|belongs in a register/)
+  assert.match(told(false), /You may add rows[^]*registers__putshared/)
+})
+
+test('on the card a changed row says its key, each old and new value, and what cannot be told apart at a glance', () => {
+  const row = (cells: Cell[], state: 'open' | 'closed' = 'open'): Standing => ({ id: 'r1', no: 1, keyHash: 'k', cells, state, ver: 1 })
+  assert.equal(changeLine(TENDERS, { row: row(['T-1', 'School', 250000, null, false, null]), cells: ['T-1', 'School', 300000, '2027-06-05', false, null], state: 'closed', kind: 'closed', source: null }), 'T-1: is closed; Value: "2,50,000" becomes "3,00,000"; Last date: "" becomes "05-06-2027"')
+  const long = 'x'.repeat(200)
+  assert.match(changeLine(TENDERS, { row: row(['T-1', long, null, null, null, null]), cells: ['T-1', `${long}y`, null, null, null, null], state: 'open', kind: 'changed', source: null }), /Name: changed after its first 160 letters/)
 })

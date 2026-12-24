@@ -95,7 +95,7 @@ test('every file uses only the outside things it is allowed', () => {
 
 test('the engine can run nothing but its own reasoning: no tools, database, keys, network or approvals', () => {
   // What it may run: its own thinking in small files, and the forms tools are described with (no tool itself).
-  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'plan.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
+  const own = ['asked-values.ts', 'browser-words.ts', 'claim-hindi.ts', 'claim-look.ts', 'claim-text.ts', 'claim-words.ts', 'claims.ts', 'counted.ts', 'coverage.ts', 'denial.ts', 'differ.ts', 'figures.ts', 'fold.ts', 'fresh-look.ts', 'gives.ts', 'go-on.ts', 'job-mode.ts', 'labels.ts', 'letters.ts', 'limits.ts', 'many.ts', 'nearby.ts', 'page-kind.ts', 'plan.ts', 'planted.ts', 'quotes.ts', 'ran.ts', 'refusals.ts', 'repair.ts', 'script.ts', 'short-details.ts', 'step-needs.ts', 'tool-shelf.ts', 'tools.ts', 'values.ts', 'watch.ts', 'when.ts', 'words.ts']
   assert.deepEqual([...reaches('engine.ts')].filter((f) => !own.includes(f)), [])
   for (const f of ['engine.ts', ...own]) assert.deepEqual(facts.get(f)!.values.filter((v) => !v.startsWith('./') && v !== 'zod'), [], `${f} stays without a way out`)
 })
@@ -136,6 +136,16 @@ test('this test would notice: planted ways round are found', () => {
     [`process.getBuiltinModule('fs')`, (k) => k.reach.includes('process')],
   ]
   for (const [code, found] of planted) assert.ok(found(readText(code)), code)
+})
+test('only words that stand in our code are named as ours, never a text that was put together', () => {
+  let seen = 0
+  for (const f of readdirSync('lib/coworkers').filter((x) => x.endsWith('.ts'))) {
+    for (const m of readFileSync(path.join('lib/coworkers', f), 'utf8').matchAll(/(?<!function )\bours(?:<[^>]*>)?\(([^\n]*)/g)) {
+      seen += 1
+      assert.match(m[1]!, /^'(?:[^'\\]|\\.)*'\)/, `${f}: ours(${m[1]!.slice(0, 60)}`)
+    }
+  }
+  assert.ok(seen > 20)
 })
 test('only a skill may say that a person agreed to its text as orders', () => {
   const says = readdirSync('lib/coworkers').filter((f) => f.endsWith('.ts') && /\bagreed: true\b/.test(readFileSync(path.join('lib/coworkers', f), 'utf8')))

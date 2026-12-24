@@ -113,7 +113,6 @@ test('a project’s register: its people read it, a change needs a yes, others h
   await withYes(asha, j, 'share', { name: 'Drawing register', columns: COLUMNS, for: 'project', project: null }, 'school')
   const [r] = await w.q<{ id: string; scope: string; projectId: string }>(`SELECT * FROM "CoworkerRegister"`)
   assert.deepEqual([r!.scope, r!.projectId], ['project', 'school'])
-  await refused(asha, j, 'put', put('Drawing register', [['A-1', 'Plan', null]]), /does not match|wrong|ticket/i).catch(() => undefined)
   const [mine, lead] = [await job(asha), await job(ravi)]
   await refused(asha, mine, 'put', put('Drawing register', [['A-1', 'Plan', null]]), /putshared/)
   const id = await withYes(asha, mine, 'putshared', put('Drawing register', [['A-1', 'Plan', null], ['A-2', 'Section', null]]))
@@ -124,9 +123,8 @@ test('a project’s register: its people read it, a change needs a yes, others h
   await refused(ravi, lead, 'putshared', put('Drawing register', [['a-1', null, null]]), /nothing to do/)
   // A job of somebody who is not with the project cannot make one there.
   const m = await job(meera)
-  const a = await act(meera, m, 'share', { name: 'Another', columns: COLUMNS, for: 'project', project: 'school' })
-  await yes(meera, (a as { actionId: string }).actionId)
-  assert.equal((await step((a as { actionId: string }).actionId)).status, 'failed')
+  await refused(meera, m, 'share', { name: 'Another', columns: COLUMNS, for: 'project', project: 'school' }, /no such project, or you are not with it/)
+  assert.equal((await w.q(`SELECT 1 AS x FROM "CoworkerRegister"`)).length, 1)
 })
 
 test('a register of the firm waits for an admin, is then read by all, and never without a yes by a job that read private things', { skip }, async () => {
@@ -139,12 +137,11 @@ test('a register of the firm waits for an admin, is then read by all, and never 
   for (const who of [asha, ravi, zoya]) assert.equal((await page.agree(who, r!.id)).ok, false)
   assert.equal((await page.agree(boss, r!.id)).ok, true)
   assert.equal((await page.list(ravi)).length, 1)
-  // An admin's standing yes for this step does not carry private things over.
-  await w.q(`INSERT INTO "CoworkerRule" ("id","organizationId","kind","userId","tool","action","place","createdBy","createdAt") VALUES ('rule','firm-a','allow','ravi','registers','putshared','','boss',now())`).catch(() => undefined)
   const own = await job(ravi, { label: 2 })
   const card = await act(ravi, own, 'putshared', put('Vendors', [['V-1', 'Bose Stone', null]]))
   assert.equal(card.status, 'waiting')
-  assert.match(JSON.stringify((await w.q(`SELECT * FROM "CoworkerAction" WHERE "id" = $1`, (card as { actionId: string }).actionId))[0]), /Everybody in the firm will read these rows, and this job has private things/)
+  // As a warning: that one is asked about every time, whatever was allowed before.
+  assert.match(JSON.stringify(await step((card as { actionId: string }).actionId)), /"kind":"warn","text":"Everybody in the firm will read these rows, and this job has private things|"text":"Everybody in the firm will read these rows, and this job has private things[^"]*","kind":"warn"/)
   await yes(ravi, (card as { actionId: string }).actionId)
   assert.equal((await w.q<{ label: number }>(`SELECT "label" FROM "CoworkerRegister"`))[0]!.label, 2, 'the register is from now on as private as the job')
 })

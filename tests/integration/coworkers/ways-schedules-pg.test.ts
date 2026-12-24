@@ -29,7 +29,7 @@ test('every setting can be given when it is made, and stands in the list in plai
   const id = await make({ extras })
   const [s] = await list()
   assert.equal(s!.id, id)
-  assert.deepEqual({ ...s!.extras, tryUntil: undefined }, { ...extras, mostRupees: null, mostMinutes: null, tryUntil: undefined })
+  assert.deepEqual({ ...s!.extras, tryUntil: undefined }, { ...extras, mostRupees: null, mostMinutes: null, folder: null, folderId: null, folderOwner: null, outsideToo: null, tryUntil: undefined })
   assert.deepEqual(s!.settings.slice(0, 4), ['Only reads and reports', 'Only when a new file has come in', 'Not between 9 pm and 7 am', 'Runs 5 more times, then it ends'])
   assert.match(s!.settings[4]!, /^Last day: \d{1,2} \w+ 20\d\d$/)
   assert.equal(s!.settings[5], 'Until this is reached: निविदा बंद हो गई')

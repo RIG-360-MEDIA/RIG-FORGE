@@ -4,6 +4,7 @@
  * it, and that each gets it once, is the matter of happenings.ts. No model is asked and nothing is changed at Google.
  */
 import type { CoworkerDb, Query } from './db'
+import { firmPeople } from './drive-folder'
 import type { EventSeen, FileSeen } from './google-event'
 import { inTime } from './in-time'
 import { noHidden } from './letters'
@@ -39,7 +40,7 @@ const KEPT_DAYS = 30
 
 type Known = Record<string, string>
 interface Row { eventsTo: Date | null; filesTo: Date | null; events: Known | null }
-interface News { key: string; kind: GoogleKind; ref: string; line: string; place: string | null; at: string }
+interface News { key: string; kind: GoogleKind; ref: string; line: string; place: string | null; placeId: string | null; /** Made by, or an invitation of, somebody outside the firm. */ outside: boolean; at: string }
 
 const WAITS = `(SELECT "organizationId","userId","onlyIf" AS "kind",GREATEST("createdAt","freshFrom") AS "since" FROM "CoworkerSchedule" WHERE "status" = 'on' AND "onlyIf" IN ('event','drive-file')
   UNION ALL SELECT "organizationId","userId","on",GREATEST("createdAt","freshFrom") FROM "CoworkerAgain" WHERE "status" = 'open' AND "on" IN ('event','drive-file'))`
@@ -50,21 +51,27 @@ const when = (start: string, end: string): string => {
   const [a, b] = [inZone(Date.parse(start), INDIA), end.includes('T') ? inZone(Date.parse(end), INDIA) : null]
   return `${dayInWords(a.date)}, ${a.time}${b ? ` to ${b.time}` : ''}`
 }
-const span = (e: EventSeen): string => `${e.start}|${e.end}|${clean(e.title, 120)}`
-const times = (s: string): [string, string] => { const [a = '', b = ''] = s.split('|'); return [a, b] }
+/** Of a cancelled event Google often no longer says who had invited, so an invitation from outside keeps this mark. */
+const OUTSIDE = '~'
+const span = (e: EventSeen, outside: boolean): string => `${outside ? OUTSIDE : ''}${e.start}|${e.end}|${clean(e.title, 120)}`
+const times = (s: string): [string, string] => { const [a = '', b = ''] = s.split('|'); return [a.replace(OUTSIDE, ''), b] }
+export type IsOutside = (by: EventSeen['by']) => boolean
+/** Not known is outside. */
+const outsideOf = (people: ReadonlySet<string>): IsOutside => (by) => !by || (!by.me && !people.has(by.address.toLowerCase()))
 const titleOf = (s: string): string => s.split('|').slice(2).join('|')
 const over = (e: string, now: number): boolean => Date.parse(times(e)[1]) < now
 
 /** What changed, compared with what was known. An answer to an invitation or a new note changes no time: that is no news. */
-export function eventNews(changes: readonly EventSeen[], known: Known, since: number): { news: News[]; known: Known } {
+export function eventNews(changes: readonly EventSeen[], known: Known, since: number, isOutside: IsOutside): { news: News[]; known: Known } {
   const next: Known = { ...known }
   const news = new Map<string, News>()
   for (const e of changes) {
     if (e.id === '' || !Number.isFinite(Date.parse(e.updated))) continue
     const was = next[e.id]
+    const outside = e.by === null && was !== undefined ? was.startsWith(OUTSIDE) : isOutside(e.by)
     const say = (what: string): void => {
       const key = `event:${e.series ?? e.id}:${e.updated}`
-      if (!news.has(key)) news.set(key, { key, kind: 'event', ref: e.series ?? e.id, line: what, place: null, at: e.updated })
+      if (!news.has(key)) news.set(key, { key, kind: 'event', ref: e.series ?? e.id, line: what, place: null, placeId: null, outside, at: e.updated })
     }
     // Of a cancelled event Google often keeps the number only.
     const title = `"${e.cancelled && was !== undefined ? titleOf(was) : clean(e.title, 120)}"`
@@ -75,9 +82,9 @@ export function eventNews(changes: readonly EventSeen[], known: Known, since: nu
       if (was !== undefined || !made) say(`Cancelled in the calendar: ${title}, it was on ${when(...(was === undefined ? [e.start, e.end] as [string, string] : times(was)))}`)
       continue
     }
-    next[e.id] = span(e)
+    next[e.id] = span(e, outside)
     if (was === undefined) say(`New in the calendar: ${title}, ${when(e.start, e.end)}${e.series ? ', and it repeats' : ''}`)
-    else if (times(was).join() !== times(span(e)).join()) say(`Moved in the calendar: ${title}, from ${when(...times(was))} to ${when(e.start, e.end)}`)
+    else if (times(was).join() !== times(span(e, outside)).join()) say(`Moved in the calendar: ${title}, from ${when(...times(was))} to ${when(e.start, e.end)}`)
   }
   return { news: [...news.values()], known: next }
 }
@@ -155,10 +162,11 @@ export class GoogleLook {
     const row = await this.row(who)
     const [begin, ahead, from] = [new Date(now).toISOString(), new Date(now + AHEAD_MS).toISOString(), this.from(row.eventsTo, since)]
     const r = await this.cfg.google.calendar.seen(who, { from: begin, to: ahead, since: from.toISOString() })
+    const isOutside = outsideOf(await this.cfg.db.tx((q) => firmPeople(q, who.orgId)))
     const touched = new Set(r.events.map((e) => e.id))
     // The first time: how things stand now is no news, only what changed since the job was made.
-    const known: Known = row.events ?? Object.fromEntries((await this.cfg.google.calendar.seen(who, { from: begin, to: ahead, since: null })).events.filter((e) => !touched.has(e.id)).map((e) => [e.id, span(e)]))
-    const found = eventNews(r.events, known, from.getTime())
+    const known: Known = row.events ?? Object.fromEntries((await this.cfg.google.calendar.seen(who, { from: begin, to: ahead, since: null })).events.filter((e) => !touched.has(e.id)).map((e) => [e.id, span(e, isOutside(e.by))]))
+    const found = eventNews(r.events, known, from.getTime(), isOutside)
     const kept = Object.fromEntries(Object.entries(found.known).filter(([, s]) => !over(s, now)).sort(([, a], [, b]) => (a < b ? -1 : 1)).slice(0, MOST_KNOWN))
     const last = r.more ? r.events.at(-1)?.updated : undefined
     await this.keep(who, found.news, `"eventsTo" = $3::timestamptz, "events" = $4::jsonb`, [last ?? begin, JSON.stringify(kept)])
@@ -167,8 +175,9 @@ export class GoogleLook {
   private async files(who: Person, since: Date): Promise<void> {
     const now = this.now()
     const r = await this.cfg.google.drive.fresh(who, this.from((await this.row(who)).filesTo, since).toISOString())
+    const people = await this.cfg.db.tx((q) => firmPeople(q, who.orgId))
     const news = r.files.filter((f) => f.id !== '' && Number.isFinite(Date.parse(f.at))).map((f): News => ({
-      key: `drive:${f.id}`, kind: 'drive-file', ref: f.id, place: f.folder && f.folder.slice(0, 300), at: f.at,
+      key: `drive:${f.id}`, kind: 'drive-file', ref: f.id, place: f.folder && f.folder.slice(0, 300), placeId: f.folderId, outside: !f.mine && !(f.owner !== null && people.has(f.owner.toLowerCase())), at: f.at,
       line: `New file "${clean(f.name, 150)}" in Google Drive${f.folder ? `, folder "${clean(f.folder, 80)}"` : ''}${f.by ? `, from ${clean(f.by, 60)}` : ''} (its id: ${f.id.slice(0, 100)})`,
     }))
     await this.keep(who, news, `"filesTo" = $3::timestamptz`, [(r.more ? r.files.at(-1)?.at : undefined) ?? new Date(now).toISOString()])
@@ -178,7 +187,7 @@ export class GoogleLook {
   private async keep(who: Person, news: readonly News[], set: string, values: unknown[]): Promise<void> {
     await this.cfg.db.tx(async (q) => {
       if (news.length > 0) await q(
-        `INSERT INTO "CoworkerGoogleNews" ("organizationId","userId","key","kind","ref","line","place","at") SELECT $1, $2, x."key", x."kind", x."ref", x."line", x."place", x."at" FROM jsonb_to_recordset($3::jsonb) AS x("key" text, "kind" text, "ref" text, "line" text, "place" text, "at" timestamptz) ON CONFLICT DO NOTHING`,
+        `INSERT INTO "CoworkerGoogleNews" ("organizationId","userId","key","kind","ref","line","place","placeId","outside","at") SELECT $1, $2, x."key", x."kind", x."ref", x."line", x."place", x."placeId", x."outside", x."at" FROM jsonb_to_recordset($3::jsonb) AS x("key" text, "kind" text, "ref" text, "line" text, "place" text, "placeId" text, "outside" boolean, "at" timestamptz) ON CONFLICT DO NOTHING`,
         who.orgId, who.userId, JSON.stringify(news))
       await q(`UPDATE "CoworkerGoogleLook" SET ${set} WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId, ...values)
     })

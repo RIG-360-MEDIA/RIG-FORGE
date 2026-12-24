@@ -6,6 +6,7 @@
  */
 import type { Query } from './db'
 import type { Marks } from './memory-stored'
+import { REGISTERS_WITH_HISTORY, wipeRegisters } from './register-forget'
 import { same, wipeAny, wipeText, type Sum, type Trace } from './memory-trace'
 
 type Who = { orgId: string; userId: string }
@@ -103,12 +104,11 @@ export const WORK_KEPT: readonly string[] = [
   `SELECT 'repeat-file', f."id", f."name", jsonb_build_array(f."name", (SELECT c."text" FROM "CoworkerFile" c WHERE c."organizationId" = $1 AND c."scheduleFile" = f."id"
        AND EXISTS (SELECT 1 FROM (SELECT lower(c."text") AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0) LIMIT 1))
      FROM "CoworkerScheduleFile" f JOIN "CoworkerSchedule" s ON s."id" = f."scheduleId" AND s."organizationId" = $1 AND s."status" <> 'ended' WHERE f."organizationId" = $1 AND f."userId" = $2`,
-  // Lists that live on after a job. In one that others read too, only what this person's own jobs wrote counts, and what stood there before.
+  // Lists that live on after a job. In one that others read too, only what this person's own jobs wrote counts. Older values are not
+  // told: they are taken out, see register-forget.ts.
   `SELECT 'register', r."id", r."name", jsonb_build_array(CASE WHEN r."userId" = $2 THEN jsonb_build_array(r."name", r."nameKey", r."columns") END,
-       (SELECT jsonb_agg(jsonb_build_array(t."cells", t."source", t."changedSource")) FROM "CoworkerRegisterRow" t WHERE t."organizationId" = $1 AND t."registerId" = r."id" AND (r."scope" = 'me' OR $2 IN (t."byUserId", t."changedByUserId"))
-         AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', t."cells"::text, t."source", t."changedSource")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)),
-       (SELECT jsonb_agg(jsonb_build_array(c."before", c."source")) FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND (r."scope" = 'me' OR c."byUserId" = $2)
-         AND EXISTS (SELECT 1 FROM (SELECT lower(concat_ws(' ', c."before"::text, c."source")) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)))
+       (SELECT jsonb_agg(t."cells") FROM "CoworkerRegisterRow" t WHERE t."organizationId" = $1 AND t."registerId" = r."id" AND (r."scope" = 'me' OR $2 IN (t."byUserId", t."changedByUserId")) AND t."state" <> 'gone'
+         AND EXISTS (SELECT 1 FROM (SELECT lower(t."cells"::text) AS t OFFSET 0) x, unnest($3::text[]) w WHERE strpos(x.t, w) > 0)))
      FROM "CoworkerRegister" r WHERE r."organizationId" = $1 AND (r."userId" = $2 OR (r."scope" <> 'me' AND EXISTS (SELECT 1 FROM "CoworkerRegisterChange" c WHERE c."organizationId" = $1 AND c."registerId" = r."id" AND c."byUserId" = $2)))`,
   `SELECT 'recipe', r."id", r."name", jsonb_build_array(r."site", r."name", r."steps", r."inputs") FROM "CoworkerRecipe" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND r."status" = 'kept'`,
   `SELECT 'sign-in', i."site", i."site", jsonb_build_array(i."site") FROM "CoworkerSiteSignIn" i WHERE i."organizationId" = $1 AND i."userId" = $2`,
@@ -118,12 +118,14 @@ export const WORK_KEPT: readonly string[] = [
 export const WORK_OVER = {
   board: `SELECT "id" FROM "CoworkerBoard" WHERE "organizationId" = $1 AND "userId" = $2 AND "state" IN ('done','stopped')`,
   reminder: `SELECT r."id" FROM "CoworkerReminder" r WHERE r."organizationId" = $1 AND r."userId" = $2 AND NOT EXISTS (SELECT 1 FROM "CoworkerReminderDate" d WHERE d."reminderId" = r."id" AND d."state" IN ('open','told'))`,
+  register: REGISTERS_WITH_HISTORY,
 } as const
 
 /** `over`: the ids of what has ended and was not looked at yet. */
-export async function wipeWorkEnded(q: Query, who: Who, marks: (since: Date | null) => Marks, over: { boards: readonly string[]; reminders: readonly string[] }, now: Date): Promise<void> {
+export async function wipeWorkEnded(q: Query, who: Who, marks: (since: Date | null) => Marks, over: { boards: readonly string[]; reminders: readonly string[]; registers: readonly string[] }, now: Date): Promise<void> {
   const all = marks(null)
   const own = (v: string | null): string | null => taken(v, all.own, all.sum)
+  await wipeRegisters(q, who, all, over.registers)
   for (const o of await q<Card>(`${CARD} WHERE "organizationId" = $1 AND "userId" = $2`, who.orgId, who.userId)) { const m = marks(o.createdAt); await wipeCard(q, o, m.own, m.sum, now) }
   // What a run wrote, never what the person wrote there: that is theirs, and they are told.
   for (const n of await q<Handed>(`SELECT n."scheduleId", n."no", n."text", n."at" FROM "CoworkerScheduleNotes" n JOIN "CoworkerSchedule" s ON s."id" = n."scheduleId" AND s."organizationId" = $1 AND s."userId" = $2 WHERE n."organizationId" = $1 AND n."jobId" IS NOT NULL`, who.orgId, who.userId)) { const m = marks(n.at); await wipeHanded(q, who.orgId, n, m.own, m.sum) }

@@ -14,6 +14,7 @@ import { recipients } from './browser-typed'
 import type { CoworkerDb } from './db'
 import { openFile } from './files'
 import { all, maybe, N, T, YES } from './gives'
+import { ours } from './planted'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { defineAction, NotDoneError, type ToolDef } from './tools'
 import { pictureActions, type Eyes } from './tools-site-picture'
@@ -95,7 +96,7 @@ export function siteTools(p: { hands: BrowserHands; db: CoworkerDb; forgeHosts: 
           const { value: r, personal } = await p.hands.ask(ctx, where, 'site.type', { page: inside(a.page), values: a.values, most: see.room(ctx) }, typedShape)
           const notes = [
             r.wrong.length > 0 ? 'The page changed or refused some values. See "wrong".' : null,
-            r.sendsWhileTyping ? 'The page tried to save while you typed. That was stopped.' : null,
+            r.sendsWhileTyping ? ours('The page tried to save while you typed. That was stopped.') : null,
             r.list ? `The site may wait for "${r.list.name}" (${r.list.n}) to fill the next list. Then use site__send with it: the person is asked. Or open the page afresh and use site__choose first.` : null,
             r.changed ? 'The page changed after typing: use the new numbers.' : null,
           ].filter((x) => x !== null)

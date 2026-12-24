@@ -68,6 +68,8 @@ before(async () => {
   const gate = new Gate({ oddResult, db: t.db, tools: registry, keys, mayUse, stillHere: staffOf(['firm-a']) })
   const door = new ModelDoor({ db: t.db, keys, call: async (_m, ask) => ask.messages.some((m) => m.role === 'user' && m.image) ? { text: 'It says: Error 42, the disk is full.', toolCalls: [], finish: 'stop', tokensIn: 1, tokensOut: 1 } : script(ask.messages[0]!.text, ask.messages[1]!.text, ask.messages.filter((m) => m.role === 'assistant').length, ask.messages.at(-1)!.text, ask.messages.filter((m) => m.role === 'tool').at(-1)?.text ?? '', ask.messages.find((m) => m.text.startsWith('A coworker you asked has finished.'))?.text ?? '') })
   const runner = new Runner({ db: t.db, gate, door, keys, coworker: async (_o, id) => defFor(id, registry), onError: (id, e) => problems.push(`job ${id}: ${String(e)}`) })
+  // The page says so when no worker is there. This one lives in the test itself.
+  await t.q(`INSERT INTO "CoworkerAlive" ("worker","at") VALUES ('page-lab', now() + interval '1 day')`)
   worker = new Worker({ db: t.db, gate, door, runner, onError: (part, e) => problems.push(`${part}: ${String(e)}`) })
   working = worker.keepGoing(100)
   speech = http.createServer((req, res) => { const p: Buffer[] = []; req.on('data', (d: Buffer) => p.push(d)).on('end', () => { const b = Buffer.concat(p); sounds.push({ key: req.headers.authorization ?? '', first: b.subarray(0, 4).toString('hex'), size: b.length }); res.statusCode = spoken.status; res.end(JSON.stringify({ text: spoken.text })) }) })
@@ -96,14 +98,16 @@ afterEach(async (ctx) => {
   // Every window is closed after its test, or a small PC runs out of memory.
   await Promise.all(browser.contexts().map((c) => c.close()))
 })
+let bad = 0
 async function picture(ctx: { error?: unknown }): Promise<void> {
   // What the page and the database said, when something fails.
   if (!ctx.error || !SHOTS) return
+  bad++
   const pages = browser.contexts().flatMap((c) => c.pages())
-  for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(SHOTS, `failed-${i}.png`) }).catch(() => {})
+  for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(SHOTS, `failed-${bad}-${i}.png`) }).catch(() => {})
   const rows = await t.q(`SELECT "goal","coworkerId","status","statusReason","leaseUntil","runs","steps","maxSteps" FROM "CoworkerJob" ORDER BY "createdAt"`)
   const acts = await t.q(`SELECT "tool","action","status","reason" FROM "CoworkerAction" ORDER BY "createdAt"`)
-  writeFileSync(path.join(SHOTS, 'failed.txt'), JSON.stringify({ rows, acts, problems }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + log.slice(-6000))
+  writeFileSync(path.join(SHOTS, `failed-${bad}.txt`), JSON.stringify({ rows, acts, problems }, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1) + log.slice(-6000))
 }
 after(async () => {
   worker?.stop()
@@ -315,10 +319,13 @@ test('what they know and repeating jobs: add, change, undo, delete, accept; othe
   await page.getByRole('button', { name: 'Cancel' }).click()
   await add('Letters', 'Sign as Ar. Asha')
   await page.getByText('Sign as Ar. Asha').waitFor()
-  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByRole('button', { name: 'More about Letters' }).click()
+  await page.getByRole('button', { name: 'Correct it' }).click()
   await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Sign as A. Rao')
   await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor({ state: 'detached' })
   await page.getByText('Sign as A. Rao').waitFor()
+  await page.getByRole('button', { name: 'More about Letters' }).click()
   await page.getByRole('button', { name: 'Undo last change' }).click()
   await page.getByText('Sign as Ar. Asha').waitFor()
   // A coworker that had read outside text suggests something, with a hidden character in it.
@@ -430,7 +437,7 @@ test('skills, showing how, own coworkers and added tools: each works from the pa
     for (const [at, data] of [['skills/change', { id: skill!.id, what: 'remove', seen: '' }], ['shown/change', { what: 'remove', id: shownRow!.id }], ['mates/remove', { id: mate!.id }]] as const) assert.ok([403, 404, 409].includes(await post(c, at, data)), at)
     for (const at of ['skills', 'shown', 'mates']) assert.doesNotMatch(await (await c.request.get(`${ORIGIN}/api/coworkers/${at}`)).text(), /Issue drawings|Plot number|Notice watcher/)
   }
-  assert.deepEqual(await (await ctx.request.get(`${ORIGIN}/api/coworkers/tools`)).json(), { data: { tools: [] }, error: null }, 'staff see no added tools')
+  assert.deepEqual(((await (await ctx.request.get(`${ORIGIN}/api/coworkers/tools`)).json()) as { data: { tools: unknown[] } }).data.tools, [], 'staff see no added tools')
   assert.ok([403, 404, 409].includes(await post(ctx, 'tools', { kind: 'mcp', name: 'x', address: 'https://x.example', secret: null, secretHeader: 'authorization' })))
   assert.equal(await post(ctx, 'shown/change', { what: 'remove', id: shownRow!.id }, 'https://evil.example'), 403)
   assert.deepEqual((await Promise.all(['CoworkerShown', 'CoworkerMate'].map((x) => t.q(`SELECT 1 FROM "${x}"`)))).map((r) => r.length), [1, 1])

@@ -10,6 +10,7 @@ import { recipients } from './browser-typed'
 import type { CommandSender } from './link'
 import { controlRefusal, fieldKind, pageRefusal, type RefusalId } from './refusals'
 import { all, list, maybe, T, YES } from './gives'
+import { ours } from './planted'
 import { defineAction, NotDoneError, type ToolContext, type ToolDef } from './tools'
 
 const address = z.string().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v), 'a full web address').describe('Full web address, starting with https://')
@@ -71,7 +72,7 @@ export function browserTools(sender: CommandSender, forgeHosts: readonly string[
           run: async (a, ctx) => {
             const p = await ask(sender, ctx, 'forms.look', a, false, looked)
             const byPerson = p.fields.filter((f) => f.secret || isSecret(f.label, f.type)).map((f) => f.label)
-            const notes = [p.robotCheck ? 'This page has a robot check: the person must send it themselves.' : '', byPerson.length > 0 ? `Only the person may fill in: ${byPerson.join(', ')}.` : ''].filter(Boolean)
+            const notes = [p.robotCheck ? ours('This page has a robot check: the person must send it themselves.') : '', byPerson.length > 0 ? `Only the person may fill in: ${byPerson.join(', ')}.` : ''].filter(Boolean)
             return { result: { ...p, notes }, label: 'private', outsideText: true, known: [p.address] }
           },
         }),

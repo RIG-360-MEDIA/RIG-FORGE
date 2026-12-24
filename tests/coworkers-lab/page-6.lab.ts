@@ -31,7 +31,7 @@ const knows = async (page: Page): Promise<void> => { await app.open(page); await
 test('a note is written, changes, shows what was true on a day, and is forgotten after its places were shown', { skip, timeout: 400_000 }, async () => {
   const { page } = await come('asha')
   await knows(page)
-  const write = async (name: string | null, text: string) => { if (name) { await page.getByRole('button', { name: 'Add a note' }).click(); await page.getByLabel('Name', { exact: true }).fill(name) } await page.getByLabel('Note', { exact: true }).fill(text); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByText(text).first().waitFor() }
+  const write = async (name: string | null, text: string) => { if (name) { await page.getByRole('button', { name: 'Add a note' }).click(); await page.getByLabel('Name', { exact: true }).fill(name) } await page.getByLabel('Note', { exact: true }).fill(text); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByLabel('Note', { exact: true }).waitFor({ state: 'detached' }); await page.getByText(text).first().waitFor() }
   await write('Letters', 'Sign my letters as Ar. A. Example')
   await page.getByRole('button', { name: 'More about Letters' }).click()
   await page.getByRole('button', { name: 'It has changed' }).click()
@@ -90,7 +90,7 @@ test('a list that lives on: made, filled, searched, sorted, a row changed and cl
   await app.shot(page, '105-a-list')
   await list.getByLabel('Search in this list').fill('school')
   await list.getByRole('cell', { name: 'Hospital wing' }).waitFor({ state: 'detached' })
-  await list.getByRole('button', { name: 'Open row 1' }).click()
+  await list.getByRole('cell', { name: 'School at the lake' }).click()
   const row = list.getByRole('group', { name: 'Row 1' })
   await row.getByRole('button', { name: 'Change' }).click()
   await list.getByRole('form', { name: 'Row 1' }).getByLabel('Fee').fill('3,00,000')

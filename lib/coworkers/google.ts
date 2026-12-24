@@ -12,6 +12,7 @@ import * as gmail from '@/lib/assistant/tools/gmail'
 import { getAuthorizedClient } from '@/lib/google/oauth'
 import { runWithOrg } from '@/lib/tenant-context'
 
+import type { FolderSeen } from './drive-folder'
 import { eventNow, eventSeen, type EventSeen, type FileSeen } from './google-event'
 import { mailDoor, plainFault, SENT_WORDS, type Found } from './google-mail'
 import { LIST_MAX } from './look-back'
@@ -85,13 +86,22 @@ export const makeGoogleDoor = (o: { wholeMail: boolean }) => ({
       const api = google.drive({ version: 'v3', auth: await getAuthorizedClient(w.userId) })
       const r = await api.files.list({
         q: `createdTime > '${new Date(since).toISOString()}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, orderBy: 'createdTime', pageSize: 100, supportsAllDrives: true, includeItemsFromAllDrives: true,
-        fields: 'nextPageToken, files(id, name, createdTime, parents, owners(displayName))',
+        fields: 'nextPageToken, files(id, name, createdTime, parents, ownedByMe, owners(displayName, emailAddress))',
       })
       const files = r.data.files ?? []
       const names = new Map<string, string | null>()
       // A folder whose name cannot be read is shown without one.
       for (const p of [...new Set(files.flatMap((f) => f.parents ?? []))].slice(0, 20)) names.set(p, await api.files.get({ fileId: p, fields: 'name', supportsAllDrives: true }).then((x) => x.data.name ?? null, () => null))
-      return { files: files.map((f) => ({ id: f.id ?? '', name: f.name ?? '(no name)', at: f.createdTime ?? '', folder: names.get(f.parents?.[0] ?? '') ?? null, by: f.owners?.[0]?.displayName ?? null })), more: Boolean(r.data.nextPageToken) }
+      return { files: files.map((f) => ({ id: f.id ?? '', name: f.name ?? '(no name)', at: f.createdTime ?? '', folder: names.get(f.parents?.[0] ?? '') ?? null, folderId: f.parents?.[0] ?? null, by: f.owners?.[0]?.displayName ?? null, owner: f.owners?.[0]?.emailAddress ?? null, mine: f.ownedByMe === true })), more: Boolean(r.data.nextPageToken) }
+    }),
+    /** Folders with this name, or the one with this number, each with its owner. */
+    folders: (w: GoogleWho, a: { name: string } | { id: string }) => use(w, 'drive', async (): Promise<FolderSeen[]> => {
+      const api = google.drive({ version: 'v3', auth: await getAuthorizedClient(w.userId) })
+      const [one, kind] = ['id, name, mimeType, trashed, ownedByMe, owners(emailAddress)', 'application/vnd.google-apps.folder']
+      const found = 'id' in a
+        ? await api.files.get({ fileId: a.id, fields: one, supportsAllDrives: true }).then((r) => [r.data], (e: unknown) => { if (Number((e as { code?: unknown } | null)?.code) === 404) return []; throw e })
+        : (await api.files.list({ q: `name = '${a.name.replace(/[\\']/g, '\\$&')}' and mimeType = '${kind}' and trashed = false`, pageSize: 50, supportsAllDrives: true, includeItemsFromAllDrives: true, fields: `files(${one})` })).data.files ?? []
+      return found.filter((f) => f.mimeType === kind && !f.trashed).map((f) => ({ id: f.id ?? '', name: f.name ?? '', owner: f.owners?.[0]?.emailAddress ?? null, mine: f.ownedByMe === true }))
     }),
     read: (w: GoogleWho, id: string) => use(w, 'drive', () => drive.getFile(w.userId, { fileId: id })),
     folder: (w: GoogleWho, a: { name: string; parent: string | null }) => use(w, 'drive', () => drive.createFolder(w.userId, { name: a.name, parentFolderId: a.parent ?? undefined })),

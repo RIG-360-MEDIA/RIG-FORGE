@@ -12,6 +12,8 @@ const body = z.object({
   on: z.enum(WAKE_ON), projectId: z.string().max(60).nullable().default(null),
   /** For an email: whose, and about what. */
   mail: z.object({ name: z.string().trim().min(2).max(100), address: z.string().max(254), about: z.string().trim().min(1).max(200) }).strict().nullable().default(null),
+  /** For the calendar: also invitations from outside the firm. */
+  outsideToo: z.boolean().default(false),
   until: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/).nullable().default(null), then: z.string().trim().min(3).max(2000),
 }).strict().refine((b) => (b.on === 'mail') === (b.mail !== null), 'an email needs its sender, the others have none')
 
@@ -28,7 +30,7 @@ export const POST = route(async (c, b, { id = '' }) => {
         if (!w.ok) return w
         waitId = w.id
       }
-      const made = await wakeWhen(q, c.who, id, { on: b.on, projectId: b.projectId, waitId, until: b.until, why: b.then, byPerson: true }, now)
+      const made = await wakeWhen(q, c.who, id, { on: b.on, projectId: b.projectId, waitId, until: b.until, why: b.then, byPerson: true, outsideToo: b.outsideToo }, now)
       if (!made.ok) throw new TakenBack(made.why)
       return made
     })

@@ -74,6 +74,7 @@ test('the file that was given, or its words once more, does not count as made; t
   assert.deepEqual([pdf.faults, (await check(pdf.file)).right], [[], true])
   const [said] = await l.t.q<{ text: string }>(`SELECT "text" FROM "CoworkerFile" WHERE "jobId" = $1 AND "name" = 'Offer.docx'`, next)
   const typed = await l.begin(asha, [await l.put(asha, 'Typed.txt', said!.text)])
+  await l.done(asha, typed, 'files.read', { file: 'f1', from: 0 })
   assert.deepEqual((await l.done<Made>(asha, typed, 'docs.word', same)).faults, [], 'typed words made into a Word file is work')
   const better = await l.done<Made>(asha, next, 'docs.word', { ...doc([{ kind: 'heading', level: 1, text: 'Offer' }, text('We build in 40 days.')]), name: 'Better offer' })
   assert.deepEqual([better.faults, (await check('Better offer')).right], [[], true])

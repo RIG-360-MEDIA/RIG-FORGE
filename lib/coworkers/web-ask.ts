@@ -8,7 +8,7 @@ import { all, list, maybe, N, T, YES } from './gives'
 import type { KeptPages } from './kept'
 import type { PageOpener } from './open-page'
 import { wasSeen } from './page-kind'
-import { PLANTED_NOTE, withoutOrders } from './planted'
+import { ours, PLANTED_NOTE, withoutOrders } from './planted'
 import { quoteIn } from './quotes'
 import { KINDS, readFor, type AskReader } from './reader'
 import type { RefusalId } from './refusals'
@@ -16,7 +16,7 @@ import { defineAction, NotDoneError, type ActionDef, type ToolContext } from './
 
 const questions = z.array(z.strictObject({ ask: z.string().trim().min(3).max(300).describe('One question'), kind: z.enum(KINDS).describe('What the answer is') })).min(1).max(10)
 const answers = list({ ask: T, answer: maybe(T), quote: maybe(T) })
-const NOT_THERE = 'Where the answer is empty, the text does not say it. Do not guess: look elsewhere, or say that it is not there.'
+const NOT_THERE = ours('Where the answer is empty, the text does not say it. Do not guess: look elsewhere, or say that it is not there.')
 const IN_PART = 'The text is long. Only the parts that fit the questions were read.'
 const notes = (r: { answers: ReadonlyArray<{ answer: string | null }>; whole: boolean }): string[] => [...(r.answers.some((a) => a.answer === null) ? [NOT_THERE] : []), ...(r.whole ? [] : [IN_PART])]
 
