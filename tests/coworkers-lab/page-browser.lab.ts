@@ -59,7 +59,7 @@ const settingsOf = async (page: Page): Promise<void> => {
   await page.getByRole('group', { name: 'Which settings' }).getByRole('button', { name: 'Devices' }).click()
 }
 
-test('sign in with your own hands, give it back, and the coworker goes on: a file, a form after a yes, ready steps', { skip, timeout: 600_000 }, async () => {
+test('sign in with your own hands, give it back, and the coworker goes on: a file, a form after a yes, ready steps', { skip, timeout: 600_000 }, async (t) => {
   portal.setPage('/form', FORM)
   app.play = inTurn([
     () => ({ use: [['site.open', { address: at('/login') }]] }),
@@ -75,6 +75,18 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   ])
   const { page, ctx } = await app.signIn('asha')
   await app.call({ ctx }, 'post', 'welcome', {})
+  // The test server builds a route when it is first asked, and holds up all others meanwhile. A finished Forge does not.
+  for (const at of ['view', 'live', 'hands', 'file', 'state']) assert.notEqual((await app.call({ ctx }, 'post', `browser/${at}`, {})).status, 200, `${at} takes nothing empty`)
+  for (const at of ['sign-ins', 'recipes']) assert.equal((await app.call({ ctx }, 'get', `browser/${at}`)).status, 200)
+  // When each request of the picture and the hands went and came back. Never what was in it.
+  const began = Date.now(), times: string[] = []
+  page.on('request', (r) => {
+    const what = /\/browser\/(hands|live|view)/.exec(r.url())?.[1]
+    if (!what) return
+    const sent = Date.now()
+    const note = (end: string): void => { times.push(`${what} ${sent - began}+${Date.now() - sent} ${end}`) }
+    void r.response().then((x) => note(String(x?.status() ?? 'none')), () => note('lost'))
+  })
   // The person names the pages. An address the coworker makes up by itself after reading something private would need a yes.
   await app.begin(page, `Get the papers from ${at('/tenders')} and hand in the form ${at('/form')}`, 'Browser')
 
@@ -92,7 +104,9 @@ test('sign in with your own hands, give it back, and the coworker goes on: a fil
   await page.keyboard.type(PASSWORD)
   await app.shot(page, 'b2-driving')
   await page.keyboard.press('Enter')
-  assert.ok(await until(async () => (await inside()).url().endsWith('/otp'), 20_000), 'the site took the name and the password')
+  // The test server of the page answers slowly on a busy computer. Slow is not lost.
+  assert.ok(await until(async () => (await inside()).url().endsWith('/otp'), 60_000), `the site took the name and the password; now ${Date.now() - began}; ${times.slice(-60).join(' | ')}`)
+  t.diagnostic(`picture and hands, sent+took: ${times.join(' | ')}`)
   await (await inside()).locator('input[name=otp]').waitFor()
   await pressIn(page, 'input[name=otp]')
   await page.keyboard.type(portal.codes())
@@ -138,23 +152,25 @@ test('the next job: still signed in with a new browser, the ready steps run afte
 
   // The browser of before is gone, as after a night.
   await kit.program.browsers.tidy(Date.now() + 5 * 3_600_000)
+  const seen = (a: Asked): Reply => (/Welcome, asha/.test(a.all) && /Tender T-103/.test(a.all) ? 'It is there, and signed in.' : `It is not there: ${a.last.slice(0, 300)}`)
   app.play = inTurn([
     () => ({ use: [['site.open', { address: at('/') }]] }),
     (a) => ({ use: [['recipe.run', { recipe: /"recipe":"([^"]+)"/.exec(a.all)?.[1] ?? 'none', values: { Tender: 'Water tank 1' } }]] }),
-    (a) => (/Welcome, asha/.test(a.all) && /Tender T-103/.test(a.all) ? 'It is there, and signed in.' : `It is not there: ${a.last.slice(0, 300)}`),
+    // A step that waited for a yes may count as one turn more.
+    seen, seen,
   ])
   await app.begin(page, `Open the tender Water tank 1 on ${at('/')}`, 'Browser')
   // After a signed-in page was read, what is filled in may only leave with a yes. The card names the steps, not a number.
   const card = page.getByLabel('What will be done')
   for (const words of ['tender.localhost', 'Open a tender', 'Water tank 1']) await card.getByText(words).first().waitFor()
   await app.shot(page, 'b9-yes-to-ready-steps', { at: card })
-  await page.getByRole('button', { name: 'Add this device' }).click()
-  await page.getByRole('button', { name: 'Do it', exact: true }).click()
-  await page.getByLabel('Conversation').getByText('It is there, and signed in.').waitFor()
-  // Watching without taking over.
+  // Watching without taking over, as long as the job is open.
   await page.getByRole('button', { name: 'Watch', exact: true }).click()
   await page.getByRole('img', { name: /^What the coworker sees/ }).waitFor()
   await app.shot(page, 'b6-watching')
+  await page.getByRole('button', { name: 'Add this device' }).click()
+  await page.getByRole('button', { name: 'Do it', exact: true }).click()
+  await page.getByLabel('Conversation').getByText('It is there, and signed in.').waitFor()
 
   await settingsOf(page)
   const kept = page.getByRole('region', { name: 'Websites you are signed in to' })
