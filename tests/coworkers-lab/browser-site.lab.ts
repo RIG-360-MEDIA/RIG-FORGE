@@ -329,6 +329,15 @@ test('Enter in a search field, Esc for a box over the page, a list that grows on
   assert.deepEqual(portal.changes, [])
 })
 
+test('a page that never stands still and has nothing more is told as the last one in good time', { timeout: 150_000 }, async () => {
+  const w = worker()
+  portal.setPage('/ticker', '<h1>News of the town</h1><p id=t>.</p><script>let n=0;setInterval(()=>{t.textContent=".".repeat(1+(++n%9))},90)</script>')
+  await w.open('/ticker')
+  const from = Date.now()
+  assert.equal((await w.go('next', { page: w.now().page }) as unknown as { last?: boolean }).last, true)
+  assert.ok(Date.now() - from < 40_000, `after ${Date.now() - from} ms`)
+})
+
 test('a drawn plan: a picture with the password covered, what stands at a place, and a press exactly there', { timeout: 150_000 }, async () => {
   const w = worker()
   portal.setPage('/plan', '<body style="margin:0"><canvas id=c width=800 height=400></canvas><p id=got>no plot chosen</p><button>Print</button><label>Password <input type=password value="Lotus99" style="position:absolute;left:100px;top:430px;background:#0f0;width:300px;height:60px"></label><script>const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,800,400);g.fillStyle="#f00";g.fillRect(600,200,100,100);c.onclick=(e)=>{got.textContent=e.offsetX>600&&e.offsetX<700&&e.offsetY>200&&e.offsetY<300?"plot 7 chosen":"empty ground";fetch("/save?via=plan",{method:"POST",body:"x"})}</script>')

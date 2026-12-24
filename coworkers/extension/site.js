@@ -434,11 +434,13 @@ export async function escapeOn({ job, page, most }) {
   return after(s, { name: 'Esc', kind: 'button' }, [], most)
 }
 
+/** So long a list may take to load more. One limit for all looks together: a page that never stands still makes each of them long. */
+const GROWS_MS = 12_000
 /** Some lists have no "next": they load more when one scrolls down. */
 async function scrolledOn(s, most) {
   const before = s.text
   await guard.lookIn(s.tab, (await guard.framesOf(s.tab))[0], `(() => { const boxes = [...document.querySelectorAll('*')].filter((e) => e.clientHeight > 150 && e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)); for (const b of [document.scrollingElement, ...boxes]) if (b) b.scrollTop = b.scrollHeight })()`)
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0, end = Date.now() + GROWS_MS; i < 8 && Date.now() < end; i++) {
     await wait(500)
     await rest(s.tab)
     await readAll(s)
