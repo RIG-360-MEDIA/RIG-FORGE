@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { indian } from './amounts'
 import { exactLess, exactSum } from './exact'
 import { textFaults } from './file-check'
+import { familyOf } from './file-kinds'
 import { plainWords } from './quotes'
 import { figure, isTotalRow } from './table-check'
 import { columnAt, type Table } from './table-parts'
@@ -14,7 +15,7 @@ import { columnAt, type Table } from './table-parts'
 const file = z.string().min(1).max(200).describe('The file: f3, or its name')
 const line = z.string().trim().min(1).max(300)
 export const RIGHT_WHEN = z.discriminatedUnion('is', [
-  z.strictObject({ is: z.literal('there'), file }).describe('The file was made'),
+  z.strictObject({ is: z.literal('there'), file }).describe('The file was made in this job; one that was given, or a copy of it, does not count'),
   z.strictObject({ is: z.literal('headings'), file, all: z.array(line).min(1).max(40) }).describe('It has all these headings'),
   z.strictObject({ is: z.literal('has'), file, all: z.array(line).min(1).max(100) }).describe('All these words, names or figures stand in it'),
   z.strictObject({ is: z.literal('nothing-open'), file }).describe('No "TBD", no empty place to fill in, no broken figure'),
@@ -33,7 +34,7 @@ export function pointInWords(c: RightWhen): string {
     case 'pages': return `${c.file} has ${[c.least === null ? '' : `at least ${c.least}`, c.most === null ? '' : `at most ${c.most}`].filter(Boolean).join(' and ')} pages`
   }
 }
-export interface CheckedFile { id: string; name: string; type: string; text: string; tables: readonly Table[] }
+export interface CheckedFile { id: string; name: string; type: string; text: string; tables: readonly Table[]; /** Why it does not count as made. */ notMade?: string | undefined }
 
 const bare = (s: string): string => plainWords(s).replace(/^(?:\(?(?:[\divxlc]{1,4}|[a-z])[.):]|\d+(?:\.\d+)+)\s*/i, '').replace(/[:.]\s*$/, '')
 /** A PDF gives Hindi back in the order it is drawn. */
@@ -58,9 +59,9 @@ export function unmet(checks: readonly RightWhen[], files: readonly CheckedFile[
 function missing(c: RightWhen, f: CheckedFile): string[] {
   const lines = f.text.split('\n').map((l) => l.trim()).filter(Boolean)
   switch (c.is) {
-    case 'there': return []
+    case 'there': return f.notMade ? [f.notMade] : []
     case 'headings': {
-      const heads = f.type === 'docx' ? lines.filter((l) => /^#{1,6} /.test(l)).map((l) => l.replace(/^#+ /, '')) : f.type === 'xlsx' ? lines.flatMap((l) => /^\[sheet (.*)\]$/.exec(l)?.[1] ?? []) : lines
+      const heads = familyOf(f.type) === 'word' ? lines.filter((l) => /^#{1,6} /.test(l)).map((l) => l.replace(/^#+ /, '')) : familyOf(f.type) === 'sheet' ? lines.flatMap((l) => /^\[sheet (.*)\]$/.exec(l)?.[1] ?? []) : lines
       return c.all.filter((h) => !heads.some((l) => sameLine(l, h, f.type === 'pdf'))).map((h) => `the heading "${h}" is missing`)
     }
     case 'has': {

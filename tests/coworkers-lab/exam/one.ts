@@ -10,6 +10,7 @@ import { programVersion } from '../../../coworkers/worker/version'
 import { assemble, type Crew } from '../../../lib/coworkers/assemble'
 import { say } from '../../../lib/coworkers/chat'
 import type { CoworkerDb, Query } from '../../../lib/coworkers/db'
+import { boxOf } from '../../../lib/coworkers/file-kinds'
 import { download, jobFiles, upload, type FileType } from '../../../lib/coworkers/files'
 import type { ModelCaller } from '../../../lib/coworkers/model-door'
 import { Notes } from '../../../lib/coworkers/notes'
@@ -92,7 +93,7 @@ export const commandKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).pri
 export async function readBack(name: string, type: FileType, bytes: Buffer, office: Pick<Office, 'open'> = new Office(officeParts), restMs = 2_000): Promise<string> {
   let why = ''
   for (let i = 0; i < 4; i++) {
-    const r = await office.open({ do: 'read', type, bytes })
+    const r = await office.open({ do: 'read', type: boxOf(type), bytes })
     if (r.ok) return String(r.value.text ?? '')
     why = r.why
     await new Promise((x) => setTimeout(x, restMs))
