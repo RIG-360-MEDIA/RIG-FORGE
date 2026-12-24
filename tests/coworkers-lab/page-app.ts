@@ -27,7 +27,7 @@ import { LOOK_RULES } from '../../lib/coworkers/second-look'
 import { staffOf } from '../../lib/coworkers/staff'
 import { teamTool } from '../../lib/coworkers/team'
 import { issueTicket, type TicketClaims } from '../../lib/coworkers/ticket'
-import { defineAction, ToolRegistry, type ToolDef } from '../../lib/coworkers/tools'
+import { defineAction, ToolRegistry, type BeforeContext, type Noted, type ToolDef } from '../../lib/coworkers/tools'
 import { fileTools } from '../../lib/coworkers/tools-files'
 import { personTool } from '../../lib/coworkers/tools-person'
 import { Worker } from '../../lib/coworkers/worker'
@@ -53,6 +53,8 @@ export class PageApp {
   title = ''
   /** Pretend tools of one test file, set before `start`. */
   more: ToolDef[] = []
+  /** What is looked up before the card of an email. One test puts the real look here. */
+  beforeMail: ((a: { to: string[]; subject: string; text: string }, c: BeforeContext) => Promise<Noted>) | null = null
   /** What the mailbox says when it took an email. */
   proof: string | null = null
   /** The tasks as they stand, which the coworkers can change and take back. */
@@ -107,7 +109,7 @@ export class PageApp {
       } },
       { id: 'mail', name: 'Email', actions: {
         search: defineAction({ risk: 'R', describe: 'Search email.', args: z.strictObject({ words: z.string() }), summary: (a) => `Search your email: ${a.words}`, run: async () => ({ result: { messages: [] }, label: 'private', outsideText: true }) }),
-        send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], run: did('mail.send') }),
+        send: defineAction({ risk: 'S', describe: 'Send an email.', args: z.strictObject({ to: z.array(z.string().email()), cc: z.array(z.string().email()), subject: z.string(), text: z.string(), files: z.array(z.strictObject({ id: z.string(), name: z.string() })) }), summary: (a) => `Send an email to ${a.to.join(', ')}`, outsideFirm: () => true, outgoing: (a) => [{ kind: 'message', value: `${a.subject}\n${a.text}` }], before: async (a, c) => (await this.beforeMail?.(a, c)) ?? { notes: [] }, run: did('mail.send') }),
       } },
       { id: 'tasks', name: 'Tasks', actions: {
         status: defineAction({ risk: 'C', describe: 'Change a task.', args: z.strictObject({ task: z.string(), status: z.string() }), summary: (a) => `Mark "${a.task}" as ${a.status}`, changedSince: async (still, a) => (this.tasks[a.task] === still ? null : `it is "${this.tasks[a.task] ?? 'gone'}" now.`), run: async (a) => {

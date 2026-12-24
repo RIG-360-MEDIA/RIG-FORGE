@@ -8,6 +8,8 @@ import { after, afterEach, before, test } from 'node:test'
 import type { BrowserContext, Page } from '@playwright/test'
 import { z } from 'zod'
 
+import { beforeSending } from '../../lib/coworkers/before-mail'
+import type { GoogleDoor } from '../../lib/coworkers/google'
 import { defineAction } from '../../lib/coworkers/tools'
 import { Office } from '../../lib/coworkers/office'
 import { registerTools } from '../../lib/coworkers/tools-registers'
@@ -188,6 +190,28 @@ test('a coworker begins a list for a project and changes rows of it: the cards s
   await list.getByRole('cell', { name: '3,00,000' }).waitFor()
   await list.getByRole('cell', { name: '12-02-2027' }).waitFor()
   await list.getByRole('cell', { name: 'A-103' }).waitFor()
+  assert.deepEqual(app.problems, [])
+})
+
+test('a second email to the same person in one job: the card says loudly what already went out', { skip, timeout: 400_000 }, async () => {
+  // The real look before a card, with a mailbox that knows this address from before.
+  const google = { mail: { me: async () => 'asha@forge.test', sent: async () => ({ messages: [{ to: 'meera@build.example', cc: '' }] }) }, contacts: { search: async () => ({ contacts: [{ name: 'Meera', email: 'meera@build.example' }] }) } } as unknown as GoogleDoor
+  app.beforeMail = (a, c) => beforeSending(google, app.t.db, c, a, null)
+  const letter = (text: string) => ({ to: ['meera@build.example'], cc: [], subject: 'Slab thickness', text, files: [] })
+  app.play = ({ turn }) => (turn < 2 ? { use: [['mail.send', letter(turn === 0 ? 'Please send the slab thickness by Friday.' : 'Could you send us the thickness of the slab by Friday?')]] } : 'Both went out.')
+  const { page } = await come('asha')
+  await app.begin(page, 'Ask meera@build.example for the slab thickness', 'Email and calendar')
+  const card = page.getByRole('region', { name: 'Needs your OK' })
+  await card.getByText('Please send the slab thickness by Friday.').waitFor()
+  assert.equal(await card.getByText(/This is one more/).count(), 0)
+  await card.getByRole('button', { name: 'Send it' }).click()
+  await card.getByText('Could you send us the thickness of the slab by Friday?').waitFor()
+  await card.getByRole('alert', { name: 'Check this first' }).getByText(/^This job has already sent an email to meera@build\.example: "Slab thickness", .*This is one more\.$/).waitFor()
+  await app.shot(page, '108-one-more-email', { at: card })
+  await card.getByRole('button', { name: "Don't", exact: true }).click()
+  await page.getByLabel('Conversation').getByText('Both went out.').waitFor()
+  assert.equal(app.sent.length, 1)
+  app.beforeMail = null
   assert.deepEqual(app.problems, [])
 })
 
