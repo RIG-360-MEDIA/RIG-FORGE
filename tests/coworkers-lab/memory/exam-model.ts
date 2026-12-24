@@ -28,26 +28,29 @@ const work = systems.flatMap((system) => Array.from({ length: system === OURS ? 
   return part === 'trap' && (system !== OURS || !heldBy(part, x, t)) ? [] : [{ system, round, part, x, t }]
 }))).flat())
 
-const done = existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Sat) : []
-const model = ownModel('dgx')
-const on = await model.own.state()
-if (!on.on) { say(on.why); process.exit(3) }
-const [ask, row] = [direct(model), bareRow(model.settings)]
-const left = work.filter((w) => !done.some((d) => d.system === w.system && d.id === w.x.id && d.round === w.round))
-say(`${model.name}: ${left.length} of ${work.length} questions to ask, ${model.own.most} at once`)
-let failed = 0
-const lane = async (): Promise<void> => {
-  for (let w = left.shift(); w && failed < 5; w = left.shift()) {
-    const began = Date.now()
-    try {
-      const r = await ask(row, { messages: [{ role: 'system', content: readerWords(w.t.told) }, { role: 'user', content: w.t.question }], tools: [], maxOutput: 300, think: 'normal' } as Parameters<typeof ask>[1], AbortSignal.timeout(240_000))
-      const sat: Sat = { system: w.system, id: w.x.id, round: w.round, part: w.part, aside: w.x.aside, ok: w.part === 'trap' ? null : rightAnswer(w.part, w.x, r.text, false), handed: heldBy(w.part, w.x, w.t), answer: r.text, seconds: (Date.now() - began) / 1000 }
-      done.push(sat)
-      appendFileSync(out, `${JSON.stringify(sat)}\n`)
-      failed = 0
-    } catch (e) { failed += 1; say(`${w.x.id} got no answer: ${e instanceof Error ? e.message : 'unknown'}`) }
+async function sit(): Promise<number> {
+  const done = existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Sat) : []
+  const model = ownModel('dgx')
+  const on = await model.own.state()
+  if (!on.on) { say(on.why); return 3 }
+  const [ask, row] = [direct(model), bareRow(model.settings)]
+  const left = work.filter((w) => !done.some((d) => d.system === w.system && d.id === w.x.id && d.round === w.round))
+  say(`${model.name}: ${left.length} of ${work.length} questions to ask, ${model.own.most} at once`)
+  let failed = 0
+  const lane = async (): Promise<void> => {
+    for (let w = left.shift(); w && failed < 5; w = left.shift()) {
+      const began = Date.now()
+      try {
+        const r = await ask(row, { messages: [{ role: 'system', text: readerWords(w.t.told) }, { role: 'user', text: w.t.question }], tools: [], maxOutput: 300, think: 'normal' }, AbortSignal.timeout(240_000))
+        const sat: Sat = { system: w.system, id: w.x.id, round: w.round, part: w.part, aside: w.x.aside, ok: w.part === 'trap' ? null : rightAnswer(w.part, w.x, r.text, false), handed: heldBy(w.part, w.x, w.t), answer: r.text, seconds: (Date.now() - began) / 1000 }
+        done.push(sat)
+        appendFileSync(out, `${JSON.stringify(sat)}\n`)
+        failed = 0
+      } catch (e) { failed += 1; say(`${w.x.id} got no answer: ${e instanceof Error ? e.message : 'unknown'}`) }
+    }
   }
+  await Promise.all(Array.from({ length: model.own.most }, lane))
+  say(`${done.length} of ${work.length} answers`)
+  return done.length < work.length ? 3 : 0
 }
-await Promise.all(Array.from({ length: model.own.most }, lane))
-say(`${done.length} of ${work.length} answers`)
-process.exit(done.length < work.length ? 3 : 0)
+void sit().then((code) => process.exit(code), (e: unknown) => { say(e instanceof Error ? e.message : 'it stopped'); process.exit(2) })
