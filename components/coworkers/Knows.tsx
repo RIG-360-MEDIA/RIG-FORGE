@@ -7,6 +7,7 @@ import { visible } from '@/lib/coworkers/visible'
 
 import { api, type Note } from './api'
 import css from './coworkers.module.css'
+import { Letters, WeekCard } from './MemoryMore'
 
 type Scope = Note['scope']
 const TABS: Array<[Scope, string, string]> = [
@@ -20,7 +21,7 @@ const day = (d: string): string => new Date(d).toLocaleDateString('en-IN', { day
 export const Plain = ({ text }: { text: string }) => <>{visible(text).map((p, i) => (p.mark ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</>
 
 /** Everything coworkers remember or know that this person may see, with the way to change or delete it. */
-export default function Knows({ projects }: { projects: Array<{ id: string; name: string }> }) {
+export default function Knows({ projects, onJob }: { projects: Array<{ id: string; name: string }>; onJob: (id: string) => void }) {
   const [data, setData] = useState<Data | null>(null)
   const [tab, setTab] = useState<Scope>('me')
   const [edit, setEdit] = useState<{ topic: string; text: string; projectId: string; old: string | null } | null>(null)
@@ -48,6 +49,7 @@ export default function Knows({ projects }: { projects: Array<{ id: string; name
   return (
     <div className={cn('mx-auto w-full max-w-2xl px-4 pb-10 md:px-6', css.come)}>
       <h2 className="text-[1.6rem] font-medium tracking-tight">What they know</h2>
+      <WeekCard onChanged={() => void load().catch(() => {})} />
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Whose notes">
         {TABS.map(([id, name]) => {
           const asks = data?.notes.filter((n) => n.scope === id && n.status === 'proposed').length ?? 0
@@ -88,6 +90,7 @@ export default function Knows({ projects }: { projects: Array<{ id: string; name
         ))}
       </ul>
       {data && list.length === 0 && !edit && <p className="mt-4 text-[color:var(--soft)]">Nothing here yet.</p>}
+      {tab !== 'project' && data?.memoryOn && <Letters key={tab} firm={tab === 'firm'} isAdmin={data.isAdmin} onChanged={() => void load().catch(() => {})} onJob={onJob} />}
     </div>
   )
 }

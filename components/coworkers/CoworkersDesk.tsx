@@ -11,6 +11,7 @@ import css from './coworkers.module.css'
 import Face from './Face'
 import Knows from './Knows'
 import MateForm from './MateForm'
+import { WeekLine } from './MemoryMore'
 import Repeats from './Repeats'
 import SideBar, { isOpen, STATE, type View } from './SideBar'
 import Skills from './Skills'
@@ -113,7 +114,7 @@ export default function CoworkersDesk() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           {chosen && job && <Talk job={job} open={open} hasDevice={hasDevice} onChanged={() => void refresh()} onAddDevice={newDevice} onSaveSkill={() => void run(() => api(`jobs/${encodeURIComponent(job.id)}/say`, { text: 'Save how you did this as a skill I can use again.', files: [] }))} />}
           {chosen && !job && !error && <p className="p-6 text-center text-sm text-[color:var(--soft)]">Opening</p>}
-          {view === 'knows' && <Knows projects={choices?.projects ?? []} />}
+          {view === 'knows' && <Knows projects={choices?.projects ?? []} onJob={show} />}
           {view === 'skills' && <Skills onMake={(s) => void run(async () => { show((await api<{ id: string }>('jobs', { goal: `Make a skill from what I showed in ${s.place}.`, files: [], coworkerId: choices?.coworkers[0]?.id ?? '', modelId, shownId: s.id })).id) })} onUse={(s) => { show(null); if (s.coworker && choices?.coworkers.some((c) => c.id === s.coworker)) setMate(s.coworker); setSkill(s) }} />}
           {view === 'tools' && <Tools />}
           {view === 'mate' && <MateForm key={edit ?? 'new'} id={edit} onDone={(id) => { void loadChoices().then(() => { show(null); setMate(id ?? mate) }) }} />}
@@ -131,6 +132,7 @@ export default function CoworkersDesk() {
                   </ul>
                 </div>
               )}
+              <WeekLine onOpen={() => { show(null); setView('knows') }} />
               {choices?.models.length === 0 && <p className="text-center text-sm">No AI model is available yet. Ask your admin to turn one on.</p>}
             </div>
           )}
