@@ -13,6 +13,18 @@ const FROM = (t: To, own: boolean): string => ({
 const SAFE: ReadonlyArray<To['from']> = ['person', 'colleague', 'contacts']
 const OTHER_LETTERS = 'letters from another alphabet'
 
+const SHOW = 4
+/** Plain facts, such as the day in words. Only a long list folds; what is odd stands above and never does. */
+function Told({ lines }: { lines: readonly string[] }) {
+  const line = (t: string, i: number) => <li key={i} className="break-words"><Plain text={t} /></li>
+  return (
+    <div className="mt-2 text-[13px] text-[color:var(--soft)]">
+      <ul aria-label="Good to know" className="flex flex-col gap-0.5">{lines.slice(0, SHOW).map(line)}</ul>
+      {lines.length > SHOW && <details><summary className={css.text}>{lines.length - SHOW} more</summary><ul className="flex flex-col gap-0.5">{lines.slice(SHOW).map(line)}</ul></details>}
+    </div>
+  )
+}
+
 /** What a person should know before a yes. Loud only when something is odd; a plain first email gets one quiet line. */
 export default function Warnings({ card }: { card: Waiting }) {
   const f = card.facts
@@ -30,7 +42,9 @@ export default function Warnings({ card }: { card: Waiting }) {
     else if (t.isNew && !SAFE.includes(t.from)) loud.push(<>First time to <b className="font-semibold"><Plain text={t.address} /></b>. {FROM(t, own)}</>)
   }
   if (card.nowhere.length > 0) loud.push(<>Not found in anything read: <b className="font-semibold"><Plain text={card.nowhere.join(', ')} /></b>. Check {card.nowhere.length === 1 ? 'it' : 'them'}.</>)
+  for (const n of card.notes) if (n.kind === 'warn') loud.push(<Plain text={n.text} />)
   if (f?.secret) loud.push(<>This seems to hold a password, code, card or ID number.</>)
+  const told = card.notes.filter((n) => n.kind === 'info')
   const quiet = (f?.to ?? []).filter((t) => t.isNew && !t.like && SAFE.includes(t.from))
   return (
     <>
@@ -40,6 +54,7 @@ export default function Warnings({ card }: { card: Waiting }) {
         </ul>
       )}
       {quiet.length > 0 && <p className="mt-2 text-[13px] text-[color:var(--soft)]">{quiet.length === 1 ? <>First time to this address. {FROM(quiet[0]!, own)}</> : `First time to ${quiet.length} of these addresses.`}</p>}
+      {told.length > 0 && <Told lines={told.map((n) => n.text)} />}
     </>
   )
 }

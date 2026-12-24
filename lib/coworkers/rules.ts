@@ -9,17 +9,17 @@ import type { Approvals, StepUpAnswer } from './approvals'
 import { canonicalJson, sha256Hex } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import type { Person } from './passkeys'
-import { decide } from './policy'
 import { appendRecord } from './record'
+import { tryOnLast } from './rule-trial'
 import { isAdmin } from './staff'
 import { ACTIONS, actionName } from './visible'
 
 export interface RuleAsk { tool: string; action: string; /** Null: everyone. */ userId: string | null; seniorUserId: string }
 export interface RuleView { id: string; hash: string; what: string; person: string | null; senior: string; kind: 'senior' | 'allow'; until: Date | null }
 export type RuleFailure = 'not-allowed' | 'not-found' | 'check-failed' | 'content-changed' | 'already-there'
-export interface Tried { looked: number; asks: number; new: number; examples: Array<{ at: Date; who: string }>; shown: { id: string; hash: string } }
+/** `more`: times this senior would have been asked and was not. */
+export interface Tried { looked: number; more: number; examples: Array<{ at: Date; who: string }>; shown: { id: string; hash: string } }
 
-const LAST = 400
 const hash = (v: unknown): string => sha256Hex(canonicalJson(v))
 const newRule = (who: Person, r: RuleAsk): { id: string; hash: string } => ({ id: 'rule:new', hash: hash({ v: 1, org: who.orgId, by: who.userId, tool: r.tool, action: r.action, userId: r.userId, seniorUserId: r.seniorUserId }) })
 const known = (r: RuleAsk): boolean => Object.hasOwn(ACTIONS, `${r.tool}.${r.action}`)
@@ -30,17 +30,10 @@ export async function tryRule(db: CoworkerDb, who: Person, r: RuleAsk): Promise<
   return db.tx(async (q) => {
     if (!(await isAdmin(q, who))) return { ok: false as const, why: 'not-allowed' as const }
     if (!known(r) || !(await works(q, who.orgId, r.seniorUserId)) || (r.userId !== null && !(await works(q, who.orgId, r.userId)))) return { ok: false as const, why: 'not-found' as const }
-    const rows = await q<{ tool: string; action: string; risk: 'R' | 'D' | 'C' | 'S' | 'X'; status: string; reason: string | null; seniorUserId: string | null; createdAt: Date; userId: string; name: string | null }>(
-      `SELECT a."tool", a."action", a."risk", a."status", a."reason", a."seniorUserId", a."createdAt", j."userId", (SELECT u."name" FROM "User" u WHERE u."id" = j."userId" AND u."organizationId" = $1) AS "name"
-       FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."tool" NOT IN ('plan','results','team','person') ORDER BY a."createdAt" DESC, a."id" DESC LIMIT ${LAST}`, who.orgId)
-    const hit = rows.filter((a) => {
-      // Refused stays refused, whoever is asked. A senior is never asked about their own job.
-      if (a.status === 'refused' || a.tool !== r.tool || a.action !== r.action || (r.userId !== null && a.userId !== r.userId) || a.userId === r.seniorUserId) return false
-      const d = decide({ risk: a.risk, refusal: null, label: 'work', sawOutsideText: false, outsideFirm: false, unknownOutgoing: 0, unknownPlaces: 0, allowRule: a.reason === 'allow-rule', repeat: a.reason === 'repeat', seniorUserId: r.seniorUserId })
-      return d.kind === 'ask' && d.seniorUserId === r.seniorUserId
-    })
-    const fresh = hit.filter((a) => a.seniorUserId !== r.seniorUserId)
-    return { ok: true as const, tried: { looked: rows.length, asks: hit.length, new: fresh.length, examples: fresh.slice(0, 3).map((a) => ({ at: a.createdAt, who: a.name ?? 'Someone who left' })), shown: newRule(who, r) } }
+    // A senior is never asked about their own job.
+    const t = await tryOnLast(q, { orgId: who.orgId, userId: null }, (a) => (a.tool === r.tool && a.action === r.action && (r.userId === null || a.userId === r.userId) && a.userId !== r.seniorUserId ? { seniorUserId: r.seniorUserId } : null))
+    const names = new Map((await q<{ id: string; name: string }>(`SELECT "id","name" FROM "User" WHERE "organizationId" = $1 AND "id" = ANY($2::text[])`, who.orgId, t.examples.map((e) => e.userId))).map((u) => [u.id, u.name]))
+    return { ok: true as const, tried: { looked: t.looked, more: t.more, examples: t.examples.map((e) => ({ at: e.createdAt, who: names.get(e.userId) ?? 'Someone who left' })), shown: newRule(who, r) } }
   })
 }
 

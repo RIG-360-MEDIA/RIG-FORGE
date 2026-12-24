@@ -12,13 +12,13 @@ import { Waiting } from './FileCard'
 import Mic from './Mic'
 import ScreenPick, { takePicture } from './ScreenPick'
 
-interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; children?: ReactNode }
+interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[], justAsk: boolean) => Promise<boolean>; start?: { text: string } | null; /** Whose words, and in which talk: half-written ones are kept. */ me?: string | null; talk: string; /** Offers a question beside the job. */ canAsk?: boolean; /** False while something must be settled first, such as what it costs. */ hold?: boolean; children?: ReactNode | ((typed: { text: string; files: boolean }) => ReactNode) }
 interface Added { key: number; name: string; size: number; id: string | null; problem: string | null }
 const MAX_FILES = 10
 const TYPES = '.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.xml,.png,.jpg,.jpeg'
 
 /** One line that grows. Enter sends; Shift and Enter starts a new line. Words and files stay if sending fails. */
-export default function Composer({ label, hint, max, disabled = false, canHear = false, onSend, start = null, me = null, talk, canAsk = false, children }: ComposerProps) {
+export default function Composer({ label, hint, max, disabled = false, canHear = false, onSend, start = null, me = null, talk, canAsk = false, hold = false, children }: ComposerProps) {
   const [text, setWords] = useState('')
   const [asks, setAsks] = useState(false)
   const [files, setFiles] = useState<Added[]>([])
@@ -50,7 +50,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
   }, [text])
   const ready = files.filter((f) => f.id !== null)
   const loading = files.some((f) => f.id === null && f.problem === null)
-  const can = !busy && !disabled && !loading && (text.trim() !== '' || ready.length > 0)
+  const can = !busy && !disabled && !hold && !loading && (text.trim() !== '' || ready.length > 0)
   const add = async (list: readonly File[], forget = false) => {
     for (const f of list.slice(0, Math.max(0, MAX_FILES - files.length))) {
       const key = next.current++
@@ -83,7 +83,7 @@ export default function Composer({ label, hint, max, disabled = false, canHear =
         onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length > 0) { e.preventDefault(); void add(f) } }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
       {canAsk && <button type="button" className={css.toggle} aria-pressed={asks} aria-label="Just ask" title="Just ask: the job goes on and does not notice" disabled={files.length > 0} onClick={() => { setAsks(!asks); field.current?.focus() }}><MessageCircleQuestion size={16} aria-hidden="true" /><span className="hidden sm:inline">Just ask</span></button>}
-      {children}
+      {typeof children === 'function' ? children({ text, files: files.length > 0 }) : children}
       {canHear && <Mic onText={(t) => { const had = words.current; setText(`${had}${had && !/\s$/.test(had) ? ' ' : ''}${t}`.slice(0, max)); field.current?.focus() }} onProblem={setProblem} />}
       <button type="submit" className={css.send} disabled={!can} aria-label="Send message"><ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" /></button>
       {problem && <p role="alert" className="w-full pb-1 text-[13px] text-[color:var(--bad)]">{problem}</p>}

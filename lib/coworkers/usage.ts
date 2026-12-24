@@ -28,7 +28,7 @@ export async function usageOf(db: CoworkerDb, who: Person, now = new Date()): Pr
   const month = [who.orgId, from.toISOString()] as const
   return db.tx(async (q) => {
     const [sum] = await q<SumDb>(`SELECT ${SUMS} FROM (${CALLS}) c WHERE "userId" = $3`, ...month, who.userId)
-    const [jobs] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz AND "userId" = $3 AND "parentJobId" IS NULL`, ...month, who.userId)
+    const [jobs] = await q<{ n: bigint }>(`SELECT count(*) AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz AND "userId" = $3 AND "parentJobId" IS NULL AND "checkId" IS NULL`, ...month, who.userId)
     const models = await q<SumDb & { model: string | null; modelId: string; inside: boolean }>(`SELECT "modelId", max("model") AS "model", bool_or("inside") AS "inside", ${SUMS} FROM (${CALLS}) c WHERE "userId" = $3 GROUP BY "modelId" ORDER BY count(*) DESC`, ...month, who.userId)
     return {
       from, mine: used(sum, jobs?.n), marks: await countMarks(q, who.orgId, who.userId, from),
@@ -42,7 +42,7 @@ async function firmUse(q: Query, orgId: string, month: readonly [string, string]
   const people = await q<SumDb & { userId: string; name: string | null; jobs: bigint }>(
     `SELECT p."userId", (SELECT u."name" FROM "User" u WHERE u."id" = p."userId" AND u."organizationId" = $1) AS "name", COALESCE(j.n, 0) AS "jobs", COALESCE(s."calls", 0) AS "calls", COALESCE(s."tokensIn", 0) AS "tokensIn", COALESCE(s."tokensOut", 0) AS "tokensOut", COALESCE(s."micros", 0) AS "micros", COALESCE(s."unknown", 0) AS "unknown"
      FROM (SELECT "userId" FROM "CoworkerJob" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz UNION SELECT "userId" FROM "CoworkerModelCall" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz) p
-     LEFT JOIN (SELECT "userId", count(*) AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz AND "parentJobId" IS NULL GROUP BY 1) j USING ("userId")
+     LEFT JOIN (SELECT "userId", count(*) AS n FROM "CoworkerJob" WHERE "organizationId" = $1 AND "createdAt" >= $2::timestamptz AND "parentJobId" IS NULL AND "checkId" IS NULL GROUP BY 1) j USING ("userId")
      LEFT JOIN (SELECT "userId", ${SUMS} FROM (${CALLS}) c GROUP BY 1) s USING ("userId") ORDER BY COALESCE(s."calls", 0) DESC, p."userId" LIMIT 500`, ...month)
   const [limit] = await q<{ limitMicros: bigint }>(`SELECT "limitMicros" FROM "CoworkerBudget" WHERE "organizationId" = $1 AND "scope" = 'firm' AND "target" = '*'`, orgId)
   const each = people.map((p) => ({ ...used(p, p.jobs), name: p.name ?? 'Someone who left' }))

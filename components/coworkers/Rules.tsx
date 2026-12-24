@@ -19,7 +19,7 @@ function Before({ tried }: { tried: Sent<Tried> }) {
   if (tried.looked === 0) return <p>No coworker has done anything here yet, so there is nothing to compare with.</p>
   return (
     <>
-      <p>In the last {tried.looked === 1 ? 'action' : `${tried.looked} actions`} it would have asked <strong className="font-semibold">{tried.asks === 1 ? 'once' : `${tried.asks} times`}</strong>{tried.asks > 0 && tried.new < tried.asks && `, ${tried.new} of them new`}.</p>
+      <p>In the last {tried.looked === 1 ? 'action' : `${tried.looked} actions`} it would have asked <strong className="font-semibold">{tried.more === 1 ? 'once' : `${tried.more} times`}</strong> more.</p>
       {tried.examples.length > 0 && <p className="text-[13px] text-[color:var(--soft)]">For example: {tried.examples.map((e) => `${e.who}, ${when(e.at)}`).join('; ')}.</p>}
     </>
   )

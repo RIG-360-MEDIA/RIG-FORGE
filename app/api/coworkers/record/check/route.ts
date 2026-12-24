@@ -1,4 +1,4 @@
-import { chainOf } from '@/lib/coworkers/record-view'
+import { chainOf } from '@/lib/coworkers/job-report'
 import { isAdmin } from '@/lib/coworkers/staff'
 import { refused, route } from '@/lib/coworkers/web'
 

@@ -11,6 +11,7 @@ import type { CoworkerDb, Query } from './db'
 import { busyMs, kindOf, planOf, worthSeeing, type CardKind, type Still } from './desk-view'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
+import { computerOnCard } from './computers'
 import { editableIn } from './edit-card'
 import { limitsOf } from './limits'
 import { namesFor } from './mates'
@@ -63,6 +64,8 @@ export interface WaitingView {
   /** Details they changed already. */
   edited: string[]
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
+  /** The kind of tool, and on which of several computers it happens. */
+  tool: string; computer: string | null
   /** The change that this card takes back, in one line. Null for everything else. */
   undo: string | null
   /** The card puts back what was taken back before. Then `undo` is the first change. */
@@ -272,12 +275,12 @@ async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: 
   for (const a of rows) {
     const own = a.jobUserId !== who.userId ? [] : files ?? (await jobFiles(q, who.orgId, a.rootId))
     const [asker] = a.jobUserId === who.userId ? [] : await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, a.jobUserId)
-    out.push({ ...card(a, nameOf, who.userId), colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null, shows: kindOf(a) === 'question' ? await previews(q, who, a.args, own) : [] })
+    out.push({ ...card(a, nameOf, who.userId), computer: kindOf(a) === 'yes' ? await computerOnCard(q, who.orgId, a) : null, colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null, shows: kindOf(a) === 'question' ? await previews(q, who, a.args, own) : [] })
   }
   return out
 }
 
-const card = (a: WaitingDb, nameOf: NameOf, userId: string): Omit<WaitingView, 'facts' | 'colleague' | 'shows'> => ({
-  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.puttingBack ?? a.undoing ?? '' : null, putsBack: a.puttingBack !== null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
+const card = (a: WaitingDb, nameOf: NameOf, userId: string): Omit<WaitingView, 'facts' | 'colleague' | 'shows' | 'computer'> => ({
+  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.puttingBack ?? a.undoing ?? '' : null, putsBack: a.puttingBack !== null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, tool: a.tool, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
   details: a.args, mayEdit: a.jobUserId === userId && !a.undoes ? editableIn(a.tool, a.action, a.args) : [], edited: a.edited ?? [], needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })

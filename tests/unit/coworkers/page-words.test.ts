@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import { csvOf, sheetsOf } from '../../../lib/coworkers/file-view'
 import { busyMs } from '../../../lib/coworkers/desk-view'
 import { asksHowFar, howFar } from '../../../lib/coworkers/quick'
-import { outcomeOf, safeCell, whyOf } from '../../../lib/coworkers/record-view'
+import { outcomeOf, whyWords } from '../../../lib/coworkers/record-words'
+import { safeCell } from '../../../lib/coworkers/record-view'
 import { lastRun, nextTimes } from '../../../components/coworkers/lastRun'
 import { fewWords, type Mark, MOST_MARKS, MOST_NOTE, placeWords, roundOf } from '../../../components/coworkers/marks'
 import { MAX_MESSAGE } from '../../../lib/coworkers/chat'
@@ -109,10 +110,10 @@ test('a sheet becomes rows again, with empty cells in their place; a table with 
 })
 
 test('the record: what was refused or is not known is never called done, and a cell cannot start a formula', () => {
-  assert.deepEqual(['done', 'refused', 'rejected', 'failed', 'expired', 'cancelled', 'waiting', 'approved', 'running', 'unsure', 'something new'].map(outcomeOf), ['done', 'blocked', 'blocked', 'not-done', 'not-done', 'not-done', 'waiting', 'waiting', 'waiting', 'unsure', 'unknown'])
-  assert.equal(whyOf('refused', '<b>words from outside</b>'), 'Not allowed here.')
-  assert.equal(whyOf('failed', 'send'), 'It did not work.')
-  assert.equal(whyOf('rejected', 'rejected'), 'The person said no.')
+  assert.deepEqual(['done', 'refused', 'rejected', 'failed', 'expired', 'cancelled', 'waiting', 'approved', 'running', 'unsure', 'something new'].map(outcomeOf), ['done', 'blocked', 'blocked', 'not-done', 'not-done', 'not-done', 'open', 'open', 'open', 'unsure', 'unknown'])
+  assert.equal(whyWords('refused', '<b>words from outside</b>'), 'It is not allowed here.')
+  assert.equal(whyWords('failed', 'send'), 'It did not work.')
+  assert.equal(whyWords('rejected', 'rejected'), 'The person said no.')
   assert.deepEqual(['=1+1', '+91', '-5', '@x', ' =x', 'plain', 'a,b', 'say "x"'].map(safeCell), ["'=1+1", "'+91", "'-5", "'@x", "' =x", 'plain', '"a,b"', '"say ""x"""'])
 })
 

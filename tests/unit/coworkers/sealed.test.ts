@@ -114,6 +114,11 @@ test('giving a yes is not reachable from the engine side; the web app cannot run
   }
 })
 
+test('a card can make a task in Forge only when a person presses: one route, and nothing else, may use that file', () => {
+  assert.deepEqual(files.filter((f) => local(f).includes('offer-task.ts')), [])
+  assert.deepEqual(facts.get('offer-task.ts')!.values, ['./forge', './offer-take'])
+})
+
 test('this test would notice: planted ways round are found', () => {
   const planted: Array<[string, (k: Facts) => boolean]> = [
     [`import { exec } from 'node:child_process'`, (k) => k.values.includes('node:child_process')],

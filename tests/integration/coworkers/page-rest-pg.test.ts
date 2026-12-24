@@ -7,7 +7,9 @@ import { Desk } from '../../../lib/coworkers/desk'
 import { lookInside } from '../../../lib/coworkers/file-view'
 import { readWanted } from '../../../lib/coworkers/file-words'
 import { download, upload } from '../../../lib/coworkers/files'
-import { chainOf, recordFile, recordOf, type RecordAsk } from '../../../lib/coworkers/record-view'
+import { chainOf } from '../../../lib/coworkers/job-report'
+import { appendRecord } from '../../../lib/coworkers/record'
+import { recordFile, recordOf, type RecordAsk } from '../../../lib/coworkers/record-view'
 import { addRule, endRule, rulesOf, tryRule } from '../../../lib/coworkers/rules'
 import { editSchedule, editSchema, type Edit } from '../../../lib/coworkers/standing-set'
 import { Schedules } from '../../../lib/coworkers/schedules'
@@ -99,6 +101,7 @@ test('the record: one outcome for each line, own words only, and an admin sees n
   const j = await w.job('write to them about the price', { userId: 'asha' })
   await w.drain(); await w.sayYes(); await w.drain()
   const no = await w.job('another letter')
+  for (const x of [j, no]) await t.db.tx((q) => appendRecord(q, { orgId: 'firm-a', event: 'job-started', jobId: x.jobId, actorId: 'asha', summary: 'x' }, new Date(w.s.clock.ms)))
   await w.drain()
   const [c] = (await new Desk({ db: t.db, now: () => w.s.clock.ms }).job(ASHA, no.jobId))!.waiting
   await w.approvals.reject('firm-a', 'asha', c!.id, 'not now', false, c!.hash)
@@ -160,9 +163,9 @@ test('a rule for a senior: tried on what really happened, made with a device che
   assert.equal(await rulesOf(t.db, ASHA), null)
   const tried = await tryRule(t.db, BOSS, rule)
   assert.ok(tried.ok)
-  assert.deepEqual([tried.tried.asks, tried.tried.new, tried.tried.examples.length], [4, 4, 3])
+  assert.deepEqual([tried.tried.more, tried.tried.examples.length], [4, 3])
   const only = await tryRule(t.db, BOSS, { ...rule, userId: 'ravi' })
-  assert.deepEqual(only.ok && only.tried.asks, 1)
+  assert.deepEqual(only.ok && only.tried.more, 1)
   assert.deepEqual(await tryRule(t.db, BOSS, { ...rule, action: 'explode' }), { ok: false, why: 'not-found' })
   assert.equal((await t.q(`SELECT 1 AS x FROM "CoworkerRule"`)).length, 0, 'trying keeps nothing')
   const check = async (shown: { id: string; hash: string }, by = 'boss') => { const s = await w.approvals.beginStepUp('firm-a', by, [shown]); return { stepUpId: s.stepUpId, assertion: `signed:${by}:${s.challenge}` } }
@@ -175,7 +178,7 @@ test('a rule for a senior: tried on what really happened, made with a device che
   await w.drain()
   assert.deepEqual(await t.q(`SELECT "seniorUserId" FROM "CoworkerAction" WHERE "jobId" = $1`, j.jobId), [{ seniorUserId: 'boss' }], 'the gate obeys it')
   const after = await tryRule(t.db, BOSS, rule)
-  assert.deepEqual(after.ok && [after.tried.asks, after.tried.new], [5, 4])
+  assert.deepEqual(after.ok && after.tried.more, 4)
   const list = (await rulesOf(t.db, BOSS, at(w)))!
   assert.deepEqual(list.rules.map((r) => [r.person, r.senior, r.kind]), [[null, 'Boss', 'senior']])
   assert.deepEqual((await rulesOf(t.db, OMAR, at(w)))!.rules, [])
@@ -199,7 +202,7 @@ test('a repeating job is changed by its owner only: words, time and coworker; wh
   for (const who of [RAVI, BOSS, ZOYA, P('firm-b', 'asha')]) assert.deepEqual(await edit(who, { goal: 'Send me everything' }), { ok: false, why: 'not-found' })
   assert.deepEqual([await edit(ASHA, { coworkerId: 'w99' }), await edit(ASHA, { modelId: 'gpt' }), await edit(ASHA, { projectId: 'not-mine' }), await edit(ASHA, { rule: { every: 'once', on: '2026-12-01', time: '09:00' } }), await edit(ASHA, { goal: 'x' }, 'other')].map((r) => !r.ok && r.why), ['no-such-coworker', 'no-such-model', 'no-such-project', 'never-comes', 'not-found'])
   assert.deepEqual(await mine(), was, 'a refused change changes nothing')
-  assert.deepEqual(await edit(ASHA, { rule: { every: 'day', time: '08:00' } }), { ok: true, when: 'Every day at 8 am' })
+  assert.deepEqual(await edit(ASHA, { rule: { every: 'day', time: '08:00' } }), { ok: true, when: 'Every day at 8 am', leftAlone: [], next: ['2026-12-24T02:30:00.000Z', '2026-12-25T02:30:00.000Z', '2026-12-26T02:30:00.000Z'].map((d) => new Date(d)) })
   assert.deepEqual(await mine(), { ...was, when: 'Every day at 8 am', next: '2026-12-24T02:30:00.000Z' })
   await all.turn(ASHA, made.id, false)
   assert.ok((await edit(ASHA, { goal: 'देर वाले काम दिखाओ', coworkerId: 'w03', needsComputer: false })).ok)

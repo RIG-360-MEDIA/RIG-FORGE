@@ -135,6 +135,6 @@ export async function neverRead(q: Query, s: { id: string; organizationId: strin
 
 /** The page calls this when the person opens a job. */
 export async function markSeen(q: Query, who: Person, jobId: string, now: Date): Promise<void> {
-  await q(`UPDATE "CoworkerJob" SET "seenAt" = COALESCE("seenAt", $4::timestamptz) WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, jobId, now.toISOString())
+  await q(`UPDATE "CoworkerJob" SET "seenAt" = $4::timestamptz WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "seenAt" IS NULL`, who.orgId, who.userId, jobId, now.toISOString())
 }
 
