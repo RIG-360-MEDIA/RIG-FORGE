@@ -200,6 +200,21 @@ test('a key that was free on the card and is taken when the yes comes: nothing i
   assert.deepEqual(await rows(id), [['A-1', 'Plan', 1, 'closed']])
 })
 
+test('a change that comes after the last look before the yes is done is seen too, while the register is held', { skip }, async () => {
+  const id = await begin(ravi, 'Drawings', 'project')
+  await fill(ravi, id, [['A-1', 'Plan', 1]])
+  const j = await job(asha)
+  const c = await card(asha, j, 'putshared', put(id, [['A-1', 'Plan B', 1]], 'change'))
+  // The step itself, as it is called once that look has said "same".
+  const def = registerTools({ db: w.db, office: null as never, now: w.now })[0]!.actions.putshared!
+  const run = (x: Step) => def.run(x.args as never, { ...asha, projectId: null, coworkerId: 'w03', jobId: j, actionId: x.id, idempotencyKey: x.id, signal: new AbortController().signal })
+  await fill(ravi, id, [['A-1', 'Plan C', 1]], 'change')
+  await assert.rejects(run(c), /changed-since-yes/)
+  assert.deepEqual(await rows(id), [['A-1', 'Plan C', 1, 'open']])
+  await run(await card(asha, j, 'putshared', put(id, [['A-1', 'Plan B', 1]], 'change')))
+  assert.deepEqual(await rows(id), [['A-1', 'Plan B', 1, 'open']])
+})
+
 test('the card shows every row it changes, and beyond that how many more and where they stand', { skip }, async () => {
   const id = await begin(ravi, 'Drawings', 'project')
   const all = (name: string, count: number): Cell[][] => Array.from({ length: count }, (_, i) => [`A-${i}`, name, i])
