@@ -294,6 +294,7 @@ test('while the person drives: a file from their own computer goes into the box 
   assert.ok(await until(async () => ((await j.look(l)).got)?.length === 1, 10_000), 'the file is told to the person')
   await j.click(l, '#apart')
   assert.ok(await until(async () => ((await j.look(l)).got)?.length === 2, 10_000), 'also one in a window of its own')
+  assert.ok(await until(async () => (await j.look(l)).address === at('/upload'), 5_000), 'and the person is back on the page')
   await j.hands(l, { do: 'give' })
   const after = (await j.say('look')).result as unknown as { files: Array<{ name: string; size?: number }> }
   assert.equal(after.files.length, 2)

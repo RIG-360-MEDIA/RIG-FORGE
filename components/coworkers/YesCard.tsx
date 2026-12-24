@@ -13,7 +13,7 @@ import { LookLine, useLooks } from './Looks'
 import PressAt, { placeOf } from './PressAt'
 import { registerShown } from './registerCard'
 import { repeatShown } from './repeatCard'
-import { siteShown } from './siteCard'
+import { siteShown, stepsShown } from './siteCard'
 import Warnings from './Warnings'
 
 const VERB: Record<string, string> = { S: 'Send it', X: 'Delete it', C: 'Do it', D: 'Save it', R: 'Open it' }
@@ -115,7 +115,7 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
       <Warnings card={card} />
       {card.computer && <p className="mt-1 text-[13px] text-[color:var(--soft)]">On <Plain text={card.computer} /></p>}
       {place && <PressAt place={place} onSeen={setSeen} />}
-      <div className="mt-2.5" aria-label="What will be done"><Editing.Provider value={{ may: card.mayEdit, words: edit, begin: beginEdit, set: (k, v) => setEdit({ ...edit, [k]: v }) }}><Details value={(card.tool === 'site' && siteShown(card.details)) || (card.tool === 'schedules' && repeatShown(card.action, card.details)) || (card.tool === 'registers' && registerShown(card.action, card.details)) || card.details} /></Editing.Provider></div>
+      <div className="mt-2.5" aria-label="What will be done"><Editing.Provider value={{ may: card.mayEdit, words: edit, begin: beginEdit, set: (k, v) => setEdit({ ...edit, [k]: v }) }}><Details value={(card.tool === 'site' && siteShown(card.details)) || (card.tool === 'recipe' && stepsShown(card.details)) || (card.tool === 'schedules' && repeatShown(card.action, card.details)) || (card.tool === 'registers' && registerShown(card.action, card.details)) || card.details} /></Editing.Provider></div>
       {card.edited.length > 0 && !edit && <p className="mt-2 text-[13px] text-[color:var(--soft)]">{card.colleague === null ? 'You changed this.' : 'Changed by the person who asks.'}</p>}
       {files.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{files.map((f) => <FileCard key={f.id} file={f} onOpen={onFile} />)}</div>}
       {looks.filter((l) => files.some((f) => f.id === l.target)).map((l) => <LookLine key={l.id} look={l} />)}
@@ -132,7 +132,7 @@ export default function YesCard({ card, hasDevice, onDone, onAddDevice, onFile }
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {blocked
               ? <button type="button" className={cn(css.pill, css.solid)} onClick={onAddDevice} disabled={off}>Add this device</button>
-              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off || !seen}>{busy ? 'Checking' : card.putsBack ? 'Put it back' : undo ? 'Take it back' : VERB[card.risk] ?? 'Do it'}</button>}
+              : <button type="button" className={cn(css.pill, card.risk === 'X' ? css.danger : css.solid)} onClick={() => void act(() => sayYes(card))} disabled={off || !seen}>{busy ? 'Checking' : card.putsBack ? 'Put it back' : undo ? 'Take it back' : (['site', 'recipe'].includes(card.tool) && card.risk !== 'S' ? null : VERB[card.risk]) ?? 'Do it'}</button>}
             <button type="button" className={css.pill} onClick={() => refuse()} disabled={off}>{undo ? 'Leave it' : <>Don&apos;t</>}</button>
             {!undo && <button type="button" className={css.pill} onClick={() => setNo({ words: '', text: false })} disabled={off}>No, because…</button>}
             {!undo && <button type="button" className={cn(css.text, 'ml-1 text-sm')} onClick={() => void act(() => api('no', { id: card.id, hash: card.hash, did: true }))} disabled={off}>I did it myself</button>}
