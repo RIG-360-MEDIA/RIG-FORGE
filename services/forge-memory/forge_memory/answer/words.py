@@ -144,6 +144,16 @@ SAID = {
         "hi": "पन्ना {page} के नियम की सीमा पर ध्यान दें: “{words}”।",
         "hinglish": "Page {page} ke niyam ki limit par dhyan dein: “{words}”.",
     },
+    "special": {
+        "en": "The rule on page {page} is made for a special case: {words}. I did not find the general rule.",
+        "hi": "पन्ना {page} का नियम एक ख़ास मामले के लिए है: {words}। सामान्य नियम मुझे नहीं मिला।",
+        "hinglish": "Page {page} ka niyam ek khaas case ke liye hai: {words}. General niyam mujhe nahi mila.",
+    },
+    "special_too": {
+        "en": "The rule on page {page} is made for a special case: {words}.",
+        "hi": "पन्ना {page} का नियम एक ख़ास मामले के लिए है: {words}।",
+        "hinglish": "Page {page} ka niyam ek khaas case ke liye hai: {words}.",
+    },
     "draft": {
         "en": "There is also a draft that is not in use here: {paper}.",
         "hi": "एक मसौदा भी है, जिसका यहाँ उपयोग नहीं हुआ: {paper}।",

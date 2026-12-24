@@ -331,3 +331,33 @@ def test_a_limit_of_the_rule_that_the_answer_leaves_out_is_said(text, question, 
 def test_the_number_of_a_section_is_no_limit():
     words = "Action is taken under Section 6 of the Act by the authority"
     assert not reply(StandFinder([hit(body=f"7. {words}.")]), StandModel(says("The authority acts.", words))).warnings
+
+
+class Special(StandModel):
+    """The second look says of every point about a ramp that it is for disabled people only."""
+
+    def ask(self, system, question, form, *, longest=1500):
+        if "looks" not in form["properties"]:
+            return super().ask(system, question, form, longest=longest)
+        points = question.split("\nPoint: ")[1:]
+        return {"looks": [{"says": "", "only_for": "entrances for disabled people." if "1.35" in point else "", "holds": True} for point in points]}
+
+
+RAMP = says("At least 1.35 m wide.", "stairs near the entrance for the handicapped shall be 1.35 m wide")
+STAIR = says("At least 1 m wide.", "The minimum width of a staircase shall be 1 m")
+NOTHING = {"verdict": "not_there", "detail": "", "parts": []}
+
+
+def test_the_general_rule_comes_before_one_for_a_special_case():
+    ramp, stair = hit(1, "The stairs near the entrance for the handicapped shall be 1.35 m wide."), hit(2, "The minimum width of a staircase shall be 1 m.")
+    got = reply(StandFinder([ramp, stair]), Special(RAMP, STAIR), "How wide is a staircase in a house?")
+    assert [part.text for part in got.parts] == ["At least 1 m wide.", "At least 1.35 m wide."]
+    assert any(line.endswith("special case: entrances for disabled people.") for line in got.warnings), "it stays, named as what it is"
+    got = reply(StandFinder([ramp], [ramp, stair]), Special(RAMP, STAIR), "How wide is a staircase in a house?")
+    assert got.parts[0].text == "At least 1 m wide.", "also when it stands further down in the search"
+
+
+def test_a_rule_for_a_special_case_alone_is_told_as_what_it_is():
+    ramp = hit(1, "The stairs near the entrance for the handicapped shall be 1.35 m wide.")
+    got = reply(StandFinder([ramp, hit(3, "Doors open outwards.")]), Special(RAMP, NOTHING), "How wide is a staircase in a house?")
+    assert got.status == "answered" and any("special case: entrances for disabled people. I did not find" in line for line in got.warnings)

@@ -41,6 +41,7 @@ class Part:
     unclear: bool = False
     based_on: tuple[Hit, ...] = ()  # for a sum: the pages its figures come from
     shown: str = ""  # the whole sentence or row of the page that holds the words
+    only_for: str = ""  # the special case that the rule is made for, when the question did not ask about it
 
 
 def _plain(text: str) -> str:

@@ -118,7 +118,8 @@ ANSWER = (
     "width, height or use) AND the sources give different answers for it: then detail names what is missing, and parts lists the different cases. "
     "It is 'depends' too when the figures differ for named classes (Residential A and B, Type I and II) and no source says which class this building is: never pick one. "
     "'not_there' if the sources do not answer it; then parts is empty, and detail says in a few words what the nearest source rules instead. A source about a similar thing is not an answer. But a source that rules this very thing "
-    "in another way than the question takes for granted (once for three years instead of every year, for a floor instead of the building, under another name) is the answer: give it, and say in text how it counts.\n"
+    "in another way than the question takes for granted (once for three years instead of every year, for a floor instead of the building, under another name) is the answer: give it, and say in text how it counts. So is a rule that frees such a building from it: say that "
+    "nothing is demanded, and up to which size and height that counts.\n"
     "parts: one short point each. words: first copy the exact words from the source that prove it, for a table the one whole row; "
     "when the rule is a sentence with a list under it, copy the sentence, then ... and then the line of the list. text: then the point in simple words for the "
     "architect, in the language asked for, never a word about sources or their numbers. Every figure in text must stand in words; write figures with digits, as the source does. Take the row and column that fit the question. If a source "
@@ -264,7 +265,7 @@ class Answerer:
             if not parts and found.hits and ask and not once:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits) or (verdict, parts, detail, used)
             if ask and not once:
-                verdict, parts, detail, used = self._with_meanings(asked, ask, language, (verdict, parts, detail, used))
+                verdict, parts, detail, used = self._with_meanings(asked, ask, language, self._general_first(asked, ask, language, (verdict, parts, detail, used)))
         except NoAnswer:
             return Reply("no_model", language, say("no_model", language), warnings=warnings, note=_note(place, files, language),
                          closest=[*found.hits[:4], *files[:4]], seconds=seconds, place=place), []
@@ -286,6 +287,21 @@ class Answerer:
         known = {hit.piece for hit in seen}
         wider = [hit for hit in self._rules(asked.seal, replace(ask, how_many=MORE), asked.village)[1].hits if hit.piece not in known]
         return self._read(ask.question, asked.said, language or asked.language, wider[:FIRST + 2], ask.also, closer=False) if wider else None
+
+    def _general_first(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
+        """Everything that was found is made for a special case (disabled people, special projects): the general rule is looked for once more, further down.
+        The special one stays, behind it and named as what it is: the second look can be wrong about what was asked."""
+        verdict, parts, detail, used = read
+        if not parts or not all(part.only_for for part in parts):
+            return read
+        special = {part.source.piece for part in parts}
+        rest = [hit for hit in used if hit.piece not in special and hit.origin == "law"]
+        for look in (lambda: self._read(ask.question, asked.said, language, rest, ask.also), lambda: self._wider(asked, ask, used, language)):
+            again = look() or ("not_there", [], "", [])
+            general = [part for part in again[1] if not part.only_for]
+            if general:
+                return again[0], [*general, *parts], again[2], [*used, *(hit for hit in again[3] if hit not in used)]
+        return read
 
     def _with_meanings(self, asked: _Asked, ask: Ask, language: str, read: _Read) -> _Read:
         """The figures hang on a named class (Residential A or B): the papers say somewhere else what falls into it, so that is read together with them."""
@@ -319,7 +335,7 @@ class Answerer:
             noted = detail
             if not parts:
                 verdict, parts, detail, used = self._wider(asked, ask, found.hits, "en") or (verdict, parts, detail, used)
-            verdict, parts, detail, used = self._with_meanings(asked, ask, "en", (verdict, parts, detail, used))
+            verdict, parts, detail, used = self._with_meanings(asked, ask, "en", self._general_first(asked, ask, "en", (verdict, parts, detail, used)))
             return Looked(parts, detail if verdict == "depends" else "", used if parts else found.hits, "" if parts else noted or detail)
         return look
 
@@ -503,6 +519,8 @@ class Answerer:
         by_piece, used = {hit.piece: hit for hit in hits}, {page.piece for page in pages}
         lines = [say("unclear", language, page=part.source.page) for part in parts if part.unclear]
         told = " ".join([asked, *(part.text for part in parts)])
+        alone = all(part.only_for for part in parts if part.source.origin == "law")
+        lines += [say("special" if alone else "special_too", language, page=part.source.page, words=part.only_for.rstrip(". ")) for part in parts if part.only_for]
         lines += [say("limit", language, page=part.source.page, words=limit) for part in parts for limit in limits_left_out(part, told)]
         lines += [say("misprint", language, page=part.source.page) for part in parts if misprinted(part.text, part.words, part.source)]
         for page in pages:

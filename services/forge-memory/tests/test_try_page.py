@@ -14,7 +14,7 @@ from forge_memory.door.sign import Gate  # noqa: E402
 from forge_memory.door.try_page import Caller, create_page  # noqa: E402
 
 
-def page_with(answers):
+def page_with(answers, **more):
     seen, gate = [], Gate(lambda firm: "k" * 40 if firm == "alpha" else None)
 
     def door(request: httpx.Request) -> httpx.Response:
@@ -23,7 +23,7 @@ def page_with(answers):
         return answers[request.url.path]
 
     client = httpx.Client(base_url="http://door", transport=httpx.MockTransport(door))
-    return TestClient(create_page(Caller("http://door", "alpha", "k" * 40, "tryout", client))), seen
+    return TestClient(create_page(Caller("http://door", "alpha", "k" * 40, "tryout", client), **more)), seen
 
 
 def test_a_question_goes_through_the_signed_door_and_comes_back():
@@ -47,7 +47,20 @@ def test_the_page_holds_no_key():
     assert "k" * 40 not in page.get("/").text and "x-forge" not in page.get("/").text
 
 
-def test_a_file_that_stays_on_the_office_drive_is_not_shown_as_a_picture():
+def test_an_office_file_shows_where_it_lies():
     page, _ = page_with({"/v1/page": httpx.Response(200, json={"file": {"server": "DRIVE1", "path": "/Work/a b.pdf", "page": 1}})})
-    got = page.get("/page/office/7/1")
-    assert got.status_code == 404 and "a b.pdf" not in got.text
+    assert page.get("/page/office/7/1").json()["file"]["path"] == "/Work/a b.pdf"
+
+
+def test_with_office_files_it_opens_only_with_the_entry_key():
+    entry = "e" * 32
+    page, seen = page_with({"/v1/start": httpx.Response(202, json={"ticket": "t" * 24})}, groups=["staff"], entry=entry)
+    for path in ("/", "/?key=wrong", "/look/abc", "/page/office/7/1"):
+        assert page.get(path).status_code == 403
+    assert page.post("/ask", json={"question": "x"}).status_code == 403 and not seen
+    first = page.get(f"/?key={entry}", follow_redirects=False)
+    assert first.status_code == 303 and first.headers["location"] == "/" and "HttpOnly" in first.headers["set-cookie"]
+    assert page.get("/").status_code == 200 and page.post("/ask", json={"question": "x"}).status_code == 200
+    assert seen[0][1]["readers"] == [{"user": "tryout", "groups": ["staff"]}]
+    with pytest.raises(ValueError):
+        page_with({}, groups=["staff"])
