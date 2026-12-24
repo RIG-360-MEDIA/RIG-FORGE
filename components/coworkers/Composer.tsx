@@ -14,7 +14,7 @@ import ScreenPick, { takePicture } from './ScreenPick'
 interface ComposerProps { label: string; hint: string; max: number; disabled?: boolean; canHear?: boolean; onSend: (text: string, files: string[]) => Promise<boolean>; start?: { text: string } | null; children?: ReactNode }
 interface Added { key: number; name: string; size: number; id: string | null; problem: string | null }
 const MAX_FILES = 10
-const TYPES = '.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.xml,.png,.jpg,.jpeg'
+const TYPES = '.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.docm,.xlsm,.pptm,.xlsb,.odt,.ods,.odp,.zip,.txt,.csv,.md,.json,.xml,.png,.jpg,.jpeg'
 
 /** One line that grows. Enter sends; Shift and Enter starts a new line. Words and files stay if sending fails. */
 export default function Composer({ label, hint, max, disabled = false, canHear = false, onSend, start = null, children }: ComposerProps) {

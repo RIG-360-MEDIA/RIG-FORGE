@@ -17,3 +17,12 @@ export function exactSum(all: readonly number[]): number {
 }
 export const exactTimes = (a: number, b: number): number => { const [x, y] = [exact(a), exact(b)]; return back({ n: x.n * y.n, d: x.d + y.d }) }
 export const exactLess = (a: number, b: number): number => exactSum([a, -b])
+/** Half a paisa goes up, also where the computer number is a hair below it. */
+export function rounded(x: number, places: number): number {
+  // So large that there is nothing behind the point.
+  if (Math.abs(x) >= 1e15) return x
+  const [n, e = '0'] = String(Math.abs(x)).split('e') as [string, string?]
+  const up = Math.round(Number(`${n}e${Number(e) + places}`))
+  const r = Number(`${up}e-${places}`)
+  return x < 0 && r !== 0 ? -r : r
+}

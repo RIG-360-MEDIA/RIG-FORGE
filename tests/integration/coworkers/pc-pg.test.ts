@@ -9,6 +9,7 @@ import { say } from '../../../lib/coworkers/chat'
 import { chooseComputer, howFar, jobComputers } from '../../../lib/coworkers/computers'
 import { Desk } from '../../../lib/coworkers/desk'
 import { keep } from '../../../lib/coworkers/files'
+import { openedHere } from '../../../lib/coworkers/pc-over'
 import { computerTools } from '../../../lib/coworkers/tools-computers'
 import { folderLook, pcTools } from '../../../lib/coworkers/tools-pc'
 import { undoTools } from '../../../lib/coworkers/tools-undo'
@@ -43,6 +44,8 @@ async function world(script: Script, pcs: ReadonlyArray<{ name: string; kind?: '
   const fail = async (id: string) => (await t.q<Row>(`SELECT * FROM "CoworkerAction" WHERE "undoes" = $1`, id))[0]!
   return { w, link: l.link, sender: l.sender, pc: all[0]!, pcs: all, rows, through, round, undo, fail }
 }
+/** This job had the file open before: only then may it be written over. */
+const opened = (jobId: string, file: string) => t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","createdAt") VALUES ($1,'firm-a',$2,'before','pc','get','R',$3::jsonb,repeat('0',64),'Bring in','done',now())`, randomUUID(), jobId, JSON.stringify({ path: file }))
 /** The script: these calls one after the other, then the last words. */
 const steps = (calls: () => Array<[string, unknown]>, end = 'Ready.'): Script => (h) => { const c = calls()[h.turn - 1]; return c ? [c] : end }
 const W = (n: string): string => `C:\\Work\\${n}`
@@ -67,6 +70,7 @@ test('each kind of change is taken back with one press, and the PC is just as it
     assert.ok(k.ok)
     file = k.file.id
     calls.now = [`pc.${action}`, args()]
+    if (action === 'replace') await opened(jobId, W('bill.txt'))
     await through()
     const [done] = await rows(jobId)
     assert.equal(done!.status, 'done', `${action}: ${done!.reason}`)
@@ -100,6 +104,7 @@ test('a file somebody changed since is never touched by an undo', { skip }, asyn
     assert.ok(k.ok)
     file = k.file.id
     now = [`pc.${action}`, args()]
+    if (action === 'replace') await opened(jobId, W('b.txt'))
     await through()
     const [done] = await rows(jobId)
     pc.put(touched, 'the person worked on this')
@@ -202,6 +207,7 @@ test('"put everything back": one look, one yes; what the person changed stays an
   const was = pc.all()
   const { jobId } = await w.job()
   j = jobId
+  await opened(jobId, W('bill.txt'))
   const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
   assert.ok(k.ok)
   file = k.file.id
@@ -257,6 +263,7 @@ test('writing over a file whose answer got lost: Forge looks, and says yes only 
   const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
   assert.ok(k.ok)
   args = { file: k.file.id, name: 'bill.txt', path: W('bill.txt'), seen: pc.seen(W('bill.txt')) }
+  await opened(jobId, W('bill.txt'))
   await w.drain(); await w.sayYes()
   assert.match(pc.files.get(W('bill.txt'))!.data, /new bill/)
   assert.deepEqual([(await rows(jobId))[0]!.status, (await rows(jobId))[0]!.reason], ['done', 'looked-again'])
@@ -504,6 +511,7 @@ test('an older helper: what it knows works as before, what is new is refused wit
   const { jobId } = await w.job()
   const k = await keep(t.db, { ...asha, jobId, actionId: randomUUID() }, 'coworker', 'bill.txt', Buffer.from('new bill'))
   assert.ok(k.ok)
+  await opened(jobId, W('bill.txt'))
   args = [['pc.save', { file: k.file.id, name: 'bill.txt', path: W('n.txt') }], ['pc.replace', { file: k.file.id, name: 'bill.txt', path: W('bill.txt'), seen: pc.seen(W('bill.txt')) }], ['undo.list', { path: null }]]
   await through()
   const r = await rows(jobId)
@@ -512,4 +520,34 @@ test('an older helper: what it knows works as before, what is new is refused wit
   assert.equal(r[2]!.reason, 'helper-too-old: on "Office PC"')
   assert.equal(pc.files.get(W('bill.txt'))!.data, 'old')
   assert.deepEqual((await link.computers(asha)).map((c) => c.old), [true])
+})
+
+test('a file this job never had open is not written over; the card names what is different in the new one', { skip }, async () => {
+  let call: [string, unknown] = ['', {}]
+  const { w, pc, rows } = await world((h) => (h.turn === 1 ? [call] : 'Ready.'))
+  pc.put(W('Rates.txt'), 'steel 78')
+  const start = async (look: boolean): Promise<string> => {
+    const { jobId } = await w.job()
+    const actionId = randomUUID()
+    const k = await keep(t.db, { ...asha, jobId, actionId }, 'coworker', 'Rates.txt', Buffer.from('steel 82'))
+    assert.ok(k.ok)
+    await t.q(`INSERT INTO "CoworkerAction" ("id","organizationId","jobId","requestKey","tool","action","risk","args","hash","summary","status","result","createdAt") VALUES ($1,'firm-a',$2,'made','docs','change','D','{}'::jsonb,repeat('0',64),'Change','done',$3::jsonb,now())`, actionId, jobId, JSON.stringify({ changed: [{ place: 'Rates!B2', was: '78', now: '82' }, { place: 'Rates, new row 9', was: '', now: 'Plaster | 310' }], changedInAll: 14 }))
+    if (look) await opened(jobId, 'c:\\work\\RATES.txt')
+    call = ['pc.replace', { file: k.file.id, name: 'Rates.txt', path: W('Rates.txt'), seen: pc.seen(W('Rates.txt')) }]
+    await w.drain()
+    return jobId
+  }
+  const [blind] = await rows(await start(false))
+  assert.equal(blind!.status, 'failed')
+  assert.match(blind!.reason ?? '', /never-opened-here/)
+  assert.deepEqual([(await w.waiting()).length, pc.files.get(W('Rates.txt'))!.data], [0, 'steel 78'], 'without a look at the old file there is not even a card')
+
+  const jobId = await start(true)
+  assert.equal(await t.db.tx((q) => openedHere(q, 'firm-b', jobId, W('Rates.txt'))), false)
+  const said = JSON.stringify((await w.waiting())[0])
+  for (const line of ['Rates!B2: 78 becomes 82', 'Rates, new row 9: new: Plaster | 310', 'and 12 more places']) assert.ok(said.includes(line), said)
+  await w.sayYes()
+  await w.drain()
+  assert.equal(pc.files.get(W('Rates.txt'))!.data, 'steel 82')
+  assert.deepEqual(w.faults, [])
 })

@@ -35,8 +35,8 @@ before(async () => {
 after(async () => { if (!skip) await t.close() })
 
 test('all ready skills are real: their coworker exists and can reach every tool the steps need, itself or by asking', () => {
-  assert.equal(BUILT_IN.length, 21)
-  assert.equal(new Set(BUILT_IN.map((s) => s.id)).size, 21)
+  assert.equal(BUILT_IN.length, 24)
+  assert.equal(new Set(BUILT_IN.map((s) => s.id)).size, 24)
   for (const s of BUILT_IN) {
     const c = findCoworker(s.coworker)
     assert.ok(c, `${s.id}: ${s.coworker}`)

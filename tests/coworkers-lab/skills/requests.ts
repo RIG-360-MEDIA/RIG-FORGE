@@ -90,6 +90,18 @@ const fits: Record<string, { seen: string[]; held: string[] }> = {
     seen: ['Check this drawing list against our office standard', 'यह फाइल हमारे ऑफिस के मानक के हिसाब से है या नहीं, जाँचो', 'is document ko hamare office standard se check karo'],
     held: ['Does this specification keep to our CAD standard? Tell me rule by rule', 'हमारे अपने नियमों के अनुसार यह रिपोर्ट सही है क्या, पेज के साथ बताओ', 'dekho ye file hamare standard ke hisab se bani hai ya nahi'],
   },
+  k22: {
+    seen: ["Fill in the client's Word tender form with our details", 'इस टेंडर फॉर्म में हमारी जानकारी भर दो', 'client ne word ka form bheja hai, bhar do'],
+    held: ['Please complete the bid form they attached', 'संलग्न निविदा प्रपत्र भरना है', 'ye tender form bharke do hamari company ke naam se'],
+  },
+  k23: {
+    seen: ['Update our priced BOQ and keep the format', 'हमारे बीओक्यू में नए रेट डालो, फॉर्मेट वही रहे', 'boq me do item add karo, format same rakhna'],
+    held: ['Change the steel rate in this Excel sheet, everything else must stay as it is', 'एक्सेल शीट में रेट अपडेट कर दो', 'isi file me rate badal do baaki sab same rahe'],
+  },
+  k24: {
+    seen: ['The client sent the contract back with tracked changes, go through them', 'वर्ड फाइल में की गई टिप्पणियों का जवाब दो', 'contract ke tracked changes accept karo, sirf dusra wala nahi'],
+    held: ['Go through the comments in this Word file and reply to them', 'अनुबंध में किए गए बदलाव स्वीकार करो', 'word file me jo comments aaye hai unka jawab do'],
+  },
 }
 
 /** No ready skill fits. Many of them share a word with one: a letter, a drawing, a meeting. */

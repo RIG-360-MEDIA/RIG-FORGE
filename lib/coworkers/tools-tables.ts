@@ -6,12 +6,15 @@ import { z } from 'zod'
 
 import type { CoworkerDb } from './db'
 import { checkBook } from './file-check'
+import { boxOf, familyOf } from './file-kinds'
 import { openFile, shortName } from './files'
-import { all, list, maybe, N, T, YES } from './gives'
+import { all, ANY, list, maybe, N, T, YES } from './gives'
 import { noHidden } from './letters'
 import { giveMade, MADE } from './made-files'
 import type { Office } from './office'
 import { bookOf, LAKH, styleKey } from './table-book'
+import { plainWords } from './quotes'
+import { joined, withColumn } from './table-join'
 import { shaped, worked, type RawTable, type Table, type Value } from './table-parts'
 import { keepTables, openTable, type StoredTable } from './table-store'
 import { addUp, col, compared, looked, matching, NoColumn, sorted, stacked } from './table-work'
@@ -59,7 +62,7 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
   const out = (result: unknown): ToolOutcome => ({ result, label: 'private', outsideText: true })
 
   return [{
-    id: 'tables', name: 'Work on tables', about: 'price lists and bills of quantities of any size: add up, compare, check, write to Excel',
+    id: 'tables', name: 'Work on tables', about: 'price lists and bills of quantities of any size: add up, average, compare, join two, work out a column, check, write to Excel',
     actions: {
       open: defineAction({
         returns: OPENED,
@@ -68,8 +71,9 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
         run: async (a, ctx) => {
           const f = await cfg.db.tx((q) => openFile(q, ctx.orgId, ctx.jobId, a.file))
           if (!f) throw new NotDoneError('no-such-file')
-          if (f.type === 'png' || f.type === 'jpg') throw new NotDoneError('a-picture-has-no-tables')
-          const type = ['pdf', 'docx', 'xlsx', 'pptx'].includes(f.type) ? (f.type as 'pdf') : 'txt'
+          if (familyOf(f.type) === 'picture') throw new NotDoneError('a-picture-has-no-tables')
+          if (f.type === 'zip') throw new NotDoneError('a-zip-file: take its files out with files.unpack first')
+          const type = boxOf(f.type)
           const r = await cfg.office.open({ do: 'tables', type, bytes: f.bytes }, ctx.signal)
           if (!r.ok) throw new NotDoneError(r.why)
           const raw = (r.value.tables as RawTable[]).map((t) => ({ ...t, rows: t.rows.map((x) => x.map((c) => (typeof c === 'string' ? noHidden(c) : c))) }))
@@ -80,7 +84,7 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
           const notes = (t: Table): string[] => [...t.notes, ...(hidden.has(t.name) ? ['This sheet is hidden in the file.'] : []), ...(type === 'pdf' ? ['Taken from a PDF by where the words stand: compare the first rows and the total with the page before you use it.'] : [])]
           const kept = await keep(ctx, found.slice(0, MOST_FROM_ONE_FILE).map((t) => ({ ...t, notes: notes(t), file: shortName(f) })))
           // A sheet is nothing but its tables. In a letter or a tender, the words around them are still unread.
-          const whole = f.type === 'xlsx' || f.type === 'csv'
+          const whole = familyOf(f.type) === 'sheet' || f.type === 'csv'
           return { ...out(kept.map(about)), cover: whole && a.only === null && found.length <= MOST_FROM_ONE_FILE ? { opened: [{ id: shortName(f), name: f.name }] } : { used: [shortName(f)] } }
         },
       }),
@@ -104,8 +108,8 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
         }),
       }),
       sum: defineAction({
-        returns: all({ rows: N, sums: list({ column: T, sum: N, shown: T, counted: N, notFigures: z.array(z.unknown()) }), totalRowsLeftOut: z.array(N) }),
-        risk: 'R', describe: 'Add up columns of a table, exactly, over all rows that fit. `by`: also for each value of a column, such as each supplier. Total rows of the file are left out by itself.',
+        returns: all({ rows: N, sums: list({ column: T, sum: N, shown: T, counted: N, average: maybe(N), least: ANY, most: ANY, notFigures: z.array(ANY) }), totalRowsLeftOut: z.array(N) }),
+        risk: 'R', describe: 'Add up columns of a table, exactly, over all rows that fit; also their average, smallest and largest figure. `by`: also for each value of a column, such as each supplier. Total rows of the file are left out by itself.',
         args: z.strictObject({ table: id, columns: z.array(column).min(1).max(6), where, by: column.nullable() }), summary: (a) => `Add up ${a.columns.join(', ')}`,
         run: (a, ctx) => named(async () => {
           const r = addUp(await get(ctx, a.table), a.columns, a.where, a.by)
@@ -143,6 +147,41 @@ export function tableTools(cfg: TableToolsConfig): ToolDef[] {
           for (const x of a.tables) parts.push({ table: await get(ctx, x.table), as: x.as })
           return out((await keep(ctx, [{ ...stacked(parts, a.columns), file: '' }])).map(about))
         },
+      }),
+      join: defineAction({
+        returns: all({ table: T, columns: z.array(T), rows: N, matched: N, leftAlone: list({ row: N, key: T }), rightAlone: list({ row: N, key: T }), manyRight: z.array(ANY) }),
+        risk: 'D', describe: 'Put two tables side by side by a column that names the row, such as our rates next to their bill by item code. It makes a new table and lists every row without a partner, or with several that differ.',
+        args: z.strictObject({
+          left: id, right: id, on: z.array(z.strictObject({ left: column, right: column })).min(1).max(3).describe('The columns that name a row in both, such as Item no'),
+          bring: z.array(column).max(20).describe('Which columns of the right table to add. Empty for all'), only_matched: z.boolean().describe('true: rows of the left without a partner are dropped'),
+        }),
+        summary: () => 'Put two tables side by side',
+        run: (a, ctx) => named(async () => {
+          const j = joined(await get(ctx, a.left), await get(ctx, a.right), a.on, a.bring, a.only_matched)
+          if (j.matched === 0 && j.manyRight.length === 0) throw new NotDoneError(`no-row-has-a-partner: left has ${j.leftAlone.slice(0, 3).map((x) => `"${x.key}"`).join(', ')}; right has ${j.rightAlone.slice(0, 3).map((x) => `"${x.key}"`).join(', ')}`)
+          const [kept] = await keep(ctx, [{ ...j.table, file: '' }])
+          return out({
+            ...about(kept!), matched: j.matched, leftAlone: j.leftAlone.slice(0, MOST_ROWS), rightAlone: j.rightAlone.slice(0, MOST_ROWS), manyRight: j.manyRight.slice(0, 10).map((m) => ({ ...m, rows: m.rows.slice(0, 10) })), usedTwice: j.usedTwice.slice(0, 10),
+            counts: { leftAlone: j.leftAlone.length, rightAlone: j.rightAlone.length, manyRight: j.manyRight.length },
+            ...(j.leftAlone.length + j.rightAlone.length + j.manyRight.length > 0 ? { next: 'Name the rows without a partner in your answer. `near` is only a guess: ask before you treat two names as one.' } : {}),
+          })
+        }),
+      }),
+      column: defineAction({
+        returns: all({ table: T, columns: z.array(T), rows: N, filled: N, left: list({ row: N, why: T }) }),
+        risk: 'D', describe: 'Add a column that is worked out from others in every row, such as Quantity times Rate, or the difference of two rates. It makes a new table.',
+        args: z.strictObject({
+          table: id, name: z.string().trim().min(1).max(80).describe('Name of the new column'), first: z.union([z.number(), column]).describe('A column or a number'), way: z.enum(['times', 'plus', 'minus', 'divided by', 'percent of', 'plus percent']),
+          second: z.union([z.number(), column]), round: z.number().int().min(0).max(6).nullable().describe('Digits behind the point, or null for all'),
+        }).refine((a) => typeof a.first === 'string' || typeof a.second === 'string', 'one of the two must be a column'),
+        summary: (a) => `Work out the column "${a.name}"`,
+        run: (a, ctx) => named(async () => {
+          const t = await get(ctx, a.table)
+          if (t.columns.some((c) => plainWords(c) === plainWords(a.name))) throw new NotDoneError('a-column-with-this-name-is-there')
+          const r = withColumn(t, a.name, a.first, a.way, a.second, a.round)
+          const [kept] = await keep(ctx, [{ ...r.table, file: '' }])
+          return out({ ...about(kept!), filled: r.filled, left: r.left.slice(0, MOST_ROWS), ...(r.left.length > MOST_ROWS ? { leftInAll: r.left.length } : {}) })
+        }),
       }),
       write: defineAction({
         returns: MADE,

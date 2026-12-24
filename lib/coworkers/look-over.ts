@@ -95,7 +95,7 @@ export class LookOver {
     const checks = await this.cfg.db.tx((q) => q<OneCheck>(`SELECT "id","name","level","onlyFor","text" FROM "CoworkerFirmCheck" WHERE "organizationId" = $1 AND "status" = 'on' AND $2 = ANY("kinds") ORDER BY "createdAt", "id"`, l.organizationId, l.kind))
     if (checks.length === 0) return none('not-read')
     const text = await this.words(l)
-    if (text === null || text.replace(/\[(page|sheet|slide) [^\]\n]*\]|\(no text on this page[^)]*\)/g, '').trim() === '') return none('no-words')
+    if (text === null || text.replace(/\[(page|sheet|slide) [^\]\n]*\]|\((?:no text on this page|most of this page is|an empty page|a drawing made of lines)[^)]*\)/g, '').trim() === '') return none('no-words')
     const { ask, whole } = lookOverAsk({ kind: l.kind, name: l.name, text }, checks)
     const who = { orgId: l.organizationId, userId: l.userId, projectId: job.projectId, coworkerId: CHECKER, jobId: job.id }
     const said = await this.cfg.door.ask(issueTicket(who, 'model-door', this.cfg.keys, this.now()), 'look-over', ask, 'coworker', AbortSignal.timeout(LOST_MS))
