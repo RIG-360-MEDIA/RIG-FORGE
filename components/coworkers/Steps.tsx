@@ -12,10 +12,8 @@ import { Plain, useAct } from './bits'
 import css from './coworkers.module.css'
 import FileChanges from './FileChanges'
 import Meeting from './Meeting'
+import { stepSays } from './parts'
 
-const STEP: Record<string, string> = { refused: 'Not allowed', rejected: 'You said no', expired: 'Waited too long', failed: 'Did not work', unsure: 'Not sure it happened: please check', cancelled: 'Cancelled', approved: 'You said OK', running: 'Doing it now' }
-/** Reasons that say more than the status does. */
-const WHY: Record<string, string> = { 'done-by-person': 'You did it yourself', 'said-no': 'You had already said no to this', 'no-web-now': 'You had already said no to looks like this', 'changed-since': 'Not done, because it was changed since' }
 const short = (t: string): string => (t.length > 240 ? `${t.slice(0, 240)}…` : t)
 
 function CameBack({ id }: { id: string }) {
@@ -50,7 +48,7 @@ function StepLine({ step, onAsked }: { step: Step; onAsked: (card: string) => vo
   const inside = (
     <>
       <Icon size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
-      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && STEP[step.status] && <span className="text-[color:var(--ink)]"> · {WHY[step.reason ?? ''] ?? STEP[step.status]}{step.words && <>: <Plain text={step.words} /></>}</span>}{step.seen?.words && <span> · {step.seen.words}</span>}{step.seen?.planted && <span className="block font-medium text-[color:var(--ink)]">It held words written for AI programs, not for you. Forge left them out. Be careful with the rest of it.</span>}{step.undone && <span className="text-[color:var(--ink)]"> · Taken back</span>}{step.proof && <span className="block text-xs text-[color:var(--faint)]"><Plain text={step.proof} /></span>}</span>
+      <span className="min-w-0 break-words text-left">{short(step.summary)}{!good && stepSays(step.status, step.reason) && <span className="text-[color:var(--ink)]"> · {stepSays(step.status, step.reason)}{step.words && <>: <Plain text={step.words} /></>}</span>}{step.seen?.words && <span> · {step.seen.words}</span>}{step.seen?.planted && <span className="block font-medium text-[color:var(--ink)]">It held words written for AI programs, not for you. Forge left them out. Be careful with the rest of it.</span>}{step.undone && <span className="text-[color:var(--ink)]"> · Taken back</span>}{step.proof && <span className="block text-xs text-[color:var(--faint)]"><Plain text={step.proof} /></span>}</span>
     </>
   )
   const undo = step.canUndo ? <Undo id={step.id} summary={step.summary} words="Undo" onAsked={onAsked} /> : step.undone && step.putBack && <Undo id={step.putBack} summary={step.summary} words="Put it back" onAsked={onAsked} />
