@@ -64,7 +64,7 @@ test('stopping: one’s own jobs, then everything, then one person; a device lif
   const now = page.getByRole('list', { name: 'Stopped now' })
   await now.getByText('All coworkers').waitFor()
   assert.deepEqual([await statusOf(his), await statusOf(hers)], ['stopped', 'working'])
-  await select(page, 'What', { label: 'The jobs of one person' }); await select(page, 'Which', { label: 'Ravi' })
+  await select(page, 'What', { label: 'The jobs of one person' }); await page.locator('label', { hasText: /^Which/ }).locator('select').selectOption({ label: 'Ravi' })
   await page.getByRole('button', { name: 'Stop it', exact: true }).click(); await page.getByRole('button', { name: 'Stop it now' }).click()
   await now.getByText('The jobs of Ravi').waitFor()
   await app.shot(page, '03-stopped')
@@ -132,7 +132,7 @@ test('a person leaves: the plan first, a repeating job goes to a colleague who s
   await app.shot(her.page, '06-offer')
   await offer.getByRole('button', { name: 'Yes, it is mine now' }).click()
   await offer.waitFor({ state: 'detached' })
-  assert.deepEqual((await s.list(asha)).map((x) => x.goal), ['Read the tender list']); assert.deepEqual(await s.list(ravi), [])
+  assert.deepEqual((await s.list(asha)).map((x) => x.goal), ['Read the tender list']); assert.deepEqual((await s.list(ravi)).map((x) => [x.status, x.reason]), [['ended', 'person-left']])
 })
 
 test('telling RIG: what stands on the screen is what is sent, and the answer comes back', { skip, timeout: 300_000 }, async () => {
@@ -146,6 +146,7 @@ test('telling RIG: what stands on the screen is what is sent, and the answer com
   await box.getByText(new RegExp(SECRET)).waitFor()
   await box.getByText('It stood still for an hour').waitFor()
   const seen = await box.innerText()
+  assert.equal(await box.evaluate((e) => [e, ...e.querySelectorAll('*')].some((x) => x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).overflowY === 'auto')), false, 'nothing of it is hidden behind a scroll bar')
   await app.shot(page, '07-problem')
   await page.getByRole('button', { name: 'Send it to RIG' }).click()
   await says(page, 'Sent. RIG answers here')

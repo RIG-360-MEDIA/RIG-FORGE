@@ -12,6 +12,7 @@ interface Data { choices: Array<{ id: Along; name: string }>; mine: Array<Text<P
 const NAMES: Record<keyof Sent, string> = { job: 'Number of the job', status: 'How it stands', asked: 'Asked for', changed: 'Last changed', coworkers: 'Coworkers in it', steps: 'Steps', faults: 'What went wrong', words: 'What you write to RIG', question: 'What you asked', answer: 'The answer', done: 'What was done', files: 'Names of files', talk: 'What was written' }
 const STATUS: Record<string, string> = { queued: 'Waits for its turn', working: 'Working', waiting: 'Waits for someone', paused: 'Stands still', done: 'Finished', failed: 'Did not work', stopped: 'Stopped', unsure: 'Not sure' }
 
+const LONG = 1200
 /** Every part of what is sent, also one this screen has no name for. Nothing goes that does not stand here. */
 export function WhatIsSent({ sent }: { sent: Sent }) {
   const say = (k: string, v: unknown): string => {
@@ -22,7 +23,12 @@ export function WhatIsSent({ sent }: { sent: Sent }) {
     if (k === 'talk') return (v as NonNullable<Sent['talk']>).map((m) => `${m.from === 'you' ? 'You' : 'Coworker'}: ${m.text}`).join('\n\n')
     return Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n') : typeof v === 'object' ? JSON.stringify(v) : String(v)
   }
-  return <dl className={cn(css.sent, css.scroll)} tabIndex={0} aria-label="What is sent">{Object.entries(sent).map(([k, v]) => <div key={k}><dt>{NAMES[k as keyof Sent] ?? k}</dt><dd>{say(k, v)}</dd></div>)}</dl>
+  // Every part is seen without scrolling, so nobody sends what they did not notice. Only a long text scrolls, in its own place.
+  return (
+    <dl className={css.sent} aria-label="What is sent">
+      {Object.entries(sent).map(([k, v]) => { const text = say(k, v); const long = text.length > LONG; return <div key={k}><dt>{NAMES[k as keyof Sent] ?? k}</dt><dd className={long ? css.scroll : undefined} tabIndex={long ? 0 : undefined}>{text}</dd></div> })}
+    </dl>
+  )
 }
 
 /** Tells RIG about a problem in one job. `jobId`: opened from that job. */

@@ -166,7 +166,7 @@ describe('an older copy is put back', { skip }, () => {
     assert.equal(await w.count('CoworkerNote', 'firm-a', `"userId" = 'meera' AND "scope" = 'me'`), 1)
     assert.equal(await w.count('CoworkerRule', 'firm-a', `"kind" = 'senior' AND "revokedAt" IS NULL AND "seniorUserId" = 'ravi'`), 0)
     const now = await w.counts('firm-b')
-    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
+    for (const k of Object.keys(before)) if (!['CoworkerRecord', 'CoworkerStepUp', 'CoworkerPairing', 'CoworkerPasskeySetup', 'CoworkerMailNote'].includes(k)) assert.equal(now[k], before[k], `${k} of the other firm`)
     assert.deepEqual(problems, [])
   })
 

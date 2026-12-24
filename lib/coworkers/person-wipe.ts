@@ -75,6 +75,8 @@ export class PersonWipe {
       ...here(tables, (r) => r.person === 'gone').map(([name]) => ({ name, go: gone(name) })),
       ...here(tables, (r) => r.person === 'mine').map(([name]) => ({ name, go: gone(name, `AND "scope" = 'me'`) })),
       { name: 'CoworkerOwnRule', go: gone('CoworkerOwnRule') },
+      // Who wrote to them and what lies in their folders. Their other repeating jobs are work and stay in the list, ended.
+      { name: 'watches of their own', go: gone('CoworkerSchedule', `AND "kind" IN ('folder','mail') AND "status" = 'ended'`) },
       { name: 'files in no talk', go: gone('CoworkerFile', 'AND "jobId" IS NULL') },
       // What coworkers were told from memory, looked up in it, or thought while they had it before them. The work itself stays.
       { name: 'told from memory', go: async (q, orgId, userId, n) => (await q(`UPDATE "CoworkerJob" SET "remembered" = NULL, "shownBy" = NULL WHERE "organizationId" = $1 AND "id" IN (SELECT j."id" FROM "CoworkerJob" j WHERE ${ENDED} AND (j."remembered" IS NOT NULL OR j."shownBy" IS NOT NULL) LIMIT ${n}) RETURNING 1 AS x`, orgId, userId)).length },

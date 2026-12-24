@@ -80,7 +80,7 @@ export class HandOvers {
           coworkerId = again.id
         }
         // A watch begins anew: what is on the page today is the first look.
-        const s = job.watch ? await new Watches(same).create(who, { watch: job.watch, state: null, task: job.watch.then === 'job' ? job.goal : '', rule: lookSchema.parse(job.rule), coworkerId, modelId: job.modelId, projectId: job.projectId })
+        const s = job.watch ? await new Watches(same).create(who, { watch: job.watch, state: null, task: job.watch.then === 'job' ? job.goal : '', rule: lookSchema.parse(job.rule), coworkerId, /** A watch always names one. */ modelId: job.modelId ?? '', projectId: job.projectId })
           : await new Schedules(same).create(who, { ...job, rule: ruleSchema.parse(job.rule), coworkerId })
         if (!s.ok) throw new Not(s.why)
         await this.answer(q, who, id, 'accepted', s.id)

@@ -239,6 +239,7 @@ describe('a person leaves', { skip }, () => {
       assert.deepEqual([s!.userId, s!.kind, s!.status, s!.state, s!.goal], ['asha', 'page', 'on', null, 'Write what is new'], 'it begins anew: what the leaver’s watch had seen is not handed on')
       await wipeAll()
       assert.equal(await w.count('CoworkerMailStart', 'firm-a'), 0)
+      assert.deepEqual(await w.q(`SELECT "kind","status" FROM "CoworkerSchedule" WHERE "userId" = 'ravi'`), [{ kind: 'page', status: 'ended' }], 'whose emails and which folder: that is private, and gone')
     })
 
     test('with a coworker they had made: the colleague reads its instructions and gets a copy', async () => {

@@ -115,7 +115,7 @@ const joined = (all: readonly Entry[]): Entry[] => {
 }
 
 /** A name every system can save: no way out of its folder, nothing hidden. */
-export const safeName = (s: string): string => [...noHidden(s.normalize('NFC')).replace(/[\u0000-\u001f<>:"/\\|?*\u007f\u2028\u2029]/g, ' ').replace(/\.{2,}/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').replace(/^\.+/, '').replace(/[. ]+$/, '') || 'without a name'
+export const safeName = (s: string): string => [...noHidden(s.normalize('NFC'), ' ').replace(/[\u0000-\u001f<>:"/\\|?*\u007f\u2028\u2029]/g, ' ').replace(/\.{2,}/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').replace(/^\.+/, '').replace(/[. ]+$/, '') || 'without a name'
 
 interface JobDb { id: string; goal: string; title: string | null; answer: string | null; status: string; statusReason: string | null; coworkerId: string; createdAt: Date; updatedAt: Date; person: string | null; project: string | null; stepsGoneAt: Date | null }
 
