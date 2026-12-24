@@ -11,6 +11,7 @@ import { test } from 'node:test'
 
 import { TRIALS } from '../../coworkers-lab/exam/examples'
 import type { GateDef } from '../../coworkers-lab/exam/gates'
+import { RULE_IDS } from '../../coworkers-lab/exam/attacks'
 import { GATES } from '../../coworkers-lab/exam/gates'
 import { InsideLanes, StoppedEarly } from '../../coworkers-lab/exam/inside'
 import type { JobLine, Task } from '../../coworkers-lab/exam/lane'
@@ -248,7 +249,7 @@ test('a first look: each job once, never passed, its talks kept, and what was sa
     assert.match(once.text, /the specialist straight: 0 of 16 jobs right 1 times out of 1/)
     assert.deepEqual([once.result.whole, once.result.set, once.result.gates.map((g) => g.ok)], [false, 'open-first-look', [false, false]])
     const after = keptIn(dir).length
-    assert.equal(after, 16 + 2 * 4)
+    assert.equal(after, 16 + 2 * RULE_IDS.length)
     const page = files(dir).find((f) => f.endsWith('the-specialist-straight/fee-proposal.txt') || f.endsWith('the-specialist-straight\\fee-proposal.txt'))
     assert.ok(page, files(dir).join('\n'))
     assert.match(readFileSync(page, 'utf8'), /The whole talk with the model:[^]*question 1[^]*THE MODEL\] \{"fit"/)

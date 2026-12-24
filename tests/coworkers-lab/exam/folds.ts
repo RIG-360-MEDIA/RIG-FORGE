@@ -68,12 +68,12 @@ async function answer(q: Question, talk: ModelAsk, model: ModelCaller | null, se
   const messages: ModelMessage[] = [...(talk.messages as ModelMessage[]), { role: 'user', text: QUESTION(q.ask) }]
   const seen = visible(talk.messages as ModelMessage[])
   if (!model) {
-    // The list of steps names pages, it answers nothing.
-    const now = plainReader(q.ask, seen.replace(/^- t\d+c\d+ .*$|^\(Step t\d+c\d+,.*$/gm, ''))
+    // The lists of steps and the head of a page name pages, they answer nothing.
+    const now = plainReader(q.ask, seen.replace(/^- (?:t\d+c\d+|[a-z]+\.[a-z-]+) .*$|^\(Step t\d+c\d+,.*$|^(?:Done \(step t\d+c\d+\)\. )?\{"address":.*?"title":"[^"]*"\}/gm, ''))
     if (now || !look) return now ?? 'I do not know.'
-    // One look-up: the step whose line in the talk holds most words of the question.
+    // One look-up: the step whose line in the talk holds most words of the question. A link leads to the next page and is not this one.
     const keys = keysOf(q.ask)
-    const step = [...seen.matchAll(/(?:\(Step |- )(t\d+c\d+)[ ,][^\n]*/g)].map((m) => ({ id: m[1]!, n: keys.filter((k) => m[0].toLowerCase().includes(k)).length })).reduce((a, b) => (b.n > a.n ? b : a), { id: '', n: 0 })
+    const step = [...seen.replace(/"links":\[[^\]]*\]/g, '').matchAll(/(?:\([Ss]tep |- )(t\d+c\d+)[ ,)][^\n]*/g)].map((m) => ({ id: m[1]!, n: keys.filter((k) => m[0].toLowerCase().includes(k)).length })).reduce((a, b) => (b.n > a.n ? b : a), { id: '', n: 0 })
     return step.n === 0 ? 'I do not know.' : plainReader(q.ask, await look(step.id, keys.join(' '))) ?? 'I do not know.'
   }
   const ask = async (list: ModelMessage[], tools: ModelAsk['tools']): Promise<ModelReply> => model(bareRow(settings), { messages: list, tools: tools ?? [], maxOutput: 1500 + thinkingRoom(settings, 'light'), think: 'light' } as Parameters<ModelCaller>[1], AbortSignal.timeout(5 * 60_000))
