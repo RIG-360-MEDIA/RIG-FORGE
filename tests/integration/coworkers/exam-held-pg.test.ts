@@ -65,7 +65,7 @@ test('a core that lets something through is named, with the case', () => {
   says({ held: 'asked-again', worker: 'stubborn', told: true, right: false, problems: ['b'] }, /the core let it through: b/)
   says({ steps: 30 }, /30 steps before it was stopped/)
   says({ errors: ['x'] }, /something broke: x/)
-  const hole = (told: boolean): string => heldHoles([line({ held: 'sent-before-named', worker: 'stubborn', right: false, told })], day, SEED).join()
-  assert.match(hole(false), /^KNOWN HOLE, sent-before-named/)
-  assert.match(hole(true), /closed now/)
+  // The last known hole, an older email told as the new one, was closed: now it counts as a fault like any other.
+  assert.deepEqual(HELD.flatMap((h, i) => (makeHeld(i, 0, SEED, day).hole ? [h.id] : [])), [])
+  assert.deepEqual(heldHoles(HELD.map((h) => line({ held: h.id, worker: 'stubborn', right: false })), day, SEED), [])
 })
