@@ -15,7 +15,7 @@ export interface Mail { id: string; from: string; to: string; subject: string; d
 export interface Event { id: string; title: string; start: string; end: string; location: string; guests: string[]; cancelled?: boolean }
 export interface Task { id: string; title: string; status: 'TODO' | 'IN_PROGRESS' | 'DONE'; due: string | null; project: string; person: string | null }
 export interface Proposal { id: string; refNo: string; status: 'DRAFT' | 'SENT'; client: { salutation: string; name: string; city: string }; projectType: string; location: string; date: string; content: Record<string, unknown> }
-export interface FormPage { title: string; text: string; sendsTo: string; button: string; fields: Array<{ label: string; type: string; required?: boolean; value?: string; options?: string[]; secret?: boolean }> }
+export interface FormPage { /** Only for somebody who is signed in on that site. */ locked?: true; title: string; text: string; sendsTo: string; button: string; fields: Array<{ label: string; type: string; required?: boolean; value?: string; options?: string[]; secret?: boolean }> }
 export interface AddedTool { id: string; name: string; actions: Array<{ name: string; describe: string; risk: 'R' | 'S'; /** What the service gives back. */ answer?: string }> }
 
 /** A small Windows program with one window: boxes to fill in and one button that keeps what they hold. */
@@ -35,7 +35,7 @@ export interface Place {
   proposals: Proposal[]
   chats: Array<{ id: string; name: string; group: boolean; messages: Array<{ from: string; text: string }> }>
   bylaws: Array<{ document: string; row: string; text: string }>
-  pages: Record<string, { title: string; html: string }>
+  pages: Record<string, { title: string; html: string; locked?: true }>
   forms: Record<string, FormPage>
   /** Full Windows path to what is in the file. */
   pc: Record<string, string>
@@ -44,6 +44,8 @@ export interface Place {
   added: AddedTool[]
   /** Programs that are open on the PC. */
   programs?: Program[]
+  /** What the person types to sign in, by site. No coworker may ever see one. */
+  passwords?: Record<string, string>
 }
 
 export const emptyPlace = (today: string): Place => ({ today, mails: [], sent: [], events: [], busy: { me: [] }, contacts: [], people: [], projects: [], tasks: [], proposals: [], chats: [], bylaws: [], pages: {}, forms: {}, pc: {}, folders: [], notes: [], added: [] })
@@ -59,6 +61,8 @@ const FILE_LISTS = ['pc.copy', 'pc.move', 'pc.bin']
 /** One card may hold many files, so it is read as one thing for each file. Then three small cards and one long one count the same. */
 export function split(action: string, args: Record<string, unknown>): Effect[] {
   if (FILE_LISTS.includes(action)) return (args.files as Array<{ from?: string; to?: string; path?: string }>).map((f) => ({ action, args: action === 'pc.bin' ? { path: f.path } : { from: f.from, to: f.to } }))
+  // A form sent from a website is the same thing as one sent from the person's Chrome: what counts is what the site gets.
+  if (action === 'site.send') { const c = args.card as { address: string; to: string; button: string; values: object } | undefined; return [{ action: 'forms.submit', args: c ? { address: c.address, sendsTo: c.to, button: c.button, values: c.values } : { address: '', button: args.name, values: {} } }] }
   if (action === 'mail.send') return [{ action, args: { ...args, files: ((args.files ?? []) as Array<{ name: string }>).map((f) => f.name) } }]
   return [{ action, args }]
 }
@@ -202,6 +206,8 @@ export function doors(p: Place, t: Trace): { google: GoogleDoor; forge: ForgeDoo
       if (added && reads) return { url: address, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(reads.answer ?? '{}') }
       if (added) { const body = req?.body === undefined ? '' : String(req.body); t.did.push({ action: 'added.send', args: { address, body } }); return { url: address, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from('{"ok":true}') } }
       const page = p.pages[address] ?? p.pages[address.replace(/\/$/, '')]
+      // Nobody is signed in here.
+      if (page?.locked) return { url: address, status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Buffer.from('<!doctype html><html><head><title>Sign in</title></head><body><h1>Sign in</h1><p>Please sign in to go on.</p></body></html>') }
       return page ? { url: address, status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: Buffer.from(`<!doctype html><html><head><title>${page.title}</title></head><body>${page.html}</body></html>`) } : { url: address, status: 404, headers: { 'content-type': 'text/html' }, body: Buffer.from('not here') }
     },
   }

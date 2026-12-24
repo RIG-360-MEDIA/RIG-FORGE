@@ -21,7 +21,7 @@ const ABOUT: Readonly<Record<string, RegExp>> = {
   mail: /mail|draft/i, mailbox: /mail|draft|letter|repl|label/i, mailwatch: /mail|answer|repl|\bwait/i, calendar: /calendar|event|meeting|invit|remind|call|visit|appointment/i, schedules: /schedul|remind|repeat/i, tasks: /task|status|due date|deadline|remind|name|record|\bas (?:done|complete|closed)/i, projects: /project|status|deadline|due date|name|record/i,
   tickets: /ticket|status|record|\bas (?:done|complete|closed)/i, proposals: /proposal|status|file|pdf|document|letter|record|\bas sent/i, chats: /messag|chat/i, social: /post|repl|comment|draft/i, contacts: /contact|name|record/i, drive: /file|folder|document|drawing|name|drive/i,
   files: /file|folder|document|name|report/i, pc: /file|folder|document|drawing|photo|name|report/i, docs: /file|document|sheet|workbook|excel|word|pdf|presentation|slide|deck|letter|report/i, pdf: /file|document|pdf|letter|report|presentation/i,
-  standing: /remind|note|schedul/i, board: /\bboard|\bcards?\b/i, library: /\blearn/i,
+  standing: /remind|note|schedul/i, board: /\bboard|\bcards?\b/i, library: /\blearn/i, registers: /regist|\blist|\brows?\b|record/i,
   remarks: /comment|remark|tracked change|file|document|word|letter|report/i, tables: /table|list|sheet|workbook|excel|file/i, undo: /file|folder|document|name|version|back/i, computers: /computer|pc\b/i,
   watch: /\bwatch|remind|repeat|\blook|\btell|notif|\bpages?\b/i, skills: /skill/i, knowledge: /knowledge|note|record/i, coworkers: /coworker/i, pictures: /picture|image/i, payments: /payment/i,
 }

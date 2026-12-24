@@ -133,7 +133,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
                 </span>
               )}
             </div>
-            <button type="button" className={css.pill} aria-label={`Use ${s.topic}`} onClick={() => onUse({ id: s.id, name: s.topic, coworker: null, blanks: rowOf(s.id)?.blanks ?? [] })}>Use</button>
+            <button type="button" className={css.pill} aria-label={`Use ${s.topic}`} onClick={() => onUse({ id: s.id, name: s.topic, coworker: null, fields: rowOf(s.id)?.fields ?? [] })}>Use</button>
           </li>
         ))}
         {forge.map((s) => (
@@ -145,7 +145,7 @@ export default function Skills({ jobs, onUse, onMake, onJob }: { jobs: readonly 
               {under(s.id, false)}
               <button type="button" className={cn(css.text, 'text-[13px]')} onClick={() => setDraft({ ...EMPTY, name: `${s.name} (mine)`, useWhen: s.useWhen, steps: s.steps })}>Copy and change</button>
             </div>
-            <button type="button" className={css.pill} aria-label={`Use ${s.name}`} onClick={() => onUse({ id: s.id, name: s.name, coworker: s.coworker, blanks: rowOf(s.id)?.blanks ?? [] })}>Use</button>
+            <button type="button" className={css.pill} aria-label={`Use ${s.name}`} onClick={() => onUse({ id: s.id, name: s.name, coworker: s.coworker, fields: rowOf(s.id)?.fields ?? [] })}>Use</button>
           </li>
         ))}
       </ul>

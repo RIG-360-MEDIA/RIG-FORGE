@@ -46,10 +46,10 @@ export const howFar = (r: Pick<Recording, 'doneTo' | 'of'>): string => (r.of ===
 
 export interface ReminderDay { key: number; on: string; time: string; what: string }
 
-export interface NewReminder { title: string; dates: Array<{ on: string; time: string; what: string; daysBefore?: number }> }
+export interface NewReminder { title: string; dates: Array<{ on: string; time: string; what: string; daysBefore?: number; due?: true }> }
 
 /** `before`: each date is also told so many days earlier. Without words of its own a date says what the reminder says. */
-export const reminderOf = (title: string, dates: readonly ReminderDay[], before: number): NewReminder => ({ title: title.trim(), dates: dates.map((d) => ({ on: d.on, time: d.time, what: d.what.trim() || title.trim(), ...(before > 0 ? { daysBefore: before } : {}) })) })
+export const reminderOf = (title: string, dates: readonly ReminderDay[], before: number, due = false): NewReminder => ({ title: title.trim(), dates: dates.map((d) => ({ on: d.on, time: d.time, what: d.what.trim() || title.trim(), ...(before > 0 ? { daysBefore: before } : {}), ...(due ? { due: true as const } : {}) })) })
 
 export type ToolAction = AddedTool['actions'][number]
 

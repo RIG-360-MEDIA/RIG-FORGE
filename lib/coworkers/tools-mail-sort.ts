@@ -5,7 +5,7 @@ import type { CoworkerDb, Query } from './db'
 import { all, list, N, T } from './gives'
 import type { GoogleDoor } from './google'
 import { labelRank } from './labels'
-import { sortMails, toSortable, type Sorted } from './mail-sort'
+import { sortMails, toSortable, type Sortable, type Sorted } from './mail-sort'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import { outside } from './tools-google-kit'
 import { type ActionDef, defineAction, NotDoneError, type ToolContext } from './tools'
@@ -17,7 +17,7 @@ export const MOST_SORTED = 50
 /** A tool may run two minutes. What is not sorted by then is shown as not sorted. */
 const SORT_FOR_MS = 80_000
 
-export interface NewMail { total: number; orMore: boolean; sorted: Sorted[]; notes: string[] }
+export interface NewMail { total: number; orMore: boolean; sorted: Sorted[]; notes: string[]; /** The emails themselves, for code to look into. */ mails: Sortable[] }
 const brief = (at: Date): string => { const [, day, month, , time] = /^\S+ (\d+) (\S{3})\S* (\d+), (\d\d:\d\d)/.exec(stamp(at)) ?? []; return `${day} ${month}, ${time}` }
 const cut = (s: string, most: number): string => (s.length > most ? `${s.slice(0, most - 1)}…` : s)
 export const lineOf = (s: Sorted): Record<string, string> => ({ id: s.id, from: cut(s.from, 40), subject: cut(s.subject, 90), at: brief(s.at), why: s.why })
@@ -48,7 +48,7 @@ export async function sortNew(g: GoogleDoor, db: CoworkerDb, ask: AskModel | nul
   })
   const open = sorted.filter((s) => s.by === 'nobody').length
   return {
-    total, orMore: got.orMore, sorted,
+    total, orMore: got.orMore, sorted, mails,
     notes: [
       ...(total > mails.length || got.orMore ? [`There are ${got.orMore ? 'more than ' : ''}${plural(total, 'new email')}. Only the newest ${mails.length} were looked at.`] : []),
       ...(open > 0 ? [`${plural(open, 'email')} could not be sorted${why === 'private-content' ? ', because the model of this job may not read emails' : ''}. They stand under "needs you".`] : []),

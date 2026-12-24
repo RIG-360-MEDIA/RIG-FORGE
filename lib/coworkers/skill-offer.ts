@@ -6,13 +6,14 @@ import type { CoworkerDb, Query } from './db'
 import { labelRank } from './labels'
 import { offerBooks, type BookOffer } from './library-offer'
 import type { Person } from './passkeys'
+import { offerRegisters, type RegisterOffer } from './register-offer'
 import { chooseSkills, MAX_LOADED } from './skill-choose'
 import { forgeSkill, skillsFor, type Skill } from './skills'
 import { asData } from './words'
 
 interface Offered { id: string; name: string; useWhen: string; trial: boolean }
-interface OfferJob { id: string; organizationId: string; userId: string; goal: string; parentJobId: string | null }
-interface OfferRow { offered: Offered[] | null; books: BookOffer[] | null; skillId: string | null; method: string | null; label: number; own: boolean | null }
+interface OfferJob { id: string; organizationId: string; userId: string; goal: string; parentJobId: string | null; scheduleId?: string | null }
+interface OfferRow { offered: Offered[] | null; books: BookOffer[] | null; registers: RegisterOffer[] | null; skillId: string | null; method: string | null; label: number; own: boolean | null }
 
 const LINE = 160
 const cut = (s: string): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > LINE ? `${t.slice(0, LINE - 1)}…` : t }
@@ -27,10 +28,10 @@ export function offerNote(offered: readonly Offered[]): string {
 export async function offerSkills(db: CoworkerDb, job: OfferJob, tools: readonly string[], now: Date): Promise<string> {
   return db.tx(async (q) => {
     const [j] = await q<OfferRow>(
-      `SELECT j."offered", j."books", j."skillId", j."method", j."label", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
+      `SELECT j."offered", j."books", j."registers", j."skillId", j."method", j."label", (SELECT m."isPrivate" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS own FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."id" = $2 FOR UPDATE`, job.organizationId, job.id)
     if (!j) return ''
     const who: Person = { orgId: job.organizationId, userId: job.userId }
-    const books = await offerBooks(q, who, job.id, requestOf(job), j.offered !== null ? j.books ?? [] : null, tools)
+    const books = `${await offerBooks(q, who, job.id, requestOf(job), j.offered !== null ? j.books ?? [] : null, tools)}${await offerRegisters(q, who, { id: job.id, scheduleId: job.scheduleId ?? null }, requestOf(job), j.offered !== null ? j.registers ?? [] : null, tools)}`
     if (j.offered !== null) return `${offerNote(j.offered)}${books}`
     // The person chose the way of working already: nothing else is put beside it.
     const best = j.method !== null || !tools.includes('skills.read') ? [] : pick(job, await skillsFor(q, who), tools, j)

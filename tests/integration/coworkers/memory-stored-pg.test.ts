@@ -306,6 +306,16 @@ test('a job waits with its wiping while an order is on its way to the PC, for a 
   assert.deepEqual(await stands(), [])
 })
 
+test('the list of the week and what Google had to tell lose the words at once; the times of an event stay', { skip }, async () => {
+  await put('CoworkerWeekRound', { ...who(), lines: [{ key: 'job:1', kind: 'still', text: LINE, link: '/x' }] })
+  await put('CoworkerGoogleNews', { ...who(), key: 'k', kind: 'event', ref: 'e', line: `New in the calendar: "${LINE}"`, place: 'Zorvex', at: iso() })
+  await put('CoworkerGoogleLook', { ...who(), lookAt: iso(), events: { e: `2027-01-04|2027-01-05|${LINE}`, f: '2027-01-06|2027-01-07|Doors' } })
+  assert.equal(at(await stands()).length, 4)
+  assert.equal(await notes().remove(asha, await note()), true)
+  assert.deepEqual(await stands(), [])
+  assert.deepEqual((await t.q<{ events: unknown }>(`SELECT "events" FROM "CoworkerGoogleLook"`))[0]!.events, { e: '2027-01-04|2027-01-05|', f: '2027-01-06|2027-01-07|Doors' })
+})
+
 test('one job that cannot be wiped does not keep the others waiting, and the fault is told', { skip }, async () => {
   for (const id of ['a-bad', 'b-good', 'c-good']) await job(id, { goal: 'Zorvex paint' })
   await t.q(`CREATE OR REPLACE FUNCTION test_no() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'not this one'; END $$`)

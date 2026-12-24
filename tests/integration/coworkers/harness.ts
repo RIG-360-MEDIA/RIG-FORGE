@@ -2,7 +2,7 @@
 // really happened, and fake people. Never points anywhere but localhost.
 import '../../coworkers-lab/plain-ok'
 import { spawnSync } from 'node:child_process'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -37,28 +37,66 @@ const FORGE_TABLES = [
   `CREATE TABLE "ProjectMember" ("projectId" text, "userId" text)`,
 ]
 
-/** `withForge` also makes Forge's own tables, for tests that run the real app. */
-export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<TestDb> {
-  if (!hasPg) throw new Error('refusing to run against a database that is not on this computer')
-  const name = `cw_${randomBytes(6).toString('hex')}`
-  const admin = new PrismaClient({ datasourceUrl: PG_URL })
-  await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`)
-  const url = PG_URL.replace(/\/[^/?]*(?:\?(.*))?$/, (_all, more?: string) => `/${name}?connection_limit=20${more ? `&${more}` : ''}`)
-  const cli = path.resolve('node_modules/prisma/build/index.js')
-  if (o.withForge) {
+const SQL_FOLDER = path.resolve('lib/coworkers/sql')
+const cli = path.resolve('node_modules/prisma/build/index.js')
+const urlOf = (name: string, more: string): string => PG_URL.replace(/\/[^/?]*(?:\?(.*))?$/, (_all, had?: string) => `/${name}?${more}${had ? `&${had}` : ''}`)
+
+/** Every table, made from the files as they stand. */
+function fill(url: string, withForge: boolean, sql: string): void {
+  if (withForge) {
     // The tables as one text, sent in one go. One by one they took five minutes on a database that is far away.
     const script = spawnSync(process.execPath, [cli, 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     const r = script.status === 0 ? spawnSync(process.execPath, [cli, 'db', 'execute', '--stdin', '--url', url], { encoding: 'utf8', input: script.stdout }) : script
     if (r.status !== 0) throw new Error(`Forge tables failed: ${r.stderr}`)
   }
   // Applied twice: the files promise to be safe to run again.
-  const files = readdirSync(path.resolve('lib/coworkers/sql')).filter((f) => f.endsWith('.sql')).sort()
-  // All in one go: one start of the program for each file took most of a minute.
-  const sql = files.map((f) => `-- ${f}\n${readFileSync(path.resolve('lib/coworkers/sql', f), 'utf8')}`).join('\n')
   for (const round of ['first', 'second']) {
     const r = spawnSync(process.execPath, [cli, 'db', 'execute', '--stdin', '--url', url], { encoding: 'utf8', input: sql })
     if (r.status !== 0) throw new Error(`schema failed, ${round} time: ${r.stderr}`)
   }
+}
+
+/**
+ * The first test file that needs these tables makes them once, under a name that is the sum of the files they come from.
+ * All others copy that database, which takes a moment. Another state of the files has another name, so nobody gets old tables.
+ */
+async function ready(admin: PrismaClient, withForge: boolean): Promise<string> {
+  // All in one go: one start of the program for each file took most of a minute.
+  const sql = readdirSync(SQL_FOLDER).filter((f) => f.endsWith('.sql')).sort().map((f) => `-- ${f}\n${readFileSync(path.join(SQL_FOLDER, f), 'utf8')}`).join('\n')
+  const sum = createHash('sha256').update(sql).update(withForge ? readFileSync('prisma/schema.prisma') : 'alone').digest('hex')
+  const name = `cwtpl_${sum.slice(0, 20)}`
+  const there = async (q: Pick<PrismaClient, '$queryRawUnsafe'>): Promise<boolean> => (await q.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM pg_database WHERE datname = $1`, name)).length > 0
+  if (await there(admin)) return name
+  await admin.$transaction(async (q) => {
+    // One maker at a time; the others wait here and then find it done.
+    await q.$queryRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))::text`, name)
+    if (await there(admin)) return
+    const making = `${name}_${randomBytes(3).toString('hex')}`
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${making}"`)
+    fill(urlOf(making, 'connection_limit=1'), withForge, sql)
+    // It gets its name only when it is whole: a maker that was killed leaves nothing that looks ready.
+    await admin.$executeRawUnsafe(`ALTER DATABASE "${making}" RENAME TO "${name}"`)
+  }, { timeout: 300_000, maxWait: 60_000 })
+  return name
+}
+
+/** A database is copied only while nobody is connected to the one it is copied from; two copies at once can meet for a moment. */
+async function copyOf(admin: PrismaClient, from: string, name: string): Promise<void> {
+  for (let i = 0; ; i++) {
+    try { await admin.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${from}"`); return } catch (e) {
+      if (i >= 100 || !/being accessed by other users/.test(String(e))) throw e
+      await new Promise((r) => setTimeout(r, 200))
+    }
+  }
+}
+
+/** `withForge` also makes Forge's own tables, for tests that run the real app. */
+export async function freshDatabase(o: { withForge?: boolean } = {}): Promise<TestDb> {
+  if (!hasPg) throw new Error('refusing to run against a database that is not on this computer')
+  const name = `cw_${randomBytes(6).toString('hex')}`
+  const admin = new PrismaClient({ datasourceUrl: PG_URL })
+  await copyOf(admin, await ready(admin, !!o.withForge), name)
+  const url = urlOf(name, 'connection_limit=20')
   const prisma = new PrismaClient({ datasourceUrl: url })
   // Coworkers look up projects and people in Forge's own tables. Tests that do not need all of Forge get these three, empty.
   if (!o.withForge) for (const table of FORGE_TABLES) await prisma.$executeRawUnsafe(table)
