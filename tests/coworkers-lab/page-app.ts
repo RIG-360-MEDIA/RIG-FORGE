@@ -164,11 +164,12 @@ export class PageApp {
 
   private async build(p: ChildProcess): Promise<void> {
     let said = ''
-    const heard = (d: Buffer): void => { said = (said + d).slice(-3000) }
+    const heard = (d: Buffer): void => { said += d }
     p.stdout?.on('data', heard)
     p.stderr?.on('data', heard)
     const code = await new Promise((done) => p.on('close', done))
-    assert.equal(code, 0, `next build: ${said}`)
+    if (code !== 0 && this.shots) { mkdirSync(this.shots, { recursive: true }); writeFileSync(path.join(this.shots, 'failed-build.txt'), said.slice(-20_000)) }
+    assert.equal(code, 0, `next build: ${said.split('\n').filter((l) => l.trim() && !/rowserslist|code-tree-hash|caniuse/.test(l)).join(' ').slice(-600)}`)
   }
 
   private bad = 0
