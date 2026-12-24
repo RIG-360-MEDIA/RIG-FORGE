@@ -11,6 +11,7 @@ import type { CoworkerDb, Query } from './db'
 import { busyMs, kindOf, planOf, worthSeeing, type CardKind, type Still } from './desk-view'
 import { jobFiles, type FileView } from './files'
 import type { ActionRow } from './gate'
+import { editableIn } from './edit-card'
 import { limitsOf } from './limits'
 import { namesFor } from './mates'
 import { learnedIn, type LearnedView } from './learned'
@@ -21,6 +22,7 @@ import { quickReplies } from './replies'
 import type { Fit } from './second-look'
 import { previews, type Preview } from './shows'
 import { lineFor, standOf, type Stand } from './stand'
+import type { CardNote } from './tools'
 import { projectsOf, startJob, type StartInput, type StartResult } from './start'
 import { stillFor, type StillJob } from './still'
 import { answered, besideCalls, inOrder, newsForPerson, withoutTwice } from './talk-view'
@@ -48,12 +50,18 @@ export interface WaitingView {
   samePerson: boolean
   /** What a separate look said about it, seeing only the person's words and this action. Never a reason to skip reading the card. */
   fit: Fit | null; fitWhy: string | null
+  /** What code found out: a new address, a day that does not fit their words. Warnings come first. */
+  notes: CardNote[]
   /** Figures and dates in it that stand in nothing that was read and that the person never wrote: worked out, or made up. */
   nowhere: string[]
   /** Pictures and lines of files of this job that a question shows. */
   shows: Preview[]
   /** Everything that will be used, in full. Nothing is shortened: a yes covers exactly this. */
   details: unknown
+  /** Details whose words this person may change on the card. */
+  mayEdit: string[]
+  /** Details they changed already. */
+  edited: string[]
   needsDevice: boolean; expiresAt: Date | null; askedBy: string
   /** The change that this card takes back, in one line. Null for everything else. */
   undo: string | null
@@ -84,6 +92,9 @@ export interface JobView extends JobLine {
   marks: AnswerMark[]
   /** Short things the person may want to say next, under the last answer. */
   replies: string[]
+  /** The model stays on our own machines, and one line why this one was taken. */
+  modelInside: boolean
+  modelWhy: string | null
   /** It ended at a limit, not at a fault: the person can let it go on. */
   canCarryOn: boolean
   /** What had to be so at the end, each with the `key` of the step that shows it. */
@@ -92,7 +103,7 @@ export interface JobView extends JobLine {
 
 class NoFiles extends Error {}
 
-interface JobDb extends StillJob { title: string | null; endSeenAt: Date | null; goal: string; answer: string | null; createdAt: Date; sawOutsideText: boolean; shownBy?: Array<{ what: string; step: string }> | null; lastWords?: string | null }
+interface JobDb extends StillJob { title: string | null; endSeenAt: Date | null; goal: string; answer: string | null; modelWhy?: string | null; createdAt: Date; sawOutsideText: boolean; shownBy?: Array<{ what: string; step: string }> | null; lastWords?: string | null }
 type WaitingDb = ActionRow & { goal: string; title: string | null; undoing: string | null; puttingBack: string | null; task: string | null; coworkerId: string; jobUserId: string; rootId: string; createdAt: Date }
 interface StepDb { id: string; jobId: string; requestKey: string; tool: string; action: string; summary: string; status: string; reason: string | null; risk: string; words: string | null; createdAt: Date; finishedAt: Date | null; coworkerId: string; hasResult: boolean; args: unknown; result: unknown; seniorUserId: string | null; proof: string | null; undone: string | null; back: boolean; putBack: string | null; undoing: string | null; puttingBack: string | null }
 
@@ -144,7 +155,7 @@ export class Desk {
       const nameOf = await namesFor(q, who.orgId)
       const rows = await q<JobDb>(
         `SELECT j.*, (SELECT right(m."text", 4000) FROM "CoworkerMessage" m WHERE m."organizationId" = $1 AND m."jobId" = j."id" AND m."role" = 'coworker' ORDER BY m."seq" DESC LIMIT 1) AS "lastWords"
-         FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
+         FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."parentJobId" IS NULL AND j."checkId" IS NULL ORDER BY j."createdAt" DESC LIMIT 50`,
         who.orgId, who.userId,
       )
       const cards = await waitingRows(q, who, null)
@@ -156,7 +167,7 @@ export class Desk {
   /** Only the person who started it sees a job. */
   async job(who: Person, id: string): Promise<JobView | null> {
     return this.cfg.db.tx(async (q) => {
-      const [j] = await q<JobDb & { modelName: string | null }>(`SELECT j.*, (SELECT m."name" FROM "CoworkerModel" m WHERE m."id" = j."modelId" AND m."organizationId" IN ($1, '*') LIMIT 1) AS "modelName" FROM "CoworkerJob" j WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL`, who.orgId, id, who.userId)
+      const [j] = await q<JobDb & { modelName: string | null; inside: boolean | null }>(`SELECT j.*, m."name" AS "modelName", m."isPrivate" AS inside FROM "CoworkerJob" j LEFT JOIN LATERAL (SELECT x."name", x."isPrivate" FROM "CoworkerModel" x WHERE x."id" = j."modelId" AND x."organizationId" IN ($1, '*') ORDER BY (x."organizationId" = $1) DESC LIMIT 1) m ON true WHERE j."organizationId" = $1 AND j."id" = $2 AND j."userId" = $3 AND j."parentJobId" IS NULL`, who.orgId, id, who.userId)
       if (!j) return null
       const nameOf = await namesFor(q, who.orgId)
       const rows = await stepRows(q, who, id, this.now())
@@ -170,7 +181,7 @@ export class Desk {
       const other = (await forOthers(q, who)).get(id) ?? null
       const messages = withUnread(await talk(q, who.orgId, id, rows, nameOf), await unreadAnswers(q, who, id))
       return {
-        ...line(j, nameOf, waiting, other !== null), reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, sawOutsideText: j.sawOutsideText,
+        ...line(j, nameOf, waiting, other !== null), reason: j.statusReason, answer: j.answer, model: j.modelName ?? j.modelId, modelInside: j.inside === true, modelWhy: j.modelWhy ?? null, sawOutsideText: j.sawOutsideText,
         files, limits: await limitsOf(q, who.orgId, id), messages, marks: await marksOf(q, who, id), replies: await quickReplies(q, who.orgId, id, ['done', 'stopped'].includes(j.status) && messages.at(-1)?.role === 'coworker'),
         canCarryOn: j.status === 'stopped' && CAN_CARRY_ON.includes(j.statusReason ?? ''), shownBy: j.shownBy ?? [],
         ended: endOf(j), workedMs: await worked(q, who, id), learned: await learnedIn(q, who, id), asides: await asidesOf(q, who, id), plan: planOf(plans), planAt: plans.findLast((s) => s.action === 'set')?.createdAt ?? null, team,
@@ -209,7 +220,7 @@ function stepRows(q: Query, who: Person, jobId: string, now: number): Promise<St
          CASE WHEN a."tool" IN ('plan','person') OR a."status" = 'running' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."args" END AS "args", CASE WHEN a."tool" = 'person' OR (a."tool" = 'team' AND a."action" = 'question') THEN a."result" END AS "result"
        FROM "CoworkerAction" a JOIN tree t ON a."jobId" = t."id"
          LEFT JOIN LATERAL (SELECT * FROM "CoworkerAction" x WHERE x."organizationId" = $1 AND x."undoes" = a."id" AND x."againAt" IS NULL AND x."status" IN ('waiting','approved','running','done','unsure') LIMIT 1) u ON true
-       WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} AND (a."undoes" IS NULL OR a."status" IN ('approved','running','failed','unsure','refused')) ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId, new Date(now - UNDO_DAYS * 86_400_000).toISOString())
+       WHERE a."organizationId" = $1 AND ${NOT_TAKEN_BACK} AND a."reason" IS DISTINCT FROM 'edited' AND (a."undoes" IS NULL OR a."status" IN ('approved','running','failed','unsure','refused')) ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 800) s ORDER BY "createdAt", "id"`, who.orgId, jobId, who.userId, new Date(now - UNDO_DAYS * 86_400_000).toISOString())
 }
 const stepView = (s: StepDb, nameOf: NameOf): TeamStep => ({
   id: s.id, key: s.requestKey, summary: s.puttingBack ? `Put back: ${s.puttingBack}` : s.undoing ? `Take back: ${s.undoing}` : s.summary, status: s.status, reason: s.reason, at: s.createdAt, coworker: nameOf(s.coworkerId), coworkerId: s.coworkerId, tool: s.tool, risk: s.risk, hasResult: s.hasResult && s.tool !== 'person', words: s.words, proof: s.proof, canUndo: s.status === 'done' && s.back && (s.undone === null || s.undone === 'waiting'), undone: s.undone === 'done', putBack: s.putBack, jobId: s.jobId, action: s.action, args: s.args,
@@ -261,12 +272,12 @@ async function cards(q: Query, who: Person, rows: readonly WaitingDb[], nameOf: 
   for (const a of rows) {
     const own = a.jobUserId !== who.userId ? [] : files ?? (await jobFiles(q, who.orgId, a.rootId))
     const [asker] = a.jobUserId === who.userId ? [] : await q<{ name: string | null }>(`SELECT "name" FROM "User" WHERE "organizationId" = $1 AND "id" = $2`, who.orgId, a.jobUserId)
-    out.push({ ...card(a, nameOf), colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null, shows: kindOf(a) === 'question' ? await previews(q, who, a.args, own) : [] })
+    out.push({ ...card(a, nameOf, who.userId), colleague: a.jobUserId === who.userId ? null : asker?.name ?? 'A colleague', facts: kindOf(a) === 'yes' ? await factsFor(q, who, a, own) : null, shows: kindOf(a) === 'question' ? await previews(q, who, a.args, own) : [] })
   }
   return out
 }
 
-const card = (a: WaitingDb, nameOf: NameOf): Omit<WaitingView, 'facts' | 'colleague' | 'shows'> => ({
-  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.puttingBack ?? a.undoing ?? '' : null, putsBack: a.puttingBack !== null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, nowhere: a.nowhere ?? [],
-  details: a.args, needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
+const card = (a: WaitingDb, nameOf: NameOf, userId: string): Omit<WaitingView, 'facts' | 'colleague' | 'shows'> => ({
+  kind: kindOf(a), id: a.id, hash: a.hash, jobId: a.rootId, goal: a.goal, title: a.title ?? firstWords(a.goal), undo: a.undoes ? a.puttingBack ?? a.undoing ?? '' : null, putsBack: a.puttingBack !== null, coworker: nameOf(a.coworkerId), coworkerId: a.coworkerId, what: actionName(a.tool, a.action), risk: a.risk, task: a.task === null ? null : a.task.split('\n\n')[0]!, repeat: a.reason === 'repeat', samePerson: a.reason === 'same-person', fit: a.fit ?? null, fitWhy: a.fit === 'fits' ? null : a.fitWhy || null, notes: a.notes ?? [], nowhere: a.nowhere ?? [],
+  details: a.args, mayEdit: a.jobUserId === userId && !a.undoes ? editableIn(a.tool, a.action, a.args) : [], edited: a.edited ?? [], needsDevice: a.needsStepUp, expiresAt: a.expiresAt, askedBy: a.jobUserId, at: a.createdAt,
 })

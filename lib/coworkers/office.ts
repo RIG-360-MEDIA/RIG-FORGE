@@ -14,7 +14,9 @@ export type Block =
   | { kind: 'table'; rows: string[][] }
   | { kind: 'page-break' }
 export type OfficeWork =
-  | { do: 'read'; type: FileType; bytes: Uint8Array }
+  /** `layout`: for a PDF, also what runs off a page or lies on top of other text. */
+  | { do: 'read'; type: FileType; bytes: Uint8Array; layout?: true }
+  | { do: 'tables'; type: 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt'; bytes: Uint8Array }
   | { do: 'make'; type: 'word' | 'excel' | 'slides' | 'pdf'; spec: unknown }
   | { do: 'pdf'; what: 'merge' | 'pages' | 'rotate' | 'mark' | 'fill'; files: Uint8Array[]; options: unknown }
   | { do: 'fields'; bytes: Uint8Array }
@@ -67,11 +69,13 @@ export class Office {
       const timer = setTimeout(() => end({ ok: false, why: 'took-too-long' }), this.cfg.timeoutMs ?? 30_000)
       if (signal?.aborted) return stop()
       signal?.addEventListener('abort', stop, { once: true })
-      child.once('message', (m) => end(m as OfficeAnswer))
-      // Ran out of memory, or could not start.
-      child.once('error', () => end({ ok: false, why: 'cannot-be-opened' }))
-      child.once('exit', () => end({ ok: false, why: 'cannot-be-opened' }))
-      child.send(work, (e) => { if (e) end({ ok: false, why: 'cannot-be-opened' }) })
+      let up = false
+      // Before it says that it is ready, the program itself could not start. After that, the file was too much for it.
+      const broke = (): void => end({ ok: false, why: up ? 'cannot-be-opened' : 'office-not-working' })
+      child.on('message', (m) => { if (m === 'ready') up = true; else end(m as OfficeAnswer) })
+      child.once('error', broke)
+      child.once('exit', broke)
+      child.send(work, (e) => { if (e) broke() })
     })
   }
 }

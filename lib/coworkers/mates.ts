@@ -5,48 +5,54 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import { holdsSecret } from './notes'
 import type { Person } from './passkeys'
 import { findCoworker, nameOf, WORKING, type Coworker } from './people'
 import { appendRecord } from './record'
+import { asItBegan, closedFor, less } from './rights'
 
 /** What can be given. Payments, asking other coworkers and making new coworkers are not on the list. */
 export const GROUPS = [
   { id: 'web', name: 'Search and read the web', tools: ['web.*'] },
-  { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*'] },
-  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read'] },
-  { id: 'pc', name: 'Files on your PC', tools: ['pc.*'] },
-  { id: 'apps', name: 'Programs on your PC', tools: ['apps.*'] },
+  { id: 'files', name: 'Read and make documents', tools: ['files.*', 'docs.*', 'pdf.*', 'tables.*'] },
+  { id: 'browser', name: 'Fill in forms in your browser', tools: ['forms.*', 'page.read', 'computers.*'] },
+  { id: 'pc', name: 'Files on your PC', tools: ['pc.*', 'undo.*', 'computers.*'] },
+  { id: 'apps', name: 'Programs on your PC', tools: ['apps.*', 'undo.*', 'computers.*'] },
   { id: 'projects', name: 'Projects, tasks and chats', tools: ['projects.*', 'tasks.*', 'people.list', 'tickets.*', 'chats.*'] },
   { id: 'bylaws', name: 'Bylaws', tools: ['bylaws.search'] },
-  { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'calendar.*', 'contacts.search', 'drive.*'] },
+  { id: 'google', name: 'Email, calendar and Drive', tools: ['mail.*', 'mailbox.*', 'day.*', 'mailwatch.*', 'calendar.*', 'contacts.search', 'drive.*'] },
   { id: 'social', name: 'Social media', tools: ['social.*'] },
   { id: 'added', name: 'Tools your company added', tools: ['added.*'] },
 ] as const
 export type GroupId = (typeof GROUPS)[number]['id']
-const ALWAYS = ['pictures.*', 'memory.*', 'knowledge.*', 'skills.*', 'schedules.*', 'math.sum', ...WORKING]
+const ALWAYS = ['pictures.*', 'memory.*', 'knowledge.*', 'skills.*', 'library.*', 'schedules.*', 'math.sum', ...WORKING]
 export const MAX_MATES = 30
 
 /** Older texts and tool lists that can be put back. */
 export const KEPT = 20
 
-export interface MateView { id: string; name: string; does: string; instructions: string; tools: GroupId[]; version: number }
-export interface MateInput { name: string; does: string; instructions: string; tools: readonly string[] }
+export interface MateView { id: string; name: string; does: string; instructions: string; tools: GroupId[]; version: number; /** Ready to be started by the person, until this coworker had its first job. */ firstTask?: string | null }
+export interface MateInput { name: string; does: string; instructions: string; tools: readonly string[]; firstTask?: string | null }
 export type MatePart = 'name' | 'does' | 'instructions' | 'tools'
 /** `changed`: what is not the same as in the version before it. Empty for the first one. */
 export interface MateVersion { no: number; at: Date; now: boolean; name: string; does: string; instructions: string; tools: GroupId[]; changed: MatePart[] }
 export type MateFailure = 'empty' | 'holds-a-secret' | 'name-taken' | 'too-many-coworkers' | 'not-found' | 'content-changed'
 export type MateResult = { ok: true; id: string } | { ok: false; why: MateFailure }
 
-const tidy = (s: string): string => s.normalize('NFC').replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').trim()
+const tidy = (s: string): string => noHidden(s.normalize('NFC'), ' ').replace(/[\t\r]/g, ' ').trim()
 const groupsOf = (ids: readonly string[]): Array<(typeof GROUPS)[number]> => GROUPS.filter((g) => ids.includes(g.id))
 
 function toCoworker(m: Omit<MateView, 'version'>): Coworker {
-  return { id: m.id, name: m.name, does: m.does, instructions: `You are ${m.name}. ${m.does}\n${m.instructions}`, tools: [...ALWAYS, ...groupsOf(m.tools).flatMap((g) => [...g.tools])], asks: [] }
+  return { id: m.id, name: m.name, does: m.does, instructions: `You are ${m.name}. ${m.does}\n${m.instructions}`, tools: [...new Set([...ALWAYS, ...groupsOf(m.tools).flatMap((g) => [...g.tools])])], asks: [] }
 }
 
-/** Any coworker this person may use: Forge's, or one they made. */
+/** Any coworker this person may use: Forge's, or one they made. Without what an admin closed for them. */
 export async function coworkerFor(q: Query, who: Person, id: string): Promise<Coworker | null> {
+  const c = await anyCoworker(q, who, id)
+  return c && less(c, await closedFor(q, who))
+}
+async function anyCoworker(q: Query, who: Person, id: string): Promise<Coworker | null> {
   if (!id.startsWith('own-')) return findCoworker(id)
   const [m] = await q<MateView>(`SELECT * FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3 AND "removedAt" IS NULL`, who.orgId, who.userId, id)
   return m ? toCoworker(m) : null
@@ -78,11 +84,11 @@ export class Mates {
   constructor(private readonly cfg: { db: CoworkerDb; now?: () => number }) { this.now = cfg.now ?? Date.now }
 
   list(who: Person): Promise<MateView[]> {
-    return this.cfg.db.tx((q) => q<MateView>(`SELECT "id","name","does","instructions","tools","version" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt"`, who.orgId, who.userId))
+    return this.cfg.db.tx((q) => q<MateView>(`SELECT "id","name","does","instructions","tools","version",(CASE WHEN EXISTS (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."userId" = $2 AND j."coworkerId" = "CoworkerMate"."id") THEN NULL ELSE "firstTask" END) AS "firstTask" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL ORDER BY "createdAt"`, who.orgId, who.userId))
   }
   find(who: Person, id: string): Promise<Coworker | null> { return this.cfg.db.tx((q) => coworkerFor(q, who, id)) }
-
-  inJob(who: Person, id: string, jobId: string): Promise<Coworker | null> { return this.cfg.db.tx((q) => coworkerInJob(q, who, id, jobId)) }
+  /** For a job: its text, its tools and what was closed when it began stay the same when it is read again from its start. */
+  inJob(who: Person, id: string, jobId: string): Promise<Coworker | null> { return this.cfg.db.tx(async (q) => asItBegan(q, who, await coworkerInJob(q, who, id, jobId), jobId)) }
 
   /** The newest first. */
   async versions(who: Person, id: string): Promise<MateVersion[] | null> {
@@ -105,7 +111,9 @@ export class Mates {
   async save(who: Person, a: MateInput, id: string | null = null, seen: number | null = null): Promise<MateResult> {
     const [name, does, instructions] = [tidy(a.name).replace(/\s+/g, ' '), tidy(a.does).replace(/\s+/g, ' ').replace(/\.$/, ''), tidy(a.instructions)]
     if (name === '' || does === '' || instructions === '' || name.length > 40 || does.length > 160 || instructions.length > 6000 || a.tools.some((t) => !GROUPS.some((g) => g.id === t))) return { ok: false, why: 'empty' }
-    if (holdsSecret(`${name}\n${does}\n${instructions}`)) return { ok: false, why: 'holds-a-secret' }
+    const first = tidy(a.firstTask ?? '')
+    if (first.length > 2000) return { ok: false, why: 'empty' }
+    if (holdsSecret(`${name}\n${does}\n${instructions}\n${first}`)) return { ok: false, why: 'holds-a-secret' }
     return this.cfg.db.tx(async (q): Promise<MateResult> => {
       await q(`SELECT pg_advisory_xact_lock(7211, hashtext($1))::text`, `${who.orgId}\n${who.userId}`)
       const mine = await q<MateView>(`SELECT "id","name","does","instructions","tools","version" FROM "CoworkerMate" WHERE "organizationId" = $1 AND "userId" = $2 AND "removedAt" IS NULL`, who.orgId, who.userId)
@@ -117,7 +125,7 @@ export class Mates {
       const now = new Date(this.now())
       const key = id ?? `own-${randomUUID()}`
       const tools = [...new Set(a.tools)] as GroupId[]
-      if (old && partsChanged(old, { name, does, instructions, tools }).length === 0) return { ok: true, id: key }
+      if (old && partsChanged(old, { name, does, instructions, tools }).length === 0 && first === '') return { ok: true, id: key }
       const version = (old?.version ?? 0) + 1
       await q(
         `INSERT INTO "CoworkerMate" ("id","organizationId","userId","name","does","instructions","tools","createdAt","changedAt","version") VALUES ($1,$2,$3,$4,$5,$6,$7::text[],$8::timestamptz,$8::timestamptz,$9::int)
@@ -129,6 +137,8 @@ export class Mates {
       // Older than the last ones, and no job works with it.
       await q(
         `DELETE FROM "CoworkerMateVersion" v WHERE v."organizationId" = $1 AND v."userId" = $2 AND v."mateId" = $3 AND v."no" <= $4::int AND NOT EXISTS (SELECT 1 FROM "CoworkerJob" j WHERE j."organizationId" = $1 AND j."coworkerId" = $3 AND j."mateVersion" = v."no")`, who.orgId, who.userId, key, version - KEPT)
+      // Only kept. The person starts it.
+      if (first) await q(`UPDATE "CoworkerMate" SET "firstTask" = $4 WHERE "organizationId" = $1 AND "userId" = $2 AND "id" = $3`, who.orgId, who.userId, key, first)
       await appendRecord(q, { orgId: who.orgId, event: id ? 'coworker-changed' : 'coworker-made', jobId: null, actorId: who.userId, summary: `${name}: ${tools.join(', ')}` }, now)
       return { ok: true, id: key }
     })

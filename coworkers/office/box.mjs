@@ -6,6 +6,8 @@
 import { Buffer } from 'node:buffer'
 import { fileURLToPath } from 'node:url'
 
+import { fits, htmlTables, markOpen, OPEN, pdfTables, slideTables, textTables, xlsxTables } from './tables.mjs'
+
 const MAX_TEXT = 2_000_000
 const MAX_UNPACKED = 200 * 1024 * 1024
 const MAX_PARTS = 20_000
@@ -24,23 +26,57 @@ async function openZip(bytes) {
 }
 const xmlText = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&')
 
+/** Where each piece of text stands on its page, measured in points from the bottom left. Turned text is left out. */
+const placed = (items) => items.filter((i) => i.str.trim() !== '' && Math.abs(i.transform[1]) < 0.01).map((i) => ({ text: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) }))
+/** What stands between two pieces of text: a new line, the edge of a cell, a blank, or nothing. Without it "10" and "450" would be read as 10450. */
+function between(a, b, text) {
+  if (Math.abs(a.transform[5] - b.transform[5]) >= 2) return '\n'
+  if (/\s$/.test(text) || /^\s/.test(b.str) || b.str === '') return ''
+  const high = Math.abs(b.transform[3]) || Math.abs(b.transform[0]) || 10
+  const gap = b.transform[4] - (a.transform[4] + a.width)
+  return gap > high * 1.2 || gap < -high * 2 ? ' | ' : gap > high * 0.12 ? ' ' : ''
+}
+/** Text that runs off its page, and two texts on top of each other. */
+function layoutOf(pages) {
+  const off = []
+  const over = []
+  for (const [n, { view, items }] of pages.entries()) {
+    const [x0, y0, x1, y1] = view
+    for (const i of items) if (i.x + i.w > x1 + 2 || i.x < x0 - 2 || i.y + i.h > y1 + 2 || i.y < y0 - 2) off.push({ page: n + 1, text: i.text.slice(0, 200) })
+    const rows = [...items].sort((a, b) => b.y - a.y).slice(0, 5000)
+    rows.forEach((a, k) => {
+      for (let j = k + 1; j < rows.length && a.y - rows[j].y < a.h; j++) {
+        const b = rows[j]
+        const wide = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+        const high = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+        // On one line the vowel signs of Hindi are drawn over their letters: there only longer pieces count.
+        const least = Math.abs(a.y - b.y) < 1 ? 4 : 2
+        if (Math.min(a.text.trim().length, b.text.trim().length) >= least && wide > 3 && wide > 0.15 * Math.min(a.w, b.w) && high > 0.45 * Math.min(a.h, b.h) && !over.some((o) => o.page === n + 1 && [o.a, o.b].some((t) => t === a.text.slice(0, 200) || t === b.text.slice(0, 200)))) over.push({ page: n + 1, a: a.text.slice(0, 200), b: b.text.slice(0, 200) })
+      }
+    })
+  }
+  return { off: off.slice(0, 20), over: over.slice(0, 20) }
+}
+
 const READ = {
-  async pdf(bytes) {
+  async pdf(bytes, { layout } = {}) {
     const { default: parse } = await import('pdf-parse/lib/pdf-parse.js')
     const pages = []
+    const drawn = []
     // A plain array, not a Buffer: this reader cuts Buffers wrongly and then calls good files broken.
     const got = await parse(new Uint8Array(bytes), {
       pagerender: async (page) => {
         const { items } = await page.getTextContent({ normalizeWhitespace: true })
-        let y = null
+        if (layout) drawn.push({ view: page.view, items: placed(items) })
         let text = ''
-        for (const i of items) { text += y === null || Math.abs(y - i.transform[5]) < 2 ? i.str : `\n${i.str}`; y = i.transform[5] }
+        let last = null
+        for (const i of items) { text += `${last === null ? '' : between(last, i, text)}${i.str}`; last = i }
         pages.push(text)
         return ''
       },
     }).catch(() => no('cannot-be-opened'))
     const empty = pages.filter((p) => p.trim() === '').length
-    return { text: pages.map((p, n) => `[page ${n + 1}]\n${p.trim() || '(no text on this page: a scan or a drawing)'}`).join('\n\n'), pages: got.numpages, notes: empty > 0 ? [`${empty} of ${pages.length} pages hold no text, only pictures.`] : [] }
+    return { text: pages.map((p, n) => `[page ${n + 1}]\n${p.trim() || '(no text on this page: a scan or a drawing)'}`).join('\n\n'), pages: got.numpages, notes: empty > 0 ? [`${empty} of ${pages.length} pages hold no text, only pictures.`] : [], ...(layout ? { layout: layoutOf(drawn) } : {}) }
   },
   async docx(bytes) {
     const zip = await openZip(bytes)
@@ -52,10 +88,10 @@ const READ = {
     return { text: xmlText(text).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(), notes }
   },
   async xlsx(bytes) {
-    await openZip(bytes)
+    const zip = await openZip(bytes)
     const X = await import('xlsx')
     let book
-    try { book = X.read(bytes, { type: 'array', cellFormula: true, cellHTML: false, sheetStubs: true, sheetRows: 20_000 }) } catch { no('cannot-be-opened') }
+    try { book = X.read(await markOpen(zip, bytes), { type: 'array', cellFormula: true, cellHTML: false, sheetStubs: true, sheetRows: 20_000 }) } catch { no('cannot-be-opened') }
     const notes = []
     const text = book.SheetNames.map((name, n) => {
       if (book.Workbook?.Sheets?.[n]?.Hidden) notes.push(`The sheet "${name}" is hidden.`)
@@ -64,7 +100,7 @@ const READ = {
       for (const [at, c] of Object.entries(s)) {
         if (at.startsWith('!') || c.v === undefined && !c.f) continue
         const { r } = X.utils.decode_cell(at)
-        rows.set(r, [...(rows.get(r) ?? []), `${at}: ${c.w ?? c.v ?? (c.f ? '(not worked out yet)' : '')}${c.f ? ` (=${c.f})` : ''}`])
+        rows.set(r, [...(rows.get(r) ?? []), `${at}: ${c.v === OPEN ? '(not worked out yet)' : c.w ?? c.v ?? ''}${c.f ? ` (=${c.f})` : ''}`])
       }
       return `[sheet ${name}]\n${[...rows.values()].map((r) => r.join(' | ')).join('\n')}`
     }).join('\n\n')
@@ -134,16 +170,23 @@ const MAKE = {
   async excel({ sheets }) {
     const X = await import('xlsx')
     const book = X.utils.book_new()
-    for (const s of sheets) {
+    /** Formulas whose answer nobody worked out: whoever opens the file does it. */
+    const open = sheets.map(() => new Set())
+    for (const [n, s] of sheets.entries()) {
       const w = {}
       let cols = 0
       s.rows.forEach((row, r) => row.forEach((v, c) => {
         cols = Math.max(cols, c + 1)
         const at = X.utils.encode_cell({ r, c })
         if (v === null || v === '') return
-        if (typeof v === 'object') {
+        if (typeof v === 'object' && v.formula === undefined) w[at] = { t: 'n', v: v.number, z: v.style }
+        else if (typeof v === 'object') {
           if (OUTSIDE.test(v.formula)) no('formula-reaches-outside')
-          w[at] = { t: 'n', v: 0, f: v.formula.replace(/^=/, '') }
+          const f = v.formula.replace(/^=/, '')
+          if (typeof v.value === 'string') w[at] = { t: 's', v: v.value, f }
+          else if (typeof v.value === 'boolean') w[at] = { t: 'b', v: v.value, f }
+          else { w[at] = { t: 'n', v: v.value ?? 0, f }; if (typeof v.value !== 'number') open[n].add(at) }
+          if (v.style) w[at].z = v.style
         } else w[at] = typeof v === 'number' ? { t: 'n', v } : typeof v === 'boolean' ? { t: 'b', v } : { t: 's', v }
       }))
       w['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(s.rows.length - 1, 0), c: Math.max(cols - 1, 0) } })
@@ -152,14 +195,15 @@ const MAKE = {
     }
     // The writer knows no styles: a bold first row that stays in view, and "work everything out when opened", are added here.
     const zip = await openZip(X.write(book, { type: 'array', bookType: 'xlsx' }))
+    let bold = 1
     const edit = async (f, fn) => zip.file(f, fn(await zip.file(f).async('string')))
     await edit('xl/styles.xml', (x) => x
       .replace(/<fonts count="(\d+)">([\s\S]*?)<\/fonts>/, (_, n, all) => `<fonts count="${+n + 1}">${all}<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/><family val="2"/></font></fonts>`)
-      .replace(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/, (_, n, all) => `<cellXfs count="${+n + 1}">${all}<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>`))
+      .replace(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/, (_, n, all) => { bold = +n; return `<cellXfs count="${+n + 1}">${all}<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>` }))
     for (let n = 1; n <= sheets.length; n++) await edit(`xl/worksheets/sheet${n}.xml`, (x) => x
       .replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>')
-      .replace(/<\/f><v>0<\/v>/g, '</f>') // no made-up answer: whoever opens it works the formula out
-      .replace(/<row r="1"[\s\S]*?<\/row>/, (r) => r.replace(/<c r="/g, '<c s="1" r="')))
+      .replace(/(<c r="([A-Z]+\d+)"[^>]*><f>[^<]*<\/f>)<v>[^<]*<\/v>/g, (all, head, at) => (open[n - 1].has(at) ? head : all)) // no made-up answer
+      .replace(/<row r="1"[\s\S]*?<\/row>/, (r) => r.replace(/<c r="/g, `<c s="${bold}" r="`)))
     await edit('xl/workbook.xml', (x) => (/<calcPr/.test(x) ? x.replace(/<calcPr[^>]*\/>/, '<calcPr fullCalcOnLoad="1"/>') : x.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>')))
     return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
   },
@@ -208,6 +252,29 @@ const MAKE = {
         h(R.Text, { style: { width: 60, fontSize: 8, color: '#666666', textAlign: 'right' }, render: ({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}` })),
     )))
   },
+}
+
+/** The tables of a file, as rows of cells. */
+const TABLES = {
+  xlsx: async (bytes) => { const zip = await openZip(bytes); return xlsxTables(zip, bytes).catch(() => no('cannot-be-opened')) },
+  async docx(bytes) {
+    await openZip(bytes)
+    const { default: mammoth } = await import('mammoth')
+    return htmlTables((await mammoth.convertToHtml({ buffer: Buffer.from(bytes) }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) }).catch(() => no('cannot-be-opened'))).value)
+  },
+  async pptx(bytes) {
+    const zip = await openZip(bytes)
+    const number = (f) => +/(\d+)\.xml$/.exec(f)[1]
+    const slides = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => number(a) - number(b))
+    return (await Promise.all(slides.map(async (f, n) => slideTables(await zip.file(f).async('string'), n + 1)))).flat()
+  },
+  async pdf(bytes) {
+    const { default: parse } = await import('pdf-parse/lib/pdf-parse.js')
+    const pages = []
+    await parse(new Uint8Array(bytes), { pagerender: async (page) => { pages.push(placed((await page.getTextContent({ normalizeWhitespace: true })).items)); return '' } }).catch(() => no('cannot-be-opened'))
+    return pdfTables(pages)
+  },
+  txt: async (bytes) => textTables((await READ.txt(bytes)).text),
 }
 
 async function loadPdf(bytes) {
@@ -309,15 +376,21 @@ function compare(a, b) {
 }
 
 async function run(m) {
-  if (m.do === 'read') { const r = await (READ[m.type] ?? no('cannot-read-this-type'))(m.bytes); cut(r.text); return r }
+  if (m.do === 'read') { const r = await (READ[m.type] ?? no('cannot-read-this-type'))(m.bytes, { layout: m.layout === true }); cut(r.text); return r }
+  if (m.do === 'tables') { const tables = await (TABLES[m.type] ?? no('cannot-read-this-type'))(m.bytes); return fits(tables) ? { tables } : no('too-much-text') }
   if (m.do === 'make') return { bytes: new Uint8Array(await MAKE[m.type](m.spec)) }
   if (m.do === 'pdf') return { bytes: new Uint8Array(await PDF[m.what](m.files, m.options)) }
   if (m.do === 'fields') return { fields: await fieldsOf(m.bytes) }
   if (m.do === 'compare') return { changes: compare(m.a, m.b) }
   return no('unknown')
 }
+/** The program itself is broken: a part of it is missing or may not be read. That is no fault of the file. */
+const OURS = ['ERR_ACCESS_DENIED', 'ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED']
+const whyOf = (e, m) => (e instanceof Say ? e.message : OURS.includes(e?.code) ? 'office-not-working' : m?.do === 'make' ? 'could-not-be-made' : 'cannot-be-opened')
 process.on('message', async (m) => {
   let out
-  try { out = { ok: true, value: await run(m) } } catch (e) { out = { ok: false, why: e instanceof Say ? e.message : 'cannot-be-opened' } }
+  try { out = { ok: true, value: await run(m) } } catch (e) { out = { ok: false, why: whyOf(e, m) } }
   process.send(out)
 })
+// From here on, an end without an answer comes from the file.
+process.send('ready')

@@ -15,6 +15,39 @@ import { done, FIN, T, TOOLS, World, type Ask, type Out } from './engine-world'
 const LONG = 'The doors on the first floor are 780 mm wide and the stretcher needs 900 mm. '.repeat(8)
 const texts = (a: Ask): string => a.ask.messages.map((m) => m.text).join('\n')
 
+// --- the answer and the call that ends the job --------------------------------------------------------------------------
+
+test('the answer is taken from where it was written: beside the call, in it, or before the check', async () => {
+  const made: Out = [['files.make', { id: 'hours' }]]
+  const fin = (text: string, answer?: string): Out => ({ text, calls: [['job.finish', { state: 'done', ...(answer === undefined ? {} : { answer }) }]] })
+  const REPORT = `The store is open from 7:30 to 16:45. ${'It is closed on Tuesday. '.repeat(30)}`.trim()
+  const cases: Array<[string, Out, Out, string]> = [
+    ['beside it, and kept after the check', fin('The hours are in the file.'), fin('Confirmed, closing the job now.', 'same'), 'The hours are in the file.'],
+    ['in the call', fin('', 'The hours are in the file.'), fin('', 'same'), 'The hours are in the file.'],
+    ['in the call, with a remark beside it', fin('Closing now.', 'The hours are in the file.'), fin('', 'Same.'), 'The hours are in the file.'],
+    ['a report beside it, a summary in it', fin(REPORT, 'The hours are in the file.'), fin('All right.', 'same'), REPORT],
+    ['changed after the check, beside it', fin('The hours are in the file.'), fin('The hours are in the file. Tuesday is closed.'), 'The hours are in the file. Tuesday is closed.'],
+    ['changed after the check, in the call', fin('The hours are in the file.'), fin('One thing was missing.', 'The hours are in the file. Tuesday is closed.'), 'The hours are in the file. Tuesday is closed.'],
+  ]
+  for (const [name, first, second, want] of cases) {
+    const w: World = new World((a): Out => (a.n === 1 ? made : a.n === 2 ? first : second))
+    assert.equal(done(await w.end()), want, name)
+    assert.equal(w.asks.length, 3, `${name}: no extra round`)
+  }
+  // "same" before there was any answer is no answer.
+  const none = new World((a) => (a.n === 1 ? made : a.n === 2 ? fin('', 'same') : 'The hours are in the file.'))
+  assert.equal(done(await none.end()), 'The hours are in the file.')
+  // A promise is not kept as the answer.
+  const promise = new World((a) => (a.n === 1 ? made : a.n === 2 ? 'I will now write the file.' : fin('The file is made.', 'same')))
+  assert.equal(done(await promise.end()), 'The file is made.')
+})
+
+test('the last check names what was looked up too, so it is not looked up again', async () => {
+  const w = new World((a) => (a.n === 1 ? [['web.read', { id: 'hours' }]] : a.n === 2 ? [['files.make', { id: 'hours' }]] : 'The hours are in the file.'))
+  done(await w.end())
+  assert.match(texts(w.asks.at(-1)!), /What you looked up or read:\n- web\.read [^\n]*hours[^\n]*: done/)
+})
+
 // --- telling the person ---------------------------------------------------------------------------------------------
 
 test('a long finding beside a call that simply runs reaches the person at once; a short remark does not', async () => {
@@ -36,6 +69,10 @@ test('a question right after reading is held back once, until the person is told
   assert.equal(r.state, 'waiting')
   assert.ok(texts(w.asks[2]!).includes(FINDING_FIRST))
   assert.deepEqual(w.told.map((x) => x.text), ['Two doors are too narrow.'])
+  // A question that was written before anything was read cannot say what was found: it is not held back for that.
+  const together = new World((a) => (a.n === 1 ? { text: 'I look at both, and need to know which door.', calls: [...(read as Array<[string, unknown]>), ask] } : 'Fine.'))
+  assert.equal((await together.run()).state, 'waiting')
+  assert.equal(together.asks.length, 1)
   const stubborn = new World((a) => (a.n === 1 ? read : [ask]))
   assert.equal((await stubborn.run()).state, 'waiting', 'only once: then the question is asked anyway')
   assert.equal(stubborn.asks.length, 3)
@@ -44,6 +81,8 @@ test('a question right after reading is held back once, until the person is told
     assert.equal((await straight.run()).state, 'waiting')
     assert.equal(straight.asks.length, 2)
   }
+  const atOnce = new World(() => ({ text: 'I look at both doors and then ask.', calls: [...(read as Array<[string, unknown]>), ask] }))
+  assert.deepEqual([(await atOnce.run()).state, atOnce.asks.length], ['waiting', 1], 'it spoke in this very turn')
 })
 
 test('after eight rounds of nothing but reading it writes down what it knows', async () => {
@@ -156,6 +195,18 @@ test('only the words of a tool or the instructions changed: nothing is said abou
   assert.match(w.asks[1]!.system, /I am a better test\./)
 })
 
+test('a group the coworker opened is still in sight after its tools changed during the job', async () => {
+  const far = ['a', 'b', 'c', 'd'].map((x) => T(`pc.${x}`, 'R'))
+  const tools = [T('web.read', 'R'), T('files.read', 'R'), ...far, T('drive.read', 'R')]
+  const shelf = { first: ['web.read', 'files.read'], about: {}, start: 3 }
+  const w: World = new World((a): Out => (a.n === 1 ? [['tools.open', { group: 'pc' }]] : a.n === 2 ? [['pc.a', { id: 'x' }]] : a.n === 3 ? [['pc.b', { id: 'y' }]] : 'Found.'), undefined, { tools, shelf, later: [{ from: 5, tools: [...tools, NEW], shelf, instructions: 'I am a test.' }] })
+  done(await w.end())
+  const seen = (i: number): string[] => (w.asks[i]!.ask.tools ?? []).map((t) => t.name)
+  assert.ok(!seen(0).includes('pc__b') && seen(1).includes('pc__b'))
+  assert.ok(seen(2).includes('pc__b'), 'the tools are new from here on, the group is still open')
+  assert.deepEqual(w.ran, ['pc.a', 'pc.b'])
+})
+
 test('groups that were open stay open when the tools change', () => {
   const shelf = { first: ['web.read'], about: {}, start: 3 }
   const all = [T('web.read', 'R'), T('mail.read', 'R'), T('mail.send', 'S'), T('pc.list', 'R'), T('plan.tick', 'D')]
@@ -208,6 +259,10 @@ test('a call that writes the same again and again is ended; a long table is not'
   assert.equal(callInCircles('{"rows":['.concat(...Array.from({ length: 400 }, (_, i) => row(i)))), false)
   assert.equal(callInCircles('{"text":"'.concat('The door is too narrow for a stretcher. '.repeat(120))), true)
   assert.equal(callInCircles('{"text":"'.concat('The door is too narrow for a stretcher. '.repeat(60))), false, 'a short stretch may be meant')
+  const different = (n: number, from = 0): string => Array.from({ length: n }, (_, i) => `door ${from + i} is ${700 + ((from + i) * 37) % 311} mm; `).join('')
+  assert.equal(callInCircles(`{"text":"${different(100).slice(0, 2000).repeat(4)}`), false, 'a big part that comes four times may be a form for four floors')
+  const end = different(12, 900).slice(0, 200)
+  assert.equal(callInCircles(`{"text":"${different(250)}${end} and ${end}`), false, 'only its last line comes twice')
   const piece = (o: object): string => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [o] } }] })}\n`
   const w = new PieceWatch()
   w.see(piece({ index: 0, id: 'c', function: { name: 'docs__word', arguments: '{"text":"' } }))
@@ -235,6 +290,11 @@ test('capitals, spaces and the number of a window do not make another request; o
   assert.equal(sameHash('mail', 'send', a, ['window']), sameHash('mail', 'send', { window: 9, text: 'the fee is 12 lakh.\n', to: 'ravi@x.in ' }, ['window']))
   assert.notEqual(sameHash('mail', 'send', a, ['window']), sameHash('mail', 'send', { ...a, text: 'The fee is 11 lakh.' }, ['window']))
   assert.notEqual(sameHash('mail', 'send', a), sameHash('mail', 'draft', a))
+  // A detail in every line of a list.
+  const move = (seen: string, to = 'C:\\b') => ({ files: [{ from: 'C:\\a', to, seen }], seen })
+  assert.equal(sameHash('pc', 'move', move('1'), ['files[].seen', 'seen']), sameHash('pc', 'move', move('2'), ['files[].seen', 'seen']))
+  assert.notEqual(sameHash('pc', 'move', move('1'), ['files[].seen']), sameHash('pc', 'move', move('2'), ['files[].seen']), 'the outer one was not named')
+  assert.notEqual(sameHash('pc', 'move', move('1'), ['files[].seen', 'seen']), sameHash('pc', 'move', move('1', 'C:\\c'), ['files[].seen', 'seen']))
   assert.notEqual(askedHash('mail', 'send', a), askedHash('mail', 'send', { ...a, window: 5 }), 'what was asked is kept to the letter')
   assert.equal(askedHash('mail', 'send', { a: 1, b: 2 }), askedHash('mail', 'send', { b: 2, a: 1 }))
   assert.equal(askedHash('mail', 'send', { a: '\u0000' }), null)

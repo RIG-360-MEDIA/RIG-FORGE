@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import type { Thing } from './coverage'
 import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { shortName } from './words'
 
@@ -55,7 +56,7 @@ export function typeOf(name: string, b: Buffer): { type: FileType } | { why: Fil
 
 /** A name safe to show and to save under, always ending in the true type. */
 export function cleanName(name: string, type: string): string {
-  const base = name.normalize('NFC').split(/[/\\]/).at(-1)!.replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, '').replace(/\.(pdf|docx|xlsx|pptx|txt|csv|md|json|xml|png|jpe?g)$/i, '').replace(/^[\s.]+|[\s.]+$/g, '')
+  const base = noHidden(name.normalize('NFC')).split(/[/\\]/).at(-1)!.replace(/[\p{Cc}<>:"|?*]/gu, '').replace(/\.(pdf|docx|xlsx|pptx|txt|csv|md|json|xml|png|jpe?g)$/i, '').replace(/^[\s.]+|[\s.]+$/g, '')
   const short = [...base].slice(0, 100).join('').trim()
   return `${short === '' || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(short) ? `file ${short}`.trim() : short}.${type}`
 }
@@ -97,6 +98,9 @@ export async function upload(db: CoworkerDb, who: Person, name: string, bytes: B
   })
 }
 
+/** A text Forge wrote down for the person, such as a recording. It waits like an uploaded file. */
+export const keepLoose = (q: Query, who: Person, name: string, bytes: Buffer, now: Date): Promise<FileView> => insert(q, who, { name, bytes, source: 'person', jobId: null, actionId: null }, 'txt', now)
+
 const full = async (q: Query, orgId: string, jobId: string, more: number, bytes: number): Promise<boolean> => {
   const [have] = await q<{ n: bigint; size: bigint }>(`SELECT count(*) AS n, COALESCE(sum("size"), 0) AS size FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2`, orgId, jobId)
   return Number(have!.n) + more > MAX_FILES || Number(have!.size) + bytes > MAX_JOB_BYTES
@@ -129,8 +133,8 @@ export async function givenFiles(q: Query, orgId: string, jobId: string, message
 
 export interface JobPlace { orgId: string; userId: string; jobId: string; actionId: string }
 
-/** A file a coworker made or fetched. */
-export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'computer', name: string, bytes: Buffer, now = new Date()): Promise<{ ok: true; file: FileView } | { ok: false; why: FileProblem | 'no-such-job' }> {
+/** A file a coworker made or fetched. `fleeting`: a picture of a window, gone when the job ends. */
+export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'computer', name: string, bytes: Buffer, now = new Date(), fleeting = false): Promise<{ ok: true; file: FileView } | { ok: false; why: FileProblem | 'no-such-job' }> {
   const t = typeOf(name, bytes)
   if ('why' in t) return { ok: false, why: t.why }
   return db.tx(async (q) => {
@@ -138,7 +142,7 @@ export async function keep(db: CoworkerDb, at: JobPlace, source: 'coworker' | 'c
     if (!root) return { ok: false, why: 'no-such-job' }
     await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, at.orgId, root)
     if (await full(q, at.orgId, root, 1, bytes.length)) return { ok: false, why: 'too-many-files' }
-    return { ok: true, file: await insert(q, at, { name, bytes, source, jobId: root, actionId: at.actionId }, t.type, now) }
+    return { ok: true, file: await insert(q, at, { name, bytes, source, jobId: root, actionId: at.actionId, fleeting }, t.type, now) }
   })
 }
 
@@ -159,6 +163,14 @@ export async function openFile(q: Query, orgId: string, jobId: string, id: strin
 
 export async function keepText(q: Query, orgId: string, id: string, text: string, notes: readonly string[]): Promise<void> {
   await q(`UPDATE "CoworkerFile" SET "text" = $3, "notes" = $4::text[] WHERE "organizationId" = $1 AND "id" = $2`, orgId, id, text.replaceAll('\u0000', ''), notes)
+}
+
+const MOST_PAPER = 400_000
+/** The words of the papers this job was given, as far as they were read: how names are spelled there counts. */
+export async function paperWords(q: Query, orgId: string, jobId: string): Promise<string> {
+  const root = await rootJob(q, orgId, jobId)
+  const rows = await q<{ text: string }>(`SELECT left("text", $3::int) AS "text" FROM "CoworkerFile" WHERE "organizationId" = $1 AND "jobId" = $2 AND "source" <> 'coworker' AND "text" IS NOT NULL ORDER BY "no" LIMIT 40`, orgId, root, MOST_PAPER)
+  return rows.map((r) => r.text).join('\n').slice(0, MOST_PAPER)
 }
 
 /** Wipes the screen pictures of a job that ended. The row stays, so the job still reads the same. */

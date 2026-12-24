@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 
-import { defineAction, NotDoneError, type ToolDef } from './tools'
+import { defineAction, NotDoneError, type ActionDef, type ToolDef } from './tools'
 
 const line = (max: number) => z.string().trim().min(1).max(max)
 const show = line(80).optional()
@@ -23,9 +23,9 @@ const helpArgs = z.strictObject({ what: line(500).describe('What the person must
 /** Never run: the gate leaves these open, and the person's answer closes them. */
 const never = async (): Promise<never> => { throw new NotDoneError('only-the-person-answers') }
 
-export function personTool(): ToolDef {
+export function personTool(more: Record<string, ActionDef<never>> = {}): ToolDef {
   return {
-    id: 'person', name: 'The person', about: 'ask the person',
+    id: 'person', name: 'The person', about: 'ask the person, or put other work on a card for them',
     actions: {
       ask: defineAction({
         risk: 'D', waitsForAnswer: true, planFirst: 'open', args: askArgs,
@@ -37,6 +37,7 @@ export function personTool(): ToolDef {
         describe: 'Ask the person to do something only they can do: sign in, type a code, pass a robot check, connect an account.',
         summary: (a) => `Needs you: ${a.what}`, run: never,
       }),
+      ...more,
     },
   }
 }

@@ -16,12 +16,12 @@ const WHY: Record<string, string> = {
 }
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const when = (d: string): string => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
-type Every = 'day' | 'week' | 'month' | 'once'
-const ruleOf = (d: Draft): Rule => (d.every === 'once' ? { every: d.every, on: d.on, time: d.time } : d.every === 'week' ? { every: d.every, days: d.days, time: d.time } : d.every === 'month' ? { every: d.every, date: d.date, time: d.time } : { every: d.every, time: d.time })
+type Every = Rule['every']
+const ruleOf = (d: Draft): Rule => (d.every === 'happening' ? { every: d.every } : d.every === 'once' ? { every: d.every, on: d.on, time: d.time } : d.every === 'week' ? { every: d.every, days: d.days, time: d.time } : d.every === 'month' ? { every: d.every, date: d.date, time: d.time } : { every: d.every, time: d.time })
 interface Draft { goal: string; coworkerId: string; every: Every; days: number[]; date: number; on: string; time: string; needsComputer: boolean; projectId: string; modelId: string; /** The one being changed. */ id: string | null; kind: Repeat['kind']; /** Undefined: this server has no last day yet. */ endsOn?: string }
 
 const draftOf = (s: Repeat): Draft => ({
-  goal: s.goal, coworkerId: s.coworkerId, every: s.rule?.every ?? 'week', days: s.rule?.every === 'week' ? s.rule.days : [1], date: s.rule?.every === 'month' ? s.rule.date : 1, on: s.rule?.every === 'once' ? s.rule.on : '', time: s.rule?.time ?? '09:00',
+  goal: s.goal, coworkerId: s.coworkerId, every: s.rule?.every ?? 'week', days: s.rule?.every === 'week' ? s.rule.days : [1], date: s.rule?.every === 'month' ? s.rule.date : 1, on: s.rule?.every === 'once' ? s.rule.on : '', time: s.rule && s.rule.every !== 'happening' ? s.rule.time : '09:00',
   needsComputer: s.needsComputer, projectId: '', modelId: '', id: s.id, kind: s.kind, ...(s.extras ? { endsOn: s.extras.endsOn ?? '' } : {}),
 })
 /** Only what the person really changed goes to the server, so nothing else is touched. */
@@ -67,10 +67,10 @@ export default function Repeats({ choices, onJob }: { choices: Choices; onJob: (
         {d.kind === 'job' && <label className={css.label}>Who<select className={css.field} value={d.coworkerId} onChange={(e) => set({ coworkerId: e.target.value })}>{choices.coworkers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
         {d.id === null && choices.models.length > 1 && <label className={css.label}>AI model<select className={css.field} value={d.modelId} onChange={(e) => set({ modelId: e.target.value })}>{choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
         {d.id === null && choices.projects.length > 0 && <label className={css.label}>Project<select className={css.field} value={d.projectId} onChange={(e) => set({ projectId: e.target.value })}><option value="">No project</option>{choices.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-        <label className={css.label}>How often<select className={css.field} value={d.every} onChange={(e) => set({ every: e.target.value as Every })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option><option value="once">Once</option></select></label>
+        <label className={css.label}>How often<select className={css.field} value={d.every} onChange={(e) => set({ every: e.target.value as Every })}><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option><option value="once">Once</option>{d.every === 'happening' && <option value="happening">When something new is there</option>}</select></label>
         {d.every === 'once' && <label className={css.label}>Date<input required type="date" className={css.field} value={d.on} onChange={(e) => set({ on: e.target.value })} /></label>}
         {d.every === 'month' && <label className={css.label}>Day of the month<input required type="number" min={1} max={31} className={css.field} value={d.date} onChange={(e) => set({ date: Number(e.target.value) })} /></label>}
-        <label className={css.label}>Time<input required type="time" className={css.field} value={d.time} onChange={(e) => set({ time: e.target.value.slice(0, 5) })} /></label>
+        {d.every !== 'happening' && <label className={css.label}>Time<input required type="time" className={css.field} value={d.time} onChange={(e) => set({ time: e.target.value.slice(0, 5) })} /></label>}
         {d.endsOn !== undefined && d.every !== 'once' && <label className={css.label}>Last day (may stay empty)<input type="date" className={css.field} value={d.endsOn} onChange={(e) => set({ endsOn: e.target.value })} /></label>}
       </div>
       {d.every === 'week' && (

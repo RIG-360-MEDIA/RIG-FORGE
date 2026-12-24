@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { editSchedule, editSchema } from '@/lib/coworkers/schedule-edit'
+import { editSchedule, editSchema } from '@/lib/coworkers/standing-set'
 import { refused, route } from '@/lib/coworkers/web'
 
 export const dynamic = 'force-dynamic'

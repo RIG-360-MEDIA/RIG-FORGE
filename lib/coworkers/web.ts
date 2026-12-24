@@ -2,7 +2,7 @@
  * The Coworkers page's way in: checks who is asking, then hands over to the desk and the approvals. Off unless
  * this installation turns it on for the person's firm, so merging this code changes nothing by itself.
  */
-import type { NextRequest, NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import type { z } from 'zod'
 
 import { errorResponse, successResponse } from '@/lib/api-helpers'
@@ -15,8 +15,10 @@ import { prismaCoworkerDb, type CoworkerDb } from './db'
 import { Desk } from './desk'
 import { Link, type SignedRequest } from './link'
 import { Passkeys, type Person } from './passkeys'
-import type { SpeechPlace } from './speech'
+import { speechFrom, type SpeechPlace } from './speech'
+import type { CallHead } from './call-sign'
 import { staffOf } from './staff'
+import type { StillHere, Taken } from './calls'
 
 const FRESH_SIGN_IN_MS = 10 * 60_000
 const MAX_BODY = 64 * 1024
@@ -27,9 +29,6 @@ export interface Coworkers { who: Person; email: string; desk: Desk; approvals: 
 const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 const settings = () => ({ orgs: list(process.env.COWORKERS_ORG_IDS), siteId: process.env.COWORKERS_SITE_ID ?? '', origins: list(process.env.COWORKERS_ORIGINS), commandKey: process.env.COWORKERS_COMMAND_PUBLIC_KEY ?? '' })
 const linkOf = (db: CoworkerDb, orgs: string[], commandKey: string) => new Link({ db, commandKey, stillHere: staffOf(orgs) })
-
-/** The speech program on our own machine. Without it the page shows no microphone. */
-const speechPlace = (): SpeechPlace | null => { const [url, key] = [process.env.COWORKERS_SPEECH_URL ?? '', process.env.COWORKERS_SPEECH_KEY ?? '']; return /^https?:\/\//.test(url) && key !== '' ? { url, key } : null }
 
 type Handler<B> = (c: Coworkers, body: B, params: Record<string, string>, request: NextRequest) => Promise<NextResponse | unknown>
 
@@ -79,7 +78,7 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
     const signedInAt = ((claims as { iat?: number }).iat ?? 0) * 1000
     const fresh = Date.now() - signedInAt < FRESH_SIGN_IN_MS
     const passkeys = new Passkeys({ db, siteId, origins, signedInRecently: async () => fresh })
-    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechPlace() }
+    const c: Coworkers = { who: { orgId, userId: claims.userId }, email: claims.email, desk: new Desk({ db }), approvals: new Approvals({ db, verifyAssertion: passkeys.verify }), passkeys, link: linkOf(db, orgs, commandKey), canConnect: commandKey !== '', fresh, db, speech: speechFrom(process.env) }
     try {
       const out = await handler(c, body, ctx?.params ?? {}, request)
       const res = out instanceof Response ? (out as NextResponse) : successResponse(out)
@@ -91,6 +90,15 @@ export function route<B = undefined>(handler: Handler<B>, schema?: z.ZodType<B>,
       return errorResponse('Something went wrong. Nothing was approved or sent.', 500)
     }
   }
+}
+
+/** For other services, without a login. Only for a place that is Forge's own, and only while this installation has coworkers on. */
+export function aboutForge(request: NextRequest, make: (origin: string) => Record<string, unknown>): NextResponse {
+  const { orgs, origins } = settings()
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
+  const own = origins.find((o) => URL.canParse(o) && new URL(o).host === host)
+  // Plain, not in Forge's usual envelope: the form of this document is fixed by the standard.
+  return orgs.length > 0 && own ? NextResponse.json(make(own), { headers: { 'cache-control': 'public, max-age=3600' } }) : errorResponse('Not found', 404)
 }
 
 /**
@@ -121,6 +129,30 @@ export function linkRoute<B>(schema: z.ZodType<B>, handler: (link: Link, signed:
     } catch (error) {
       console.error('[coworkers] link failed:', error instanceof Error ? error.name : 'unknown')
       return errorResponse('Something went wrong.', 500)
+    }
+  }
+}
+
+/**
+ * Another program that starts a job. It has no login and no cookie is read, so a page in somebody's browser gains nothing
+ * here: only the signature counts. "Not there", "not on" and "not signed" get the same answer.
+ */
+export function callRoute(take: (o: { db: CoworkerDb; stillHere: StillHere }, id: string, head: CallHead, body: Uint8Array) => Promise<Taken>) {
+  return async (request: NextRequest, ctx?: { params?: Record<string, string> }): Promise<NextResponse> => {
+    const { orgs } = settings()
+    if (orgs.length === 0) return errorResponse('Not found', 404)
+    const h = (n: string): string => (request.headers.get(`webhook-${n}`) ?? '').slice(0, 1000)
+    try {
+      const body = await bodyUpTo(request, MAX_BODY)
+      if (!body) return errorResponse('That is too long.', 413)
+      const out = await take({ db: prismaCoworkerDb(prisma as never), stillHere: staffOf(orgs) }, ctx?.params?.id ?? '', { id: h('id'), time: h('timestamp'), signature: h('signature') }, body)
+      const res = out === 'taken' ? NextResponse.json({ ok: true }, { status: 202 }) : out === 'later' ? errorResponse('Too many calls. Try again later.', 429) : out === 'not-json' ? errorResponse('Send JSON.', 400) : errorResponse('Not found', 404)
+      if (out === 'later') res.headers.set('retry-after', '900')
+      res.headers.set('cache-control', 'no-store')
+      return res
+    } catch (error) {
+      console.error('[coworkers] call failed:', error instanceof Error ? error.name : 'unknown')
+      return errorResponse('Something went wrong. Please send it again.', 500)
     }
   }
 }

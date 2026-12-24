@@ -37,6 +37,8 @@ export class World {
   /** What the person read while the job was not over. */
   told: Array<{ place: number; text: string }> = []
   now = T0
+  /** How many steps the job has after one more, as the gate counts them when a step begins. */
+  stepsLeft?: () => number
   constructor(private readonly model: (a: Ask) => Out | Promise<Out>, private readonly tool: (name: string, args: Record<string, unknown>, key: string) => unknown = () => ({ ok: true }), readonly input: Partial<EngineInput> = {}, private readonly count: (guess: number) => number = () => 1, private readonly tooLongAt = Infinity) {}
 
   private tick(): void { if (this.left-- <= 0) throw new Error('killed') }
@@ -83,6 +85,7 @@ export class World {
         }
         return this.messages.filter((m) => m.place === place).map((m) => ({ text: m.text, at: m.at, ...(m.from ? { from: m.from } : {}), ...(m.drops ? { drops: m.drops } : {}), ...(m.more ? { more: m.more } : {}), ...(m.news ? { news: m.news } : {}) }))
       },
+      wentOn: async (place) => this.heard >= place,
       tell: async (place, text) => { this.tick(); if (!this.told.some((x) => x.place === place)) this.told.push({ place, text }) },
       keepLimits: async (l) => { this.tick(); this.limits = [...new Set([...this.limits, ...l])] },
     })
@@ -93,13 +96,15 @@ export class World {
     await new Promise((r) => setTimeout(r, 1))
     this.running -= 1
     let answer: GateAnswer
+    const left = this.stepsLeft?.()
+    const had = left === undefined ? {} : { left }
     try {
       const result = this.tool(name, args, key)
       this.ran.push(name)
       const cover = this.covers(name, args)
-      answer = { status: 'done', actionId: key, result, ...(cover ? { cover } : {}), at: new Date(this.now).toISOString() } as GateAnswer
+      answer = { status: 'done', actionId: key, result, ...had, ...(cover ? { cover } : {}), at: new Date(this.now).toISOString() } as GateAnswer
     } catch (e) {
-      answer = { status: 'failed', actionId: key, why: (e as Error).message, at: new Date(this.now).toISOString() } as GateAnswer
+      answer = { status: 'failed', actionId: key, why: (e as Error).message, ...had, at: new Date(this.now).toISOString() } as GateAnswer
     }
     this.acts.set(key, { hash, answer })
     return answer

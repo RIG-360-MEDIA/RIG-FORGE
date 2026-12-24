@@ -3,6 +3,7 @@
     pip install faster-whisper
     FORGE_SPEECH_KEY=<long random text> python serve.py        (listens on this machine only, unless FORGE_SPEECH_HOST is set)
 """
+import base64
 import hmac
 import io
 import json
@@ -19,6 +20,10 @@ if len(KEY) < 24:
     raise SystemExit("FORGE_SPEECH_KEY is missing or too short (24 characters at least)")
 MAX_BYTES = 10 * 1024 * 1024
 MAX_SECONDS = 180
+# A long recording is asked for part by part. A part is short, so somebody who speaks meanwhile does not wait long.
+MAX_LONG_BYTES = 60 * 1024 * 1024
+MAX_LONG_SECONDS = 4 * 3600
+PART_SECONDS = 120
 RATE = 16_000
 MODEL = WhisperModel(os.environ.get("FORGE_SPEECH_MODEL", "small"), device=os.environ.get("FORGE_SPEECH_DEVICE", "cpu"),
                      compute_type=os.environ.get("FORGE_SPEECH_TYPE", "int8"))
@@ -42,13 +47,60 @@ def opened(sound: bytes) -> np.ndarray:
     return (np.concatenate(out) if out else np.zeros(0, np.int16)).astype(np.float32) / 32768.0
 
 
-def heard(sound: bytes) -> str:
+def part_of(sound: bytes, start: float) -> tuple[np.ndarray, float]:
+    """The sound from `start` on, one part long, and how long the whole is. Only this part is kept in memory."""
+    out, at, first, last = [], 0, int(start * RATE), int((start + PART_SECONDS) * RATE)
+    with av.open(io.BytesIO(sound), mode="r", metadata_errors="ignore") as box:
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+        for frame in box.decode(audio=0):
+            for piece in resampler.resample(frame):
+                wave = piece.to_ndarray().reshape(-1)
+                low, high = max(first - at, 0), min(last - at, wave.size)
+                if high > low:
+                    out.append(wave[low:high])
+                at += wave.size
+                if at > MAX_LONG_SECONDS * RATE:
+                    raise ValueError("too long")
+    return (np.concatenate(out) if out else np.zeros(0, np.int16)).astype(np.float32) / 32768.0, at / RATE
+
+
+def names_of(header: str) -> str:
+    """Names this person may say. Only letters and plain signs: it is a hint for spelling, nothing else."""
+    try:
+        text = base64.b64decode(header[:4000], validate=True).decode("utf-8")
+    except ValueError:  # not base64, or not text
+        return ""
+    return "".join(c for c in text if c.isalnum() or c in " ,.'&-" or 0x900 <= ord(c) <= 0x97F)[:800]
+
+
+def heard(sound: bytes, names: str = "") -> str:
     wave = opened(sound)
     if wave.size < RATE // 4:
         return ""
-    parts, _info = MODEL.transcribe(wave, vad_filter=True, beam_size=5, initial_prompt=HINT, condition_on_previous_text=False)
+    return " ".join(p.text.strip() for p in spoken(wave, names)).strip()
+
+
+def spoken(wave: np.ndarray, names: str) -> list:
+    parts, _info = MODEL.transcribe(wave, vad_filter=True, beam_size=5, initial_prompt=f"{HINT} {names}".strip(), condition_on_previous_text=False)
     # Whisper makes up words for silence; those parts carry their own warning.
-    return " ".join(p.text.strip() for p in parts if not (p.no_speech_prob > 0.6 and p.avg_logprob < -1.0)).strip()
+    return [p for p in parts if not (p.no_speech_prob > 0.6 and p.avg_logprob < -1.0)]
+
+
+def heard_part(sound: bytes, start: float, names: str) -> dict:
+    wave, whole = part_of(sound, start)
+    end = min(start + PART_SECONDS, whole)
+    parts = spoken(wave, names) if wave.size >= RATE // 4 else []
+    # The last sentence may be cut in two at the end of the part: the next part begins with it.
+    if end < whole and len(parts) > 1 and parts[-1].start > PART_SECONDS / 2:
+        end = start + parts.pop().start
+    return {"lines": [{"at": round(start + p.start, 1), "text": p.text.strip()} for p in parts], "to": round(end, 2), "of": round(whole, 2)}
+
+
+def from_of(header: str) -> float:
+    start = float(header)
+    if not 0 <= start < MAX_LONG_SECONDS:  # also false for "nan"
+        raise ValueError("no such place")
+    return start
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -68,11 +120,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self.close_connection = True
         given = self.headers.get("authorization", "")
-        if self.path != "/hear" or not hmac.compare_digest(given.encode(), f"Bearer {KEY}".encode()):
+        long = self.path == "/hear-part"
+        if self.path not in ("/hear", "/hear-part") or not hmac.compare_digest(given.encode(), f"Bearer {KEY}".encode()):
             return self.answer(401, {})
         given_size = self.headers.get("content-length") or ""
         size = int(given_size) if given_size.isascii() and given_size.isdigit() else 0
-        if not 0 < size <= MAX_BYTES:
+        if not 0 < size <= (MAX_LONG_BYTES if long else MAX_BYTES):
             return self.answer(413, {})
         if not WAITING.acquire(blocking=False):
             # The sound is read and dropped first: an answer given before that can be lost on the way.
@@ -82,7 +135,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             sound = self.rfile.read(size)
             with BUSY:
-                self.answer(200, {"text": heard(sound)})
+                names = names_of(self.headers.get("x-names", ""))
+                self.answer(200, heard_part(sound, from_of(self.headers.get("x-from", "")), names) if long else {"text": heard(sound, names)})
         except Exception:  # unreadable sound; nothing about it is written down
             self.answer(422, {})
         finally:

@@ -17,6 +17,6 @@ export const POST = route(async (c, body, { id = '' }) => {
     if (job?.still) { const a = await askAside(c.db, c.who, id, body.text, howFar(job, tongue)); return a.ok ? { beside: a.id } : refused(a.why) }
   }
   if (body.justAsk) { const a = await askAside(c.db, c.who, id, body.text); return a.ok ? { beside: a.id } : refused(a.why) }
-  const r = await say(c.db, c.who, id, body.text, new Date(), body.files)
+  const r = await say(c.db, c.who, id, body.text, new Date(), body.files, [], body.heardTo ?? null)
   return r.ok ? { reopened: r.reopened } : refused(r.why)
-}, z.object({ text: z.string().min(1).max(MAX_MESSAGE), files: z.array(z.string().max(60)).max(MAX_PER_MESSAGE).optional(), askThem: z.boolean().optional(), justAsk: z.boolean().optional() }).strict())
+}, z.object({ text: z.string().min(1).max(MAX_MESSAGE), files: z.array(z.string().max(60)).max(MAX_PER_MESSAGE).optional(), askThem: z.boolean().optional(), justAsk: z.boolean().optional(), heardTo: z.number().int().min(0).max(1_000_000).nullable().optional() }).strict())

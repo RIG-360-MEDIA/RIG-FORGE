@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { actionHash } from './canonical'
 import type { CoworkerDb, Query } from './db'
 import { JOB_FAMILY } from './job-family'
+import { noHidden } from './letters'
 import type { Person } from './passkeys'
 import { appendRecord } from './record'
 import type { ToolOutcome, ToolRegistry } from './tools'
@@ -18,12 +19,14 @@ export type UndoAsked = { ok: true; id: string } | { ok: false; why: UndoFailure
 
 export const UNDO_DAYS = 30
 const CARD_HOURS = 24
-const MOST_CHARS = 20_000
+/** A hundred files moved, each with two long paths. One text of its own stays short: a whole letter is no way back. */
+const [MOST_CHARS, MOST_TEXT] = [160_000, 20_000]
+const longText = (v: unknown): boolean => typeof v === 'string' ? v.length > MOST_TEXT : typeof v === 'object' && v !== null && Object.values(v).some(longText)
 const PROOF_CHARS = 200
 
 /** One plain line, for the person: a number the service gave, or when it took it. */
 export function proofLine(v: unknown): string | null {
-  const s = typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim() : ''
+  const s = typeof v === 'string' ? noHidden(v, ' ').replace(/\s+/g, ' ').trim() : ''
   return s === '' ? null : s.length > PROOF_CHARS ? `${s.slice(0, PROOF_CHARS - 1)}…` : s
 }
 
@@ -37,14 +40,15 @@ export function wayBackOf(tools: ToolRegistry, risk: string, undo: ToolOutcome['
   const args = def?.args.safeParse(undo.args)
   if (!def || !args?.success || (def.risk !== 'C' && def.risk !== 'X') || def.outsideFirm?.(args.data) || def.refuse?.(args.data)) return null
   if (!guarded(tools, undo)) return null
-  if (JSON.stringify([args.data, undo.still ?? null]).length > MOST_CHARS) return null
+  const kept = [args.data, undo.still ?? null]
+  if (longText(kept) || JSON.stringify(kept).length > MOST_CHARS) return null
   return { tool: undo.tool, action: undo.action, args: args.data, risk: def.risk, summary: def.summary(args.data), ...(undo.still === undefined ? {} : { still: undo.still }) }
 }
 
 /** The tool said how the change left the thing, and the way back can look whether it is still so. */
 export const guarded = (tools: ToolRegistry, undo: NonNullable<ToolOutcome['undo']>): boolean => undo.still !== undefined && undo.still !== null && tools.find(undo.tool, undo.action)?.changedSince !== undefined
 
-interface Step { id: string; jobId: string; requestKey: string; summary: string; status: string; finishedAt: Date | null; wayBack: WayBack | null; coworkerId: string; projectId: string | null }
+interface Step { id: string; undoes: string | null; jobId: string; requestKey: string; summary: string; status: string; finishedAt: Date | null; wayBack: WayBack | null; coworkerId: string; projectId: string | null }
 
 /** The person pressed "Undo". Nothing happens yet: the card with the exact change back waits for their yes. `tellSenior`: rings the bell of whoever must agree to it. */
 export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now = new Date(), tellSenior?: (q: Query, job: { id: string; organizationId: string; userId: string; coworkerId: string }, now: Date) => Promise<void>): Promise<UndoAsked> {
@@ -53,7 +57,11 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
     if (!ref) return { ok: false, why: 'not-found' }
     // The job first, then the step, like everywhere else.
     await q(`SELECT 1 AS x FROM "CoworkerJob" WHERE "organizationId" = $1 AND "id" = $2 FOR UPDATE`, who.orgId, ref.jobId)
-    const [s] = await q<Step>(`SELECT a."id", a."jobId", a."requestKey", a."summary", a."status", a."finishedAt", a."wayBack", j."coworkerId", j."projectId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 FOR UPDATE OF a`, who.orgId, actionId)
+    const read = async (id: string): Promise<Step | undefined> => (await q<Step>(`SELECT a."id", a."undoes", a."jobId", a."requestKey", a."summary", a."status", a."finishedAt", a."wayBack", j."coworkerId", j."projectId" FROM "CoworkerAction" a JOIN "CoworkerJob" j ON j."organizationId" = a."organizationId" AND j."id" = a."jobId" WHERE a."organizationId" = $1 AND a."id" = $2 FOR UPDATE OF a`, who.orgId, id))[0]
+    const pressed = await read(actionId)
+    const above = pressed?.undoes ? await read(pressed.undoes) : undefined
+    // Taken back and put back: it is the first step that stands again, so that is what is taken back now, wherever they pressed.
+    const s = above?.undoes ? await read(above.undoes) : pressed
     if (!s || s.status !== 'done' || !s.wayBack) return { ok: false, why: 'nothing-to-undo' }
     const [had] = await q<{ id: string; status: string; expiresAt: Date | null }>(`SELECT "id","status","expiresAt" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "undoes" = $2 AND "againAt" IS NULL AND "status" IN ('waiting','approved','running','done','unsure') LIMIT 1`, who.orgId, s.id)
     // A card that ran out and was not cleared away yet is of no use: they get a new one.
@@ -62,7 +70,9 @@ export async function askUndo(db: CoworkerDb, who: Person, actionId: string, now
     else if (had?.status === 'waiting') return { ok: true, id: had.id }
     else if (had) return { ok: false, why: 'already-undone' }
     if (!s.finishedAt || now.getTime() - s.finishedAt.getTime() > UNDO_DAYS * 86_400_000) return { ok: false, why: 'too-old' }
-    const { tool, action, args, risk, summary } = s.wayBack
+    // What was put back last left the thing as it is now, so its way back fits, and that of the first time may not.
+    const [last] = await q<{ wayBack: WayBack }>(`SELECT b."wayBack" FROM "CoworkerAction" b JOIN "CoworkerAction" u ON u."organizationId" = b."organizationId" AND u."id" = b."undoes" WHERE b."organizationId" = $1 AND u."undoes" = $2 AND b."status" = 'done' AND b."wayBack" IS NOT NULL ORDER BY b."finishedAt" DESC LIMIT 1`, who.orgId, s.id)
+    const { tool, action, args, risk, summary } = last?.wayBack ?? s.wayBack
     const id = randomUUID()
     // A firm that wants a senior's yes for this kind of change wants it here too.
     const [senior] = await q<{ seniorUserId: string | null }>(
@@ -93,7 +103,7 @@ export async function tellPerson(q: Query, job: { organizationId: string; id: st
 export async function tellUndone(q: Query, job: { organizationId: string; id: string }, undoneId: string, now: Date): Promise<void> {
   const step = async (id: string): Promise<{ requestKey: string; summary: string; undoes: string | null } | undefined> => (await q<{ requestKey: string; summary: string; undoes: string | null }>(`SELECT "requestKey","summary","undoes" FROM "CoworkerAction" WHERE "organizationId" = $1 AND "id" = $2`, job.organizationId, id))[0]
   const undone = await step(undoneId)
-  // An undo was itself taken back: the first change stands again, and may be undone once more.
+  // An undo was itself taken back: the first change stands again, and may be undone once more. It never goes deeper: see askUndo.
   const again = Boolean(undone?.undoes)
   const s = undone?.undoes ? await step(undone.undoes) : undone
   if (!s) return

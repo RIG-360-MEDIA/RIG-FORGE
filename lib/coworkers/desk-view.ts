@@ -2,6 +2,7 @@
  * Small pure parts of what the page shows: which steps are worth seeing, the plan, and one line that says what happens
  * now or why nothing moves. All of it is worked out from stored rows each time, so it can never go stale.
  */
+import { noHidden } from './letters'
 import { planAfter, type Plan } from './plan'
 import { cutText } from './record'
 import { isRecord } from './words'
@@ -18,7 +19,7 @@ export const worthSeeing = (s: { tool: string; status: string }): boolean => !IN
 export const planOf = (rows: ReadonlyArray<{ action: string; args: unknown }>): Plan | null => rows.reduce<Plan | null>((p, r) => planAfter(p, r.action, r.args), null)
 
 const short = (v: unknown, max = 60): string => {
-  const t = typeof v === 'string' ? v.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim() : ''
+  const t = typeof v === 'string' ? noHidden(v, ' ').replace(/\s+/g, ' ').trim() : ''
   return t.length > max ? `${cutText(t, max - 1).trim()}…` : t
 }
 export const hostOf = (address: unknown): string => { try { return new URL(String(address)).hostname.replace(/^www\./, '') } catch { return '' } }

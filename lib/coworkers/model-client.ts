@@ -5,17 +5,31 @@
 import { z } from 'zod'
 
 import { tokensOf } from './fold'
-import { ModelFault, type ModelCaller, type ModelMessage } from './model-door'
-import { wireSettings } from './model-settings'
+import { ModelFault, type ModelCaller, type ModelMessage, type ModelReply, type ModelRow } from './model-door'
+import { opensAt } from './model-hours'
+import { thinks, wireSettings } from './model-settings'
+import { readSize, type SizeReader } from './model-size'
 import { OutboundError, outboundFetch, type OutboundDeps, type OutboundResponse } from './outbound'
 import { beforeRepeats } from './repair'
+import { listAddress, readOffers } from './service-list'
+import { headersFor, serviceOf, type Speaks } from './services'
+import { isSealed, type Wire } from './wire'
+import { claudeWire } from './wire-claude'
+import { geminiWire } from './wire-gemini'
+import { responsesWire } from './wire-responses'
+
+/** Services with a form of their own. Models on our own machines are always asked in the common one. */
+const OWN_FORM: Partial<Record<Speaks, Wire>> = { claude: claudeWire, responses: responsesWire, gemini: geminiWire }
+const ownForm = (m: ModelRow): Wire | null => OWN_FORM[(m.isPrivate ? null : serviceOf(m.service))?.speaks ?? 'chat'] ?? null
 
 /** Services give the thinking under one of two names. It is never part of the answer. */
 const thought = { reasoning_content: z.string().nullish(), reasoning: z.string().nullish() }
 const thoughtOf = (m: { reasoning_content?: string | null; reasoning?: string | null } | null | undefined): string => m?.reasoning_content ?? m?.reasoning ?? ''
 const MOST_THOUGHT = 100_000
 /** A long question is read for a while before the first word comes. After that a machine at work never pauses this long. */
-const PACE = { firstMs: 4 * 60_000, nextMs: 120_000 }
+const PACE = { firstMs: 6 * 60_000, nextMs: 120_000 }
+/** A machine that is busy or restarts is asked again after these pauses. Then the job waits, and tries again later by itself. */
+const AGAIN_MS = [1000, 3000, 9000]
 /** How often the growing answer is looked at, and how much of its end. */
 const LOOK_EVERY = 1500
 const LOOK_AT = 12_000
@@ -49,7 +63,7 @@ const TOO_LONG = /context.{0,40}(?:length|size|window)|(?:prompt|input|request).
 function faultFor(res: OutboundResponse): ModelFault {
   const said = `model service answered ${res.status}`
   if (res.status === 413 || (res.status === 400 && TOO_LONG.test(res.body.subarray(0, 4000).toString('utf8')))) return new ModelFault('too-long', said)
-  return new ModelFault(PASSING.has(res.status) || res.status >= 500 ? 'away' : 'failed', said)
+  return new ModelFault(PASSING.has(res.status) || res.status >= 500 ? 'away' : 'failed', said, res.status === 429 || res.status >= 500)
 }
 
 /**
@@ -131,24 +145,27 @@ export function fromPieces(text: string, ended = false): z.infer<typeof replySch
   // A call that was still being written is left out: the engine must never see half of one.
   if (ended) return { choices: [{ finish_reason: 'length', message: { content, reasoning_content: thinking } }], usage: usage ?? { prompt_tokens: 0, completion_tokens: tokensOf(content + thinking) } }
   // Ended without saying why it stopped: the line broke in the middle, so nothing of it may be used.
-  if (finish === null || !usage) throw new ModelFault('away', 'the answer broke off')
+  if (finish === null || !usage) throw new ModelFault('away', 'the answer broke off', true)
   const whole = [...calls].map((c, i) => ({ id: c?.id || `call${i}`, function: { name: c?.function.name ?? '', arguments: c?.function.arguments ?? '' } }))
   return { choices: [{ finish_reason: finish, message: { content, reasoning_content: thinking, tool_calls: whole.length > 0 ? whole : null } }], usage }
 }
 
 export interface ModelClientConfig {
   /** Finds a stored key by name. Called at the moment of use; the key is never logged or returned. */
-  keyFor: (keyRef: string) => Promise<string | null>
+  keyFor: (keyRef: string, model: Pick<ModelRow, 'organizationId' | 'id'>) => Promise<string | null>
   outbound?: OutboundDeps
   /** For our own machines: how long until the first sign, and at most between two. */
   pace?: { firstMs: number; nextMs: number }
+  /** The pauses before it is asked again. */
+  againMs?: readonly number[]
+  now?: () => number
 }
 
 const FINISH: Record<string, 'stop' | 'length' | 'tool-calls'> = { stop: 'stop', length: 'length', tool_calls: 'tool-calls' }
 
 function toWire(m: ModelMessage, keep: boolean): Record<string, unknown> {
   if (m.role === 'tool') return { role: 'tool', tool_call_id: m.callId, content: m.text }
-  const thinking = keep && m.role === 'assistant' && m.thought ? { reasoning_content: m.thought } : {}
+  const thinking = keep && m.role === 'assistant' && m.thought && !isSealed(m.thought) ? { reasoning_content: m.thought } : {}
   if (m.role === 'assistant' && m.toolCalls?.length) {
     return { role: 'assistant', content: m.text || null, ...thinking, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) }
   }
@@ -156,30 +173,90 @@ function toWire(m: ModelMessage, keep: boolean): Record<string, unknown> {
   return { role: m.role, content: m.text, ...thinking }
 }
 
+/** What the machine itself says it reads at once: see model-size.ts. */
+export function sizeReader(cfg: ModelClientConfig): SizeReader {
+  return async (model, signal) => {
+    const key = model.keyRef ? await cfg.keyFor(model.keyRef, model) : null
+    const service = model.isPrivate ? null : serviceOf(model.service)
+    const get = async (url: string): Promise<unknown> => {
+      try {
+        const res = await outboundFetch(url, { signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 4000, maxBytes: 4 * 1024 * 1024, headers: headersFor(service, key) }, model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound)
+        return res.status === 200 ? JSON.parse(res.body.toString('utf8')) as unknown : null
+      } catch {
+        // Not every server knows this question. "It does not say" is the honest answer then, and the list's number is used.
+        return null
+      }
+    }
+    if (!service) return readSize(model, get)
+    const list = await get(listAddress(service, model.address))
+    try { return list === null ? null : readOffers(service, list).find((o) => o.id === model.remoteModel)?.reads ?? null } catch { return null }
+  }
+}
+
+const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve) => {
+  const end = (): void => { clearTimeout(t); signal.removeEventListener('abort', end); resolve() }
+  const t = setTimeout(end, ms)
+  signal.addEventListener('abort', end, { once: true })
+})
+/** Our own machine costs nothing to ask twice. An outside service may have done the work and charged for it, unless it said that it did not begin. */
+export const mayAskAgain = (e: unknown, m: Pick<ModelRow, 'isPrivate'>): boolean => e instanceof ModelFault && e.soon && (m.isPrivate || /answered (?:429|503)$/.test(e.message))
+const nothingSaid = (r: ModelReply): boolean => r.text.trim() === '' && r.toolCalls.length === 0 && !r.circles
+
 export function openAiStyleCaller(cfg: ModelClientConfig): ModelCaller {
-  return async (model, ask, signal) => {
-    const key = model.keyRef ? await cfg.keyFor(model.keyRef) : null
+  const once = askOnce(cfg)
+  const patient: ModelCaller = async (model, ask, signal, how) => {
+    // By its hours it is off, so silence is no accident: no use knocking four times.
+    const pauses = how?.once || how?.firstMs || model.settings.hours && opensAt(model.settings.hours, new Date((cfg.now ?? Date.now)())) ? [] : cfg.againMs ?? AGAIN_MS
+    for (let i = 0; ; i++) {
+      try {
+        return await once(model, ask, signal, how)
+      } catch (e) {
+        if (i >= pauses.length || signal.aborted || !mayAskAgain(e, model)) throw e
+        // Stopped meanwhile: the next try ends at once, before anything is sent.
+        await pause(pauses[i]!, signal)
+      }
+    }
+  }
+  return async (model, ask, signal, how) => {
+    const first = await patient(model, ask, signal, how)
+    if (!model.isPrivate || !thinks(model.settings, ask.think) || !nothingSaid(first) || signal.aborted) return first
+    // The thinking took all the room and nothing was said. Once more, with twice the room, as far as the machine has it.
+    const room = Math.min(ask.maxOutput * 2, model.contextTokens - first.tokensIn - 200)
+    if (room <= ask.maxOutput) return first
+    const second = await patient(model, { ...ask, maxOutput: room }, signal)
+    return { ...second, tokensIn: first.tokensIn + second.tokensIn, tokensOut: first.tokensOut + second.tokensOut }
+  }
+}
+
+function askOnce(cfg: ModelClientConfig): ModelCaller {
+  return async (model, ask, signal, how) => {
+    const key = model.keyRef ? await cfg.keyFor(model.keyRef, model) : null
     if (model.keyRef && !key) throw new ModelFault('failed', 'the key for this model is missing')
+    const own = ownForm(model)
     const pieces = model.isPrivate
     const keep = model.settings.thinking?.keep ?? false
     const watch = pieces ? new PieceWatch() : null
     const utf8 = new TextDecoder()
+    const question = own ? own.body(model, ask) : {
+      model: model.remoteModel, max_tokens: ask.maxOutput, ...wireSettings(model.settings, ask.think), messages: ask.messages.map((m) => toWire(m, keep)),
+      ...(pieces ? { stream: true, stream_options: { include_usage: true } } : {}),
+      ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: t })) } : {}),
+    }
     const res = await outboundFetch(
-      `${model.address.replace(/\/+$/, '')}/chat/completions`,
+      `${model.address.replace(/\/+$/, '')}${own ? own.path(model) : '/chat/completions'}`,
       {
         method: 'POST', signal, httpsOnly: !model.isPrivate, maxRedirects: 0, timeoutMs: 15 * 60 * 1000, maxBytes: 20 * 1024 * 1024,
-        ...(watch ? { pace: cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
-        headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
-        body: JSON.stringify({
-          model: model.remoteModel, max_tokens: ask.maxOutput, ...wireSettings(model.settings, ask.think), messages: ask.messages.map((m) => toWire(m, keep)),
-          ...(pieces ? { stream: true, stream_options: { include_usage: true } } : {}),
-          ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: t })) } : {}),
-        }),
+        ...(watch ? { pace: how?.firstMs ? { ...(cfg.pace ?? PACE), firstMs: Math.min(how.firstMs, (cfg.pace ?? PACE).firstMs) } : cfg.pace ?? PACE, enough: (p: Buffer) => watch.see(utf8.decode(p, { stream: true })) } : {}),
+        headers: { 'content-type': 'application/json', ...headersFor(model.isPrivate ? null : serviceOf(model.service), key) },
+        body: JSON.stringify(question),
       },
       model.isPrivate ? { ...cfg.outbound, allowAddress: () => true } : cfg.outbound,
-    ).catch((e: unknown) => { throw e instanceof OutboundError && ['timeout', 'connection-failed', 'not-found'].includes(e.why) ? new ModelFault('away', e.message) : e })
+    ).catch((e: unknown) => { throw e instanceof OutboundError && ['timeout', 'connection-failed', 'not-found'].includes(e.why) ? new ModelFault('away', e.message, e.why === 'connection-failed') : e })
     if (res.status !== 200) throw faultFor(res)
     const text = res.body.toString('utf8')
+    // A service that gives our key back in its answer would put it on the page and into the record.
+    if (!model.isPrivate && key && text.includes(key)) throw new ModelFault('failed', 'the model service gave the key back')
+    if (own) return own.read(model, JSON.parse(text), question)
     const body = pieces && /^\s*(?:data:|:|event:)/.test(text) ? fromPieces(text, watch?.circles) : replySchema.parse(JSON.parse(text))
     const [choice] = body.choices
     const thinking = keep ? thoughtOf(choice!.message).slice(-MOST_THOUGHT) : ''

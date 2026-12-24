@@ -1,5 +1,6 @@
 /** A short title for a job, so a list of jobs can be read. Made once, by the job's own model; the person can change it. */
-import type { CoworkerDb } from './db'
+import type { CoworkerDb, Query } from './db'
+import { noHidden } from './letters'
 import type { DoorAnswer, ModelAsk } from './model-door'
 import type { Person } from './passkeys'
 import { cutText } from './record'
@@ -30,14 +31,18 @@ const bare = (s: string): string => s.replace(/^[\s"'“”*#`_-]+|[\s"'“”*`
 /** One plain line, or null when the model wrote something else, such as an answer to the request. */
 export function readTitle(said: DoorAnswer): string | null {
   if (!said.ok) return null
-  const lines = said.reply.text.split('\n').map((l) => bare(bare(l.replace(/[\p{Cc}\p{Cf}]/gu, '')).replace(/^(?:title|शीर्षक)[\s*]*[:：-]\s*/iu, ''))).filter(Boolean)
+  const lines = said.reply.text.split('\n').map((l) => bare(bare(noHidden(l)).replace(/^(?:title|शीर्षक)[\s*]*[:：-]\s*/iu, ''))).filter(Boolean)
   const t = lines[0] ?? ''
   return lines.length === 1 && t.length >= 3 && t.length <= TITLE_CHARS + 20 && !/https?:|[<>{}]/i.test(t) ? t : null
 }
 
+/** What Forge starts by itself gets a better title than its first words, at once: no model is asked for it, every morning anew. */
+export const nameJob = (q: Query, orgId: string, jobId: string, title: string): Promise<unknown> =>
+  q(`UPDATE "CoworkerJob" SET "title" = $3, "titleBy" = 'words' WHERE "organizationId" = $1 AND "id" = $2`, orgId, jobId, firstWords(title))
+
 /** The person's own title. It is never written over. */
 export async function rename(db: CoworkerDb, who: Person, jobId: string, raw: string, now = new Date()): Promise<boolean> {
-  const title = raw.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, 80).trim()
+  const title = noHidden(raw, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim()
   if (title === '') return false
   return (await db.tx((q) => q(`UPDATE "CoworkerJob" SET "title" = $4, "titleBy" = 'person', "updatedAt" = $5::timestamptz WHERE "organizationId" = $1 AND "id" = $2 AND "userId" = $3 AND "parentJobId" IS NULL RETURNING "id"`, who.orgId, jobId, who.userId, title, now.toISOString()))).length > 0
 }

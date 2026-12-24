@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 
-import { hear } from '../../lib/coworkers/speech'
+import { hear, hearPart } from '../../lib/coworkers/speech'
 
 const ROOT = path.resolve(process.env.COWORKERS_LAB_TMP ?? path.join(process.cwd(), 'node_modules', '.cache'))
 const KEY = randomBytes(24).toString('hex')
@@ -37,6 +37,9 @@ const SAID: Array<[string, string[]]> = [
   ['Move the presentation to Wednesday and tell the whole team.', ['presentation', 'wednesday', 'team']],
   ['Look for new government tenders for school buildings in Telangana.', ['government', 'tenders|tender', 'school', 'telangana']],
 ]
+/** Names nobody has: they are only here to be heard. They are spoken after the sentences above. */
+const NAMES = ['Kothari', 'Bhattacharya', 'Deshmukh', 'Srinivasan', 'Venkatesh', 'Gokhale', 'Mehrotra', 'Vaishnavi', 'Mukherjee', 'Rathore']
+const CALLS = NAMES.map((n, i) => ['Please send the drawing to NAME today.', 'NAME asked for the revised estimate.', 'Book a site visit with NAME on Monday.'][i % 3]!.replace('NAME', n))
 const VOICES = ['Heera', 'Ravi']
 let dir: string
 let server: ChildProcess
@@ -48,7 +51,7 @@ const webm = (from: string, to: string, extra: string[] = []) => ff('-i', from, 
 before(async () => {
   mkdirSync(ROOT, { recursive: true })
   dir = mkdtempSync(path.join(ROOT, 'voice-'))
-  writeFileSync(path.join(dir, 'say.json'), JSON.stringify(SAID.map(([t]) => t)))
+  writeFileSync(path.join(dir, 'say.json'), JSON.stringify([...SAID.map(([t]) => t), ...CALLS]))
   writeFileSync(path.join(dir, 'say.ps1'), `param($dir)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -104,6 +107,52 @@ for (const [kind, extra] of [
     assert.ok(all >= 120 && (all - missed.length) / all >= 0.9, missed.join('\n'))
   })
 }
+
+// Written on 23 December 2026 and not run yet: it needs the speech model on a PC with these voices.
+test('names: with the list at least 9 of 10 are right, and no other word is another one because of it', async (t) => {
+  const wrong: string[] = []
+  for (const v of VOICES) for (const [i, name] of NAMES.entries()) {
+    const file = path.join(dir, `${v}-name-${i}.webm`)
+    webm(path.join(dir, `${v}-${SAID.length + i}.wav`), file)
+    const r = await hear(place, readFileSync(file), undefined, NAMES)
+    const got = r.ok ? plain(r.text) : ''
+    if (!got.includes(` ${name.toLowerCase()}`)) wrong.push(`${v} "${name}" in:${got}`)
+    for (const o of NAMES) assert.ok(o === name || !got.includes(` ${o.toLowerCase()}`), `another name: ${got}`)
+  }
+  for (const m of wrong) t.diagnostic(m)
+  assert.ok(1 - wrong.length / (NAMES.length * VOICES.length) >= 0.9, wrong.join('\n'))
+  const other: string[] = []
+  for (const v of VOICES) for (const i of SAID.keys()) {
+    const file = path.join(dir, `${v}-plain-${i}.webm`)
+    webm(path.join(dir, `${v}-${i}.wav`), file)
+    const [without, withNames] = [await say(file), await hear(place, readFileSync(file), undefined, NAMES)]
+    const heard = withNames.ok ? plain(withNames.text) : ''
+    for (const n of NAMES) if (heard.includes(` ${n.toLowerCase()}`)) other.push(`${n} in:${heard} (without: ${without.ok ? without.text : without.why})`)
+  }
+  assert.deepEqual(other, [])
+})
+
+test('a long recording: part by part to its end, every sentence once', async () => {
+  const list = path.join(dir, 'all.txt')
+  writeFileSync(list, SAID.map((_, i) => `file '${VOICES[0]}-${i}.wav'`).join('\n'))
+  const long = path.join(dir, 'meeting.webm')
+  ff('-f', 'concat', '-safe', '0', '-i', list, '-af', 'apad=pad_dur=60', '-ac', '1', '-c:a', 'libopus', '-b:a', '32k', long)
+  const sound = readFileSync(long)
+  let text = ''
+  let parts = 0
+  for (let from = 0; ; parts++) {
+    assert.ok(parts < 10)
+    const p = await hearPart(place, sound, from)
+    assert.ok(p.ok, JSON.stringify(p))
+    if (!p.ok) return
+    text += ` ${p.lines.map((l) => l.text).join(' ')}`
+    if (p.to >= p.of - 0.5) break
+    from = p.to
+  }
+  const all = SAID.flatMap(([, words]) => words)
+  assert.ok(parts >= 1 && all.filter((w) => w.split('|').some((x) => plain(text).includes(` ${x}`))).length / all.length >= 0.9, text)
+  assert.equal(plain(text).split(' toughened').length, 2, 'a sentence at the edge of two parts stands there once')
+})
 
 test('silence and plain noise give no made-up words', async () => {
   for (const [i, src] of ['anullsrc=r=16000:cl=mono', 'anoisesrc=color=pink:amplitude=0.05:sample_rate=16000', 'anoisesrc=color=brown:amplitude=0.3:sample_rate=16000'].entries()) {
